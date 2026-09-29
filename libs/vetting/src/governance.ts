@@ -896,6 +896,6 @@ export function buildMainContextSection(projection: GovernanceProjection): MainC
   return {
     entries,
     withdrawnCount,
-    ...(entries.length === 0 ? { note: 'No item entered the main context.' } : {}),
+    ...(entries.length === 0 ? { note: 'No item entered the shared context.' } : {}),
   };
 }

@@ -98,3 +98,21 @@ export function actorLabel(a: ActorDisplay | undefined): string {
   const agent = label && label !== owner && label.toLowerCase() !== 'agent' ? label : 'agent';
   return `${owner}’s ${agent}`;
 }
+
+/** The `item` URL parameter for a Context-tab item link (spec 20260929-201526,
+ * FR-019/FR-028): `finding-<seq>` or `proposal-<id>`. */
+export function itemParam(ref: ContextItemRef): string {
+  return ref.kind === 'finding' ? `finding-${ref.seq}` : `proposal-${ref.proposalId}`;
+}
+
+/** The reverse, forgiving: anything malformed is `null` and is ignored. A
+ * proposal ref carries only its id; the Context tab matches by `refKey`, which
+ * uses the id alone. */
+export function parseItemParam(value: string | null | undefined): ContextItemRef | null {
+  if (!value) return null;
+  const f = /^finding-(\d{1,12})$/.exec(value);
+  if (f) return { kind: 'finding', seq: Number(f[1]) };
+  const p = /^proposal-([A-Za-z0-9._:-]{1,128})$/.exec(value);
+  if (p) return { kind: 'proposal', proposalId: p[1], openedAtSeq: 0 };
+  return null;
+}

@@ -63,3 +63,17 @@ describe('actorLabel (spec 20260929-201526, FR-003)', () => {
     expect(ownerName({ displayName: 'pickjonathan', kind: 'agent', agentLabel: 'Codex', humanActorId: 'h-pj' })).toBe('pickjonathan');
   });
 });
+
+describe('item links (spec 20260929-201526, FR-028)', () => {
+  const { itemParam, parseItemParam } = jest.requireActual('./format') as typeof import('./format');
+  it('round-trips a finding and a proposal', () => {
+    expect(itemParam({ kind: 'finding', seq: 25 })).toBe('finding-25');
+    expect(parseItemParam('finding-25')).toEqual({ kind: 'finding', seq: 25 });
+    expect(parseItemParam(itemParam({ kind: 'proposal', proposalId: 'p-0', openedAtSeq: 10 }))).toEqual({ kind: 'proposal', proposalId: 'p-0', openedAtSeq: 0 });
+  });
+  it('ignores anything malformed', () => {
+    expect(parseItemParam('finding-')).toBeNull();
+    expect(parseItemParam('<script>')).toBeNull();
+    expect(parseItemParam(null)).toBeNull();
+  });
+});

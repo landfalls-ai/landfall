@@ -17,6 +17,8 @@ export type Outcome =
   | { kind: 'accepted' | 'removed' | 'restored' | 'returned'; at: string }
   | { kind: 'you' }
   | { kind: 'tool-error' }
+  | { kind: 'waiting' }
+  | { kind: 'not-accepted' }
   | { kind: 'none' };
 
 export interface TrailVoter {
@@ -119,6 +121,9 @@ export function itemView(item: ContextItem, ctx: ItemViewContext): ItemView {
     if (item.taintedByToolError) outcome = { kind: 'tool-error' };
     else if (returned) outcome = { kind: 'returned', at: returned };
     else if (state === 'you') outcome = { kind: 'you' };
+    else outcome = { kind: 'waiting' };
+  } else if (item.state === 'rejected') {
+    outcome = { kind: 'not-accepted' };
   }
 
   const voters = trailVoters(item);
@@ -133,6 +138,8 @@ export function itemView(item: ContextItem, ctx: ItemViewContext): ItemView {
   if (outcome.kind === 'returned') parts.push(`Marked invalid ${hhmm(outcome.at)}.`);
   if (outcome.kind === 'you') parts.push('Needs your vote.');
   if (outcome.kind === 'tool-error') parts.push('Cites a failed tool call.');
+  if (outcome.kind === 'waiting') parts.push('Waiting.');
+  if (outcome.kind === 'not-accepted') parts.push('Not accepted.');
 
   return { state, word: STATE_WORD[state], proposer: item.proposer, voters, outcome, need: needText(item), summary: parts.join(' ') };
 }

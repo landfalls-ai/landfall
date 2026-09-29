@@ -38,6 +38,7 @@ import {
 import { overlayFindingCount } from '@landfall/warroom-ui';
 import { countFindings } from '@landfall/warroom-ui';
 import { WarRoomHeader, type StartInput } from '@landfall/warroom-ui';
+import { itemParam, parseItemParam, type ContextItemRef } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { tokenSubject } from '../lib/tokenSubject';
 import { incidentEndedAt, isEndedStatus } from '@landfall/warroom-ui';
@@ -183,6 +184,25 @@ export function WarRoomPage({
     return from && to ? { from, to } : null;
   });
   const [widgetNotice, setWidgetNotice] = React.useState<string | null>(null);
+  // Spec 20260929-201526 (FR-028): a Context-tab item link names the item
+  // (`item=finding-<seq>` or `item=proposal-<id>`). Read once, in an
+  // initializer, and handed to the store the Context tab watches.
+  const setSelectedGovernanceRef = useWarroomStore((s) => s.setSelectedGovernanceRef);
+  const [pendingItem] = React.useState(() => parseItemParam(new URLSearchParams(window.location.search).get('item')));
+  React.useEffect(() => {
+    if (pendingItem) setSelectedGovernanceRef(pendingItem);
+  }, [pendingItem, setSelectedGovernanceRef]);
+  const reviewStaged = React.useCallback(
+    (claimSeq?: number) => {
+      if (claimSeq !== undefined) setSelectedGovernanceRef({ kind: 'finding', seq: claimSeq });
+      navigate(href.context(slug, incident));
+    },
+    [setSelectedGovernanceRef, slug, incident],
+  );
+  const itemLink = React.useCallback(
+    (ref: ContextItemRef) => `${window.location.origin}${href.context(slug, incident)}&item=${encodeURIComponent(itemParam(ref))}`,
+    [slug, incident],
+  );
   // Feature 20260817-095429 (FR-013): the selected sub-investigation lives in
   // the URL too, so it is linkable and survives a reload. Read once on mount;
   // mirror every change back without a navigation.
@@ -603,7 +623,7 @@ export function WarRoomPage({
             // panel has no router of its own; "review" a staged finding
             // navigates the same way the attention badge's votes-awaited
             // click already does.
-            onReviewStaged={() => navigate(href.context(slug, incident))}
+            onReviewStaged={reviewStaged}
             onMarkApplied={markApplied.record}
           />
           {view !== 'canvas' ? (
@@ -629,6 +649,7 @@ export function WarRoomPage({
                       slug={slug}
                       incident={incident}
                       viewerHumanActorId={viewerHumanActorId}
+                      itemLink={itemLink}
                     />
                   ) : docPage ? (
                     <DocTrailingSlot.Provider value={docTrailingSlot}>{docPage}</DocTrailingSlot.Provider>

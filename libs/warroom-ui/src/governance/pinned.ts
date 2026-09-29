@@ -9,7 +9,7 @@ import type { IncidentEvent } from '../api/incidents';
 import type { ContextItemKind } from '../api/vetting';
 import { AGENT_NAME } from '../lib/format';
 import { projectReactions } from '../lib/projections/reactions';
-import type { TimelineEntry } from './ContextTimeline';
+import type { PinLine } from './ledger';
 
 export const PINNED_MESSAGE_KIND: ContextItemKind = 'pinned-message';
 
@@ -103,20 +103,21 @@ export function pinnedEntries(
   events: IncidentEvent[],
   fallbackAt: string,
   admittedClaimSeqs?: ReadonlySet<number>,
-): TimelineEntry[] {
+): PinLine[] {
   return projectPinned(events, admittedClaimSeqs).map((pm) => {
+    // Spec 20260929-201526: one sentence, no dash ("Maya pinned Dana’s
+    // message: “…”"). A gated finding's text never appears (BLOCKING 2).
     const label = pm.gated
-      ? `Pinned by ${pm.pinnedBy}: a gated finding was pinned — admit it on the Context tab to see the text`
+      ? `${pm.pinnedBy} pinned a gated finding; its text shows here once the room admits it`
       : (() => {
           const author = pinnedAuthor(pm.target);
-          const quoted = `“${pinnedText(pm.target)}”`;
-          return `Pinned by ${pm.pinnedBy}: ${author ? `${author} — ` : ''}${quoted}`;
+          return `${pm.pinnedBy} pinned ${author ? `${author}’s message` : 'a message'}: “${pinnedText(pm.target)}”`;
         })();
     return {
       key: `pinned:${pm.targetSeq}`,
       at: pm.at || fallbackAt,
       seq: pm.pinSeq,
-      kind: 'pinned',
+      kind: 'pin',
       label,
     };
   });

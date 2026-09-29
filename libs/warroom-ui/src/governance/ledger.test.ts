@@ -47,7 +47,7 @@ describe('buildLedger', () => {
   });
 
   it('places pins by their own time', () => {
-    const pin: PinLine = { kind: 'pin', key: 'pinned:9', at: '2026-09-03T10:10:00.000Z', seq: 9, label: 'Pinned by Dana Ops: “look at edge-2”' };
+    const pin: PinLine = { kind: 'pin', key: 'pinned:9', at: '2026-09-03T10:10:00.000Z', seq: 9, label: 'Dana Ops pinned a message: “look at edge-2”' };
     const withPin = buildLedger(view, [pin]).filter((l) => l.kind !== 'quiet').map((l) => l.key);
     expect(withPin.indexOf('pinned:9')).toBe(withPin.indexOf('finding:5') + 1);
   });

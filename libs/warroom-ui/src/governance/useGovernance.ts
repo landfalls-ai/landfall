@@ -129,7 +129,7 @@ export interface UseGovernance {
   /** The three votes return the call's promise (2026-09-28, room-trust
    * fixes) so the vote buttons can show a refusal inline, with the server's
    * message: a 409 on a vote that cannot count. It also lands in `error`. The
-   * caller must handle the rejection (`castVote` in ItemList does). */
+   * caller must handle the rejection (`castVote` in votes.ts does). */
   supportFinding: (seq: number, reason?: string) => Promise<void>;
   contestFinding: (seq: number, reason?: string) => Promise<void>;
   voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => Promise<void>;

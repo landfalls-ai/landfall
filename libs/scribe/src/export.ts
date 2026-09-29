@@ -54,17 +54,17 @@ import { actorLine, builderLine, claimClassLabel, recordTime, widgetStatusNote }
 /** What the file's "Root cause" section says when `rootCauseEstablished` is
  * false (feature 20260904-095747, FR-015). Exported so the spec pins it. */
 export const NO_ROOT_CAUSE_EXPORT_LINE =
-  '_None established: no hypothesis entered the main context. See "Considered hypotheses" for what was raised and why it never entered._';
+  '_None established: no hypothesis entered the shared context. See "Considered hypotheses" for what was raised and why it never entered._';
 
 /**
- * The root-cause wording when no hypothesis entered the main context but
+ * The root-cause wording when no hypothesis entered the shared context but
  * `findingCount` findings did (2026-09-28 room-trust fixes), unformatted. The
  * web record page (`libs/org-ui/src/pages/PostmortemPage.tsx`) prints the same
  * sentence; it cannot import this at runtime (`@landfall/scribe` is a
  * type-only dependency of the browser packages), so both specs pin the text.
  */
 export function noRootCauseWithFindingsText(findingCount: number): string {
-  return `No root cause established yet: no hypothesis entered the main context. ${findingCount} finding${findingCount === 1 ? '' : 's'} did; see Established findings.`;
+  return `No root cause established yet: no hypothesis entered the shared context. ${findingCount} finding${findingCount === 1 ? '' : 's'} did; see Established findings.`;
 }
 
 /** What the file's "Root cause" section says when `rootCauseEstablished` is
@@ -527,11 +527,11 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
   // entry trail, pull list and removal trail, as the live governance view holds
   // them. One fold feeds both, so this cannot say something the widget did not.
   if (draft.mainContext) {
-    lines.push('', '## Main context', '');
+    lines.push('', '## Shared context', '');
     lines.push(
       ...(draft.mainContext.entries.length
         ? draft.mainContext.entries.flatMap((e) => [...mainContextBlock(e), ''])
-        : [draft.mainContext.note ?? 'No item entered the main context.']),
+        : [draft.mainContext.note ?? 'No item entered the shared context.']),
     );
     if (draft.mainContext.withdrawnCount > 0) {
       lines.push(

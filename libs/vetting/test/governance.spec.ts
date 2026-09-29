@@ -348,7 +348,7 @@ describe('buildMainContextSection (FR-026)', () => {
   });
 
   it('states the empty case in words', () => {
-    expect(buildMainContextSection(projectGovernance([], { gate: { mode: 'on' } })).note).toBe('No item entered the main context.');
+    expect(buildMainContextSection(projectGovernance([], { gate: { mode: 'on' } })).note).toBe('No item entered the shared context.');
   });
 });
 

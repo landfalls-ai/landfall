@@ -1,18 +1,20 @@
-// governance.e2e.ts — the Context tab (Main-Context Governance, feature
-// 20260903-101046, task T076; design revision 2026-09-03 in PR #2162).
+// governance.e2e.ts — the Context tab as a Ledger (spec
+// 20260929-201526-context-ledger-timeline; first written for Main-Context
+// Governance, feature 20260903-101046, task T076).
 //
 // Follows tour.e2e.ts: the API is stubbed at the network boundary with the
 // governance fixtures the unit tests share, so it needs no database, no
-// account and no password — the real production bundle (`vite preview`),
-// real routing, real components, real CSS. What it asserts, end to end:
+// account and no password: the real production bundle (`vite preview`), real
+// routing, real components, real CSS. What it asserts, end to end:
 //
 //   - the Context tab opens INSIDE the war-room shell (incident header + chat)
-//   - a waiting item is visible, open, with its vote buttons, without a click
-//   - the header's "n waiting on you" chip navigates to the Context tab
-//   - a vote POSTs and the tally updates from the refetched view
-//   - a closed card opens on click; the record disclosure opens the history
-//   - the legend spotlights a colour by dimming the other rows
-//   - the canvas carries no governance row; its note rides the tab strip
+//   - one row per item, oldest first, each naming who proposed and who voted
+//   - a row opens in place to the item's whole story; nothing nests further
+//   - a vote POSTs and the row updates from the refetched view
+//   - "Challenge…" asks for a reason before it can start a removal vote
+//   - filter chips narrow the ledger to one kind of item
+//   - an item link opens the tab on that row
+//   - the canvas carries no governance row; the header chip leads here
 //
 // Run:  pnpm exec playwright test --config apps/web/playwright.config.ts governance
 import path from 'node:path';
@@ -39,7 +41,9 @@ const ATTENTION = {
   incidentOpen: true,
 };
 
-/** The fixture view after Dana corroborates finding 7: 2 for, bar met, entered. */
+const ENTRY_AT = '2026-09-03T11:01:00.000Z';
+
+/** The fixture view after Sam corroborates finding 7: bar met, entered. */
 function votedView(): typeof view {
   const items = view.items.map((i) =>
     i.ref.kind === 'finding' && i.ref.seq === 7
@@ -47,7 +51,8 @@ function votedView(): typeof view {
           ...i,
           state: 'in-context' as const,
           tally: { ...i.tally, for: 2, humanFor: 2 },
-          positions: [...i.positions, { by: { displayName: 'Dana Ops', kind: 'member' as const, humanActorId: 'h-dana' }, position: 'support' as const, at: '2026-09-03T11:01:00.000Z', castVia: 'web' }],
+          positions: [...i.positions, { by: { displayName: 'Sam Idle', kind: 'member' as const, humanActorId: 'h-sam' }, position: 'support' as const, at: ENTRY_AT, castVia: 'web' }],
+          entry: { at: ENTRY_AT, atSeq: 61, reason: 'bar-met' as const, requiredBar: i.bar, contributions: [], verifiedBy: [] },
         }
       : i,
   );
@@ -55,7 +60,7 @@ function votedView(): typeof view {
     ...view,
     items,
     status: { ...view.status, inContext: view.status.inContext + 1, waiting: view.status.waiting - 1, lastChangeSeq: 61 },
-    transitions: [...view.transitions, { seq: 61, at: '2026-09-03T11:01:00.000Z', kind: 'entered' as const, item: { kind: 'finding' as const, seq: 7 }, label: 'Entered: finding 7' }],
+    transitions: [...view.transitions, { seq: 61, at: ENTRY_AT, kind: 'entered' as const, item: { kind: 'finding' as const, seq: 7 }, label: 'Entered: finding 7' }],
   };
 }
 
@@ -172,14 +177,18 @@ async function signIn(page: Page): Promise<void> {
 const contextUrl = `/?context=1&slug=${SLUG}&incident=${INCIDENT}`;
 const warroomUrl = `/?warroom=1&slug=${SLUG}&incident=${INCIDENT}`;
 
-test.describe('Main-Context Governance — the Context tab', () => {
+/** The ledger row for one item (the strip above the ledger uses another attribute). */
+const row = (page: Page, key: string) => page.locator(`[data-testid="context-timeline"] > li[data-item="${key}"]`);
+const rowButton = (page: Page, key: string) => row(page, key).locator('> button.gov-row');
+
+test.describe('The Context tab as a Ledger', () => {
   test.beforeEach(async ({ page }) => {
     page.on('pageerror', (e) => {
       throw e;
     });
   });
 
-  test('opens inside the war-room shell with a waiting item open and votable without a click', async ({ page }) => {
+  test('opens inside the war-room shell with one row per item, oldest first, each naming who and when', async ({ page }) => {
     await stubApi(page);
     await signIn(page);
     await page.goto(contextUrl);
@@ -188,81 +197,71 @@ test.describe('Main-Context Governance — the Context tab', () => {
     await expect(page.getByRole('button', { name: /waiting on you/ })).toBeVisible();
     await expect(page.getByPlaceholder(/Ask Beacon/)).toBeVisible();
     await expect(page.getByTestId('context-tab')).toBeVisible();
-    // The status line, the gate, the legend with its four colours.
-    await expect(page.getByTestId('governance-status')).toContainText('2 in context · 2 waiting · 1 removed');
-    await expect(page.getByTestId('governance-status')).toContainText('gate on');
-    const legend = page.getByTestId('context-legend');
-    for (const t of ['Entered', 'Removed', 'Waiting', 'Lifecycle']) await expect(legend.getByRole('button', { name: new RegExp(t) })).toBeVisible();
-    // Both waiting items are open by default with their vote buttons; every
-    // other card is closed.
-    const waiting = page.locator('[data-entry="waiting"] [data-expanded="true"]');
-    await expect(waiting).toHaveCount(2);
-    await expect(page.getByRole('button', { name: '✓ Relevant' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '✓ Support' })).toBeVisible();
-    await expect(page.locator('[data-entry="entered"] [data-expanded="true"]')).toHaveCount(0);
-    // The waiting finding's statement is readable without a click.
-    await expect(page.getByText('finding 7: origin latency rose at 10:07')).toBeVisible();
+    await expect(page.getByTestId('governance-status')).toContainText('3 in context · 3 waiting · 1 removed');
+    await expect(page.getByTestId('sync-pill')).toHaveText(/1 of 2 agents up to date/);
+    await expect(page.getByTestId('context-legend')).toHaveCount(0);
+    await expect(page.locator('[data-testid="context-timeline"] > li[data-item]')).toHaveCount(8);
+    // Oldest first: the declaration opens the ledger.
+    await expect(page.locator('[data-testid="context-timeline"] > li').first()).toContainText('Incident declared');
+    // Who proposed, who voted and when, on the collapsed row.
+    await expect(row(page, 'finding:25').getByTestId('tally')).toContainText('Proposed by Dana Ops. For: Vic Guest. Accepted 10:30.');
+    await expect(row(page, 'finding:3')).toContainText('restored 10:50');
+    await expect(row(page, 'finding:5')).toContainText('removed 10:42');
+    await expect(page.getByTestId('row-detail')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/11-context-tab.png` });
   });
 
-  test('a vote posts the position and the tally updates from the refetched view', async ({ page }) => {
+  test('a row opens in place to its whole story, and "Challenge…" asks for a reason first', async ({ page }) => {
+    await stubApi(page);
+    await signIn(page);
+    await page.goto(contextUrl);
+    const button = rowButton(page, 'finding:25');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const detail = row(page, 'finding:25').getByTestId('row-detail');
+    await expect(detail).toContainText('dns resolution failed for origin-b');
+    await expect(detail.getByTestId('item-story')).toContainText('Accepted into context');
+    await expect(detail.getByTestId('item-story')).toContainText('reproduced with dig');
+    // No always-on controls: one "Challenge…" until asked.
+    await expect(detail.getByRole('button', { name: /Flag/ })).toHaveCount(0);
+    await detail.getByRole('button', { name: 'Challenge…' }).click();
+    const start = detail.getByRole('button', { name: 'Start a removal vote' });
+    await expect(start).toBeDisabled();
+    await detail.getByPlaceholder('Why is this wrong? (required)').fill('origin-b resolves now');
+    await expect(start).toBeEnabled();
+    await page.screenshot({ path: `${SHOTS}/14-context-row-open.png` });
+  });
+
+  test('a vote posts the position and the row updates from the refetched view', async ({ page }) => {
     const stub = await stubApi(page);
     await signIn(page);
     await page.goto(contextUrl);
-    const card = page.locator('[data-item="finding:7"]');
-    await expect(card.getByTestId('tally')).toHaveText('1 for · 0 against');
-    await card.getByRole('button', { name: '✓ Relevant' }).click();
+    await rowButton(page, 'finding:7').click();
+    await row(page, 'finding:7').getByRole('button', { name: '✓ Relevant' }).click();
     await expect.poll(() => stub.votes.length).toBe(1);
     expect(stub.votes[0].body).toMatchObject({ position: 'corroborate' });
-    // The refetched view: the finding entered, so its waiting card is gone and
-    // a new green "entered" point tops the feed with the updated tally.
-    await expect(page.locator('[data-entry="waiting"] [data-item="finding:7"]')).toHaveCount(0);
-    const entered = page.locator('[data-entry="entered"] [data-item="finding:7"]').first();
-    await expect(entered).toBeVisible();
-    await entered.getByRole('button', { name: /Entered the main context/ }).click();
-    await expect(entered.getByTestId('tally')).toHaveText('2 for · 0 against');
-    await expect(page.getByTestId('governance-status')).toContainText('3 in context · 1 waiting');
+    await expect(row(page, 'finding:7')).toContainText('accepted 11:01');
+    await expect(page.getByTestId('governance-status')).toContainText('4 in context · 2 waiting');
   });
 
-  test('a closed card opens on click and the record disclosure opens the history', async ({ page }) => {
+  test('filter chips narrow the ledger to one kind of item', async ({ page }) => {
     await stubApi(page);
     await signIn(page);
     await page.goto(contextUrl);
-    const card = page.locator('[data-item="finding:25"]').first();
-    await expect(card).toHaveAttribute('data-expanded', 'false');
-    await expect(card.getByTestId('row-detail')).toHaveCount(0);
-    await card.getByRole('button', { name: /Entered the main context/ }).click();
-    await expect(card).toHaveAttribute('data-expanded', 'true');
-    await expect(card.getByText('dns resolution failed for origin-b')).toBeVisible();
-    await expect(card.getByRole('button', { name: '⚑ Flag' })).toBeVisible();
-    await expect(card.getByTestId('item-history')).toHaveCount(0);
-    await card.getByRole('button', { name: /Positions, evidence and history/ }).click();
-    await expect(card.getByTestId('item-history')).toBeVisible();
-    await expect(card.getByTestId('item-history')).toContainText('entered the main context');
-    // Vote out stays disabled until a reason is typed (FR-019).
-    const voteOut = card.getByRole('button', { name: '✕ Vote out' });
-    await expect(voteOut).toBeDisabled();
-    await card.getByPlaceholder('reason (required to vote out)').fill('stale');
-    await expect(voteOut).toBeEnabled();
+    await page.locator('[data-filter="removed"]').click();
+    await expect(page.locator('[data-testid="context-timeline"] > li[data-item]')).toHaveCount(2);
+    await expect(page.getByText('Incident declared')).toHaveCount(0);
+    await page.locator('[data-filter="all"]').click();
+    await expect(page.locator('[data-testid="context-timeline"] > li[data-item]')).toHaveCount(8);
   });
 
-  test('the legend spotlights a colour by dimming the other rows, and clears on a second click', async ({ page }) => {
+  test('an item link opens the tab on that row', async ({ page }) => {
     await stubApi(page);
     await signIn(page);
-    await page.goto(contextUrl);
-    const rows = page.locator('[data-testid="context-timeline"] > li');
-    await expect(rows.first()).toBeVisible();
-    const total = await rows.count();
-    expect(total).toBeGreaterThan(4);
-    await expect(page.locator('li[data-dim="true"]')).toHaveCount(0);
-    const removed = page.getByTestId('context-legend').getByRole('button', { name: /Removed/ });
-    await removed.click();
-    await expect(removed).toHaveAttribute('aria-pressed', 'true');
-    const removedRows = await page.locator('li[data-tone="removed"]').count();
-    await expect(page.locator('li[data-dim="true"]')).toHaveCount(total - removedRows);
-    await expect(rows).toHaveCount(total); // dimmed, never removed
-    await removed.click();
-    await expect(page.locator('li[data-dim="true"]')).toHaveCount(0);
+    await page.goto(`${contextUrl}&item=finding-25`);
+    await expect(rowButton(page, 'finding:25')).toHaveAttribute('aria-expanded', 'true');
+    await expect(rowButton(page, 'finding:25')).toBeFocused();
   });
 
   test('the canvas carries no governance row; the header chip leads to the Context tab', async ({ page }) => {
@@ -270,66 +269,55 @@ test.describe('Main-Context Governance — the Context tab', () => {
     await signIn(page);
     await page.goto(warroomUrl);
     await expect(page.getByText('Acme 42')).toBeVisible();
-    // Two header rows: the incident header and the tab strip (with the canvas
-    // note at its right end). No main-context bar, no separate canvas head.
     await expect(page.locator('.wr-canvas-head')).toHaveCount(0);
     await expect(page.getByTestId('main-context-bar')).toHaveCount(0);
     await expect(page.locator('.wr-subtabs .wr-canvas-sub')).toBeVisible();
-    // The Context tab badge carries the VIEWER's actionable count (2026-09-13:
-    // it used to be every waiting item in the room, which left an admin with a
-    // number they could do nothing about); the fixture has one waiting on them.
     await expect(page.getByTestId('context-tab-badge')).toContainText('1');
     await page.getByRole('button', { name: /1 item waiting on you/ }).click();
     await expect(page).toHaveURL(/context=1/);
     await expect(page.getByTestId('context-tab')).toBeVisible();
   });
 
-  // Feature 20260904-095747 (D2 / FR-007, FR-009, FR-011; task T028): admin
-  // Admit on the waiting card, disabled until a reason is typed; the click
-  // POSTs `/admit` with the reason; a member session never sees it and the
-  // page never reads the admin-only settings route as a member.
-  test('an admin session sees Admit on the waiting finding, disabled until a reason is typed, and the click POSTs /admit with the reason', async ({ page }) => {
+  // Feature 20260904-095747 (D2): admin admit on a waiting finding, reason
+  // required; a member never sees it and never reads the admin-only route.
+  test('an admin admits a waiting finding with a reason, and its story names the reason', async ({ page }) => {
     const stub = await stubApi(page, { role: 'admin', adminAdmitEnabled: true });
     await signIn(page);
     await page.goto(contextUrl);
-    const card = page.locator('[data-entry="waiting"] [data-item="finding:7"]');
-    const admit = card.getByRole('button', { name: /Admit/ });
-    await expect(admit).toBeVisible();
+    await rowButton(page, 'finding:7').click();
+    await rowButton(page, 'proposal:p-1').click();
+    await expect(row(page, 'proposal:p-1').getByRole('button', { name: 'Admit now…' })).toHaveCount(0);
+    const card = row(page, 'finding:7');
+    await card.getByRole('button', { name: 'Admit now…' }).click();
+    const admit = card.getByRole('button', { name: 'Admit', exact: true });
     await expect(admit).toBeDisabled();
     await expect(admit).toHaveAttribute('title', 'A reason is required to admit');
-    // The waiting proposal carries no Admit: the admin route is a claim route.
-    await expect(page.locator('[data-item="proposal:p-1"]').getByRole('button', { name: /Admit/ })).toHaveCount(0);
-    await card.getByPlaceholder('reason to admit (required)').fill('confirmed on the LB health panel');
+    await card.getByPlaceholder('Reason to admit (required)').fill('confirmed on the LB health panel');
     await expect(admit).toBeEnabled();
     await page.screenshot({ path: `${SHOTS}/13-admin-admit.png` });
     await admit.click();
     await expect.poll(() => stub.admits.length).toBe(1);
     expect(stub.admits[0].path).toMatch(/\/claims\/7\/admit$/);
     expect(stub.admits[0].body).toEqual({ reason: 'confirmed on the LB health panel' });
-    // The refetched view: the finding entered by override; its history names
-    // the admin and the reason (FR-008).
-    await expect(page.locator('[data-entry="waiting"] [data-item="finding:7"]')).toHaveCount(0);
-    const entered = page.locator('[data-entry="entered"] [data-item="finding:7"]').first();
-    await expect(entered).toBeVisible();
-    await entered.getByRole('button', { name: /Entered the main context/ }).click();
-    await entered.getByRole('button', { name: /Positions, evidence and history/ }).click();
-    await expect(entered.getByTestId('item-history')).toContainText('admitted by Dana Ops: confirmed on the LB health panel');
+    await expect(card.getByTestId('item-story')).toContainText('Admitted directly by an admin: “confirmed on the LB health panel”');
   });
 
-  test('an admin session with the setting off sees no Admit', async ({ page }) => {
+  test('an admin with the setting off sees no admit', async ({ page }) => {
     await stubApi(page, { role: 'admin', adminAdmitEnabled: false });
     await signIn(page);
     await page.goto(contextUrl);
-    await expect(page.getByRole('button', { name: '✓ Relevant' })).toBeVisible();
-    await expect(page.getByTestId('admin-admit')).toHaveCount(0);
+    await rowButton(page, 'finding:7').click();
+    await expect(row(page, 'finding:7').getByRole('button', { name: '✓ Relevant' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Admit now…' })).toHaveCount(0);
   });
 
-  test('a member session never sees Admit, and the page never reads the admin-only settings route', async ({ page }) => {
+  test('a member session never sees admit, and the page never reads the admin-only settings route', async ({ page }) => {
     const stub = await stubApi(page, { role: 'member' });
     await signIn(page);
     await page.goto(contextUrl);
-    await expect(page.getByRole('button', { name: '✓ Relevant' })).toBeVisible();
-    await expect(page.getByTestId('admin-admit')).toHaveCount(0);
+    await rowButton(page, 'finding:7').click();
+    await expect(row(page, 'finding:7').getByRole('button', { name: '✓ Relevant' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Admit now…' })).toHaveCount(0);
     expect(stub.settingsReads).toBe(0);
   });
 
@@ -342,38 +330,5 @@ test.describe('Main-Context Governance — the Context tab', () => {
     await expect(page.getByTestId('postmortem-tab')).toBeVisible();
     await expect(page.locator('.wr-subtabs').getByText(/A draft built from the timeline/)).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/12-postmortem-in-shell.png` });
-  });
-
-  // Feature 20260904-095747 (main-context integrity), US5 / FR-021, T044: the
-  // lifecycle point a hand-declared incident now carries. The stubbed view's
-  // `transitions` (libs/warroom-ui/src/governance/fixtures.ts) opens with the
-  // `declared` transition `IncidentsService.create()` now produces for a web
-  // declare, and `status.declaredAt` is set; the Context tab renders it as
-  // the rail's first (oldest) point, "Incident declared", in the lifecycle
-  // colour, with no card to open.
-  test('a web-declared incident shows "Incident declared" as the first point on the Context tab', async ({ page }) => {
-    await stubApi(page);
-    await signIn(page);
-    await page.goto(contextUrl);
-    await expect(page.getByTestId('context-tab')).toBeVisible();
-    // The stub's declaration is what the server emits for FR-021.
-    expect(view.status.declaredAt).toBeTruthy();
-    expect(view.transitions.filter((t) => t.kind === 'declared')).toHaveLength(1);
-    const declared = page.locator('[data-testid="context-timeline"] > li[data-entry="declared"]');
-    await expect(declared).toHaveCount(1);
-    await expect(declared).toBeVisible();
-    await expect(declared).toHaveAttribute('data-tone', 'lifecycle');
-    await expect(declared).toContainText('Incident declared');
-    // A lifecycle point is a bare label: no card, nothing to expand.
-    await expect(declared.locator('[data-expanded]')).toHaveCount(0);
-    // Newest-first rail: the declaration (seq 1 in the fixture) is the LAST
-    // row, i.e. the incident's first moment.
-    const rows = page.locator('[data-testid="context-timeline"] > li');
-    await expect(rows.last()).toHaveAttribute('data-entry', 'declared');
-    // The legend counts it under Lifecycle, and spotlighting Lifecycle keeps it undimmed.
-    const lifecycle = page.getByTestId('context-legend').getByRole('button', { name: /Lifecycle/ });
-    await lifecycle.click();
-    await expect(declared).not.toHaveAttribute('data-dim', 'true');
-    await page.screenshot({ path: `${SHOTS}/13-context-tab-declared.png` });
   });
 });

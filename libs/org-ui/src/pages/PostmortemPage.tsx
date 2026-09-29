@@ -74,7 +74,7 @@ function widgetStatusNote(status: string): string {
 }
 
 /**
- * The root-cause wording when no hypothesis entered the main context but
+ * The root-cause wording when no hypothesis entered the shared context but
  * findings did (2026-09-28 room-trust fixes). Mirrors `@landfall/scribe`'s
  * `noRootCauseWithFindingsText` word for word; this package holds scribe as a
  * type-only dependency, so it cannot import the function, and both specs pin
