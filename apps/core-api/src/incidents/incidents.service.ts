@@ -333,7 +333,7 @@ export class IncidentsService {
    * The `incident.opened` payload for a hand-declared incident: the declared
    * title / severity / description (each only when given), and the declarer's
    * display name. The name is read from the global `users` table, falling back
-   * to the email like `appendEvent`'s chat stamp; a failed read only omits it
+   * to the email's local part like `appendEvent`'s chat stamp (a room never prints a full address); a failed read only omits it
    * (the event's own `actorId` still records who declared).
    */
   private async declarationPayload(
@@ -350,7 +350,7 @@ export class IncidentsService {
         where: { id: actor },
         select: { displayName: true, email: true },
       });
-      displayName = user?.displayName?.trim() || user?.email || undefined;
+      displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || undefined;
     } catch {
       displayName = undefined;
     }
@@ -394,7 +394,7 @@ export class IncidentsService {
       const user = await this.prisma.user
         .findUnique({ where: { id: actor }, select: { displayName: true, email: true } })
         .catch(() => null);
-      const displayName = user?.displayName?.trim() || user?.email || undefined;
+      const displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || undefined;
       const payload: Record<string, unknown> = { ...(dto.payload ?? {}) };
       delete payload['displayName'];
       if (displayName) payload['displayName'] = displayName;
