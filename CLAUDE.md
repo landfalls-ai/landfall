@@ -240,6 +240,11 @@ minute, `--keep` leaves the fleet joined for manual debugging in the browser; ne
 with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
 `.specify/local-investigation-harness/COLLAB-QUICKSTART.md`.
 
+**Recording a demo video of a live room** (2026-09-29): `demos/recording/README.md` is the whole process,
+from seats and the sandbox scenario to the take, the edit, narration and in-room voice. The tools sit
+beside it, and their state lives in `~/.landfall-demo`. `demos/recording/FIXES.md` maps every room bug the
+recordings surfaced to its PR.
+
 **AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
 
 - If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is _only_ that resource.

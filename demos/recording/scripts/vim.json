@@ -1,0 +1,8 @@
+{"argv": ["vim", "-u", "NONE", "-N", "-c", "syntax on"],
+ "steps": [
+  {"wait": {"idle": 0.8, "timeout": 10}},
+  {"type": "iincident: checkout-api p99 2.4s", "enter": false},
+  {"keys": "<esc>"}, {"wait": {"idle": 0.5, "timeout": 5}},
+  {"snapshot": "vim"},
+  {"type": ":q!"}
+ ]}
