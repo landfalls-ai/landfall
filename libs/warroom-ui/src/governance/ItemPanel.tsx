@@ -4,6 +4,7 @@
 import React from 'react';
 
 import type { ContextItem } from '../api/governance';
+import { FindingText } from '../findingText/FindingText';
 import { ItemActionBar, type ActionMode } from './actions';
 import type { OpenChallenge } from './needs';
 import { Story } from './ItemStory';
@@ -35,7 +36,9 @@ export function ItemPanel(p: ItemPanelProps): React.ReactElement {
   const { item } = p;
   return (
     <div className="gov-detail" data-testid="row-detail">
-      <p className="gov-statement">{item.statement}</p>
+      {/* Spec 20260929-230000: the statement as a brief with a linked
+          timeline; the text as written when the server kept it. */}
+      <FindingText text={item.statementText || item.statement} dateHint={item.proposedAt} />
       <div className="gov-facts">
         <span className="gov-tag" title={ruleEngineText(item.bar)}>
           {item.kind === 'proposal' ? 'Proposal' : 'Finding'}

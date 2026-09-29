@@ -37,6 +37,7 @@ import '@landfall/warroom-ui/src/ds/ds.css';
 import '@landfall/warroom-ui/src/ds/fonts.css';
 import '@landfall/warroom-ui/src/warroom/warroom.css';
 import '@landfall/warroom-ui/src/governance/governance.css';
+import '@landfall/warroom-ui/src/findingText/findingText.css';
 
 import { App } from './App';
 import { call } from './daemon';

@@ -142,6 +142,8 @@ export interface ContextItem {
   anchorSeq: number;
   state: ContextItemState;
   statement: string;
+  /** As written, line breaks kept (spec 20260929-230000); findings only. */
+  statementText?: string;
   subject?: string;
   proposer: ActorDisplay;
   proposedAt: string;
@@ -625,6 +627,7 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
     anchorSeq: claim.seq,
     state,
     statement: state === 'withdrawn' ? '' : claim.statement,
+    ...(claim.statementText && state !== 'withdrawn' ? { statementText: claim.statementText } : {}),
     proposer: displayOf(claim.author),
     proposedAt: claim.at,
     ...(statedConfidence !== undefined ? { statedConfidence } : {}),
