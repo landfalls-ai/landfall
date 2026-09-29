@@ -295,6 +295,7 @@ Read these before doing product/design work. They are the current "code":
 - **`DESIGN_PROMPT.md`** — the prompt that generates the interactive HTML mockup; defines the intended UX (conversation is the hero, canvas is its output).
 - **`COMPETITIVE_LANDSCAPE.md`** — market/competitor reference.
 - **`EDGE_AGENT_INTEGRATION.md`** — architecture for edge agents: each war-room member runs a local MCP **Edge Bridge** giving their coding agent incident-scoped context (shipped as feature 012 + refined by 021/025, with a hosted read-only remote gateway for mobile in 030; PRODUCT_PLAN §4.5-4.6).
+- **`pitch/`** (README.md first): the current investor deck, the 148-question investor Q&A, the strategy review and the materials outcome (27 and 28 September 2026). Each is a snapshot of a private claude.ai artifact with a markdown text copy in `pitch/text/`. This set is the positioning and claim discipline for any messaging, marketing, video, deck or site work: shared context layer for live incidents, pain channels-first, never "replaces", suggest only.
 - **`Landfall demo build and fixes/`** — self-contained HTML mockups (`War Room.dc.html`, etc.) of the vision. Reference/demo artifacts, not the app.
 
 ## The Spec-Driven Development workflow

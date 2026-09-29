@@ -1,0 +1,996 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Landfall Investor Deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Storm to Shore brand system (apps/marketing/src/ds/tokens.css). The deck commits to one
+     visual world: navy section slides and paper content slides, every color explicit.
+     One type size for every slide: nothing is shrunk to fit; words are cut instead. */
+  :root {
+    --deep-sea: #001141; --open-water: #001d6c; --current: #0043ce; --signal: #0f62fe;
+    --haze: #a6c8ff; --sky: #d0e2ff; --horizon: #edf5ff; --paper: #eef4ff; --ink: #04122e;
+    --shore: #007d79; --foam: #3ddbd9; --storm: #da1e28; --watch: #f1c21b; --all-clear: #24a148;
+    --muted-dark: #a6c8ff; --muted-light: #4e5c80; --rule-light: #c9d8f4; --rule-dark: #1c3a86;
+    --font-wordmark: 'Press Start 2P', monospace;
+    --font-display: 'Silkscreen', 'IBM Plex Mono', monospace;
+    --font-body: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  }
+  html { scroll-snap-type: y proximity; }
+  body { margin: 0; background: #000b2e; color: var(--paper); font-family: var(--font-body); }
+  .deck { display: grid; gap: 22px; padding-inline: 16px; padding-block: 24px 90px; max-width: 1280px; margin: 0 auto; }
+  .slide {
+    container-type: inline-size; position: relative; width: 100%; min-width: 0; max-width: 100%; aspect-ratio: 16 / 9;
+    box-sizing: border-box; padding: 4.2cqi 5cqi 6.5cqi; scroll-snap-align: start; scroll-margin-top: 12px;
+    border-radius: 6px; display: flex; flex-direction: column; gap: 1.6cqi;
+    font-size: clamp(11px, 1.45cqi, 21px); line-height: 1.45;
+  }
+  .slide.dark { background: linear-gradient(180deg, var(--deep-sea) 0%, var(--open-water) 70%, var(--current) 140%); color: var(--paper); }
+  .slide.light { background: var(--horizon); color: var(--ink); }
+  .slide h2 { font-family: var(--font-body); font-weight: 600; font-size: 2.55cqi; line-height: 1.2; margin: 0; text-wrap: balance; letter-spacing: 0; }
+  .slide.light h2 { color: var(--open-water); }
+  .slide h2.title-line { font-family: var(--font-body); font-weight: 600; letter-spacing: 0; font-size: 3.2cqi; line-height: 1.25; max-width: 24ch; color: var(--paper); }
+  .slide h3 { font-family: var(--font-body); font-weight: 600; font-size: 1.05em; margin: 0 0 0.25em; }
+  .slide.light h3 { color: var(--current); }
+  .slide.dark h3 { color: var(--foam); }
+  .slide p { margin: 0; max-width: 62ch; }
+  .slide p.wide, .slide .wide p, .slide .wide li { max-width: none; }
+  .slide ul, .slide ol { margin: 0; padding-left: 1.2em; }
+  .slide li { margin-top: 0.3em; max-width: 60ch; }
+  .slide li:first-child { margin-top: 0; }
+  .eyebrow { font-family: var(--font-display); font-size: 1.05cqi; letter-spacing: 0.14em; text-transform: uppercase; }
+  .slide.dark .eyebrow { color: var(--haze); }
+  .slide.light .eyebrow { color: var(--current); }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--font-mono); }
+  .slide.dark .muted { color: var(--muted-dark); }
+  .slide.light .muted { color: var(--muted-light); }
+  .foot { position: absolute; left: 5cqi; right: 5cqi; bottom: 2.6cqi; display: flex; justify-content: space-between; gap: 2cqi; font-family: var(--font-mono); font-size: 1.0cqi; opacity: 0.7; }
+  .slide.appendix .foot { color: var(--current); opacity: 1; }
+  .cols { display: grid; gap: 2.4cqi; align-items: start; min-width: 0; }
+  .cols > * { min-width: 0; }
+  .cols.even { align-items: stretch; }
+  .slide > * { min-width: 0; }
+  .cols-2 { grid-template-columns: 1fr 1fr; }
+  .cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+  .cols-32 { grid-template-columns: 3fr 2fr; }
+  .cols-23 { grid-template-columns: 2fr 3fr; }
+  .cols-21 { grid-template-columns: 2fr 1fr; }
+  .card { border: 1px solid var(--rule-light); background: #fff; border-radius: 4px; padding: 1.4cqi 1.6cqi; }
+  .slide.dark .card { background: rgba(4, 18, 46, 0.35); border-color: var(--rule-dark); }
+  .card h4 { margin: 0 0 0.3em; font-size: 1.05em; font-weight: 600; }
+  .slide.dark .card h4 { color: var(--foam); }
+  .slide.light .card h4 { color: var(--current); }
+  .card ul { padding-left: 1.05em; }
+  .stat { display: grid; gap: 0.15em; }
+  .stat .v { font-family: var(--font-mono); font-size: 2.6cqi; font-weight: 500; line-height: 1.1; }
+  .slide.light .stat .v { color: var(--open-water); }
+  .slide.dark .stat .v { color: var(--foam); }
+  table { border-collapse: collapse; width: 100%; table-layout: auto; word-break: normal; }
+  th, td { text-align: left; vertical-align: top; padding: 0.35em 0.6em; border-bottom: 1px solid var(--rule-light); }
+  .slide.dark th, .slide.dark td { border-bottom-color: var(--rule-dark); }
+  th { font-weight: 600; }
+  .slide.light th { color: var(--open-water); background: var(--sky); }
+  .slide.dark th { color: var(--haze); background: rgba(4,18,46,0.4); }
+  .pill { display: inline-block; font-family: var(--font-mono); font-size: 0.78em; padding: 0.1em 0.5em; border-radius: 3px; line-height: 1.35; white-space: nowrap; }
+  .p-part { background: #fdf1c2; color: #6b4f00; }
+  .p-full { background: #defbe6; color: #0e5a24; }
+  .slide .mt { margin-top: 0.6em; }
+  .quote { border-left: 4px solid var(--foam); padding-left: 1.2cqi; font-style: italic; }
+  .slide.light .quote { border-left-color: var(--signal); }
+  .wordmark { font-family: var(--font-wordmark); letter-spacing: 0.22em; font-size: 3.6cqi; color: var(--paper); }
+  .title-line { font-family: var(--font-body); font-weight: 600; letter-spacing: 0; font-size: 3.2cqi; line-height: 1.25; max-width: 24ch; }
+  .subtitle { font-size: 1.35em; max-width: 46ch; color: var(--sky); }
+  .cover { display: flex; flex-direction: column; justify-content: center; flex: 1; gap: 2.2cqi; }
+  figure { margin: 0; }
+  figure svg { max-width: 100%; height: auto; display: block; }
+  figcaption { font-size: 0.85em; margin-top: 0.4em; }
+  .slide.light figcaption { color: var(--muted-light); }
+  .slide.dark figcaption { color: var(--muted-dark); }
+  .mapfig figcaption { margin-top: 0.9em; }
+  .fig-ba { width: 100%; max-width: 89cqi; margin: 0 auto; }
+  .fig-gate { width: 100%; max-width: 80cqi; margin: 0 auto; }
+  .mapfig { width: 100%; max-width: 85cqi; margin: 0 auto; }
+  .mapfig svg { width: 100%; height: auto; }
+  .phone-only { display: none; }
+  .shot { margin: 0; }
+  .shot img { display: block; width: 100%; height: auto; border-radius: 3px; }
+  .slide .shot figcaption { margin-top: 0.6em; color: var(--paper); }
+  .slide .shot figcaption b { color: var(--foam); }
+  .sizes { display: grid; grid-template-columns: max-content 1fr; column-gap: 3cqi; row-gap: 2.2cqi; align-items: center; }
+  .sizes .stat { display: contents; }
+  .sizes .range { margin-top: 0; }
+  .maplist { gap: 10px; }
+  .maplist .ml-hero { background: var(--signal); color: #fff; border-radius: 6px; padding: 10px 12px; }
+  .maplist .ml-hero b { display: block; font-size: 1.15em; }
+  .maplist .ml-grp { background: #fff; border-radius: 6px; padding: 8px 10px 10px; }
+  .maplist .ml-grp > b { color: var(--ink); }
+  .maplist .ml-cap { color: var(--muted-light); font-size: 0.9em; }
+  .maplist .ml-sub { opacity: 0.8; }
+  .maplist ul { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .maplist li { margin: 0; background: var(--sky); color: var(--ink); border-radius: 5px; padding: 2px 8px; font-size: 0.93em; max-width: none; }
+  .transcript { display: grid; gap: 0.6em; max-width: 58em; }
+  .line { background: #fff; border: 1px solid var(--rule-light); border-radius: 4px; padding: 0.5em 0.9em; }
+  .line .who { font-family: var(--font-mono); font-size: 0.82em; color: var(--muted-light); }
+  .line .what { margin-top: 0.1em; }
+  .line.held { border-left: 4px solid var(--watch); }
+  .line.admitted { border-left: 4px solid var(--all-clear); }
+  .five li::marker { font-family: var(--font-mono); color: var(--current); }
+  .wins li { max-width: 70ch; margin-top: 0.45em; }
+  .wins li:first-child { margin-top: 0; }
+  .wins b { color: var(--foam); }
+  .range { position: relative; height: 0.5em; background: var(--rule-light); border-radius: 2px; margin: 0.35em 0 0.2em; }
+  .range i { position: absolute; top: 0; bottom: 0; background: var(--signal); border-radius: 2px; }
+  .slide.appendix { gap: 1.1cqi; line-height: 1.28; }
+  .slide.appendix li { margin-top: 0.2em; max-width: none; }
+  .slide.appendix li:first-child { margin-top: 0; }
+  .slide.appendix p { max-width: none; }
+  .slide.appendix p + p { margin-top: 0.4em; }
+  .slide.appendix h3 + p, .slide.appendix h3 + ul { margin-top: 0; }
+  .slide.appendix * + h3 { margin-top: 0.5em; }
+  .body { flex: 1; display: flex; flex-direction: column; justify-content: safe center; gap: 1.6cqi; min-height: 0; }
+  .lg { font-size: 1.15em; }
+  .stats-lg .stat .v { font-size: 3.4cqi; }
+  .stats-lg .card h4 { min-height: 2.9em; }
+  table.planes th:nth-child(1) { width: 26%; }
+  table.planes th:nth-child(2) { width: 26%; }
+  table.planes th:nth-child(3), table.planes th:nth-child(4) { width: 12%; }
+  table.planes td, table.planes th { white-space: nowrap; }
+  .slide.appendix th, .slide.appendix td { padding: 0.2em 0.6em; }
+  table.funds th:nth-child(2) { width: 12%; }
+  table.funds th:nth-child(3) { width: 30%; }
+  .nav { position: fixed; right: 20px; top: calc(16px + env(safe-area-inset-top, 0px)); background: rgba(0, 17, 65, 0.92); color: var(--paper); border: 1px solid var(--rule-dark); border-radius: 999px; padding: 6px 14px; font-family: var(--font-mono); font-size: 12px; display: flex; gap: 12px; align-items: center; z-index: 5; }
+  .nav button { background: transparent; border: 1px solid var(--haze); color: var(--paper); border-radius: 999px; width: 28px; height: 28px; cursor: pointer; font-family: inherit; }
+  .nav button:focus-visible { outline: 2px solid var(--foam); outline-offset: 2px; }
+  .index { columns: 2; column-gap: 3cqi; font-size: 1.1em; list-style: none; padding-left: 0; }
+  .index li { break-inside: avoid; }
+  .index a { text-decoration: none; }
+  .index a:hover, .index a:focus-visible { text-decoration: underline; }
+  a { color: inherit; }
+  @media (max-width: 720px) {
+    .nav { top: auto; right: auto; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+    .slide { aspect-ratio: auto; min-height: 0; font-size: 14px; padding: 22px 18px 56px; gap: 14px; }
+    .slide.appendix { gap: 12px; }
+    .slide h2 { font-size: 19px; }
+    .slide h2.title-line, .title-line { font-size: 22px; }
+    .eyebrow { font-size: 10px; }
+    .stat .v { font-size: 26px; }
+    .wordmark { font-size: 22px; }
+    .foot { font-size: 10px; bottom: 14px; left: 18px; right: 18px; }
+    .foot span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cols-2, .cols-3, .cols-32, .cols-23, .cols-21 { grid-template-columns: 1fr; }
+    .index { columns: 1; }
+    .dbr { display: none; }
+    .tablewrap { max-width: 100%; overflow-x: auto; }
+    .fig-ba, .fig-gate, .mapfig { max-width: 100%; }
+    .desk-only { display: none; }
+    .phone-only { display: block; }
+    svg.phone-only { width: 100%; height: auto; }
+    .maplist.phone-only { display: grid; }
+    .sizes { grid-template-columns: 1fr; row-gap: 4px; }
+    .stats-lg .stat .v { font-size: 26px; }
+    .stats-lg .card h4 { min-height: 0; }
+    .sizes .l { margin-bottom: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+
+<div class="deck" id="deck">
+
+<section class="slide dark" id="s1" aria-label="Cover">
+  <div class="cover">
+    <div class="eyebrow">Pre-seed, Tel Aviv, September 2026</div>
+    <div class="wordmark">LANDFALL</div>
+    <h2 class="title-line">Landfall is the shared context layer for live incidents.</h2>
+    <p class="subtitle">Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where every finding lands, vetted.</p>
+    <p class="muted">Contact: jhonny@landfalls.ai · landfalls.ai</p>
+  </div>
+  <div class="foot"><span>landfalls.ai</span><span>1</span></div>
+</section>
+
+<section class="slide light" id="s2">
+  <div class="eyebrow">The problem</div>
+  <h2>An incident fragments along five lines, and shared context breaks with it</h2>
+  <div class="body lg">
+    <div class="cols cols-32">
+      <div>
+        <ol class="five">
+          <li><b>Channels:</b> Slack, Teams, Zoom, DMs.</li>
+          <li><b>Investigations:</b> private sessions in each responder's favorite harness (their coding agent); a pasted guess reads as fact.</li>
+          <li><b>Status:</b> managers interrupt responders for stale snapshots.</li>
+          <li><b>History:</b> postmortems are archaeology across closed laptops.</li>
+          <li><b>Memory:</b> each incident starts from zero.</li>
+        </ol>
+        <p class="mt"><b>About 8</b> people-hours per major incident at 250+ person companies (incident.io).</p>
+      </div>
+      <div class="card">
+        <h4>Field story</h4>
+        <p>At a large Israeli company, one responder's change fixed production; the incident-response postmortem could not reconstruct it.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · the problem</span><span>2</span></div>
+</section>
+
+<section class="slide light" id="s3">
+  <div class="eyebrow">Why now</div>
+  <h2>Three clocks started in twelve months; nobody owns the live incident's shared context</h2>
+  <div class="body lg stats-lg">
+    <div class="cols cols-3 even">
+      <div class="card">
+        <h4>Developers brought their favorite harness</h4>
+        <div class="stat"><span class="v">39%</span><span class="l">of professional developers use Claude Code at work, up from 18% in January (JetBrains, Aug 2026).</span></div>
+      </div>
+      <div class="card">
+        <h4>AI SRE tools go mainstream</h4>
+        <div class="stat"><span class="v">85%</span><span class="l">of enterprises on AI SRE (site reliability engineering) tools by 2029, from under 5% in 2025 (Gartner).</span></div>
+      </div>
+      <div class="card">
+        <h4>Shared context got funded for async work</h4>
+        <div class="stat"><span class="v">$55M</span><span class="l">into shared context in May 2026 (Dust, SageOx), async and project-scoped.</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · why now · sources: Appendix J</span><span>3</span></div>
+</section>
+
+<section class="slide dark" id="s4">
+  <div class="eyebrow">The solution</div>
+  <h2>Consolidation: one war room and one admitted context beside the channels people keep</h2>
+  <div class="body">
+    <p class="wide">Each responder's favorite harness joins the war room over MCP, the standard a coding agent uses to call outside tools. Every finding is staged; only admitted findings reach other agents and Grandbo, the context lake. Responders stay in their harness; the incident commander works in the room.</p>
+    <figure class="fig-ba">
+      <svg class="desk-only" viewBox="0 0 1020 200" role="img" aria-label="Before: three channels and three private harness sessions with no connections between them. After: the harnesses feed one war room through the admission gate, where every finding is staged; the room posts approved updates back to Slack and Teams today; Slack messages enter the room's timeline only, attributed and outside the shared context, by Jan 2027; the Zoom bridge is unchanged beside the room.">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">
+          <text x="170" y="18" text-anchor="middle">Today</text>
+          <text x="600" y="18" text-anchor="middle">With Landfall</text>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2">
+          <rect x="20" y="36" width="140" height="28" rx="3"/><rect x="20" y="74" width="140" height="28" rx="3"/><rect x="20" y="112" width="140" height="28" rx="3"/>
+          <rect x="180" y="36" width="140" height="28" rx="3" stroke-dasharray="4 3"/><rect x="180" y="74" width="140" height="28" rx="3" stroke-dasharray="4 3"/><rect x="180" y="112" width="140" height="28" rx="3" stroke-dasharray="4 3"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="13">
+          <text x="90" y="55" text-anchor="middle">Slack channel</text><text x="90" y="93" text-anchor="middle">Teams thread</text><text x="90" y="131" text-anchor="middle">Zoom bridge</text>
+          <text x="250" y="55" text-anchor="middle">Maya's Claude Code</text><text x="250" y="93" text-anchor="middle">Omer's Cursor</text><text x="250" y="131" text-anchor="middle">Dan's Codex</text>
+          <text x="170" y="172" text-anchor="middle" opacity="0.8">nothing connects them</text>
+        </g>
+        <line x1="345" y1="10" x2="345" y2="150" stroke="currentColor" stroke-width="1" opacity="0.35"/>
+        <g stroke="currentColor" fill="none" stroke-width="1.2">
+          <rect x="370" y="36" width="140" height="28" rx="3" stroke-dasharray="4 3"/><rect x="370" y="74" width="140" height="28" rx="3" stroke-dasharray="4 3"/><rect x="370" y="112" width="140" height="28" rx="3" stroke-dasharray="4 3"/>
+          <rect x="600" y="36" width="230" height="104" rx="5" stroke="#3ddbd9" stroke-width="2"/>
+          <rect x="535" y="76" width="42" height="24" rx="3" stroke="#f1c21b" stroke-width="1.6" fill="#001141"/>
+          <rect x="870" y="36" width="120" height="28" rx="3"/><rect x="870" y="74" width="120" height="28" rx="3"/>
+        </g>
+        <rect x="870" y="112" width="120" height="28" rx="3" stroke="currentColor" fill="none" stroke-width="1.2" opacity="0.4"/>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="13">
+          <text x="440" y="55" text-anchor="middle">Claude Code</text><text x="440" y="93" text-anchor="middle">Cursor</text><text x="440" y="131" text-anchor="middle">Codex</text>
+          <text x="715" y="58" text-anchor="middle" font-weight="600" font-size="14">War room</text>
+          <text x="715" y="77" text-anchor="middle">one timeline, one shared context</text>
+          <text x="715" y="95" text-anchor="middle">Grandbo · dashboard</text>
+          <text x="715" y="113" text-anchor="middle">postmortem headline</text>
+          <text x="715" y="131" text-anchor="middle">from admitted findings</text>
+          <text x="556" y="93" text-anchor="middle" fill="#f1c21b">gate</text>
+          <text x="930" y="55" text-anchor="middle">Slack channel</text><text x="930" y="93" text-anchor="middle">Teams thread</text>
+          <text x="930" y="131" text-anchor="middle" opacity="0.5">Zoom bridge</text>
+          <text x="930" y="152" text-anchor="middle" font-size="11" opacity="0.7">unchanged;</text>
+          <text x="930" y="167" text-anchor="middle" font-size="11" opacity="0.7">the call stays where it is</text>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2" marker-end="url(#ah)">
+          <path d="M510,50 C524,50 521,84 535,84"/><path d="M510,88 L535,88"/><path d="M510,126 C524,126 521,92 535,92"/>
+          <path d="M577,88 L600,88"/>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#ah)">
+          <path d="M830,50 L870,50"/><path d="M830,88 L870,88"/>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2" stroke-dasharray="2 3" opacity="0.6" marker-end="url(#ah)">
+          <path d="M990,58 L1006,58 L1006,178 L715,178 L715,142"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Mono, monospace" font-size="13">
+          <text x="850" y="30" text-anchor="middle">approved updates out (today)</text>
+          <text x="760" y="194" text-anchor="middle" opacity="0.8">Slack messages in, timeline only (Jan 2027)</text>
+          <text x="440" y="172" text-anchor="middle">findings in, staged (today)</text>
+        </g>
+      </svg>
+      <svg class="phone-only" viewBox="0 0 380 432" role="img" aria-label="With Landfall: Claude Code, Cursor and Codex send findings through the gate, staged, into one war room with one timeline and one shared context, Grandbo and the dashboard, and a postmortem headline from admitted findings. Approved updates go out to Slack and Teams today; Slack messages come into the timeline only by Jan 2027; the Zoom bridge is unchanged.">
+        <defs><marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <text x="190" y="16" text-anchor="middle" fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">With Landfall</text>
+        <g stroke="currentColor" fill="none" stroke-width="1.2" stroke-dasharray="4 3">
+          <rect x="16" y="28" width="110" height="28" rx="3"/><rect x="135" y="28" width="110" height="28" rx="3"/><rect x="254" y="28" width="110" height="28" rx="3"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="13" text-anchor="middle">
+          <text x="71" y="47">Claude Code</text><text x="190" y="47">Cursor</text><text x="309" y="47">Codex</text>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2" marker-end="url(#ahp)">
+          <path d="M71,56 C71,78 180,72 181,94"/><path d="M190,56 L190,94"/><path d="M309,56 C309,78 200,72 199,94"/>
+        </g>
+        <rect x="169" y="94" width="42" height="24" rx="3" stroke="#f1c21b" stroke-width="1.6" fill="#001141"/>
+        <text x="190" y="111" text-anchor="middle" fill="#f1c21b" font-family="IBM Plex Sans, sans-serif" font-size="13">gate</text>
+        <g fill="currentColor" font-family="IBM Plex Mono, monospace" font-size="12">
+          <text x="222" y="106">findings in,</text><text x="222" y="120">staged (today)</text>
+        </g>
+        <path d="M190,118 L190,138" stroke="currentColor" fill="none" stroke-width="1.2" marker-end="url(#ahp)"/>
+        <rect x="36" y="138" width="308" height="106" rx="5" stroke="#3ddbd9" stroke-width="2" fill="none"/>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="13" text-anchor="middle">
+          <text x="190" y="160" font-weight="600" font-size="14">War room</text>
+          <text x="190" y="179">one timeline, one shared context</text>
+          <text x="190" y="197">Grandbo · dashboard</text>
+          <text x="190" y="215">postmortem headline</text>
+          <text x="190" y="233">from admitted findings</text>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#ahp)">
+          <path d="M80,244 L80,290"/><path d="M300,244 L300,290"/>
+        </g>
+        <path d="M130,290 L130,246" stroke="currentColor" fill="none" stroke-width="1.2" stroke-dasharray="2 3" opacity="0.6" marker-end="url(#ahp)"/>
+        <g stroke="currentColor" fill="none" stroke-width="1.2">
+          <rect x="26" y="290" width="150" height="28" rx="3"/><rect x="204" y="290" width="150" height="28" rx="3"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="13" text-anchor="middle">
+          <text x="101" y="309">Slack channel</text><text x="279" y="309">Teams thread</text>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2">
+          <path d="M26,342 L50,342" stroke-dasharray="5 3"/>
+          <path d="M26,362 L50,362" stroke-dasharray="2 3" opacity="0.6"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Mono, monospace" font-size="12">
+          <text x="58" y="346">approved updates out (today)</text>
+          <text x="58" y="366" opacity="0.8">Slack messages in, timeline only (Jan 2027)</text>
+        </g>
+        <rect x="26" y="384" width="150" height="28" rx="3" stroke="currentColor" fill="none" stroke-width="1.2" opacity="0.4"/>
+        <text x="101" y="403" text-anchor="middle" fill="currentColor" opacity="0.5" font-family="IBM Plex Sans, sans-serif" font-size="13">Zoom bridge</text>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="11" opacity="0.7">
+          <text x="188" y="396">unchanged;</text><text x="188" y="410">the call stays where it is</text>
+        </g>
+      </svg>
+    </figure>
+  </div>
+  <div class="foot"><span>Landfall · the solution</span><span>4</span></div>
+</section>
+
+<section class="slide light" id="s5">
+  <div class="eyebrow">How it works</div>
+  <h2>What enters the shared context: agents vote too, humans carry more weight</h2>
+  <div class="body">
+    <figure class="fig-gate">
+      <svg class="desk-only" viewBox="0 -6 1000 186" role="img" aria-label="Findings from any source, a responder's harness, Beacon, any agent you run over MCP, or a person, are staged. Distinct voices corroborate them: agents vote too, and humans carry more weight. Admitted findings become the shared context, and only admitted context reaches every agent's brief, the manager brief, the postmortem headline and Grandbo. Removal: the author's retraction, or two voices including a human; a human override always wins.">
+        <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <g stroke="currentColor" fill="none" stroke-width="1.2">
+          <rect x="10" y="14" width="230" height="26" rx="3"/><rect x="10" y="48" width="230" height="26" rx="3"/><rect x="10" y="82" width="230" height="26" rx="3"/><rect x="10" y="116" width="230" height="26" rx="3"/>
+          <rect x="270" y="30" width="170" height="100" rx="4" stroke-dasharray="5 3"/>
+          <rect x="600" y="30" width="180" height="100" rx="4" stroke="#0043ce" stroke-width="2"/>
+          <rect x="822" y="14" width="175" height="26" rx="3"/><rect x="822" y="48" width="175" height="26" rx="3"/><rect x="822" y="82" width="175" height="26" rx="3"/><rect x="822" y="116" width="175" height="26" rx="3"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="14">
+          <text x="125" y="32" text-anchor="middle">A responder's harness</text><text x="125" y="66" text-anchor="middle">Beacon, the room's AI agent</text><text x="125" y="100" text-anchor="middle">Any agent you run, over MCP</text><text x="125" y="134" text-anchor="middle">A person in the room</text>
+          <text x="355" y="68" text-anchor="middle" font-weight="600" font-size="15">Staged</text><text x="355" y="88" text-anchor="middle">visible to people</text><text x="355" y="106" text-anchor="middle">no other agent sees it</text>
+          <text x="690" y="74" text-anchor="middle" font-weight="600" font-size="15" fill="#0043ce">Admitted</text><text x="690" y="94" text-anchor="middle">the shared context</text>
+          <text x="909" y="32" text-anchor="middle">every agent's brief</text><text x="909" y="66" text-anchor="middle">the manager brief</text><text x="909" y="100" text-anchor="middle">postmortem headline</text><text x="909" y="134" text-anchor="middle">Grandbo, human-accepted</text>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2" marker-end="url(#ah2)">
+          <path d="M240,27 C255,27 255,62 270,62"/><path d="M240,61 C255,61 255,74 270,74"/><path d="M240,95 C255,95 255,86 270,86"/><path d="M240,129 C255,129 255,98 270,98"/>
+          <path d="M440,80 L600,80"/>
+          <path d="M780,68 C800,68 800,27 822,27"/><path d="M780,76 C800,76 800,61 822,61"/><path d="M780,84 C800,84 800,95 822,95"/><path d="M780,92 C800,92 800,129 822,129"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Mono, monospace" font-size="14">
+          <text x="255" y="10" text-anchor="middle">shares</text>
+          <text x="520" y="70" text-anchor="middle">voices corroborate</text>
+          <text x="520" y="100" text-anchor="middle" fill="#0043ce">humans carry</text>
+          <text x="520" y="116" text-anchor="middle" fill="#0043ce">more weight</text>
+          <text x="690" y="150" text-anchor="middle">admitted only</text>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="14" opacity="0.85">
+          <text x="10" y="175" text-anchor="start">Removal: the author's retraction, or two voices including a human.</text>
+          <text x="997" y="175" text-anchor="end" font-weight="600">A human override always wins.</text>
+        </g>
+      </svg>
+      <svg class="phone-only" viewBox="0 0 360 584" role="img" aria-label="Findings from any source, a responder's harness, Beacon, any agent you run over MCP, or a person, are staged: visible to people, and no other agent sees them. Voices corroborate them: agents vote too, and humans carry more weight. Admitted findings become the shared context, and only admitted context reaches every agent's brief, the manager brief, the postmortem headline and Grandbo. Removal: the author's retraction, or two voices including a human; a human override always wins.">
+        <defs><marker id="ah2p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+        <g stroke="currentColor" fill="none" stroke-width="1.2">
+          <rect x="30" y="4" width="300" height="26" rx="3"/><rect x="30" y="36" width="300" height="26" rx="3"/><rect x="30" y="68" width="300" height="26" rx="3"/><rect x="30" y="100" width="300" height="26" rx="3"/>
+          <rect x="95" y="160" width="170" height="74" rx="4" stroke-dasharray="5 3"/>
+          <rect x="95" y="296" width="170" height="60" rx="4" stroke="#0043ce" stroke-width="2"/>
+          <rect x="30" y="392" width="300" height="26" rx="3"/><rect x="30" y="424" width="300" height="26" rx="3"/><rect x="30" y="456" width="300" height="26" rx="3"/><rect x="30" y="488" width="300" height="26" rx="3"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="14" text-anchor="middle">
+          <text x="180" y="22">A responder's harness</text><text x="180" y="54">Beacon, the room's AI agent</text><text x="180" y="86">Any agent you run, over MCP</text><text x="180" y="118">A person in the room</text>
+          <text x="180" y="186" font-weight="600" font-size="15">Staged</text><text x="180" y="206">visible to people</text><text x="180" y="224">no other agent sees it</text>
+          <text x="180" y="322" font-weight="600" font-size="15" fill="#0043ce">Admitted</text><text x="180" y="342">the shared context</text>
+          <text x="180" y="410">every agent's brief</text><text x="180" y="442">the manager brief</text><text x="180" y="474">postmortem headline</text><text x="180" y="506">Grandbo, human-accepted</text>
+        </g>
+        <g stroke="currentColor" fill="none" stroke-width="1.2" marker-end="url(#ah2p)">
+          <path d="M180,126 L180,160"/><path d="M180,234 L180,296"/><path d="M180,356 L180,392"/>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Mono, monospace" font-size="14">
+          <text x="190" y="148">shares</text>
+          <text x="170" y="262" text-anchor="end">voices corroborate</text>
+          <text x="190" y="262" fill="#0043ce">humans carry</text>
+          <text x="190" y="279" fill="#0043ce">more weight</text>
+          <text x="190" y="379">admitted only</text>
+        </g>
+        <g fill="currentColor" font-family="IBM Plex Sans, sans-serif" font-size="14" text-anchor="middle" opacity="0.85">
+          <text x="180" y="540">Removal: the author's retraction,</text>
+          <text x="180" y="558">or two voices including a human.</text>
+          <text x="180" y="580" font-weight="600">A human override always wins.</text>
+        </g>
+      </svg>
+    </figure>
+    <ul class="wide">
+      <li>An agent's vote, a corroboration or a contest, is one voice, like a person's. Its stated confidence is shown and never counted.</li>
+      <li>A plain observation needs a human in the chain unless an admin turns on autonomous mode (off by default) and enough agents agree; anything above it always does.</li>
+      <li>Root causes, suggested actions and findings contradicting admitted context need an organization member.</li>
+    </ul>
+  </div>
+  <div class="foot"><span>Landfall · how it works · the rule from the code: Appendix B</span><span>5</span></div>
+</section>
+
+<section class="slide light" id="s6">
+  <div class="eyebrow">The moment</div>
+  <h2>The moment we build toward: two harnesses share one admitted finding, nothing pasted</h2>
+  <div class="body">
+    <div class="transcript">
+      <div class="line held"><div class="who">Maya · Claude Code · 14:41</div><div class="what">2 of 6 load-balancer targets unhealthy since the 14:32 deploy. <span class="pill p-part">observation · staged</span></div></div>
+      <div class="line admitted"><div class="who">Noa · incident commander · 14:44</div><div class="what">Checks the console; corroborates on the Context tab. <span class="pill p-full">admitted</span></div></div>
+      <div class="line"><div class="who">Omer · Cursor · 14:52</div><div class="what">His agent's brief carries it; straight to the deploy.</div></div>
+      <div class="line"><div class="who">Manager · Claude on a phone · 15:01</div><div class="what">"What's burning?" answered from admitted context; nobody interrupted.</div></div>
+    </div>
+    <p class="muted wide">Run internally on 28 Sep: Claude Code and Codex in one real alert room, one finding admitted, Codex received it. Both harnesses and both accounts were the founder's; two responders is the first pilot.</p>
+  </div>
+  <div class="foot"><span>Landfall · the moment</span><span>6</span></div>
+</section>
+
+<section class="slide dark" id="s7">
+  <div class="eyebrow">Product today</div>
+  <h2>Consolidation ships for harnesses; channels and the status link come next</h2>
+  <div class="body lg">
+    <figure class="card shot">
+      <picture>
+        <source media="(max-width: 720px)" width="287" height="122" srcset="data:image/webp;base64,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">
+        <img src="data:image/webp;base64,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" width="578" height="60" alt="The Context tab of a scripted test room: one staged finding raised by a test agent, needing one corroboration and a human in the chain.">
+      </picture>
+      <figcaption><b>Ships today</b> (above, a scripted test room): the war room, gate on by default; six harnesses via one CLI; Beacon; Grandbo; the postmortem headline from admitted findings.</figcaption>
+    </figure>
+    <div class="cols cols-2 even">
+      <div class="card">
+        <h4>Limits</h4><ul>
+          <li>Live rooms so far: Claude Code only</li>
+          <li>Slack, Teams: outbound, off by default</li>
+          <li>No Zoom or Meet</li>
+          <li>macOS app: unsigned</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>Next</h4><ul>
+          <li>Jan 2027: member join by URL, Slack inbound, status link</li>
+          <li>Q1 2027: Windows CLI, signed macOS app, AI SRE input</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · product today · security posture: Appendix C · the three builds: Appendix H</span><span>7</span></div>
+</section>
+
+<section class="slide light" id="s8">
+  <div class="eyebrow">Market map</div>
+  <h2>Six markets touch the incident. Only Landfall vets findings across vendors.</h2>
+  <div class="body">
+    <figure class="mapfig">
+  <svg class="desk-only" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1176 520" role="img" aria-label="Market map. Top row: channels where people talk, Claude Tag among them, and each responder's own harness. Middle row: AI SRE products, Kosmos, incident.io AI SRE, Rootly AI SRE and PagerDuty AI among them, give the first direction on the left, Landfall in the centre holds one admitted context for many responders and many harnesses during the live incident, and incident coordination and on-call platforms run alongside on the right. Bottom row: async shared-context products for project work, and agent memory infrastructure as a component." font-family="IBM Plex Sans, sans-serif">
+<rect x="0" y="0" width="432" height="112" rx="8" fill="#ffffff"/>
+<text x="20" y="36" font-size="16" font-weight="600" fill="#04122e">Channels</text>
+<text x="100" y="36" font-size="13" fill="#04122e" fill-opacity="0.6">where people talk</text>
+<rect x="20" y="56" width="58" height="32" rx="6" fill="#d0e2ff"/>
+<text x="49" y="77" text-anchor="middle" font-size="14" fill="#04122e">Slack</text>
+<rect x="86" y="56" width="65" height="32" rx="6" fill="#d0e2ff"/>
+<text x="118.5" y="77" text-anchor="middle" font-size="14" fill="#04122e">Teams</text>
+<rect x="159" y="56" width="60" height="32" rx="6" fill="#d0e2ff"/>
+<text x="189" y="77" text-anchor="middle" font-size="14" fill="#04122e">Zoom</text>
+<rect x="227" y="56" width="56" height="32" rx="6" fill="#d0e2ff"/>
+<text x="255" y="77" text-anchor="middle" font-size="14" fill="#04122e">Meet</text>
+<rect x="291" y="56" width="93" height="32" rx="6" fill="#d0e2ff"/>
+<text x="337.5" y="77" text-anchor="middle" font-size="14" fill="#04122e">Claude Tag</text>
+<rect x="456" y="0" width="720" height="112" rx="8" fill="#ffffff"/>
+<text x="476" y="36" font-size="16" font-weight="600" fill="#04122e">Harnesses</text>
+<text x="564" y="36" font-size="13" fill="#04122e" fill-opacity="0.6">each responder's own</text>
+<rect x="476" y="56" width="104" height="32" rx="6" fill="#d0e2ff"/>
+<text x="528" y="77" text-anchor="middle" font-size="14" fill="#04122e">Claude Code</text>
+<rect x="588" y="56" width="64" height="32" rx="6" fill="#d0e2ff"/>
+<text x="620" y="77" text-anchor="middle" font-size="14" fill="#04122e">Codex</text>
+<rect x="660" y="56" width="66" height="32" rx="6" fill="#d0e2ff"/>
+<text x="693" y="77" text-anchor="middle" font-size="14" fill="#04122e">Cursor</text>
+<rect x="734" y="56" width="77" height="32" rx="6" fill="#d0e2ff"/>
+<text x="772.5" y="77" text-anchor="middle" font-size="14" fill="#04122e">VS Code</text>
+<rect x="819" y="56" width="123" height="32" rx="6" fill="#d0e2ff"/>
+<text x="880.5" y="77" text-anchor="middle" font-size="14" fill="#04122e">Claude Desktop</text>
+<rect x="950" y="56" width="81" height="32" rx="6" fill="#d0e2ff"/>
+<text x="990.5" y="77" text-anchor="middle" font-size="14" fill="#04122e">Windsurf</text>
+<rect x="0" y="144" width="432" height="232" rx="8" fill="#ffffff"/>
+<text x="20" y="180" font-size="16" font-weight="600" fill="#04122e">AI SRE</text>
+<text x="82" y="180" font-size="13" fill="#04122e" fill-opacity="0.6">the first direction</text>
+<rect x="20" y="200" width="96" height="32" rx="6" fill="#d0e2ff"/>
+<text x="68" y="221" text-anchor="middle" font-size="14" fill="#04122e">Bits AI SRE</text>
+<rect x="124" y="200" width="75" height="32" rx="6" fill="#d0e2ff"/>
+<text x="161.5" y="221" text-anchor="middle" font-size="14" fill="#04122e">Resolve</text>
+<rect x="207" y="200" width="82" height="32" rx="6" fill="#d0e2ff"/>
+<text x="248" y="221" text-anchor="middle" font-size="14" fill="#04122e">Traversal</text>
+<rect x="297" y="200" width="60" height="32" rx="6" fill="#d0e2ff"/>
+<text x="327" y="221" text-anchor="middle" font-size="14" fill="#04122e">Cleric</text>
+<rect x="20" y="240" width="69" height="32" rx="6" fill="#d0e2ff"/>
+<text x="54.5" y="261" text-anchor="middle" font-size="14" fill="#04122e">NOFire</text>
+<rect x="97" y="240" width="97" height="32" rx="6" fill="#d0e2ff"/>
+<text x="145.5" y="261" text-anchor="middle" font-size="14" fill="#04122e">Wild Moose</text>
+<rect x="202" y="240" width="82" height="32" rx="6" fill="#d0e2ff"/>
+<text x="243" y="261" text-anchor="middle" font-size="14" fill="#04122e">Komodor</text>
+<rect x="292" y="240" width="75" height="32" rx="6" fill="#d0e2ff"/>
+<text x="329.5" y="261" text-anchor="middle" font-size="14" fill="#04122e">Kosmos</text>
+<rect x="20" y="280" width="91" height="32" rx="6" fill="#d0e2ff"/>
+<text x="65.5" y="301" text-anchor="middle" font-size="14" fill="#04122e">DataAgent</text>
+<rect x="119" y="280" width="130" height="32" rx="6" fill="#d0e2ff"/>
+<text x="184" y="301" text-anchor="middle" font-size="14" fill="#04122e">Azure SRE Agent</text>
+<rect x="257" y="280" width="146" height="32" rx="6" fill="#d0e2ff"/>
+<text x="330" y="301" text-anchor="middle" font-size="14" fill="#04122e">AWS DevOps Agent</text>
+<rect x="20" y="320" width="136" height="32" rx="6" fill="#d0e2ff"/>
+<text x="88" y="341" text-anchor="middle" font-size="14" fill="#04122e">incident.io AI SRE</text>
+<rect x="164" y="320" width="113" height="32" rx="6" fill="#d0e2ff"/>
+<text x="220.5" y="341" text-anchor="middle" font-size="14" fill="#04122e">Rootly AI SRE</text>
+<rect x="285" y="320" width="106" height="32" rx="6" fill="#d0e2ff"/>
+<text x="338" y="341" text-anchor="middle" font-size="14" fill="#04122e">PagerDuty AI</text>
+<rect x="792" y="144" width="384" height="232" rx="8" fill="#ffffff"/>
+<text x="812" y="180" font-size="16" font-weight="600" fill="#04122e">Coordination and on-call</text>
+<text x="1005" y="180" font-size="13" fill="#04122e" fill-opacity="0.6">runs alongside</text>
+<rect x="812" y="200" width="90" height="32" rx="6" fill="#d0e2ff"/>
+<text x="857" y="221" text-anchor="middle" font-size="14" fill="#04122e">incident.io</text>
+<rect x="910" y="200" width="64" height="32" rx="6" fill="#d0e2ff"/>
+<text x="942" y="221" text-anchor="middle" font-size="14" fill="#04122e">Rootly</text>
+<rect x="982" y="200" width="99" height="32" rx="6" fill="#d0e2ff"/>
+<text x="1031.5" y="221" text-anchor="middle" font-size="14" fill="#04122e">FireHydrant</text>
+<rect x="812" y="240" width="90" height="32" rx="6" fill="#d0e2ff"/>
+<text x="857" y="261" text-anchor="middle" font-size="14" fill="#04122e">PagerDuty</text>
+<rect x="910" y="240" width="172" height="32" rx="6" fill="#d0e2ff"/>
+<text x="996" y="261" text-anchor="middle" font-size="14" fill="#04122e">Datadog Incident Mgmt</text>
+<rect x="812" y="280" width="112" height="32" rx="6" fill="#d0e2ff"/>
+<text x="868" y="301" text-anchor="middle" font-size="14" fill="#04122e">Atlassian JSM</text>
+<rect x="932" y="280" width="99" height="32" rx="6" fill="#d0e2ff"/>
+<text x="981.5" y="301" text-anchor="middle" font-size="14" fill="#04122e">ServiceNow</text>
+<rect x="1039" y="280" width="103" height="32" rx="6" fill="#d0e2ff"/>
+<text x="1090.5" y="301" text-anchor="middle" font-size="14" fill="#04122e">Grafana IRM</text>
+<rect x="456" y="144" width="312" height="232" rx="8" fill="#0f62fe"/>
+<text x="476" y="226" font-size="20" font-weight="600" fill="#ffffff">Landfall</text>
+<text x="476" y="254" font-size="16" fill="#ffffff">Many responders, many harnesses,</text>
+<text x="476" y="276" font-size="16" fill="#ffffff">one admitted context</text>
+<text x="476" y="298" font-size="16" fill="#ffffff">during the live incident.</text>
+<g opacity="0.8">
+<rect x="0" y="408" width="768" height="112" rx="8" fill="#ffffff"/>
+<text x="20" y="444" font-size="16" font-weight="600" fill="#04122e">Async shared context</text>
+<text x="194" y="444" font-size="13" fill="#04122e" fill-opacity="0.75">project work</text>
+<rect x="20" y="464" width="53" height="32" rx="6" fill="#d0e2ff"/>
+<text x="46.5" y="485" text-anchor="middle" font-size="14" fill="#04122e">Dust</text>
+<rect x="81" y="464" width="86" height="32" rx="6" fill="#d0e2ff"/>
+<text x="124" y="485" text-anchor="middle" font-size="14" fill="#04122e">Glen (YC)</text>
+<rect x="175" y="464" width="72" height="32" rx="6" fill="#d0e2ff"/>
+<text x="211" y="485" text-anchor="middle" font-size="14" fill="#04122e">SageOx</text>
+<rect x="255" y="464" width="61" height="32" rx="6" fill="#d0e2ff"/>
+<text x="285.5" y="485" text-anchor="middle" font-size="14" fill="#04122e">Glean</text>
+<rect x="792" y="408" width="384" height="112" rx="8" fill="#ffffff"/>
+<text x="812" y="444" font-size="16" font-weight="600" fill="#04122e">Memory infrastructure</text>
+<text x="989" y="444" font-size="13" fill="#04122e" fill-opacity="0.75">a component</text>
+<rect x="812" y="464" width="65" height="32" rx="6" fill="#d0e2ff"/>
+<text x="844.5" y="485" text-anchor="middle" font-size="14" fill="#04122e">mem0</text>
+<rect x="885" y="464" width="56" height="32" rx="6" fill="#d0e2ff"/>
+<text x="913" y="485" text-anchor="middle" font-size="14" fill="#04122e">Letta</text>
+<rect x="949" y="464" width="48" height="32" rx="6" fill="#d0e2ff"/>
+<text x="973" y="485" text-anchor="middle" font-size="14" fill="#04122e">Zep</text>
+</g>
+</svg>
+      <div class="maplist phone-only" role="group" aria-label="Market map: Landfall first, then the six markets that touch the incident and the products in each">
+        <div class="ml-hero"><b>Landfall</b>Many responders, many harnesses, one admitted context during the live incident.</div>
+        <div class="ml-grp"><b>Channels</b> <span class="ml-cap">where people talk</span><ul><li>Slack</li><li>Teams</li><li>Zoom</li><li>Meet</li><li>Claude Tag</li></ul></div>
+        <div class="ml-grp"><b>Harnesses</b> <span class="ml-cap">each responder's own</span><ul><li>Claude Code</li><li>Codex</li><li>Cursor</li><li>VS Code</li><li>Claude Desktop</li><li>Windsurf</li></ul></div>
+        <div class="ml-grp"><b>AI SRE</b> <span class="ml-cap">the first direction</span><ul><li>Bits AI SRE</li><li>Resolve</li><li>Traversal</li><li>Cleric</li><li>NOFire</li><li>Wild Moose</li><li>Komodor</li><li>Kosmos</li><li>DataAgent</li><li>Azure SRE Agent</li><li>AWS DevOps Agent</li><li>incident.io AI SRE</li><li>Rootly AI SRE</li><li>PagerDuty AI</li></ul></div>
+        <div class="ml-grp"><b>Coordination and on-call</b> <span class="ml-cap">runs alongside</span><ul><li>incident.io</li><li>Rootly</li><li>FireHydrant</li><li>PagerDuty</li><li>Datadog Incident Mgmt</li><li>Atlassian JSM</li><li>ServiceNow</li><li>Grafana IRM</li></ul></div>
+        <div class="ml-grp ml-sub"><b>Async shared context</b> <span class="ml-cap">project work</span><ul><li>Dust</li><li>Glen (YC)</li><li>SageOx</li><li>Glean</li></ul></div>
+        <div class="ml-grp ml-sub"><b>Memory infrastructure</b> <span class="ml-cap">a component</span><ul><li>mem0</li><li>Letta</li><li>Zep</li></ul></div>
+      </div>
+    </figure>
+  </div>
+  <div class="foot"><span>Landfall · market map · competitors: Appendices D and E</span><span>8</span></div>
+</section>
+
+<section class="slide dark" id="s9">
+  <div class="eyebrow">Why Landfall wins</div>
+  <h2>Built neutral: one shared context for every vendor's agent</h2>
+  <div class="body lg">
+    <ol class="wins">
+      <li><b>Neutral.</b> No telemetry, paging or model vendor to protect; Landfall never approves or executes a change.</li>
+      <li><b>Every responder's harness in one attributed room.</b> Claude Tag is one Claude; incident.io posts unstaged; Glen is async.</li>
+      <li><b>A gate before any other agent's context.</b> Datadog labels only its own agent's hypotheses.</li>
+      <li><b>Postmortem headline and Grandbo take admitted findings only.</b></li>
+      <li><b>Complementary to the AI SREs.</b> They give the first direction; Landfall owns the multi-responder phase.</li>
+    </ol>
+  </div>
+  <div class="foot"><span>Landfall · why Landfall wins · plane by plane: Appendix D</span><span>9</span></div>
+</section>
+
+<section class="slide light" id="s10">
+  <div class="eyebrow">Market size</div>
+  <h2>Shared context beside the pager: $100M a year at 3,500 to 6,000 organizations</h2>
+  <div class="body stats-lg">
+    <div class="sizes">
+      <div class="stat"><span class="v">$1.1B to $1.8B</span><div><div class="range" aria-hidden="true"><i style="left:54.6%;width:37.8%"></i></div><span class="l">TAM (total addressable market): an estimated 65,000 on-call organizations, $16,800 account to $28.4k blend</span></div></div>
+      <div class="stat"><span class="v">$0.62B to $1.05B</span><div><div class="range" aria-hidden="true"><i style="left:31.1%;width:21.5%"></i></div><span class="l">SAM (serviceable addressable market): about 37,000 in English-speaking markets and Israel</span></div></div>
+      <div class="stat"><span class="v">$252M to $483M</span><div><div class="range" aria-hidden="true"><i style="left:12.6%;width:11.6%"></i></div><span class="l">beachhead: 15,000 to 17,000 organizations, assumed harness-heavy, outside incident.io, Rootly, FireHydrant and Datadog Incident Mgmt</span></div></div>
+    </div>
+    <p class="muted wide">Past $100M: agents read a service's admitted findings before changing it (Appendix F).</p>
+  </div>
+  <div class="foot"><span>Landfall · market size · method: Appendix F</span><span>10</span></div>
+</section>
+
+<section class="slide dark" id="s11">
+  <div class="eyebrow">Business model</div>
+  <h2>Guests join free; the organization pays for one shared context</h2>
+  <div class="body lg">
+    <div class="cols cols-3">
+      <div class="card"><h4>Free</h4><p>Any invited guest joins one war room from their favorite harness.</p></div>
+      <div class="card"><h4>Team</h4><p>$20 per responder seat a month, ten-seat minimum, plus a $3,000 to $12,000 platform fee by seat count.</p></div>
+      <div class="card"><h4>Expansion</h4><p>Viewer seats at $3 to $5 a month once the status link ships.</p></div>
+    </div>
+    <p class="wide">Reference account: 45 responders, 30 on rotation plus a 15-person NOC (network operations center): <b class="num">$16,800</b>&nbsp;a&nbsp;year.</p>
+  </div>
+  <div class="foot"><span>Landfall · business model · the blend: Appendix F · seats: Appendix H</span><span>11</span></div>
+</section>
+
+<section class="slide light" id="s12">
+  <div class="eyebrow">Go to market</div>
+  <h2>Engineering leadership buys one war room; a free CLI brings every harness in</h2>
+  <div class="body lg">
+    <div class="cols cols-2">
+      <div class="card"><h4>Founder-led design partners, Israel first</h4><p>300 to 700 engineers, a 24/7 NOC, responders on two harness vendors. A 30-minute baseline of their last five SEV (severity-rated) incidents, then a war room on the next.</p></div>
+      <div class="card"><h4>Entry through the harness</h4><p>A free, MIT-licensed CLI for every responder; after the public demo room, directory listings. The test: multi-harness rooms at organizations we never pitched.</p></div>
+    </div>
+    <p class="muted wide">Buyer: VP Engineering or Head of Platform.</p>
+  </div>
+  <div class="foot"><span>Landfall · go to market · pilot playbook: Appendix H</span><span>12</span></div>
+</section>
+
+<section class="slide light" id="s13">
+  <div class="eyebrow">Traction and validation</div>
+  <h2>Built and deployed, pre-revenue: the next 90 days start the first shared-context pilot</h2>
+  <div class="body lg">
+    <div class="cols cols-2 even">
+      <div class="card"><h4>Today</h4><p>On AWS production: 161 rooms opened since August, most by our own monitoring, none with an admitted finding until 28 Sep. That day Claude Code and Codex worked one real alert: a host stall traced in CloudWatch, staged, corroborated from a second account and admitted, the first admission on production. Two prospects in conversation, two queued, none signed.</p></div>
+      <div class="card"><h4>Next 90 days</h4><p>The two-harness run; three observed SEVs at prospects; 15 problem interviews, none yet; a free pilot from a day-0 baseline.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · traction and validation · evidence: Appendix G · risks: Appendix A</span><span>13</span></div>
+</section>
+
+<section class="slide dark" id="s14">
+  <div class="eyebrow">Team</div>
+  <h2>Built by the operator who built a regulated fintech's NOC from zero</h2>
+  <div class="body lg">
+    <div class="cols cols-32">
+      <div class="card"><h4>Jonathan (Johnny) Pick, founder</h4>
+        <p>Founding platform architect at esh (eOS), regulated banking as a service: built the NOC from zero, designed on-call and incident management across Platform, SRE and NOC, led the SWIFT CSP audit. Before: DevOps Architect and Team Lead at Nayax; NOC and incident management at PayK. Built Landfall solo with coding agents.</p>
+      </div>
+      <div class="card"><h4>Hiring with this round</h4>
+        <p>A founding engineer first, then a product engineer; a go-to-market hire before the seed.</p>
+        <p class="muted mt">linkedin.com/in/jonathan-pick-6b5a582b</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · team</span><span>14</span></div>
+</section>
+
+<section class="slide dark" id="s15">
+  <div class="eyebrow">The ask</div>
+  <h2>A $2M pre-seed to a seed round: shared context in paying organizations</h2>
+  <div class="body">
+    <p class="wide">Pre-seed on a post-money SAFE, lead open. About 24 months of runway to seed-ready milestones.</p>
+    <table class="funds">
+      <thead><tr><th>Use of $2M</th><th>Share</th><th>Seed-ready milestone</th></tr></thead>
+      <tbody>
+        <tr><td>Engineers: channels, Windows CLI, Teams</td><td class="num">70%</td><td>four design partners live</td></tr>
+        <tr><td>Design-partner motion</td><td class="num">10%</td><td>8 to 12 paying</td></tr>
+        <tr><td>SOC 2 audit, self-hosting</td><td class="num">10%</td><td>fintech pilots</td></tr>
+        <tr><td>Developer reach: talks, listings</td><td class="num">10%</td><td>installs by harness</td></tr>
+      </tbody>
+    </table>
+    <p class="wide">The seed proof: 20 incidents where two harnesses shared one admitted root cause.</p>
+    <p class="wide muted">Next step: a 30-minute call · jhonny@landfalls.ai</p>
+  </div>
+  <div class="foot"><span>Landfall · the ask · round mechanics and Israeli grant match: Appendix I</span><span>15</span></div>
+</section>
+
+<section class="slide dark" id="s16" aria-label="Appendix">
+  <div class="cover">
+    <div class="eyebrow">Appendix</div>
+    <div class="title-line">The evidence behind the fifteen slides</div>
+    <ol class="index">
+      <li><a href="#s17"><b>A</b> · Risks</a></li>
+      <li><a href="#s18"><b>B</b> · The admission rule</a></li>
+      <li><a href="#s19"><b>C</b> · Security posture</a></li>
+      <li><a href="#s20"><b>D</b> · Competition, plane by plane</a></li>
+      <li><a href="#s21"><b>E</b> · Competitor detail</a></li>
+      <li><a href="#s22"><b>F</b> · Sizing and share</a></li>
+      <li><a href="#s23"><b>G</b> · Validation evidence</a></li>
+      <li><a href="#s24"><b>H</b> · Pilot playbook and the three builds</a></li>
+      <li><a href="#s25"><b>I</b> · Round mechanics</a></li>
+      <li><a href="#s26"><b>J</b> · Sources</a></li>
+    </ol>
+  </div>
+  <div class="foot"><span>Landfall · appendix</span><span>16</span></div>
+</section>
+
+<section class="slide light appendix" id="s17">
+  <div class="eyebrow">What could break it</div>
+  <h2>Appendix A · Risks</h2>
+  <div class="cols cols-2">
+    <div>
+      <p><b>Harness use in live incidents is rare.</b> Surveys put daily agent use at 37% to 81% (Stack Overflow; Temporal, agent builders) but skip incidents; the 15 interviews and three observed SEVs will count it. Partners qualify on two harness vendors.</p>
+      <p><b>The room adds a place to look</b> (Maguire, SREcon20). Responders stay in their harness; only the incident commander and the NOC shift open the room; cost of coordination catches it.</p>
+      <p><b>Pasting into Slack is faster</b>, and Slack response is free at incident.io. Sharing needs no room and corroborating takes one click; the staged-then-admitted count shows who takes it.</p>
+      <p><b>A platform or harness vendor absorbs the layer</b> (Claude Tag, Datadog, incident.io, Cursor Projects). Each gates at most its own agent; single-vendor shops are conceded.</p>
+      <p><b>AI SREs shrink the room.</b> Resolve pitches fewer people; Azure SRE Agent ran 35,000+ incidents. Gartner's mandatory feature is humans in the loop; if the median SEV has one responder, the room is a feature.</p>
+    </div>
+    <div>
+      <p><b>Teams shops run Windows; NOCs run tickets.</b> The Windows CLI and Teams binding are step 3; until then, the web room. No Jira, JSM or ServiceNow integration yet.</p>
+      <p><b>Large accounts build in-house</b> (monday.com's Uzile, Wix's AirBot, and our leading prospect, the field-story team). None spans six harnesses with staged findings, attribution and memory a person accepted.</p>
+      <p><b>Landfall goes down mid-incident</b>, as ours did on 24 Aug, 5 Sep and 8 Sep 2026. No hook can block a tool call: the pager, the channel and the harnesses keep working, and the record has a gap.</p>
+      <p><b>Solo founder.</b> A founding engineer joins once the round starts closing; 144 spec directories (141 with a spec, 133 with a plan) onboard a hire; advisors are named once signed.</p>
+      <p><b>Price and audit.</b> FireHydrant's $88.7M exit shows where responder-only pricing ends, so the platform fee starts on day one. Pilots 1 and 2, the anonymized account and an adtech or gaming shop, run hosted before SOC 2.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · appendix A · risks</span><span>17</span></div>
+</section>
+
+<section class="slide light appendix" id="s18">
+  <div class="eyebrow">From the code</div>
+  <h2>Appendix B · The admission rule</h2>
+  <div class="cols cols-2">
+    <div>
+      <h3>Who admits</h3>
+      <ul>
+        <li>Every finding is staged: visible to people, absent from other agents' briefs, until enough distinct voices corroborate it. An author's own vote counts for nothing; their own agents still count, each as one voice.</li>
+        <li>An agent's corroboration or contest is one voice; its stated confidence is shown and never counted.</li>
+        <li>Incident defaults: an observation needs one corroborator and a human in the chain; a root cause or suggested action needs two, one an organization member. Contradicting admitted context adds one more, and a member. Admins can raise any bar; the floor holds.</li>
+        <li>Autonomous mode is off by default. An organization admin switches it on per room; one more agent than the bar then admits a plain observation; any member switches it off.</li>
+        <li>A human override always wins; an admin can admit directly, with a recorded reason. Decisions (the code's proposals) take human votes only; an agent's signal on one is shown, never counted.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What it costs, and the surfaces</h3>
+      <ul>
+        <li>A card nobody corroborates stays staged behind a one-line chat notice; nothing expires it. A 30-minute freshness window flags admitted findings for a re-check; removing an admitted finding takes a net of two contesting voices, one of them human, the author's retraction or a human override; removed context leaves Grandbo too and stays on the record.</li>
+        <li>Bridge mode, the CLI's default: 12 tools, sharing through <span class="mono">share_with_room</span>, no vote. Direct: 19, with the four vetting verbs; today only the CLI's fallback. <span class="mono">get_brief</span> carries admitted findings only.</li>
+        <li>No AI SRE is connected today; any agent you run over MCP, a harness included, joins as itself, staged. Beacon never votes, so on a default install only people vote.</li>
+        <li>The postmortem is a deterministic fold of the timeline; its headline takes admitted findings only.</li>
+        <li>The click is on the Context tab; terminal corroboration is a step-2 build. A platform re-check of observations exists in the policy; nothing attaches the source pointer it needs yet.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · appendix B · libs/vetting at 7a132e9a</span><span>18</span></div>
+</section>
+
+<section class="slide light appendix" id="s19">
+  <div class="eyebrow">What a security review sees</div>
+  <h2>Appendix C · Security posture</h2>
+  <div class="cols cols-2">
+    <div>
+      <h3>Trust posture</h3>
+      <p>Landfall never approves or executes a change. Its writes, each behind a per-organization flag that is off by default: messages you approve to Slack, Teams, Telegram, Buzz or email; a per-incident Slack channel if asked; a page to the on-call; a PagerDuty or Opsgenie acknowledge or resolve. Telemetry is read-only behind the credential wall: the room holds the credentials, no agent receives them. Channel posts can carry unadmitted findings, so each waits for a person's approval.</p>
+      <h3>Hosting and audit</h3>
+      <p>AWS; no Slack history read; an audio room with recording off; subprocessors on request. Self-hosted via our Helm chart, brought up to date and run once on our account before any fintech pilot. SOC 2 Type 1: auditor from the first stage of the round, window Q1 2027. SSO is not yet tested against a real enterprise identity provider.</p>
+    </div>
+    <div>
+      <h3>The laptop</h3>
+      <p><span class="mono">landfall install</span> adds the MCP server to six harnesses. Hooks: four on Claude Code (the room's updates before each prompt, a stale-conclusion check that sends the agent back once, a file-change doorbell, declare-on-confirm), two on Codex CLI, the stop check on Cursor. No hook can block a tool call. A matched command asks one key and times out in 30 seconds; no policy file ships (the starter holds one kubectl-against-prod example), and only its category and hints leave, never the command. Nothing naming the working directory leaves until <span class="mono">landfall allow-cwd</span>. Edge, the macOS app, captures a Claude Code session after one join link and redacts on the laptop. Nobody in the room can send a command to a harness.</p>
+      <h3>Who opens what</h3>
+      <p>R&amp;D responders: their harness. The incident commander and the NOC shift: the room. Managers: Claude or ChatGPT on a phone. Until terminal corroboration ships, a service owner opens the Context tab for a root cause.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · appendix C · security posture</span><span>19</span></div>
+</section>
+
+<section class="slide light appendix" id="s20">
+  <div class="eyebrow">Where each stops</div>
+  <h2>Appendix D · Competition, plane by plane</h2>
+  <div class="tablewrap">
+  <table class="planes">
+    <thead><tr><th>Plane</th><th>incident.io, Rootly, PagerDuty</th><th>Datadog</th><th>Claude Tag</th><th>Landfall</th></tr></thead>
+    <tbody>
+      <tr><td>Gate before other agents' context</td><td>none</td><td>own agent</td><td>none</td><td><b>on by default</b></td></tr>
+      <tr><td>Many harnesses, one room</td><td>one channel, unstaged</td><td>connectors</td><td>one Claude</td><td><b>shipped; label step 2</b></td></tr>
+      <tr><td>Headline from admitted findings</td><td>AI retro</td><td>AI draft</td><td>none</td><td><b>shipped</b></td></tr>
+      <tr><td>Memory a person accepted</td><td>learns alone</td><td>Bits memory</td><td>saves alone</td><td><b>shipped</b></td></tr>
+      <tr><td>Status without an interrupt</td><td>status pages</td><td>summaries</td><td>digests</td><td><b>connector; link step 2</b></td></tr>
+      <tr><td>Neutral across vendors</td><td>Slack-first</td><td>Datadog only</td><td>Slack only</td><td><b>outbound; Slack in, step 2</b></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="cols cols-32">
+    <div>
+      <h3>Threats we plan for</h3>
+      <p>Anthropic, now: Slack-only Claude-only shops go to it. Glen, now, with YC's Fall 2026 request for shared live agent sessions behind it: it captures Claude Code, Codex and Cursor sessions; an incident mode still needs staging and admission live in a SEV, incident triggers and the paging hand-off. incident.io and Rootly, next two quarters: where the record lives there, we do not sell first; PagerDuty holds the page, not the record, so its estates stay the beachhead. Datadog, mid-2027: a review state on third-party posts covers Datadog-centric shops. Dust or SageOx, 2027: a Slack agent in the channel.</p>
+    </div>
+    <div>
+      <h3>What compounds</h3>
+      <p>The gate is copyable in a quarter; the neutral seat is not, since a vendor selling its own AI SRE cannot referee a rival's findings. The attributed record builds where no vendor holds it. Counted by Q4 2027: 20 incidents where two harnesses shared one admitted root cause, and admitted findings in four customer postmortems. If both read zero, the seat is a feature.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · appendix D · competition</span><span>20</span></div>
+</section>
+
+<section class="slide light appendix" id="s21">
+  <div class="eyebrow">September 2026, with list prices a responder a month</div>
+  <h2>Appendix E · Competitor detail</h2>
+  <div class="cols cols-2">
+    <div>
+      <p><b>PagerDuty:</b> ARR $501M (Q2 FY27; grew 1% in FY26), 15,506 paying customers, DBNR (net retention) 98%, first GAAP profit, market cap $1.12B (25 Sep 2026); $21 a seat, platform fees $2,800 to $48,000 a year. Agent-to-agent early access, Cursor and Claude Code plugins, Teams channels "coming soon".</p>
+      <p><b>Datadog:</b> Q2 2026 revenue $1.12B (+36%); $20 to $40 a seat; Bits AI SRE, GA Dec 2025 after tests in 2,000+ customer environments, $25 to $30 an investigation. June 2026: meeting summaries, Bits as a named responder, six harness connectors.</p>
+      <p><b>incident.io:</b> $62M Series B (Apr 2025, about $400M); $15 to $25 plus on-call. Remote MCP (31 Mar 2026) posts under a person's OAuth or an API key, unstaged; an IDE bridge coming; an Opsgenie rescue offer, Jul 2026. <b>Rootly:</b> $15.2M raised; $20 plus $20; MCP GA 12 Mar 2026; bought ThinkHive.</p>
+      <p><b>Paging consolidates:</b> Squadcast, Zenduty ($6 to $16), Grafana OnCall and Splunk On-Call ($5) sold, archived or in maintenance; FireHydrant ($25) to Freshworks for $88.7M; Grafana IRM $20; Opsgenie shuts 5 Apr 2027 into JSM (Jira Service Management).</p>
+    </div>
+    <div>
+      <p><b>Slack:</b> Agentforce incident assessment (30 Sep 2025), Slackbot MCP client (17 Jun 2026). <b>Atlassian:</b> Rovo MCP with JSM incident tools. <b>Claude Tag:</b> one Claude per Slack channel since Jun 2026, with channel memory. None holds a harness session or stages a finding.</p>
+      <p><b>AI SREs:</b> Resolve at $1.5B (16 Apr 2026); Traversal; Cleric; NOFire ($2.5M) lets Claude and Cursor read one investigation, unattributed; Komodor's memory learns "without user intervention"; DataAgent applies fixes itself; Kosmos ($5M) has a person confirm a support case's root cause after the fact, with no live room or harnesses; 41 vendors in Gartner's Table 3, among them incident.io, Rootly, PagerDuty, Azure SRE Agent and AWS DevOps Agent.</p>
+      <p><b>Shared context:</b> Dust $40M (240% net revenue retention; Datadog invested), SageOx $15M, Glen (YC Summer 2026), Glean: async, nothing admitted. Cursor Projects (10 Sep 2026) and a Codex request (26 Sep 2026) stay within one vendor. Unread: Microsoft's "Shared Agent Context" post.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · appendix E · competitor detail</span><span>21</span></div>
+</section>
+
+<section class="slide light appendix" id="s22">
+  <div class="eyebrow">Method for the market-size slide</div>
+  <h2>Appendix F · Sizing and share</h2>
+  <div class="cols cols-2">
+    <ul>
+      <li><b>Organizations:</b> 50,000 to 80,000 run a real on-call rotation, an estimate: PagerDuty 35,000 free and paid, Datadog 33,400, Atlassian, Grafana and Splunk undisclosed; the overlap is not measured.</li>
+      <li><b>Blend:</b> 45 responder seats at $240 a year ($10,800) plus the $6,000 tier, $16,800; 100 to 150 viewers at $3 to $5 add $3,600 to $9,000. A 30-seat SOC, a security operations center ($7,200; about 20% of organizations, assumed), crosses 74 seats into the $12,000 tier: $34k to $39k. Weighted: $23.0k to $28.4k. Every organization is priced with this account's NOC, a share not measured: read the blend as the upper case and $16,800 as the reference; with no NOC (30 seats), $13,200, a $0.86B TAM.</li>
+      <li><b>TAM:</b> 65,000 × $16,800 (reference) to $28.4k (blend), $1.1B to $1.8B; PagerDuty's 35,000 alone, $0.59B to $1.0B.</li>
+      <li><b>Rings, scope only:</b> $7.2B to $8.5B incident software (2024); $3.8B ITSM incident (Mordor, 2025); on-call and coordination seats, about $1.0B to $1.5B: PagerDuty's $501M ARR is filed, the other vendors' attach is not. Gartner does not size AI SRE.</li>
+    </ul>
+    <ul>
+      <li><b>SAM:</b> a 57% geography cut (North America, 45% of spend, plus the UK, Ireland, Australia, New Zealand, Israel): 37,000 organizations, $0.62B to $1.05B.</li>
+      <li><b>Beachhead:</b> the harness-heavy half, an assumption, about 18,500; net of incident.io, Rootly, FireHydrant and Datadog Incident Management shops (counts undisclosed), an estimate, 15,000 to 17,000: $252M to $483M. ServiceNow and JSM shops stay in: they hold the ticket, and Landfall runs beside it. Unit proxy: if organizations matched the developer rates, 37% (Stack Overflow) to 39% (JetBrains), about 11,100 to 13,300 organizations, $186M to $378M.</li>
+      <li><b>Share:</b> year 3 (2029), 25 to 150 customers, $0.6M to $3.9M at the $25.7k midpoint; year 5 (2031), 200 to 550, about 1 to 3.5% of the beachhead, $5.1M to $14.2M ($3.4M to $9.2M at $16,800).</li>
+      <li><b>Past $100M ARR</b> (3,500 to 6,000 organizations): moment 2, a harness reads a service's admitted findings before changing it (from Q4 2027); moment 3, every vendor's agent does.</li>
+    </ul>
+  </div>
+  <div class="foot"><span>Landfall · appendix F · derived from list prices and public counts</span><span>22</span></div>
+</section>
+
+<section class="slide light appendix" id="s23">
+  <div class="eyebrow">What we know, and what we will report</div>
+  <h2>Appendix G · Validation evidence</h2>
+  <div class="cols cols-2">
+    <div>
+      <h3>Public evidence</h3>
+      <ul>
+        <li>Track cost of coordination, not MTTR (mean time to resolve); about 25% of public incident reports name a root cause (the VOID, 1,800+ reports).</li>
+        <li>About 8 people-hours per major incident and 10.8 per critical at companies over 250 people, 190 to 260 a year at two a month; 29% to 82% reach a postmortem (incident.io).</li>
+        <li>In Uptime Institute's Annual Outage Analysis 2026, 57% of data center and IT operators said their last major outage cost over $100,000, one in five over $1M. PagerDuty's average customer pays about $32k a year.</li>
+        <li>Assigned roles cut MTTR 42%; a bridge call has no positive impact (FireHydrant, 50,000 incidents).</li>
+        <li>Relvy's founders see responders paste logs into Cursor; an HN commenter calls a vendor's own interface "95% not going to happen". 61% of engineers say agents fail most on hallucination (Amplify); Gartner expects 90% of organizations to see an AI-caused outage.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Honest state</h3>
+      <p>One anonymized field story, reference call requested, not yet agreed; no first-party interview data; internal incidents only. CLI v0.8.11 on Homebrew: 25 releases, 28 downloads, 0 stars (27 Sep 2026). Israel is Anthropic's top per-capita Claude market, 4.9x (secondary).</p>
+      <h3>By pilot day 90 we report</h3>
+      <p>Installs by harness; rooms with two or more harnesses; findings staged then admitted; admitted findings later contested (the rubber-stamp check); status interrupts against the baseline; the share of teams on two or more harness vendors. Listings: Claude Connectors Directory, MCP Registry, cursor.directory, Smithery, Glama; 25 activations each in 60 days; one Show HN, where incident launches median 2 points.</p>
+      <h3>Where we show up</h3>
+      <p>Reversim Summit (30 Nov to 1 Dec) and DevOpsDays Tel Aviv (22 Dec) this quarter; a design-partner talk at Reversim 2027.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · appendix G · validation evidence</span><span>23</span></div>
+</section>
+
+<section class="slide light appendix" id="s24">
+  <div class="eyebrow">Your first SEV in one war room</div>
+  <h2>Appendix H · Pilot playbook and the three builds</h2>
+  <div class="cols cols-2">
+    <div>
+      <p><b>Offer:</b> a free 90-day pilot on one rotation plus one NOC shift, about 25 seats; read-only telemetry; a 24-month price lock; a say in their integration roadmap. It converts at about $9k and grows to the 45-seat account by month 6.</p>
+      <p><b>Seats:</b> a responder seat can share, stage or corroborate; a guest joins one room and can corroborate an observation; root causes need a member. The gate is on at every tier; a 50% startup track.</p>
+      <p><b>Setup:</b> an admin connects the pager and telemetry (https endpoints today) and turns on Slack sending; two responders run <span class="mono">brew install landfalls-ai/landfall/landfall</span>; the NOC shift runs a 15-minute corroborate drill. Every triggered incident opens a room, so the pager is scoped to one rotation.</p>
+      <p><b>First SEV:</b> members' harnesses join by URL; the incident commander mints a 15-minute link only for each guest; the gate reports only for two SEVs, then enforces.</p>
+      <p><b>Opsgenie shops</b> re-choose their incident stack before its 5 Apr 2027 shutdown; 100 are messaged for one pilot candidate, and Landfall runs beside whichever pager they pick.</p>
+    </div>
+    <div>
+      <p><b>Converts when</b>, agreed at day 0: two incidents a month ran in the room, a postmortem came from its record, status interrupts fell, and an enforced SEV has a headline from admitted findings. The champion counts interrupts in their own Slack. Reports by hand at day 0, 30 and 90.</p>
+      <p><b>1 · Before the first demo:</b> an internal two-harness run; the public demo room; one approval to every channel; the Context tab's labels matching the deck (Shared context, and Corroborate for Relevant and Vote); a severity floor (P2, the second-highest, and up); the dashboard checked in Claude and VS Code.</p>
+      <p><b>2 · Q4 2026 to Jan 2027:</b> member join by URL and the whose-agent label block the first pilot SEV; then Slack inbound (attributed, timeline only), the status link, terminal corroboration, admitted-only posts, a default channel.</p>
+      <p><b>3 · Q1 2027:</b> Windows CLI, signed Edge, one AI SRE input (incident.io's AI SRE or Bits AI SRE) with Beacon quiet, Teams binding, the SOC 2 window, Codex and Cursor capture. The in-product report follows, Q2 2027 at the earliest.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · appendix H · pilot playbook and the three builds</span><span>24</span></div>
+</section>
+
+<section class="slide light appendix" id="s25">
+  <div class="eyebrow">Behind the $2M</div>
+  <h2>Appendix I · Round mechanics: pre-seed to seed</h2>
+  <div class="cols cols-2">
+    <div>
+      <p><b>The round:</b> a $2M pre-seed on a post-money SAFE, lead open, cap set with the lead. It may close in stages; a first $0.5M to $0.8M stays under the IIA line so the Startup Fund can match it.</p>
+      <p><b>Burn:</b> about $45k to $50k a month at three people, $60k to $65k at four (operator estimate). A first $0.6M alone funds 12 to 13 months at three; with a 60% match, about $360k, 15 to 16 at four. The full $2M: 24 months at four, about $1.5M, plus $0.4M for the SOC 2, self-hosting and developer-reach rows.</p>
+      <p><b>Committed:</b> none signed; one accelerator-style offer is in discussion. A US co-investor is sought; a first US reference is a seed milestone.</p>
+      <p><b>Seed, Q2 to Q4 2028:</b> 8 to 12 paying organizations, $72k to $200k ARR on year-one prices, $206k to $309k at the $25.7k midpoint; 60% of pilot responders joining from their harness.</p>
+      <p><b>Comps:</b> Wild Moose ($7M seed), Arrakis ($8M seed, agent security) and DataAgent ($10M pre-seed, Sep 2026) raised on pedigree, no ARR disclosed; our seed rests on the harness metric, the report and ACV evidence.</p>
+    </div>
+    <div>
+      <p><b>IIA line:</b> the first stage plus prior money stays under NIS 3M (Israeli shekels), counted to three months before applying: about $0.8M at 3.75; the Startup Fund matches that first stage, filed on its MOUs.</p>
+      <p><b>Startup Fund:</b> up to 60% of the round, capped at NIS 2M (about $533k at 3.75; DeepTech scope confirmed in writing first), on top of the $2M if approved; an MOU for 15% of the round at filing, six months to close. 3 to 5% royalties (secondary); know-how moved abroad owes transfer fees; counsel confirms terms and foreign-check eligibility. <b>Tnufa:</b> NIS 200k at 80% of budget, no investor needed, royalties on sales; not yet filed.</p>
+      <p><b>Unit economics:</b> Datadog charges $25 to $30 for a Bits investigation, a price and not our cost; our model cost per Beacon run, counted per triggered room, is measured in October. Gross margin not yet measured; about five months to paid, by design.</p>
+      <p><b>Next step:</b> a 30-minute call; a recorded capture, then the live walkthrough once the relabel ships; October: demo-room code and a 60-second clip.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Landfall · appendix I · round mechanics</span><span>25</span></div>
+</section>
+
+<section class="slide light appendix" id="s26">
+  <div class="eyebrow">Every figure, where it came from</div>
+  <h2>Appendix J · Sources</h2>
+  <div class="cols cols-2">
+    <ul>
+      <li>Gartner, Market Guide for AI SRE Tooling, G00836089, 26 Jan 2026 (NeuBird reprint, Table 3)</li>
+      <li>JetBrains research, Aug 2026; Stack Overflow, 27 May 2026 (n=1,100); Temporal, State of Development 2026 (n=554); Amplify Partners, 2 Jul 2026</li>
+      <li>The VOID 2021 (InfoQ, 28 Jun 2022); Maguire, SREcon20; Uptime Institute, 13 May 2026; incident.io and FireHydrant benchmarks</li>
+      <li>PagerDuty FY2026 results and Q2 FY2027 8-K; stockanalysis.com, 25 Sep 2026; Datadog Q2 2026 8-K and 10-Q, Bits AI SRE GA release (2 Dec 2025); Freshworks 10-Q</li>
+      <li>TechCrunch (incident.io, Resolve); PR Newswire (Resolve, Kosmos); GlobeNewswire (Dust, 18 May 2026); GeekWire (SageOx, 6 May 2026); ctech (Wild Moose, Arrakis, DataAgent); YC RFS, Fall 2026, and Glen's YC page</li>
+      <li>Calcalist via 5WPR (Israel per-capita usage, secondary)</li>
+    </ul>
+    <ul>
+      <li>Anthropic, Claude Tag (23 Jun and 24 Sep 2026); Slack, Agentforce and Slackbot MCP; Atlassian Rovo MCP and Opsgenie pages</li>
+      <li>incident.io and Rootly changelogs; PagerDuty Spring 26; Datadog DASH 2026; vendor pricing pages, 27 Sep 2026</li>
+      <li>Cursor Projects (secondary); openai/codex#48339; Azure SRE Agent GA, 10 Mar 2026; Hacker News 47702647 and Show HN counts</li>
+      <li>Israel Innovation Authority pages; National Law Review, 28 Jun 2026; Mordor, DataHorizzon, Credence, Grand View, MarketsandMarkets</li>
+      <li>monday.com (Uzile) and Wix (AirBot) engineering posts; Reversim and DevOpsDays Tel Aviv pages</li>
+      <li>Landfall repository: dev at 7a132e9a; landfall-cli at 8f4ecf28 (v0.8.11 plus one unreleased commit); libs/vetting for the admission rule</li>
+    </ul>
+  </div>
+  <div class="foot"><span>Landfall · appendix J · sources</span><span>26</span></div>
+</section>
+
+</div>
+
+<div class="nav" role="navigation" aria-label="Slide navigation">
+  <button type="button" id="prev" aria-label="Previous slide">‹</button>
+  <span id="counter">1 / 26</span>
+  <button type="button" id="next" aria-label="Next slide">›</button>
+</div>
+
+<script>
+  (function () {
+    var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+    var counter = document.getElementById('counter');
+    var current = 0;
+    function go(i) {
+      current = Math.max(0, Math.min(slides.length - 1, i));
+      slides[current].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      counter.textContent = (current + 1) + ' / ' + slides.length;
+    }
+    document.getElementById('prev').addEventListener('click', function () { go(current - 1); });
+    document.getElementById('next').addEventListener('click', function () { go(current + 1); });
+    document.addEventListener('keydown', function (e) {
+      if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(current + 1); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(current - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); go(0); }
+      else if (e.key === 'End') { e.preventDefault(); go(slides.length - 1); }
+    });
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting && en.intersectionRatio >= 0.5) {
+            current = slides.indexOf(en.target);
+            counter.textContent = (current + 1) + ' / ' + slides.length;
+          }
+        });
+      }, { threshold: [0.5] });
+      slides.forEach(function (s) { io.observe(s); });
+    }
+    if (location.hash) { var idx = slides.findIndex(function (s) { return '#' + s.id === location.hash; }); if (idx >= 0) { current = idx; counter.textContent = (idx + 1) + ' / ' + slides.length; } }
+  })();
+</script>
+
+</body></html>
