@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20260929-201526-context-ledger-timeline`
 **Created**: 2026-09-29
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+**Status**: Implemented (PR #2302) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
 line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
 because it reads as unbuilt work. See specs/README.md. -->
 **Input**: Operator request (2026-09-29): "The visual representation of the context tab, the
