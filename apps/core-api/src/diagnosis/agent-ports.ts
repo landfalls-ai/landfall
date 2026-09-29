@@ -67,6 +67,9 @@ export type AgentContext = {
   narrative?: string;
   scope: AgentScope;
   widgetCatalog?: AgentWidgetCatalogEntry[];
+  /** The server's clock and the incident's opening time (ISO, UTC); live path only. */
+  now?: string;
+  openedAt?: string;
 };
 
 /** The read `query_metric` issues; `resource: '*'` is the discovery fallback. */

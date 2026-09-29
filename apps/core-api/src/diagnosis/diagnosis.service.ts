@@ -701,6 +701,8 @@ export class DiagnosisService {
           // same catalog every other surface reads. Injected because the ESM engine
           // cannot import a workspace TypeScript lib (research.md R11).
           widgetCatalog: catalogForAgents(),
+          // Live runs only: the fixture path keeps its prompt byte-identical.
+          ...(live ? { now: new Date().toISOString() } : {}),
         };
         // specs/20260921-101054-war-room-chat-context (research.md R5): a step
         // is progress narration, not a read — it lands as its own `agent.step`
