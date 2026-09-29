@@ -146,8 +146,14 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * and room news treated as information. No tool is added, removed or renamed and no
  * verb moves between modes; the Minimum-tier counts are unchanged and were
  * re-verified against this pin, not assumed.
+ *
+ * Re-pinned 2026-09-29 to 8f112bc (landfall-cli v0.8.15: #37): an agent shares with the
+ * room only what its person asks it to share, and offers the rest in one line; the join
+ * line names the room. Instruction and description wording only; no tool is added,
+ * removed or renamed and no verb moves between modes, so the Minimum-tier counts are
+ * unchanged and were re-verified against this pin, not assumed.
  */
-export const CLI_PINNED_COMMIT = 'c2a25a393ce30fbef8a445f63b12d6706f3cc66d';
+export const CLI_PINNED_COMMIT = '8f112bc5e38355bd431e35826d87634e23e21118';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
