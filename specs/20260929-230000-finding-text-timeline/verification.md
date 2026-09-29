@@ -119,3 +119,8 @@ What checks it now (SC-007):
 
 All 37 governance e2e tests pass on the production bundle; warroom-ui 1,493 unit tests; typecheck and
 lint clean for warroom-ui, web, edge and org-ui.
+
+The whole web e2e suite (115 tests) was run too: 112 pass. Three fail identically on `origin/dev`
+built the same way, so they predate this change and are not about findings: suggest-only "recording
+a suggestion as applied…", canvas-polish "a window WIDER than the incident window…", and widget-menu
+"Ask Beacon prefills the composer…".
