@@ -95,6 +95,30 @@ function retryDelayMs(attempt: number, retryAfter: string | null): number {
   return floor + Math.random() * floor * 0.3;
 }
 
+/** Retries one page may spend per window, across every request it makes. */
+const GET_RETRY_BUDGET = 8;
+const GET_RETRY_WINDOW_MS = 10_000;
+const retriesSpent: number[] = [];
+
+/**
+ * Whether one more retry fits this page's budget, spending it if so. Retrying
+ * helps a burst's tail; under a sustained refusal it only adds load. A room whose
+ * socket had dropped polled about 50 requests per 10 s, a third refused, and each
+ * refusal came back up to three more times. Past the budget a failure is returned
+ * at once, and a polled query simply tries again on its next tick.
+ */
+export function spendRetry(now: number = Date.now()): boolean {
+  while (retriesSpent.length > 0 && retriesSpent[0]! <= now - GET_RETRY_WINDOW_MS) retriesSpent.shift();
+  if (retriesSpent.length >= GET_RETRY_BUDGET) return false;
+  retriesSpent.push(now);
+  return true;
+}
+
+/** For tests: forget retries spent so far. */
+export function __resetRetryBudgetForTests(): void {
+  retriesSpent.length = 0;
+}
+
 /**
  * Sends a GET again when the edge refused it for rate (429) or the browser
  * could not read the answer at all. The second case is the same refusal seen
@@ -116,11 +140,11 @@ export async function withGetRetry(method: string, send: () => Promise<Response>
     try {
       res = await send();
     } catch (err) {
-      if (last) throw err;
+      if (last || !spendRetry()) throw err;
       await new Promise((r) => setTimeout(r, retryDelayMs(attempt, null)));
       continue;
     }
-    if (res.status !== 429 || last) return res;
+    if (res.status !== 429 || last || !spendRetry()) return res;
     await new Promise((r) => setTimeout(r, retryDelayMs(attempt, res.headers.get('retry-after'))));
   }
 }

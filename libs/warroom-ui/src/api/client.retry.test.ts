@@ -6,7 +6,7 @@
 // headers, so the page saw "Failed to fetch" and an artifact card stayed
 // broken. Found recording the demo on app.landfalls.ai, 2026-09-29.
 import { __resetWarRoomHostForTests, configureWarRoomUi } from '../host';
-import { fetchJson, fetchVoid } from './client';
+import { __resetRetryBudgetForTests, fetchJson, fetchVoid, spendRetry } from './client';
 import { fetchArtifactBlob } from './warroom';
 
 const ROUTES = {
@@ -32,6 +32,7 @@ describe('GET retry on a rate-limit refusal', () => {
   let fetchSpy: jest.Mock;
 
   beforeEach(() => {
+    __resetRetryBudgetForTests();
     jest.useFakeTimers();
     jest.spyOn(Math, 'random').mockReturnValue(0);
     fetchSpy = jest.fn();
@@ -98,5 +99,41 @@ describe('GET retry on a rate-limit refusal', () => {
     await jest.advanceTimersByTimeAsync(1000);
     await expect((await pending).text()).resolves.toBe('# runbook');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the retry budget', () => {
+  const realFetch = globalThis.fetch;
+  let fetchSpy: jest.Mock;
+
+  beforeEach(() => {
+    __resetRetryBudgetForTests();
+    jest.useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    fetchSpy = jest.fn(async () => json({ message: 'Too many requests' }, 429));
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    configureWarRoomUi({ apiBase: API, getAccessToken: () => 'tok', href: ROUTES });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    globalThis.fetch = realFetch;
+    __resetRetryBudgetForTests();
+  });
+
+  it('caps retries across every request a page makes, so a refusal storm is not multiplied', async () => {
+    const pending = Array.from({ length: 9 }, (_, i) => fetchJson(`${API}/poll/${i}`).catch((e: Error) => e.message));
+    await jest.advanceTimersByTimeAsync(1000 + 3000 + 7000);
+    const results = await Promise.all(pending);
+    expect(results.every((r) => r === 'Too many requests')).toBe(true);
+    // Nine first tries, and only eight retries in the whole window.
+    expect(fetchSpy).toHaveBeenCalledTimes(9 + 8);
+  });
+
+  it('refills once the window has passed', () => {
+    const t0 = 1_000_000;
+    for (let i = 0; i < 8; i++) expect(spendRetry(t0 + i)).toBe(true);
+    expect(spendRetry(t0 + 100)).toBe(false);
+    expect(spendRetry(t0 + 10_000)).toBe(true);
   });
 });
