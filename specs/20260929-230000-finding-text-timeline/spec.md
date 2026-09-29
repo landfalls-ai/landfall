@@ -202,24 +202,35 @@ shows two rows from the line breaks.
   the text MUST shade that moment or span on the timeline.
 - **FR-014**: More than 8 lanes MUST fold the rest behind "+N more", which opens them.
 
-**Reading the timeline** (revision 2026-09-30: the operator found the first strip hard to read;
-times did not reach their circles)
+**Reading the timeline: the plan** (revision 2026-09-30, second pass. The operator rejected the
+first strip ("the times do not reach the round circles") and then a rebuild that wrote a time beside
+every circle ("still not good enough ... so it will be like the plan"). The approved screenshots are
+in `plan/`; a senior review measured them and found why the first strip failed: its gridlines were
+11px dashes in 8% grey that stopped short of the axis, and the prototype's phone layout fired below
+560px, so the Context tab on a laptop lost its lane names and range.)
 
-- **FR-014a**: Every circle and bar MUST sit exactly at its time on the axis, and every gridline MUST
-  run from the first lane to the axis and meet its tick and time.
-- **FR-014b**: Every mark MUST carry its time as text when there is room: a moment's time beside its
-  circle; a span's range (with its duration when it fits) inside or beside its bar, the range before
-  a bare duration. From 320px wide every lane MUST show at least one time, and at the Context tab's
-  width at least 90% of marks MUST.
-- **FR-014c**: No text MAY touch other text or cover a mark it does not label, and no text MAY leave
-  the strip or its own lane; a label that cannot be placed is left out (its time stays in the mark's
-  tooltip and the lane's accessible name), never overlapped.
-- **FR-014d**: Two spans at once, or moments inside a span, MUST stack on rows within their lane;
-  nothing else may add a row. Moments too close to tell apart MUST share one row and one label
-  ("4× 14:02:11–14:02:23"). A span too short for a bar MUST be drawn as a bracket, never an oval.
-- **FR-014e**: The time of the line being read MUST sit on the axis, and axis times it would touch
-  MUST step aside. The pinned strip MUST be opaque.
-- **FR-014f**: Lane names MUST NOT keep the word that introduced a removed time ("errors from .").
+- **FR-014a**: The strip MUST look like the plan: 22px lanes on a solid hairline (58px for the one
+  lane; 17 and 52 on a phone), 6px solid bars in the lane's colour (8px while read) with no text
+  inside, 9px rings filled with the strip's surface so a moment on a bar punches through it (filled
+  dark and 1.25x while read), a long bar's duration faint over it, neutral lane numbers with names,
+  the range at the header's right, and the other lanes faded while one is read.
+- **FR-014b**: Every gridline MUST be drawn once, unbroken, from the first lane to the last, with its
+  axis time just below, so each time visibly reaches the circles above it; at 1x at least 95% of a
+  gridline's pixels in that run MUST differ visibly from the surface.
+- **FR-014c**: The time of the line being read MUST sit in a chip in the header row, its line through
+  the circle from the first lane to the last; no axis time gives way to it, and the header's range or
+  title steps aside only where the chip would cover it.
+- **FR-014d**: No text MAY touch other text, cover any mark (its own bar included) or leave the plot.
+  A duration sits over its bar, rising into the lane above only where that lane is empty; failing
+  that, beside the bar's end; failing that, it is left out (the bar's tooltip and the lane's
+  accessible name keep every time).
+- **FR-014e**: Lane names MUST show at every strip width from 440px (the Context tab, the Edge panel);
+  numbers alone only on a phone-width strip.
+- **FR-014f**: Cases the plan did not draw stay in its language: two spans at once share the lane one
+  row either side of the hairline; a burst of moments is overlapping rings; a very short span is a
+  9px bar; one lane holding every time writes each moment's own words above it (never an earlier
+  time) and the span's words and duration below; lane names drop the word that introduced a removed
+  time.
 
 **Where it is used**
 
@@ -275,11 +286,12 @@ times did not reach their circles)
 - **SC-005**: No existing single-line consumer of `statement` (CLI brief, postmortem export text,
   stakeholder update, on-call bridge) changes its output for a statement without line breaks.
 - **SC-006**: Opening a finding with 50 tokens renders within one frame of perceived delay.
-- **SC-007**: FR-014a to FR-014f hold for every timeline in the regression set and in a 12-statement
-  timeline gallery (rollout waves, second-level bursts, midnight, hours, overlapping spans, spans only,
-  near-simultaneous lanes, under a minute, ten lanes, a flattened claim, one lane, long names): checked
-  on the layout at 240, 320, 480 and 720px with every line in turn being read, and again in a browser
-  with real fonts at three widths in both themes. Each rule's check MUST fail when that rule is
+- **SC-007**: The plan's own five states (reading line 2, reading line 3, hovering a range, one lane,
+  a dark phone) drawn by the product at the plan's size sit beside the approved screenshots
+  (`plan/compare.py`) and an independent reviewer judges them a match; FR-014a to FR-014f hold, as
+  checks, for every timeline in the regression set and a 12-statement gallery at a phone's width and
+  three panel widths with every line in turn being read, and again in a browser with real fonts; the
+  1x pixel check of FR-014b and the plan's colours passes; and each check fails when its rule is
   deliberately broken.
 
 ## Assumptions

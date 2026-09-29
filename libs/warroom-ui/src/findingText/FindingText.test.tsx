@@ -39,17 +39,17 @@ describe('<FindingText>', () => {
     expect((html.match(/<g class="ft-lane/g) ?? []).length).toBe(6);
     expect(html).toContain('class="ft-lane ft-t-err"');
     expect(html).toContain('class="ft-lane ft-t-warn"');
-    // Gridlines run from the first lane to the axis, and each meets its time.
-    expect(html).toMatch(/class="ft-gl"[^>]*y1="0"/);
-    expect(html).toMatch(/class="ft-tick"[^]*>09:15</);
+    // Gridlines run unbroken from the first lane to the last; each axis time sits under its own.
+    expect(html).toMatch(/class="ft-gl"[^>]*y1="18" y2="150"/);
+    expect(html).toMatch(/class="ft-axis"[^>]*>09:15</);
   });
 
-  it("writes each moment's time next to its circle, and a span's range on its bar", () => {
+  it("draws the plan's picture: thin bars, faint durations over long bars, no time beside a circle", () => {
     const html = render({ text: LONG });
-    // 09:23:37 (first edge error) and 09:24:40 (edge warning) are their own lanes.
-    expect(html).toMatch(/<text class="ft-lbl"[^>]*>09:23:37<\/text>/);
-    expect(html).toMatch(/<text class="ft-lbl"[^>]*>09:24:40<\/text>/);
-    expect(html).toMatch(/>09:13–09:22[^<]*<\/text>/);
+    expect(html).toMatch(/class="ft-bar"[^>]*height="6"/);
+    expect(html).toMatch(/class="ft-w ft-w--duration"[^>]*>9 min</);
+    expect(html).toMatch(/class="ft-w ft-w--duration"[^>]*>8 min</);
+    expect(html).not.toMatch(/>09:23:37<\/text>/);
   });
 
   it('marks the line being read and puts the cursor at its first time (FR-012)', () => {
