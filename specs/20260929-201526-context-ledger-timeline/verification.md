@@ -61,8 +61,10 @@ joined; it is neutral now.
 
 ## Follow-ups recorded
 
-- **CLI wording (FR-034).** `landfalls-ai/landfall-cli` still says "main context" in
-  `internal/client/client.go`; a separate PR in that repository.
+- **CLI wording (FR-034): nothing to change.** Checked at the pinned commit (v0.8.15): the CLI's
+  three mentions of "main context" (`internal/client/client.go:428`, `internal/client/types.go:83`,
+  `internal/narrate/context_render.go:66`) are all code comments. No person or agent sees them, so
+  no CLI pull request is needed.
 - **Expired findings.** An expired finding carries no signal in the governance view and reads as
   Waiting until it disappears (senior review finding 4). A projection change, not done here.
 - **The stored memory downgrade reason** "never entered the main context" is saved on existing rows
