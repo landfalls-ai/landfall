@@ -1,6 +1,6 @@
 // War-room data plane: diagnosis runs, edge presence/activity, live widget
 // data, the approval-gated remediation executor, and the postmortem draft.
-import { apiBase, authHeaders, fetchJson, fetchVoid, incidentPath, orgPath, parseError } from './client';
+import { apiBase, authHeaders, fetchJson, fetchVoid, incidentPath, orgPath, parseError, withGetRetry } from './client';
 import { warRoomHost } from '../host';
 import type { TimelineEvent } from './incidents';
 // The post-incident record's shape, from the lib that PRODUCES it — see the
@@ -356,7 +356,7 @@ export async function fetchArtifactBlob(openUrl: string): Promise<Blob> {
   const url = `${apiBase()}${openUrl}`;
   const init = { method: 'GET', headers: authHeaders() };
   const transport = warRoomHost().transport;
-  const res = await (transport ? transport.request(url, init) : fetch(url, init));
+  const res = await withGetRetry(init.method, () => (transport ? transport.request(url, init) : fetch(url, init)));
   if (!res.ok) throw new Error(await parseError(res));
   return res.blob();
 }
