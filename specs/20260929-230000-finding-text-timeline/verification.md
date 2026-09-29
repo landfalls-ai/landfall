@@ -124,3 +124,11 @@ The whole web e2e suite (115 tests) was run too: 112 pass. Three fail identicall
 built the same way, so they predate this change and are not about findings: suggest-only "recording
 a suggestion as applied…", canvas-polish "a window WIDER than the incident window…", and widget-menu
 "Ask Beacon prefills the composer…".
+
+Deployed 2026-09-30 from this machine (#2305, 50cbfba7). Only the web app was affected (web,
+warroom-ui, org-ui, edge; no server change), so only `deploy-web` was run: the production build, the
+bundle checked for the live API and the new strip, the three S3 passes, and a CloudFront
+invalidation, after which app.landfalls.ai served the new bundle. Live on Landfall 166's Context
+tab: every circle and bar carries its time, gridlines meet the axis times, lane names show at this
+width, and scrolling lights line 5 with 09:24:40 on the axis under a solid pinned strip. The Edge
+desktop app picks the change up in its next build; it was not rebuilt here.
