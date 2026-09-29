@@ -183,3 +183,18 @@ Deliberate breakages, each caught:
 | 26px lanes | 1 |
 | gridlines as faint and dashed as the first build | pixel test |
 | hollow active circle | pixel test |
+
+Deployed 2026-09-30 from this machine (#2307, a1d1e1e1). Only the web app changed, so this was the
+web app alone:
+- the production build, checked for the live API and the new strip;
+- the three S3 passes;
+- a CloudFront invalidation, after which app.landfalls.ai served the new bundle.
+
+The operator's own check (the view that failed twice): Landfall 166's Context tab at laptop width.
+- **At rest:** the plan's strip. The lane names and the range show, the bars are 6px with "9 min"
+  and "8 min" over them, the 09:28 and 09:29 rings punch through the 8-minute bar, and the gridlines
+  run unbroken into the axis times.
+- **Reading line 4:** its 09:23:37 chip sits in the header row, its line runs through the lanes, and
+  the other lanes and labels are faded.
+
+The Edge desktop app picks this up in its next build.
