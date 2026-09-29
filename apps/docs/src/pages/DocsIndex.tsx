@@ -501,9 +501,9 @@ export function DocsIndex(): React.ReactElement {
             need to know without interrupting responders.
           </div>
         </a>
-        <a className="doc-card" href="/architecture/main-context">
+        <a className="doc-card" href="/architecture/shared-context">
           <div className="dc-cap">Architecture</div>
-          <div className="dc-title">The main context</div>
+          <div className="dc-title">Shared context</div>
           <div className="dc-desc">
             How findings and proposals are staged and admitted into a war room's shared context,
             who decides, who pulled it, and how an item is removed.

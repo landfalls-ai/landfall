@@ -40,7 +40,7 @@ describe('<EstablishedFindingsSections>', () => {
       <EstablishedFindingsSections post={{ rootCauseEstablished: false, establishedFindings: [FINDING] }} />,
     );
     expect(noRootCauseWithFindingsText(1)).toBe(
-      'No root cause established yet: no hypothesis entered the main context. 1 finding did; see Established findings.',
+      'No root cause established yet: no hypothesis entered the shared context. 1 finding did; see Established findings.',
     );
     expect(html).toContain('Root cause');
     expect(html).toContain(noRootCauseWithFindingsText(1));

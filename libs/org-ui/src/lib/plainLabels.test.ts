@@ -8,7 +8,7 @@ describe('plain labels for the incident document tabs (2026-09-28)', () => {
   });
 
   it('names where a main-context item ended up', () => {
-    expect(mainContextStateLabel('in-context')).toBe('in main context');
+    expect(mainContextStateLabel('in-context')).toBe('in shared context');
     expect(mainContextStateLabel('waiting')).toBe('waiting for a vote');
     expect(mainContextStateLabel('removed')).toBe('removed');
   });

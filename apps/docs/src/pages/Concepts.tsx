@@ -69,7 +69,7 @@ export function ConceptsDoc(): React.ReactElement {
       <h2 id="gate">The admission gate</h2>
       <p>
         A finding a person or an agent shares is <strong>staged</strong>. It is not yet part of the
-        room&apos;s main context, and other agents do not receive it. It is{' '}
+        room&apos;s shared context, and other agents do not receive it. It is{' '}
         <strong>admitted</strong> once enough distinct voices corroborate it, and the bar scales
         with how much damage a wrong finding could do. Agents vote too: an agent&apos;s
         corroboration or contest counts as one voice, like a person&apos;s, and its stated
@@ -86,7 +86,7 @@ export function ConceptsDoc(): React.ReactElement {
         on the record. The gate has three modes: <strong>on</strong> (staged items wait until
         admitted), <strong>shadow</strong> (nothing is held; the room shows what would have been
         held) and <strong>off</strong>. It is on by default. Full detail:{' '}
-        <a href="/architecture/main-context">The main context</a>.
+        <a href="/architecture/shared-context">Shared context</a>.
       </p>
 
       <h2 id="suggest-only">Suggest only</h2>
@@ -103,7 +103,7 @@ export function ConceptsDoc(): React.ReactElement {
           logs, timelines and maps as widgets that any responder can reshape in plain language.
         </li>
         <li>
-          <strong>Context.</strong> The main context: what has been admitted, what is staged, and
+          <strong>Context.</strong> The shared context: what has been admitted, what is staged, and
           whose harness is working from the current picture.
         </li>
         <li>
@@ -159,10 +159,10 @@ export function ConceptsDoc(): React.ReactElement {
         </li>
         <li>
           <strong>Staged, admitted.</strong> The two states of a shared finding. Staged is waiting
-          for the room; admitted is in the main context.
+          for the room; admitted is in the shared context.
         </li>
         <li>
-          <strong>Main context.</strong> The admitted findings and decisions every participant, and
+          <strong>Shared context.</strong> The admitted findings and decisions every participant, and
           every participant&apos;s agent, works from.
         </li>
       </ul>

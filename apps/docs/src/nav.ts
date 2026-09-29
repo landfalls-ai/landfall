@@ -481,12 +481,12 @@ export const PAGES: DocPage[] = [
       'The one shared model behind every Landfall integration: the connector framework, dynamic agent access with no per-provider code, and the incident-triggering pipeline, with GitHub as the worked example.',
   },
   {
-    path: '/architecture/main-context',
-    label: 'The main context',
+    path: '/architecture/shared-context',
+    label: 'Shared context',
     section: 'Architecture',
-    title: 'The main context · Landfall Docs',
+    title: 'Shared context · Landfall Docs',
     description:
-      'How a war room’s shared main context works: how findings and proposals are staged and admitted, who decides, how agent and human votes are weighed (agents vote too; a human in the chain above a plain observation; a human override that always wins), who pulled the current picture, how an item is removed and how the agents that had it are told.',
+      'How a war room’s shared context works: how findings and proposals are staged and admitted, who decides, how agent and human votes are weighed (agents vote too; a human in the chain above a plain observation; a human override that always wins), who pulled the current picture, how an item is removed and how the agents that had it are told.',
   },
   {
     // specs/20260921-101054-war-room-chat-context (T059, US4)

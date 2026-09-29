@@ -171,7 +171,7 @@ describe('VettingService — main-context anchors are flaggable (T008, research 
 });
 
 describe('VettingService — a concur on a main-context anchor needs a reason (T009, research R3)', () => {
-  const REQUIRED = 'a reason is required to remove an item from the main context';
+  const REQUIRED = 'a reason is required to remove an item from the shared context';
 
   it('concur on a claim.staged target without a reason is a 400 and appends nothing', async () => {
     const room = seedRoom();

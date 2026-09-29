@@ -1003,7 +1003,7 @@ export function ChatStream({
             className="wr-shadow-badge"
             data-testid="admitted-chip"
             style={{ borderStyle: 'solid' }}
-            title="The room admitted this to the main context; every agent in the room now receives it."
+            title="The room admitted this to the shared context; every agent in the room now receives it."
           >
             admitted
           </span>{' '}
@@ -1030,8 +1030,8 @@ export function ChatStream({
           data-testid="staged-badge"
           title={
             ownAgent
-              ? 'Your agent proposed this to the main context, which counts as your vote. It needs a vote from someone other than you on the Context tab.'
-              : 'Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab.'
+              ? 'Your agent proposed this to the shared context, which counts as your vote. It needs a vote from someone other than you on the Context tab.'
+              : 'Proposed to the shared context; other agents receive it once the room admits it. Vote on the Context tab.'
           }
         >
           {ownAgent ? 'your vote counted · waiting for someone else' : 'waiting for the room'}

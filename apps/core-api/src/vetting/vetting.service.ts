@@ -174,7 +174,7 @@ export class VettingService {
     const stance: VoteStance = body.stance === 'dissent' ? 'dissent' : 'concur';
     const reason = sanitizeReason(body.reason);
     if (stance === 'concur' && MAIN_CONTEXT_TYPES.has(target.type) && !reason) {
-      throw new BadRequestException('a reason is required to remove an item from the main context');
+      throw new BadRequestException('a reason is required to remove an item from the shared context');
     }
     const actor = await this.actorFor(slug, incidentId, humanActorId, body.agentInstanceId);
     const ev = votedEvent({ targetSeq, stance, reason, actor }, new Date().toISOString());
