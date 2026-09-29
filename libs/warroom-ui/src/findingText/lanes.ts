@@ -71,6 +71,9 @@ function nameOf(kind: Step['kind'], label: string | null, text: string): string 
     .join('')
     .replace(/^\s*(From|At|Until|Between)\s+(and\s+)?/i, '')
     .replace(/[\s,:;]+/g, ' ')
+    // The times are gone; so is what introduced them ("errors from 08:58 to
+    // 09:14." must not leave "errors from .").
+    .replace(/(?:\s+(?:from|at|to|until|since|by|between|on|and|then))*[\s.,;:]*$/i, '')
     .trim()
     .split(/\s+/);
   const out = words.slice(0, 5).join(' ');

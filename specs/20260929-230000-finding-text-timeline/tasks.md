@@ -45,6 +45,16 @@ its end). Tests were requested by the spec (FR-004, SC-002, SC-004), so each sto
 - [x] T023 Screenshots in both themes and at 400px, then `verification.md`
 - [x] T024 Deploy from this machine (images built and pushed locally, staged rollout) and look at Landfall 166 on app.landfalls.ai
 
+## Phase 7: Revision 2026-09-30, the timeline strip
+
+- [x] T025 Pure strip layout (gridlines, marks, labels, ticks, cursor in pixels; rows, clusters, brackets, end padding) in `libs/warroom-ui/src/findingText/stripLayout.ts`
+- [x] T026 [P] Timeline gallery of 12 realistic statements in `libs/warroom-ui/src/findingText/timeline.fixture.json`
+- [x] T027 Layout invariants at four widths with every line being read in `libs/warroom-ui/src/findingText/stripLayout.test.ts`; five deliberate breakages each caught
+- [x] T028 Timeline drawn as one SVG from the layout, measured width and font, "+N more" as its own row, opaque strip, in `FindingText.tsx` and `findingText.css`
+- [x] T029 Lane names drop the word that introduced a removed time in `libs/warroom-ui/src/findingText/lanes.ts`
+- [x] T030 Browser geometry checks with real fonts for the gallery (3 widths, 2 themes) and review screenshots in `apps/web/test/e2e/governance.e2e.ts`
+- [ ] T031 Deploy from this machine and look at Landfall 166 again
+
 ## Dependencies
 
 T001 → T002-T005 → T006-T011 (MVP) → T012-T015 → T016-T019 → T020-T024. US4 does not depend on US1

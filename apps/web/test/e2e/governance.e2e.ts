@@ -17,12 +17,16 @@
 //   - the canvas carries no governance row; the header chip leads here
 //   - a long statement opens as a brief with a pinned timeline, and scrolling
 //     or clicking a lane marks the line being read (spec 20260929-230000)
+//   - every timeline in the gallery, measured in the real page with real
+//     fonts: circles and bars at their times, gridlines meeting their axis
+//     times, no text touching other text or leaving the strip
 //
 // Run:  pnpm exec playwright test --config apps/web/playwright.config.ts governance
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { view } from '../../../../libs/warroom-ui/src/governance/fixtures';
 import corpus from '../../../../libs/warroom-ui/src/findingText/corpus.fixture.json';
+import gallery from '../../../../libs/warroom-ui/src/findingText/timeline.fixture.json';
 
 const SHOTS = path.join(__dirname, '__screenshots__');
 const SLUG = 'acme';
@@ -80,19 +84,20 @@ interface Stub {
 interface StubOptions {
   role?: 'owner' | 'admin' | 'member';
   adminAdmitEnabled?: boolean;
-  /** Give finding 25 a long, line-broken statement (spec 20260929-230000). */
-  longStatement?: boolean;
+  /** Give finding 25 a long, line-broken statement (spec 20260929-230000);
+   * a string is used as that statement. */
+  longStatement?: boolean | string;
 }
 
 /** Landfall 166's first finding as its author wrote it: a headline, five
  * points with times, two quoted log lines and sources. */
 const LONG = (corpus as Array<{ statement: string }>)[2].statement;
 
-function withLongStatement(v: typeof view): typeof view {
-  const flat = LONG.replace(/\s+/g, ' ').trim();
+function withLongStatement(v: typeof view, text: string = LONG): typeof view {
+  const flat = text.replace(/\s+/g, ' ').trim();
   return {
     ...v,
-    items: v.items.map((i) => (i.ref.kind === 'finding' && i.ref.seq === 25 ? { ...i, statement: flat, statementText: LONG } : i)),
+    items: v.items.map((i) => (i.ref.kind === 'finding' && i.ref.seq === 25 ? { ...i, statement: flat, statementText: text } : i)),
   };
 }
 
@@ -127,7 +132,7 @@ function adminAdmittedView(reason: string): typeof view {
 
 async function stubApi(page: Page, opts: StubOptions = {}): Promise<Stub> {
   const stub: Stub = { votes: [], admits: [], settingsReads: 0 };
-  let governance: typeof view = opts.longStatement ? withLongStatement(view) : view;
+  let governance: typeof view = opts.longStatement ? withLongStatement(view, typeof opts.longStatement === 'string' ? opts.longStatement : LONG) : view;
   await page.route('**/localhost:3001/**', async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -429,4 +434,111 @@ test.describe('The Context tab as a Ledger', () => {
     expect(overflow).toBeLessThanOrEqual(1);
     await tab.screenshot({ path: `${SHOTS}/15-context-narrow-dark.png` });
   });
+});
+
+/** Everything a reader relies on in a drawn timeline, measured in the page.
+ * Returns what is wrong, empty when nothing is. */
+function checkStrip(svg: SVGSVGElement): string[] {
+  const bad: string[] = [];
+  const box = svg.getBoundingClientRect();
+  const width = Number(svg.getAttribute('data-width'));
+  if (Math.abs(box.width - width) > 1) bad.push(`svg drawn ${box.width}px wide for a ${width}px layout (scaled text)`);
+  const num = (el: Element, a: string) => Number(el.getAttribute(a));
+  // The axis: two gridlines give the time-to-x mapping every mark must follow.
+  const grid = [...svg.querySelectorAll('line.ft-gl')];
+  if (grid.length < 2) return [...bad, 'fewer than two gridlines'];
+  const [g0, g1] = [grid[0], grid[grid.length - 1]];
+  const t0 = num(g0, 'data-t');
+  const t1 = num(g1, 'data-t');
+  const xAt = (t: number) => num(g0, 'x1') + ((t - t0) / (t1 - t0)) * (num(g1, 'x1') - num(g0, 'x1'));
+  const base = svg.querySelector('line.ft-base')!;
+  const axisY = num(base, 'y1');
+  for (const g of grid) {
+    if (num(g, 'y1') !== 0 || num(g, 'y2') !== axisY) bad.push(`gridline at ${g.getAttribute('data-t')} does not run from the first lane to the axis`);
+  }
+  const rel = (r: DOMRect) => ({ x: r.x - box.x, y: r.y - box.y, w: r.width, h: r.height });
+  // Circles and bars sit at their times.
+  for (const c of svg.querySelectorAll('circle.ft-dotm')) {
+    const r = rel(c.getBoundingClientRect());
+    const want = xAt(num(c, 'data-t'));
+    if (Math.abs(r.x + r.w / 2 - want) > 1) bad.push(`circle for ${c.getAttribute('data-t')} drawn at ${r.x + r.w / 2}, axis says ${want}`);
+    if (r.x < -0.5 || r.x + r.w > width + 0.5) bad.push('a circle leaves the plot');
+  }
+  for (const b of svg.querySelectorAll('rect.ft-bar')) {
+    const r = rel(b.getBoundingClientRect());
+    const want = xAt(num(b, 'data-a'));
+    if (Math.abs(r.x - want) > 1.5) bad.push(`bar for ${b.getAttribute('data-a')} starts at ${r.x}, axis says ${want}`);
+  }
+  // Every axis time sits under its gridline and tick.
+  for (const t of svg.querySelectorAll('g.ft-tick')) {
+    const tick = t.querySelector('line')!;
+    const text = t.querySelector('text');
+    if (num(tick, 'y1') !== axisY) bad.push('a tick mark is not on the axis');
+    if (!text) continue;
+    const r = rel(text.getBoundingClientRect());
+    const edge = r.x < 1 || r.x + r.w > width - 1;
+    if (!edge && Math.abs(r.x + r.w / 2 - num(tick, 'x1')) > 1.5) bad.push(`axis time ${text.textContent} is ${r.x + r.w / 2 - num(tick, 'x1')}px off its gridline`);
+  }
+  // No text touches other text, a circle or a bar it does not belong to, and
+  // none leaves the strip.
+  const texts = [...svg.querySelectorAll('text')].map((el) => ({ el, r: rel(el.getBoundingClientRect()) }));
+  const marks = [...svg.querySelectorAll('circle.ft-dotm, rect.ft-bar')].map((el) => ({ el, r: rel(el.getBoundingClientRect()) }));
+  const hit = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+    a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+  for (const [i, a] of texts.entries()) {
+    if (a.r.x < -0.5 || a.r.x + a.r.w > width + 0.5 || a.r.y < -0.5 || a.r.y + a.r.h > box.height + 0.5) bad.push(`"${a.el.textContent}" leaves the strip`);
+    for (const b of texts.slice(i + 1)) {
+      const sameChip = a.el.closest('.ft-cursor') && a.el.closest('.ft-cursor') === b.el.closest('.ft-cursor');
+      if (!sameChip && hit(a.r, b.r)) bad.push(`"${a.el.textContent}" touches "${b.el.textContent}"`);
+    }
+    if (a.el.closest('.ft-cursor') || a.el.closest('.ft-tick')) continue;
+    for (const m of marks) {
+      const inside = a.el.classList.contains('ft-lbl--in') && m.el.tagName === 'rect' && m.el.parentElement === a.el.parentElement && a.r.x >= m.r.x && a.r.x + a.r.w <= m.r.x + m.r.w;
+      if (!inside && hit(a.r, m.r)) bad.push(`"${a.el.textContent}" covers a ${m.el.tagName}`);
+    }
+  }
+  return bad;
+}
+
+test.describe('The finding timeline', () => {
+  const WIDTHS: Array<[string, number]> = [
+    ['wide', 1440],
+    ['panel', 1100],
+    ['phone', 400],
+  ];
+  for (const g of gallery as Array<{ name: string; statement: string }>) {
+    for (const theme of ['light', 'dark'] as const) {
+      test(`${g.name} (${theme}): every circle, bar and time where the axis says, nothing overlapping`, async ({ page }) => {
+        page.on('pageerror', (e) => {
+          throw e;
+        });
+        await stubApi(page, { longStatement: g.statement });
+        await page.addInitScript((t) => {
+          window.localStorage.setItem('landfall.accessToken', 'e2e-governance-token');
+          window.localStorage.setItem('landfall.theme', t);
+        }, theme);
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        for (const [label, w] of WIDTHS) {
+          if (theme === 'dark' && label !== 'panel') continue;
+          await page.setViewportSize({ width: w, height: label === 'phone' ? 2400 : 1000 });
+          await page.goto(`${contextUrl}&item=finding-25`);
+          const strip = row(page, 'finding:25').getByTestId('finding-timeline');
+          await expect(strip).toBeVisible();
+          const svg = strip.locator('svg.ft-svg');
+          // Wait for the plot to measure itself.
+          await expect.poll(() => svg.evaluate((el) => Math.abs(el.getBoundingClientRect().width - Number(el.getAttribute('data-width'))))).toBeLessThanOrEqual(1);
+          const lanes = await strip.locator('.ft-lab[data-lane]').all();
+          const states = [-1, ...(await Promise.all(lanes.map(async (l) => Number(await l.getAttribute('data-lane')))))];
+          for (const s of states) {
+            if (s >= 0) await strip.locator(`.ft-lab[data-lane="${s}"]`).click();
+            const problems = await svg.evaluate(checkStrip);
+            expect(problems, `${g.name} ${theme} ${label} ${w}px, line ${s + 1} being read`).toEqual([]);
+            if (s === -1 || s === states[1]) {
+              await strip.screenshot({ path: `${SHOTS}/timeline/${g.name}-${label}-${theme}${s >= 0 ? '-reading' : ''}.png` });
+            }
+          }
+        }
+      });
+    }
+  }
 });

@@ -84,3 +84,43 @@ your spending limit needs to be increased"). Its steps were run by hand:
 Live check on app.landfalls.ai, Landfall 166, Context tab: the first finding (stored before
 `statementText` existed, so flattened) opens as a six-line brief with its timeline, and scrolling
 pins the timeline and lights the line being read (line 5 at 09:24:40).
+
+## Revision 2026-09-30: the timeline strip
+
+Operator report: "The times do not reach the round circles and it looks bad." A 2x capture of the
+strip confirmed it and showed more: gridlines were short dashes ending above the axis times, circles
+carried no time, a bar's duration sat in the lane above it, moments were drawn on top of bars, and the
+cursor's time covered the header. Only 3 of the 35 regression statements have a timeline at all, and
+no test looked at the drawn strip, which is how this shipped.
+
+What checks it now (SC-007):
+
+- `stripLayout.test.ts`: every rule (FR-014a to FR-014f) on 15 timelines (the new 12-statement
+  `timeline.fixture.json` gallery plus the regression set's 3) at 240, 320, 480 and 720px, with no
+  line and then each line in turn being read. 156 tests.
+- Each check was broken on purpose and caught:
+
+  | Deliberate breakage | Tests failing |
+  |---|---|
+  | labels ignore collisions | 9 |
+  | circles drawn 2px off their time | 14 |
+  | axis moved 6px below the gridlines' end | 15 |
+  | short spans drawn as ovals | 2 |
+  | close moments stacked on separate rows | 9 |
+
+- `governance.e2e.ts`, "The finding timeline": the same rules measured in the real page with real
+  fonts, for all 12 gallery timelines at 1440, 1100 and 400px in light and 1100px in dark, with each
+  line in turn being read (circle and bar positions against the gridlines, gridlines ending on the
+  axis, axis times under their ticks, text bounding boxes never touching or leaving the strip). It
+  writes a screenshot of each to `__screenshots__/timeline/` for a person to look at. 24 tests.
+- The first gallery review turned up five things the first version of these checks allowed, each now
+  a rule with its own test: bursts stacked on meaningless rows, short spans as ovals, lane names
+  ending "from .", "+2 more" wrapping, and the last moment losing its time at the right edge.
+
+All 37 governance e2e tests pass on the production bundle; warroom-ui 1,493 unit tests; typecheck and
+lint clean for warroom-ui, web, edge and org-ui.
+
+The whole web e2e suite (115 tests) was run too: 112 pass. Three fail identically on `origin/dev`
+built the same way, so they predate this change and are not about findings: suggest-only "recording
+a suggestion as applied…", canvas-polish "a window WIDER than the incident window…", and widget-menu
+"Ask Beacon prefills the composer…".
