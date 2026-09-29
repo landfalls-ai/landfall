@@ -1,0 +1,1 @@
+{"fn":"async (page, ctx) => { const row = page.locator('.wr-row', { hasText: 'you take the origin, I have the edge.' }).last(); await row.scrollIntoViewIfNeeded(); await row.hover(); await ctx.sleep(700); await row.locator('button', { hasText: /on it/ }).first().click(); await ctx.sleep(2000); return (await row.innerText()).replace(/\\s+/g, ' ').slice(0, 200); }","timeout":40000}
