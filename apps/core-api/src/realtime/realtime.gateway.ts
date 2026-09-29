@@ -352,7 +352,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     // `visibleTo()` leaves them, because the war-room UI renders the quarantine
     // badges and needs the rows to render them on.
     const events = state.edge
-      ? await this.vetting.filterReplayForViewer(state.slug, missed, this.viewerFor(state))
+      ? await this.vetting.filterReplayForViewer(state.slug, incidentId, missed, this.viewerFor(state))
       : missed;
 
     // Batched into one frame rather than one `emit` per event: two thousand

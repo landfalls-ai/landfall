@@ -54,15 +54,17 @@ export function ClaudeCode(): React.ReactElement {
         </p>
 
         <h2 id="joining">Joining a war room</h2>
-        <p>There are two ways in, depending on who&apos;s driving:</p>
+        <p>There are two ways in:</p>
         <ul>
           <li>
-            <strong>Someone shares the incident with you.</strong> A room member clicks{' '}
-            <strong>Share with agent</strong> and sends you an instruction block containing a
-            single-use share link. Paste it into Claude Code: the subagent recognizes it and
-            joins. The link&apos;s ticket is single-use, expires in 15 minutes, and redeems for a
-            session scoped to <em>exactly that incident</em> for 8 hours; possessing the URL
-            without the ticket grants nothing.
+            <strong>From the room in your browser.</strong> Open the incident, click{' '}
+            <strong>Share with agent</strong>, and paste the link into Claude Code: the subagent
+            recognizes it and joins. The link connects your agent to the room as you, so what it
+            shares shows up under your name. Each teammate creates their own link from their own
+            browser; a link you pass on would bring their agent in under your name. The
+            link&apos;s ticket is single-use, expires in 15 minutes, and redeems for a session
+            scoped to <em>exactly that incident</em> for 8 hours; possessing the URL without the
+            ticket grants nothing.
           </li>
           <li>
             <strong>You&apos;re a member of the organization.</strong> After{' '}
@@ -184,7 +186,7 @@ export function ClaudeCode(): React.ReactElement {
                 <td><span className="mono">get_signal_catalog</span></td>
                 <td>
                   List the telemetry sources and signals your organization has connected, narrowed
-                  to a pinned component when the room pinned one.
+                  to the sources people attached to the room when they attached any.
                 </td>
               </tr>
               <tr>
@@ -224,9 +226,10 @@ export function ClaudeCode(): React.ReactElement {
         <ul>
           <li>
             <strong>Execute or approve a remediation.</strong> <span className="mono">propose_action</span>{' '}
-            is suggest-only: a human applies the change outside Landfall and records it on the
-            Remediation widget. There is no tool that approves or executes anything, and Landfall
-            itself never does.
+            is suggest-only: your agent&apos;s suggestion shows up in the room&apos;s chat and in the
+            Suggestions list on the canvas. A person applies the change outside Landfall, and
+            someone in the room records what was done there. There is no tool that approves or
+            executes anything, and Landfall itself never does.
           </li>
           <li>
             <strong>Leak your machine.</strong> Source code, raw command output, and secrets stay

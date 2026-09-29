@@ -922,3 +922,60 @@ test('T036: without kind ports wired (the fixture/eval path) discovery answers a
   assert.match(out.error, /^discovery-unavailable: this run has no metrics\.list port/);
   assert.equal(dataCalled, false);
 });
+
+// 2026-09-29: propose_remediation is the only source of the fixes the room is
+// shown as Beacon's suggestions. A durable fix carries nothing extra; a quick,
+// temporary one carries its blast radius and undo in the model's own words, or
+// it is not recorded (feature 027 FR-003).
+test('propose_remediation: a durable fix is handed to the proposal port exactly as before', async () => {
+  const received = [];
+  const { propose_remediation } = toolsByName(kindedCtx(), { proposal: (p) => received.push(p) });
+
+  const out = await propose_remediation.invoke({ description: 'Raise the pool limit.', dryRunPreview: 'Touches the web-edge config.' });
+
+  assert.deepEqual(received, [{ description: 'Raise the pool limit.', dryRunPreview: 'Touches the web-edge config.', status: 'proposed' }]);
+  assert.match(out, /^suggested/);
+  assert.doesNotMatch(out, /\u2014/, 'no em dash in what the agent reads back');
+});
+
+test('propose_remediation: a temporary action carries its blast radius and undo, trimmed', async () => {
+  const received = [];
+  const { propose_remediation } = toolsByName(kindedCtx(), { proposal: (p) => received.push(p) });
+
+  await propose_remediation.invoke({
+    description: 'Go back to v2.3.0.',
+    dryRunPreview: 'Touches the web-edge deployment.',
+    temporary: true,
+    blastRadius: '  Checkout traffic for about a minute. ',
+    undo: ' Deploy v2.3.1 again. ',
+  });
+
+  assert.deepEqual(received, [{
+    description: 'Go back to v2.3.0.',
+    dryRunPreview: 'Touches the web-edge deployment.',
+    status: 'proposed',
+    temporary: true,
+    blastRadius: 'Checkout traffic for about a minute.',
+    undo: 'Deploy v2.3.1 again.',
+  }]);
+});
+
+test('propose_remediation: a temporary action without its blast radius or undo is not recorded, and the model is told why', async () => {
+  const received = [];
+  const { propose_remediation } = toolsByName(kindedCtx(), { proposal: (p) => received.push(p) });
+
+  const noUndo = await propose_remediation.invoke({ description: 'Go back to v2.3.0.', dryRunPreview: 'x', temporary: true, blastRadius: 'Checkout.' });
+  const blankRadius = await propose_remediation.invoke({ description: 'Go back to v2.3.0.', dryRunPreview: 'x', temporary: true, blastRadius: '  ', undo: 'Redeploy.' });
+
+  assert.deepEqual(received, []);
+  for (const out of [noUndo, blankRadius]) assert.match(out, /^not recorded: a temporary action needs both blastRadius and undo/);
+});
+
+test('propose_remediation: lane fields on a durable fix are dropped (temporary is what places it)', async () => {
+  const received = [];
+  const { propose_remediation } = toolsByName(kindedCtx(), { proposal: (p) => received.push(p) });
+
+  await propose_remediation.invoke({ description: 'Raise the pool limit.', dryRunPreview: 'x', temporary: false, blastRadius: 'b', undo: 'u' });
+
+  assert.deepEqual(received, [{ description: 'Raise the pool limit.', dryRunPreview: 'x', status: 'proposed' }]);
+});

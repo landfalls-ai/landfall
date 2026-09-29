@@ -29,6 +29,13 @@ export interface FrameIncidentSummary {
   status: string | null;
   alertSource: string | null;
   alertEntity: { kind: string; id: string } | null;
+  /** 2026-09-29: what the person who resolved the incident wrote about how it
+   * ended ("what fixed it"), present only while the latest status change is a
+   * resolution that carried a note. Folded by `assembleFrame` from the
+   * timeline, not by the caller. Untrusted text, capped at 500 characters. */
+  resolutionNote?: string;
+  /** Display name of the person who resolved it, alongside `resolutionNote`. */
+  resolvedBy?: string;
 }
 
 /** One item in the established-vs-open brief. `basis` reuses `classifyClaims`'s
@@ -39,6 +46,32 @@ export interface FrameBriefItem {
   statement: string;
   by: string; // display name, never a raw id
   basis: string;
+  /** 2026-09-28: HOW an admitted claim entered the main context: the people
+   * (and agents) whose corroboration counted, or the admin who admitted it
+   * directly. Absent when the claim is not admitted. Without it an agent read
+   * "established" with no idea who vouched for it, and guessed (observed live
+   * in room 160: Codex credited the wrong claim). Display names only. */
+  admission?: FrameBriefAdmission;
+}
+
+export interface FrameBriefAdmission {
+  /** `bar-met`: enough counted corroboration; `human-override`: an admin
+   * admitted it directly with a reason. Other triggers pass through as-is. */
+  trigger: string;
+  /** Present for a direct admission. */
+  decidedBy?: string;
+  /** The admin's stated reason on a direct admission. Untrusted text. */
+  reason?: string;
+  /** Corroborations that COUNT toward the bar (the author and the author's own
+   * human are excluded, exactly as the gate excludes them). */
+  corroborators: FrameBriefCorroborator[];
+}
+
+export interface FrameBriefCorroborator {
+  by: string;
+  kind: 'member' | 'guest' | 'agent';
+  /** Untrusted text, trimmed to 200 characters. */
+  reason?: string;
 }
 
 /**

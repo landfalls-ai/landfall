@@ -79,6 +79,17 @@ describe('deriveAppliedExternally (feature 20260817-095429, FR-018)', () => {
     expect(m.get(1)).toMatchObject({ by: 'jhonny', note: 'pup monitors update', seq: 5 });
     expect(m.size).toBe(1);
   });
+  it('carries what was done (2026-09-28), and leaves it absent on an older note-only record', () => {
+    const m = deriveAppliedExternally([
+      ev(1, 'edge.action.proposed', { description: 'raise threshold' }),
+      ev(2, 'edge.action.proposed', { description: 'drain the pool' }),
+      ev(5, 'remediation.applied-externally', { sourceSeq: 1, action: 'raised it with pup', note: 'OPS-12', displayName: 'Dana' }),
+      ev(6, 'remediation.applied-externally', { sourceSeq: 2, note: 'by hand', displayName: 'Ravi' }),
+    ]);
+    expect(m.get(1)).toMatchObject({ by: 'Dana', action: 'raised it with pup', note: 'OPS-12', at: '2026-08-17T07:22:00Z' });
+    expect(m.get(2)?.action).toBeUndefined();
+    expect(m.get(2)?.note).toBe('by hand');
+  });
   it('a record naming a remediationId also flips that remediation stage', () => {
     const s = deriveRemediationStatus([
       ev(1, 'remediation.proposed', { remediationId: 'r1', version: 'v1' }),

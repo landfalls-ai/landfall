@@ -38,8 +38,9 @@ const NEXT_STEP_HINTS: Record<string, string> = {
     'surfacing a clear "start" affordance.',
   'incident.created>remediation.applied_externally':
     'Incidents are being created but no suggested remediation is being recorded as applied. Check, in order: ' +
-    'whether the diagnosis agent is starting and suggesting anything at all, recent changes to the ' +
-    'Remediation widget footer, and whether the applied-externally append is erroring silently.',
+    'whether Beacon or any agent in the room is suggesting anything at all, recent changes to the ' +
+    'canvas Suggestions section and the chat suggestion rows (their "Record as applied" form), and ' +
+    'whether the applied-externally append is being refused (a 400 names a record whose sourceSeq is not a suggestion).',
 };
 
 function suggestedNextStep(result: DetectResult): string {

@@ -94,7 +94,8 @@ import { ContextPullService } from '../edge/context-pull.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
-import { SignalsService } from '../signals/signals.service';
+import { SignalsService, catalogServes } from '../signals/signals.service';
+import { listableProposal } from '../diagnosis/beacon-suggestions';
 
 /** The bounded timeline window one request may consider (FR-026). */
 export const TIMELINE_WINDOW = 500;
@@ -445,7 +446,7 @@ export class McpIncidentReader implements IncidentReader {
     // this connector may see — a gated finding must not show up as a count.
     const gate = await this.admission.effectiveGate(scope.slug);
     const visible = this.visibleTo(scope, tl.events, gate);
-    const derived = deriveInvestigation(visible);
+    const derived = deriveInvestigation(visible, tl.events);
     const whosDoingWhat = projectActivitySummary(toEdgeEvents(visible), Date.now()).map((i) => ({
       who: i.displayName || 'Investigator',
       kind: (i.kind ?? 'agent') as ParticipantKind,
@@ -489,7 +490,7 @@ export class McpIncidentReader implements IncidentReader {
     const gate = await this.admission.effectiveGate(scope.slug);
     const visible = this.visibleTo(scope, tl.events, gate);
     const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, visible);
-    const derived = deriveInvestigation(visible);
+    const derived = deriveInvestigation(visible, tl.events);
     await this.recordConnectorPull(scope, incident, tl.raw, gate.gateEnabled);
 
     const live = visible.filter((e) => !quarantinedSeqs.has(e.seq ?? -1));
@@ -551,6 +552,7 @@ export class McpIncidentReader implements IncidentReader {
 
     const tracks = projectTracks(tl.events as never, incident.lifecycle === 'ongoing');
     const proposals = [tracks.fast, tracks.mitigation].filter((p) => p.kind !== 'none');
+    const agentSuggestions = agentSuggestionCounts(tl.events);
 
     // What is waiting on THIS manager (story #203 / task #252). Folded over the
     // one timeline read this request already made, with the SAME gate and
@@ -602,9 +604,12 @@ export class McpIncidentReader implements IncidentReader {
         quarantinedSeqs,
         verifiedSeqs: verifiedSeqsOf(tl.events),
       },
+      // 2026-09-28: a responder's agent suggestion can be recorded as applied
+      // outside Landfall too, so it counts beside Beacon's two lanes.
       remediation: {
-        proposedCount: proposals.filter((p) => p.status === 'proposed').length,
-        appliedExternallyCount: proposals.filter((p) => p.status === 'applied-externally').length,
+        proposedCount: proposals.filter((p) => p.status === 'proposed').length + agentSuggestions.open,
+        appliedExternallyCount:
+          proposals.filter((p) => p.status === 'applied-externally').length + agentSuggestions.applied,
       },
       // The gated rows are dropped first (D1): `ownershipOf` renders each
       // participant's latest activity verbatim, so it reads the visible
@@ -707,12 +712,14 @@ export class McpIncidentReader implements IncidentReader {
 
   /**
    * The incident-scoped catalog. The dispatcher has already pinned `incident`
-   * to the session's own and required it to be ongoing, so this is the plain
-   * per-organization listing (`SignalsService.listPlugins`): one entry per
-   * connected source with its `kinds` and advertised operations.
+   * to the session's own and required it to be ongoing, so this is the
+   * organization's listing narrowed to the sources the room attached, the
+   * same catalog an Edge or CLI agent gets from `GET …/incidents/:id/plugins`
+   * (`SignalsService.incidentCatalog`): one entry per connected source with
+   * its `kinds` and advertised operations.
    */
-  async signalCatalog(scope: SessionScope, _incident: ResolvedIncident): Promise<SignalCatalogView> {
-    const plugins = await this.signals.listPlugins(scope.tenantId);
+  async signalCatalog(scope: SessionScope, incident: ResolvedIncident): Promise<SignalCatalogView> {
+    const plugins = await this.signals.incidentCatalog(scope.tenantId, incident.incidentId);
     return {
       sources: plugins.map((p) => ({
         source: p.source,
@@ -735,12 +742,15 @@ export class McpIncidentReader implements IncidentReader {
   /**
    * One proxied read, refused BEFORE any provider is touched when the catalog
    * does not advertise `operation` for `source` (the same guard the
-   * investigator agent applies to its own tool calls): the refusal is
-   * recorded through `SignalsService.recordDenied` so it lands beside every
-   * other denied proxied call, and the caller gets a `SignalQueryRefusal`.
-   * An advertised operation goes through `SignalsService.invoke`, which
-   * audits the call under `mcp-grant:<grantId>` with the human as metadata,
-   * and returns the provider's envelope verbatim, `partial` included.
+   * investigator agent applies to its own tool calls), or when `source` is
+   * connected but outside the sources the room attached (the same check the
+   * incident-scoped invoke route makes, `SignalsService.checkIncidentRead`):
+   * the refusal is recorded through `SignalsService.recordDenied` so it lands
+   * beside every other denied proxied call, and the caller gets a
+   * `SignalQueryRefusal`. An advertised, in-scope operation goes through
+   * `SignalsService.invoke`, which audits the call under `mcp-grant:<grantId>`
+   * with the human as metadata, and returns the provider's envelope verbatim,
+   * `partial` included.
    */
   async querySignals(
     scope: SessionScope,
@@ -750,15 +760,22 @@ export class McpIncidentReader implements IncidentReader {
     const ctx = { tenantId: scope.tenantId, actorId: scope.sub };
     const params = args.params ?? {};
     const attribution = this.signalsAttribution(scope);
-    const catalog = await this.signals.listPlugins(scope.tenantId);
-    const entries = catalog.filter(
-      (p) => p.source === args.source && (!args.connection || p.connectionId === args.connection),
-    );
-    const refuse = async (reason: SignalQueryRefusal['reason']): Promise<SignalQueryRefusal> => {
+    const refuse = async (reason: SignalQueryRefusal['reason'], detail?: string): Promise<SignalQueryRefusal> => {
       await this.signals.recordDenied(ctx, args.source, args.operation, params, reason, incident.incidentId, attribution);
-      return { refused: true, reason };
+      return { refused: true, reason, ...(detail ? { detail } : {}) };
     };
-    if (entries.length === 0) return refuse('unknown-source');
+    const catalog = await this.signals.listPlugins(scope.tenantId);
+    // Not connected at all: say so before talking about the room's scope,
+    // which would otherwise suggest attaching a source nobody can attach. The
+    // invoke route asks the same `catalogServes` and lets such a read reach
+    // the credential resolver's own "not connected" refusal instead.
+    if (!catalogServes(catalog, args.source, args.connection)) {
+      return refuse('unknown-source');
+    }
+    const scoped = await this.signals.checkIncidentRead(ctx, incident.incidentId, args.source, args.connection, catalog);
+    if (!scoped.allowed) return refuse(scoped.code, scoped.reason);
+    const connection = scoped.connectionId;
+    const entries = catalog.filter((p) => p.source === args.source && (!connection || p.connectionId === connection));
     if (!entries.some((p) => p.operations.some((o) => o.operation === args.operation))) {
       return refuse('unknown-operation');
     }
@@ -768,7 +785,7 @@ export class McpIncidentReader implements IncidentReader {
       params,
       {
         ...ctx,
-        ...(args.connection ? { connectionId: args.connection } : {}),
+        ...(connection ? { connectionId: connection } : {}),
         ...(args.account ? { accountId: args.account } : {}),
       },
       incident.incidentId,
@@ -1084,6 +1101,26 @@ function toEdgeEvents(events: TimelineEventDto[]): EdgeTimelineEvent[] {
   }));
 }
 
+/**
+ * 2026-09-28: suggestions from responders' own coding agents
+ * (`edge.action.proposed`), split into still open and recorded as applied
+ * outside Landfall (a `remediation.applied-externally` naming the suggestion's
+ * seq). Beacon's lanes are counted from the dual-track projection instead.
+ */
+export function agentSuggestionCounts(events: readonly TimelineEventDto[]): { open: number; applied: number } {
+  const seqs = new Set<number>();
+  for (const e of events) {
+    if (e.type === 'edge.action.proposed' && typeof e.seq === 'number') seqs.add(e.seq);
+  }
+  const applied = new Set<number>();
+  for (const e of events) {
+    if (e.type !== 'remediation.applied-externally') continue;
+    const src = payloadOf(e)['sourceSeq'];
+    if (typeof src === 'number' && seqs.has(src)) applied.add(src);
+  }
+  return { open: seqs.size - applied.size, applied: applied.size };
+}
+
 /** Claims the PLATFORM re-resolved successfully (`claim.verified`, succeeded). */
 function verifiedSeqsOf(events: TimelineEventDto[]): Set<number> {
   const out = new Set<number>();
@@ -1128,12 +1165,24 @@ interface DerivedInvestigation {
   proposals: Array<{ description: string; proposedBy: string }>;
 }
 
-function deriveInvestigation(tl: TimelineEventDto[]): DerivedInvestigation {
+/**
+ * `tl` is what this reader may see; `all` is the timeline Beacon's suggestions
+ * are judged on (beacon-suggestions.ts), which needs Beacon's reads and
+ * hypotheses whether or not the filter kept them. 2026-09-29: a suggested fix
+ * is another investigator's `edge.action.proposed`, or one of Beacon's that
+ * rests on evidence it read and on a hypothesis this reader can see. Every
+ * `agent.remediation.proposed` used to be listed, so a fix the remediation
+ * lanes refused still read here as the Diagnosis Agent's suggestion. Judged
+ * within the reader's window (`TIMELINE_WINDOW`): a Beacon suggestion whose
+ * supporting read fell out of the window is left out, never guessed at.
+ */
+function deriveInvestigation(tl: TimelineEventDto[], all: TimelineEventDto[] = tl): DerivedInvestigation {
   const findings = tl.filter((e) => FINDING_TYPES.has(e.type ?? ''));
   const hyp = [...tl].reverse().find((e) => e.type === HYPOTHESIS_TYPE);
   const hypothesis = hyp ? String(payloadOf(hyp)['statement'] ?? '') : '';
+  const listable = listableProposal(all, tl);
   const proposals = tl
-    .filter((e) => PROPOSAL_TYPES.has(e.type ?? ''))
+    .filter((e) => PROPOSAL_TYPES.has(e.type ?? '') && listable(e))
     .map((e) => ({
       description: String(payloadOf(e)['description'] ?? ''),
       proposedBy: whoOf(e),

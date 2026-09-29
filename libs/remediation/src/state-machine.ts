@@ -6,14 +6,23 @@
 
 import { REMEDIATION_EVENT_TYPES, type RemediationEvent, type RemediationOrigin, type RemediationState, type AdapterResult } from './types';
 
+/** Whether an applied-externally record's `sourceSeq` names a proposal other
+ * than the one the state currently describes. Unknown on either side → no. */
+function namesEarlierVersion(sourceSeq: unknown, currentSeq: number | undefined): boolean {
+  return typeof sourceSeq === 'number' && typeof currentSeq === 'number' && sourceSeq !== currentSeq;
+}
+
 /** Reduce all events for ONE remediationId into its state. Returns undefined if no proposal seen. */
 export function reduceRemediation(remediationId: string, events: RemediationEvent[]): RemediationState | undefined {
   let state: RemediationState | undefined;
+  // Seq of the proposal `state` currently describes (2026-09-28).
+  let currentSeq: number | undefined;
   for (const e of events) {
     const p = e.payload ?? {};
     if (String(p.remediationId ?? '') !== remediationId) continue;
     switch (e.type) {
       case REMEDIATION_EVENT_TYPES.proposed:
+        currentSeq = e.seq;
         state = {
           remediationId,
           version: String(p.version ?? ''),
@@ -26,7 +35,13 @@ export function reduceRemediation(remediationId: string, events: RemediationEven
         };
         break;
       case REMEDIATION_EVENT_TYPES.appliedExternally:
-        if (state) {
+        // 2026-09-28: a Beacon lane keeps one remediationId across versions, so
+        // a record naming an EARLIER version's seq (`sourceSeq`) is about a
+        // suggestion a re-proposal replaced, not the current one. The append
+        // route refuses those now; this keeps an older timeline that holds one
+        // from marking the current version applied. A record or proposal with
+        // no seq still folds as before.
+        if (state && !namesEarlierVersion(p.sourceSeq, currentSeq)) {
           state.status = 'applied-externally';
           state.appliedExternally = {
             by: typeof p.displayName === 'string' ? p.displayName : undefined,

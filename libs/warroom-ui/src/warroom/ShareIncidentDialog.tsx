@@ -42,10 +42,10 @@ export function ShareIncidentDialog({
     <Modal title="Share this incident" onClose={onClose} width={560}>
       <p className="wr-share-hint">
         Anyone with an existing account lands directly in this incident. Someone without one can
-        join as a named guest, if your organization allows guest access. The link is single-use
-        and expires in 15 minutes — mint a new one per recipient.
+        join as a named guest, if your organization allows guest access. The link works once and
+        expires in 15 minutes, so create a new one for each person.
       </p>
-      {error && <p className="wr-share-error">Could not mint a link: {(error as Error).message}</p>}
+      {error && <p className="wr-share-error">Could not create a link: {(error as Error).message}</p>}
       {data && (
         <>
           <SectionLabel>Share link</SectionLabel>
@@ -62,7 +62,7 @@ export function ShareIncidentDialog({
           {copied ? '✓ Copied' : 'Copy link'}
         </Button>
         <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
-          {isFetching ? 'Minting…' : 'New link'}
+          {isFetching ? 'Creating…' : 'New link'}
         </Button>
         <Button variant="outline" onClick={onClose}>
           Close

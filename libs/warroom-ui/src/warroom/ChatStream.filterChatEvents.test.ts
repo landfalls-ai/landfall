@@ -14,6 +14,7 @@ import {
   projectMappingConfirmations,
   projectMemoryDecisions,
   projectRelatedJudgments,
+  widgetTitlesBySeq,
 } from './ChatStream';
 import { projectRuns } from '../lib/projections/runs';
 import { groupChatRows } from './coalesceQueries';
@@ -213,6 +214,38 @@ describe('filterChatEvents — claim.staged always reaches the feed (feature 202
     const events = [staged(0, 'user-1'), staged(1, 'user-2')];
     expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0]);
   });
+
+  it('2026-09-28: a claim.staged whose source edge row is in the stream folds onto it and is dropped (one row per share)', () => {
+    const src = edgeFinding(3, 'user-1');
+    const cited: IncidentEvent = {
+      seq: 4,
+      type: 'claim.staged',
+      payload: { statement: 'found something', humanActorId: 'user-1', provenance: [{ sourceType: 'finding', sourceSeq: 3, quote: 'x' }] },
+    };
+    const uncited: IncidentEvent = {
+      seq: 5,
+      type: 'claim.staged',
+      payload: { statement: 'elsewhere', humanActorId: 'user-1', provenance: [{ sourceType: 'finding', sourceSeq: 99, quote: 'x' }] },
+    };
+    expect(filterChatEvents([src, cited, uncited], 'all', new Set([4])).map((e) => e.seq)).toEqual([3, 5]);
+    expect(filterChatEvents([src, cited, uncited], 'user-1').map((e) => e.seq)).toEqual([3, 5]);
+  });
+
+  it('review finding 6: a claim never folds onto a source row that is filtered out; it keeps its own row', () => {
+    const src = edgeFinding(3, 'user-1');
+    const cited: IncidentEvent = {
+      seq: 4,
+      type: 'claim.staged',
+      payload: { statement: 'found something', humanActorId: 'user-1', provenance: [{ sourceType: 'finding', sourceSeq: 3, quote: 'x' }] },
+    };
+    // the source is quarantined: the claim row stays
+    expect(filterChatEvents([src, cited], 'all', new Set([4]), new Set([3])).map((e) => e.seq)).toEqual([4]);
+    // both quarantined: nothing
+    expect(filterChatEvents([src, cited], 'all', new Set([4]), new Set([3, 4])).map((e) => e.seq)).toEqual([]);
+    // a source out of this sub-tab (claim attributed differently): the claim row stays
+    const otherSrc = edgeFinding(3, 'user-2');
+    expect(filterChatEvents([otherSrc, cited], 'user-1').map((e) => e.seq)).toEqual([4]);
+  });
 });
 
 describe('collapseAutoReplyFailures (FR-010)', () => {
@@ -328,5 +361,48 @@ describe('admittedByFrom (FR-031)', () => {
   it('a quorum-crossed admission with no actor (no displayName) leaves no "admitted by" tag', () => {
     const events: IncidentEvent[] = [{ seq: 6, type: 'claim.admitted', payload: { claimSeq: 5 } }];
     expect(admittedByFrom(events).has(5)).toBe(false);
+  });
+});
+
+// 2026-09-28 (room copy and declare): the declaration and a severity change
+// are room lines; a bare legacy declaration is not.
+describe('filterChatEvents — declaration and severity lines', () => {
+  const declared: IncidentEvent = {
+    seq: 0,
+    type: 'incident.opened',
+    actorType: 'human',
+    actorId: 'u-dana',
+    payload: { title: 'Checkout errors', displayName: 'Dana' },
+  };
+  const bare: IncidentEvent = { seq: 0, type: 'incident.opened', payload: { number: 3 } };
+  const severity: IncidentEvent = { seq: 1, type: 'severity.changed', payload: { severity: 'sev2', displayName: 'Dana' } };
+
+  it('shows a declaration that says something, and a severity change, on the main feed', () => {
+    const shown = filterChatEvents([declared, severity], 'all').map((e) => e.seq);
+    expect(shown).toEqual([0, 1]);
+  });
+
+  it('leaves a bare legacy declaration out', () => {
+    expect(filterChatEvents([bare], 'all')).toEqual([]);
+  });
+
+  it('leaves out an incident.opened after seq 0: only the one the server wrote at create time is the declaration', () => {
+    const later: IncidentEvent = { ...declared, seq: 4, payload: { title: 'Renamed', severity: 'sev1', displayName: 'Dana' } };
+    expect(filterChatEvents([declared, later], 'all').map((e) => e.seq)).toEqual([0]);
+  });
+
+  it('keeps both out of a sub-investigation tab: they belong to the whole room', () => {
+    expect(filterChatEvents([declared, severity], 'u-dana')).toEqual([]);
+  });
+});
+
+describe('widgetTitlesBySeq', () => {
+  it('maps each edge.widget seq to its title, skipping untitled ones and other types', () => {
+    const m = widgetTitlesBySeq([
+      { seq: 3, type: 'edge.widget', payload: { title: ' p99 latency ' } },
+      { seq: 4, type: 'edge.widget', payload: { title: '' } },
+      { seq: 5, type: 'agent.widget.executed', payload: { title: 'not an edge widget' } },
+    ]);
+    expect([...m.entries()]).toEqual([[3, 'p99 latency']]);
   });
 });

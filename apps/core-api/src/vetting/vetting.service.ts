@@ -263,6 +263,19 @@ export class VettingService {
    * than the pure lib's permissive default, so a claim can never be reported as
    * awaiting a vote it does not actually need — with the gate off everything is
    * admitted and `votesAwaited` is correctly empty.
+   *
+   * An AGENT reader (a verified `agentInstanceId`) is held to the admission
+   * gate here exactly as it is on get_brief, get_updates and search: its vote
+   * requests carry only claims it may already read (admitted, or staged by its
+   * own human or by itself, or a staged plain observation while autonomous
+   * mode is on, and not quarantined) and may count a vote on (never its own
+   * person's, `onAuthorsSide`), and every other staged claim
+   * awaiting a position arrives as a count in `waitingForPeople`, with no
+   * statement, name or seq. The bridge prepends vote requests to the agent's
+   * next tool result, so before this the channel handed every teammate's
+   * staged statement straight into the agent's context. The narrowing lives in
+   * `projectAttention` (keyed on the resolved actor's kind), so every other
+   * caller of that projection gets it too. A human reader is unchanged.
    */
   async getAttention(slug: string, incidentId: string, humanActorId: string, agentInstanceId?: string) {
     const tl = await this.timeline(slug, incidentId);

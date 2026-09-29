@@ -56,11 +56,16 @@ interface Seed {
   adminAdmitEnabled?: boolean;
   /** Feature 20260921-101054 (FR-016): the room's events query, for pinned rows. */
   events?: IncidentEvent[];
+  /** 2026-09-28: the claims view's autonomous-mode fact. */
+  autonomousOn?: boolean;
 }
 
 function render(props: Partial<React.ComponentProps<typeof ContextView>> = {}, seed?: Seed): string {
   const qc = new QueryClient();
   if (seed?.events) qc.setQueryData(['incident-events', 'acme', 'inc-41'], seed.events);
+  if (seed?.autonomousOn !== undefined) {
+    qc.setQueryData(['claims', 'acme', 'inc-41'], { claims: [], admittedSeqs: [], isAutonomousModeOn: seed.autonomousOn });
+  }
   if (seed) {
     qc.setQueryData(['my-organizations'], [{ slug: 'other', name: 'Other', role: 'owner' }, { slug: 'acme', name: 'Acme', role: seed.role ?? null }]);
     if (seed.adminAdmitEnabled !== undefined) {
@@ -202,5 +207,38 @@ describe('<ContextView> — admin Admit (feature 20260904-095747 T026, D2 / FR-0
     const html = render({}, { role: 'admin', adminAdmitEnabled: true });
     expect(html).toContain('✓ Relevant');
     expect(html).toContain('placeholder="reason for your vote (optional)"');
+  });
+});
+
+// 2026-09-28 (room copy and declare): the default Context tab leads with the
+// human corroboration flow. The admin-only autonomous-mode switch sits in a
+// Governance settings disclosure, closed by default, at the bottom; while the
+// mode is ON, everyone still sees the banner at the top (FR-011).
+describe('ContextView — governance settings, out of the default view', () => {
+  it('an admin sees no autonomous-mode banner up top while it is off, only the closed disclosure at the bottom', () => {
+    const html = render({}, { role: 'admin', autonomousOn: false });
+    expect(html).not.toContain('data-testid="autonomous-mode-banner"');
+    expect(html).toContain('data-testid="governance-settings"');
+    expect(html).toMatch(/<details class="gov-settings" data-testid="governance-settings">/);
+    expect(html).not.toMatch(/<details[^>]*open/);
+    expect(html).toContain('Governance settings');
+    // The disclosure comes after the propose form: the default view reads
+    // vote, then propose, then (collapsed) settings.
+    expect(html.indexOf('context-propose')).toBeLessThan(html.indexOf('governance-settings'));
+    expect(html).toContain('Turn on autonomous mode');
+  });
+
+  it('a member sees neither the switch nor the disclosure', () => {
+    const html = render({}, { role: 'member', autonomousOn: false });
+    expect(html).not.toContain('governance-settings');
+    expect(html).not.toContain('Turn on autonomous mode');
+    expect(html).not.toContain('autonomous-mode-banner');
+  });
+
+  it('while it is ON, everyone sees the banner at the top (FR-011)', () => {
+    const html = render({}, { role: 'member', autonomousOn: true });
+    expect(html).toContain('data-testid="autonomous-mode-banner"');
+    expect(html).toContain('Autonomous mode is on');
+    expect(html.indexOf('autonomous-mode-banner')).toBeLessThan(html.indexOf('context-timeline'));
   });
 });

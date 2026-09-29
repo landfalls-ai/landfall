@@ -137,6 +137,7 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
           installs,
           vendorStatusEntitlement,
           vendorStatusStore,
+          config.integrationsPrivateHttp,
         );
         // feature 091: register with the hub AFTER the resolver is fully
         // built — a plain method call on an already-constructed object, not a
@@ -150,10 +151,11 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
         );
         return resolver;
       },
-      // `AppConfigService` is injected for ONE scalar, `nodeEnv`, so the Buzz
-      // dev-relay override (`buzz/relay-url.ts`) and the remote source's
-      // plaintext-endpoint gate never read the environment themselves. No
-      // credential from it reaches the resolver (see the header).
+      // `AppConfigService` is injected for `nodeEnv`, so the Buzz dev-relay
+      // override (`buzz/relay-url.ts`) and the remote source's plaintext-endpoint
+      // gate never read the environment themselves, and for the deployment's
+      // plain-http-to-private gate (`integrationsPrivateHttp`: listed org ids and
+      // CIDRs, no secret). No credential from it reaches the resolver (see the header).
       inject: [
         CONFIG_STORE,
         AwsIntegrationAdapter,

@@ -8,11 +8,13 @@ import { projectRuns, type Run } from '../lib/projections/runs';
 import { projectThreads } from '../lib/projections/threads';
 import { projectReactions, REACTION_KINDS, type ReactionKind, type ReactionsByKind } from '../lib/projections/reactions';
 import { firstUnreadSeq, readLastSeen, writeLastSeen } from '../lib/projections/unread';
-import { renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
+import { isDeclarationRow, renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
 import type { MemoryDecisionInfo, MemoryDecideInput } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput, RelatedJudgmentInfo } from './cards/RelatedIncidentsCard';
 import type { ConfirmMappingInput, RepoMappingConfirmedInfo } from './cards/ChangeCard';
-import { deriveAppliedExternally } from './remediationStatus';
+import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
+import { deriveSuggestions, suggestionDescriptions, suggestionStates as foldSuggestionStates } from './suggestions';
+import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { useWarroomStore } from './state/warroomStore';
 import { groupChatRows, isQueryGroup, type ChatRow } from './coalesceQueries';
 import { continuationFlags } from './authorKey';
@@ -20,6 +22,8 @@ import { answersFor, attachAutoReplies } from './answers';
 import { WidgetBuildIndicator } from './WidgetBuildIndicator';
 import { deriveWidgetBuild } from './widgetBuild';
 import { RunProgressRow } from './RunProgressRow';
+import { CLAIM_SOURCE_ROW_TYPES, claimsBySourceSeq, sourcedClaims, type SourceClaim } from './stagedBadge';
+import { friendlyName } from './messageRenderers';
 import './stream.css';
 import './cards.css';
 
@@ -91,6 +95,9 @@ export function filterChatEvents(
   events: IncidentEvent[],
   subTab: string,
   admittedClaimSeqs?: Set<number>,
+  /** Feature 029: rows hidden from the main feed (voted wrong). Applied
+   * BEFORE the fold below, so a claim never folds onto a row nobody sees. */
+  quarantinedSeqs?: ReadonlySet<number>,
 ): IncidentEvent[] {
   // `admittedClaimSeqs` is no longer used to decide VISIBILITY here — a
   // `claim.staged` row now always reaches the feed (20260921-101054, FR-031):
@@ -99,6 +106,24 @@ export function filterChatEvents(
   // set from `RenderContext.admittedClaimSeqs`). It stays a parameter here
   // only for call-site compatibility; sub-tab scoping is unchanged.
   void admittedClaimSeqs;
+  // 2026-09-28 (room-trust fixes): an edge agent's share is ONE row. Its
+  // `claim.staged` cites the `edge.finding`/`edge.hypothesis` it was proposed
+  // from; when that source row is in the stream the claim folds onto it (the
+  // source row carries the claim's state, see `claimsBySourceSeq`) and the
+  // claim's own row is dropped. A claim with no source row here (Beacon's,
+  // one staged by hand) keeps its row exactly as before.
+  //
+  // The fold runs over the rows that SURVIVE every other filter (sub-tab and
+  // quarantine), never the raw list: a claim whose source row is quarantined
+  // or out of this viewer's sub-tab keeps its own row, otherwise both would
+  // vanish and an admitted claim would show nowhere (review finding 6).
+  const shown = visibleBeforeFold(events, subTab).filter((e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false));
+  const folded = sourcedClaims(shown);
+  return shown.filter((e) => !(e.type === 'claim.staged' && typeof e.seq === 'number' && folded.has(e.seq)));
+}
+
+/** `filterChatEvents` minus the claim fold: the sub-tab and type rules. */
+function visibleBeforeFold(events: IncidentEvent[], subTab: string): IncidentEvent[] {
   return events.filter((e) => {
     if (e.type === 'claim.staged') {
       return (
@@ -124,7 +149,10 @@ export function filterChatEvents(
     // Feature 20260817-095429: pin/unpin system lines (FR-014).
     const isPin = e.type === 'widget.pinned' || e.type === 'widget.unpinned';
     // FR-009: resolution / reopen show in the feed as system lines.
-    const isStatus = e.type === 'status.changed';
+    // 2026-09-28 (room copy and declare): so do a declaration that says
+    // something (who, what) and a person setting the severity.
+    const isStatus =
+      e.type === 'status.changed' || e.type === 'severity.changed' || isDeclarationRow(e);
     // Feature 20260818 (incident-lifecycle-workflows, senior review M4): a
     // stage advance and a workflow-configured query step's finding are
     // otherwise silently dropped from the feed — this allowlist is opt-in,
@@ -270,6 +298,22 @@ export function foldedRunSeqs(events: readonly IncidentEvent[], runs: readonly R
     if (e.type === 'agent.step' && typeof e.seq === 'number') hidden.add(e.seq);
   }
   return hidden;
+}
+
+/**
+ * 2026-09-28 (room copy and declare): every `edge.widget` event's seq → its
+ * title. A pin (`widget.pinned {sourceSeq}`) points at one of these seqs, and
+ * the room line names the widget by it rather than printing "#<seq>". A pin
+ * whose widget is older than the loaded page falls back to "a widget".
+ */
+export function widgetTitlesBySeq(events: readonly IncidentEvent[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const e of events) {
+    if (e.type !== 'edge.widget' || typeof e.seq !== 'number') continue;
+    const title = (e.payload as { title?: unknown } | undefined)?.title;
+    if (typeof title === 'string' && title.trim()) out.set(e.seq, title.trim());
+  }
+  return out;
 }
 
 function listeningLine(e: IncidentEvent): string {
@@ -644,6 +688,9 @@ interface ChatStreamProps {
    * opens the Context tab. Absent (or `readOnly`) renders "review" as plain
    * text, per FR-034. */
   onReviewStaged?: () => void;
+  /** 2026-09-28: record a suggestion as applied outside Landfall from its own
+   * row. Absent (or `readOnly`) drops the "Record as applied" control. */
+  onMarkApplied?: MarkAppliedHandler;
 }
 
 export function ChatStream({
@@ -670,6 +717,7 @@ export function ChatStream({
   onJudgeRelated,
   onConfirmMapping,
   onReviewStaged,
+  onMarkApplied,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -680,13 +728,29 @@ export function ChatStream({
   // Feature 20260817-095429: applied-externally records (FR-018) and
   // question → answer links (FR-022), both folds over the FULL list.
   const appliedExternally = useMemo(() => deriveAppliedExternally(events), [events]);
+  // 2026-09-28: the record line names the suggestion it is about, and only a
+  // suggestion that is still current (the canvas Suggestions list) offers
+  // "Record as applied".
+  const suggestionText = useMemo(() => suggestionDescriptions(events), [events]);
+  const suggestionStates = useMemo(
+    () => foldSuggestionStates(deriveSuggestions(events, appliedExternally, deriveRemediationStatus(events), AGENT_NAME)),
+    [events, appliedExternally],
+  );
   const answers = useMemo(() => answersFor(events), [events]);
   // 20260921-101054: threads, reactions and names are folds over the FULL
   // list too — a reply's root or a reaction's target may sit outside the
   // current sub-tab, and the pills must still count it.
   const threads = useMemo(() => projectThreads(events), [events]);
   const reactions = useMemo(() => projectReactions(events), [events]);
-  const ruledOutSeqs = useMemo(() => ruledOutFromReactions(reactions), [reactions]);
+  // 2026-09-28: the claim folded onto each edge finding/hypothesis row (one
+  // row per share), and the rows whose claim the room demoted, which read
+  // "ruled out" exactly like a row ruled out by reaction.
+  const sourceClaims = useMemo(() => claimsBySourceSeq(events, admittedClaimSeqs), [events, admittedClaimSeqs]);
+  const ruledOutSeqs = useMemo(() => {
+    const out = ruledOutFromReactions(reactions);
+    for (const [src, c] of sourceClaims) if (c.state === 'ruled-out') out.add(src);
+    return out;
+  }, [reactions, sourceClaims]);
   const names = useMemo(() => actorNames(events), [events]);
   // 20260921-101054 (FR-028..FR-031): folds over the FULL list — a decision,
   // judgment, confirmation or admission may sit outside the current sub-tab
@@ -695,6 +759,8 @@ export function ChatStream({
   const relatedJudgments = useMemo(() => projectRelatedJudgments(events), [events]);
   const mappingConfirmations = useMemo(() => projectMappingConfirmations(events), [events]);
   const admittedBy = useMemo(() => admittedByFrom(events), [events]);
+  // 2026-09-28 (room copy and declare): a pin line names the widget by title.
+  const widgetTitles = useMemo(() => widgetTitlesBySeq(events), [events]);
   const bySeq = useMemo(() => {
     const m = new Map<number, IncidentEvent>();
     for (const e of events) if (typeof e.seq === 'number') m.set(e.seq, e);
@@ -734,9 +800,7 @@ export function ChatStream({
   //         VettingPanel's "under review" area;
   //   034 — claims that have not earned admission never enter the feed at all;
   //         they live in the governance widget until they do.
-  const visibleEvents = filterChatEvents(events, subTab, admittedClaimSeqs).filter(
-    (e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false),
-  );
+  const visibleEvents = filterChatEvents(events, subTab, admittedClaimSeqs, quarantinedSeqs);
   // 20260921-101054 (FR-009, R5): one RunProgressRow per run, at the position
   // of its `agent.run.started`; the steps and the terminal row fold into it.
   // Projected over the VISIBLE events so a sub-tab never shows a run it
@@ -847,6 +911,12 @@ export function ChatStream({
     admittedClaimSeqs,
     admittedBy,
     onReviewStaged: !readOnly && onReviewStaged ? onReviewStaged : undefined,
+    // 2026-09-28: a suggestion row's "Record as applied" (human-only; the
+    // server refuses it from an agent or guest session regardless).
+    onMarkApplied: !readOnly && onMarkApplied ? onMarkApplied : undefined,
+    suggestionText,
+    suggestionStates,
+    widgetTitles,
   };
 
   /** One row's controls (FR-016 reactions, FR-015 reply, 029 flag) — never
@@ -895,6 +965,79 @@ export function ChatStream({
           </button>
         )}
       </div>
+    );
+  };
+
+  /** The Context tab, where the claim's votes and record live. Plain text
+   * for a read-only viewer (FR-034), as the old placeholder's "review" was. */
+  const reviewLink = (label: string): React.ReactElement =>
+    !readOnly && onReviewStaged ? (
+      <button type="button" className="wr-staged-review" data-testid="claim-review" onClick={onReviewStaged} title="Open the Context tab">
+        {label}
+      </button>
+    ) : (
+      <span className="wr-staged-review wr-staged-review--static">{label}</span>
+    );
+
+  /**
+   * 2026-09-28: the state of the claim folded onto an edge share's row.
+   * Staged: the D1 "waiting for the room" badge (still keyed off the server's
+   * staged list, so nothing is painted before the claims view has answered),
+   * worded for the viewer when the share came from their own agent, whose vote
+   * the bar never counts. Admitted: who let it in. Ruled out: nothing here,
+   * the row's confidence chip already reads "ruled out" (`ruledOutSeqs`).
+   */
+  const claimStateBadge = (e: IncidentEvent): React.ReactElement | null => {
+    const seq = e.seq;
+    if (seq == null) return null;
+    const claim: SourceClaim | undefined = CLAIM_SOURCE_ROW_TYPES.has(e.type) ? sourceClaims.get(seq) : undefined;
+    if (claim?.state === 'admitted') {
+      const by = claim.overrideBy
+        ? `admitted by override: ${friendlyName(claim.overrideBy)}`
+        : claim.admittedBy.length > 0
+          ? `by ${claim.admittedBy.map(friendlyName).join(', ')}`
+          : null;
+      return (
+        <span className="wr-claim-state" data-testid="claim-admitted">
+          <span
+            className="wr-shadow-badge"
+            data-testid="admitted-chip"
+            style={{ borderStyle: 'solid' }}
+            title="The room admitted this to the main context; every agent in the room now receives it."
+          >
+            admitted
+          </span>{' '}
+          {by ? (
+            <span className="ds-muted" data-testid="admitted-by" style={{ fontSize: 11 }}>
+              {by}
+            </span>
+          ) : null}
+          {' · '}
+          {reviewLink('Context tab')}
+        </span>
+      );
+    }
+    if (claim && claim.state !== 'staged') return null;
+    if (!stagedSourceSeqs?.has(seq)) return null;
+    const ownAgent =
+      !!viewerId && e.type.startsWith('edge.') && String((e.payload as { humanActorId?: unknown }).humanActorId ?? '') === viewerId;
+    // Feature 20260904-095747 (D1): the agent's share is proposed to the
+    // main context; members see it here, other agents only once admitted.
+    return (
+      <span className="wr-claim-state">
+        <span
+          className="wr-shadow-badge"
+          data-testid="staged-badge"
+          title={
+            ownAgent
+              ? 'Your agent proposed this to the main context, which counts as your vote. It needs a vote from someone other than you on the Context tab.'
+              : 'Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab.'
+          }
+        >
+          {ownAgent ? 'your vote counted · waiting for someone else' : 'waiting for the room'}
+        </span>{' '}
+        {reviewLink('review')}
+      </span>
     );
   };
 
@@ -962,17 +1105,9 @@ export function ChatStream({
       >
         would be held in staging
       </span>
-    ) : stagedSourceSeqs?.has(e.seq ?? -1) ? (
-      // Feature 20260904-095747 (D1): the agent's share is proposed to the
-      // main context; members see it here, other agents only once admitted.
-      <span
-        className="wr-shadow-badge"
-        data-testid="staged-badge"
-        title="Proposed to the main context; other agents receive it once the room admits it. Vote on the Context tab."
-      >
-        waiting for the room
-      </span>
-    ) : null;
+    ) : (
+      claimStateBadge(e)
+    );
     // FR-034: a read-only viewer gets the row, never the flag control.
     const flaggable = !readOnly && !!onFlag && FLAGGABLE.has(e.type) && e.seq != null;
     const byKind = e.seq != null && REACTABLE.has(e.type) ? reactions.get(e.seq) : undefined;
@@ -1017,17 +1152,6 @@ export function ChatStream({
           )}
         </div>
       ) : null}
-      {chatEvents.length === 0 && !hasWidgetLine && (
-        <div className="wr-empty-stream">
-          {archived && investigation === 'idle' ? (
-            <>This incident is archived — nothing further will happen here.</>
-          ) : (
-            <>
-              Press <b>Start investigation</b> — the agent will investigate here.
-            </>
-          )}
-        </div>
-      )}
       {(() => {
         // FR-010: consecutive identical auto-reply failures are one row.
         const rows = collapseAutoReplyFailures(groupChatRows(attachAutoReplies(chatEvents)));
@@ -1102,6 +1226,21 @@ export function ChatStream({
         }
         return out;
       })()}
+      {/* The room's own declaration line is not conversation: a room that
+          holds only "Dana declared this incident: …" still shows the hint,
+          under that line (2026-09-28, room copy and declare). */}
+      {chatEvents.every(isDeclarationRow) && !hasWidgetLine && (
+        <div className="wr-empty-stream">
+          {archived && investigation === 'idle' ? (
+            <>This incident is archived. Nothing further will happen here.</>
+          ) : (
+            <>
+              Press <b>Start investigation</b> to have {AGENT_NAME} look into it here, or tell the room what you
+              see.
+            </>
+          )}
+        </div>
+      )}
       <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />
       {/* 20260921-101054 (FR-009): the `.wr-typing` pulse is gone — the
           RunProgressRow above says what Beacon is doing, step by step. */}

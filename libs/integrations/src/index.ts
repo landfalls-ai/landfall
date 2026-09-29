@@ -63,6 +63,9 @@ export * from './vendor-status-adapter';
 // 20260906-204144-data-source-sdk (research R6): the generic remote source, any service that
 // implements the Landfall Source Protocol over HTTP or gRPC, connected by URL.
 export * from './remote-source-adapter';
+// The per-connection "plain http to a private address" opt-in the self-hosted telemetry
+// providers (Prometheus/Loki/Grafana/remote source) share.
+export * from './plain-http-private';
 // pluggable-core US4 (research.md R18): the provider-neutral on-call shapes, the
 // OnCallProvider port + token, and the per-tenant capability ports
 // (OnCallReadPort / ChatPort / RelayPort). The conformance battery is deliberately

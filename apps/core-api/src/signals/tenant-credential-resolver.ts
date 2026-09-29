@@ -40,6 +40,9 @@
 import { effectiveRelayUrl } from '../buzz/relay-url';
 import { Injectable } from '@nestjs/common';
 import {
+  allowsPlainHttpToPrivate,
+  privateHttpEnabledFor,
+  type PrivateHttpDeploymentPolicy,
   AwsIntegrationAdapter,
   GithubAppAuth,
   readAwsConnection,
@@ -258,6 +261,12 @@ export class TenantCredentialResolver {
     // same reason every other dependency here is — `VendorStatusSourceFactory.buildFrom` refuses
     // `SourceConfigError('invalid-config', …)` cleanly when absent, never throws unchecked.
     private readonly vendorStatusStore?: VendorStatusStorePort,
+    // The deployment's gate on the per-connection `allowPlainHttpPrivate` opt-in
+    // (`AppConfigService.integrationsPrivateHttp`). Absent/empty (the default,
+    // and every spec that does not pass it) => the opt-in is off for every
+    // tenant: on a multi-tenant cloud a private address is the platform's own
+    // network, so only listed organizations, to listed ranges, may use it.
+    private readonly privateHttpPolicy?: PrivateHttpDeploymentPolicy,
   ) {}
 
   private static key(
@@ -397,7 +406,35 @@ export class TenantCredentialResolver {
   private static readonly TELEMETRY_READ_MAX_BYTES = 8 * 1024 * 1024;
   private static readonly TELEMETRY_READ_TIMEOUT_MS = 30_000;
 
-  private guardedFetchFor(source: string): typeof fetch | undefined {
+  /**
+   * Whether THIS connection's admin-set `allowPlainHttpPrivate` opt-in applies:
+   * only for the self-hosted (allow-private) sources, only when the deployment
+   * lists this tenant (and at least one CIDR), and only when the stored
+   * non-secret config turns it on. A connection that declares a `transport`
+   * other than `http` (the remote source's gRPC form) never gets it: a gRPC
+   * channel is not a guarded fetch, so nothing would hold it to a private
+   * address, and it must never be made plaintext by this setting.
+   */
+  private plainHttpPrivateOptIn(
+    tenantId: string | undefined,
+    source: string,
+    nonSecrets: Record<string, unknown> | undefined,
+  ): boolean {
+    if (!TenantCredentialResolver.LAX_ADDRESS_SOURCES.has(source)) return false;
+    if (!privateHttpEnabledFor(this.privateHttpPolicy, tenantId)) return false;
+    if (!allowsPlainHttpToPrivate(nonSecrets)) return false;
+    const transport = nonSecrets?.['transport'];
+    if (transport !== undefined && (typeof transport !== 'string' || transport.trim().toLowerCase() !== 'http')) {
+      return false;
+    }
+    return true;
+  }
+
+  private guardedFetchFor(
+    source: string,
+    nonSecrets?: Record<string, unknown>,
+    tenantId?: string,
+  ): typeof fetch | undefined {
     if (!TenantCredentialResolver.GUARDED_FETCH_SOURCES.has(source)) return undefined;
     // The SAME dev/CI loopback carve-out #332's write-time `checkUrlFields`
     // composes (`apps/core-api/src/integrations/integrations.service.ts`) —
@@ -410,6 +447,12 @@ export class TenantCredentialResolver {
     const allowInsecureHttp = this.nodeEnv !== 'production';
     return guardedFetch({
       allowInsecureHttp,
+      // Production's only path to plain http: the connection's own opt-in, honoured
+      // only for a deployment-listed tenant, and then only to RFC 1918 private /
+      // IPv6 unique-local addresses inside the deployment's listed CIDRs (every
+      // redirect hop re-judged). Loopback, metadata, CGNAT and public stay https-only.
+      allowPlainHttpToPrivate: this.plainHttpPrivateOptIn(tenantId, source, nonSecrets),
+      allowedPrivateCidrs: this.privateHttpPolicy?.cidrs ?? [],
       addressPolicy: TenantCredentialResolver.LAX_ADDRESS_SOURCES.has(source) ? 'allow-private' : 'public-only',
       maxBytes: TenantCredentialResolver.TELEMETRY_READ_MAX_BYTES,
       timeoutMs: TenantCredentialResolver.TELEMETRY_READ_TIMEOUT_MS,
@@ -422,7 +465,7 @@ export class TenantCredentialResolver {
    * SOURCE, specs/107-url-read-time-revalidation — the guard is tuned by
    * which source is being resolved): it closes over nothing but this
    * resolver's own collaborators and holds no credential. */
-  private deps(source: string): FactoryDeps {
+  private deps(source: string, nonSecrets?: Record<string, unknown>, tenantId?: string): FactoryDeps {
     const aws = this.aws;
     type AwsConnection = Parameters<AwsIntegrationAdapter['resolveCredentials']>[0];
     return {
@@ -432,10 +475,15 @@ export class TenantCredentialResolver {
       },
       ...(this.githubAppAuth ? { githubAppAuth: this.githubAppAuth } : {}),
       relayUrl: (configured) => effectiveRelayUrl(configured, { nodeEnv: this.nodeEnv }),
-      remoteInsecureAllowed: this.nodeEnv !== 'production',
+      // The remote source's http client refuses http:// unless this is set. The
+      // connection's private-network opt-in lifts that too (http transport only);
+      // the guarded fetch below then holds every request to private/unique-local
+      // addresses. No other allow-private source's factory reads this flag.
+      remoteInsecureAllowed:
+        this.nodeEnv !== 'production' || this.plainHttpPrivateOptIn(tenantId, source, nonSecrets),
       ...(this.vendorStatusStore ? { vendorStatusStore: this.vendorStatusStore } : {}),
       ...(() => {
-        const fetchImpl = this.guardedFetchFor(source);
+        const fetchImpl = this.guardedFetchFor(source, nonSecrets, tenantId);
         return fetchImpl ? { fetchImpl } : {};
       })(),
     };
@@ -615,8 +663,11 @@ export class TenantCredentialResolver {
     }
 
     const factory = this.factories.get(source)!;
-    const deps = this.deps(source);
     const nonSecrets = entry.nonSecrets as Record<string, unknown>;
+    // The connection's non-secrets reach the guard: its admin-set
+    // `allowPlainHttpPrivate` opt-in decides whether plain http to a private
+    // address is allowed on THIS connection's reads.
+    const deps = this.deps(source, nonSecrets, tenantId);
     const secrets = entry.secrets as Record<string, string>;
     let registry: PluginRegistry;
     try {

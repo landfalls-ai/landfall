@@ -24,16 +24,31 @@ export function StakeholdersDoc(): React.ReactElement {
 
       <h2 id="comms">The Comms tab</h2>
       <p>
-        A structured template drafts the update from the incident state: what is affected, what is
-        known, what is being done. A human reads it and approves it. Nothing goes out without that
-        approval, and an approved update is sent at most once. Every draft, approval and send is an
-        event on the timeline, attributed to the person who approved it.
+        A structured template drafts the update from the incident state: its title, its severity
+        when one is set, its status in the words a status page uses (investigating, identified,
+        monitoring, resolved), the findings the room has admitted, and when the next update is due.
+        It quotes a finding only when the room treats it as established, the same rule an
+        agent&apos;s brief uses. When the organization&apos;s{' '}
+        <a href="/architecture/main-context#gate">admission gate</a> is off or in shadow mode,
+        nothing has been checked by anyone other than its author, so the draft quotes no finding
+        and no finding moves its status to identified. The person approving it can write the cause
+        in themselves.
+      </p>
+      <p>
+        A human reads it, edits it if they want, and approves it. Nothing goes out without that
+        approval, the approval covers exactly the text that was approved, and an approved update is
+        sent at most once. Every draft, approval and send is an event on the timeline, attributed
+        to the person who approved it.
       </p>
       <p>
         Today the draft targets one channel. Real egress is off per organization by default, so an
-        approved update is recorded in the room and marked as simulated. An admin enables real
-        egress under <strong>On-call</strong> (audited) before anyone should expect a real post in
-        Slack or Teams. Those are outbound channels only: no Slack message enters the room.
+        approved update is recorded in the room and not delivered, and the Comms tab says so under
+        its <strong>Approve and send</strong> button before anyone presses it. The tab names the
+        channel only when the provider that channel belongs to is connected for your organization:
+        with only Teams connected, a <code>#channel</code> still reads as not delivered, because it
+        is a Slack channel. An admin enables real egress under <strong>On-call</strong> (audited)
+        before anyone should expect a real post in Slack or Teams. Those are outbound channels
+        only: no Slack message enters the room.
       </p>
 
       <h2 id="status">The Status tab</h2>
@@ -74,7 +89,10 @@ export function StakeholdersDoc(): React.ReactElement {
       <h2 id="not-yet">What is not here yet</h2>
       <ul>
         <li>A shareable read-only status link for people outside the organization.</li>
-        <li>A next-update time and an ETA, on the Status tab and in the update template.</li>
+        <li>
+          A next-update time and an ETA on the Status tab. The update template says the next update
+          comes when we know more; the person approving it can change that line.
+        </li>
         <li>
           Stakeholder notes drafted by a model. Today the draft is a template filled from the
           incident state.

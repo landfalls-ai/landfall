@@ -8,9 +8,22 @@
     "against a recorded enumeration, so here it is.",
     "",
     "READ FROM: external/landfall-cli/internal/tools/tools.go at pin",
-    "8f4ecf28b6b63d283eb1a9cd34e65c055c2ab3d1. The submodule must be initialized for",
+    "c2a25a393ce30fbef8a445f63b12d6706f3cc66d. The submodule must be initialized for",
     "this fixture to mean anything (T008) — against an empty directory a diff finds",
     "no difference and passes vacuously.",
+    "",
+    "Re-derived 2026-09-29 for landfall-cli v0.8.14 (#35, #36): hook, share-refusal, widget-check,",
+    "status-line, catalog-rendering and instruction changes. tools.go changes descriptions and output",
+    "rendering only; no tool is added, removed or renamed and nothing moves between modes, so the",
+    "counts and tool lists below are unchanged; only the pin and this note changed.",
+    "",
+    "Re-derived 2026-09-28 for landfalls-ai/landfall-cli#34, the CLI half of monorepo",
+    "PR #2279 (room trust fixes): per-harness agent sessions and cursors in the room",
+    "daemon, an investigator-news allow-list for hooks, the brief's admission line, and",
+    "join_war_room accepting `url`/`link`. tools.go gains a `shareUrl` description and an",
+    "argument alias; no tool is added, removed or renamed and nothing moves between",
+    "modes, so the counts and tool lists below are unchanged; only the pin and this",
+    "note changed.",
     "",
     "Re-derived 2026-09-26 for landfalls-ai/landfall-cli#33, the follow-up to monorepo",
     "PR #2265: get_brief now renders the scope a human pinned to the room. The only",
@@ -52,10 +65,10 @@
   "source": {
     "repo": "landfalls-ai/landfall-cli",
     "path": "internal/tools/tools.go",
-    "pin": "8f4ecf28b6b63d283eb1a9cd34e65c055c2ab3d1",
+    "pin": "c2a25a393ce30fbef8a445f63b12d6706f3cc66d",
     "submodulePath": "external/landfall-cli",
-    "recordedOn": "2026-09-26",
-    "recordedBy": "20260921-101054-war-room-chat-context (cli follow-up)"
+    "recordedOn": "2026-09-29",
+    "recordedBy": "20260928-room-trust-fixes (cli v0.8.14: landfall-cli#35, #36)"
   },
   "modes": {
     "direct": {

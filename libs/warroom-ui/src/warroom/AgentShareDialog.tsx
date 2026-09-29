@@ -13,6 +13,16 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Modal, SectionLabel } from '../ds';
 import { createAgentShareLink } from '../api/warroom';
 
+// 2026-09-28 (room copy and declare): a redeemed link acts as whoever created
+// it, so this dialog is for connecting YOUR agent, as you. It used to tell the
+// viewer to paste it into "any teammate's" agent and "mint a new one per
+// teammate", which would have put every teammate's agent in the room under
+// the creator's name.
+export const AGENT_SHARE_HINT =
+  'Paste this link into your own coding agent (Claude Code, Codex, or any agent with MCP). The link is the whole ask, no other text needed. It connects your agent to this room as you: what it shares shows up under your name, and it can read what everyone in the room has shared.';
+export const AGENT_SHARE_OWN_LINK =
+  'Do not send it to a teammate. Each teammate opens this room in their own browser and creates their own link. The link works once and expires in 15 minutes.';
+
 export function AgentShareDialog({
   slug,
   incident,
@@ -45,13 +55,13 @@ export function AgentShareDialog({
 
   return (
     <Modal title="Share with agent" onClose={onClose} width={640}>
-      <p className="wr-share-hint">
-        Paste this into any teammate&apos;s MCP-capable agent (Claude Code, Codex, …) — no other
-        text needed, the link is the whole ask. It joins this war room as a live investigator:
-        their findings land here in realtime, and <code>get_updates</code> feeds them everyone
-        else&apos;s. The link is single-use and expires in 15 minutes — mint a new one per teammate.
+      <p className="wr-share-hint" data-testid="agent-share-hint">
+        {AGENT_SHARE_HINT}
       </p>
-      {error && <p className="wr-share-error">Could not mint a link: {(error as Error).message}</p>}
+      <p className="wr-share-hint" data-testid="agent-share-own-link">
+        {AGENT_SHARE_OWN_LINK}
+      </p>
+      {error && <p className="wr-share-error">Could not create a link: {(error as Error).message}</p>}
       {data && (
         <>
           <SectionLabel>Agent share link</SectionLabel>
@@ -68,7 +78,7 @@ export function AgentShareDialog({
           {copied ? '✓ Copied' : 'Copy link'}
         </Button>
         <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
-          {isFetching ? 'Minting…' : 'New link'}
+          {isFetching ? 'Creating…' : 'New link'}
         </Button>
         <Button variant="outline" onClick={onClose}>
           Close

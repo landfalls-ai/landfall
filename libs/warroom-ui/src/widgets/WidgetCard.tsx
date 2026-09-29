@@ -231,7 +231,8 @@ interface WidgetCardProps {
   menu?: React.ReactNode;
   /** 20260921-092354: the card with an open menu is raised above its siblings. */
   menuOpen?: boolean;
-  /** 20260903-223324: rendered after the body — the Remediation widget's suggestion rows. */
+  /** Rendered after the body. (Until 2026-09-28 this carried the Remediation
+   * widget's suggestion rows; those are the canvas Suggestions section now.) */
   footer?: React.ReactNode;
   chrome?: WidgetCardChrome;
   /** 20260904-130050: a refresh is in flight for this card (dims, keeps the frame). */

@@ -42,13 +42,39 @@
 // below is KEPT as a best-effort fast path (near-instant in Chromium/Firefox,
 // where it still works) but its failure is no longer fatal: the grant
 // already covers every browser, Safari included, via the CLI's poll loop.
-import React, { useEffect, useState } from 'react';
-import { cliHandoff, getAccessToken, clearAccessToken } from '../../api';
+//
+// ── The silent-approval bug (2026-09-28) ─────────────────────────────────
+// This page used to run the handoff on mount: whichever account happened to
+// be signed in to the browser that opened the link was handed to the CLI,
+// with no confirmation and without ever naming the account. A link opened in
+// the wrong browser window (a second profile, a shared machine, a teammate's
+// laptop) silently signed the CLI in as somebody else. The page now reads
+// `/me` first and asks: it names the email and organization being connected,
+// warns when the link's `?org=` differs from the session's own organization,
+// and runs `cliHandoff` only when the person presses Connect. Cancel never
+// calls it; "Not you?" signs this browser out and comes back here.
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  cliHandoff,
+  getAccessToken,
+  clearAccessToken,
+  clearSession,
+  getMe,
+  getRefreshToken,
+  revokeSession,
+  type MeProfile,
+} from '../../api';
 import { AuthBrandHeader } from './AuthBrandHeader';
 import { href } from '../../app/routes';
 import { isSessionExpired } from '../org/apiErrors';
 
-type Phase = 'working' | 'done' | 'error';
+type Phase = 'loading' | 'confirm' | 'working' | 'done' | 'cancelled' | 'error';
+
+interface HandoffParams {
+  port: number | undefined;
+  nonce: string;
+  orgSlug: string | undefined;
+}
 
 /** Same redirect `App.tsx`'s `RequireSession` and `apiErrors.tsx`'s
  * `signInAgain` already use elsewhere: carry the current URL as `returnTo` so
@@ -58,68 +84,54 @@ function redirectToSignIn(): void {
   window.location.href = href.signIn(destination);
 }
 
+/** Reads and validates the link. `null` means malformed. */
+function readParams(search: string): HandoffParams | null {
+  const params = new URLSearchParams(search);
+  const rawPort = params.get('port');
+  // Feature 105: port is OPTIONAL — a CLI new enough to rely solely on
+  // polling has no loopback listener and sends none. When present it is
+  // still validated exactly as before (malformed ⇒ refuse) and used for
+  // the best-effort local push.
+  const port = rawPort === null ? undefined : Number(rawPort);
+  const nonce = params.get('nonce') ?? '';
+  const orgSlug = params.get('org') || undefined;
+  const portInvalid =
+    port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65535);
+  if (portInvalid || !nonce) return null;
+  return { port, nonce, orgSlug };
+}
+
 export function CliAuthHandoff(): React.ReactElement {
-  const [phase, setPhase] = useState<Phase>('working');
+  const [phase, setPhase] = useState<Phase>('loading');
   const [message, setMessage] = useState<string>('');
+  const [me, setMe] = useState<MeProfile | null>(null);
+  const [params, setParams] = useState<HandoffParams | null>(null);
+  // One handoff per page load, however many times the button is pressed.
+  const started = useRef(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const rawPort = params.get('port');
-    // Feature 105: port is now OPTIONAL — a CLI new enough to rely solely on
-    // polling has no loopback listener and sends none. When present it is
-    // still validated exactly as before (malformed ⇒ refuse) and used for
-    // the best-effort local push.
-    const port = rawPort === null ? undefined : Number(rawPort);
-    const nonce = params.get('nonce') ?? '';
-    const orgSlug = params.get('org') ?? undefined;
-
-    const portInvalid =
-      port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65535);
-    if (portInvalid || !nonce) {
+    const parsed = readParams(window.location.search);
+    if (!parsed) {
       setPhase('error');
       setMessage('This link is malformed. Run `landfall login` again.');
       return;
     }
+    setParams(parsed);
 
     if (!getAccessToken()) {
       redirectToSignIn();
       return;
     }
 
+    let cancelled = false;
     void (async () => {
       try {
-        // The grant this stores server-side (keyed by `nonce`) is what makes
-        // the push attempt below best-effort rather than load-bearing.
-        //
-        // `port` is passed through AS-IS — never defaulted to 0. `cliHandoff`
-        // omits the field entirely from the request body when it's
-        // `undefined`; sending a literal 0 instead would make the server see
-        // a PRESENT-but-invalid port (`safeCliPort(0)` fails its 1024..65535
-        // range check) rather than "no port supplied", which throws the
-        // SAME uniform 401 `isSessionExpired` below reacts to — a poll-only
-        // CLI (no `?port=` in the URL at all) would then be misread as a
-        // dead session and redirected to sign-in in a loop, never actually
-        // reaching the poll grant this call already stored.
-        const session = await cliHandoff(port, orgSlug, nonce);
-
-        if (port !== undefined) {
-          try {
-            const res = await fetch(`http://localhost:${port}/callback`, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ ...session, nonce }),
-            });
-            if (!res.ok) throw new Error(`the CLI rejected the handoff (${res.status})`);
-          } catch {
-            // Ignored — Safari (and any other environment that can't reach
-            // the loopback listener) falls through to the CLI's own poll
-            // loop, which redeems the SAME grant this call already stored.
-          }
-        }
-
-        setPhase('done');
-        setMessage('You can close this tab and return to your terminal.');
+        const profile = await getMe();
+        if (cancelled) return;
+        setMe(profile);
+        setPhase('confirm');
       } catch (err) {
+        if (cancelled) return;
         // A dead browser session (the uniform 401) gets the SAME automatic
         // sign-in-and-return treatment as never having a token at all.
         if (isSessionExpired(err)) {
@@ -131,7 +143,80 @@ export function CliAuthHandoff(): React.ReactElement {
         setMessage(err instanceof Error ? err.message : 'Something went wrong.');
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  async function connect(): Promise<void> {
+    if (!params || started.current) return;
+    started.current = true;
+    setPhase('working');
+    setMessage('');
+    const { port, orgSlug, nonce } = params;
+    try {
+      // The grant this stores server-side (keyed by `nonce`) is what makes
+      // the push attempt below best-effort rather than load-bearing.
+      //
+      // `port` is passed through AS-IS — never defaulted to 0. `cliHandoff`
+      // omits the field entirely from the request body when it's
+      // `undefined`; sending a literal 0 instead would make the server see
+      // a PRESENT-but-invalid port (`safeCliPort(0)` fails its 1024..65535
+      // range check) rather than "no port supplied", which throws the
+      // SAME uniform 401 `isSessionExpired` below reacts to — a poll-only
+      // CLI (no `?port=` in the URL at all) would then be misread as a
+      // dead session and redirected to sign-in in a loop, never actually
+      // reaching the poll grant this call already stored.
+      const session = await cliHandoff(port, orgSlug, nonce);
+
+      if (port !== undefined) {
+        try {
+          const res = await fetch(`http://localhost:${port}/callback`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...session, nonce }),
+          });
+          if (!res.ok) throw new Error(`the CLI rejected the handoff (${res.status})`);
+        } catch {
+          // Ignored — Safari (and any other environment that can't reach
+          // the loopback listener) falls through to the CLI's own poll
+          // loop, which redeems the SAME grant this call already stored.
+        }
+      }
+
+      setPhase('done');
+      setMessage('You can close this tab and return to your terminal.');
+    } catch (err) {
+      if (isSessionExpired(err)) {
+        clearAccessToken();
+        redirectToSignIn();
+        return;
+      }
+      setPhase('error');
+      setMessage(err instanceof Error ? err.message : 'Something went wrong.');
+    }
+  }
+
+  async function switchAccount(): Promise<void> {
+    // The same best-effort sign-out `SwitchOrgMenu`/`OrgSwitcher` do, then
+    // back through sign-in with this exact URL as `returnTo` (`safeReturnTo`
+    // honours `/cli-auth` for any organization).
+    const rt = getRefreshToken();
+    if (rt) await revokeSession(rt);
+    clearSession();
+    redirectToSignIn();
+  }
+
+  function cancel(): void {
+    started.current = true;
+    setPhase('cancelled');
+    setMessage('Cancelled. Nothing was connected. You can close this tab.');
+  }
+
+  const email = me?.email ?? '';
+  const sessionOrg = me?.sessionOrganization ?? null;
+  const requestedOrg = params?.orgSlug;
+  const orgMismatch = Boolean(sessionOrg && requestedOrg && requestedOrg !== sessionOrg.slug);
 
   return (
     <main className="app">
@@ -139,12 +224,57 @@ export function CliAuthHandoff(): React.ReactElement {
           of the sign-in page gets the same Beacon + storm-to-shore header. */}
       <AuthBrandHeader />
       <div className="card">
-        <h1>
-          {phase === 'working' && 'Connecting your command line…'}
-          {phase === 'done' && 'Command line connected'}
-          {phase === 'error' && 'Could not connect'}
-        </h1>
-        <p>{message || 'Handing your session to the Landfall CLI.'}</p>
+        {phase === 'confirm' ? (
+          <>
+            <h1>Connect the command line?</h1>
+            <p>
+              This signs the landfall CLI on this computer in as <strong>{email}</strong>
+              {sessionOrg ? (
+                <>
+                  {' '}in <strong>{sessionOrg.name}</strong>
+                </>
+              ) : null}
+              .
+            </p>
+            {orgMismatch && sessionOrg ? (
+              <p className="error" role="alert" data-testid="cli-auth-org-mismatch">
+                This link asks for the organization {requestedOrg}, but this browser is signed in
+                to {sessionOrg.name} ({sessionOrg.slug}). Connect only if that is what you meant,
+                or switch account.
+              </p>
+            ) : null}
+            <button type="button" data-testid="cli-auth-connect" onClick={() => void connect()}>
+              Connect as {email}
+            </button>
+            <button
+              type="button"
+              className="link"
+              data-testid="cli-auth-switch"
+              onClick={() => void switchAccount()}
+            >
+              Not you? Switch account
+            </button>{' '}
+            <button type="button" className="link" data-testid="cli-auth-cancel" onClick={cancel}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <>
+            <h1>
+              {phase === 'loading' && 'Checking your account…'}
+              {phase === 'working' && 'Connecting your command line…'}
+              {phase === 'done' && 'Command line connected'}
+              {phase === 'cancelled' && 'Not connected'}
+              {phase === 'error' && 'Could not connect'}
+            </h1>
+            <p>
+              {message ||
+                (phase === 'loading'
+                  ? 'Looking up which account this browser is signed in as.'
+                  : 'Handing your session to the Landfall CLI.')}
+            </p>
+          </>
+        )}
       </div>
     </main>
   );

@@ -243,7 +243,8 @@ describe('renderMessage — chat.message "not directed at Beacon" indicator (Sto
   });
 });
 
-// 20260903-223324 (US1): a remediation is a suggestion — one line, no controls.
+// 20260903-223324 (US1): a remediation is a suggestion, one line. 2026-09-28:
+// its only control records that it was applied outside Landfall.
 describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
   const proposed = (extra: Record<string, unknown> = {}): IncidentEvent => ({
     seq: 7,
@@ -260,12 +261,76 @@ describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
     },
   });
 
-  it("renders the agent's track proposal as one suggestion line pointing at the Remediation widget", () => {
+  it("renders the agent's track proposal as one suggestion line pointing at the Suggestions section", () => {
     const html = render(proposed());
     expect(html).toContain('Beacon');
     expect(html).toContain('suggests (fast fix): Roll the origin back');
-    expect(html).toContain('Remediation widget');
-    expect(html).not.toMatch(/Approve|Not yet|Run now|dry-run|needs approval/);
+    expect(html).toContain('>Suggestions</button>');
+    expect(html).not.toMatch(/Approve|Not yet|Run now|dry-run|needs approval|Execute/);
+  });
+
+  // What ChatStream folds from the room: seq 7 (Beacon's fast lane) and seq 3
+  // (an agent's suggestion) are current and not yet applied.
+  const OPEN = new Map([
+    [7, 'open' as const],
+    [3, 'open' as const],
+  ]);
+
+  it('offers "Record as applied" only with a write path, on an open room', () => {
+    const onMarkApplied = jest.fn();
+    const withHandler = (extra: Record<string, unknown> = {}) =>
+      renderToStaticMarkup(renderMessage(proposed(), 0, { ...CTX, onMarkApplied, suggestionStates: OPEN, ...extra })!);
+    expect(withHandler({ incidentOpen: true })).toContain('Record as applied');
+    // No handler (a read-only viewer) → no control; a closed room → no control.
+    expect(render(proposed())).not.toContain('Record as applied');
+    expect(withHandler({ incidentOpen: false })).not.toContain('Record as applied');
+    // The form stays closed until asked for; nothing is recorded by rendering.
+    expect(withHandler({ incidentOpen: true })).not.toContain('apply-externally-form');
+    expect(onMarkApplied).not.toHaveBeenCalled();
+  });
+
+  it("an agent's suggestion is recordable from its row too (not only Beacon's)", () => {
+    const html = renderToStaticMarkup(
+      renderMessage(
+        { seq: 3, type: 'edge.action.proposed', payload: { description: 'Drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' } },
+        0,
+        { ...CTX, incidentOpen: true, onMarkApplied: () => true, suggestionStates: OPEN },
+      )!,
+    );
+    expect(html).toContain('suggests: Drain the pool');
+    expect(html).toContain('Record as applied');
+  });
+
+  // 2026-09-28: Beacon keeps one remediationId per lane and a re-proposal only
+  // bumps the version, so a record against an older version would read as
+  // applying the current one. Only the current version offers the control.
+  it('a version of a lane that a re-proposal replaced offers no control and says so', () => {
+    const ctx = { ...CTX, incidentOpen: true, onMarkApplied: () => true };
+    // seq 7 is no longer in the room's suggestions: seq 20 replaced it.
+    const replaced = renderToStaticMarkup(renderMessage(proposed(), 0, { ...ctx, suggestionStates: new Map([[20, 'open' as const]]) })!);
+    expect(replaced).toContain('suggests (fast fix): Roll the origin back');
+    expect(replaced).not.toContain('Record as applied');
+    expect(replaced).toContain('suggestion-replaced');
+    expect(replaced).toContain('no longer current');
+    // The current version offers it and is not marked replaced.
+    const current = renderToStaticMarkup(renderMessage(proposed(), 0, { ...ctx, suggestionStates: OPEN })!);
+    expect(current).toContain('Record as applied');
+    expect(current).not.toContain('suggestion-replaced');
+    // Nothing folded (no suggestion list at all): no control, and no claim it was replaced.
+    const unknown = renderToStaticMarkup(renderMessage(proposed(), 0, ctx)!);
+    expect(unknown).not.toContain('Record as applied');
+    expect(unknown).not.toContain('suggestion-replaced');
+  });
+
+  it("an agent's suggestion is never marked replaced", () => {
+    const html = renderToStaticMarkup(
+      renderMessage(
+        { seq: 3, type: 'edge.action.proposed', payload: { description: 'Drain the pool', humanActorId: 'u-2', displayName: 'Ravi IC' } },
+        0,
+        { ...CTX, incidentOpen: true, onMarkApplied: () => true, suggestionStates: new Map() },
+      )!,
+    );
+    expect(html).not.toContain('suggestion-replaced');
   });
 
   it('names a workflow step and a member as the source', () => {
@@ -282,15 +347,24 @@ describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
       proposed({ kind: 'none', insufficientEvidence: true, dryRunPreview: '(no action)' }),
     );
     expect(html).toContain('has no evidence-backed fix to suggest yet');
-    expect(html).not.toContain('Remediation widget');
+    expect(html).not.toContain('Suggestions');
+    expect(html).not.toContain('Record as applied');
   });
 
-  it('suffixes an applied-externally record when the room has one', () => {
+  it('suffixes who recorded it as applied and what was done, and drops the control', () => {
     const el = renderMessage(proposed(), 0, {
       ...CTX,
-      appliedExternally: new Map([[7, { by: 'Dana Ops', seq: 9 }]]),
+      incidentOpen: true,
+      onMarkApplied: () => true,
+      suggestionStates: new Map([[7, 'applied-externally' as const]]),
+      appliedExternally: new Map([[7, { by: 'Dana Ops', action: 'rolled back from the deploy console', seq: 9 }]]),
     });
-    expect(renderToStaticMarkup(el!)).toContain('applied externally by Dana Ops');
+    const html = renderToStaticMarkup(el!);
+    // "Recorded by": the server knows who wrote the record, not who applied it.
+    expect(html).toContain('Applied outside Landfall, recorded by <b>Dana Ops</b>: rolled back from the deploy console');
+    expect(html).not.toContain('Applied outside Landfall by');
+    expect(html).not.toContain('Record as applied');
+    expect(html).not.toContain('suggestion-replaced');
   });
 
   it('an edge companion suggestion is one line too', () => {
@@ -323,14 +397,26 @@ describe('renderMessage — suggestions (feature 20260903-223324, US1)', () => {
     }
   });
 
-  it('the applied-externally record says suggestion, not proposal', () => {
+  it('the applied-externally record names the suggestion by its words, never by a number', () => {
+    const html = renderToStaticMarkup(
+      renderMessage(
+        {
+          seq: 9,
+          type: 'remediation.applied-externally',
+          payload: { sourceSeq: 7, displayName: 'dana@acme.test', action: 'rolled back', note: 'took two minutes' },
+        },
+        0,
+        { ...CTX, suggestionText: new Map([[7, 'Roll the origin back']]) },
+      )!,
+    );
+    // It says who RECORDED it: the person may be writing down someone else's work.
+    expect(html).toContain('dana recorded “Roll the origin back” as applied outside Landfall: rolled back (took two minutes)');
+    expect(html).not.toContain('dana applied');
+    expect(html).not.toContain('#7');
+    // An older record (note only) and an unknown suggestion still read plainly.
     expect(
-      render({
-        seq: 9,
-        type: 'remediation.applied-externally',
-        payload: { sourceSeq: 7, displayName: 'Dana Ops' },
-      }),
-    ).toContain('suggestion #7 was applied externally');
+      render({ seq: 9, type: 'remediation.applied-externally', payload: { sourceSeq: 7, displayName: 'Dana Ops', note: 'via the CLI' } }),
+    ).toContain('Dana Ops recorded a suggestion as applied outside Landfall: via the CLI');
   });
 });
 
@@ -973,5 +1059,80 @@ describe('renderMessage — memory.proposed / related.suggested / changes.observ
     );
     expect(html).toContain('kept by Dana');
     expect(html).not.toContain('Accept');
+  });
+});
+
+// 2026-09-28 (room copy and declare): the room's system lines say things in
+// plain words: a pin names the widget, a declaration says who and what, a
+// severity change says who and to what.
+describe('renderMessage — declare, severity and pin lines', () => {
+  it('a pin names the widget by its title, never a timeline number', () => {
+    const html = renderWithCtx(
+      { seq: 30, type: 'widget.pinned', payload: { sourceSeq: 12, displayName: 'dana@acme.test' } },
+      { widgetTitles: new Map([[12, 'p99 latency, checkout']]) },
+    );
+    expect(html).toContain('dana pinned <b>p99 latency, checkout</b> to the shared canvas');
+    expect(html).not.toContain('#12');
+  });
+
+  it('a pin whose widget is not loaded says "a widget", still without a number', () => {
+    const html = render({ seq: 31, type: 'widget.unpinned', payload: { sourceSeq: 12, displayName: 'Dana' } });
+    expect(html).toContain('Dana unpinned a widget from the shared canvas');
+    expect(html).not.toContain('#12');
+  });
+
+  it('a declaration says who declared it, what it is called, how bad and what they said', () => {
+    const html = render({
+      seq: 0,
+      type: 'incident.opened',
+      payload: { title: 'Checkout errors', severity: 'sev2', description: '5xx on /pay since 14:02', displayName: 'Dana Levi', number: 4 },
+    });
+    expect(html).toContain('Dana Levi declared this incident');
+    expect(html).toContain('<b>Checkout errors</b>');
+    expect(html).toContain('SEV2');
+    expect(html).toContain('5xx on /pay since 14:02');
+    expect(html).not.toContain('number');
+  });
+
+  it('a bare legacy declaration is not a row', () => {
+    expect(render({ seq: 0, type: 'incident.opened', payload: {} })).toBe('');
+    expect(render({ seq: 0, type: 'incident.opened', payload: { number: 3 } })).toBe('');
+  });
+
+  it('a declaration with only a title (no name on the profile) still reads', () => {
+    const html = render({ seq: 0, type: 'incident.opened', payload: { title: 'Collab run' } });
+    expect(html).toContain('Incident declared');
+    expect(html).toContain('Collab run');
+  });
+
+  // PR review: only the seq-0 row, which the server writes when it creates
+  // the incident, is the declaration. A later `incident.opened` (the raw API,
+  // an old script) never reads as "declared this incident", whatever name or
+  // severity it carries.
+  it('an incident.opened after seq 0 is not a declaration line, even with a name in it', () => {
+    expect(
+      render({ seq: 7, type: 'incident.opened', payload: { title: 'Checkout errors', severity: 'sev1', displayName: 'Dana' } }),
+    ).toBe('');
+    expect(render({ seq: 1, type: 'incident.opened', payload: { title: 'Collab run' } })).toBe('');
+  });
+
+  it('a row with no seq (not yet confirmed) is not a declaration either', () => {
+    expect(render({ type: 'incident.opened', payload: { title: 'Checkout errors', displayName: 'Dana' } })).toBe('');
+  });
+
+  it('a severity change says who set it, to what, and what it was', () => {
+    const html = render({ seq: 5, type: 'severity.changed', payload: { severity: 'sev1', previous: 'sev3', displayName: 'Dana' } });
+    expect(html).toContain('Dana set the severity to <b>SEV1</b> (was SEV3)');
+    expect(html).toContain('wr-sysline--danger');
+  });
+
+  it('accepting a proposal (no previous) reads without a "was"', () => {
+    const html = render({ seq: 5, type: 'severity.changed', payload: { severity: 'sev3', previous: null, displayName: 'Dana' } });
+    expect(html).toContain('Dana set the severity to <b>SEV3</b>');
+    expect(html).not.toContain('was');
+  });
+
+  it('a severity change with no value is not a row', () => {
+    expect(render({ seq: 5, type: 'severity.changed', payload: {} })).toBe('');
   });
 });

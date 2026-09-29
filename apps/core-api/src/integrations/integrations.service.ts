@@ -47,6 +47,11 @@ import {
   // are public) — registered unconditionally, unlike the dev-gated fake source above.
   VendorStatusIntegrationAdapter,
   findUrlFields,
+  allowsPlainHttpToPrivate,
+  privateHttpEnabledFor,
+  ALLOW_PLAIN_HTTP_PRIVATE_KEY,
+  PLAIN_HTTP_PRIVATE_NOT_ENABLED,
+  type PrivateHttpDeploymentPolicy,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -73,6 +78,7 @@ import {
   classifyHostname,
   devExemptAddressPolicy,
   devExemptHostnamePolicy,
+  guardedFetch,
   resolveAndValidate,
   SafeFetchError,
   type AddressPolicy,
@@ -195,6 +201,13 @@ const SINGLE_CONNECTION_PROVIDERS = new Set(['datadog']);
  * the safe default is "arbitrary destination", not "my own network".
  */
 const ALLOW_PRIVATE_ADDRESS_PROVIDERS = new Set(['prometheus', 'loki', 'grafana', 'remote-source']);
+
+/** Byte/time budget for a self-hosted provider's guarded verify fetch. Matches the
+ * resolver's telemetry-read budget (`TenantCredentialResolver`), not
+ * `@landfall/net-policy`'s OIDC-sized defaults, which a capabilities document or
+ * datasource listing can exceed. */
+const VERIFY_READ_MAX_BYTES = 8 * 1024 * 1024;
+const VERIFY_READ_TIMEOUT_MS = 30_000;
 
 function addressPolicyForProvider(id: string): AddressPolicy {
   return ALLOW_PRIVATE_ADDRESS_PROVIDERS.has(id) ? 'allow-private' : 'public-only';
@@ -352,7 +365,16 @@ export class IntegrationsService {
     // production, the same gate Buzz's http relay uses above; a production connection is https/grpcs.
     this.registry.register(
       new RemoteSourceIntegrationAdapter((connection, ctx) =>
-        probeRemoteSource({ ...connection, insecure: this.config.nodeEnv !== 'production', fetchImpl: ctx.fetchImpl }),
+        probeRemoteSource({
+          ...connection,
+          // Also plaintext when the connection's admin-set private-network opt-in is on
+          // (http transport only). That only lifts the http client's own scheme gate:
+          // `ctx.fetchImpl` is `verifyFetchFor`'s guarded fetch, which still refuses
+          // plain http unless the deployment lists this organization, and then only to
+          // private/unique-local addresses inside the listed CIDRs, on every hop.
+          insecure: this.config.nodeEnv !== 'production' || connection.allowPlainHttpPrivate === true,
+          fetchImpl: ctx.fetchImpl,
+        }),
       ),
     );
   }
@@ -384,6 +406,69 @@ export class IntegrationsService {
     return this.tenantId(slug);
   }
 
+  /** The deployment's gate on the plain-http opt-in. Optional chaining for the
+   * unit specs that build this service with a bare `{}` config stand-in: absent
+   * means empty, which refuses the opt-in everywhere. */
+  private privateHttpPolicy(): PrivateHttpDeploymentPolicy {
+    return this.config.integrationsPrivateHttp ?? { orgIds: [], cidrs: [] };
+  }
+
+  /** Whether `config` asks for the plain-http opt-in AND this deployment lets
+   * `tenantId` have it; plus the CIDRs every resolved address must fall inside. */
+  private plainHttpPrivateFor(
+    id: string,
+    config: IntegrationConfigValues,
+    tenantId: string | undefined,
+  ): { allowPlainHttpToPrivate: boolean; allowedPrivateCidrs: readonly string[] } {
+    const policy = this.privateHttpPolicy();
+    const allowPlainHttpToPrivate =
+      addressPolicyForProvider(id) === 'allow-private' &&
+      allowsPlainHttpToPrivate(config) &&
+      privateHttpEnabledFor(policy, tenantId);
+    return { allowPlainHttpToPrivate, allowedPrivateCidrs: policy.cidrs };
+  }
+
+  /** A submitted config that turns the opt-in on for an organization this
+   * deployment does not list is refused with a message naming why, never
+   * silently saved as a setting that can never take effect. */
+  private assertPlainHttpPrivatePermitted(tenantId: string, id: string, submitted: IntegrationConfigValues): void {
+    if (addressPolicyForProvider(id) !== 'allow-private') return;
+    if (!allowsPlainHttpToPrivate(submitted)) return;
+    if (!privateHttpEnabledFor(this.privateHttpPolicy(), tenantId)) {
+      throw new BadRequestException(PLAIN_HTTP_PRIVATE_NOT_ENABLED);
+    }
+  }
+
+  /**
+   * The fetch a self-hosted provider's `verify()` (save-time check and Test
+   * connection) uses: the SAME guarded fetch the resolver gives every real read,
+   * so DNS rebinding or a redirect between `checkUrlFields` and the network call
+   * cannot reach loopback/metadata. Without this those adapters fall back to the
+   * global, unguarded `fetch`. Only the allow-private providers get it; every
+   * other adapter's verify is unchanged.
+   */
+  private verifyFetchFor(
+    id: string,
+    config: IntegrationConfigValues,
+    tenantId: string,
+  ): { fetchImpl?: typeof fetch } {
+    if (addressPolicyForProvider(id) !== 'allow-private') return {};
+    const allowInsecureHttp = this.config.integrations?.allowInsecureUrls ?? false;
+    const { allowPlainHttpToPrivate, allowedPrivateCidrs } = this.plainHttpPrivateFor(id, config, tenantId);
+    return {
+      fetchImpl: guardedFetch({
+        allowInsecureHttp,
+        allowPlainHttpToPrivate,
+        allowedPrivateCidrs,
+        addressPolicy: 'allow-private',
+        maxBytes: VERIFY_READ_MAX_BYTES,
+        timeoutMs: VERIFY_READ_TIMEOUT_MS,
+        classifyAddressOverride: allowInsecureHttp ? devExemptAddressPolicy(classifyAddress) : undefined,
+        classifyHostnameOverride: allowInsecureHttp ? devExemptHostnamePolicy(classifyHostname) : undefined,
+      }),
+    };
+  }
+
   /**
    * specs/106-url-ssrf-boundary (FR-005/FR-006/FR-009, contracts/url-policy-
    * refusal.md): the address/scheme SSRF check for every discovered url-typed
@@ -402,7 +487,13 @@ export class IntegrationsService {
    * already refused by `validateConfig` before this ever runs, and an absent
    * optional field cannot name a forbidden address.
    */
-  async checkUrlFields(id: string, config: IntegrationConfigValues): Promise<UrlPolicyRefusal | undefined> {
+  async checkUrlFields(
+    id: string,
+    config: IntegrationConfigValues,
+    /** The organization the config belongs to. Without it the plain-http opt-in is
+     * never honoured (Buzz's own call, which is strict-tier anyway, omits it). */
+    tenantId?: string,
+  ): Promise<UrlPolicyRefusal | undefined> {
     const adapter = this.registry.get(id);
     if (!adapter) return undefined; // an unknown id is refused elsewhere, with its own message
     const fields = findUrlFields(adapter.configSchema);
@@ -414,6 +505,14 @@ export class IntegrationsService {
     // closed to the strict default (no insecure http) rather than throwing.
     const allowInsecureHttp = this.config.integrations?.allowInsecureUrls ?? false;
     const addressPolicy = addressPolicyForProvider(id);
+    // The connection's own admin-set opt-in (`allowPlainHttpPrivate`, a non-secret
+    // field on the self-hosted providers only), honoured ONLY for an organization the
+    // deployment lists: plain http is then accepted, but only when every resolved
+    // address is RFC 1918 private or IPv6 unique-local AND inside the deployment's
+    // listed CIDRs. Loopback, link-local/metadata, CGNAT and public stay refused over
+    // http. Read from the SAME config being checked (for `patchConfig`, the merged
+    // stored+partial config), so the setting and the URL are judged together.
+    const { allowPlainHttpToPrivate, allowedPrivateCidrs } = this.plainHttpPrivateFor(id, config, tenantId);
     // R6: widen loopback/private/CGNAT/unique-local ONLY in the local-dev/CI
     // escape hatch — composed with, never a replacement for, the per-provider
     // AddressPolicy tier above (link-local/cloud-metadata is refused by
@@ -427,6 +526,8 @@ export class IntegrationsService {
       try {
         await resolveAndValidate(String(raw), {
           allowInsecureHttp,
+          allowPlainHttpToPrivate,
+          allowedPrivateCidrs,
           addressPolicy,
           classifyAddressOverride,
           classifyHostnameOverride,
@@ -457,6 +558,10 @@ export class IntegrationsService {
     // from the marketplace has no wizard card. Only telemetry providers are marketplace
     // sources, so a chat/paging/cloud-only provider is never hidden by an install row.
     const uninstalled = this.installs ? await this.installs.uninstalledSourceIds(tenantId) : new Set<string>();
+    // The "plain http to a private address" checkbox is offered only to an organization
+    // this deployment lists (INTEGRATIONS_PRIVATE_HTTP_ORG_IDS/_CIDRS). Everyone else never
+    // sees the field; a direct API call setting it is refused with a clear message.
+    const privateHttp = privateHttpEnabledFor(this.privateHttpPolicy(), tenantId);
     const providers = this.registry
       .describe(capability as never)
       .filter((p) => !(uninstalled.has(p.id) && p.capabilities.includes('telemetry')))
@@ -468,6 +573,14 @@ export class IntegrationsService {
       const c = connections[0];
       return {
         ...p,
+        ...(privateHttp
+          ? {}
+          : {
+              configSchema: {
+                ...p.configSchema,
+                fields: p.configSchema.fields.filter((f) => f.key !== ALLOW_PLAIN_HTTP_PRIVATE_KEY),
+              },
+            }),
         configured: connections.length > 0,
         connectionCount: connections.length,
         connections: connections.map(toConnectionView),
@@ -574,7 +687,8 @@ export class IntegrationsService {
     // specs/106-url-ssrf-boundary (FR-005): refused BEFORE anything else —
     // the collision check below and VERIFY_BEFORE_SAVE's real network call
     // must never be reached with a forbidden address.
-    const urlRefusal = await this.checkUrlFields(id, config ?? {});
+    this.assertPlainHttpPrivatePermitted(tenantId, id, config ?? {});
+    const urlRefusal = await this.checkUrlFields(id, config ?? {}, tenantId);
     if (urlRefusal) throw new BadRequestException(urlRefusal);
 
     // Epic #640, senior design review M2/S4: any adapter-declared reference
@@ -626,7 +740,10 @@ export class IntegrationsService {
     // non-secrets below, the same shallow merge `patchConfig` performs.
     let verified: Record<string, unknown> | undefined;
     if (VERIFY_BEFORE_SAVE.has(id)) {
-      const check = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
+      const check = await this.registry.runHealthCheck(id, config ?? {}, {
+        tenantId,
+        ...this.verifyFetchFor(id, config ?? {}, tenantId),
+      });
       if (check.status !== 'connected') {
         throw new BadRequestException(
           `"${id}" credentials were refused by the provider: ${check.detail ?? 'verification failed'}`,
@@ -765,7 +882,8 @@ export class IntegrationsService {
     // merge to combine it with an already-stored, previously-valid value —
     // the full merged result is what is actually persisted, and that is what
     // is checked.
-    const urlRefusal = await this.checkUrlFields(id, merged);
+    this.assertPlainHttpPrivatePermitted(tenantId, id, partial);
+    const urlRefusal = await this.checkUrlFields(id, merged, tenantId);
     if (urlRefusal) throw new BadRequestException(urlRefusal);
     // Epic #640, senior design review M3: this route used to bypass any
     // adapter-declared reference check ENTIRELY (identical bug class to the
@@ -821,9 +939,16 @@ export class IntegrationsService {
     // applies, run against whichever config is EFFECTIVE for this probe — wizard-
     // supplied, or (the "test what's stored" path) the merged stored row — so a
     // probe cannot be used to reach a forbidden address `configure` would refuse.
-    const urlRefusal = await this.checkUrlFields(id, effective);
+    // A wizard-supplied config asking for the opt-in on an organization the deployment
+    // does not list is refused outright. A STORED config is read the way every real
+    // read reads it: the opt-in simply counts as off.
+    if (!stored?.configured) this.assertPlainHttpPrivatePermitted(tenantId, id, effective);
+    const urlRefusal = await this.checkUrlFields(id, effective, tenantId);
     if (urlRefusal) throw new BadRequestException(urlRefusal);
-    const result = await this.registry.runHealthCheck(id, effective, { tenantId });
+    const result = await this.registry.runHealthCheck(id, effective, {
+      tenantId,
+      ...this.verifyFetchFor(id, effective, tenantId),
+    });
     const failed = result.status !== 'connected';
     // Read the row BEFORE recording the outcome: it says both whether this
     // connection is configured at all (a pre-save "Test connection" must not
@@ -1008,6 +1133,52 @@ export class IntegrationsService {
   /** Whether real egress should be used for this tenant (creds + explicit enable). */
   async isRealEgress(slug: string): Promise<boolean> {
     return (await this.getEgressStatus(slug)).realEgressEnabled;
+  }
+
+  /**
+   * Would a comms send through the adapter `providerId` actually reach that
+   * provider for this tenant? (2026-09-28, the Comms tab's line under its
+   * button.) `isRealEgress` is not that question: it is true when ANY chat
+   * provider is connected, and every chat adapter is then registered, so an
+   * org with only Teams would otherwise be told a `#channel` update "goes to
+   * #incidents" and then watch Slack fail with "not configured".
+   *
+   * The answer is the non-secret half of what each adapter resolves at send
+   * time, read WITHOUT a secret because the tab polls it:
+   *   - `slack` | `teams` | `telegram`: real egress enabled AND exactly one
+   *     configured connection for that provider (the `resolveConnection` rule
+   *     `configWithSecrets` applies, so two workspaces, which the send path
+   *     refuses to guess between, read as not ready);
+   *   - `buzz`: the same, and the relay has admitted its bot, as
+   *     `getEgressStatus` requires;
+   *   - `pagerduty` | `opsgenie`: that provider's OWN write flag (independent
+   *     of chat egress, M5) AND exactly one connection, the non-secret half of
+   *     `pagerDutyWriteAccessFor`/`opsgenieWriteAccessFor`.
+   * Any other id (the dry-run and local-mock adapters, and email, which has no
+   * per-tenant connection and is decided by the caller that holds the mail
+   * transport) reads false here. The send path still resolves the credentials
+   * itself and records a failure when they are gone.
+   */
+  async commsProviderReady(slug: string, providerId: string): Promise<boolean> {
+    const tenantId = await this.tenantId(slug);
+    const list = await this.store.list(tenantId);
+    const marker = (id: string) => list.find((c) => c.integrationId === id)?.nonSecrets ?? {};
+    const resolution = resolveConnection(providerId, list);
+    if (resolution.status !== 'ok') return false;
+    const entry = list.find((c) => c.integrationId === providerId && c.connectionId === resolution.connectionId);
+    switch (providerId) {
+      case 'slack':
+      case 'teams':
+      case 'telegram':
+        return Boolean(marker(EGRESS_FLAG_ID)['realEgressEnabled']);
+      case 'buzz':
+        return Boolean(marker(EGRESS_FLAG_ID)['realEgressEnabled'] && entry?.nonSecrets?.['membershipVerifiedAt']);
+      case 'pagerduty':
+      case 'opsgenie':
+        return Boolean(marker(this.pagingFlagId(providerId))['writeEnabled']);
+      default:
+        return false;
+    }
   }
 
   /** Admin-only, audited enable/disable of real egress for a tenant (FR-016). The

@@ -53,6 +53,9 @@ locals {
   docker_compose_rendered = replace(templatefile("${path.module}/templates/docker-compose.yml.tftpl", {
     aws_region       = var.aws_region
     log_group_prefix = var.log_group_prefix
+    # Prometheus (9090) and Grafana (3000) publish on this private address only,
+    # for core-api's own integration reads from the app instance (SG-gated).
+    private_ip = var.private_ip
   }), local.strip, "")
 
   otel_collector_config_rendered = replace(templatefile("${path.module}/templates/otel-collector-config.yaml.tftpl", {}), local.strip, "")

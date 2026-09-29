@@ -5,7 +5,8 @@ import { fetchJson, orgPath } from '@landfall/warroom-ui';
 export interface ConfigField {
   key: string;
   label: string;
-  type: 'text' | 'secret' | 'url' | 'select';
+  /** `boolean` renders as a checkbox and is sent as `'true'`/`'false'`. */
+  type: 'text' | 'secret' | 'url' | 'select' | 'boolean';
   required?: boolean;
   help?: string;
   options?: string[];

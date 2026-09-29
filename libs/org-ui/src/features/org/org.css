@@ -243,3 +243,29 @@ a.od-row:hover {
   color: var(--rd);
   margin-top: 6px !important;
 }
+
+/* 2026-09-28 (room copy and declare): the Declare dialog. */
+.od-declare {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.od-declare-lead {
+  margin: 0;
+  font-size: 12.5px;
+}
+.od-declare-field {
+  display: flex;
+  flex-direction: column;
+}
+.od-declare .ds-textarea {
+  resize: vertical;
+  min-height: 64px;
+  font-family: inherit;
+}
+.od-declare-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}

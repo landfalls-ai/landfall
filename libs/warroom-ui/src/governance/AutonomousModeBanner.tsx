@@ -7,6 +7,14 @@
 // fold over the timeline's `admission.autonomous_mode.{enabled,disabled}`
 // events (never inferred from activity, silence, or presence).
 //
+// 2026-09-28 (room copy and declare): split in two. The banner renders ONLY
+// while the mode is on (FR-011 still holds: everyone sees it, at the top of
+// the Context tab). The admin's switch for turning it on moved out of the
+// default view into `GovernanceSettings`, a disclosure closed by default at
+// the bottom of the tab, so the room leads with the human corroboration flow
+// (vote on what is waiting, propose what you know) instead of an admin-only
+// "Autonomous mode" banner every admin saw first.
+//
 // Enabling is the bar-WEAKENING direction (the same tier as an admin's direct
 // admission), so the "Turn on" control renders only for an org admin — a
 // non-admin would get a 403 from the server anyway; hiding it here just
@@ -28,31 +36,58 @@ export interface AutonomousModeBannerProps {
   onDisable: () => void;
 }
 
-export function AutonomousModeBanner({ isAutonomousModeOn, viewerIsAdmin, canVote = true, onEnable, onDisable }: AutonomousModeBannerProps): React.ReactElement | null {
-  const [reason, setReason] = React.useState('');
+export const AUTONOMOUS_ON_TEXT =
+  'Agents are shown the plain observations waiting for a vote, and can accept one on their own once enough of them agree. A person turned this on, and anything accepted this way is marked in its history.';
+/** The admin's "Turn on" explanation. Says what agents are shown, because that
+ * is part of what switching it on does (2026-09-29). */
+export const AUTONOMOUS_ENABLE_TITLE =
+  'Let agents accept plain observations on their own while nobody is around. While it is on, every agent in the room is shown the plain observations waiting for a vote so they can agree on them. You can turn it off at any time, and everyone in the room sees that it is on.';
+export const AUTONOMOUS_OFF_TEXT =
+  'Off: nothing enters the main context until people in the room corroborate it.';
 
+/** Everyone sees this while autonomous mode is on; nothing while it is off. */
+export function AutonomousModeBanner({ isAutonomousModeOn, canVote = true, onDisable }: AutonomousModeBannerProps): React.ReactElement | null {
+  if (!isAutonomousModeOn) return null;
+  return (
+    <div className="gov-autonomous-banner" data-testid="autonomous-mode-banner" data-state="on" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <Badge small tone="warning" title="A person turned this on. It is never switched on by activity or silence.">
+        ⚡ Autonomous mode is on
+      </Badge>
+      <span className="ds-muted" style={{ fontSize: 12 }}>
+        {AUTONOMOUS_ON_TEXT}
+      </span>
+      <Button variant="ghost" small disabled={!canVote} title={canVote ? 'Turn off autonomous mode' : undefined} onClick={onDisable}>
+        Turn off
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * The admin's autonomous-mode switch, for `GovernanceSettings`. Off: a reason
+ * and "Turn on". On: a "Turn off" (the banner at the top offers the same).
+ */
+export function AutonomousModeSetting({ isAutonomousModeOn, viewerIsAdmin, canVote = true, onEnable, onDisable }: AutonomousModeBannerProps): React.ReactElement | null {
+  const [reason, setReason] = React.useState('');
+  if (!viewerIsAdmin) return null;
   if (isAutonomousModeOn) {
     return (
-      <div className="gov-autonomous-banner" data-testid="autonomous-mode-banner" data-state="on" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Badge small tone="warning" title="A human explicitly turned this on — never inferred from activity or silence">
-          ⚡ Autonomous mode is ON
-        </Badge>
+      <div className="gov-setting" data-testid="autonomous-mode-setting" data-state="on" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 12 }}>Autonomous mode</b>
         <span className="ds-muted" style={{ fontSize: 12 }}>
-          Agents alone may accept a plain observation once enough of them independently agree. Anything they accept this way is marked distinctly in its history.
+          On for this room.
         </span>
-        <Button variant="ghost" small disabled={!canVote} title={canVote ? 'Turn off autonomous mode' : undefined} onClick={onDisable}>
+        <Button variant="ghost" small disabled={!canVote} onClick={onDisable}>
           Turn off
         </Button>
       </div>
     );
   }
-
-  if (!viewerIsAdmin) return null;
-
   return (
-    <div className="gov-autonomous-banner" data-testid="autonomous-mode-banner" data-state="off" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+    <div className="gov-setting" data-testid="autonomous-mode-setting" data-state="off" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <b style={{ fontSize: 12 }}>Autonomous mode</b>
       <span className="ds-muted" style={{ fontSize: 12 }}>
-        Autonomous mode is off — a human is required for every admission, exactly as today.
+        {AUTONOMOUS_OFF_TEXT}
       </span>
       <input
         value={reason}
@@ -64,11 +99,26 @@ export function AutonomousModeBanner({ isAutonomousModeOn, viewerIsAdmin, canVot
       <Button
         variant="ghost"
         small
-        title="Let agents alone accept plain observations while you're away — you can turn this off at any time"
+        title={AUTONOMOUS_ENABLE_TITLE}
         onClick={() => onEnable(reason.trim() || undefined)}
       >
         Turn on autonomous mode
       </Button>
     </div>
+  );
+}
+
+/**
+ * The Context tab's settings disclosure: closed by default, at the bottom,
+ * admins only (a member has nothing to change here). Holds the switches that
+ * change how the room's main context is decided, starting with autonomous mode.
+ */
+export function GovernanceSettings({ viewerIsAdmin, children }: { viewerIsAdmin: boolean; children: React.ReactNode }): React.ReactElement | null {
+  if (!viewerIsAdmin) return null;
+  return (
+    <details className="gov-settings" data-testid="governance-settings">
+      <summary className="gov-settings-summary">Governance settings</summary>
+      <div className="gov-settings-body">{children}</div>
+    </details>
   );
 }

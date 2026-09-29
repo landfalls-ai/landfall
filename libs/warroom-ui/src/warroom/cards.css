@@ -128,6 +128,89 @@
   resize: vertical;
 }
 
+/* ── Applied outside Landfall (2026-09-28) ─────────────────────────────
+   The inline form a person fills in after applying a suggestion somewhere
+   else. It borrows the memory card's Edit body above (`.wr-card-edit-body`,
+   `.wr-card-edit-title`, `.wr-card-edit-summary`, `.wr-card-btn`) so the
+   room's inline forms read as one family; these rules only add its labels,
+   its refusal line and its button row. */
+.wr-apply-form {
+  max-width: 520px;
+}
+.wr-apply-form-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t1);
+}
+.wr-apply-form-label {
+  font-size: 11.5px;
+  color: var(--t2);
+  /* the web app's global `label` adds a top margin; the form's gap spaces it */
+  margin: 0 0 -2px;
+}
+.wr-apply-form-error {
+  font-size: 11.5px;
+  color: var(--rd);
+}
+.wr-apply-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+/* The web app styles every `button[type='submit']` as its big primary pill
+   (apps/web/src/styles.css, specificity 0,1,1 and 0,3,1 on hover), which
+   out-ranks a lone `.wr-card-btn`. Two classes restate the card button so
+   "Record" matches "Cancel" and the memory card's buttons in every host. */
+.wr-apply-form .wr-card-btn {
+  margin: 0;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  background: var(--sf);
+  color: var(--t1);
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.wr-apply-form .wr-card-btn--accept {
+  border-color: var(--gnbd);
+  color: var(--gn);
+}
+.wr-apply-form .wr-card-btn:hover:not(:disabled),
+.wr-apply-form .wr-card-btn:focus-visible {
+  background: var(--sf);
+  border-color: var(--ac);
+  color: var(--ac);
+}
+.wr-apply-form .wr-card-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+/* The control that opens it, on a chat suggestion row and a Suggestions row. */
+.wr-record-applied {
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--t2);
+  background: none;
+  border: 1px dashed var(--bd);
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.wr-record-applied:hover,
+.wr-record-applied:focus-visible,
+.wr-record-applied[aria-expanded='true'] {
+  border-color: var(--ac);
+  color: var(--ac);
+  outline: none;
+}
+.wr-suggestion-applied {
+  font-size: 12px;
+  color: var(--gn);
+}
+
 /* ── Related incidents (FR-029) ──────────────────────────────────────── */
 .wr-card-related-rows {
   display: flex;

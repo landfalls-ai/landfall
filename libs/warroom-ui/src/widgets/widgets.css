@@ -639,7 +639,8 @@
   100% { background-position: 0 0; }
 }
 
-/* 20260903-223324 (US1) — the Remediation widget's suggestion footer */
+/* 20260903-223324 (US1) — suggestion rows. Since 2026-09-28 they render in the
+   canvas Suggestions section (warroom/SuggestionsCard.tsx), not a widget footer. */
 .wg-footer {
   border-top: 1px solid var(--hair);
   padding: 8px 10px 10px;

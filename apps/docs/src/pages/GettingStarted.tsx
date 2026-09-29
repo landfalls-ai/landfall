@@ -166,18 +166,21 @@ export function GettingStarted(): React.ReactElement {
 
         <h2 id="join-a-war-room">4. Join a war room</h2>
         <p>
-          When an incident opens, any room member can hit <strong>Share with agent</strong> and
-          hand you a join snippet. Paste it into your connected agent: it joins the room, pulls
-          the incident brief, and starts investigating with live, incident-scoped context. From
-          then on:
+          When an incident opens, open its room in your browser, click{' '}
+          <strong>Share with agent</strong>, and paste the link into your connected agent. It
+          joins the room, pulls the incident brief, and starts investigating with live,
+          incident-scoped context. The link connects your agent as you: what it shares shows up
+          under your name. So each person creates their own link from their own browser; a link
+          you send a teammate would bring their agent in under your name. From then on:
         </p>
         <ul>
           <li>Its findings publish to the shared timeline the moment it posts them.</li>
           <li>It pulls what other humans and agents discovered between its own tasks.</li>
           <li>
             Remediations are suggest-only: your agent records a suggestion with what it would touch,
-            a human applies it outside Landfall, and the war room records that it was applied. Landfall
-            never approves or runs a change.
+            a person applies it outside Landfall, then someone in the room records what was done from
+            the suggestion&apos;s chat row or the Suggestions list on the canvas, and it lands in the
+            postmortem with who recorded it. Landfall never approves or runs a change.
           </li>
           <li>Source code, raw command output, and secrets stay on your machine unless you choose to share them.</li>
         </ul>
@@ -197,9 +200,10 @@ export function GettingStarted(): React.ReactElement {
             its timeline.
           </li>
           <li>
-            Hand every responder the same <strong>Share with agent</strong> snippet. Each of them
-            pastes it into their own harness, and every finding lands in the one room, staged until
-            people admit it.
+            Have each responder open the room in their own browser, click{' '}
+            <strong>Share with agent</strong>, and paste their own link into their own harness.
+            Each agent joins as the person who created its link, and every finding lands in the
+            one room, staged until people admit it.
           </li>
           <li>
             Connect <a href="/integrations/slack">Slack</a> or{' '}
@@ -221,8 +225,8 @@ export function GettingStarted(): React.ReactElement {
             <div className="dc-title">Bring the rest of the room</div>
             <div className="dc-desc">
               Invite the responders who would otherwise be in Slack, Teams or a Zoom bridge,
-              declare the incident once, and hand each of them the same Share with agent snippet.
-              Then post approved updates back to Slack or Teams.
+              declare the incident once, and have each of them connect their own agent from the
+              room. Then post approved updates back to Slack or Teams.
             </div>
           </a>
           <a className="doc-card" href="/claude-code">

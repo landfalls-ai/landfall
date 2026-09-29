@@ -35,9 +35,14 @@ export type ItemSection = 'waiting' | 'in-context' | 'removed' | 'not-admitted';
 /** The actions a row can fire. Mirrors `UseGovernance`'s action half plus the
  * author-only withdraw, which the hook does not carry (the widget wires it). */
 export interface ItemActions {
-  supportFinding: (seq: number, reason?: string) => void;
-  contestFinding: (seq: number, reason?: string) => void;
-  voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => void;
+  /** The three vote actions may return the call's promise. When they do, a
+   * refusal (the server's 409 on a vote that cannot count, for one) is shown
+   * inline next to the vote buttons with the server's own message. A host
+   * that returns nothing still works; its errors surface wherever it shows
+   * them. */
+  supportFinding: (seq: number, reason?: string) => void | Promise<unknown>;
+  contestFinding: (seq: number, reason?: string) => void | Promise<unknown>;
+  voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => void | Promise<unknown>;
   flagItem: (anchorSeq: number, kind: ContextItemKind, reason?: string) => void;
   voteOut: (anchorSeq: number, reason: string) => void;
   keepItem: (anchorSeq: number) => void;
@@ -92,8 +97,8 @@ function Positions({ positions }: { positions: GovernancePosition[] }): React.Re
       {positions.map((p, i) => (
         <li key={i}>
           <span className="ds-mono">{p.position === 'support' ? '+' : '−'}</span> {actorName(p.by)} <Badge small tone="neutral">{p.by.kind}</Badge>{' '}
-          {p.position === 'support' ? 'supports' : 'opposes'}
-          {p.reason ? ` — “${p.reason}”` : ''}
+          {p.byPosting ? 'posted it (counts as a vote for)' : p.position === 'support' ? 'supports' : 'opposes'}
+          {p.reason && !p.byPosting ? ` — “${p.reason}”` : ''}
           {p.castVia ? ` · via ${p.castVia}` : ''}
         </li>
       ))}
@@ -224,9 +229,27 @@ export function ItemControls({ item, section, actions, canVote, viewerHumanActor
   const optionalReason = trimmed ? trimmed : undefined;
 
   if (section === 'waiting') {
+    // Room-trust fixes (2026-09-28): the own-claim rule reaches this block too.
+    // A vote reason on a claim you (or your agent) made has nothing to attach
+    // to: the server refuses the vote on an agent's claim and never counts it
+    // on a hand-staged one, so the field is disabled and says why.
+    const own = isOwnClaim(item, viewerHumanActorId);
     return (
       <>
-        <ReasonInput value={reason} onChange={onReason} placeholder="reason for your vote (optional)" />
+        {own ? (
+          <input
+            className="ds-input"
+            style={{ flex: 1, minWidth: 160 }}
+            placeholder="your vote already counted"
+            aria-label="reason for your vote (disabled on your own claim)"
+            title={ownClaimTitle(item)}
+            value=""
+            disabled
+            readOnly
+          />
+        ) : (
+          <ReasonInput value={reason} onChange={onReason} placeholder="reason for your vote (optional)" />
+        )}
         {isFinding && item.verifications.length === 0 && (
           <Button variant="ghost" small disabled title="needs a data descriptor">
             ⟳ Request verification
@@ -310,7 +333,40 @@ export function ItemControls({ item, section, actions, canVote, viewerHumanActor
   return <Badge small tone="neutral">{item.state}</Badge>;
 }
 
-export const OWN_CLAIM_TITLE = 'Your vote does not count on your own claim; it needs a corroborator other than you';
+export const OWN_CLAIM_TITLE = 'Posting this already counted as your vote. It needs a vote from someone other than you.';
+
+/** The same rule for a claim your AGENT made, worded as the server words its
+ * 409 (`AdmissionService.position`), so the tooltip and a refusal agree. */
+export const OWN_AGENT_CLAIM_TITLE = 'Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.';
+
+function ownClaimTitle(item: Pick<ContextItem, 'proposer'>): string {
+  return item.proposer.kind === 'agent' ? OWN_AGENT_CLAIM_TITLE : OWN_CLAIM_TITLE;
+}
+
+/** The text of a refused vote: the server's own message (`fetchVoid` throws
+ * an `Error` carrying the response body's `message`), else a plain fallback. */
+export function voteErrorText(err: unknown): string {
+  const m = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  return m.trim() || 'Your vote was not recorded.';
+}
+
+/**
+ * Run one vote action and report a refusal through `onError`, whether the
+ * action throws or returns a promise that rejects. An action that returns
+ * nothing reports nothing (its host shows its own errors).
+ */
+export function castVote(run: () => void | Promise<unknown>, onError: (message: string) => void): void {
+  let out: void | Promise<unknown>;
+  try {
+    out = run();
+  } catch (err) {
+    onError(voteErrorText(err));
+    return;
+  }
+  if (out && typeof (out as Promise<unknown>).then === 'function') {
+    (out as Promise<unknown>).then(undefined, (err: unknown) => onError(voteErrorText(err)));
+  }
+}
 
 /** Whether the viewer proposed this item themselves or through their own agent
  * (feature 20260904-095747, D3): the bar excludes both the same way. */
@@ -324,6 +380,8 @@ export function viewerPosition(item: Pick<ContextItem, 'positions'>, viewerHuman
   if (!viewerHumanActorId) return undefined;
   for (let i = item.positions.length - 1; i >= 0; i -= 1) {
     const p = item.positions[i];
+    // The author's implied vote (posting it) is never a pressed button.
+    if (p.byPosting) continue;
     if (p.by.humanActorId === viewerHumanActorId) return p.position;
   }
   return undefined;
@@ -339,6 +397,7 @@ export function WaitingVoteButtons({
   reason,
   viewerHumanActorId,
   pending = false,
+  refusal,
 }: {
   item: ContextItem;
   actions: ItemActions;
@@ -346,19 +405,45 @@ export function WaitingVoteButtons({
   reason?: string;
   viewerHumanActorId?: string;
   pending?: boolean;
+  /** A refusal the host already holds for THIS item's last vote (for a host
+   * whose actions do not return their promise). Shown inline like one caught
+   * here; a new click clears the locally caught one only. */
+  refusal?: string | null;
 }): React.ReactElement | null {
+  // A refused vote's message, shown inline beside the buttons (room-trust
+  // fixes, 2026-09-28). Cleared on the next attempt.
+  const [error, setError] = React.useState<string | null>(null);
+  const alive = React.useRef(true);
+  React.useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
   if (item.state !== 'waiting') return null;
   // Feature 20260904-095747 (D3, FR-012): your vote on your own claim — by hand
-  // or through your agent — is accepted by the server and counts for nothing,
-  // so the buttons say so instead of pretending.
+  // or through your agent — counts for nothing (and on your agent's claim the
+  // server now refuses it with a 409), so the buttons say so instead of
+  // pretending.
   const own = isOwnClaim(item, viewerHumanActorId);
-  const voteTitle = !canVote ? NO_VOTE_TITLE : own ? OWN_CLAIM_TITLE : undefined;
+  const voteTitle = !canVote ? NO_VOTE_TITLE : own ? ownClaimTitle(item) : undefined;
   const r = reason?.trim() ? reason.trim() : undefined;
-  const mine = viewerPosition(item, viewerHumanActorId);
+  // Pressed state comes ONLY from the recorded positions: a refused vote was
+  // never recorded, so it never reads as pressed. On your own claim nothing
+  // reads as pressed either, not even a position recorded before the server
+  // began refusing it: it never counted.
+  const mine = own ? undefined : viewerPosition(item, viewerHumanActorId);
   const disabled = !canVote || pending || own;
+  const cast = (run: () => void | Promise<unknown>): void => {
+    setError(null);
+    castVote(run, (message) => {
+      if (alive.current) setError(message);
+    });
+  };
+  const shownError = error ?? refusal ?? null;
   const pair = (
-    yes: { label: string; title: string; onClick: () => void },
-    no: { label: string; title: string; onClick: () => void },
+    yes: { label: string; title: string; onClick: () => void | Promise<unknown> },
+    no: { label: string; title: string; onClick: () => void | Promise<unknown> },
   ): React.ReactElement => (
     <>
       <Button
@@ -367,7 +452,7 @@ export function WaitingVoteButtons({
         disabled={disabled}
         aria-pressed={mine === 'support'}
         title={voteTitle ?? (mine === 'support' ? 'Your vote' : yes.title)}
-        onClick={yes.onClick}
+        onClick={() => cast(yes.onClick)}
       >
         {yes.label}
       </Button>
@@ -377,10 +462,15 @@ export function WaitingVoteButtons({
         disabled={disabled}
         aria-pressed={mine === 'oppose'}
         title={voteTitle ?? (mine === 'oppose' ? 'Your vote' : no.title)}
-        onClick={no.onClick}
+        onClick={() => cast(no.onClick)}
       >
         {no.label}
       </Button>
+      {shownError ? (
+        <span className="gov-vote-error" data-testid="vote-error" role="alert" style={{ fontSize: 12, color: 'var(--danger, #b42318)' }}>
+          {shownError}
+        </span>
+      ) : null}
     </>
   );
   if (item.ref.kind === 'finding') {
@@ -402,8 +492,14 @@ export function WaitingVoteButtons({
  * against) until it is corroborated, withdrawn, or expires. Without this, the
  * only trace of a vote was the tally changing (operator report 2026-09-03:
  * "clicking reject doesn't do anything"). */
-export function voteEffectText(item: Pick<ContextItem, 'kind' | 'tally' | 'bar'>, mine: 'support' | 'oppose' | undefined, own = false): string | null {
-  if (own) return 'Your vote does not count on your own claim; it needs a corroborator other than you.';
+export function voteEffectText(
+  item: Pick<ContextItem, 'kind' | 'tally' | 'bar'> & Partial<Pick<ContextItem, 'proposer'>>,
+  mine: 'support' | 'oppose' | undefined,
+  own = false,
+): string | null {
+  // Same words as the disabled buttons' tooltip and the server's 409: the
+  // agent wording when the viewer's agent posted it, when the caller says so.
+  if (own) return item.proposer ? ownClaimTitle({ proposer: item.proposer }) : OWN_CLAIM_TITLE;
   if (!mine) return null;
   if (item.kind === 'proposal') {
     return mine === 'support'

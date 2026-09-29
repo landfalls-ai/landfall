@@ -63,6 +63,24 @@ describe('AppConfigService.integrations.allowInsecureUrls — clamped in product
   });
 });
 
+describe('AppConfigService.integrationsPrivateHttp — deployment gate for the plain-http opt-in', () => {
+  it('is empty by default, which refuses the opt-in for every organization', () => {
+    expect(makeConfig({ NODE_ENV: 'production' }).integrationsPrivateHttp).toEqual({ orgIds: [], cidrs: [] });
+  });
+
+  it('splits and trims both comma-separated lists, and is honoured in production', () => {
+    const config = makeConfig({
+      NODE_ENV: 'production',
+      INTEGRATIONS_PRIVATE_HTTP_ORG_IDS: ' 11111111-1111-4111-8111-111111111111 , ,22222222-2222-4222-8222-222222222222',
+      INTEGRATIONS_PRIVATE_HTTP_CIDRS: '10.0.1.60/32, fd00::/8',
+    });
+    expect(config.integrationsPrivateHttp).toEqual({
+      orgIds: ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
+      cidrs: ['10.0.1.60/32', 'fd00::/8'],
+    });
+  });
+});
+
 // specs/20260921-101054-war-room-chat-context (T033, FR-021, research R7).
 describe('AppConfigService.chatReaction — addressing policy (20260921-101054)', () => {
   it('alwaysReply is opt-in: only the literal "true" enables answer-everything', () => {

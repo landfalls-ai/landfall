@@ -3,6 +3,7 @@
 // and NEVER re-echo the viewer's own prior activity (FR-009).
 import type { ActorRef } from '@landfall/vetting';
 import { buildDelta, classifyEvent } from '../src/delta';
+import { admittedEvent } from '@landfall/vetting';
 import type { FrameEvent } from '../src/types';
 
 const viewer: ActorRef = { humanActorId: 'u-jhonny', agentInstanceId: 'agent-1', displayName: 'jhonny', edgeAgentLabel: 'edge-agent', kind: 'agent' };
@@ -207,5 +208,49 @@ describe('newlyVisibleSince — an item admitted after the cursor passed it is d
   it('a delta built from the unlocked rows surfaces the finding as substantive to another investigator', () => {
     const delta = buildDelta([gatedFinding], viewer, 15, 20, { viewerNames: ['jhonny'] });
     expect(delta.items.map((i) => [i.seq, i.class, i.by])).toEqual([[10, 'substantive', 'dana']]);
+  });
+});
+
+describe('buildDelta — an admission is news that says what and who (2026-09-28, room 160)', () => {
+  const author: ActorRef = { humanActorId: 'u-jhonny', agentInstanceId: 'agent-1', displayName: 'jhonny', edgeAgentLabel: 'edge-agent', kind: 'agent' };
+  const admittedByVote: FrameEvent = {
+    seq: 26,
+    type: 'claim.admitted',
+    actorType: 'system',
+    payload: {
+      claimSeq: 11,
+      trigger: 'bar-met',
+      outcomeSnapshot: { contributions: [{ signal: 'corroboration', weight: 1, actor: { displayName: 'pickjonathan', kind: 'member' } }, { signal: 'provenance-class', weight: 0 }] },
+    },
+  } as FrameEvent;
+
+  it('is substantive for the author’s own agent and names the corroborator and the statement', () => {
+    const delta = buildDelta([admittedByVote], author, 25, 26, {
+      viewerNames: ['jhonny'],
+      claimStatements: new Map([[11, 'host-wide stall 02:09 to 03:20 UTC']]),
+    });
+    expect(delta.routineCount).toBe(0);
+    expect(delta.items).toEqual([
+      { seq: 26, type: 'claim.admitted', by: 'pickjonathan', class: 'substantive', summary: '#11 corroborated and admitted: host-wide stall 02:09 to 03:20 UTC' },
+    ]);
+  });
+
+  it('a direct admission names the admin (built by the real admittedEvent); with no statement map it still names the claim', () => {
+    const ravi: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' };
+    const built = admittedEvent({ claimSeq: 11, trigger: 'human-override', actor: ravi, reason: 'reproduced' }, '2026-09-28T10:00:00.000Z');
+    const direct: FrameEvent = { seq: 30, type: built.type, payload: built.payload };
+    const delta = buildDelta([direct], author, 29, 30, { viewerNames: [] });
+    expect(delta.items[0]).toMatchObject({ by: 'Ravi IC', summary: '#11 admitted directly' });
+  });
+
+  it('reports a claim admitted in the window once: the unlocked claim.staged row folds into the admission item', () => {
+    const other: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'agent-9', displayName: 'Ravi', kind: 'agent' };
+    const staged: FrameEvent = { seq: 11, type: 'claim.staged', payload: { statement: 'host-wide stall', humanActorId: 'u-dana', agentInstanceId: 'agent-2' } };
+    const delta = buildDelta([staged, admittedByVote], other, 25, 26, {
+      viewerNames: ['Ravi'],
+      claimStatements: new Map([[11, 'host-wide stall']]),
+    });
+    expect(delta.items.map((i) => i.type)).toEqual(['claim.admitted']);
+    expect(delta.items[0]!.summary).toBe('#11 corroborated and admitted: host-wide stall');
   });
 });

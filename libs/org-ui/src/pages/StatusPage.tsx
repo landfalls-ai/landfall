@@ -3,8 +3,8 @@
 // sent comms status updates. Tiles the data can't back are omitted.
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getIncidentEvents, listCommsMessages, getOnCallJoinStates } from '../api';
-import { AgentMark, Badge, SectionLabel, StatusDot, providerLabel, severityTone, statusTone } from '@landfall/warroom-ui';
+import { getIncidentEvents, listCommsMessages, getOnCallJoinStates, type OutboundMessage } from '../api';
+import { Badge, SectionLabel, StatusDot, providerLabel, severityTone, statusTone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { useElapsed } from '@landfall/warroom-ui';
@@ -13,10 +13,64 @@ import { AGENT_NAME, fmtDuration, fmtTime } from '@landfall/warroom-ui';
 import { attributionFromPayload, attributionLabel } from '@landfall/warroom-ui';
 import { countFindings, isNote } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { commsKindLabel } from '../lib/plainLabels';
 import { useOrgName } from '../hooks/useOrgName';
 import { joinDisplay } from './onCallJoinDisplay';
 import { ResolveControl } from '@landfall/warroom-ui';
 import { useResolveIncident } from '@landfall/warroom-ui';
+
+/** "1 update approved" / "3 updates approved". */
+export function updatesApprovedLabel(n: number): string {
+  return `${n} ${n === 1 ? 'update' : 'updates'} approved`;
+}
+
+/**
+ * The Updates list: every approved update, newest first. An update is several
+ * lines (headline, status, cause, next update), so its body keeps its line
+ * breaks, as it does in the Comms tab's ledger; a collapsed span read every
+ * update as one run-on line.
+ */
+export function StatusUpdates({
+  sent,
+}: {
+  sent: ReadonlyArray<Pick<OutboundMessage, 'messageId' | 'kind' | 'body' | 'approvedByName' | 'simulated'>>;
+}): React.ReactElement {
+  return (
+    <div>
+      <div className="doc-section-title">Updates</div>
+      {sent.length > 0 ? (
+        <div className="doc-rows">
+          {[...sent].reverse().map((m) => (
+            <div key={m.messageId} className="doc-row">
+              <span className="doc-row-time">{commsKindLabel(m.kind)}</span>
+              <span style={{ flex: 1, minWidth: 220 }}>
+                <span className="doc-prose" data-testid="status-update-body" style={{ display: 'block', whiteSpace: 'pre-line' }}>
+                  {m.body}
+                </span>
+                <span className="sp-update-attr" style={{ display: 'block' }}>
+                  {m.approvedByName ? `Approved by ${m.approvedByName}` : 'Approved'}
+                  {m.simulated ? ' · recorded in the room, not delivered' : ''}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="doc-prose">
+          No updates yet. An update shows here once a person approves it on the Comms tab.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 2026-09-28 (room copy and declare, with comms copy): the tab strip's note.
+ * It used to say "Auto-created & maintained by the Comms Agent", as if an
+ * agent ran this page on its own; the page is built from the room's state, and
+ * an update shows here only after a person approved it.
+ */
+export const STATUS_NOTE = "Built from the room's state · updates show once a person approves them";
 
 export function StatusPage({
   slug,
@@ -55,7 +109,10 @@ export function StatusPage({
   const endedAt = incidentEndedAt(events ?? []);
   const elapsed = useElapsed(detectedAt, endedAt);
   const resolved = isEndedStatus(meta.status);
-  const sent = (messages ?? []).filter((m) => m.sent);
+  // 2026-09-28 (comms copy): an update counts once a person approved it and it
+  // went through the send step, delivered or (with no channel connected)
+  // recorded in the room. A failed send is not an update anyone received.
+  const sent = (messages ?? []).filter((m) => m.status === 'sent');
   // Feature 20260817-095429 (FR-007): the same Resolve / Reopen control the
   // war-room header has, from the same hook.
   const resolveCtl = useResolveIncident(slug, incident);
@@ -95,11 +152,7 @@ export function StatusPage({
       slug={slug}
       incident={incident}
       tab="status"
-      note={
-        <>
-          <AgentMark /> Auto-created & maintained by the Comms Agent
-        </>
-      }
+      note={STATUS_NOTE}
     >
       <div className={`sp-banner${resolved ? ' sp-banner--resolved' : ''}`}>
         <div className="sp-banner-head">
@@ -123,7 +176,7 @@ export function StatusPage({
             <b style={{ color: 'var(--t1)' }}>
               <StatusDot tone={statusTone(meta.status)} /> {meta.status}
             </b>
-            {sent.length > 0 && <> · {sent.length} update(s) published</>}
+            {sent.length > 0 && <> · {updatesApprovedLabel(sent.length)}</>}
             {'  '}
             <ResolveControl
               status={meta.status}
@@ -168,7 +221,7 @@ export function StatusPage({
         <div className="sp-tile">
           <SectionLabel>Updates</SectionLabel>
           <div className="sp-tile-value">{sent.length}</div>
-          <div className="sp-tile-sub">approved &amp; published</div>
+          <div className="sp-tile-sub">approved by a person</div>
         </div>
         {findingCount > 0 && (
           <div className="sp-tile">
@@ -220,7 +273,7 @@ export function StatusPage({
                     {f.text}
                   </span>
                   <span className="sp-update-attr" style={{ display: 'block' }}>
-                    {f.who.includes('Agent') ? '✦' : '›_'} {f.who} · {f.kind}
+                    {f.who === AGENT_NAME ? '✦' : '›_'} {f.who} · {f.kind}
                   </span>
                 </span>
               </div>
@@ -229,35 +282,11 @@ export function StatusPage({
         </div>
       )}
 
-      <div>
-        <div className="doc-section-title">Updates</div>
-        {sent.length > 0 ? (
-          <div className="doc-rows">
-            {[...sent].reverse().map((m) => (
-              <div key={m.messageId} className="doc-row">
-                <span className="doc-row-time">{m.kind}</span>
-                <span style={{ flex: 1, minWidth: 220 }}>
-                  <span className="doc-prose">{m.body}</span>
-                  <span className="sp-update-attr" style={{ display: 'block' }}>
-                    ✦ Drafted by Comms Agent
-                    {m.approvedBy ? ` · approved by ${m.approvedBy}` : ''}
-                    {m.simulated ? ' · simulated' : ''}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="doc-prose">
-            No published updates yet — updates appear here once a human approves &amp; sends them
-            from the Comms page.
-          </p>
-        )}
-      </div>
+      <StatusUpdates sent={sent} />
 
       <div className="doc-footer-note">
-        Published updates are human-approved; the live-investigation feed reflects findings as
-        every participant (human or agent) posts them to the incident timeline.
+        Every update here was approved by a person. The live investigation feed shows findings as
+        each participant, person or agent, posts them to the room.
       </div>
     </DocShell>
   );

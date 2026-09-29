@@ -345,6 +345,15 @@ describe('20260906-204144-data-source-sdk, the two signal tools', () => {
     expect(body(res).error).toBe('not permitted: unknown-operation');
   });
 
+  it('a refusal that carries a detail (a source outside the room\'s attached sources) says it in words', async () => {
+    const r = reader();
+    const res = await dispatchTool('query_signals', { source: 'datadog', operation: 'queryMetrics' }, pinned(), r);
+    expect(res.isError).toBe(true);
+    expect(body(res).error).toBe(
+      'not permitted: outside-room-scope: datadog is not one of the sources attached to this room (Loki). get_signal_catalog lists only those.',
+    );
+  });
+
   it('an incident-scoped session cannot reach another incident\'s signals by naming it', async () => {
     const r = reader([acme42, acme43]);
     const res = await dispatchTool('get_signal_catalog', { incident: 'Acme 43' }, pinned(), r);

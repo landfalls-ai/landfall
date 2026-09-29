@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -19,6 +20,7 @@ import {
   isHumanOnlyEventType,
   type ActorType,
   type AppendEvent,
+  type CreateIncident,
   type IncidentState as IncidentStateDto,
   type TimelineEvent as TimelineEventDto,
 } from '@landfall/contracts';
@@ -56,6 +58,7 @@ import {
 } from './incident-metrics.store';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { errorMessage } from '../common/error-message';
+import { APPLIED_CHECK_EVENT_TYPES, appliedSourceSeq, checkAppliedExternallySource } from './applied-externally';
 
 /** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
 const METRICS_BACKFILL_BATCH_SIZE = 50;
@@ -188,14 +191,26 @@ export class IncidentsService {
    * `is_demo: false`, which made both properties constants that could never
    * segment anything. Only the caller knows, so the caller says.
    */
+  /**
+   * `declared` (2026-09-28, room copy and declare): what the person entered in
+   * the web's Declare dialog — a title, optionally a severity and a short
+   * description. Read only for a `'manual'` create, where it rides the
+   * declaration event below; the trigger and demo paths carry their own title
+   * on their own seq-0 event and ignore it.
+   */
   async create(
     slug: string,
     actor: string,
     tx?: Prisma.TransactionClient,
     source: 'manual' | 'trigger' | 'demo' = 'manual',
+    declared?: CreateIncident,
   ): Promise<IncidentView> {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
+    // Resolved BEFORE the transaction opens: `users` is a global table (no RLS
+    // concern) and a slow profile read must not hold the org-counter row lock.
+    const declarationPayload =
+      source === 'manual' ? await this.declarationPayload(actor, declared) : {};
 
     const createIncident = async (tx: Prisma.TransactionClient) => {
       // Feature 031: allocate the next per-org number atomically. The row-locked
@@ -236,16 +251,20 @@ export class IncidentsService {
       // `selfmon.service.ts`) and the demo paths append `demo.marked` /
       // their scenario's own `incident.opened` at seq 0 (`DemoSeedService`,
       // `seedDemoIncidents` below) — declaring for them would collide on
-      // UNIQUE(incident_id, seq) and double-declare. The web has no title at
-      // declare time (`POST /o/:slug/incidents` carries no body), so the
-      // payload is bare; `appendEventInTx` stamps `number` into it.
+      // UNIQUE(incident_id, seq) and double-declare. 2026-09-28: the web's
+      // Declare dialog now sends a title (and optionally a severity and a
+      // description), and the declarer's display name is stamped the way the
+      // human-only events stamp theirs, so the room can say who declared it
+      // and what it is about. The projection already folds `title` and
+      // `severity` from this event. An empty body still yields a bare payload
+      // (plus the name); `appendEventInTx` stamps `number` into it.
       const declaration =
         source === 'manual'
           ? await this.appendEventInTx(
               tx,
               tenantId,
               created.id,
-              { type: 'incident.opened', expectedSeq: 0, payload: {} },
+              { type: 'incident.opened', expectedSeq: 0, payload: declarationPayload },
               'human',
               actor,
             )
@@ -311,6 +330,35 @@ export class IncidentsService {
   }
 
   /**
+   * The `incident.opened` payload for a hand-declared incident: the declared
+   * title / severity / description (each only when given), and the declarer's
+   * display name. The name is read from the global `users` table, falling back
+   * to the email like `appendEvent`'s chat stamp; a failed read only omits it
+   * (the event's own `actorId` still records who declared).
+   */
+  private async declarationPayload(
+    actor: string,
+    declared?: CreateIncident,
+  ): Promise<Record<string, unknown>> {
+    const payload: Record<string, unknown> = {};
+    if (declared?.title) payload['title'] = declared.title;
+    if (declared?.severity) payload['severity'] = declared.severity;
+    if (declared?.description) payload['description'] = declared.description;
+    let displayName: string | undefined;
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: actor },
+        select: { displayName: true, email: true },
+      });
+      displayName = user?.displayName?.trim() || user?.email || undefined;
+    } catch {
+      displayName = undefined;
+    }
+    if (displayName) payload['displayName'] = displayName;
+    return payload;
+  }
+
+  /**
    * Appends an event to an incident's timeline with optimistic concurrency.
    *
    * `expectedSeq` is the next seq the caller believes is free; it is written
@@ -336,14 +384,28 @@ export class IncidentsService {
     // Feature 20260817-095429: the same stamp on the human-only decision events
     // (resolve/reopen, pin/unpin, applied-externally) so their system lines can
     // name who acted without a second lookup.
+    // 2026-09-28 (room copy and declare), PR review: the client's own
+    // `displayName` is dropped FIRST, whether or not the lookup finds one. It
+    // used to survive a failed or empty lookup, so "overwritten" held only
+    // when the profile read succeeded. `incident.opened` is human-only now,
+    // so the room's "<name> declared this incident" is always the server's
+    // word for who appended it.
     if (dto.type === 'chat.message' || isHumanOnlyEventType(dto.type)) {
       const user = await this.prisma.user
         .findUnique({ where: { id: actor }, select: { displayName: true, email: true } })
         .catch(() => null);
       const displayName = user?.displayName?.trim() || user?.email || undefined;
-      if (displayName) {
-        dto = { ...dto, payload: { ...(dto.payload ?? {}), displayName } };
-      }
+      const payload: Record<string, unknown> = { ...(dto.payload ?? {}) };
+      delete payload['displayName'];
+      if (displayName) payload['displayName'] = displayName;
+      dto = { ...dto, payload };
+    }
+    // 2026-09-28: a record that a suggestion was applied outside Landfall must
+    // name a real, still-current suggestion in THIS incident (Beacon's or any
+    // agent's). One targeted read of the suggestion events from `sourceSeq`
+    // on, for this event type only.
+    if (dto.type === 'remediation.applied-externally') {
+      dto = await this.checkAppliedExternally(slug, incidentId, dto);
     }
     const appended = await this.appendInternal(slug, incidentId, dto, 'human', actor);
     // 20260903-223324 (suggest-only remediation): the human's record that a
@@ -355,6 +417,25 @@ export class IncidentsService {
       });
     }
     return appended;
+  }
+
+  /** See `applied-externally.ts`: reads the suggestion the record names, and
+   * every suggestion after it (a later version of the same Beacon lane
+   * replaces it) and every record after it (2026-09-28 merge review: a
+   * suggestion is recorded as applied once), and checks the record against
+   * them. The append that follows is OCC-checked on `expectedSeq`, so a
+   * re-proposal or another person's record landing between this read and that
+   * append is a seq conflict the client retries into this check. */
+  private async checkAppliedExternally(slug: string, incidentId: string, dto: AppendEvent): Promise<AppendEvent> {
+    const sourceSeq = appliedSourceSeq(dto.payload as Record<string, unknown> | undefined);
+    if (sourceSeq === undefined) {
+      throw new BadRequestException('sourceSeq must name a suggestion in this incident');
+    }
+    const tenantId = await this.resolveTenantId(slug);
+    const rows = await this.getTimelineByTenant(tenantId, incidentId, undefined, APPLIED_CHECK_EVENT_TYPES, sourceSeq - 1);
+    const source = rows.find((e) => e.seq === sourceSeq);
+    const later = rows.filter((e) => (e.seq ?? -1) > sourceSeq);
+    return checkAppliedExternallySource(dto, source, later);
   }
 
   /**
@@ -1093,6 +1174,12 @@ export class IncidentsService {
     tx: DbClient,
     incidentId: string,
   ): Promise<void> {
+    // 2026-09-28: a malformed id ("undefined" from a caller's missing argument)
+    // is simply not an incident. Without this, Postgres rejects the uuid cast,
+    // Prisma raises P2023 and the caller got a 500.
+    if (!UUID_RE.test(incidentId)) {
+      throw new NotFoundException(`Incident not found: ${incidentId}`);
+    }
     const incident = await tx.incident.findUnique({
       where: { id: incidentId },
       select: { id: true },

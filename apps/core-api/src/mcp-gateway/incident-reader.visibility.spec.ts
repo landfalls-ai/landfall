@@ -73,13 +73,19 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
       raw: { streams: [] },
     }));
     const recordDenied = jest.fn(async () => undefined);
-    const signals = { listPlugins, invoke, recordDenied };
+    // An unscoped room: the incident's catalog is the org's, and every read passes the scope check.
+    const incidentCatalog = jest.fn(async () => listPlugins());
+    const checkIncidentRead = jest.fn(async (_ctx: unknown, _i: string, _s: string, connectionId?: string) => ({
+      allowed: true as const,
+      ...(connectionId ? { connectionId } : {}),
+    }));
+    const signals = { listPlugins, incidentCatalog, checkIncidentRead, invoke, recordDenied };
     const reader = new IncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, signals as never);
     const scope = { sub: 'h-lee', displayName: 'Lee', kind: 'member', tenantId: 't', slug: 'acme', orgName: 'Acme', scopes: ['mcp:read'], grantId: 'g1', incidentScope: { incidentId: 'inc-1' } };
     const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
 
     const catalog = await reader.signalCatalog(scope as never, incident as never);
-    expect(listPlugins).toHaveBeenCalledWith('t');
+    expect(incidentCatalog).toHaveBeenCalledWith('t', 'inc-1');
     expect(catalog.sources.map((s) => s.source)).toEqual(['loki']);
     expect(catalog.sources[0].kinds).toEqual(['logs']);
 
@@ -114,6 +120,79 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
     const unknown = await reader.querySignals(scope as never, incident as never, { source: 'datadog', operation: 'queryMetrics' });
     expect(unknown).toEqual({ refused: true, reason: 'unknown-source' });
     expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('behavioural: the signal tools honour the room\'s attached sources exactly as the Edge routes do (20260921-101054 T041)', async () => {
+    const entry = (source: string, connectionId: string) => ({
+      source,
+      kinds: ['metrics'],
+      connectionId,
+      operations: [{ operation: 'read', description: 'read', params: {}, kind: 'metrics' }],
+    });
+    // Two AWS connections and Loki are connected; the room attached "AWS web-edge" only.
+    const orgCatalog = [entry('cloudwatch', 'web-edge'), entry('guardduty', 'web-edge'), entry('cloudwatch', 'staging'), entry('loki', 'default')];
+    const listPlugins = jest.fn(async () => orgCatalog);
+    const incidentCatalog = jest.fn(async () => orgCatalog.filter((p) => p.connectionId === 'web-edge'));
+    const outside = 'outside-room-scope: loki is not one of the sources attached to this room (AWS web-edge).';
+    const checkIncidentRead = jest.fn(async (_ctx: unknown, _i: string, source: string, connectionId?: string) => {
+      if (source === 'loki') return { allowed: false as const, code: 'outside-room-scope' as const, reason: outside };
+      if (connectionId && connectionId !== 'web-edge') {
+        return { allowed: false as const, code: 'outside-room-scope' as const, reason: 'outside-room-scope: the staging connection is not attached to this room.' };
+      }
+      return { allowed: true as const, connectionId: 'web-edge' };
+    });
+    const invoke = jest.fn(async (source: string, operation: string, params: Record<string, unknown>) => ({
+      source,
+      operation,
+      params,
+      fetchedAt: '2026-09-28T10:00:00.000Z',
+      raw: {},
+    }));
+    const recordDenied = jest.fn(async () => undefined);
+    const signals = { listPlugins, incidentCatalog, checkIncidentRead, invoke, recordDenied };
+    const reader = new IncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, signals as never);
+    const scope = { sub: 'h-maya', displayName: 'Maya', kind: 'member', tenantId: 't', slug: 'acme', orgName: 'Acme', scopes: ['mcp:read'], grantId: 'g2', incidentScope: { incidentId: 'inc-1' } };
+    const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
+
+    // The catalog is the scoped one, not the org's.
+    const catalog = await reader.signalCatalog(scope as never, incident as never);
+    expect(catalog.sources.map((s) => `${s.source}/${s.connectionId}`)).toEqual(['cloudwatch/web-edge', 'guardduty/web-edge']);
+
+    // A connected source outside the scope is refused before the provider, with words, and audited.
+    const refused = await reader.querySignals(scope as never, incident as never, { source: 'loki', operation: 'read' });
+    expect(refused).toEqual({ refused: true, reason: 'outside-room-scope', detail: outside });
+    expect(recordDenied).toHaveBeenCalledWith(
+      { tenantId: 't', actorId: 'h-maya' },
+      'loki',
+      'read',
+      {},
+      'outside-room-scope',
+      'inc-1',
+      { agentInstanceId: 'mcp-grant:g2' },
+    );
+
+    // The scope check gets the caller's context and the catalog already read, so it never lists it again.
+    expect(checkIncidentRead).toHaveBeenCalledWith({ tenantId: 't', actorId: 'h-maya' }, 'inc-1', 'loki', undefined, orgCatalog);
+    expect(listPlugins).toHaveBeenCalledTimes(1);
+
+    // Another connection of the attached integration: refused the same way.
+    const staging = await reader.querySignals(scope as never, incident as never, { source: 'cloudwatch', operation: 'read', connection: 'staging' });
+    expect(staging).toMatchObject({ refused: true, reason: 'outside-room-scope' });
+    expect(invoke).not.toHaveBeenCalled();
+
+    // In scope, no connection named: read from the one connection the room attached.
+    const ok = await reader.querySignals(scope as never, incident as never, { source: 'guardduty', operation: 'read' });
+    expect('refused' in ok).toBe(false);
+    expect(invoke).toHaveBeenCalledWith('guardduty', 'read', {}, { tenantId: 't', actorId: 'h-maya', connectionId: 'web-edge' }, 'inc-1', {
+      agentInstanceId: 'mcp-grant:g2',
+    });
+
+    // Not connected at all still says so first, rather than suggesting to attach it.
+    const unknown = await reader.querySignals(scope as never, incident as never, { source: 'datadog', operation: 'read' });
+    expect(unknown).toEqual({ refused: true, reason: 'unknown-source' });
+    const unknownConnection = await reader.querySignals(scope as never, incident as never, { source: 'cloudwatch', operation: 'read', connection: 'prod' });
+    expect(unknownConnection).toEqual({ refused: true, reason: 'unknown-source' });
+    expect(checkIncidentRead).not.toHaveBeenCalledWith(expect.anything(), 'inc-1', 'datadog', undefined, orgCatalog);
   });
 
   it('behavioural: openDecisions never quotes a gated finding in a participant\'s "doing" line', async () => {

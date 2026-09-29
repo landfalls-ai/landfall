@@ -9,8 +9,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CanvasPanel } from './CanvasPanel';
 import type { WidgetVM } from '../widgets/types';
 import { hiddenKey, saveHidden } from './state/canvasHidden';
+import { layoutKey, saveLayout } from './state/canvasLayout';
+import type { IncidentEvent } from '../api/incidents';
 import { STATUS_WIDGET_ID } from '../widgets/statusOverlay';
-import { REMEDIATION_WIDGET_ID } from './suggestions';
+import { REMEDIATION_WIDGET_ID, SUGGESTIONS_SECTION_ID } from './suggestions';
 
 const SLUG = 'acme';
 const INCIDENT = 'inc-1';
@@ -94,5 +96,102 @@ describe('<CanvasPanel> Share control and canWrite (FR-034)', () => {
     const html = renderReadOnly([vm('a')], true);
     expect(html).not.toContain('Share arrangement');
     expect(html).not.toContain('wr-share-btn');
+  });
+});
+
+// 2026-09-28: a viewer's own arrangement wins even when they made it before any
+// share existed. String-rendered, so this is the FIRST render: what the panel
+// shows the moment a share is already in the room, before any effect could
+// apply it. Each case seeds storage directly, so what it covers is the
+// load-time reading of a stored layout (`resolveAdoption`), the path a wall
+// arranged on an older build takes. An edit made during the session is
+// covered where it happens: `hooks/useSharedLayout.test.tsx` (drag, resize,
+// reset) and `CanvasPanel.wallEdits.test.tsx` (hide, show, pin, unpin). The
+// transition table itself is in `state/layoutAdoption.test.ts`.
+describe('<CanvasPanel> a share already in the room, over a stored arrangement', () => {
+  const shareBy = (displayName: string): IncidentEvent => ({
+    seq: 12,
+    type: 'canvas.layout.saved',
+    payload: { scope: 'shared', layout: { v: 1, order: ['b', 'a'], size: {} }, displayName },
+  });
+  function renderWithShare(): string {
+    const qc = new QueryClient();
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <CanvasPanel slug={SLUG} incident={INCIDENT} widgets={[vm('a'), vm('b')]} events={[shareBy('Maya')]} investigation="running" onStart={() => undefined} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('a stored order under no adoption record is offered the share, not overwritten', () => {
+    saveLayout(layoutKey(SLUG, INCIDENT, 'shared'), { v: 1, order: ['a', 'b'], size: {} });
+    const html = renderWithShare();
+    expect(html).toContain('wr-layout-offer');
+    expect(html).toContain('Maya shared a new arrangement.');
+    expect(html).toContain('Use it');
+    // Still their own order on the page.
+    expect(html.indexOf('data-widget-id="a"')).toBeLessThan(html.indexOf('data-widget-id="b"'));
+  });
+
+  it('a stored card size alone, under no adoption record, is offered the share too', () => {
+    saveLayout(layoutKey(SLUG, INCIDENT, 'shared'), { v: 1, order: [], size: { a: { span: 2 } } });
+    expect(renderWithShare()).toContain('Maya shared a new arrangement.');
+  });
+
+  it('nothing stored gets no offer: the share is theirs to follow silently', () => {
+    expect(renderWithShare()).not.toContain('wr-layout-offer');
+  });
+});
+
+// 2026-09-28 (suggestions applied externally): the canvas Suggestions section
+// is where the "Record as applied" control lives now. It exists whenever the
+// room holds a suggestion, with or without Beacon's Remediation widget, and a
+// read-only viewer sees it without the control.
+describe('<CanvasPanel> Suggestions section', () => {
+  const agentSuggestion = { seq: 4, type: 'edge.action.proposed', payload: { description: 'Drain the connection pool', humanActorId: 'u-2', displayName: 'Ravi IC' }, occurredAt: '2026-09-28T10:00:00Z' };
+  function renderWith(opts: { widgets?: WidgetVM[]; readOnly?: boolean; onMarkApplied?: () => boolean }): string {
+    const qc = new QueryClient();
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <CanvasPanel
+          slug={SLUG}
+          incident={INCIDENT}
+          widgets={opts.widgets ?? []}
+          events={[agentSuggestion]}
+          investigation="idle"
+          onStart={() => undefined}
+          incidentOpen
+          onMarkApplied={opts.onMarkApplied}
+          readOnly={opts.readOnly}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("lists an agent's suggestion with the control even though Beacon never ran", () => {
+    const html = renderWith({ onMarkApplied: () => true, readOnly: false });
+    expect(html).not.toContain(`data-widget-id="${REMEDIATION_WIDGET_ID}"`);
+    expect(html).toContain(`data-widget-id="${SUGGESTIONS_SECTION_ID}"`);
+    expect(html).toContain('Drain the connection pool');
+    expect(html).toContain('Record as applied');
+    // The wall has no widgets, but the room is not empty.
+    expect(html).toContain('No widgets yet.');
+    expect(html).not.toContain('Nothing here yet.');
+  });
+
+  it('a read-only viewer sees the suggestions, never the control', () => {
+    const html = renderWith({ onMarkApplied: () => true, readOnly: true });
+    expect(html).toContain('Drain the connection pool');
+    expect(html).not.toContain('Record as applied');
+  });
+
+  it("Beacon's Remediation widget no longer carries its own footer: one list, one control per suggestion", () => {
+    const html = renderWith({
+      onMarkApplied: () => true,
+      readOnly: false,
+      widgets: [{ ...vm(REMEDIATION_WIDGET_ID, 'Remediation'), type: 'logView', data: { lines: [] } }],
+    });
+    expect(html).not.toContain('remediation-footer');
+    expect((html.match(/Record as applied/g) ?? []).length).toBe(1);
   });
 });

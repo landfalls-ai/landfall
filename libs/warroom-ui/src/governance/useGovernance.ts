@@ -105,9 +105,13 @@ export interface UseGovernance {
   /** An action is in flight (one mutation serves them all). The vote buttons
    * disable on it so a double click cannot send two positions. */
   pending: boolean;
-  supportFinding: (seq: number, reason?: string) => void;
-  contestFinding: (seq: number, reason?: string) => void;
-  voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => void;
+  /** The three votes return the call's promise (2026-09-28, room-trust
+   * fixes) so the vote buttons can show a refusal inline, with the server's
+   * message: a 409 on a vote that cannot count. It also lands in `error`. The
+   * caller must handle the rejection (`castVote` in ItemList does). */
+  supportFinding: (seq: number, reason?: string) => Promise<void>;
+  contestFinding: (seq: number, reason?: string) => Promise<void>;
+  voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => Promise<void>;
   flagItem: (anchorSeq: number, kind: ContextItemKind, reason?: string) => void;
   voteOut: (anchorSeq: number, reason: string) => void;
   keepItem: (anchorSeq: number) => void;
@@ -146,9 +150,9 @@ export function useGovernance(slug: string, incident: string): UseGovernance {
     isLoading,
     error: queryError ?? action.error ?? null,
     pending: action.isPending,
-    supportFinding: (seq, reason) => action.mutate(() => calls.supportFinding(seq, reason)),
-    contestFinding: (seq, reason) => action.mutate(() => calls.contestFinding(seq, reason)),
-    voteProposal: (proposalId, position, reason) => action.mutate(() => calls.voteProposal(proposalId, position, reason)),
+    supportFinding: (seq, reason) => action.mutateAsync(() => calls.supportFinding(seq, reason)),
+    contestFinding: (seq, reason) => action.mutateAsync(() => calls.contestFinding(seq, reason)),
+    voteProposal: (proposalId, position, reason) => action.mutateAsync(() => calls.voteProposal(proposalId, position, reason)),
     flagItem: (anchorSeq, kind, reason) => action.mutate(() => calls.flagItem(anchorSeq, kind, reason)),
     voteOut: (anchorSeq, reason) => action.mutate(() => calls.voteOut(anchorSeq, reason)),
     keepItem: (anchorSeq) => action.mutate(() => calls.keepItem(anchorSeq)),

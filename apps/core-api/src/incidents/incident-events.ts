@@ -13,6 +13,8 @@ export const INCIDENT_EVENT_TYPES = [
   'incident.triggered',
   'status.changed',
   'severity.changed',
+  // 2026-09-28: folded into `proposedSeverity`, never into `severity`.
+  'severity.proposed',
   'demo.marked',
   'selfmon.marked',
   'edge.provisional',
@@ -62,6 +64,22 @@ export interface IncidentState {
   status: string | null;
   /** Severity, set on open and mutated by `severity.changed`. */
   severity: string | null;
+  /**
+   * 2026-09-28 (room copy and declare): the latest severity a trigger
+   * PROPOSED (`severity.proposed`), kept apart from {@link severity} on
+   * purpose. A proposal is not a decision (Principle V, see the
+   * `incident.triggered` case below), so it never becomes the severity of
+   * record; the room header shows it AS a proposal a person can accept, which
+   * is a `severity.changed`. `null` when nothing was ever proposed.
+   */
+  proposedSeverity: string | null;
+  /** Why the latest proposal said what it did (`severity.proposed.basis`). */
+  proposedSeverityBasis: string | null;
+  /**
+   * 2026-09-28: the short description a person gave when declaring the
+   * incident (`incident.opened.description`), or `null`.
+   */
+  description: string | null;
   /**
    * Feature 031: the stable per-org incident number, stamped into the
    * `incident.opened` payload at append time so it is event-sourced/replayable.
@@ -186,6 +204,9 @@ export function emptyState(): IncidentState {
     title: null,
     status: null,
     severity: null,
+    proposedSeverity: null,
+    proposedSeverityBasis: null,
+    description: null,
     number: null,
     synthetic: false,
     selfMonitoring: false,
@@ -296,6 +317,16 @@ export function applyEvent(
   event: ProjectableEvent,
 ): IncidentState {
   switch (event.type) {
+    // 2026-09-28 (room copy and declare), PR review: folded from EVERY
+    // `incident.opened`, deliberately, not only the seq-0 one. Every one in
+    // the stream is written either by the server when it creates the
+    // incident or by a signed-in person: the type is human-only, so an
+    // edge/guest (agent) principal gets a 403, and the acting member's name
+    // is stamped server-side. A later one is therefore a person re-titling
+    // the room, which is theirs to do; the room just never shows it as the
+    // declaration (`isDeclarationRow` requires seq 0). Folding only the first
+    // would also silently blank the title of every incident titled the older
+    // way (create, then a titled `incident.opened` at seq 1) on its next refold.
     case 'incident.opened':
       return {
         ...state,
@@ -303,6 +334,18 @@ export function applyEvent(
         status: readString(event.payload, 'status') ?? 'open',
         severity: readString(event.payload, 'severity') ?? state.severity,
         number: readInt(event.payload, 'number') ?? state.number,
+        description: readString(event.payload, 'description') ?? state.description,
+      };
+    // 2026-09-28 (room copy and declare): the trigger's proposal, folded into
+    // its OWN field and never into `severity` (see the comment below). Only
+    // Landfall writes it (`SERVER_ONLY_EVENT_TYPES`, refused on the public
+    // append route), right after the `incident.triggered` whose `source` the
+    // room header uses to say where the proposal came from.
+    case 'severity.proposed':
+      return {
+        ...state,
+        proposedSeverity: readString(event.payload, 'severity') ?? state.proposedSeverity,
+        proposedSeverityBasis: readString(event.payload, 'basis') ?? state.proposedSeverityBasis,
       };
     // Feature 040 (T006a) — a strictly ADDITIVE repair of a latent feature-002
     // defect that feature 040 surfaces rather than causes.
