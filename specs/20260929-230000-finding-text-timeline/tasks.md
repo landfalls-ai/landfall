@@ -43,7 +43,7 @@ its end). Tests were requested by the spec (FR-004, SC-002, SC-004), so each sto
 - [x] T021 The claims and postmortem core-api integration suites, one at a time, compared against `origin/dev` (GitHub Actions has no minutes left, so nothing runs in CI)
 - [x] T022 Playwright e2e in `apps/web/test/e2e/governance.e2e.ts`: a long statement opens as a brief with a timeline, and scrolling marks the line being read
 - [x] T023 Screenshots in both themes and at 400px, then `verification.md`
-- [ ] T024 Deploy from this machine (images built and pushed locally, staged rollout) and look at Landfall 166 on app.landfalls.ai
+- [x] T024 Deploy from this machine (images built and pushed locally, staged rollout) and look at Landfall 166 on app.landfalls.ai
 
 ## Dependencies
 

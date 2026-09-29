@@ -63,3 +63,24 @@ Screenshots: `apps/web/test/e2e/__screenshots__/16-finding-brief.png`, `17-findi
 - **The chat fold and the postmortem in a browser.** Both are covered by string-render tests only
   (`messageRenderers.findingText.test.tsx`, the postmortem page suite); the live check below looks
   at the Context tab.
+
+## Deploy (from this machine)
+
+`deploy-aws-dev.yml` started for d59d3cc9, but no job ran ("recent account payments have failed or
+your spending limit needs to be increased"). Its steps were run by hand:
+
+1. `deploy/aws/scripts/build-push-image.sh core-api …` on this arm64 machine pushed
+   `landfall-dev-core-api:latest` and `:d59d3cc94f9602248cfc8d233d52533d7ac2a7b2`
+   (`sha256:6e5924e4…`). sandbox-worker, docs and marketing are unaffected by this change and were
+   not rebuilt.
+2. `pnpm nx build web` with the repo's `VITE_*` variables, then the workflow's three S3 passes to
+   `landfall-dev-web` and a CloudFront invalidation of `E34VQ4L0RRENVQ`.
+3. The workflow's `redeploy` job's SSM command list, sent by `deploy/aws/scripts/redeploy-compose.sh`
+   with `STRICT=true`: pull, then `staged-service-rollout.sh` one service at a time (core-api,
+   trigger-ingest, realtime-gateway, background-worker, sandbox-worker). Status Success; every
+   core-api-image container reports healthy on the new digest; `api-dev.landfalls.ai/health/live`
+   is ok.
+
+Live check on app.landfalls.ai, Landfall 166, Context tab: the first finding (stored before
+`statementText` existed, so flattened) opens as a six-line brief with its timeline, and scrolling
+pins the timeline and lights the line being read (line 5 at 09:24:40).
