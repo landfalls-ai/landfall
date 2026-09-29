@@ -53,7 +53,7 @@ its end). Tests were requested by the spec (FR-004, SC-002, SC-004), so each sto
 - [x] T028 Timeline drawn as one SVG from the layout, measured width and font, "+N more" as its own row, opaque strip, in `FindingText.tsx` and `findingText.css`
 - [x] T029 Lane names drop the word that introduced a removed time in `libs/warroom-ui/src/findingText/lanes.ts`
 - [x] T030 Browser geometry checks with real fonts for the gallery (3 widths, 2 themes) and review screenshots in `apps/web/test/e2e/governance.e2e.ts`
-- [ ] T031 Deploy from this machine and look at Landfall 166 again
+- [x] T031 Deploy from this machine and look at Landfall 166 again
 
 ## Dependencies
 
