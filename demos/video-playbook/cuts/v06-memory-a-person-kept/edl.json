@@ -1,0 +1,181 @@
+{
+ "id": "v06-memory-a-person-kept",
+ "voice": "af_heart",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/p6-hook-a.html",
+   "dur": 2.8
+  },
+  {
+   "kind": "slide",
+   "html": "slides/p6-hook-b.html",
+   "dur": 5.2,
+   "vo": [
+    {
+     "at": -2.45,
+     "text": "Every incident starts from zero. And memory an agent writes on its own can carry a wrong guess into the next one."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:16:37.7",
+   "to": "10:16:40.7",
+   "speed": 1.0,
+   "crop": [
+    1860,
+    440,
+    1020,
+    574
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Memory a person kept",
+     "from": 0,
+     "to": 4.5
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:16:40.7",
+   "to": "10:16:48.3",
+   "speed": 1.0,
+   "crop": [
+    1860,
+    1000,
+    1020,
+    574
+   ],
+   "hold": 1.2,
+   "vo": [
+    {
+     "at": -2.2,
+     "text": "When an incident resolves, Landfall proposes what to remember, only from findings the room admitted. A person keeps what's worth keeping, and dismisses the rest."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Memory a person kept",
+     "from": 0,
+     "to": 1.5
+    },
+    {
+     "type": "note",
+     "text": "Simulated outage on a sandbox",
+     "from": 0,
+     "to": 9.0
+    },
+    {
+     "type": "mask",
+     "x": 1083,
+     "y": 329,
+     "w": 774,
+     "h": 72,
+     "color": "#001141",
+     "from": 4.8,
+     "to": 9.0
+    },
+    {
+     "type": "box",
+     "x": 1080,
+     "y": 326,
+     "w": 772,
+     "h": 70,
+     "from": 4.8,
+     "to": 9.0
+    },
+    {
+     "type": "text",
+     "text": "Written only after a person accepts",
+     "x": 1080,
+     "y": 346,
+     "width": 780,
+     "size": 30,
+     "align": "center",
+     "color": "#eef4ff",
+     "from": 4.8,
+     "to": 9.0
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:16:48.3",
+   "to": "10:16:48.333",
+   "speed": 1.0,
+   "crop": [
+    1860,
+    1000,
+    1020,
+    574
+   ],
+   "dur": 5.5,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "Only what a person kept is written to Grandbo, the context lake."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "note",
+     "text": "Simulated outage on a sandbox"
+    },
+    {
+     "type": "mask",
+     "x": 1083,
+     "y": 329,
+     "w": 774,
+     "h": 72,
+     "color": "#001141"
+    },
+    {
+     "type": "box",
+     "x": 1080,
+     "y": 326,
+     "w": 772,
+     "h": 70
+    },
+    {
+     "type": "text",
+     "text": "Kept facts go to Grandbo, the context lake",
+     "x": 1080,
+     "y": 346,
+     "width": 780,
+     "size": 30,
+     "align": "center",
+     "color": "#eef4ff"
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/p5-next.html",
+   "dur": 8.2,
+   "vo": [
+    {
+     "at": 0.5,
+     "text": "When the next investigation starts, what this team kept comes back as something to test, not a conclusion."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/end6.html",
+   "dur": 7.0,
+   "vo": [
+    {
+     "at": 0.5,
+     "text": "Landfall. The shared context layer for live incidents."
+    }
+   ]
+  }
+ ]
+}

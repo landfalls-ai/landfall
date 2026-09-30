@@ -1,0 +1,560 @@
+{
+ "id": "v05-postmortem-from-admitted",
+ "voice": "af_heart",
+ "note": "PRE-RELEASE CUT (entry held: nothing in v05 is recorded yet; it waits for the two-harness take after 2026-10-28). Scenes 1-2 are the new p3 slide (Illustration). Scenes 3, 5, 6, 7 are the entry's take 2 layout-reference spans (internal animatic, labelled on screen); scene 4 is a placeholder card whose outlines step A, B1, B2 at 3.1 and 5.6 s, so L4 is laid in two parts split at its own pause (4.25 s), at 0.15 and 5.60 s, as the entry specifies (gen_edl.py primes both parts from one synthesis). Handle chips per the entry's HANDLE RULE. Timeline: 3.9, 4.3, 3.6 (2.133 + 1.467), 8.6, 4.9, 4.8, 7.4, end 6.5 = 44.0 s. Lines L2 and L3 ride a later segment with a negative 'at' so each lands 0.15 s into its own scene without the builder lengthening a segment.",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/p3.html",
+   "dur": 3.9,
+   "vo": [
+    {
+     "at": 0.15,
+     "text": "Afterwards, the postmortem is archaeology."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/p3.html",
+   "dur": 4.3
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:15:01.500",
+   "to": "10:15:05.7665",
+   "speed": 2,
+   "crop": [
+    1908,
+    69,
+    948,
+    533
+   ],
+   "vo": [
+    {
+     "at": -4.15,
+     "text": "Slack scrollback and closed agent sessions are not a record.",
+     "note": "scene 2 line, lands 0.15 s into scene 2"
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Resolved, with a note on the fix",
+     "from": 0,
+     "to": 2.133
+    },
+    {
+     "type": "labels",
+     "items": [
+      {
+       "text": "Animatic: take 2 layout reference",
+       "x": 1520,
+       "y": 94
+      }
+     ]
+    },
+    {
+     "type": "mask",
+     "x": 120,
+     "y": 505,
+     "w": 201,
+     "h": 42,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 120,
+     "y": 515,
+     "width": 201,
+     "size": 22,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    },
+    {
+     "type": "mask",
+     "x": 751,
+     "y": 767,
+     "w": 220,
+     "h": 45,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 751,
+     "y": 778,
+     "width": 220,
+     "size": 22,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    },
+    {
+     "type": "mask",
+     "x": 157,
+     "y": 1003,
+     "w": 234,
+     "h": 50,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 157,
+     "y": 1017,
+     "width": 234,
+     "size": 22,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:15:06.200",
+   "to": "10:15:08.200",
+   "speed": 2,
+   "dur": 1.466,
+   "crop": [
+    1908,
+    69,
+    948,
+    533
+   ],
+   "vo": [
+    {
+     "at": -1.983,
+     "text": "In Landfall, the room keeps its own record.",
+     "note": "scene 3 line, lands 0.15 s into scene 3"
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Resolved, with a note on the fix",
+     "from": 0,
+     "to": 1.467
+    },
+    {
+     "type": "labels",
+     "items": [
+      {
+       "text": "Animatic: take 2 layout reference",
+       "x": 1520,
+       "y": 94
+      }
+     ]
+    },
+    {
+     "type": "mask",
+     "x": 120,
+     "y": 483,
+     "w": 201,
+     "h": 41,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box",
+     "from": 0,
+     "to": 0.285
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 120,
+     "y": 492,
+     "width": 201,
+     "size": 22,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap",
+     "from": 0,
+     "to": 0.285
+    },
+    {
+     "type": "mask",
+     "x": 751,
+     "y": 745,
+     "w": 220,
+     "h": 45,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box",
+     "from": 0,
+     "to": 0.285
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 751,
+     "y": 756,
+     "width": 220,
+     "size": 22,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap",
+     "from": 0,
+     "to": 0.285
+    },
+    {
+     "type": "mask",
+     "x": 157,
+     "y": 983,
+     "w": 234,
+     "h": 46,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box",
+     "from": 0,
+     "to": 0.285
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 157,
+     "y": 995,
+     "width": 234,
+     "size": 22,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap",
+     "from": 0,
+     "to": 0.285
+    },
+    {
+     "type": "mask",
+     "x": 48,
+     "y": 438,
+     "w": 201,
+     "h": 43,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box",
+     "from": 0.29
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 48,
+     "y": 448,
+     "width": 201,
+     "size": 22,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap",
+     "from": 0.29
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s4-placeholder.html",
+   "dur": 8.6,
+   "vo": [
+    {
+     "at": 0.15,
+     "text": "The root cause comes only from what the room admitted, with who raised it",
+     "note": "L4 part 1: clip 0 to 4.25 s of the one L4 synthesis"
+    },
+    {
+     "at": 5.6,
+     "text": "and who checked it.",
+     "note": "L4 part 2: clip 4.25 to 5.60 s, 'and who checked it' over B2"
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The postmortem draft",
+     "from": 0,
+     "to": 3.1
+    },
+    {
+     "type": "tag",
+     "text": "From the draft's timeline",
+     "from": 3.1,
+     "to": 8.6
+    },
+    {
+     "type": "box",
+     "x": 111,
+     "y": 331,
+     "w": 538,
+     "h": 318,
+     "color": "#3ddbd9;border-width:3px",
+     "from": 0,
+     "to": 3.1
+    },
+    {
+     "type": "box",
+     "x": 691,
+     "y": 331,
+     "w": 538,
+     "h": 318,
+     "color": "#3ddbd9;border-width:3px",
+     "from": 3.1,
+     "to": 5.6
+    },
+    {
+     "type": "box",
+     "x": 1271,
+     "y": 331,
+     "w": 538,
+     "h": 318,
+     "color": "#3ddbd9;border-width:3px",
+     "from": 5.6,
+     "to": 8.6
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:15:27.500",
+   "to": "10:15:28.100",
+   "speed": 1,
+   "dur": 4.9,
+   "crop": [
+    340,
+    90,
+    1550,
+    872
+   ],
+   "vo": [
+    {
+     "at": 0.15,
+     "text": "Below it, every other admitted finding, with who found it."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Who found each one",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "note",
+     "text": "Animatic: take 2 layout reference"
+    },
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 92,
+     "w": 1320,
+     "h": 100,
+     "color": "#0e0e0e"
+    },
+    {
+     "type": "mask",
+     "x": 41,
+     "y": 653,
+     "w": 147,
+     "h": 32,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 41,
+     "y": 661,
+     "width": 147,
+     "size": 16,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    },
+    {
+     "type": "mask",
+     "x": 1386,
+     "y": 802,
+     "w": 147,
+     "h": 33,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 1386,
+     "y": 810,
+     "width": 147,
+     "size": 16,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:15:36.700",
+   "to": "10:15:40.700",
+   "speed": 1,
+   "dur": 4.8,
+   "crop": [
+    340,
+    90,
+    1550,
+    872
+   ],
+   "vo": [
+    {
+     "at": 0.15,
+     "text": "Everything else in the draft is the timeline: who did what, and when."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The attributed timeline",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "note",
+     "text": "Animatic: take 2 layout reference"
+    },
+    {
+     "type": "mask",
+     "x": 1695,
+     "y": 346,
+     "w": 146,
+     "h": 35,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 1695,
+     "y": 356,
+     "width": 146,
+     "size": 16,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    },
+    {
+     "type": "mask",
+     "x": 261,
+     "y": 716,
+     "w": 162,
+     "h": 33,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box",
+     "from": 0,
+     "to": 0.82
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 261,
+     "y": 724,
+     "width": 162,
+     "size": 16,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap",
+     "from": 0,
+     "to": 0.82
+    },
+    {
+     "type": "mask",
+     "x": 261,
+     "y": 820,
+     "w": 162,
+     "h": 33,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box",
+     "from": 1.75
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 261,
+     "y": 828,
+     "width": 162,
+     "size": 16,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap",
+     "from": 1.75
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:15:32.200",
+   "to": "10:15:32.700",
+   "speed": 1,
+   "dur": 7.4,
+   "crop": [
+    340,
+    238,
+    1520,
+    855
+   ],
+   "vo": [
+    {
+     "at": 0.15,
+     "text": "And the fix is on the record: Codex suggested it, a person applied it outside Landfall and recorded it."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Suggest only",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "note",
+     "text": "Animatic: take 2 layout reference"
+    },
+    {
+     "type": "mask",
+     "x": 42,
+     "y": 269,
+     "w": 152,
+     "h": 36,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 42,
+     "y": 279,
+     "width": 152,
+     "size": 16,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    },
+    {
+     "type": "mask",
+     "x": 199,
+     "y": 937,
+     "w": 149,
+     "h": 33,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 199,
+     "y": 946,
+     "width": 149,
+     "size": 16,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    },
+    {
+     "type": "mask",
+     "x": 193,
+     "y": 998,
+     "w": 149,
+     "h": 33,
+     "color": "#001d6c;border:2px solid #3ddbd9;border-radius:6px;box-sizing:border-box"
+    },
+    {
+     "type": "text",
+     "text": "origin owner",
+     "x": 193,
+     "y": 1006,
+     "width": 149,
+     "size": 16,
+     "align": "center",
+     "color": "#eef4ff;font-family:Silkscreen,monospace;font-weight:400;line-height:1;letter-spacing:.02em;text-shadow:none;white-space:nowrap"
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/end.html",
+   "dur": 6.5
+  }
+ ]
+}

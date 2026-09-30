@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8">
+<title>v03 hook</title>
+<link rel="stylesheet" href="../../../kit/slidekit.css">
+<style>
+body.dark{background:var(--deep-sea)}
+.wm{position:absolute;left:120px;top:78px;font:400 22px/1 var(--font-wordmark);letter-spacing:.22em;color:var(--foam)}
+.ill2{position:absolute;right:90px;top:48px;font:400 18px/1 var(--font-display);letter-spacing:.14em;text-transform:uppercase;color:var(--haze);text-align:right}
+.copy{position:absolute;left:120px;width:580px;top:300px;height:400px;display:flex;flex-direction:column;justify-content:center}
+.kick{font:400 21px/1 var(--font-display);letter-spacing:.14em;text-transform:uppercase;color:var(--watch);margin-bottom:30px}
+.hl{font-weight:600;font-size:76px;line-height:1.05;letter-spacing:-.015em;color:var(--paper);text-wrap:balance}
+.bd{margin-top:30px;font-size:30px;line-height:1.42;color:var(--sky);text-wrap:pretty}
+.pane{position:absolute;top:300px;width:480px;height:400px;background:var(--open-water);border:1px solid var(--rule-dark);border-radius:14px;overflow:hidden;
+      box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.pane .bar{height:50px;display:flex;align-items:center;gap:0;padding:0 18px;background:rgba(0,17,65,.55);border-bottom:1px solid var(--rule-dark);
+           font:600 16px/1 var(--font-mono);color:var(--paper);white-space:nowrap}
+.pane .bar .role{color:var(--haze)}
+.pane .bar .lock{margin-left:auto;display:flex;align-items:center;gap:8px;font:400 13px/1 var(--font-display);letter-spacing:.1em;color:var(--watch)}
+.lock u{display:inline-block;width:11px;height:9px;border:2px solid var(--watch);border-radius:2px;position:relative;text-decoration:none;margin-top:5px}
+.lock u::before{content:'';position:absolute;left:1px;top:-8px;width:5px;height:6px;border:2px solid var(--watch);border-bottom:none;border-radius:5px 5px 0 0}
+.pane .body{padding:22px 20px;font:18px/1.65 var(--font-mono);color:var(--sky);white-space:pre}
+.pane .body .u{color:var(--paper)}
+.pane .body .a{color:var(--foam)}
+.dm{position:absolute;left:1115px;top:600px;width:380px;height:100px;background:var(--open-water);border:2px solid var(--haze);border-radius:12px;
+    transform:rotate(-1.5deg);padding:14px 20px;box-shadow:0 20px 50px rgba(0,0,0,.55)}
+.dm .hd{display:flex;align-items:center;gap:14px;font:600 22px/1 var(--font-body);color:var(--paper)}
+.dm .tg{font:400 13px/1 var(--font-display);letter-spacing:.1em;color:var(--haze);padding:5px 8px;border:1px solid rgba(166,200,255,.45);border-radius:5px}
+.dm .att{margin-top:14px;font:18px/1 var(--font-mono);color:var(--sky)}
+</style>
+<body class="dark">
+<div class="wm">LANDFALL</div>
+<div class="ill2">Illustration</div>
+<div class="copy">
+  <div class="kick">Then the harnesses</div>
+  <div class="hl">Every harness works in private.</div>
+  <div class="bd">Two sessions work the same lead. What one agent learns arrives as a paste.</div>
+</div>
+<div class="pane" style="left:780px">
+  <div class="bar"><span>Claude Code</span><span class="role">, on-call</span><span class="lock"><u></u>PRIVATE</span></div>
+  <div class="body"><span class="u">&gt; why are the origin targets failing?</span>
+
+<span class="a">●</span> Checking target health...</div>
+</div>
+<div class="pane" style="left:1350px">
+  <div class="bar"><span>Codex</span><span class="role">, origin owner</span><span class="lock"><u></u>PRIVATE</span></div>
+  <div class="body"><span class="u">&gt; why are the origin targets failing?</span>
+
+<span class="a">●</span> v2.3.1 starts with a
+  DB pool size of 0.
+  Saved to codex-notes.md</div>
+</div>
+<div class="dm">
+  <div class="hd">DK <span class="tg">Direct message</span></div>
+  <div class="att">codex-notes.md (pasted)</div>
+</div>
+</body>

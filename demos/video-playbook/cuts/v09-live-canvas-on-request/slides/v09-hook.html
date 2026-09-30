@@ -1,0 +1,80 @@
+<!doctype html><meta charset="utf-8"><title>v09 hook</title>
+<link rel="stylesheet" href="../../../kit/slidekit.css">
+<style>
+body.dark{background:radial-gradient(ellipse 80% 90% at 70% 60%, #001d6c 0%, #001141 70%)}
+.kick{position:absolute;left:120px;top:112px;font-family:'Silkscreen','IBM Plex Mono',ui-monospace,monospace;font-size:24px;letter-spacing:.14em;color:var(--watch)}
+.hl{position:absolute;left:120px;top:160px;font-weight:700;font-size:76px;line-height:1.08;letter-spacing:-.01em;color:var(--paper)}
+.ill{right:120px;top:112px;font-size:16px}
+.sl{font-family:'Silkscreen','IBM Plex Mono',ui-monospace,monospace;font-size:15px;letter-spacing:.12em;color:var(--haze)}
+/* left: the channel, first */
+.chan{position:absolute;left:120px;top:330px;width:760px;height:540px;background:var(--open-water);border:1px solid var(--current);border-radius:18px;
+      box-shadow:0 22px 60px rgba(0,0,0,.45);padding:26px 32px;display:flex;flex-direction:column;gap:20px}
+.chan .hd{display:flex;align-items:baseline;gap:16px;padding-bottom:16px;border-bottom:1px solid var(--rule-dark)}
+.chan .hd b{font-size:32px;font-weight:600;color:var(--paper)}
+.row{display:flex;gap:16px;align-items:flex-start}
+.av{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:700 16px/1 var(--font-body);color:var(--deep-sea)}
+.sk{height:14px;border-radius:7px;background:rgba(166,200,255,.18);margin-top:8px}
+.who{font-weight:600;font-size:22px;color:var(--sky)}
+.who span{font-family:var(--font-mono);font-weight:400;font-size:18px;color:var(--haze);margin-left:10px}
+.shot{margin-top:10px;width:520px;border-radius:10px;overflow:hidden;border:1px solid rgba(166,200,255,.3);background:#0b1633}
+.shot .img{height:190px;position:relative;filter:grayscale(.85) blur(.7px);opacity:.8}
+.shot .cap{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:rgba(4,18,46,.8);font:500 20px/1 var(--font-mono);color:var(--sky)}
+.stale{font:600 17px/1 var(--font-mono);color:var(--deep-sea);background:var(--watch);border-radius:6px;padding:7px 10px}
+/* right: private sessions, second */
+.sess{position:absolute;left:960px;width:840px;height:160px;background:rgba(4,18,46,.55);border:1px solid var(--rule-dark);border-radius:14px;padding:16px 22px 12px}
+.sess .top{display:flex;align-items:center;justify-content:space-between}
+.sess .pv{border:2px solid var(--haze);border-radius:6px;padding:4px 10px}
+.tchip{font:500 20px/1 var(--font-mono);color:var(--paper);background:rgba(166,200,255,.16);border-radius:6px;padding:7px 12px}
+.sess svg{display:block;margin-top:10px}
+.ax{font:400 14px var(--font-mono);fill:#a6c8ff}
+</style>
+<body class="dark">
+<div class="kick">WHEN AN INCIDENT HITS</div>
+<div class="hl">The picture arrives as a paste.</div>
+<div class="ill">Illustration</div>
+
+<div class="chan">
+  <div class="hd"><b>#inc-checkout</b></div>
+  <div class="row"><div class="av" style="background:var(--haze)"></div><div style="flex:1"><div class="sk" style="width:38%"></div><div class="sk" style="width:82%"></div></div></div>
+  <div class="row"><div class="av" style="background:var(--foam)"></div><div style="flex:1"><div class="sk" style="width:30%"></div><div class="sk" style="width:64%"></div></div></div>
+  <div class="row"><div class="av" style="background:var(--watch)">DK</div>
+    <div><div class="who">DK <span>09:31</span></div>
+      <div class="shot">
+        <div class="img"><svg width="520" height="190" viewBox="0 0 520 190">
+          <line x1="30" y1="160" x2="500" y2="160" stroke="#5a6b8c" stroke-width="2"/>
+          <line x1="30" y1="100" x2="500" y2="100" stroke="#33415f" stroke-width="1"/>
+          <line x1="30" y1="40" x2="500" y2="40" stroke="#33415f" stroke-width="1"/>
+          <polyline fill="none" stroke="#c8d2e6" stroke-width="3" points="30,156 90,155 150,157 210,156 262,155 276,70 300,64 330,70 360,62 390,68"/>
+          <polyline fill="none" stroke="#8795b3" stroke-width="3" points="30,158 120,157 210,158 262,157 280,118 310,114 340,120 370,112 390,116"/>
+        </svg></div>
+        <div class="cap"><span>Screenshot 09.31.png</span><span class="stale">pasted 10 min ago</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sess" style="top:330px">
+  <div class="top"><span class="sl pv">PRIVATE SESSION</span><span class="tchip">last 1h</span></div>
+  <svg width="796" height="100" viewBox="0 0 796 100">
+    <text class="ax" x="0" y="14">20</text><text class="ax" x="8" y="96">0</text>
+    <line x1="36" y1="92" x2="796" y2="92" stroke="#1c3a86" stroke-width="2"/>
+    <polyline fill="none" stroke="#3ddbd9" stroke-width="3" points="36,88 136,87 236,88 336,87 436,88 536,87 636,88 651,40 676,36 716,39 756,35 796,37"/>
+  </svg>
+</div>
+<div class="sess" style="top:520px">
+  <div class="top"><span class="sl pv">PRIVATE SESSION</span><span class="tchip">last 15m</span></div>
+  <svg width="796" height="100" viewBox="0 0 796 100">
+    <text class="ax" x="0" y="14">15</text><text class="ax" x="8" y="96">0</text>
+    <line x1="36" y1="92" x2="796" y2="92" stroke="#1c3a86" stroke-width="2"/>
+    <polyline fill="none" stroke="#3ddbd9" stroke-width="3" points="36,87 96,88 156,87 186,86 211,18 256,14 336,19 416,15 496,18 576,14 656,19 736,15 796,17"/>
+  </svg>
+</div>
+<div class="sess" style="top:710px">
+  <div class="top"><span class="sl pv">PRIVATE SESSION</span><span class="tchip">09:10 to 09:40 UTC</span></div>
+  <svg width="796" height="100" viewBox="0 0 796 100">
+    <text class="ax" x="0" y="14">50</text><text class="ax" x="8" y="96">0</text>
+    <line x1="36" y1="92" x2="796" y2="92" stroke="#1c3a86" stroke-width="2"/>
+    <polyline fill="none" stroke="#3ddbd9" stroke-width="3" points="36,90 136,89 236,90 356,89 371,70 416,67 486,70 556,68 636,69 716,67 796,69"/>
+  </svg>
+</div>
+</body>

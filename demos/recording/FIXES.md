@@ -75,6 +75,22 @@ When a room misbehaves on camera, look here first: most symptoms below look like
 
 ## Still open (seen during the takes, not fixed)
 
+- **The manager connector refuses any answer that contains a UUID-shaped string** (found 2026-09-29, 22:30 UTC,
+  asking through the real connector). `get_manager_brief` and every `query_org_memory` call fail with
+  "redaction violation: serialized tool result contains a UUID-shaped string". The guard throws away the whole
+  answer when a finding quotes an AWS request ID, or when a memory subject is labelled with an incident UUID
+  ("OTHER: INCIDENT-01A0EC8C-..." on the Grandbo page). For the landfall organization this breaks the manager
+  brief and memory search, the heart of "status without interrupting anyone".
+  - Claude falls back to `get_investigation_summary`. That summary does not mark what is admitted, and in room
+    167 it presented a finding still waiting for a vote as "known for sure" and left out the admitted one.
+  - `read_shared_context` ("who did what") and `get_incident_status` still work.
+  - The fix belongs in the redaction step: redact the UUID-shaped token inside the text instead of refusing the
+    result. The `get_investigation_summary` fallback also needs the admitted versus waiting labels the brief
+    already carries. Traces are in `~/.landfall-demo/manager/runs/`.
+- **The CLI digest labels a note as `edge.finding`** (seen in Codex's hook output at 09:54:44 on take 2). A
+  viewer reads it as a finding that reached another agent before it was admitted. It was a note, which is
+  allowed. The fix is in `landfalls-ai/landfall-cli`: print notes as `note`.
+
 - **The edge limit itself.** #2292 and #2298 soften it; nothing changes Caddy's header-less 429. A
   voice-token POST refused on page load leaves that page out of the voice conversation silently (the
   mic button reads "Join the voice conversation"). Writes are not retried, by design. The rate-limit

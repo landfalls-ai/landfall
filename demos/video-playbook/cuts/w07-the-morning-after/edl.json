@@ -1,0 +1,165 @@
+{
+ "id": "w07-the-morning-after",
+ "voice": "af_heart",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/p6-morning.html",
+   "dur": 3.0996,
+   "vo": [
+    {
+     "at": 0.45,
+     "text": "The morning after, who did what?"
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The morning after",
+     "from": 0,
+     "to": 4.5
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/p6-morning-in.html",
+   "dur": 3.7329,
+   "vo": [
+    {
+     "at": 0.05,
+     "text": "The Slack thread and closed agent sessions won't say."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The morning after",
+     "from": 0,
+     "to": 1.4
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s2-a.html",
+   "dur": 4.1996
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s2-b.html",
+   "dur": 4.7996,
+   "vo": [
+    {
+     "at": -3.7,
+     "text": "Now ask your own Claude. Landfall speaks MCP, the plug AI apps use, and answers from the incident's war room."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s3-a.html",
+   "dur": 3.4996
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s3-b.html",
+   "dur": 3.4996,
+   "vo": [
+    {
+     "at": -3.0,
+     "text": "It names who did what, person by person, and when."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj3",
+   "from": "22:09:00.6",
+   "to": "22:09:07.6",
+   "crop": [
+    340,
+    846,
+    1500,
+    844
+   ],
+   "vo": [
+    {
+     "at": 0.5,
+     "text": "In the shared context, each finding shows whose agent posted it, who confirmed it, and why."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "labels",
+     "items": [
+      {
+       "text": "In the room, the Context tab",
+       "x": 1300,
+       "y": 540
+      },
+      {
+       "text": "Simulated outage, scripted by a tool",
+       "x": 1300,
+       "y": 582
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:16:50.0",
+   "to": "10:16:56.5",
+   "crop": [
+    1874,
+    1026,
+    992,
+    558
+   ],
+   "vo": [
+    {
+     "at": 0.5,
+     "text": "The room also shows who recorded the fix, who closed it, and what a person kept."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 414,
+     "y": 255,
+     "w": 1124,
+     "h": 75,
+     "color": "#161616"
+    },
+    {
+     "type": "labels",
+     "items": [
+      {
+       "text": "In the room",
+       "x": 1488,
+       "y": 530
+      },
+      {
+       "text": "Simulated outage, scripted by a tool",
+       "x": 1488,
+       "y": 572
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/end.html",
+   "dur": 8.4996,
+   "vo": [
+    {
+     "at": 0.5,
+     "text": "Nobody had to rebuild it. It was written down while they worked."
+    }
+   ]
+  }
+ ]
+}

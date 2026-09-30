@@ -272,6 +272,15 @@ closest example in `cuts/` and copy it.
   File uploads to the operator's phone timed out at 30 s even at 9 MB; leave the file on the Desktop and
   say where it is.
 
+## Silence (operator directive, 2026-09-30)
+
+Recordings must make no sound on this Mac. `browser_rec.mjs` launches every recorder with `--mute-audio` (nothing
+plays through the speakers) and a silent file as its microphone (`~/.landfall-demo/vo/silence-48k.wav`), never the
+real mic and never Chrome's beeping test device. A voice take passes `--fake-mic-file <spoken English wav>`; the
+audio then travels only inside the room's voice call, and the edit lays the same file under the clip. Stop voice
+seats the moment the take ends: Chrome loops the file for as long as the page is open. Narration is synthesized
+to files and never played; check renders from frames and `ffprobe`, not by listening.
+
 ## Voice in the room
 
 The room's voice conversation runs on LiveKit (the `/rtc` route on the API domain). Everyone joins on
@@ -293,6 +302,32 @@ about 1.3 s behind the audio. The screencast has no audio, so the edit lays the 
    edge (429) and not retried. Wait 15 s and reload it, or click Join.
 5. Autoplay is blocked without a click ("could not playback audio"). The browsers do not hear each other,
    which does not matter: speaker detection is on the server.
+
+## Short videos from the playbook
+
+`build_video.py <edl.json> [--draft] [--out dir]` builds one short video from an edit decision list (see
+`demos/video-playbook/kit/EDL.md`): it cuts each footage span into its own clip (so takes recorded hours
+apart never share one padded clock), renders slides and overlays, synthesizes the narration with Kokoro, holds
+segments for their lines, and composes. Slides use `demos/video-playbook/kit/slidekit.css` (Storm to Shore).
+
+Every playbook video's EDL and slides are kept in `demos/video-playbook/cuts/<id>/`. Rebuild one in place with
+`python3 build_video.py ../video-playbook/cuts/<id>/edl.json --out ~/.landfall-demo/final/<feature|wiifm>`
+(`--draft` first for a fast check). The footage it reads stays out of the repo, in `~/.landfall-demo`: the
+stream ids are the `STREAMS` table at the top of `build_video.py`, and `~/.landfall-demo/take3/FOOTAGE.md` maps
+take 3, room 166's ledger walk and the manager connector answers by UTC time. The shared opening and closing
+slides come from `demos/video-playbook/kit/common_slides.py`. Check a render from frames and `ffprobe`, never
+by playing it (Silence, above).
+
+## The manager connector, from a script
+
+`manager_connect.py start --resource https://api-dev.landfalls.ai/o/landfall/mcp` registers a local client with
+the connector's own OAuth (dynamic registration, PKCE) and waits. Open the authorize URL it writes in a recorder
+browser that is signed in on app.landfalls.ai (the consent page on dev.landfalls.ai asks to sign in; the same
+page on app.landfalls.ai does not), check the read-only scope and click Approve. The token and an MCP config
+land in `~/.landfall-demo/manager/`. Ask with `claude -p "..." --mcp-config ~/.landfall-demo/manager/mcp.json
+--strict-mcp-config --allowedTools "mcp__landfall__*" --output-format stream-json --verbose`, and save the
+trace. Run `manager_connect.py revoke` when done. Known issue: the brief and memory search fail on UUID-shaped
+text (FIXES.md).
 
 ## After the take
 

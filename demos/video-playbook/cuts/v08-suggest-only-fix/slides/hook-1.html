@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><title>v08 hook</title>
+<link rel="stylesheet" href="../../../kit/slidekit.css">
+<style>
+body.dark{background:radial-gradient(ellipse 75% 85% at 72% 50%, #001d6c 0%, #001141 72%);}
+.copy{position:absolute;left:120px;top:0;bottom:0;width:740px;display:flex;flex-direction:column;justify-content:center;gap:30px}
+.lbl{font-family:'Silkscreen','IBM Plex Mono',ui-monospace,monospace;font-size:22px;letter-spacing:.14em;color:var(--foam)}
+.copy .headline{font-size:76px;line-height:1.08;max-width:none}
+.art{position:absolute;left:900px;width:900px;top:222px;display:flex;flex-direction:column;gap:30px}
+.ill{right:120px;top:84px;font-size:14px;color:var(--haze);border-color:var(--haze)}
+.c{background:var(--open-water);border:1px solid var(--current);border-radius:16px;padding:24px 30px;box-shadow:0 22px 60px rgba(0,0,0,.45)}
+.off{visibility:hidden}
+.chipx{display:inline-block;font-family:'Silkscreen','IBM Plex Mono',ui-monospace,monospace;font-size:15px;letter-spacing:.12em;padding:6px 12px;border-radius:6px;
+       background:rgba(166,200,255,.16);color:var(--sky)}
+.dm .row{margin-top:16px;font-size:30px;line-height:1.35;color:var(--paper)}
+.dm .row b{color:var(--sky);font-weight:600;margin-right:6px}
+.term{border-color:var(--current)}
+.term .bar{height:52px;font-size:19px;background:#0b1633;color:var(--sky)}
+.term .bar .pv{margin-left:auto;font-family:'Silkscreen','IBM Plex Mono',ui-monospace,monospace;font-size:15px;letter-spacing:.12em;
+               color:var(--watch);border:2px solid var(--watch);border-radius:6px;padding:4px 10px}
+.term .body{font-size:23px;line-height:1.7;color:var(--paper);white-space:pre;padding:18px 28px 20px}
+.notes{background:var(--horizon);color:var(--ink);border-color:var(--rule-light)}
+.notes .t{font-weight:700;font-size:30px;margin-bottom:18px}
+.notes .g{display:grid;grid-template-columns:1fr 1fr;gap:16px 40px}
+.notes .f{font-size:28px;display:flex;align-items:center;gap:14px}
+.notes .q{display:inline-grid;place-items:center;width:64px;height:44px;border:3px dashed var(--watch);border-radius:8px;color:var(--ink);font-weight:700;font-size:26px}
+</style>
+<body class="dark">
+<div class="copy"><div class="lbl">WHEN THE FIX LANDS</div><div class="headline">Who changed what,<br>and when?</div></div>
+<div class="ill">Illustration</div>
+<div class="art">
+  <div class="c dm "><span class="chipx">DIRECT MESSAGE</span>
+    <div class="row"><b>AL:</b>try bumping the timeout?</div>
+    <div class="row"><b>DK:</b>on it, from my laptop</div></div>
+  <div class="term  off"><div class="bar"><i></i><i></i><i></i><span style="margin-left:8px">dk@laptop</span><span class="pv">PRIVATE</span></div>
+    <div class="body">$ kubectl edit configmap payments -n prod
+$ kubectl rollout restart deploy/payments -n prod</div></div>
+  <div class="c notes  off"><div class="t">Incident notes, SEV2 payments</div>
+    <div class="g"><div class="f">Suggested: <span class="q">?</span></div><div class="f">Done: <span class="q">?</span></div>
+      <div class="f">By: <span class="q">?</span></div><div class="f">When: <span class="q">?</span></div></div></div>
+</div>
+</body>

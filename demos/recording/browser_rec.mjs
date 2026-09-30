@@ -69,6 +69,17 @@ const DEMO_HOME = process.env.LANDFALL_DEMO_HOME || join(homedir(), '.landfall-d
 const OUT = resolve(opt('out', join(DEMO_HOME, 'out', 'browser')));
 const PROFILE = resolve(opt('profile', join(DEMO_HOME, 'profiles', PERSON)));
 const CURSOR = flag('cursor');
+// A silent microphone for every take that is not a voice take (see the launch args).
+const SILENT_WAV = join(DEMO_HOME, 'vo', 'silence-48k.wav');
+if (!existsSync(SILENT_WAV)) {
+  mkdirSync(dirname(SILENT_WAV), { recursive: true });
+  const n = 48000 * 2; // two seconds of 16-bit mono zeros, looped by Chrome
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(48000, 24);
+  b.writeUInt32LE(96000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  writeFileSync(SILENT_WAV, b);
+}
 mkdirSync(OUT, { recursive: true });
 mkdirSync(PROFILE, { recursive: true });
 const logPath = join(OUT, `${PERSON}.log.jsonl`);
@@ -88,12 +99,16 @@ const context = await chromium.launchPersistentContext(PROFILE, {
   // paints no screencast frames. These keep it painting.
   args: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
          '--disable-background-timer-throttling', '--hide-crash-restore-bubble',
-         // --fake-mic: Chrome's synthetic microphone (a tone) with the permission prompt auto-accepted,
-         // so a recorder can join a room's voice channel with no real device.
-         ...(flag('fake-mic') || opt('fake-mic-file') ? ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] : []),
-         // --fake-mic-file <wav>: that WAV is the microphone (it loops), so a scripted voice line
-         // really travels through the room's voice channel.
-         ...(opt('fake-mic-file') ? [`--use-file-for-fake-audio-capture=${opt('fake-mic-file')}`] : [])],
+         // Sound (operator directive, 2026-09-30): a room joins its voice conversation on page load,
+         // mic on, and two recorder browsers on one Mac would otherwise play each other through the
+         // speakers. So every recorder is muted (--mute-audio: nothing plays out of the computer) and
+         // its microphone is a SILENT file, never the real mic and never Chrome's beeping test tone.
+         // A voice take passes --fake-mic-file <spoken English WAV> instead; stop the seat as soon as
+         // the take ends, because Chrome loops that file for as long as the page is open.
+         // --audio-out lifts the mute (only for a take that needs to hear the room live).
+         ...(flag('audio-out') ? [] : ['--mute-audio']),
+         '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
+         `--use-file-for-fake-audio-capture=${opt('fake-mic-file') || SILENT_WAV}`],
   ...(flag('backup-webm') ? { recordVideo: { dir: join(OUT, `${PERSON}-webm`), size: { width: OW, height: OH } } } : {}),
 });
 const page = context.pages()[0] ?? (await context.newPage());
