@@ -73,7 +73,7 @@ export function RetractionDeliveryConfig({ slug }: RetractionDeliveryConfigProps
     <div className="card" data-testid="retraction-delivery-config">
       <h1>Retraction delivery</h1>
       <p className="muted">
-        When an item is voted out of the main context, agents that had already pulled it are told
+        When an item is voted out of the shared context, agents that had already pulled it are told
         it was retracted and why. This decides how loudly.
       </p>
       {loading ? (

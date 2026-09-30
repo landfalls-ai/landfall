@@ -47,7 +47,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
 
       <h2 id="what-enters">What enters, and under which subject</h2>
       <p>
-        When an incident resolves, only the claims that were in its main context at that moment
+        When an incident resolves, only the claims that were in its shared context at that moment
         become candidate facts, at the confidence the room established for them, and each
         candidate is written only after a member accepts or edits it on the proposal card (see{' '}
         <a href="/architecture/investigation-context#memory">What the investigation knows</a>, The
@@ -59,7 +59,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         identified, the incident it came from. If an incident is reopened and resolved again, the
         proposal runs again for that close and a member decides each fact again. Entries written
         before this rule existed are checked against
-        the same gate on startup: any entry whose finding never entered the main context is marked
+        the same gate on startup: any entry whose finding never entered the shared context is marked
         downgraded with the reason "never entered the main context". It stays visible on the
         Grandbo page, and it is never offered to a new incident as established.
       </p>

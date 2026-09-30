@@ -216,7 +216,7 @@ interface RoomPanelProps {
    * `apps/web`'s address-bar navigation and Edge's panel navigation answer
    * this differently), so the host page supplies the handler that opens the
    * Context tab. Absent (or `readOnly`) renders "review" as plain text. */
-  onReviewStaged?: () => void;
+  onReviewStaged?: (claimSeq?: number) => void;
   /** 2026-09-28: record a suggestion as applied outside Landfall from its
    * chat row (`useMarkApplied().record`). Dropped for a read-only viewer. */
   onMarkApplied?: MarkAppliedHandler;

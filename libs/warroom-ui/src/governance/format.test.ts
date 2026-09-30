@@ -42,3 +42,38 @@ describe('the other helpers', () => {
     expect(confidenceText(undefined)).toBe('');
   });
 });
+
+describe('actorLabel (spec 20260929-201526, FR-003)', () => {
+  const { actorLabel, isBeacon, ownerName } = jest.requireActual('./format') as typeof import('./format');
+  it('names Beacon as the server stamps it', () => {
+    const b = { displayName: 'Diagnosis Agent', kind: 'agent' as const, agentLabel: 'Diagnosis Agent', humanActorId: '' };
+    expect(actorLabel(b)).toBe('Beacon');
+    expect(isBeacon(b)).toBe(true);
+    expect(ownerName(b)).toBeUndefined();
+  });
+  it('names an edge agent by its owner and label', () => {
+    expect(actorLabel({ displayName: 'pickjonathan', kind: 'agent', agentLabel: 'Codex', humanActorId: 'h-pj' })).toBe('pickjonathan’s Codex');
+  });
+  it('falls back to "agent" when the label repeats the owner (a connector agent)', () => {
+    expect(actorLabel({ displayName: 'pickjonathan', kind: 'agent', agentLabel: 'pickjonathan', humanActorId: 'h-pj' })).toBe('pickjonathan’s agent');
+    expect(actorLabel({ displayName: 'pickjonathan', kind: 'agent', agentLabel: 'agent', humanActorId: 'h-pj' })).toBe('pickjonathan’s agent');
+  });
+  it('names a person by name', () => {
+    expect(actorLabel({ displayName: 'jhonny', kind: 'member', humanActorId: 'h-j' })).toBe('jhonny');
+    expect(ownerName({ displayName: 'pickjonathan', kind: 'agent', agentLabel: 'Codex', humanActorId: 'h-pj' })).toBe('pickjonathan');
+  });
+});
+
+describe('item links (spec 20260929-201526, FR-028)', () => {
+  const { itemParam, parseItemParam } = jest.requireActual('./format') as typeof import('./format');
+  it('round-trips a finding and a proposal', () => {
+    expect(itemParam({ kind: 'finding', seq: 25 })).toBe('finding-25');
+    expect(parseItemParam('finding-25')).toEqual({ kind: 'finding', seq: 25 });
+    expect(parseItemParam(itemParam({ kind: 'proposal', proposalId: 'p-0', openedAtSeq: 10 }))).toEqual({ kind: 'proposal', proposalId: 'p-0', openedAtSeq: 0 });
+  });
+  it('ignores anything malformed', () => {
+    expect(parseItemParam('finding-')).toBeNull();
+    expect(parseItemParam('<script>')).toBeNull();
+    expect(parseItemParam(null)).toBeNull();
+  });
+});

@@ -30,6 +30,7 @@ import {
   policyTightenedEvent,
   positionEvent,
   projectClaims,
+  splitStatement,
   stagedEvent,
   voterKey,
   withdrawnEvent,
@@ -159,7 +160,11 @@ export class AdmissionService {
   ): Promise<{ ok: true; claimSeq: number; state: string; reused?: true }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
-    const statement = sanitizeText(body.statement, 2000);
+    // Spec 20260929-230000: the one-line statement (checks, reuse, class) and,
+    // in the event, the as-written text beside it (`splitStatement`, applied by
+    // `stagedEvent` from the raw input so its line breaks survive).
+    const raw = String(body.statement ?? '');
+    const { statement } = splitStatement(raw);
     if (!statement) throw new BadRequestException('statement required');
 
     const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
@@ -178,7 +183,7 @@ export class AdmissionService {
         // never lower than the text supports — so an agent cannot obtain an
         // observation's cheap bar simply by omitting the field.
         claimClass: inferClass(body.claimClass, statement),
-        statement,
+        statement: raw,
         provenance,
         // Feature 20260920-132909 (US1): computed ONCE, here, against the full
         // raw timeline this method already fetched — never re-derived on a

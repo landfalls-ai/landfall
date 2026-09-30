@@ -201,7 +201,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
             What this organization has learned across past incidents — extracted only from corroborated findings,
             never raw chatter, plus whatever an admin has added by hand. Each entry is filed under what its
             finding was about (a service, an alert, a vendor, or the incident it came from), and an entry whose
-            finding never entered its incident's main context is marked downgraded with that reason. A downgraded
+            finding never entered its incident's shared context is marked downgraded with that reason. A downgraded
             entry stays visible: knowing a wrong conclusion was later corrected is itself worth keeping.
           </p>
         </div>

@@ -4,9 +4,9 @@ export function MainContextArchitectureDoc(): React.ReactElement {
   return (
     <div className="content-narrow">
       <div className="eyebrow">Architecture</div>
-      <h1>The main context</h1>
+      <h1>Shared context</h1>
       <p className="lead">
-        Every war room has one <strong>main context</strong>: the set of findings and decisions
+        Every war room has one <strong>shared context</strong>: the set of findings and decisions
         every investigator, and every investigator's agent, is expected to work from. Nothing
         enters it on say-so. A finding waits until other people corroborate it, a proposal waits
         for a majority of the humans in the room, and anything that later turns out to be wrong
@@ -16,7 +16,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
 
       <h2 id="overview">One list, two kinds of item</h2>
       <p>
-        Two kinds of thing can be in the main context, and the room shows them in one list so
+        Two kinds of thing can be in the shared context, and the room shows them in one list so
         there is exactly one place to look:
       </p>
       <ul>
@@ -47,7 +47,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         </div>
         <div className="flow-arrow">→</div>
         <div className="flow-node accent">
-          <div className="fl">In the main context</div>
+          <div className="fl">In the shared context</div>
           <div className="fn">every agent works from it</div>
         </div>
         <div className="flow-arrow">→</div>
@@ -91,7 +91,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         on by default and audited when changed), an admin can enter a waiting item with a reason;
         the item's history and the post-incident record then read "admitted by &lt;admin&gt;:
         &lt;reason&gt;" rather than a bar that was met. This is how a room with one human member
-        gets anything into the main context without lowering its bars.
+        gets anything into the shared context without lowering its bars.
       </p>
 
       <h2 id="widget">Where it is visible: the Context tab</h2>
@@ -106,7 +106,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
       <p>The Context tab shows, without a click:</p>
       <ul>
         <li>
-          A status line: how many items are in the main context, how many are waiting, how many
+          A status line: how many items are in the shared context, how many are waiting, how many
           were removed, and when it last changed. If an administrator has set the admission gate
           to report-only or off, the status line says so in words.
         </li>
@@ -140,7 +140,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
       <p>
         A shared context only helps if the people investigating actually have it. Landfall records
         a <strong>pull</strong> whenever an investigator's agent session or Edge companion receives
-        a main context that changed since its last recorded pull. The record names the member, the
+        a shared context that changed since its last recorded pull. The record names the member, the
         channel (agent session or Edge companion), the time, and which items were included. A
         member reading the room in the browser is deliberately <em>not</em> a pull: the roster
         answers "is this person's harness working from the shared picture", not "did they look".
@@ -155,7 +155,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
 
       <h2 id="removal">Voting an item out, and telling the agents that had it</h2>
       <p>
-        An item already in the main context can be flagged, then voted out. A vote to remove
+        An item already in the shared context can be flagged, then voted out. A vote to remove
         requires a reason; the room keeps the entry trail and the removal trail side by side, so a
         reader sees how it got in and how it got out. A removed item can be restored by a human,
         and the restoration is appended to the same history.
@@ -210,7 +210,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
       <h2 id="agents">What an agent sees</h2>
       <p>
         An agent joined to the room (through the <a href="/cli">landfall CLI</a>, the Edge
-        companion, or a hosted connector) receives the main context as established fact, and a
+        companion, or a hosted connector) receives the shared context as established fact, and a
         separate <strong>awaiting decision</strong> section that lists what is still waiting, with
         its bar and tally and the literal label "not established". An agent can corroborate a
         finding (a counted vote) or attach a signal to a proposal from there; it cannot vote on a proposal. Staged findings that
@@ -232,17 +232,17 @@ export function MainContextArchitectureDoc(): React.ReactElement {
       </p>
       <p>
         What an agent <em>shares</em> follows the same rule. A finding an agent posts into the room
-        is proposed to the main context as an observation, and a hypothesis as a causal claim,
+        is proposed to the shared context as an observation, and a hypothesis as a causal claim,
         attributed to the agent acting for its investigator; the agent's stated confidence travels
         with it as a signal. Members see the share in the chat with a "waiting for the room" badge
         and vote on it from the Context tab; other agents receive it only once the room admits it,
         or, for an observation, while autonomous mode is on as a finding waiting for their vote.
-        A note is the exception: it stays a plain feed item and never reaches the main context.
+        A note is the exception: it stays a plain feed item and never reaches the shared context.
       </p>
 
       <h2 id="record">The post-incident record</h2>
       <p>
-        The record's <strong>Main context</strong> section is built from the same timeline fold as
+        The record's <strong>Shared context</strong> section is built from the same timeline fold as
         the live widget, so the two never disagree: for each item, how it entered and who voted,
         who pulled it, and, if it was removed, who removed it and why. Withdrawn items appear as a
         count only, never as content. The same redaction pass that protects the rest of the record
@@ -250,7 +250,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
       </p>
       <p>
         The record's headline follows the same rule. A hypothesis becomes the root cause only when
-        the claim proposing it was admitted to the main context and not later removed; the executive
+        the claim proposing it was admitted to the shared context and not later removed; the executive
         summary is drawn from that hypothesis alone. Hypotheses that never entered, including ones an
         agent shared, are listed under "Considered, not admitted" with the reason they did not enter:
         what the claim was still missing, that it was removed, or that nobody ever proposed it. When
@@ -267,7 +267,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         view and the record byte-for-byte in agreement, and lets a room be replayed as a
         deterministic test. Read alongside the{' '}
         <a href="/architecture/org-memory">Grandbo memory architecture</a>, which draws only on
-        findings that earned their way into a main context.
+        findings that earned their way into a shared context.
       </p>
     </div>
   );

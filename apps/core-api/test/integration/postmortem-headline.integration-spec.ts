@@ -139,7 +139,7 @@ describe('postmortem headline requires admission (20260904-095747 D4)', () => {
     const rec = await record(slug, token, incidentId);
     expect(rec.rootCauseEstablished).toBe(false);
     expect(rec.summary.startsWith('No root cause has been established yet.')).toBe(true);
-    expect(rec.consideredHypotheses[0].reason).toBe('never proposed to the main context');
+    expect(rec.consideredHypotheses[0].reason).toBe('never proposed to the shared context');
   }, 120_000);
 
   it("AS3 / FR-016: a report-only organization's record reads `gate-shadow` entries, equal to the governance view, and headlines what the Context tab shows in context", async () => {

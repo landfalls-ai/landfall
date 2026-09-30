@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><title>v05 p3 archaeology</title>
+<link rel="stylesheet" href="../../../kit/slidekit.css">
+<style>
+/* p3-archaeology, Storm to Shore, with v05's four copy changes (entry scene 1). */
+body.dark{background:#001141}
+.frame{position:absolute;inset:0;padding:0;background:linear-gradient(180deg,#001141 0%,#001d6c 78%,#0b3aa8 140%)}
+.brand{position:absolute;left:120px;top:78px;display:flex;align-items:center;gap:14px;
+       font:400 20px/1 'Press Start 2P',monospace;letter-spacing:.22em;color:var(--foam)}
+.brand b{width:16px;height:16px;border:2px solid var(--foam);border-radius:4px;transform:rotate(45deg)}
+.lab{position:absolute;right:120px;top:70px;font:400 18px/1 'Silkscreen',monospace;letter-spacing:.14em;text-transform:uppercase;
+     padding:8px 14px;border:2px solid var(--haze);border-radius:6px;color:var(--haze)}
+.copy{position:absolute;left:120px;top:0;bottom:0;width:690px;display:flex;flex-direction:column;justify-content:center}
+.k{font:400 22px/1 'Silkscreen',monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--watch);margin-bottom:28px}
+.h{font-weight:700;font-size:66px;line-height:1.06;letter-spacing:-.015em;color:var(--paper);text-wrap:balance}
+.p{margin-top:28px;font-size:29px;line-height:1.42;color:var(--paper);text-wrap:pretty}
+.art{position:absolute;left:880px;top:92px;width:960px;height:800px}
+.doc{position:absolute;background:var(--open-water);color:var(--paper);border:1px solid var(--rule-dark);border-radius:14px;
+     box-shadow:0 30px 80px rgba(0,0,0,.55);padding:34px 38px}
+.doc h3{margin:0 0 6px;font-size:30px;font-weight:700}
+.doc .meta{font-size:16px;color:var(--haze);margin-bottom:22px}
+.doc h4{margin:20px 0 10px;font:400 15px/1 'Silkscreen',monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--haze)}
+.doc .row{display:flex;gap:16px;align-items:baseline;font-size:21px;line-height:1.5;margin:6px 0}
+.doc .row b{font:500 17px/1.75 'IBM Plex Mono',monospace;color:var(--haze);width:70px;flex:none}
+.gap{display:inline-block;padding:0 8px;border:2px dashed var(--watch);border-radius:6px;color:var(--watch);font-weight:600;margin-left:6px}
+.card{position:absolute;background:var(--open-water);border:1px solid var(--rule-dark);border-radius:14px;
+      box-shadow:0 22px 60px rgba(0,0,0,.5);padding:18px 22px}
+.card .hd{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px;color:var(--paper);margin-bottom:10px}
+.card .hd .r{margin-left:auto;font-weight:500;font-size:16px;color:var(--haze)}
+.card .mono{font:15px/1.6 'IBM Plex Mono',monospace;color:var(--haze);white-space:pre}
+.closed{position:absolute;display:flex;gap:14px}
+.closed .t{width:92px;height:62px;border-radius:9px;background:#001d6c;border:1px solid var(--rule-dark);position:relative;opacity:.6}
+.closed .t::after{content:'session ended';position:absolute;left:0;right:0;bottom:-24px;text-align:center;font:500 13px/1 'IBM Plex Sans',sans-serif;color:var(--haze)}
+.closed .t::before{content:'';position:absolute;left:12px;right:12px;top:14px;height:3px;border-radius:2px;background:#1c3a86;box-shadow:0 10px 0 #1c3a86,0 20px 0 #1c3a86}
+</style>
+<body class="dark">
+<div class="frame"></div>
+<div class="brand"><b></b>LANDFALL</div>
+<div class="lab">Illustration</div>
+<div class="copy">
+  <div class="k">Afterwards</div>
+  <div class="h">The postmortem is archaeology.</div>
+  <div class="p">Dug out of Slack scrollback and agent sessions that closed with the laptops.</div>
+</div>
+<div class="art">
+  <div class="doc" style="left:60px;top:40px;width:660px;transform:rotate(-1.2deg)">
+    <h3>Postmortem: SEV1</h3><div class="meta">Draft, reconstructed two days later</div>
+    <h4>Timeline</h4>
+    <div class="row"><b>14:02</b><span>Errors start</span></div>
+    <div class="row"><b>14:1?</b><span>Someone found the cause<span class="gap">which session?</span></span></div>
+    <div class="row"><b>??:??</b><span>Config changed by<span class="gap">who?</span></span></div>
+    <div class="row"><b>15:3?</b><span>Recovered<span class="gap">why?</span></span></div>
+    <h4>Root cause</h4>
+    <div class="row"><span>See the Slack thread<span class="gap">which one?</span></span></div>
+    <h4>What we learned</h4>
+    <div class="row"><span class="gap" style="margin-left:0">ask the on-call engineer</span></div>
+  </div>
+  <div class="card" style="left:560px;top:585px;width:370px;transform:rotate(2deg)">
+    <div class="hd">Scrollback <span class="r">4,200 messages</span></div>
+    <div class="mono">... is it the CDN again?
+... sent you a screenshot
+... who restarted it?</div>
+  </div>
+  <div class="closed" style="left:70px;top:690px"><div class="t"></div><div class="t"></div><div class="t"></div><div class="t"></div><div class="t"></div></div>
+</div>
+</body>

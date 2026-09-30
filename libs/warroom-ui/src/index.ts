@@ -110,16 +110,22 @@ export { SeverityControl, type SeverityControlProps } from './warroom/SeverityCo
 export { AgentShareDialog } from './warroom/AgentShareDialog';
 export { ShareIncidentDialog } from './warroom/ShareIncidentDialog';
 export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
-// Main-Context Governance (feature 20260903-101046): the Context tab, the canvas bar
-// and the pure pieces it is built from.
+// A finding as a brief with a linked timeline (spec 20260929-230000), shared by
+// the Context tab, the chat and the postmortem.
+export { FindingText, isRichFinding, findingSummary, type FindingTextProps } from './findingText/FindingText';
+// The Context tab (Main-Context Governance, feature 20260903-101046; redesigned
+// as a Ledger in spec 20260929-201526) and the pure pieces it is built from.
 export { ContextView, type ContextViewProps } from './governance/ContextView';
-export { ContextTimeline, buildTimelineEntries, countByTone, toneOf, TONES, TONE_LABEL, type TimelineEntry, type TimelineTone } from './governance/ContextTimeline';
+export { Ledger, type LedgerProps } from './governance/LedgerView';
+export { buildLedger, filterLedger, filterCounts, type LedgerLine, type LedgerFilter, type PinLine } from './governance/ledger';
+export { buildItemStory, type StoryStep } from './governance/story';
+export { actorLabel, itemParam, parseItemParam } from './governance/format';
+export type { ContextItemRef } from './api/governance';
 export { ProposeForm } from './governance/ProposeForm';
 export { useContextTabBadge } from './governance/useContextTabBadge';
 export { statusLine, gateNotice, sectionOf } from './governance/status';
 export { loadSeen, saveSeen, markerFor, unseenSince, unseenText, type SeenMarker } from './governance/seen';
-export { ItemList, ItemRow, type ItemActions, type ItemListProps, type ItemSection } from './governance/ItemList';
-export { ItemHistory } from './governance/ItemHistory';
+export { type ItemActions, type ItemSection } from './governance/votes';
 export {
   AutonomousModeBanner,
   AutonomousModeSetting,

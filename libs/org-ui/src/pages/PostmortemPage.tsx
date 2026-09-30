@@ -6,6 +6,7 @@ import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { exportPostmortem, getPostmortem, savePostmortem, type Postmortem } from '../api';
 import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '@landfall/warroom-ui';
+import { FindingText, isRichFinding } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { participantName } from '@landfall/warroom-ui';
@@ -74,14 +75,14 @@ function widgetStatusNote(status: string): string {
 }
 
 /**
- * The root-cause wording when no hypothesis entered the main context but
+ * The root-cause wording when no hypothesis entered the shared context but
  * findings did (2026-09-28 room-trust fixes). Mirrors `@landfall/scribe`'s
  * `noRootCauseWithFindingsText` word for word; this package holds scribe as a
  * type-only dependency, so it cannot import the function, and both specs pin
  * the same sentence instead.
  */
 export function noRootCauseWithFindingsText(findingCount: number): string {
-  return `No root cause established yet: no hypothesis entered the main context. ${findingCount} finding${findingCount === 1 ? '' : 's'} did; see Established findings.`;
+  return `No root cause established yet: no hypothesis entered the shared context. ${findingCount} finding${findingCount === 1 ? '' : 's'} did; see Established findings.`;
 }
 
 /**
@@ -110,7 +111,7 @@ export function EstablishedFindingsSections({
         <div className="doc-section-title">
           Established findings{' '}
           <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-            · admitted to the main context
+            · admitted to the shared context
           </span>
         </div>
         <div className="doc-rows">
@@ -119,10 +120,15 @@ export function EstablishedFindingsSections({
               timeline), the class reads as a word and the time as a time. */}
           {findings.map((f) => {
             const when = friendlyTime(f.at);
+            // Spec 20260929-230000 (FR-017): a list-shaped or timed finding reads
+            // as the same brief and timeline as in the room; a short one stays a
+            // quoted sentence.
+            const words = f.statementText || f.statement;
+            const rich = isRichFinding(words);
             return (
               <div key={f.seq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }} title={`Timeline entry #${f.seq}`}>
                 <span style={{ flex: 1, minWidth: 200 }}>
-                  “{f.statement}”
+                  {rich ? <FindingText text={words} dateHint={f.at} /> : <>“{f.statement}”</>}
                   <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
                     {' '}
                     by {f.by} · {claimClassLabel(f.claimClass)}
@@ -815,13 +821,13 @@ export function PostmortemPage({
       {post?.mainContext && (
         <div>
           <div className="doc-section-title">
-            Main context{' '}
+            Shared context{' '}
             <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
               · every item proposed for the shared context: how it entered, who pulled it, how it left
             </span>
           </div>
           {post.mainContext.entries.length === 0 ? (
-            <p className="doc-prose">{post.mainContext.note ?? 'No item entered the main context.'}</p>
+            <p className="doc-prose">{post.mainContext.note ?? 'No item entered the shared context.'}</p>
           ) : (
             post.mainContext.entries.map((e, i) => (
               <Card key={`mc-${i}`} style={{ marginTop: 8 }}>
@@ -870,7 +876,7 @@ export function PostmortemPage({
                     )}
                   </div>
                 ) : (
-                  <p className="doc-prose">Never entered the main context.</p>
+                  <p className="doc-prose">Never entered the shared context.</p>
                 )}
 
                 <SectionLabel>Pulled by</SectionLabel>

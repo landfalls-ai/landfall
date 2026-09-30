@@ -136,6 +136,10 @@ export interface ContextItem {
   state: ContextItemState;
   /** `''` when withdrawn (FR-012). */
   statement: string;
+  /** The statement as its author wrote it, line breaks kept, when it differs
+   * from the flattened `statement` (spec 20260929-230000, FR-018). Absent on
+   * older claims; blank when withdrawn. Untrusted display data. */
+  statementText?: string;
   subject?: string;
   proposer: ActorDisplay;
   proposedAt: string;

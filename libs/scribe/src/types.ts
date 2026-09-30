@@ -109,6 +109,9 @@ export interface EstablishedFinding {
   seq: number;
   /** The assertion, verbatim. UNTRUSTED display data. */
   statement: string;
+  /** The assertion as its author wrote it (line breaks kept), when it differs
+   * from `statement` (spec 20260929-230000). UNTRUSTED display data. */
+  statementText?: string;
   /** The claim's blast-radius class (`observation | correlation | causal | directive`),
    * a machine value: renderers print `claimClassLabel` of it. */
   claimClass: string;
@@ -411,7 +414,7 @@ export interface PinnedEntry {
 /** The neutral placeholder {@link PinnedEntry.text} carries when `gated` is
  * true. Exported so the renderer and the specs pin the same string. */
 export const PINNED_GATED_TEXT =
-  'A gated finding was pinned. It was never admitted to the main context, so its text is withheld from this record.';
+  'A gated finding was pinned. It was never admitted to the shared context, so its text is withheld from this record.';
 
 /** Present only when at least one row is still pinned as of the timeline
  * read (feature 20260921-101054-war-room-chat-context, research R15). An

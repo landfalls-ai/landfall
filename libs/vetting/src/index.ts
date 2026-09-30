@@ -10,6 +10,7 @@
 // (Constitution IV) — no new tables, only new event types.
 export * from './types';
 export * from './events';
+export * from './statement';
 export * from './quorum';
 export * from './policy';
 export * from './vetting';

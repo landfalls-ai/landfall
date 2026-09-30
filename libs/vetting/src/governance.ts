@@ -142,6 +142,8 @@ export interface ContextItem {
   anchorSeq: number;
   state: ContextItemState;
   statement: string;
+  /** As written, line breaks kept (spec 20260929-230000); findings only. */
+  statementText?: string;
   subject?: string;
   proposer: ActorDisplay;
   proposedAt: string;
@@ -625,6 +627,7 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
     anchorSeq: claim.seq,
     state,
     statement: state === 'withdrawn' ? '' : claim.statement,
+    ...(claim.statementText && state !== 'withdrawn' ? { statementText: claim.statementText } : {}),
     proposer: displayOf(claim.author),
     proposedAt: claim.at,
     ...(statedConfidence !== undefined ? { statedConfidence } : {}),
@@ -774,7 +777,7 @@ function removalsFor(v: ContextItemVetting | undefined, everIn: boolean, bySeq: 
       trigger: h.trigger,
       rejectionReason: v.rejectionReason ?? flag?.reason ?? '',
       ...(restore
-        ? { restored: { by: displayOf(restore.decidedBy), reason: '', at: restore.at, atSeq: restore.seq ?? seqFor(restore.at, [VETTING_EVENT_TYPES.restored]) } }
+        ? { restored: { by: displayOf(restore.decidedBy), reason: restore.reason ?? '', at: restore.at, atSeq: restore.seq ?? seqFor(restore.at, [VETTING_EVENT_TYPES.restored]) } }
         : {}),
     });
   }
@@ -896,6 +899,6 @@ export function buildMainContextSection(projection: GovernanceProjection): MainC
   return {
     entries,
     withdrawnCount,
-    ...(entries.length === 0 ? { note: 'No item entered the main context.' } : {}),
+    ...(entries.length === 0 ? { note: 'No item entered the shared context.' } : {}),
   };
 }

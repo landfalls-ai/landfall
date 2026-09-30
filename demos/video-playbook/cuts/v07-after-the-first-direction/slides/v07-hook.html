@@ -1,0 +1,77 @@
+<!doctype html><meta charset="utf-8"><title>v07 hook</title>
+<link rel="stylesheet" href="../../../kit/slidekit.css">
+<style>
+.hd{position:absolute;left:120px;top:96px;width:1300px}
+.hd .headline{font-weight:600;font-size:68px;max-width:none;text-wrap:balance}
+.hd .sub{margin-top:24px;font-size:32px;max-width:none}
+/* left: the tool that hands over the first direction */
+.sre{position:absolute;left:120px;top:548px;width:300px;height:170px;border:3px solid var(--haze);border-radius:14px;
+     display:grid;place-items:center;font-family:var(--font-display);font-size:40px;letter-spacing:.08em;color:var(--paper);
+     background:rgba(166,200,255,.05)}
+.dir{position:absolute;left:440px;top:600px;width:236px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.dir .l{font-family:var(--font-mono);font-size:21px;color:var(--sky);white-space:nowrap}
+.dir .a{position:relative;width:100%;height:4px;background:var(--haze);border-radius:2px}
+.dir .a::after{content:'';position:absolute;right:-4px;top:-10px;border:12px solid transparent;border-left:18px solid var(--haze);border-right:0}
+/* right, top row: the channels, scattered and unconnected */
+.ch{position:absolute;font-family:var(--font-mono);font-size:25px;color:var(--paper);padding:12px 22px;border:2px solid var(--haze);
+    border-radius:10px;background:rgba(166,200,255,.07);white-space:nowrap}
+/* right, bottom row: private sessions, each with its own agent and its own claim */
+.ses{position:absolute;top:560px;width:340px;height:330px;border:2px solid var(--rule-dark);border-radius:16px;overflow:hidden;
+     background:rgba(4,18,46,.55);box-shadow:0 22px 60px rgba(0,0,0,.35)}
+.ses .bar{height:46px;display:flex;align-items:center;gap:10px;padding:0 18px;border-bottom:1px solid var(--rule-dark);
+          font-family:var(--font-display);font-size:17px;letter-spacing:.12em;text-transform:uppercase;color:var(--haze);background:rgba(166,200,255,.06)}
+.ses .bar i{width:9px;height:9px;border-radius:50%;background:#2d4a8f}
+.ses .body{padding:26px 24px;display:flex;flex-direction:column;gap:26px}
+.ses .who{display:flex;align-items:center;gap:16px}
+.person{position:relative;flex:none;width:64px;height:64px;border-radius:50%;background:rgba(166,200,255,.16);overflow:hidden}
+.person::before{content:'';position:absolute;left:22px;top:12px;width:20px;height:20px;border-radius:50%;background:var(--haze)}
+.person::after{content:'';position:absolute;left:12px;top:37px;width:40px;height:34px;border-radius:20px 20px 0 0;background:var(--haze)}
+.agent{font-family:var(--font-mono);font-size:22px;padding:7px 14px;border-radius:8px;background:rgba(166,200,255,.16);color:var(--sky);white-space:nowrap}
+.claim{align-self:flex-start;font-family:var(--font-mono);font-size:30px;font-weight:600;padding:10px 18px;border-radius:10px;
+       color:var(--watch);background:rgba(241,194,27,.14);border:2px solid rgba(241,194,27,.6)}
+.lines{display:flex;flex-direction:column;gap:10px}
+.lines b{display:block;height:8px;border-radius:4px;background:rgba(166,200,255,.13)}
+.stat{position:absolute;left:120px;bottom:70px;font-family:var(--font-mono);font-size:21px;color:var(--haze)}
+</style>
+<body class="dark">
+<div class="ill">Illustration</div>
+<div class="hd">
+  <div class="headline">The incident splits across channels and agents.</div>
+  <div class="sub">Who checks their claims? Each vendor vouches, at most, for its own agent.</div>
+</div>
+
+<div class="sre">AI SRE</div>
+<div class="dir"><span class="l">the first direction</span><span class="a"></span></div>
+
+<div class="ch" style="left:730px;top:418px;transform:rotate(-2deg)">Slack thread</div>
+<div class="ch" style="left:1010px;top:462px;transform:rotate(1.5deg)">Teams chat</div>
+<div class="ch" style="left:1290px;top:414px;transform:rotate(-1deg)">Zoom bridge</div>
+<div class="ch" style="left:1600px;top:456px;transform:rotate(2.5deg)">DMs</div>
+
+<div class="ses" style="left:720px">
+  <div class="bar"><i></i>private session</div>
+  <div class="body">
+    <div class="who"><span class="person"></span><span class="agent">Claude Code</span></div>
+    <div class="lines"><b style="width:92%"></b><b style="width:70%"></b></div>
+    <div class="claim">the edge?</div>
+  </div>
+</div>
+<div class="ses" style="left:1090px">
+  <div class="bar"><i></i>private session</div>
+  <div class="body">
+    <div class="who"><span class="person"></span><span class="agent">Codex</span></div>
+    <div class="lines"><b style="width:84%"></b><b style="width:62%"></b></div>
+    <div class="claim">the origin?</div>
+  </div>
+</div>
+<div class="ses" style="left:1460px">
+  <div class="bar"><i></i>private session</div>
+  <div class="body">
+    <div class="who"><span class="person"></span><span class="agent">another agent</span></div>
+    <div class="lines"><b style="width:88%"></b><b style="width:56%"></b></div>
+    <div class="claim">the network?</div>
+  </div>
+</div>
+
+<div class="stat">AI SRE tools: under 5% of enterprises in 2025, 85% by 2029 (Gartner)</div>
+</body>

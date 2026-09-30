@@ -52,6 +52,8 @@ import {
   type RepoMappingConfirmedInfo,
 } from './cards/ChangeCard';
 import { StagedPlaceholder } from './cards/StagedPlaceholder';
+import { FindingText, findingLead, findingSummary, isRichFinding } from '../findingText/FindingText';
+import { Marked } from '../findingText/Tokens';
 
 /**
  * Feature 20260818 (T026): a compact, human-readable label for a finding's
@@ -411,19 +413,56 @@ export function Fold({ text }: { text: string }): React.ReactElement | null {
 
 /** A finding's body (FR-006): headline, chips, the rest folded, and the
  * collapsed "how I got here" trace when the caller supplied one. */
+/** A claim's words as its author wrote them when the server kept them
+ * (`statementText`, spec 20260929-230000), else the one-line statement. */
+function claimText(p: Record<string, unknown>): string {
+  return typeof p['statementText'] === 'string' && p['statementText'] ? (p['statementText'] as string) : String(p['statement'] ?? '');
+}
+
 function FindingBody({
   text,
   level,
   chips,
   trace,
   footer,
+  structured = false,
 }: {
   text: string;
   level?: ConfidenceLevel;
   chips?: React.ReactNode;
   trace?: React.ReactNode;
   footer?: React.ReactNode;
+  /** A finding, claim or hypothesis (never a chat answer): when its text has a
+   * list or a timeline, the headline stays in the row and the brief with its
+   * timeline opens from the fold (spec 20260929-230000, FR-016). */
+  structured?: boolean;
 }): React.ReactElement {
+  if (structured && isRichFinding(text)) {
+    return (
+      <>
+        <div className="wr-headline">
+          <Marked text={findingLead(text)} />
+        </div>
+        {level || chips ? (
+          <div className="wr-chips wr-chips--finding">
+            {level ? <ConfidenceChip level={level} /> : null}
+            {chips}
+          </div>
+        ) : null}
+        <details className="wr-fold-more wr-finding-detail" data-testid="finding-detail">
+          <summary>
+            <span className="wr-fold-label--more">
+              show more <span className="wr-fold-meta">· {findingSummary(text)}</span>
+            </span>
+            <span className="wr-fold-label--less">show less</span>
+          </summary>
+          <FindingText text={text} showLead={false} />
+        </details>
+        {trace}
+        {footer}
+      </>
+    );
+  }
   const { head, rest } = splitHeadline(text);
   return (
     <>
@@ -537,7 +576,10 @@ export function AgentRow({
   trace,
   footer,
   children,
+  structured,
 }: {
+  /** Render a list-shaped or timed finding as a brief (FindingBody). */
+  structured?: boolean;
   time?: string;
   /** "finding", "hypothesis", "claim · causal" — after the name. */
   qualifier?: React.ReactNode;
@@ -558,7 +600,7 @@ export function AgentRow({
         <RowMeta name={AGENT_NAME} hue="var(--ac)" qualifier={qualifier} time={time} />
         <div className="wr-msg-body">
           {text !== undefined ? (
-            <FindingBody text={text} level={level} chips={chips} trace={trace} footer={footer} />
+            <FindingBody text={text} level={level} chips={chips} trace={trace} footer={footer} structured={structured} />
           ) : (
             children
           )}
@@ -586,7 +628,10 @@ export function ExternalAgentRow({
   trace,
   footer,
   children,
+  structured,
 }: {
+  /** Render a list-shaped or timed finding as a brief (FindingBody). */
+  structured?: boolean;
   /** The person who runs the agent, as displayed (never an id). */
   owner: string;
   /** `agentColor(humanActorId)`. */
@@ -632,7 +677,7 @@ export function ExternalAgentRow({
         <RowMeta name={name} hue={hue} qualifier={qualifier || via ? q : undefined} time={time} />
         <div className="wr-msg-body">
           {text !== undefined ? (
-            <FindingBody text={text} level={level} chips={chips} trace={trace} footer={footer} />
+            <FindingBody text={text} level={level} chips={chips} trace={trace} footer={footer} structured={structured} />
           ) : (
             children
           )}
@@ -894,9 +939,9 @@ export interface RenderContext {
   admittedClaimSeqs?: Set<number>;
   /** A claim's own seq → the admitter's display name, from `claim.admitted`. */
   admittedBy?: Map<number, string>;
-  /** The `StagedPlaceholder`'s "review" control — opens the Context tab.
-   * Undefined renders "review" as plain text (FR-034). */
-  onReviewStaged?: () => void;
+  /** The `StagedPlaceholder`'s "review" control: opens the Context tab on
+   * that claim. Undefined renders "review" as plain text (FR-034). */
+  onReviewStaged?: (claimSeq?: number) => void;
   /** 2026-09-28 (room copy and declare): an `edge.widget` event's seq → its
    * title, so a pin line names the widget instead of a timeline number. */
   widgetTitles?: ReadonlyMap<number, string>;
@@ -1211,6 +1256,7 @@ export function renderMessage(
           time={time}
           qualifier="finding"
           text={String(p.text ?? '')}
+          structured
           level={levelFor(e, ctx)}
           chips={chipsFor(e, ctx)}
           trace={traceFor(e, ctx)}
@@ -1236,7 +1282,12 @@ export function renderMessage(
           ? AGENT_NAME
           : externalIdentity(p as Record<string, unknown>).owner;
         return (
-          <StagedPlaceholder key={key} agentName={agentName} time={time} onReview={ctx.onReviewStaged} />
+          <StagedPlaceholder
+            key={key}
+            agentName={agentName}
+            time={time}
+            onReview={ctx.onReviewStaged ? () => ctx.onReviewStaged?.(e.seq ?? undefined) : undefined}
+          />
         );
       }
       const admittedByName = e.seq != null ? ctx.admittedBy?.get(e.seq) : undefined;
@@ -1252,7 +1303,8 @@ export function renderMessage(
             key={key}
             time={time}
             qualifier={qualifier}
-            text={String(p.statement ?? '')}
+            text={claimText(p)}
+            structured
             level={levelFor(e, ctx)}
             chips={chipsFor(e, ctx)}
             trace={traceFor(e, ctx)}
@@ -1270,7 +1322,8 @@ export function renderMessage(
           guest={id.guest}
           qualifier={qualifier}
           time={time}
-          text={String(p.statement ?? '')}
+          text={claimText(p)}
+          structured
           level={levelFor(e, ctx)}
           chips={chipsFor(e, ctx)}
           trace={traceFor(e, ctx)}
@@ -1364,6 +1417,7 @@ export function renderMessage(
           time={time}
           qualifier="hypothesis"
           text={String(p.statement ?? '')}
+          structured
           level={levelFor(e, ctx)}
           chips={chipsFor(e, ctx)}
           trace={traceFor(e, ctx)}
@@ -1713,6 +1767,7 @@ export function renderMessage(
           qualifier={note ? 'note' : 'finding'}
           time={time}
           text={String(p.text ?? '')}
+          structured={!note}
           level={note ? undefined : levelFor(e, ctx)}
           chips={note ? undefined : chipsFor(e, ctx)}
           trace={note ? undefined : traceFor(e, ctx)}
@@ -1731,6 +1786,7 @@ export function renderMessage(
           qualifier="hypothesis"
           time={time}
           text={String(p.statement ?? '')}
+          structured
           level={levelFor(e, ctx)}
           chips={chipsFor(e, ctx)}
           trace={traceFor(e, ctx)}

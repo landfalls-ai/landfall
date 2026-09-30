@@ -876,7 +876,7 @@ describe('20260904-095747 D4: the headline requires admission (FR-013/FR-014/FR-
     // so the record does not contradict the room's own view of a concluded
     // hypothesis. It is still never called a root cause.
     expect(d.summary).toContain(
-      'The leading hypothesis, "never accepted" (90% confidence), is not in the main context: To admit this causal claim',
+      'The leading hypothesis, "never accepted" (90% confidence), is not in the shared context: To admit this causal claim',
     );
     expect(d.summary).not.toContain('Likely root cause');
     expect(d.summary).not.toContain('..');
@@ -2262,7 +2262,7 @@ describe('shared-context governance: mainContext section (T069, FR-026)', () => 
     expect(buildPostmortem(INC, withdrawnOnly).mainContext).toEqual({
       entries: [],
       withdrawnCount: 1,
-      note: 'No item entered the main context.',
+      note: 'No item entered the shared context.',
     });
   });
 

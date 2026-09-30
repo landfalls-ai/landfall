@@ -160,7 +160,7 @@ describe('renderPostmortemMarkdown (T190)', () => {
       '## Decisions',
       '## Ruled out',
       '## Lines of investigation',
-      '## Main context',
+      '## Shared context',
     ]) {
       expect(content).toContain(heading);
     }
@@ -259,7 +259,7 @@ describe('renderPostmortemMarkdown (T190)', () => {
   });
 
   // ── THE MAIN CONTEXT REACHES THE FILE (shared-context governance T070, FR-026) ──
-  describe('renders the Main context section', () => {
+  describe('renders the Shared context section', () => {
     const danaAgent = {
       humanActorId: 'u-dana',
       agentInstanceId: 'ag-dana',
@@ -368,11 +368,11 @@ describe('renderPostmortemMarkdown (T190)', () => {
 
     it('after "Considered, not admitted", with names and reasons on the entry, pull and removal trails', () => {
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, governed(), DISPLAY_ID));
-      expect(content).toContain('## Main context');
+      expect(content).toContain('## Shared context');
       expect(content.indexOf('## Considered, not admitted')).toBeLessThan(
-        content.indexOf('## Main context'),
+        content.indexOf('## Shared context'),
       );
-      const section = content.slice(content.indexOf('## Main context'));
+      const section = content.slice(content.indexOf('## Shared context'));
       expect(section).toContain('### finding — Origin latency doubled at 09:58');
       expect(section).toContain('Proposed by: Claude Code (agent)');
       expect(section).toContain('reason `bar-met`');
@@ -416,7 +416,7 @@ describe('renderPostmortemMarkdown (T190)', () => {
         ),
       ];
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, admitted, DISPLAY_ID));
-      const section = content.slice(content.indexOf('## Main context'));
+      const section = content.slice(content.indexOf('## Shared context'));
       expect(section).toContain('reason `human-override`');
       expect(section).toContain(
         'Overridden by: admitted by Lee SRE: confirmed on the LB health panel',
@@ -456,13 +456,13 @@ describe('renderPostmortemMarkdown (T190)', () => {
         ),
       ];
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, waitingOnly, DISPLAY_ID));
-      expect(content).toContain('No item entered the main context.');
+      expect(content).toContain('No item entered the shared context.');
       expect(content).toContain('1 item(s) were withdrawn by their author');
       expect(content).not.toContain('gone');
       const noGovernance = renderPostmortemMarkdown(
         buildPostmortem(INC, [ev('agent.finding', { text: 'origin 502s' }, 1)], DISPLAY_ID),
       );
-      expect(noGovernance.content).not.toContain('## Main context');
+      expect(noGovernance.content).not.toContain('## Shared context');
     });
   });
 });
@@ -549,7 +549,7 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
           statement: 'C never proposed',
           confidence: 0.9,
           seq: 3,
-          reason: 'never proposed to the main context',
+          reason: 'never proposed to the shared context',
         },
       ],
       timeline: [],
@@ -563,7 +563,7 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);
     expect(content).toContain('- B admitted but outranked\n');
     expect(content).toContain(
-      '- C never proposed (not established: never proposed to the main context)',
+      '- C never proposed (not established: never proposed to the shared context)',
     );
   });
 
@@ -607,7 +607,7 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     const { content } = renderPostmortemMarkdown(draft);
     const line = noRootCauseWithFindingsText(1);
     expect(line).toBe(
-      'No root cause established yet: no hypothesis entered the main context. 1 finding did; see Established findings.',
+      'No root cause established yet: no hypothesis entered the shared context. 1 finding did; see Established findings.',
     );
     expect(content).toContain(`## Root cause\n\n_${line}_`);
     expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);

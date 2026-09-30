@@ -1,0 +1,71 @@
+{
+ "id": "w03-ops-manager-run-one-room",
+ "voice": "af_heart",
+ "segments": [
+  {"kind": "slide", "html": "slides/p1-shatter-nobrand.html", "dur": 8.1,
+   "vo": [{"at": 0.5, "text": "You run the incident. The talk stays in Slack, Teams and the bridge. Findings scatter across private agents."}],
+   "overlays": [
+    {"type": "tag", "text": "For the operations manager", "from": 0, "to": 4.5},
+    {"type": "tag", "text": "Demo ahead: a simulated outage on a sandbox, scripted by a tool", "from": 4.5, "to": 8.1}
+   ]},
+
+  {"kind": "footage", "stream": "bj", "from": "09:48:29.1", "to": "09:48:31.1", "speed": 1.0,
+   "crop": [1890, 1085, 990, 237],
+   "overlays": [
+    {"type": "mask", "x": 0, "y": 697, "w": 1920, "h": 73, "color": "#141414"},
+    {"type": "tag", "text": "Hand out work, mark dead ends", "from": 0, "to": 2.0}
+   ]},
+  {"kind": "footage", "stream": "bj", "from": "09:48:37.8", "to": "09:48:40.0", "speed": 1.0,
+   "crop": [1890, 1085, 990, 237],
+   "overlays": [
+    {"type": "tag", "text": "Hand out work, mark dead ends", "from": 0, "to": 2.2}
+   ]},
+  {"kind": "footage", "stream": "bj", "from": "09:53:10.2", "to": "09:53:13.0", "speed": 1.0,
+   "crop": [1890, 1055, 990, 557],
+   "vo": [{"at": -3.7, "text": "In one Landfall room, a mention hands out work, and a dead end is marked, by name."}],
+   "overlays": [
+    {"type": "tag", "text": "Hand out work, mark dead ends", "from": 0, "to": 0.3}
+   ]},
+
+  {"kind": "footage", "stream": "bj3", "from": "22:08:59.0", "to": "22:09:02.0", "speed": 1.0,
+   "crop": [350, 544, 1500, 844],
+   "overlays": [
+    {"type": "tag", "text": "A vouch before the other agents get it.", "from": 0, "to": 3.0}
+   ]},
+  {"kind": "footage", "stream": "bj3", "from": "22:09:02.0", "to": "22:09:07.5", "speed": 1.0,
+   "crop": [450, 1010, 960, 540],
+   "vo": [{"at": -2.5, "text": "You see every finding. Other agents get a responder's finding only once someone vouches. Here, that's you."}],
+   "overlays": [
+    {"type": "tag", "text": "A vouch before the other agents get it.", "from": 0, "to": 1.5}
+   ]},
+
+  {"kind": "footage", "stream": "bj", "from": "10:14:27.0", "to": "10:14:30.0", "speed": 1.0,
+   "crop": [340, 90, 1550, 872],
+   "overlays": [
+    {"type": "tag", "text": "The lead edits the draft before approving.", "from": 0, "to": 3.0}
+   ]},
+  {"kind": "footage", "stream": "bj", "from": "10:14:30.0", "to": "10:14:33.3", "speed": 1.9, "dur": 1.7658,
+   "crop": [340, 90, 1550, 872],
+   "overlays": [
+    {"type": "tag", "text": "The lead edits the draft before approving.", "from": 0, "to": 1.5}
+   ]},
+  {"kind": "footage", "stream": "bj", "from": "10:14:42.5", "to": "10:14:44.2", "speed": 1.0, "dur": 1.8333,
+   "crop": [340, 96, 1493, 840],
+   "vo": [{"at": -4.2667, "text": "The update is drafted from checked findings. Nothing goes out until you approve it."}],
+   "overlays": [
+    {"type": "tag", "text": "No channel was connected in this demo."}
+   ]},
+
+  {"kind": "footage", "stream": "bj", "from": "10:14:56.0", "to": "10:15:06.0", "speed": 2.2, "dur": 4.5666,
+   "crop": [1640, 0, 1240, 698],
+   "overlays": [
+    {"type": "tag", "text": "Resolve, and the record is there.", "from": 0, "to": 4.5}
+   ]},
+  {"kind": "footage", "stream": "bj", "from": "10:15:11.0", "to": "10:15:12.75", "speed": 1.0, "dur": 1.766,
+   "crop": [340, 262, 1540, 866],
+   "vo": [{"at": -4.0667, "text": "Resolve, and the record shows who suggested the fix and who recorded it."}]},
+
+  {"kind": "slide", "html": "slides/end-w03.html", "dur": 8.433,
+   "vo": [{"at": 0.5, "text": "Have an AI SRE? It still hands over the first direction. Keep your channels. Work the findings in one room."}]}
+ ]
+}

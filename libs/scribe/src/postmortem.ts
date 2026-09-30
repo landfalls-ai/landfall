@@ -354,6 +354,10 @@ function toEstablishedFinding(c: Claim, names: ReadonlyMap<string, string>): Est
   return {
     seq: c.seq,
     statement: c.statement,
+    // Spec 20260929-230000: the words as written, for the page's brief; the
+    // record's sentences keep reading `statement`. Redacted with the rest of
+    // the record (scribe.service.ts serializeCapture).
+    ...(c.statementText ? { statementText: c.statementText } : {}),
     claimClass: c.class,
     by: nameOf(c.author),
     admittedBy,
@@ -412,9 +416,9 @@ export interface BuildPostmortemOptions {
  * explains it in its own words (FR-014). Exported so the renderers and the
  * specs pin the same strings. */
 export const HEADLINE_REASONS = {
-  neverProposed: 'never proposed to the main context',
-  withdrawn: 'withdrawn from the main context by its author',
-  removed: 'removed from the main context',
+  neverProposed: 'never proposed to the shared context',
+  withdrawn: 'withdrawn from the shared context by its author',
+  removed: 'removed from the shared context',
 } as const;
 
 /**
@@ -1307,7 +1311,7 @@ export function buildPostmortem(
         : HEADLINE_REASONS.removed;
     }
     const staged = claims.find((c) => c.state === 'staged');
-    if (staged) return staged.outcome?.shortfall?.text || 'waiting for the main context';
+    if (staged) return staged.outcome?.shortfall?.text || 'waiting for the shared context';
     const withdrawn = claims.find((c) => c.state === 'withdrawn');
     if (withdrawn) return HEADLINE_REASONS.withdrawn;
     return HEADLINE_REASONS.neverProposed;
@@ -1724,7 +1728,7 @@ export function leadingHypothesisSentence(h: Hypothesis): string {
   const confidence = h.confidence != null ? ` (${Math.round(h.confidence * 100)}% confidence)` : '';
   // A shortfall is a sentence of its own; drop its stop so the line ends once.
   const reason = h.reason ? `: ${h.reason.trim().replace(/\.+$/, '')}` : '';
-  return `The leading hypothesis, "${h.statement}"${confidence}, is not in the main context${reason}.`;
+  return `The leading hypothesis, "${h.statement}"${confidence}, is not in the shared context${reason}.`;
 }
 
 /** How long a finding's statement may run inside the executive summary before

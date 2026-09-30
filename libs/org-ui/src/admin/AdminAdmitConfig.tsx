@@ -62,7 +62,7 @@ export function AdminAdmitConfig({ slug }: AdminAdmitConfigProps): React.ReactEl
     <div className="card" data-testid="admin-admit-config">
       <h1>Direct admission by admins</h1>
       <p className="muted">
-        When on, an organization admin can admit a waiting item into the main context from the
+        When on, an organization admin can admit a waiting item into the shared context from the
         Context tab, with a reason that is recorded as &ldquo;admitted by&rdquo; in the item&rsquo;s
         history and in the postmortem. When off, the control is hidden and a direct admission is
         refused. Members never see it either way. Each change is audited.

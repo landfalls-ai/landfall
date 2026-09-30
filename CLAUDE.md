@@ -240,6 +240,14 @@ minute, `--keep` leaves the fleet joined for manual debugging in the browser; ne
 with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
 `.specify/local-investigation-harness/COLLAB-QUICKSTART.md`.
 
+**Recording a demo video of a live room** (2026-09-29): `demos/recording/README.md` is the whole process,
+from seats and the sandbox scenario to the take, the edit, narration and in-room voice. The tools sit
+beside it, and their state lives in `~/.landfall-demo`. `demos/recording/FIXES.md` maps every room bug the
+recordings surfaced to its PR. The short marketing videos built from those recordings (2026-09-30) have their
+own playbook, `demos/video-playbook/README.md`: every video's scenes, transcript and sources, its edit list
+and slides under `cuts/`, and whether its cut is released or held. Recorders make no sound
+(`--mute-audio`, a silent fake mic), because the operator records at night.
+
 **AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
 
 - If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is _only_ that resource.
@@ -290,6 +298,7 @@ Read these before doing product/design work. They are the current "code":
 - **`DESIGN_PROMPT.md`** — the prompt that generates the interactive HTML mockup; defines the intended UX (conversation is the hero, canvas is its output).
 - **`COMPETITIVE_LANDSCAPE.md`** — market/competitor reference.
 - **`EDGE_AGENT_INTEGRATION.md`** — architecture for edge agents: each war-room member runs a local MCP **Edge Bridge** giving their coding agent incident-scoped context (shipped as feature 012 + refined by 021/025, with a hosted read-only remote gateway for mobile in 030; PRODUCT_PLAN §4.5-4.6).
+- **`pitch/`** (README.md first): the current investor deck, the 148-question investor Q&A, the strategy review and the materials outcome (27 and 28 September 2026). Each is a snapshot of a private claude.ai artifact with a markdown text copy in `pitch/text/`. This set is the positioning and claim discipline for any messaging, marketing, video, deck or site work: shared context layer for live incidents, pain channels-first, never "replaces", suggest only.
 - **`Landfall demo build and fixes/`** — self-contained HTML mockups (`War Room.dc.html`, etc.) of the vision. Reference/demo artifacts, not the app.
 
 ## The Spec-Driven Development workflow

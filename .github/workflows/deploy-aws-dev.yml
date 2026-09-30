@@ -43,6 +43,7 @@ on:
       - 'specs/**'
       - 'docs/**'
       - 'demos/**'
+      - 'pitch/**'  # investor and strategy documents (pitch/README.md); nothing here ships
       - 'Landfall demo build and fixes/**'
       - 'deploy/aws/**'
       - 'deploy/observability/**'
