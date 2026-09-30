@@ -313,10 +313,11 @@ segments for their lines, and composes. Slides use `demos/video-playbook/kit/sli
 Every playbook video's EDL and slides are kept in `demos/video-playbook/cuts/<id>/`. Rebuild one in place with
 `python3 build_video.py ../video-playbook/cuts/<id>/edl.json --out ~/.landfall-demo/final/<feature|wiifm>`
 (`--draft` first for a fast check). The footage it reads stays out of the repo, in `~/.landfall-demo`: the
-stream ids are the `STREAMS` table at the top of `build_video.py`, and `~/.landfall-demo/take3/FOOTAGE.md` maps
+stream ids are the `STREAMS` table at the top of `build_video.py`, and `takes/take3-footage.md` maps
 take 3, room 166's ledger walk and the manager connector answers by UTC time. The shared opening and closing
 slides come from `demos/video-playbook/kit/common_slides.py`. Check a render from frames and `ffprobe`, never
-by playing it (Silence, above).
+by playing it (Silence, above). The whole pipeline that planned, checked and cut the series is
+`demos/video-playbook/PIPELINE.md`.
 
 ## The manager connector, from a script
 

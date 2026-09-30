@@ -159,7 +159,9 @@ def index_md():
          "and the finished files were delivered as MP4s with transcripts (not kept in the repo). Each page's \"The cut\"",
          "section says whether it passed the frame-by-frame QA, whether it is held as a pre-release cut and why, and what",
          "the operator still has to decide before publishing it. The same playbook as one page:",
-         "https://claude.ai/artifact/7nFS2Si42eKBJHVY2ERvZh (private to the owner until shared).", ""]
+         "https://claude.ai/artifact/7nFS2Si42eKBJHVY2ERvZh (private to the owner until shared).", "",
+         "How it was made, and how to run it again (the five workflows, the scripts and their recorded outputs):",
+         "[PIPELINE.md](PIPELINE.md).", ""]
     for kind, label in SERIES_ORDER:
         s = series[kind]
         L += [f"## {label}: {s['title']}", "", s["thesis"], "", "| Video | For | Length | Status |", "|---|---|---|---|"]
@@ -177,7 +179,9 @@ def index_md():
           "  metrics, objections with the Q&A's answers, and the contrast with AI SREs.",
           "- [The status loop](research/status-loop.md): what a manager can ask the Landfall connector by voice in",
           "  their own AI app, verified question by question against the code, its limits, and the plan to record it.",
-          "- [How this was checked](research/checking.md): the review findings, the evaluation rounds and the scores.", ""]
+          "- [How this was checked](research/checking.md): the review findings, the evaluation rounds and the scores.",
+          "- [Which AI tools to use](research/ai-video-tools.md): current AI tools for voice, music, animated scenes, b-roll,",
+          "  screen polish, social cuts and disclosure, fact-checked on 2026-09-30, and what to add to our own pipeline.", ""]
     return "\n".join(L) + "\n"
 
 
