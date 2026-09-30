@@ -243,7 +243,10 @@ with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
 **Recording a demo video of a live room** (2026-09-29): `demos/recording/README.md` is the whole process,
 from seats and the sandbox scenario to the take, the edit, narration and in-room voice. The tools sit
 beside it, and their state lives in `~/.landfall-demo`. `demos/recording/FIXES.md` maps every room bug the
-recordings surfaced to its PR.
+recordings surfaced to its PR. The short marketing videos built from those recordings (2026-09-30) have their
+own playbook, `demos/video-playbook/README.md`: every video's scenes, transcript and sources, its edit list
+and slides under `cuts/`, and whether its cut is released or held. Recorders make no sound
+(`--mute-audio`, a silent fake mic), because the operator records at night.
 
 **AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
 

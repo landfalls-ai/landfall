@@ -1,0 +1,345 @@
+{
+ "id": "v01-one-room-one-context",
+ "voice": "af_heart",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/p1-scatter-v01.html",
+   "dur": 9.4,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "When an incident hits, the truth scatters across Slack, Teams, Zoom, DMs and a private session in every responder's favorite harness."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "09:44:21.5",
+   "to": "09:44:31.2",
+   "speed": 1.0,
+   "crop": [
+    0,
+    185,
+    2232,
+    1167
+   ],
+   "dur": 9.7,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "Landfall adds one war room beside your channels, and each favorite harness joins it over MCP, the standard agents use to call tools."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 0,
+     "w": 1920,
+     "h": 38,
+     "color": "#001141"
+    },
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 1042,
+     "w": 1920,
+     "h": 38,
+     "color": "#001141"
+    },
+    {
+     "type": "mask",
+     "x": 48,
+     "y": 112,
+     "w": 628,
+     "h": 42,
+     "color": "#001141"
+    },
+    {
+     "type": "text",
+     "text": "LINK HIDDEN",
+     "x": 48,
+     "y": 121,
+     "width": 628,
+     "size": 18,
+     "align": "center",
+     "color": "#a6c8ff"
+    },
+    {
+     "type": "mask",
+     "x": 39,
+     "y": 35,
+     "w": 444,
+     "h": 57,
+     "color": "#001141",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "tag",
+     "text": "Your harness joins the room",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "note",
+     "text": "The incident commander's Claude Code"
+    },
+    {
+     "type": "box",
+     "x": 20,
+     "y": 238,
+     "w": 1420,
+     "h": 46,
+     "from": 2.0
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "codex",
+   "from": "09:48:05.0",
+   "to": "09:48:11.0",
+   "speed": 1.0,
+   "crop": [
+    0,
+    0,
+    2232,
+    1165
+   ],
+   "dur": 6.0,
+   "vo": [
+    {
+     "at": 0.2,
+     "text": "Here, the origin owner's Codex joins beside the incident commander's Claude Code."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 0,
+     "w": 1920,
+     "h": 39,
+     "color": "#001141"
+    },
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 1041,
+     "w": 1920,
+     "h": 39,
+     "color": "#001141"
+    },
+    {
+     "type": "mask",
+     "x": 708,
+     "y": 58,
+     "w": 642,
+     "h": 36,
+     "color": "#001141"
+    },
+    {
+     "type": "text",
+     "text": "LINK HIDDEN",
+     "x": 708,
+     "y": 64,
+     "width": 642,
+     "size": 18,
+     "align": "center",
+     "color": "#a6c8ff"
+    },
+    {
+     "type": "box",
+     "x": 76,
+     "y": 582,
+     "w": 1800,
+     "h": 46
+    },
+    {
+     "type": "callout",
+     "text": "Each agent, under its person's name",
+     "x": 1200,
+     "y": 494,
+     "dir": "down",
+     "ax": 60
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj3",
+   "from": "22:08:30.5",
+   "to": "22:08:36.5",
+   "speed": 1.0,
+   "crop": [
+    340,
+    80,
+    1540,
+    866
+   ],
+   "dur": 6.0,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "Your team's findings wait, and become shared context only once they're accepted."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 39,
+     "y": 35,
+     "w": 455,
+     "h": 57,
+     "color": "#001141",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "tag",
+     "text": "Findings wait to be accepted",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "note",
+     "text": "The incident commander's view"
+    },
+    {
+     "type": "box",
+     "x": 14,
+     "y": 412,
+     "w": 1880,
+     "h": 64,
+     "from": 0.3
+    },
+    {
+     "type": "callout",
+     "text": "Posted by the incident commander's Claude Code",
+     "x": 1212,
+     "y": 342,
+     "dir": "down",
+     "ax": 380,
+     "from": 0.3
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj3",
+   "from": "22:08:48.0",
+   "to": "22:08:52.8",
+   "speed": 1.0,
+   "crop": [
+    348,
+    1020,
+    1510,
+    849
+   ],
+   "dur": 4.8,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "The origin owner confirmed this one, with a reason."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "box",
+     "x": 296,
+     "y": 302,
+     "w": 672,
+     "h": 82,
+     "from": 0.3
+    },
+    {
+     "type": "callout",
+     "text": "The origin owner's reason",
+     "x": 1000,
+     "y": 316,
+     "dir": "none",
+     "from": 0.3
+    },
+    {
+     "type": "box",
+     "x": 294,
+     "y": 400,
+     "w": 530,
+     "h": 34,
+     "color": "rgba(166,200,255,0.75)",
+     "from": 2.4
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj3",
+   "from": "22:09:00.5",
+   "to": "22:09:06.8",
+   "speed": 1.0,
+   "crop": [
+    348,
+    850,
+    1510,
+    849
+   ],
+   "dur": 6.3,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "Both findings were accepted and reached both agent sessions. No finding was pasted."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "box",
+     "x": 296,
+     "y": 490,
+     "w": 440,
+     "h": 42,
+     "from": 0.3,
+     "to": 3.0
+    },
+    {
+     "type": "callout",
+     "text": "Posted by the origin owner's Codex",
+     "x": 780,
+     "y": 486,
+     "dir": "none",
+     "from": 0.3,
+     "to": 3.0
+    },
+    {
+     "type": "box",
+     "x": 296,
+     "y": 740,
+     "w": 880,
+     "h": 42,
+     "from": 2.8
+    },
+    {
+     "type": "callout",
+     "text": "Reached both agent sessions",
+     "x": 1200,
+     "y": 734,
+     "dir": "none",
+     "from": 2.8
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/end-v01.html",
+   "dur": 9.0,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "Keep your channels and your harness. Landfall is the shared context layer for live incidents."
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,222 @@
+{
+ "id": "w04-company-the-record-stays",
+ "voice": "af_heart",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/p3-plain.html",
+   "dur": 1.5,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "For the company",
+     "from": 0,
+     "to": 1.5
+    },
+    {
+     "type": "note",
+     "text": "Illustration",
+     "from": 0,
+     "to": 1.5
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/p3-doc.html",
+   "dur": 10.8,
+   "vo": [
+    {
+     "at": -1.2,
+     "text": "What fixed it? After an outage, the answer is in Slack, DMs and closed agent sessions. The postmortem is dug out of scrollback and transcripts that closed with the laptops."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "For the company",
+     "from": 0,
+     "to": 3.0
+    },
+    {
+     "type": "note",
+     "text": "Illustration",
+     "from": 0,
+     "to": 10.8
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:06:26.0",
+   "to": "10:06:44.9",
+   "speed": 3.0,
+   "crop": [
+    1860,
+    1000,
+    1020,
+    574
+   ],
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "In Landfall, an agent suggests the fix. A person applies it outside Landfall."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Agents suggest. People apply.",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "label",
+     "text": "Simulated outage on a sandbox. Every prompt and click scripted by a tool.",
+     "x": 36,
+     "y": 32,
+     "from": 4.54,
+     "to": 6.3
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:13:17.0",
+   "to": "10:13:20.0",
+   "speed": 1.0,
+   "crop": [
+    1860,
+    1000,
+    1020,
+    574
+   ],
+   "overlays": [
+    {
+     "type": "label",
+     "text": "Simulated outage on a sandbox. Every prompt and click scripted by a tool.",
+     "x": 36,
+     "y": 32,
+     "from": 0,
+     "to": 3.0
+    },
+    {
+     "type": "callout",
+     "text": "Waits for a person",
+     "x": 470,
+     "y": 512,
+     "dir": "up",
+     "ax": 20,
+     "from": 0.3,
+     "to": 3.0
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:14:12.0",
+   "to": "10:14:15.7",
+   "speed": 1.0,
+   "crop": [
+    1880,
+    338,
+    1000,
+    535
+   ],
+   "vo": [
+    {
+     "at": -2.7,
+     "text": "The suggestion waits in the room. One button records what they changed, and when."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:15:23.45",
+   "to": "10:15:26.25",
+   "speed": 1.0,
+   "crop": [
+    340,
+    90,
+    1550,
+    590
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Built from the record",
+     "from": 0,
+     "to": 2.8
+    },
+    {
+     "type": "note",
+     "text": "No root cause was confirmed, so the draft names none.",
+     "from": 0,
+     "to": 2.8
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj3",
+   "from": "22:08:50.0",
+   "to": "22:08:52.3",
+   "speed": 1.0,
+   "crop": [
+    450,
+    1170,
+    860,
+    320
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The room's record",
+     "from": 0,
+     "to": 2.3
+    },
+    {
+     "type": "note",
+     "text": "Same room, recorded in a second take.",
+     "from": 0,
+     "to": 2.3
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:15:33.9",
+   "to": "10:15:34.0",
+   "speed": 1.0,
+   "crop": [
+    344,
+    238,
+    1510,
+    282
+   ],
+   "dur": 3.3,
+   "vo": [
+    {
+     "at": -4.8,
+     "text": "The postmortem draft comes from that record: who found what, who confirmed it, who recorded the fix."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/end.html",
+   "dur": 10.4,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "Have an AI SRE? It still hands over the first direction. The record outlives the laptops. Book a walkthrough at landfalls dot ai."
+    }
+   ]
+  }
+ ]
+}

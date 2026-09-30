@@ -1,0 +1,88 @@
+<!doctype html><meta charset="utf-8"><title>p1-scatter-v01</title>
+<link rel="stylesheet" href="../../../kit/slidekit.css">
+<style>
+body.dark{background:linear-gradient(180deg,#001141 0%,#001141 55%,#001d6c 130%)}
+.lcol{position:absolute;left:120px;top:110px;bottom:110px;width:610px;display:flex;flex-direction:column;justify-content:center}
+.kick{font-family:'Silkscreen',monospace;font-size:24px;letter-spacing:.12em;text-transform:uppercase;color:var(--watch);margin-bottom:26px}
+.hl{font-weight:600;font-size:88px;line-height:1.02;letter-spacing:-.015em;color:var(--paper)}
+.para{margin-top:30px;font-size:30px;line-height:1.4;color:var(--sky)}
+.stat{margin-top:46px;padding-top:30px;border-top:1px solid var(--rule-dark)}
+.stat .n{font-weight:600;font-size:72px;line-height:1;color:var(--watch);letter-spacing:-.01em}
+.stat .l{margin-top:12px;font-size:24px;line-height:1.35;color:var(--sky)}
+.stat .src{margin-top:8px;font-size:20px;color:var(--haze)}
+.illus{position:absolute;right:90px;top:48px;font-family:'Silkscreen',monospace;font-size:20px;letter-spacing:.14em;color:var(--haze)}
+.strip{position:absolute;left:780px;top:110px;width:1050px;height:280px}
+.cc{position:absolute;top:0;height:280px;background:var(--open-water);border:1px solid var(--rule-dark);border-radius:14px;
+    box-shadow:0 18px 50px rgba(0,0,0,.45);padding:18px 18px}
+.cc .top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.cc .srcchip{font:600 12px/1 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;padding:5px 8px;border-radius:6px;
+    background:rgba(166,200,255,.14);color:var(--haze)}
+.cc .meta{margin-left:auto;font-size:15px;color:var(--haze)}
+.cc .ttl{font-weight:600;font-size:21px;color:var(--paper);margin-bottom:12px}
+.msg{display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:18px;line-height:1.35;color:var(--sky)}
+.av{width:28px;height:28px;border-radius:50%;flex:none;font:700 11px/28px 'IBM Plex Sans',sans-serif;text-align:center;color:#001141;background:var(--haze)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.tile{height:62px;border-radius:8px;background:#0a2a86;display:grid;place-items:center;font:600 16px/1 'IBM Plex Sans',sans-serif;color:var(--haze)}
+.tile.on{box-shadow:inset 0 0 0 2px var(--foam);color:var(--foam)}
+.guess{font-weight:600;font-size:21px;line-height:1.35;color:var(--storm)}
+.grid{position:absolute;left:780px;top:430px;width:1050px;height:530px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:22px}
+.pane{background:var(--open-water);border:1px solid var(--rule-dark);border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45);display:flex;flex-direction:column}
+.pane .bar{height:50px;flex:none;display:flex;align-items:center;gap:14px;padding:0 18px;background:#00145a;border-bottom:1px solid var(--rule-dark)}
+.pane .bar .nm{font-weight:600;font-size:20px;color:var(--paper)}
+.pane .bar .role{font-size:17px;color:var(--haze)}
+.pane .bar .lock{margin-left:auto;display:flex;align-items:center;gap:8px;font-family:'Silkscreen',monospace;font-size:14px;letter-spacing:.1em;color:var(--watch)}
+.lock u{display:inline-block;width:12px;height:10px;border:2px solid var(--watch);border-radius:2px;position:relative;text-decoration:none;top:2px}
+.lock u::before{content:'';position:absolute;left:1px;top:-9px;width:6px;height:7px;border:2px solid var(--watch);border-bottom:none;border-radius:5px 5px 0 0}
+.pane .body{padding:22px 22px;font:21px/1.65 'IBM Plex Mono',monospace;color:var(--sky);white-space:pre}
+.pane .body .q{color:var(--paper)}
+.pane .body .a{color:var(--foam)}
+.pane .body .w{color:var(--haze)}
+</style>
+<body class="dark">
+<div class="lcol">
+  <div class="kick">When an incident hits</div>
+  <div class="hl">The truth<br>scatters.</div>
+  <div class="para">The conversation splits across Slack threads, a Teams chat, a Zoom bridge and DMs. Every responder's favorite harness adds a private session nobody else can see.</div>
+  <div class="stat"><div class="n">39%</div><div class="l">of professional developers use Claude Code at work</div><div class="src">JetBrains, Aug 2026</div></div>
+</div>
+<div class="illus">Illustration</div>
+<div class="strip">
+  <div class="cc" style="left:0;width:272px;transform:rotate(-1.4deg)">
+    <div class="top"><span class="srcchip">Slack thread</span><span class="meta">142 replies</span></div>
+    <div class="ttl">#inc-checkout</div>
+    <div class="msg"><span class="av" style="background:#78a9ff">RB</span><span>is it the CDN again?</span></div>
+    <div class="msg"><span class="av" style="background:#ff7eb6">DK</span><span>who has the origin?</span></div>
+  </div>
+  <div class="cc" style="left:292px;width:262px;transform:rotate(1.2deg)">
+    <div class="top"><span class="srcchip">Zoom</span><span class="meta">9 on the call</span></div>
+    <div class="ttl">Bridge call</div>
+    <div class="tiles"><div class="tile">RB</div><div class="tile on">MS</div><div class="tile">DK</div><div class="tile">AL</div><div class="tile">JP</div><div class="tile">+4</div></div>
+  </div>
+  <div class="cc" style="left:574px;width:230px;transform:rotate(-1deg)">
+    <div class="top"><span class="srcchip">Teams</span></div>
+    <div class="ttl">VP Engineering</div>
+    <div class="msg" style="font-size:20px">Any update? Customers are asking.</div>
+  </div>
+  <div class="cc" style="left:824px;width:226px;transform:rotate(1.6deg)">
+    <div class="top"><span class="srcchip">Direct message</span></div>
+    <div class="ttl">DK</div>
+    <div class="guess">my agent says scale the database?</div>
+  </div>
+</div>
+<div class="grid">
+  <div class="pane"><div class="bar"><span class="nm">Claude Code</span><span class="role">incident commander</span><span class="lock"><u></u>Private</span></div>
+    <div class="body"><span class="q">&gt; which region failed first?</span>
+<span class="a">●</span> eu-west-1, at 09:23.</div></div>
+  <div class="pane"><div class="bar"><span class="nm">Codex</span><span class="role">origin owner</span><span class="lock"><u></u>Private</span></div>
+    <div class="body"><span class="q">&gt; why are the targets failing?</span>
+<span class="a">●</span> v2.3.1 starts with a
+  DB pool size of 0.</div></div>
+  <div class="pane"><div class="bar"><span class="nm">Cursor</span><span class="role">backend</span><span class="lock"><u></u>Private</span></div>
+    <div class="body"><span class="q">&gt; did the CDN invalidation
+  cause this?</span>
+<span class="w">●</span> Checking the edge logs...</div></div>
+  <div class="pane"><div class="bar"><span class="nm">Windsurf</span><span class="role">database</span><span class="lock"><u></u>Private</span></div>
+    <div class="body"><span class="q">&gt; any connection errors?</span>
+<span class="w">●</span> Reading the pool metrics...</div></div>
+</div>
+</body>

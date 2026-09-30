@@ -25,7 +25,7 @@ mkdirSync(outDir, { recursive: true });
 
 const esc = (s = '') => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const css = `
-  html,body{margin:0;width:1920px;height:1080px;background:transparent;font-family:-apple-system,'SF Pro Display','Helvetica Neue',sans-serif}
+  html,body{margin:0;width:1920px;height:1080px;background:transparent;font-family:'IBM Plex Sans',-apple-system,'Helvetica Neue',sans-serif}
   .chapter{position:absolute;left:56px;bottom:56px;max-width:1200px;padding:22px 30px 24px;border-radius:16px;
            background:rgba(13,17,23,.86);box-shadow:0 0 0 1px rgba(240,246,252,.14),0 12px 40px rgba(0,0,0,.45)}
   .chapter .n{font:600 20px/1 ui-monospace,'SF Mono',monospace;color:#7ee2b8;letter-spacing:.04em;margin-bottom:10px}
@@ -58,19 +58,23 @@ const css = `
   .phone .tool{align-self:flex-start;font:500 14px/1 ui-monospace,monospace;color:#7ee2b8;background:#12261e;border:1px solid #1f6f4a;border-radius:10px;padding:8px 12px}
   .phone .a{align-self:flex-start;max-width:92%;background:#262c36;color:#e6edf3;border-radius:22px 22px 22px 6px;padding:14px 18px;font-size:18px;line-height:1.42}
   .phone .ill{margin-top:auto;text-align:center;color:#6e7681;font-size:13px}
-  .tag{position:absolute;left:36px;top:32px;display:flex;align-items:center;gap:14px;padding:14px 22px 14px 18px;border-radius:12px;
-       background:rgba(11,15,20,.9);box-shadow:0 0 0 1px rgba(126,226,184,.38),0 10px 30px rgba(0,0,0,.45)}
-  .tag i{width:10px;height:10px;border-radius:50%;background:#7ee2b8;box-shadow:0 0 0 4px rgba(126,226,184,.18)}
-  .tag .t{font-weight:650;font-size:30px;line-height:1.1;color:#f0f6fc;letter-spacing:-.005em}
-  .speed{position:absolute;right:36px;top:32px;padding:10px 16px;border-radius:999px;background:#e3b341;color:#0b0f14;
-         font:700 22px/1 ui-monospace,'SF Mono',monospace;letter-spacing:.02em;box-shadow:0 6px 20px rgba(0,0,0,.4)}
-  .note{position:absolute;right:36px;top:32px;padding:10px 16px;border-radius:10px;background:rgba(11,15,20,.88);color:#c9d1d9;
-        font:500 21px/1.2 -apple-system,sans-serif;box-shadow:0 0 0 1px rgba(240,246,252,.16)}
-  .callout{position:absolute;padding:12px 18px;border-radius:12px;background:#7ee2b8;color:#0b0f14;font:650 26px/1.15 -apple-system,sans-serif;
-           box-shadow:0 10px 30px rgba(0,0,0,.45);white-space:nowrap}
+  .tag{position:absolute;left:36px;top:32px;display:flex;align-items:center;gap:14px;padding:14px 22px 14px 18px;border-radius:10px;
+       background:rgba(0,17,65,.92);box-shadow:0 0 0 1px rgba(61,219,217,.45),0 10px 30px rgba(0,0,0,.45);font-family:'IBM Plex Sans',-apple-system,sans-serif}
+  .tag i{width:10px;height:10px;border-radius:50%;background:#3ddbd9;box-shadow:0 0 0 4px rgba(61,219,217,.2)}
+  .tag .t{font-weight:600;font-size:30px;line-height:1.15;color:#eef4ff}
+  .speed{position:absolute;right:36px;top:32px;padding:10px 16px;border-radius:999px;background:#f1c21b;color:#04122e;
+         font:600 22px/1 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.02em;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+  .note{position:absolute;right:36px;top:32px;padding:10px 16px;border-radius:8px;background:rgba(0,17,65,.9);color:#d0e2ff;
+        font:500 21px/1.2 'IBM Plex Sans',-apple-system,sans-serif;box-shadow:0 0 0 1px rgba(166,200,255,.3)}
+  .callout{position:absolute;padding:12px 18px;border-radius:10px;background:#3ddbd9;color:#001141;font:600 26px/1.2 'IBM Plex Sans',-apple-system,sans-serif;
+           box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:760px}
   .callout::after{content:'';position:absolute;width:0;height:0;border:12px solid transparent}
-  .callout.up::after{left:var(--ax,40px);top:-22px;border-bottom-color:#7ee2b8}
-  .callout.down::after{left:var(--ax,40px);bottom:-22px;border-top-color:#7ee2b8}
+  .callout.up::after{left:var(--ax,40px);top:-22px;border-bottom-color:#3ddbd9}
+  .callout.down::after{left:var(--ax,40px);bottom:-22px;border-top-color:#3ddbd9}
+  .callout.none::after{display:none}
+  .box{position:absolute;border:4px solid #3ddbd9;border-radius:8px;box-shadow:0 0 0 3px rgba(0,17,65,.55),0 0 24px rgba(61,219,217,.35)}
+  .mask{position:absolute}
+  .text{position:absolute;color:#eef4ff;font:600 28px/1.25 'IBM Plex Sans',-apple-system,sans-serif;text-shadow:0 2px 12px rgba(0,0,0,.6)}
   .label{position:absolute;padding:8px 14px;border-radius:8px;background:rgba(13,17,23,.8);color:#e6edf3;
          font:600 20px/1 -apple-system,sans-serif;box-shadow:0 0 0 1px rgba(240,246,252,.14)}`;
 
@@ -83,10 +87,15 @@ for (const it of items) {
   if (it.kind === 'speed') body = `<div class="speed">${esc(it.text)}</div>`;
   if (it.kind === 'note') body = `<div class="note">${esc(it.text)}</div>`;
   // A pointer label; x/y is the box's top-left, ax the arrow's offset inside it, dir up|down.
+  if (it.kind === 'box') body = `<div class="box" style="left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px${it.color ? ';border-color:' + it.color : ''}"></div>`;
+  if (it.kind === 'mask') body = `<div class="mask" style="left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px;background:${it.color || '#0d1117'}"></div>`;
+  if (it.kind === 'text') body = `<div class="text" style="left:${it.x}px;top:${it.y}px;${it.width ? 'width:' + it.width + 'px;' : ''}${it.size ? 'font-size:' + it.size + 'px;' : ''}${it.align ? 'text-align:' + it.align + ';' : ''}${it.color ? 'color:' + it.color : ''}">${esc(it.text)}</div>`;
   if (it.kind === 'callout') body = `<div class="callout ${it.dir || 'up'}" style="left:${it.x}px;top:${it.y}px;--ax:${it.ax ?? 40}px">${esc(it.text)}</div>`;
   // A full-frame slide written as its own HTML document (opaque).
   if (it.kind === 'html') {
-    await page.setContent(readFileSync(it.file, 'utf8'), { waitUntil: 'load' });
+    // By URL, so a slide can link the shared slide kit next to it; fonts must be ready before the shot.
+    await page.goto('file://' + resolve(it.file), { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(outDir, `${it.id}.png`) });
     continue;
   }
@@ -103,7 +112,8 @@ for (const it of items) {
   if (it.kind === 'labels') body = it.items.map((l) => `<div class="label" style="left:${l.x}px;top:${l.y}px">${esc(l.text)}</div>`).join('');
   // The chapter tag, centred: for a quad, where the four panes meet.
   if (it.kind === 'tagc') body = `<div class="tag" style="left:50%;top:calc(50% - 14px);transform:translate(-50%,-100%)"><i></i><span class="t">${esc(it.text)}</span></div>`;
-  await page.setContent(`<!doctype html><style>${css}</style>${body}`);
+  await page.setContent(`<!doctype html><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Silkscreen:wght@400;700&display=swap"><style>${css}</style>${body}`, { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: join(outDir, `${it.id}.png`), omitBackground: true });
 }
 await browser.close();

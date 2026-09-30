@@ -1,0 +1,355 @@
+{
+ "id": "v08-suggest-only-fix",
+ "voice": "af_heart",
+ "note": "Playbook entry v08-suggest-only-fix. Timeline: hook 0-5.8 (four stills), answer 5.8-11.8, demo 11.8-19.0, 19.0-23.5, 23.5-30.0, proof 30.0-40.0 (A to 32.567, B to 40.0), end card 40.0-48.0. Three lines sit on a later segment with a negative 'at' so each lands at its scene start plus 0.05 s without the builder's 0.25 s pad (plus Kokoro's ~0.5 s trailing silence) lengthening a scene; speech itself ends inside its own scene in every case.",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/hook-0.html",
+   "dur": 0.6
+  },
+  {
+   "kind": "slide",
+   "html": "slides/hook-1.html",
+   "dur": 1.8
+  },
+  {
+   "kind": "slide",
+   "html": "slides/hook-2.html",
+   "dur": 1.7
+  },
+  {
+   "kind": "slide",
+   "html": "slides/hook-3.html",
+   "dur": 1.7,
+   "vo": [
+    {
+     "at": -4.08,
+     "text": "The fix is agreed in a DM, applied from someone's laptop, and never written down.",
+     "note": "scene 1 line, lands at 0.02 s"
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "codex",
+   "from": "10:05:35.1",
+   "to": "10:05:47.0",
+   "speed": 2.5,
+   "dur": 6.0,
+   "noSpeedTag": true,
+   "crop": [
+    0,
+    0,
+    2232,
+    1255
+   ],
+   "vo": [
+    {
+     "at": 0.05,
+     "text": "In Landfall, any responder's own agent can suggest a fix, and people apply it."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Agents suggest",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "mask",
+     "x": 36,
+     "y": 104,
+     "w": 440,
+     "h": 42,
+     "color": "#001141",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "text",
+     "text": "Codex, in the origin owner's terminal",
+     "x": 50,
+     "y": 110,
+     "size": 24,
+     "color": "#d0e2ff",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "speed",
+     "text": "2.5x",
+     "from": 0,
+     "to": 4.76
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "codex",
+   "from": "10:05:47.0",
+   "to": "10:06:00.833",
+   "speed": 3,
+   "dur": 7.2,
+   "noSpeedTag": true,
+   "crop": [
+    0,
+    0,
+    2232,
+    1255
+   ],
+   "vo": [
+    {
+     "at": 0.05,
+     "text": "The origin owner's Codex suggests one fix in the room, with its blast radius and how to undo it."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "speed",
+     "text": "3x",
+     "from": 0,
+     "to": 4.59
+    },
+    {
+     "type": "mask",
+     "x": 1377,
+     "y": 702,
+     "w": 251,
+     "h": 37,
+     "color": "#0B1014",
+     "from": 3.95,
+     "to": 4.25
+    },
+    {
+     "type": "mask",
+     "x": 1377,
+     "y": 423,
+     "w": 251,
+     "h": 37,
+     "color": "#0B1014",
+     "from": 4.255,
+     "to": 7.2
+    },
+    {
+     "type": "box",
+     "x": 1640,
+     "y": 425,
+     "w": 200,
+     "h": 24,
+     "color": "#0f62fe",
+     "from": 4.6,
+     "to": 7.2
+    },
+    {
+     "type": "box",
+     "x": 1636,
+     "y": 518,
+     "w": 80,
+     "h": 26,
+     "color": "#0f62fe",
+     "from": 4.6,
+     "to": 7.2
+    },
+    {
+     "type": "box",
+     "x": 80,
+     "y": 644,
+     "w": 1500,
+     "h": 34,
+     "color": "#3ddbd9",
+     "from": 4.6,
+     "to": 7.2
+    }
+   ],
+   "note": "Masks: A (Calling layout) covers output frames 119 to 127 and B (Called layout) from frame 128, measured on draft 1, where the Called redraw lands one frame earlier than the entry's simulation (frame 128, not 129). Callout boxes tightened to the measured ink so the 4 px border does not cross the neighbouring lines. QA 2026-09-30: 'to' is 10:06:00.833 (414 clip frames, 138 at 3x) instead of 10:06:00.9 (416 frames, 138.67): with the fractional frame count the builder's hold came up one frame short of the segment's background, so the last frame of scene 3 showed only the overlays on the plain ground. The frozen frame is the same source frame as before. Boxes are rendered content-box (outer = w+8, h+8), so 'Blast radius:' w 200, 'Undo:' [1636,518,80,26] and the answer box x 80 centre the outlines on the measured ink."
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:06:24",
+   "to": "10:06:42",
+   "speed": 4,
+   "dur": 4.5,
+   "crop": [
+    1890,
+    1020,
+    990,
+    557
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "People make the call",
+     "from": 0,
+     "to": 4.5
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "shell",
+   "from": "10:06:51",
+   "to": "10:07:35.033",
+   "speed": 8,
+   "dur": 6.5,
+   "noSpeedTag": true,
+   "crop": [
+    0,
+    0,
+    1600,
+    717
+   ],
+   "note": "shelltight [0,0,1600,900] composited 110 px lower: this crop keeps the 1.2x scale and the builder centres it, so the text starts 110 px down on the terminal-background fill; the shell's content ends at stream y 380. Two terminal-background masks fill the bands above and below the terminal (and hide the render's rounded top-left corner), so the frame reads as one terminal. The DB_POOL_MAX=20 box moved to x 984 (measured: the text spans output x 992 to 1296). QA 2026-09-30: 'to' is 10:07:35.033 (1320 clip frames, 165 at 8x) so the freeze is not one frame short (the last frame had shown only the masks and highlights); the top band mask is 140 px to cover the rest of the render's rounded corner (a faint sliver at x 0-2, y 128-135); the first text ink starts at y 148.",
+   "vo": [
+    {
+     "at": -4.45,
+     "text": "The incident commander makes the call: config fix, not rollback.",
+     "note": "scene 4 line, lands at scene 4 start plus 0.05 s"
+    },
+    {
+     "at": 0.05,
+     "text": "Landfall never approves or executes a change. A person applies it, in their own shell."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 0,
+     "w": 1920,
+     "h": 140,
+     "color": "#0B1014"
+    },
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 968,
+     "w": 1920,
+     "h": 112,
+     "color": "#0B1014"
+    },
+    {
+     "type": "tag",
+     "text": "A person applies it, outside Landfall",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "speed",
+     "text": "8x",
+     "from": 0,
+     "to": 5.49
+    },
+    {
+     "type": "box",
+     "x": 30,
+     "y": 314,
+     "w": 290,
+     "h": 42,
+     "color": "#f1c21b",
+     "from": 5.5,
+     "to": 6.5
+    },
+    {
+     "type": "box",
+     "x": 984,
+     "y": 358,
+     "w": 312,
+     "h": 42,
+     "color": "#24a148",
+     "from": 5.5,
+     "to": 6.5
+    },
+    {
+     "type": "box",
+     "x": 30,
+     "y": 490,
+     "w": 186,
+     "h": 42,
+     "color": "#0f62fe",
+     "from": 5.5,
+     "to": 6.5
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bp",
+   "from": "10:14:00.5",
+   "to": "10:14:08.133",
+   "speed": 3,
+   "crop": [
+    1880,
+    488,
+    1000,
+    563
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Recorded as applied",
+     "from": 0,
+     "to": 2.533
+    }
+   ],
+   "note": "QA 2026-09-30: 'to' is 10:14:08.133 (228 clip frames, 76 at 3x) instead of 10:14:08.2 (230 frames, 76.67), so the segment's last frame is footage, not the plain ground. The last shown source frame is unchanged. Segment B gains the frame back (dur 7.466), so scene 6 is still 10.0 s and the end card still starts at 40.0 s."
+  },
+  {
+   "kind": "footage",
+   "stream": "bp",
+   "from": "10:14:09.0",
+   "to": "10:14:16.433",
+   "speed": 1,
+   "dur": 7.466,
+   "crop": [
+    1880,
+    87,
+    1000,
+    563
+   ],
+   "vo": [
+    {
+     "at": -2.483,
+     "text": "Then they record it as applied, in the room.",
+     "note": "scene 6 line 1, lands at scene 6 start plus 0.05 s"
+    },
+    {
+     "at": 0.083,
+     "text": "One record on the incident: which agent suggested it, what a person did, who recorded it, and when.",
+     "note": "lands at 32.617 s, as before (B now starts at 32.533)"
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Recorded as applied",
+     "from": 0,
+     "to": 1.967
+    },
+    {
+     "type": "box",
+     "x": 150,
+     "y": 776,
+     "w": 1700,
+     "h": 110,
+     "color": "#0f62fe",
+     "from": 0,
+     "to": 7.466
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/end.html",
+   "dur": 8.0,
+   "vo": [
+    {
+     "at": 0.05,
+     "text": "Landfall. The shared context layer for live incidents."
+    }
+   ]
+  }
+ ]
+}

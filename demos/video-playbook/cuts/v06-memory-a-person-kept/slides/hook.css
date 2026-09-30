@@ -1,0 +1,18 @@
+/* v06 hook art: two plain incident cards and an unchecked agent note (an illustration, no product UI). */
+.brand{position:absolute;left:120px;top:76px;display:flex;align-items:center;gap:14px;font:400 20px/1 var(--font-wordmark);letter-spacing:.22em;color:var(--haze)}
+.brand b{width:16px;height:16px;border:2px solid var(--foam);border-radius:4px;transform:rotate(45deg)}
+.copy{position:absolute;left:120px;top:0;bottom:0;width:760px;display:flex;flex-direction:column;justify-content:center;gap:30px}
+.copy .headline{font-size:76px;max-width:none;color:var(--paper)}
+.copy .sub{font-size:34px;color:var(--haze);max-width:none}
+.inc{position:absolute;left:930px;width:500px;background:var(--open-water);border:1px solid var(--rule-dark);border-radius:16px;padding:26px 30px;box-shadow:0 22px 60px rgba(0,0,0,.45)}
+.inc .hd{display:flex;align-items:center;gap:14px}
+.inc .when{font:400 16px/1 var(--font-display);letter-spacing:.12em;text-transform:uppercase;color:var(--haze)}
+.inc .t{margin-top:14px;font-weight:700;font-size:34px;color:var(--paper)}
+.inc .ok{margin-left:auto;font:600 18px/1 var(--font-body);padding:7px 12px;border-radius:6px;background:var(--all-clear);color:var(--deep-sea)}
+.bars{margin-top:22px;display:flex;flex-direction:column;gap:14px}
+.bars i{display:block;height:14px;border-radius:7px;background:rgba(166,200,255,.34)}
+.blank{margin-top:22px;height:98px;border:2px dashed rgba(166,200,255,.4);border-radius:10px}
+.note{position:absolute;left:1470px;top:626px;width:330px;padding:18px 20px 20px;border:3px dashed var(--watch);border-radius:10px;background:rgba(0,17,65,.7)}
+.note .nh{font:400 16px/1.2 var(--font-display);letter-spacing:.1em;text-transform:uppercase;color:var(--watch)}
+.note .nb{margin-top:14px;display:flex;align-items:center;gap:12px;font:500 23px/1.2 var(--font-mono);color:var(--paper);white-space:nowrap}
+.note .nb u{flex:none;width:22px;height:22px;border:2px solid var(--haze);border-radius:4px;text-decoration:none}
