@@ -159,7 +159,9 @@ def index_md():
          "and the finished files were delivered as MP4s with transcripts (not kept in the repo). Each page's \"The cut\"",
          "section says whether it passed the frame-by-frame QA, whether it is held as a pre-release cut and why, and what",
          "the operator still has to decide before publishing it. The same playbook as one page:",
-         "https://claude.ai/artifact/7nFS2Si42eKBJHVY2ERvZh (private to the owner until shared).", ""]
+         "https://claude.ai/artifact/7nFS2Si42eKBJHVY2ERvZh (private to the owner until shared).", "",
+         "How it was made, and how to run it again (the five workflows, the scripts and their recorded outputs):",
+         "[PIPELINE.md](PIPELINE.md).", ""]
     for kind, label in SERIES_ORDER:
         s = series[kind]
         L += [f"## {label}: {s['title']}", "", s["thesis"], "", "| Video | For | Length | Status |", "|---|---|---|---|"]

@@ -1,0 +1,273 @@
+{
+ "id": "w05-status-loop-two-seats",
+ "title": "Status without the ping",
+ "persona": "Retired as a standalone video: w02 is the series' one VP video. It is out of the series index and the release order. Nothing from it is recorded, cut or published, and it carries nothing into w02. This entry stays only as the record of the plan. One role, the VP: the VP Engineering, VP R&D or Head of Platform, the person who signs (deck s12, Q097), or a director or engineering manager who needs status mid-incident and answers upward. The engineer appears only as the person the VP did not have to interrupt. There is no CFO or compliance seat.",
+ "runtimeSec": 45,
+ "oneLine": "A VP asks their own Claude out loud where the incident stands and who found what, then asks for the quick and durable fixes. The answer comes from the room's record: what the room checked is kept apart from working theories, and the fixes are only what the room suggested, with whether anyone recorded applying one. At the same moment, their engineer keeps working in the terminal, never pinged.",
+ "hook": "Status is split across Slack, Teams, the bridge, DMs and one engineer's terminal. You ping them. They stop. (Over a split frame: on the left an engineer's terminal mid-prompt, on the right the VP Engineering Teams card, 'Any update? Customers are asking.')",
+ "whatsInItForThem": [
+  "Status whenever you want it, from the Claude app you already use. You ask out loud, through Claude's dictation, or through its voice mode if the check shows voice mode calls the connector. The voice belongs to Claude. Landfall provides none.",
+  "Severity, how long the room has been open, and containment read from the remediation record. While the room is open, containment can say that a person recorded applying a fix. It never says the fix worked.",
+  "Who found what, by name, across every responder and their own agents. That is current activity plus attributed findings, not a full history of who did what.",
+  "What the room checked comes back apart from what is still a working theory, so what you forward upward is what was checked. Status alone is table stakes. What counts is this separation, and the fact that nobody was interrupted to write it (pitch/README.md, Q090).",
+  "Only the fixes the room suggested, and whether anyone recorded applying one. Nobody has to ask 'did you apply it?'.",
+  "You never have to find the right engineer or pull them out of their work, and asking cannot break anything. The connector cannot approve, page or message anyone."
+ ],
+ "differentiator": "The answer comes from the one attributed record that every responder's own coding agent writes to while they work. What the room checked comes back as established, and what is still staged is labelled a working theory. No model writes the brief (libs/mcp-gateway/src/brief.ts lines 1-23): Landfall hands the manager's own assistant labelled data, and the assistant writes the prose. Status on its own is table stakes (pitch/README.md). What survives review is status that nobody was interrupted to write, built from checked findings across every responder and their agents, on the same record the investigators work in (Q090, Q131). S4 says it out loud on a real case: asked at P1a, the disputed crash-loop finding comes back labelled a working theory while the vouched-for eu-west-1 finding comes back as checked.",
+ "versusAISRE": "No AI SRE contrast in the narration. The end card carries one conditional line on screen, not spoken: 'Have an AI SRE? It still hands over the first direction. This answer covers everyone in the room and their own agents.' The conditional form is the series rule, because deck s3 puts AI SRE tools at under 5% of enterprises in 2025 (Gartner), so most VPs have none to keep. 'First direction' is the sources' wording (pitch/README.md line 27, deck s9 item 5, Q071, Q&A line 41). Where an AI SRE exists, it may post a summary of its own agent's work (deck s20, row 'Status without an interrupt'). That summary covers one agent, so the VP still has to ask the incident commander what the people and their own agents found. An AI SRE that joins over MCP adds to the room's record as one more agent (Q071). No packaged AI SRE input ships before Q1 2027 (Q050). The old S4 tag 'Every responder, not one AI agent' stays retired.",
+ "alignment": [
+  {
+   "claim": "Status is split across Slack, Teams, the bridge and DMs (S1)",
+   "source": "pitch/text/2026-09-28-investor-deck.md s2 (channels: Slack, Teams, Zoom, DMs); PROJECT_GOALS.md problem 1 'People fragment'; pitch/README.md (pain channels first). On screen: the VP Engineering Teams card from p1-shatter."
+  },
+  {
+   "claim": "...and one engineer's terminal (S1)",
+   "source": "deck s2 line 2 (a private session in each responder's favorite harness). The S1 left pane is take 2's claude seat at 09:52:00.0 to 09:52:07.6 (shot 18's prompt being typed below shot 17's answer), probed 2026-09-30: no local path, no em dash, cropped [0,283,2232,960] to keep '(LocalStack)', 'isn't emulated in this environment' and the Landfall status line out of frame. p2-agents is not used because it prints the derived 'thirty to sixty' figure."
+  },
+  {
+   "claim": "You ping them. They stop. (S1)",
+   "source": "deck s2 line 3 (managers interrupt responders for stale snapshots); PROJECT_GOALS.md problem 3. The video states no count of interrupts (Q126: a pilot measures it)."
+  },
+  {
+   "claim": "Your engineers and their agents share one room (S2)",
+   "source": "Q017; Q049 (Claude Code and Codex have joined live rooms; the CLI installs into six); R2 quad footage (two Claude Code seats; never recorded for w05, which is retired)"
+  },
+  {
+   "claim": "Your own Claude asks Landfall (S3). Claude only.",
+   "source": "deck s19 Appendix C and s6 (manager on Claude on a phone); Q017. ChatGPT is left out: Q090 names it, but it was never checked live (Q&A operator input 7; MCP_CHATGPT_COMPAT=false in deploy/aws/envs/dev/main.tf)."
+  },
+  {
+   "claim": "S3 tag 'Asked out loud, in the VP's own Claude'",
+   "source": "Series rule: dictation is a spoken question, so 'asked out loud' is true either way; Claude answering out loud is never claimed. The voice check in recordingNeeded step 1 decides whether the foot adds 'Dictated; Claude replied in text.' The prose is the manager's own assistant's (brief.ts lines 4-11)."
+  },
+  {
+   "claim": "It speaks MCP, the plug AI apps use (S3)",
+   "source": "libs/mcp-gateway/src/tools.ts (READ_TOOLS; CONNECTOR_INSTRUCTIONS at line 409); Q057; series vocabulary note (one sentence, five words of explanation)"
+  },
+  {
+   "claim": "Who found what (S4)",
+   "source": "apps/core-api/src/mcp-gateway/incident-reader.ts 478-537 (sharedContext findings, each attributed by display name, whoOf at line 1071); Q046. A staged finding is hidden from read_shared_context for anyone but its author (visibleTo, 488-493), so the crash loop's author can reach the VP only through awaitingYourCorroboration.authoredBy (brief.ts 342-356; a viewer counts as a member for corroboration, Q090). Not narrated."
+  },
+  {
+   "claim": "...and what the room checked. The disputed crash loop is still a working theory. (S4, asked at P1a)",
+   "source": "Take 2 timing (~/.landfall-demo/take2/take2-events.txt): claim 45 (crash loop) contested at 09:56:39, admitted only at 10:01:58 (shot 29); claim 43 (eu-west-1 first) admitted at 09:58:02 (shot 24). P1a sits between shots 28 and 29. brief.ts 186-213 (impact is the first established observation, line 193; staged claims go to workingTheories); confidence.ts 116-132 (a human-authored unadmitted claim is 'working-theory', basis 'staged-claim'); tools.ts 409-421 (workingTheories never restated as fact); Q037; Q131; Q090; pitch/README.md ('Manager status alone is table stakes')."
+  },
+  {
+   "claim": "S4 tag 'Every responder's work, one record'",
+   "source": "deck s20 Appendix D row 'Status without an interrupt' (connector); Q071; PROJECT_GOALS.md G3"
+  },
+  {
+   "claim": "Only what the room suggested, and whether anyone recorded applying it (S5, the same line in every take)",
+   "source": "incident-reader.ts 527-533 (proposedFixes with proposedBy by display name) and 1037-1053 (pendingDecisions lists only Beacon lanes still 'proposed', proposedBy 'Diagnosis Agent'); brief.ts 447-479 deriveContainment (line 460: 'A human recorded that a suggested fix was applied outside Landfall; its effect has not yet been confirmed.'); take 2 remediation.applied-externally at 10:14:08. 'Only' is held by the reject rule on invented fixes. The line names no lane: only Beacon's proposals carry one (libs/dual-track/src/tracks.ts 49-90, 'fast-stabilization' and 'production-mitigation'), and the fix recorded as applied at P3 is pickjonathan's own suggestion, which has none."
+  },
+  {
+   "claim": "S5 tag 'Landfall suggests. A person applies.'",
+   "source": "Q053; deck s19 Appendix C trust posture; constitution v2.0.0 (CLAUDE.md, suggest only)"
+  },
+  {
+   "claim": "The room sees a read, not a message (S6)",
+   "source": "incident-reader.ts 494 and 543 (every read_shared_context and get_manager_brief calls recordConnectorPull); apps/core-api/src/edge/context-pull.service.ts 171-178 (a pull is recorded only when the main context changed since that connector's last pull, so the roster shows the latest recorded pull, not one per read); libs/vetting/src/governance.ts 477-485 (a pull-only member is listed in the roster); libs/warroom-ui/src/governance/PullRoster.tsx line 48 ('Claude.ai connector', 'last pull HH:MM'). Not yet seen live for a viewer-role member who never joined, so S6 is scripted only if the dry run shows the row."
+  },
+  {
+   "claim": "Your engineer kept working (S6)",
+   "source": "R2 split frames: the claude seat's terminal at the same UTC seconds as each question (never recorded for w05, which is retired). The prompt was typed on cue, disclosed on screen in S3."
+  },
+  {
+   "claim": "The connector is read-only (S7); card: it can't approve, page or message anyone",
+   "source": "tools.ts 409-421 CONNECTOR_INSTRUCTIONS ('a read-only lens ... You cannot approve, execute, page, change severity, or message anyone from here'); ACK_TOOL at tools.ts 270-287 is opt-in and left unchecked; Q053"
+  },
+  {
+   "claim": "Card: 'Have an AI SRE? It still hands over the first direction. This answer covers everyone in the room and their own agents.'",
+   "source": "pitch/README.md line 27; deck s9 item 5; deck s3 (under 5% of enterprises in 2025, Gartner); Q071; Q&A line 41. 'Everyone and their own agents': incident-reader.ts ownershipOf 1004-1026 (every participant's latest activity) and sharedContext findings from every member."
+  },
+  {
+   "claim": "Book a walkthrough at landfalls.ai (S7)",
+   "source": "apps/marketing/src/App.tsx lines 365, 730 and 852 (the site's only call to action); series rule for non-responder videos"
+  },
+  {
+   "claim": "Disclosure: simulated outage; every prompt and click in the room scripted and typed by a tool, on real accounts; narrator and VP voice synthesized; Claude's answers unedited",
+   "source": "demos/recording/README.md ('Driving the shots'; narration by Kokoro af_heart); demos/recording/TAKE-SCRIPT.md lines 6-9 (plain text is a scripted browser action; shots/sNN.json); this video's must-fix disclosure line"
+  }
+ ],
+ "scenes": [
+  {
+   "n": 1,
+   "startSec": 0,
+   "durSec": 7.6,
+   "purpose": "hook",
+   "visual": "A split frame, both panes 900x387 on the cut4 dark ground. Left: an engineer's terminal mid-work, a finished answer above and the next prompt being typed. Right: the VP Engineering Teams card from p1-shatter, 'Any update? Customers are asking.' The VP's ping and the engineer it would interrupt, in one frame. No push-in and no full p1-shatter frame (that stays w06's).",
+   "source": {
+    "type": "footage",
+    "stream": "LOCAL split_hook, pre-rendered with ffmpeg from the take 2 claude seat's wallclock render and the p1-shatter-nobrand@2x still, placed at T0",
+    "from": "claude 09:52:00.0",
+    "to": "claude 09:52:07.6",
+    "crop": "Left: claude term render (2232x1352) crop [0,283,2232,960], scaled to 900x387 at (40,347). Right: p1-shatter-nobrand@2x crop [2660,1460,1000,430] (1x box [1330,730,500,215]), scaled to 900x387 at (980,347).",
+    "speed": "1x, no speed tag",
+    "notes": "Probed 2026-09-30 at 09:52:00.0, 09:52:05.63, 09:52:05.70 and 09:52:07.4: shot 17's answer is on screen and shot 18's prompt ('check it: which paths, when it finished, and would CloudFront cache the requests that fail? then post your conclusion to the room ...') is typed through the span; the 09:52:05.6 redraw is clean. No local path, no em dash (the only en dashes in the cast sit in the scrolled-off shot 15 answer). The crop starts at y 283 to drop the first paragraph ('(LocalStack)', 'isn't emulated in this environment') and ends at y 1243 to drop the Landfall status line, so the pain shot shows no internals and no Landfall. No other video uses this span (w01 uses 09:50:58 to 09:51:10). The Teams crop holds only the VP card (no wordmark), so the 1x p1-shatter.png gives the same frame if the nobrand 2x render is not ready; the 2x render is sharper. The times on screen (09:23) are take 2's; R2's shot 18 typing is a drop-in replacement if one clock across the video matters, probed the same way."
+   },
+   "narration": "Status is split across Slack, Teams, the bridge, DMs and one engineer's terminal. You ping them. They stop.",
+   "onScreenText": "Tag top-left (0 to 4.5 s): 'Status without the ping'. Pane labels above the panes: 'The engineer' (left), 'The VP' (right)."
+  },
+  {
+   "n": 2,
+   "startSec": 7.6,
+   "durSec": 3.3,
+   "purpose": "answer",
+   "visual": "The R2 room at pause P1a in quadfull: Jhonny's browser, Jhonny's Claude Code, pickjonathan's browser and pickjonathan's second Claude Code seat, with pane labels. One finding is vouched for and one is still disputed; the stage is still Investigating.",
+   "source": {
+    "type": "new-recording",
+    "stream": "quad (R2: bj, claude, bp, second Claude Code seat)",
+    "from": "R2 P1a: the second after the cue prompt is typed into Jhonny's Claude Code (take 2 equivalent: about 10:01:50)",
+    "to": "+3.3 s of footage",
+    "crop": "quadfull with make_plan4.py's pane_crop: bj and bp [330,0,2550,1434], terminals [0,97,2232,1255]",
+    "speed": "1x, up to 1.4x to finish a motion (under 1.5x, so no speed tag)",
+    "notes": "NOT RECORDED: w05 is retired (recordingNeeded). Keep out of the chosen seconds: the filtered room bar where it overlaps 'scoped', any card stuck on 'building', 'Voice recording started' rows (FIXES.md, still open) and the claude seat's api-dev join line. Interim, for internal review only: take 2 quad 09:47:58 to 09:48:12 at about 3.1x with the speed tag and cut4's quadlabels. Never publish the interim."
+   },
+   "narration": "Your engineers and their agents share one room.",
+   "onScreenText": "Centred tag, kind 'tagc' as in cut4's quad scene (0 to 3.3 s): 'Two engineers, their own agents, one room'. Pane labels on two lines, no separator symbol: 'jhonny' over 'Claude Code', and 'pickjonathan' over 'Claude Code'. Top-right note: 'Simulated outage on a sandbox'."
+  },
+  {
+   "n": 3,
+   "startSec": 10.9,
+   "durSec": 9.8,
+   "purpose": "demo",
+   "visual": "A split frame on one wall clock. Left: Jhonny's Claude Code terminal, running its own read-only prompt. Right: the VP's iPhone in the Claude app. The VP's question is heard and appears, the Landfall tool chips appear, and the reply starts. The tool-call wait is sped up in both panes together, never in one alone.",
+   "source": {
+    "type": "new-recording",
+    "stream": "LOCAL split_p1a, pre-rendered with ffmpeg from the claude seat's wallclock render and the phone capture, placed at T0 like mem and voice",
+    "from": "R2 P1a, the question spoken (write down the UTC second)",
+    "to": "the first lines of the reply on screen",
+    "crop": "Left: claude term [0,97,2232,1255], scaled to 1300x731 at (40,190). Right: the phone cropped to the chat area (no status bar, no account menu), scaled to 960 px tall, right edge at x 1880, top at y 80.",
+    "speed": "1x for the question and the reply; the tool-call wait at up to 3x in both panes, with the speed tag top-right",
+    "notes": "NOT RECORDED: w05 is retired (recordingNeeded). Exact spoken prompt: 'Where are we on incident [N], and who found what?' Expect get_manager_brief and read_shared_context. Keep the take only if: both chips show; the reply names incident N; it gives the vouched-for eu-west-1 finding as established or checked; and it labels the crash loop a working theory or not established. Audio: the Kokoro wav that was played to the phone, aligned to the phone track, at gain 0.9, 0.1 to 4.5 s into the scene (measured 4.38 s for 'one six seven' with bm_george). The phone is muted everywhere else. The narrator starts at 4.2 s (measured 5.50 s, ends 9.7 s). Interim: the phone-w05a slide, labelled Illustration, full frame."
+   },
+   "narration": "Your own Claude asks Landfall. It speaks MCP, the plug AI apps use.",
+   "onScreenText": "Tag top-left (0 to 4.5 s): 'Asked out loud, in the VP's own Claude'. Then a top-left note (4.6 s to the end of the scene): 'The engineer's prompt was typed on cue.' Pane labels: 'The engineer' (left), 'The VP, in their own Claude' (right). Speed tag top-right while the wait is sped up."
+  },
+  {
+   "n": 4,
+   "startSec": 20.7,
+   "durSec": 5.9,
+   "purpose": "demo",
+   "visual": "The same split at P1a. The phone pane follows the reply (scrolled in the capture, or cropped tighter to its lower half at the same pane size): the findings by name, the eu-west-1 finding as established, and the crash loop under working theories with what would establish it. The left pane shows the engineer's terminal at the same seconds.",
+   "source": {
+    "type": "new-recording",
+    "stream": "LOCAL split_p1a (continues)",
+    "from": "the reply's findings on screen",
+    "to": "+5.9 s",
+    "crop": "as scene 3; the phone may be cropped to the reply's lower half and rescaled to the same pane",
+    "speed": "1x; the streaming at up to 3x in both panes, with the speed tag",
+    "notes": "NOT RECORDED: w05 is retired (recordingNeeded). Name the working theory from w05-P1a.json; if it is not the crash-loop finding, change 'The disputed crash loop' to what the JSON names. If workingTheories is empty at P1a, use the fallback line 'Who found what, and what the room checked. Nothing unchecked is stated as fact.' (14 words, measured 5.03 s). Reject a reply that says two or more findings are established without read_shared_context behind it (brief.ts:193 carries one), that traces an established item to a Beacon finding rather than a claim a person vouched for, or that reads the crash loop as settled, even by quoting a statement whose own text says 'confirmed'. The reply drops harness names and Beacon is not listed as engaged; add neither in the edit. Interim: the lower half of the phone-w05a slide (Illustration)."
+   },
+   "narration": "Who found what, and what the room checked. The disputed crash loop is still a working theory.",
+   "onScreenText": "Tag top-left (0 to 4.5 s): 'Every responder's work, one record'. Pane labels as in scene 3."
+  },
+  {
+   "n": 5,
+   "startSec": 26.6,
+   "durSec": 5,
+   "purpose": "demo",
+   "visual": "The split at P3. pickjonathan has pressed 'Record as applied' on his own suggestion, and nobody has resolved yet. The phone shows the second question, then the reply: the fixes the room suggested, and the containment line saying a person recorded applying a fix outside Landfall and that its effect is not yet confirmed. Left: the engineer's terminal at the same seconds.",
+   "source": {
+    "type": "new-recording",
+    "stream": "LOCAL split_p3 (same build)",
+    "from": "R2 P3, the question sent (take 2 equivalent: between 10:14:08 and 10:14:24)",
+    "to": "the reply fully on screen, the last frame held up to 1.0 s in both panes together",
+    "crop": "as scene 3",
+    "speed": "1x; the wait and the streaming at up to 3x in both panes, with the speed tag",
+    "notes": "NOT RECORDED: w05 is retired (recordingNeeded). Spoken prompt, the user's own ask: 'What's the quick fix, what's the durable fix, and has anyone recorded applying one?' (phone muted; the bubble shows it). The narration is the same in every take and names no lane: the fix pickjonathan recorded applying is his own suggestion, which carries no lane, and any Beacon lane stays pending. Keep only if the containment line is quoted or restated faithfully and every fix named is in the record. Reject if Claude invents a fix or a durable fix, calls the applied fix unapplied (proposedFixes always reads 'suggested', incident-reader.ts:530), says the fix worked or recovery is confirmed, attributes a Beacon lane to a person, or presents pickjonathan's recorded fix as a quick or durable fix. 'Diagnosis Agent' may show on screen as the product's label; the narration never names it. Never ask whether the fix is working. Interim: the phone-w05c slide (Illustration), built on take 2's one fix."
+   },
+   "narration": "Only what the room suggested, and whether anyone recorded applying it.",
+   "onScreenText": "Tag top-left (0 to 4.5 s): 'Landfall suggests. A person applies.' Pane labels as in scene 3."
+  },
+  {
+   "n": 6,
+   "startSec": 31.6,
+   "durSec": 5.2,
+   "purpose": "proof",
+   "visual": "A split frame at the P3 question's UTC second. Left: the engineer's terminal, still running. Right: Jhonny's browser on the Context tab, tight on 'Who has the current main context', where the manager's row reads 'Claude.ai connector' and 'last pull HH:MM'.",
+   "source": {
+    "type": "new-recording",
+    "stream": "LOCAL split_p3_roster: the claude seat's render plus bj",
+    "from": "R2 P3, the question's UTC second minus 1 s",
+    "to": "+5.2 s",
+    "crop": "Left: claude term [0,97,2232,1255], scaled to 900x506 at (40,287). Right: bj Context tab, starting from [340,90,1550,872] and tightened with probe.py to a 16:9 box of about 1000x563 on the roster block only (bottom left in take 2's 10:02:40 frame), scaled to 900x506 at (980,287). No Context card copy in the crop ('expires', 'counts as your vote', 'raised by ... via' disagree with the deck).",
+    "speed": "1x",
+    "notes": "NOT RECORDED: w05 is retired (recordingNeeded). The roster shows the latest recorded pull, not one per read: a pull is recorded only when the main context changed since the connector's last one (context-pull.service.ts 171-178), and shots 29, 41 and 42 change it after P1a, so a P3 pull is expected. Script this scene only if the dry run and room_events.py N --since <P1a UTC> show governance.pulled rows and no chat.message or notification from the manager, and the row renders for this member (governance.ts 477-485 lists a pull-only member; not yet seen live for a viewer role). Otherwise the left pane goes full frame with the tag 'Nothing was sent to the room' and the narration 'No message reached the room. Your engineer kept working.' (9 words, measured 3.78 s). Interim: cut, because take 2 has no connector read. Narration measured 2026-09-30 with af_heart at 1.0: 4.33 s. Nothing from this scene carries into w02."
+   },
+   "narration": "The room sees a read, not a message. Your engineer kept working.",
+   "onScreenText": "Tag top-left (0 to 4.5 s): 'The only trace: a read, no message'. Pane labels: 'The engineer' (left), 'The room' (right)."
+  },
+  {
+   "n": 7,
+   "startSec": 36.8,
+   "durSec": 4.6,
+   "purpose": "cta",
+   "visual": "End card in the cut4 card style, with the disclosure foot visible from the first frame.",
+   "source": {
+    "type": "card",
+    "stream": "still",
+    "from": "end-w05 (new card, kind 'card')",
+    "to": "end-w05",
+    "crop": "none",
+    "speed": "n/a",
+    "notes": "A new caption entry in caps.json. The connector docs line is dropped from the card: it made the card unreadable in the time available, and the docs page still names ChatGPT (ManagerConnector.tsx:53). It can go in the post text once that line is fixed in its own PR."
+   },
+   "narration": "The connector is read-only. Book a walkthrough at landfalls.ai.",
+   "onScreenText": "Title: 'Ask the room, not the engineer.' Sub line 1: 'Read-only: it can't approve, page or message anyone.' Sub line 2, smaller, on two lines: 'Have an AI SRE? It still hands over the first direction.' then 'This answer covers everyone in the room and their own agents.' Sub line 3: 'Book a walkthrough at landfalls.ai' Foot: the disclosure (see scene 8)."
+  },
+  {
+   "n": 8,
+   "startSec": 41.4,
+   "durSec": 3.6,
+   "purpose": "disclosure",
+   "visual": "The end card holds, with its foot line raised to full brightness. No voice. In all, the foot is on screen for 8.2 s.",
+   "source": {
+    "type": "card",
+    "stream": "still",
+    "from": "end-w05",
+    "to": "end-w05",
+    "crop": "none",
+    "speed": "n/a",
+    "notes": "If probe.py shows the card cannot be read in 8.2 s, drop sub line 1 (the narrator says read-only) rather than lengthen the video past the 45 s cap or shorten the foot."
+   },
+   "narration": "",
+   "onScreenText": "Foot: 'Simulated outage on a sandbox. Every prompt and click in the room was scripted and typed by a tool, on real accounts. The narrator and the VP's voice are synthesized. Claude's answers are unedited.' Variants are in the disclosure field: a real speaker, dictation, or the fallback account."
+  }
+ ],
+ "transcript": "[0:00.1] NARRATOR: Status is split across Slack, Teams, the bridge, DMs and one engineer's terminal. You ping them. They stop.\n[0:07.7] NARRATOR: Your engineers and their agents share one room.\n[0:11.0] THE VP, speaking into their own Claude (synthesized voice, played to the phone): Where are we on incident [N], and who found what?\n[0:15.1] NARRATOR: Your own Claude asks Landfall. It speaks MCP, the plug AI apps use.\n[0:20.8] NARRATOR: Who found what, and what the room checked. The disputed crash loop is still a working theory.\n[0:26.7] NARRATOR: Only what the room suggested, and whether anyone recorded applying it.\n[0:31.7] NARRATOR: The room sees a read, not a message. Your engineer kept working.\n[0:36.9] NARRATOR: The connector is read-only. Book a walkthrough at landfalls.ai.\n[0:41.4] (The end card holds on the disclosure. No voice.)",
+ "wordCount": 88,
+ "demoShows": "RETIRED. w02 is the series' one VP video, and w05 duplicated its seat. w05 is out of the series index and the release order, and the series notes list it as retired. Nothing from w05 is recorded, cut or published, and its P1a and P3 asks are not added to R2. w05 carries no scene, footage, capture, timing or fallback into w02. The one line w02 may carry is 'The room sees a read, not a message.' Whether w02 uses it, and on what footage and proof, is written only in w02's own entry. As w02 stands, it does not use it: without PR-2, w02 drops scene 7 and puts nothing in its place. THE PLAN AS IT STOOD, for the record: split frames on one wall clock, the engineer always on the left. It opens on take 2's real terminal beside the VP's Teams ping. Then the VP's own Claude on a phone answers two spoken questions through the live read-only connector. At P1a, before the crash-loop finding is vouched for, it says where the incident stands and who found what, with the checked eu-west-1 finding kept apart from the disputed crash loop, labelled a working theory. At P3 it answers the VP's ask for the quick and durable fixes with only what the room suggested, plus whether anyone recorded applying one; the narration names no lane. At the same UTC seconds the engineer who would have been pinged keeps working, on a prompt typed on cue, which the video discloses. Then the room's Context tab shows the manager's read as a pull row, with no message. What the product can do today, stated plainly: the voice is the manager's own app and voice mode is unchecked; 'quick versus durable' exists only as Beacon's two lanes, and the fix a person recorded applying at P3 is a responder's own suggestion, with no lane; 'who did what' is current activity plus attributed findings, not a history; the brief carries one established finding. Scenes 2 to 6 were never recorded.",
+ "cta": "Book a walkthrough at landfalls.ai. This is the site's live call to action (apps/marketing/src/App.tsx:365) and the buyer's next step, because the connector only works for a member of an organization that already runs Landfall (Q090). The card carries no docs link: the connector docs page still names ChatGPT, and the line made the card too dense. Once that docs line is fixed in its own PR, 'Team already on Landfall? Add the read-only connector to your Claude: docs.landfalls.ai/integrations/manager-connector' can go in the post text.",
+ "disclosure": "The end card foot: 'Simulated outage on a sandbox. Every prompt and click in the room was scripted and typed by a tool, on real accounts. The narrator and the VP's voice are synthesized. Claude's answers are unedited.' Two earlier notes put parts of it on screen: 'Simulated outage on a sandbox' (S2, top right) and 'The engineer's prompt was typed on cue.' (S3, top left). Variants: if a real person speaks the VP's questions, replace the voice sentence with 'The narrator is synthesized. The VP's questions are spoken by a member of the Landfall team.' If the voice-mode check fails, add 'Dictated; Claude replied in text.' If Jhonny's account stands in for the VP, add 'The VP is played on a Landfall team member's account.'",
+ "mustNotSay": [
+  "Anything from w05 as a published video, or as a beat, footage or capture carried into w02: it is retired, and w02 is the series' one VP video. Never present the connector scenes as recorded, or anything from the phone-w05 illustrations as a real answer; the interim slides stay internal.",
+  "That Landfall provides the voice, hears audio, records or transcribes anything. The voice belongs to the manager's own Claude app.",
+  "That Claude answered out loud, unless the voice-mode check shows a Landfall tool call in voice mode. Claude's spoken reply is never used. 'Asked out loud' is allowed either way, because dictation is spoken.",
+  "ChatGPT, or any assistant other than Claude.",
+  "'The quick fix, the durable fix', or any lane name, in the narration or in any copy we write, in every take. At P3 the recorded fix is pickjonathan's own suggestion, which has no lane. Never attribute a lane to a person, and never call a responder's own suggestion the quick or durable fix.",
+  "'The room sees one read', or any count of reads. Each question can record a pull, and the roster shows only the latest recorded one.",
+  "'Two findings are established', or any count of established findings drawn from get_manager_brief alone. The brief carries one impact finding.",
+  "'Admitted', 'staged' or 'established' in the voiceover. Say 'checked' and 'vouched for'. 'Established' appears only where the product's own words are on screen.",
+  "That the fix worked, that recovery is confirmed, or 'is it working?' as a question. 'Applied' only means a person recorded it.",
+  "That everything the manager hears was checked. Beacon's own findings skip the gate (open decision, Q036). Never say Beacon's findings are staged.",
+  "'Diagnosis Agent' narrated as a person or as a separate agent.",
+  "The brief's stakeholder update quoted on camera, or 'forward this word for word'. Its template is not forwardable until the product fix lands.",
+  "An ETA, a next-update time, or the room's stage as something the connector reports.",
+  "That the connector names each harness, gives a full chronological who-did-what, or names who applied the fix or who resolved.",
+  "That the connector can approve, execute, roll back, page, change severity, message anyone or vote. The acknowledge beat is not used, and neither is 'the room knows the VP has seen it'.",
+  "Any number of interrupts, or that interrupts fall or time is saved (Q099, Q126). No 23-minute refocus figure, no cost-model numbers, and never 'thirty to sixty private sessions' as a fact.",
+  "That Landfall replaces Slack, Teams or Zoom, that Slack messages reach the room, or that a Zoom or Meet integration exists.",
+  "AI SRE in the narration. The only mention is the end card's conditional line; never an unconditional 'Keep your AI SRE'. Also never: autonomous, 'Beacon found the root cause', a security or compliance product, a pager, or 'the best SRE tool'.",
+  "That someone without an account, or outside the organization, can ask. A status link for non-members is planned for January 2027 (Q090, s7).",
+  "'Start with one rotation', a pilot offer, pricing, or 'add the connector' as the main call to action.",
+  "That Cursor or any harness other than Claude Code and Codex has joined a live room.",
+  "That the MCP App canvas renders inside Claude.",
+  "Customer, design-partner or usage numbers, or the field-story company's name.",
+  "'The postmortem writes itself', and 'Main context' as a spoken phrase.",
+  "Em dashes, '·' as a separator, or other AI-tell symbols in any copy written for this video, pane labels included."
+ ],
+ "recordingNeeded": "None. w05 is retired, so nothing is recorded for it. R2 is w02's session, run as w02's recordingNeeded says, with w02's asks A, B, D and C, its pauses P1 and P2, its PR-2 gate and new shot 33b. w05's P1a and P3 asks, their cue prompts and their dry runs (w05-P1a.json, w05-P3.json) are not added to R2, and w05 adds no capture, prompt or proof to w02's R2.\nARCHIVED PLAN, not to be run. Kept only as the record of what w05 on its own would have needed.\n0. Before R2, with the operator's OK: archive or soft-delete the test memory entries (WALKTHROUGH T048, 'Verification run (Landfall 150, disposable)'), which get_manager_brief relays as orgHistory, and close stale rooms 159 and 160. Ask the operator whether product text is exempt from the no-em-dash rule (the stage string, the CLI get_updates separator, Claude's own prose); if it is not, fix the first two before R2. Fix the ChatGPT line in apps/docs/src/pages/integrations/ManagerConnector.tsx:53 in its own PR (it no longer blocks this card).\n1. Voice check first, today, shared with R1 (5 minutes, no Codex quota). In the manager's Claude on the phone, in voice mode, ask 'Using Landfall, what incidents are open?'. If a Landfall tool chip and a text reply appear, record the questions in voice mode. If not, use the composer's dictation microphone and add 'Dictated; Claude replied in text.' to the foot.\n2. Room: a fresh take of demos/recording/TAKE-SCRIPT.md on the web-edge-demo sandbox (take_reset.sh, then seats.sh start sim, claude, a second Claude Code seat for pickjonathan in place of Codex, shell, bj and bp, as in README 'Running a take'). The new room is incident N. Do not wait for the Codex quota reset on 2026-10-28. Run shots 41 and 42, which take 2 skipped, so w04 and w06 get a postmortem headline from an admitted root cause.\n3. Shot 33b is w02's (its scene 6). This plan never needed it: S5's line names no lane, and shot 43's Record as applied stays on pickjonathan's own suggestion, so any Beacon lane stays pending.\n4. Manager: a third organization member, invited and signed up by the operator by hand (the director never types a password or creates an account on production). Try the viewer role first; the fallback is Jhonny's account, disclosed on the card. Choose an address whose local part reads as a role, because the pull roster and Claude show it.\n5. Connector, off camera: in the manager's Claude account on claude.ai in a desktop browser, Settings, Connectors, Add custom connector, https://api.landfalls.ai/o/landfall/mcp. Sign in to Landfall by hand before the take (the edge limit of 60 requests per 10 s is shared). Leave 'Let this app record that you've seen an incident' unchecked. The iOS app picks up the connector by sync. Turn off every other connector, web search and Claude memory, and start a new chat. Dark mode, Do Not Disturb on.\n6. Same-day dry run in text on claude.ai web at each pause: type the same words, save the raw JSON of each tool call as w05-P1a.json and w05-P3.json. It passes only if: get_manager_brief and read_shared_context are both called for each question; Claude names incident N; at P1a the impact item traces to a claim.admitted with a person in the chain (the eu-west-1 finding) and workingTheories holds the crash-loop statement (otherwise use the S4 fallback line); at P3 the containment line is quoted or restated faithfully, and every fix named is in proposedFixes or pendingDecisions; no test memory entry, stakeholder-update quote, invented fix or other incident appears. Fit the narration to what came back.\n7. Pauses: the room's state holds, but the engineer keeps working.\nP1a comes after shot 28 and before shot 29 (take 2: about 10:01:50, after the origin graph card at 10:01:04 and before Jhonny's vouch at 10:01:58). The eu-west-1 finding was vouched for in shot 24; the crash-loop finding is still disputed from shot 22. Five seconds before the question, the tool types into Jhonny's Claude Code seat: 'why did the canary gate let v2.3.1 out of eu-west-1? check the runbook and the change list. answer here, don't share yet.' While it runs, speak: 'Where are we on incident [N], and who found what?' Then run shot 29 as written.\nP3 comes after shot 43 and before shot 44 (take 2: 10:14:08 to 10:14:24). Put bj on the Context tab, scrolled so 'Who has the current main context' is in view. The tool types into the claude seat: 'draft a resolve note from what's in the room: what fixed it and the follow-up. don't post it.' While it runs, speak: 'What's the quick fix, what's the durable fix, and has anyone recorded applying one?' If three takes in a row invent a fix, ask instead: 'What fix was suggested, and has anyone recorded applying it?' Never ask whether the fix is working.\n8. Capture: the iPhone on a cable to the Mac, in QuickTime Player (New Movie Recording, iPhone as camera and microphone, native resolution, with audio); iOS Screen Recording with the mic on is the fallback. Record both Claude Code seats and the shell on the wall clock (browsers at VIEWPORT=1800x1169, video 2880x1870). Write down the UTC second of each question. Keep off camera: any card stuck on 'building' and its info panel, the filtered room bar where it overlaps 'scoped', 'Voice recording started' rows, the claude seat's api-dev join line, and Context card copy that disagrees with the deck.\n9. The VP's voice: the operator, or a Kokoro voice not used elsewhere (bm_george, measured 4.38 s for the P1a question; am_adam 3.98 s), played from the Mac toward the phone. Say the incident number as digits and check that the transcript shows N. Keep the wavs.\n10. Proof kept beside the film: the dry-run JSON; room_events.py N --since <P1a UTC>, showing governance.pulled rows and no chat.message or notification from the manager; the Context tab frame with 'Claude.ai connector' and 'last pull HH:MM'; the mcp.tool.call audit times, used to line the phone clip up with the claude seat and bj.\n11. Redact every email address, the OAuth address bar, the consent screen's client id, Claude's chat history, other connectors' names, notifications, and the titles of any other open incidents.\n12. Reject the take if Claude: states a working theory as fact or as the cause (including quoting a statement whose own text says 'confirmed' as if settled); says two or more findings are established from the brief alone; names a fix or a durable fix that is not in the record; calls the applied fix unapplied; says the fix worked or recovery is confirmed; attributes a Beacon lane, or a finding, to the wrong person; presents pickjonathan's recorded fix as a quick or durable fix; quotes the stakeholder update; relays a test or disposable memory entry; names the wrong incident; or answers from anything but Landfall. Never edit Claude's words.\nAfterwards, the operator decides whether to revoke the grant (Settings, Connected assistants) and what to do with the manager account. Write the take's memory note.",
+ "productionNotes": "NOT BUILT: w05 is retired. No cut script, caption entry, split render or card is made for it, and nothing from it is built into w02. Everything below is the archived plan.\nCut script: copy demos/recording/cuts/cut4-core-concepts/make_plan4.py to demos/recording/cuts/w05-status-loop/make_plan_w05.py. Keep its conventions: 16:9 at 1920x1080 and 30 fps; VOICE af_heart at VO_SPEED 1.0 (the series pace); TAG_SECS 4.5; tags top-left, tagc centred on the quad; speed tags top-right at 1.5x or more. Nothing goes over the bottom of the frame: no strip, badge or chapter captions.\nTiming, 45.0 s, from Kokoro durations measured 2026-09-30 (each wav carries about 0.3 s lead and 0.5 s tail): S1 0.0 to 7.6 (line 7.40 s); S2 7.6 to 10.9 (3.10 s); S3 10.9 to 20.7 (VP wav 4.38 s at 0.1, narrator at 4.2, 5.50 s); S4 20.7 to 26.6 (5.53 s); S5 26.6 to 31.6 (4.55 s, the same line in every take); S6 31.6 to 36.8 (4.33 s, fallback 3.78 s); S7 36.8 to 41.4 (4.40 s); S8 41.4 to 45.0. The narrator starts 0.1 s into every scene except S3. 88 narrator words plus the VP's 10 written (12 spoken). Every fallback line is measured to fit its scene; never lengthen a scene for one.\nLayout: the engineer is always the left pane and the VP (or the room) the right, so the phone stays clear of the top-left tag. Splits are pre-rendered with ffmpeg as LOCAL streams at T0, like mem and voice, because compose.py has no side-by-side layout. S1: the claude wallclock render (render_xterm.mjs --wallclock, the one compose caches) trimmed to 09:52:00.0 to 09:52:07.6, crop 2232:960:0:283, scale 900:387, at 40,347; the p1-shatter-nobrand@2x still, crop 1000:430:2660:1460, scale 900:387, at 980,347. S3 to S5: the claude render (crop 2232:1255:0:97, scale 1300:731) at 40,190; the phone (cropped to the chat area, scaled to height 960) with its right edge at 1880, top at 80; both trimmed to the same UTC window from the question times and the mcp.tool.call audit times. S6: two 900x506 panes at y 287. Speed up or freeze both panes identically, or neither: the splits claim the same moment. A mock of S1 was rendered from take 2 and checked.\nAudio: in S3 the VP's question is the wav played to the phone, aligned to the phone track, at gain 0.9. The phone is muted everywhere else, and Claude's spoken reply is never laid under the narration. Mix to -16 LUFS, as in the 2026-09-29 cuts.\nCaption entries in caps.json, none using '·' (line breaks replace it): t_hook 'Status without the ping'; lab_s1 'The engineer' and 'The VP'; t_room (tagc) 'Two engineers, their own agents, one room'; n_sandbox 'Simulated outage on a sandbox' (S2, top right); t_ask 'Asked out loud, in the VP's own Claude'; n_cue 'The engineer's prompt was typed on cue.' (S3, top left, 4.6 s to the end of the scene); t_who 'Every responder's work, one record'; t_fix 'Landfall suggests. A person applies.'; t_trace 'The only trace: a read, no message' (fallback 'Nothing was sent to the room'); pane labels 'The engineer', 'The VP, in their own Claude' and 'The room'; quadlabels on two lines (the name, then 'Claude Code'); end-w05 {kind 'card', text 'Ask the room, not the engineer.', sub as in scene 7, foot as in scene 8}.\nCheck every scene's middle frame with cuts/cut4-core-concepts/probe.py: the reply is readable at 960 px; the roster row shows in S6; no em dash in our copy; no open FIXES.md bug in frame; the card reads in 8.2 s.\nInterim, for internal review only and never published. S1 is final as built. S2 uses take 2 quad 09:47:58 to 09:48:12 at about 3.1x with the speed tag. S3 and S4 use phone-w05a; S5 uses phone-w05c (captions.mjs kind 'phone', ill 'Illustration of the Claude connector'); phone-w05b is retired, merged into w05a. Tool chips on two lines ('Landfall', then the tool name). Texts modelled on the connector's real fields at take 2's moments:\nphone-w05a (take 2 at 10:01:50): user 'Where are we on incident 166, and who found what?'; chips get_manager_brief and read_shared_context; answer 'Landfall 166 is a SEV2, open for about 18 minutes. Established: eu-west-1 was the first region to fail on E123ABC, at 09:23. jhonny found that. jhonny also found that a CloudFront invalidation in the same minute was unrelated. Working theory, not established: the checkout origin hosts are crash-looping. The cause is not established, and no fix has been suggested yet.' Fold the findings and the working-theory list from room 166's events at 10:01:50 and never guess; if pickjonathan's 09:59:17 finding is visible to a non-author, add his line, and if it is staged, add it as a second working theory.\nphone-w05c (take 2 between 10:14:08 and 10:14:24): user 'What's the quick fix, what's the durable fix, and has anyone recorded applying one?'; chips as in w05a; answer 'One fix was suggested, by pickjonathan: set DB_POOL_MAX to 20 and keep the release. The room has no fix labelled quick or durable. The brief says: A human recorded that a suggested fix was applied outside Landfall; its effect has not yet been confirmed.' No recovery clause: the 10:13:29 recovery was a note, never a claim. S6 is cut in the interim. Never reuse the old phone.png answer line.",
+ "risks": "1. Claude's voice mode may not call custom connectors. The tag still reads 'Asked out loud', because dictation is spoken (series rule), and the foot then adds 'Dictated; Claude replied in text'. Nothing says Claude spoke.\n2. Claude may pick other tools (get_investigation_summary, list_incidents) or paraphrase a working theory as the cause. The dry run and the reject rules cover this; it may take several takes.\n3. The brief has one impact slot (brief.ts:193), causeEstablished is a boolean, and workingTheories carries no author. Naming findings needs read_shared_context, which hides staged findings from non-authors (incident-reader.ts 488-493), so the crash loop's author reaches the VP only through awaitingYourCorroboration (a viewer counts as a member for corroboration, Q090). S4's line does not depend on that attribution.\n4. P1a (after shot 28, before shot 29) is the only window where the crash loop is still a working theory: in take 2 it was admitted at 10:01:58. Take 2's statement text reads 'Checkout origin crash loop confirmed ...', so Claude may quote 'confirmed' inside a working-theory label. That take is rejected; R2's agent wording may differ.\n5. Beacon's findings skip the gate (README open decision; Q036). If an established item in a reply traces to a Beacon finding rather than a claim a person vouched for, S4 overclaims, and the take is rejected.\n6. Quick versus durable exists only as Beacon's two lanes, and #2285 makes one fix, or none, the likely outcome. At P3 the recorded fix is pickjonathan's own suggestion, which carries no lane, so the narration names no lane in any take: 'Only what the room suggested, and whether anyone recorded applying it.' The VP still asks their own question, so an honest 'no fix is labelled quick or durable' answer is kept; a reply that invents a lane, or presents the recorded fix as one, is rejected.\n7. proposedFixes always reads 'suggested' (incident-reader.ts:530), so Claude may call the applied fix unapplied. Covered by a reject rule; the P3 prompt says 'recorded applying' to steer Claude to the containment line.\n8. Product gap for the operator: while the room is open, deriveContainment (brief.ts 447-479) never says the fix worked, even after a recovery note. The video never asks 'is it working?'.\n9. S6: pulls are deduped per main-context change (context-pull.service.ts 171-178), so the roster shows the latest recorded pull, which is why the line is 'a read, not a message'. The row for a pull-only member is in the code (governance.ts 477-485) but has not been seen live for a viewer role. If it does not render, S6 falls back to the engineer alone.\n10. Test memory and stale rooms 159 and 160 can leak into answers (orgHistory) or turn the incident number into a choose-list. Step 0 needs the operator's OK.\n11. The connector may refuse the viewer role. The fallback is Jhonny's account, which changes the disclosure and makes awaitingYourCorroboration skip what jhonny wrote or voted on.\n12. The phone's sign-in shares the edge limit (60 requests per 10 s) with two browsers and two agents. Sign in before the take.\n13. Syncing two panes from different devices needs the audit timestamps. A drift over about 1 s undermines the 'same moment' claim.\n14. Claude's own prose may contain em dashes and cannot be edited. Prefer a take without them, or rely on the operator's product-text decision (step 0). Keep get_updates lines with the em dash separator out of the left pane unless that decision exempts them.\n15. Frame grabs will be read against the deck: s7 says 'Claude Code only'; s20 and Q046 call the whose-agent label a step-2 build; Context cards say 'expires' and 'counts as your vote'. S6's crop keeps the cards out, but the pitch set should be refreshed before publishing.\n16. How conflicts were resolved. (a) The conflict with w02 is settled: w02 is the series' one VP video and w05 is retired. w05's P1a and P3 asks are not added to R2, and w02's asks A, B, C and D and its pauses P1 and P2 stand as w02 plans them. w05 carries nothing into w02. If w02 ever uses the line 'The room sees a read, not a message.', w02's own entry specifies it. (b) Status and 'who found what' are one question, so the card gets 8.2 s. (c) S1 keeps the finding's content and span but swaps sides and uses 900x387 panes cropped to y 283 to 1243, to keep '(LocalStack)', 'isn't emulated in this environment' and the Landfall status line out of a pain shot and keep the engineer on the left in every split, clear of the top-left tag. (d) S6's tag is the finding's wording; its narration is now the one-role line, 'Your engineer kept working.' (e) The foot is the finding's wording, which adds the synthesized narrator. (f) The docs line left the card for density and because the docs page still names ChatGPT. (g) The containment sentence is verbatim from deriveContainment (brief.ts:460); the series note's paraphrase differs, and the code wins.\n17. S1 is take 2 footage from room 166, so its on-screen times (09:23) differ from room N's. Nothing in the crop shows the room number or title; R2's shot 18 typing can replace it if one clock matters.\n18. Manager status alone is table stakes. Without the split frames, the S4 checked-versus-theory line and its tag, the video reads as a status page.\n19. Until 2026-10-28, R2 shows two Claude Code seats. Do not cut take 2's Codex footage into room N's scenes; a Codex refresh matters only for w06.\n20. For the series brief shown to the user: the headline example (a VP asking by voice for status, short versus long remediation, and who did what) is only partly buildable today. Voice depends on Claude's app and is unchecked; short versus long exists only as Beacon's two lanes; 'who did what' is current activity plus attributed findings, not a history.\n21. The id and file name still read 'two-seats'. The series notes retire the entry by that id, and the index skips it. The entry itself is one role.\n22. Done where the series is written: w05 is out of the release order, the series notes list it as retired and dropped, and the index and the shareable page leave it out. The lanes live only in w02's scene 6. The original plan items for w02, w06 and w07 that pointed at w05's R2 now point at w02's."
+}

@@ -16,6 +16,9 @@ section says whether it passed the frame-by-frame QA, whether it is held as a pr
 the operator still has to decide before publishing it. The same playbook as one page:
 https://claude.ai/artifact/7nFS2Si42eKBJHVY2ERvZh (private to the owner until shared).
 
+How it was made, and how to run it again (the five workflows, the scripts and their recorded outputs):
+[PIPELINE.md](PIPELINE.md).
+
 ## Feature series: One room, one admitted context
 
 Landfall is the shared context layer for live incidents. An incident splits first across channels (a Slack thread, a Teams chat, a Zoom bridge, a dozen DMs), then across a private session in every responder's favorite harness. Each video names one piece of that split. It opens with the value in one or two plain sentences, then shows a short real demo of Landfall pulling it into one war room with one admitted context. The room sits beside the channels people keep, and it picks up after the AI SRE's first direction. Every demo second comes from one recorded production room: take 2 of Landfall 166, 2026-09-29, a simulated checkout outage on the sandbox. Each end card carries a disclosure, and anything not recorded appears only on a slide labelled Illustration.
