@@ -1,6 +1,7 @@
 # How the playbook and its videos were made, and how to run it again
 
-The playbook ran as five Claude Code workflows plus four small scripts. It started from the investor set
+The playbook ran as five Claude Code workflows plus four small scripts, and a sixth workflow researched which AI
+tools to add. It started from the investor set
 (`pitch/`) and the recorded rooms (`demos/recording/`), and ended with sixteen checked videos. Everything
 below ran on 2026-09-29 and 2026-09-30. The scripts are in `pipeline/`, and their outputs from those runs are
 in `pipeline/runs/`.
@@ -18,6 +19,7 @@ so expect tens of agents each. Scripts 3 to 5 name their args in a comment at th
 | 3 | `3-final-verification.js` | Two fresh evaluators re-score every entry, and the failures are fixed in place and re-scored, for up to three rounds. It is file-based: `args.dir` holds one `<id>.json` per video. | `runs/verify/<series>/` | the entries edited in place, `runs/verify-*.json` |
 | 4 | `4-context-update.js` | Re-checks every entry against a product change, here the Context tab's ledger (#2302 to #2307), in the live product. It applies the last round's pending fixes and marks the entries that need a new recording. | `runs/args-ctx*.json` | `runs/ctx-update-*.json` |
 | 5 | `5-produce.js` | One editor per video writes the slides and the EDL, builds drafts, checks frames and renders the final. Then a second, independent reviewer checks the final frame by frame and may fix and re-render it. | the entries | `~/.landfall-demo/final/<series>/`, `runs/produce-*.json` |
+| 6 | `6-ai-video-tools-research.js` | Separate from the cuts. It researches current AI video tools in seven categories, fact-checks each category adversarially, and recommends what to add to this pipeline. | `args.today` | `research/ai-video-tools.md`, `runs/ai-video-tools-research.json` |
 
 Then, from `demos/video-playbook/`:
 

@@ -100,4 +100,6 @@ An incident breaks into a different piece for every seat. The investigator loses
 - [The status loop](research/status-loop.md): what a manager can ask the Landfall connector by voice in
   their own AI app, verified question by question against the code, its limits, and the plan to record it.
 - [How this was checked](research/checking.md): the review findings, the evaluation rounds and the scores.
+- [Which AI tools to use](research/ai-video-tools.md): current AI tools for voice, music, animated scenes, b-roll,
+  screen polish, social cuts and disclosure, fact-checked on 2026-09-30, and what to add to our own pipeline.
 
