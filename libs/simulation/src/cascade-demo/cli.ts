@@ -350,12 +350,13 @@ async function catchUp(aws: DemoAws, rt: Runtime, now: number): Promise<void> {
   const earliest = currentMinute - num(env.SIM_GAP_FILL_MAX_MIN, 180) * MIN;
   const from = Math.max(rt.lastCountedMinute + MIN, earliest);
   const points = from < currentMinute ? historyPoints(rt.tl, from, currentMinute) : [];
+  // And one sample for the minute in progress, so a start just before a minute
+  // boundary does not leave that minute empty on every chart.
+  points.push(...tickPoints(rt.tl, now));
   const logs = logEvents(rt.tl, Math.max(rt.lastLogMs, earliest), now);
-  if (points.length > 0 || logs.length > 0) {
-    out(`[cascade-demo] catching up ${Math.max(0, (currentMinute - from) / MIN)} min since the last write (${points.length} points, ${logs.length} log lines)`);
-    await aws.putMetricPoints(points);
-    await aws.putLogEvents(logs);
-  }
+  out(`[cascade-demo] catching up ${Math.max(0, (currentMinute - from) / MIN)} min since the last write (${points.length} points, ${logs.length} log lines)`);
+  await aws.putMetricPoints(points);
+  await aws.putLogEvents(logs);
   rt.lastCountedMinute = Math.max(rt.lastCountedMinute, currentMinute - MIN);
   rt.lastLogMs = Math.max(rt.lastLogMs, now);
   rt.lastAlertMinute = Math.max(rt.lastAlertMinute, currentMinute - MIN);

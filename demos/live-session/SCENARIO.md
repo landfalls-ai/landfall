@@ -86,6 +86,18 @@ One pivot, not a false lead: AWS Health names a single zone, yet payments fail f
 why is what leads to the route tables. The zone id in the Health line (`use1-az6` style) has to be
 mapped to a zone name with `aws ec2 describe-availability-zones`.
 
+## What Beacon does with it (dry run, 2026-10-01)
+
+On the first hosted dry run Beacon concluded in about 80 seconds. It found the 5xx on every region, the
+flapping hosts and the full checkout pools, built six cards, and raised this hypothesis: a sudden 2.1x
+traffic spike exhausted checkout's database pool. It suggested a larger pool and a circuit breaker. It
+did not look at payments or the network. Similar incidents offered room 166.
+
+That is the trap working as designed: the request spike is the retry storm, a symptom. A larger pool
+would push a database that is already at its ceiling. It is the first thing for the two people to
+contest, with the database's own numbers. Beacon may read differently on the day; do not count on the
+same words.
+
 ## Where each fact lives
 
 | Fact | Where | Reachable through Landfall? |

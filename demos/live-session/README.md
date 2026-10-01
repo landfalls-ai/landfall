@@ -107,7 +107,9 @@ cd demos/live-session
 
 Then:
 - Browser signed in to app.landfalls.ai as the host. Agent terminal open in an empty directory, with
-  `export AWS_PROFILE=landfall-sandbox` (the same profile the guest guide sets up).
+  `export AWS_PROFILE=landfall-sandbox` (the same profile the guest guide sets up). The directory must
+  not be named `landfall`, and never the repo: the CLI holds back any shared text that contains the
+  working directory's name, and every log group and bucket here has `landfall` in it. Use `~/gameday`.
 - Have `assets/web-edge-runbook.md` ready to upload.
 - Do not run `./session.sh reveal`. `./session.sh status` is safe.
 
@@ -120,7 +122,7 @@ Then:
 | 0:08 | Host uploads and pins the runbook, asks Beacon for a baseline wall (5xx by region, healthy targets, database connections, from the web-edge connection). Then, off screen: `./session.sh arm 4-9` |
 | 0:12 to 0:17 | The fault fires on its own. About 3 minutes later the feed prints the alert and macOS shows a notification |
 | on the alert | Host declares the incident with the alert's words: "Checkout and catalog 5xx on E123ABC, every edge region", SEV2. Both move to the new room and join their agents again |
-| +2 | Beacon's first read. Split the work with a mention: one person takes network and AWS, the other application and data |
+| +2 | If Beacon has not started on its own, click Start investigation. Read its first conclusion together, then split the work with a mention: one person takes network and AWS, the other application and data |
 | +5 to +25 | Parallel investigation. Findings posted, one contested, others corroborated |
 | +25 | Fix A is suggested, applied in a terminal by its owner, recorded as applied. The wall shows payments recover and 5xx stop at a plateau |
 | +27 to +38 | "Why is it still down." The second cause. Fix B suggested and applied by the other person |

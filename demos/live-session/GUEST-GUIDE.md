@@ -66,7 +66,7 @@ passed. If something does not work, come anyway. The browser alone is enough to 
 3. Start your coding agent in an empty folder, with the sandbox profile set:
 
    ```sh
-   mkdir -p ~/landfall-gameday && cd ~/landfall-gameday
+   mkdir -p ~/gameday && cd ~/gameday
    export AWS_PROFILE=landfall-sandbox
    claude        # or codex, cursor, whichever you registered
    ```
