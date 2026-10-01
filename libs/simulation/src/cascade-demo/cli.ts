@@ -617,7 +617,7 @@ function status(paths: CascadePaths, args: string[]): void {
   out(`now       5xx ${s.global5xx.toFixed(1)}%, healthy hosts ${s.healthyHosts}/${HOST_COUNT}, db ${Math.round(s.dbConnections)}/${DB.maxConnections}, payments ok ${s.authSuccessPct.toFixed(0)}%, queue ${Math.round(s.backlog)}, dlq ${Math.round(s.dlq)}`);
   for (const a of liveRec?.alerts ?? []) out(`alert     ${hhmmss(a.at)} ${a.text}${a.clearedAt ? ` (cleared ${hhmmss(a.clearedAt)})` : ''}`);
   if (flag(args, '--reveal') === undefined) {
-    out('          (add -- --reveal for the zone, the fault time and the root cause)');
+    out('          (session.sh reveal, or -- --reveal, for the zone, the fault time and the root cause)');
     return;
   }
   const f = faultAt(tl);

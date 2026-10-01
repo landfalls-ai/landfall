@@ -156,6 +156,9 @@ The same steps with the host in both seats, or with `demos/recording`'s second i
 ./session.sh drift                       # the aftershock
 ```
 
+Declaring a room through the API (`POST /o/landfall/triggers`) does not start Beacon. The Start
+investigation button does, or `POST /o/landfall/incidents/<id>/diagnose`.
+
 A local rehearsal needs a LocalStack with EC2 (`SERVICES=s3,logs,sts,cloudwatch,ec2`) and
 `SANDBOX_URL=http://localhost:4566 ./session.sh seed`.
 
@@ -176,7 +179,9 @@ Caddyfile parameters catch up on the next planned Terraform apply.
 | Production box before the change | 1846 MB RAM, 313 MB available, 1000 MB of 2047 MB swap used; sandbox container 268 MB |
 | After recreating the sandbox with EC2 | Sandbox container 94 MB; 466 MB available; 603 MB swap used |
 | Local LocalStack, same 400 MB cap, after `seed` (VPC, 3 NAT gateways, an hour of history) | about 250 MB |
-| The same after a 15-minute rehearsal at twice the hosted write rate | about 310 MB |
+| The same after a 40-minute rehearsal at twice the hosted write rate, with CLI reads | about 310 MB, flat for the last 25 minutes. The feed's writes do not grow it; reads do |
+| Hosted sandbox 12 minutes into the dry run (seed, feed, Beacon's investigation, eight live cards) | 252 MB; the box had 264 MB available and 1331 MB of swap free |
+| Hosted dry run, room Landfall 168 | Alert 2 min 45 s after the fault; Beacon concluded in 80 s; eight cards, no failed build; no request throttled |
 | Container limit on the box | 400 MB RAM plus 400 MB swap before the kernel would kill it |
 | `seed` | about 110 requests, 2 minutes at the default pace |
 | `live` | about 15 requests per 20 s tick |
