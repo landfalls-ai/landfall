@@ -40,6 +40,8 @@ export interface AlertRecord {
   key: string;
   at: number;
   text: string;
+  /** When the alert cleared; absent while it is still firing. */
+  clearedAt?: number;
 }
 
 /** Live's own progress. */

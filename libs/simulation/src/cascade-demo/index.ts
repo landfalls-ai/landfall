@@ -7,5 +7,6 @@
 export * from './refs';
 export * from './model';
 export * from './lines';
+export * from './alerts';
 export * from './control';
 export * from './infra';

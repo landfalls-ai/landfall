@@ -6,6 +6,7 @@
 import {
   BAD_CONFIG,
   CASCADE,
+  FRESH_COUNTERS,
   HOST_COUNT,
   MIN,
   NETWORK,
@@ -31,12 +32,14 @@ import {
   sampleAt,
   sampleMinute,
   stageAt,
+  stepAlerts,
   storyLines,
   tickPoints,
   withEvent,
   xmlItems,
   xmlText,
   zoneForSeed,
+  type AlertAction,
   type AppConfig,
   type CascadeTimeline,
   type Infra,
@@ -303,6 +306,65 @@ describe('cascade-demo model', () => {
     expect(faultAt(armed)).toBe(A + 7 * MIN);
     expect(stageAt(armed, A + 2 * MIN)).toBe('armed');
     expect(minute(armed, A + 2 * MIN).global5xx).toBeLessThan(0.5);
+  });
+});
+
+describe('cascade-demo alerts', () => {
+  /** Run the alert rules over every closed minute in [from, to) and list what they did, with the minute offset from F. */
+  const run = (tl: CascadeTimeline, from: number, to: number): Array<AlertAction & { at: number }> => {
+    let counters = FRESH_COUNTERS;
+    const firing = new Set<string>();
+    const out: Array<AlertAction & { at: number }> = [];
+    for (let m = from; m + MIN <= to; m += MIN) {
+      const step = stepAlerts(counters, firing, sampleMinute(tl, m));
+      counters = step.counters;
+      for (const a of step.actions) out.push({ ...a, at: (m + MIN - F) / MIN });
+    }
+    return out;
+  };
+
+  it('stays silent on a healthy system', () => {
+    expect(run(base(), A - 30 * MIN, A + 30 * MIN)).toEqual([]);
+  });
+
+  it('raises the outage about three minutes in, and nothing else during the fault', () => {
+    const actions = run(faulted(), A, F + 20 * MIN);
+    expect(actions.map((a) => `${a.kind}:${a.key}`)).toEqual(['raise:5xx']);
+    expect(actions[0].at).toBeGreaterThanOrEqual(2);
+    expect(actions[0].at).toBeLessThanOrEqual(4);
+    expect(actions[0].text).toContain('SEV2');
+  });
+
+  it('holds through the plateau after fix A and clears only after fix B', () => {
+    const tl = fixB(fixA(faulted(), T), T + 10 * MIN);
+    const actions = run(tl, A, T + 30 * MIN);
+    expect(actions.map((a) => `${a.kind}:${a.key}`)).toEqual(['raise:5xx', 'clear:5xx']);
+    expect(actions[1].at * MIN + F).toBeGreaterThan(T + 10 * MIN);
+  });
+
+  it('announces the aftershock as payments failing, not as a second outage', () => {
+    const recovered = fixB(fixA(faulted(), T), T + 6 * MIN);
+    const drift = withEvent(recovered, { at: T + 25 * MIN, kind: 'routes', routes: consolidatedRoutes(ZONE), source: 'drift' });
+    const actions = run(drift, A, T + 40 * MIN);
+    expect(actions.map((a) => `${a.kind}:${a.key}`)).toEqual(['raise:5xx', 'clear:5xx', 'raise:payments']);
+    const payments = actions[2];
+    expect(payments.at * MIN + F).toBeGreaterThan(T + 25 * MIN);
+    expect(payments.at * MIN + F).toBeLessThanOrEqual(T + 29 * MIN);
+    expect(payments.text).toContain('SEV3');
+  });
+
+  it('still announces an aftershock that comes before the first alert has cleared', () => {
+    const recovered = fixB(fixA(faulted(), T), T + 6 * MIN);
+    const early = withEvent(recovered, { at: T + 8 * MIN, kind: 'routes', routes: consolidatedRoutes(ZONE), source: 'drift' });
+    const kinds = run(early, A, T + 20 * MIN).map((a) => `${a.kind}:${a.key}`);
+    expect(kinds).toContain('raise:payments');
+    expect(kinds.filter((k) => k === 'raise:5xx')).toHaveLength(1);
+  });
+
+  it('fix B before fix A is announced the same way, and clears when the routes are fixed', () => {
+    const tl = fixA(fixB(faulted(), T), T + 10 * MIN);
+    const kinds = run(tl, A, T + 25 * MIN).map((a) => `${a.kind}:${a.key}`);
+    expect(kinds).toEqual(['raise:5xx', 'raise:payments', 'clear:5xx', 'clear:payments']);
   });
 });
 

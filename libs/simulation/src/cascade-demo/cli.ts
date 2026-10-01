@@ -44,6 +44,7 @@ import {
   type LiveRecord,
   type SeedRecord,
 } from './control';
+import { FRESH_COUNTERS, stepAlerts, type AlertCounters } from './alerts';
 import { NetworkActuator, detectNetworkMode, type NetworkMode } from './infra';
 import { buildHistory, independentRoutes, logEvents } from './lines';
 import {
@@ -262,10 +263,7 @@ interface Runtime {
   alerts: AlertRecord[];
   driftRuns: number;
   /** Consecutive closed minutes over/under each alert's line. */
-  over5xx: number;
-  under5xx: number;
-  authLow: number;
-  authOk: number;
+  counters: AlertCounters;
   firing: Set<string>;
   lastAlertMinute: number;
 }
@@ -282,11 +280,8 @@ function loadRuntime(paths: CascadePaths): Runtime | undefined {
     lastCountedMinute: resumed?.lastCountedMinuteMs ?? seedRec.anchorMs - MIN,
     alerts: resumed?.alerts ?? [],
     driftRuns: resumed?.driftRuns ?? 0,
-    over5xx: 0,
-    under5xx: 0,
-    authLow: 0,
-    authOk: 0,
-    firing: new Set((resumed?.alerts ?? []).map((a) => a.key)),
+    counters: FRESH_COUNTERS,
+    firing: new Set((resumed?.alerts ?? []).filter((a) => a.clearedAt === undefined).map((a) => a.key)),
     lastAlertMinute: resumed?.lastCountedMinuteMs ?? seedRec.anchorMs - MIN,
   };
 }
@@ -314,7 +309,6 @@ function notify(title: string, text: string): void {
 }
 
 function raise(rt: Runtime, key: string, at: number, text: string): void {
-  rt.firing.add(key);
   rt.alerts.push({ key, at, text });
   out('');
   out('  ================================================================');
@@ -324,23 +318,26 @@ function raise(rt: Runtime, key: string, at: number, text: string): void {
   notify('Landfall demo: alert', text);
 }
 
-/** Alert rules, evaluated once per closed minute (like an alarm with a one-minute period). */
+function clear(rt: Runtime, key: string, at: number, text: string): void {
+  for (let i = rt.alerts.length - 1; i >= 0; i -= 1) {
+    if (rt.alerts[i].key === key && rt.alerts[i].clearedAt === undefined) {
+      rt.alerts[i].clearedAt = at;
+      break;
+    }
+  }
+  out(`[cascade-demo] ${hhmmss(at)} alert cleared: ${text}`);
+}
+
+/** The alert rules (alerts.ts), once per closed minute, like an alarm with a one-minute period. */
 function evaluateAlerts(rt: Runtime, upTo: number): void {
   for (let m = rt.lastAlertMinute + MIN; m + MIN <= upTo; m += MIN) {
     rt.lastAlertMinute = m;
-    const agg = sampleMinute(rt.tl, m);
-    rt.over5xx = agg.global5xx > 5 ? rt.over5xx + 1 : 0;
-    rt.under5xx = agg.global5xx < 1 ? rt.under5xx + 1 : 0;
-    rt.authLow = agg.authSuccessPct < 50 ? rt.authLow + 1 : 0;
-    rt.authOk = agg.authSuccessPct > 90 ? rt.authOk + 1 : 0;
-    if (rt.over5xx >= 2 && !rt.firing.has('5xx')) {
-      raise(rt, '5xx', m + MIN, `[SEV2] CloudFront ${CASCADE.distributionId} Global 5xxErrorRate ${agg.global5xx.toFixed(1)}% above 5% for 2 minutes, every edge region. Runbook: web-edge 5xx at the CDN.`);
+    const result = stepAlerts(rt.counters, rt.firing, sampleMinute(rt.tl, m));
+    rt.counters = result.counters;
+    for (const action of result.actions) {
+      if (action.kind === 'raise') raise(rt, action.key, m + MIN, action.text);
+      else clear(rt, action.key, m + MIN, action.text);
     }
-    if (rt.authLow >= 2 && agg.global5xx <= 15 && !rt.firing.has('payments') && !rt.firing.has('5xx')) {
-      raise(rt, 'payments', m + MIN, `[SEV3] payments AuthorizationSuccessRate ${agg.authSuccessPct.toFixed(0)}% below 50% for 2 minutes. Checkout is serving; card payments are failing.`);
-    }
-    if (rt.under5xx >= 3 && rt.firing.delete('5xx')) out(`[cascade-demo] ${hhmmss(m + MIN)} alert cleared: Global 5xx back under 1% for 3 minutes`);
-    if (rt.authOk >= 3 && rt.firing.delete('payments')) out(`[cascade-demo] ${hhmmss(m + MIN)} alert cleared: payment authorizations back above 90% for 3 minutes`);
   }
 }
 
@@ -618,7 +615,7 @@ function status(paths: CascadePaths, args: string[]): void {
   out(`live      ${liveRec && liveRec.runId === seedRec.runId ? `last write ${new Date(liveRec.lastLogMs).toISOString()}` : 'not started'}`);
   out(`stage     ${stageAt(tl, now)}`);
   out(`now       5xx ${s.global5xx.toFixed(1)}%, healthy hosts ${s.healthyHosts}/${HOST_COUNT}, db ${Math.round(s.dbConnections)}/${DB.maxConnections}, payments ok ${s.authSuccessPct.toFixed(0)}%, queue ${Math.round(s.backlog)}, dlq ${Math.round(s.dlq)}`);
-  for (const a of liveRec?.alerts ?? []) out(`alert     ${hhmmss(a.at)} ${a.text}`);
+  for (const a of liveRec?.alerts ?? []) out(`alert     ${hhmmss(a.at)} ${a.text}${a.clearedAt ? ` (cleared ${hhmmss(a.clearedAt)})` : ''}`);
   if (flag(args, '--reveal') === undefined) {
     out('          (add -- --reveal for the zone, the fault time and the root cause)');
     return;
