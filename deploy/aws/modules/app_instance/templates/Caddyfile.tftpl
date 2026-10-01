@@ -421,13 +421,16 @@ ${api_domains} {
 # Feature 036 — the hosted, first-run-guided-demo LocalStack instance. Deliberately
 # public and unauthenticated (LocalStack Community has no per-user auth model to
 # proxy against — research.md Decision 2/3 of specs/036-first-run-guided-demo). The
-# ONLY guardrail is a stricter per-IP rate limit than the authenticated API gets,
-# since every request here is by construction unauthenticated.
+# ONLY guardrail is a per-IP rate limit, since every request here is by construction
+# unauthenticated. 2026-10-01: 60 per 10 s, the same as the authenticated API (it was
+# 20, sized for the first-run wizard). Every read the platform makes of the sandbox
+# (Beacon, each responder's agent, every canvas card for every viewer) arrives from
+# the app box's one address, so a two-person investigation shares one bucket.
 ${sandbox_domain} {
 	rate_limit {
 		zone sandbox {
 			key {remote_host}
-			events 20
+			events 60
 			window 10s
 		}
 	}

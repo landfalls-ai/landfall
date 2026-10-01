@@ -95,3 +95,90 @@ calls the Landfall API and never fires a trigger.
 (15000), `SIM_S3_POLL_MS` (15000, `0` turns the S3 watch off), `SIM_MAX_REQUESTS_PER_10S` (8),
 `SIM_MIN_GAP_MS` (250), `SIM_METRIC_BATCH` (1000), `SIM_LIVE_DURATION_S` (unset: run until stopped),
 `SIM_GAP_FILL_MAX_MIN` (180: a live start after a delay backfills the gap since seed, up to this long).
+
+## cascade-demo: a cascading failure two people fix together
+
+`src/cascade-demo/` runs one cascading failure for a live, two-person session
+(`demos/live-session/` is the session plan, the answer key and the guest's setup note). It grows the
+web-edge-demo world into a system: three availability zones, one NAT gateway and one private route table
+per zone, a payments service that reaches a card acquirer over the internet, an inventory service and an
+orders worker that share checkout's database, and an orders queue with a dead-letter queue.
+
+**Story.** Three layered causes, each survivable alone:
+
+- Latent, 3 days old: `CHG-4907` pointed every private route table at one zone's NAT gateway.
+- Trigger: a cloud network event in that zone; the gateway drops most new connections.
+- Amplifier, 9 days old: `CHG-4871` raised the payments client timeout to 10 s and retries to 3 with load
+  shedding off. Checkout holds a database connection while it waits on payments.
+
+Payments fail from every zone, checkout's pools fill, the database reaches its connection ceiling,
+inventory and the orders worker starve, and the deep health check flaps hosts that are only waiting. The
+overload then sustains itself: repairing the network alone leaves checkout saturated.
+
+**Two real fixes**, by hand, in any order, each with a truthful partial effect:
+
+- Fix A: `aws ec2 replace-route` so each private table uses a healthy NAT gateway (read back every tick
+  with `DescribeRouteTables`). On a sandbox without EC2 the routes live in
+  `s3://landfall-ctf-config/network/private-routes.json` instead.
+- Fix B: upload a `production.env` that sets `LOAD_SHED_MAX_INFLIGHT` above zero, or `PAYMENTS_TIMEOUT_MS`
+  at 3000 or less with `PAYMENTS_MAX_RETRIES` at 1 or less. Checkout rolls onto it one host every 30 s.
+
+| | Fix B not applied | Fix B applied |
+| --- | --- | --- |
+| Fix A not applied | about 41% Global 5xx | about 9%: payments fail fast, everything else recovers |
+| Fix A on one or two tables | about 38% or 36% | about 6% or 3% |
+| Fix A on all three | about 33%, and it stays there | under 0.5% in about 4 minutes; the queue drains in about 6 |
+
+**Commands** (point at LocalStack; the shared sandbox is `https://sandbox-dev.landfalls.ai`):
+
+```bash
+export AWS_ENDPOINT_URL=https://sandbox-dev.landfalls.ai AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+pnpm nx run simulation:cascade-demo:seed     # network + config + log groups + 60 min of healthy history (about 110 requests, 2 minutes)
+pnpm nx run simulation:cascade-demo:live     # the ticker; Ctrl-C to stop
+pnpm nx run simulation:cascade-demo:arm      # the fault fires at a hidden minute, 3 to 8 minutes out (-- --window=5-12)
+pnpm nx run simulation:cascade-demo:fault    # or: start it now
+pnpm nx run simulation:cascade-demo:drift    # the aftershock: a pipeline puts every route back
+pnpm nx run simulation:cascade-demo:heal     # the cloud network event ends
+pnpm nx run simulation:cascade-demo:status   # the stage, without the cause (-- --reveal for everything)
+pnpm nx run simulation:cascade-demo:fix -- --routes=independent --config=shed   # rehearsals only
+pnpm nx run simulation:cascade-demo:reset    # routes and config back to the broken start
+```
+
+The seed picks the impaired zone (override with `SIM_ZONE=a|b|c`), and `arm` picks the minute, so the
+person running the session does not know either. `live` prints an alert line, with a desktop
+notification on macOS, when Global 5xx has been above 5% for two minutes; that is the cue to declare the
+incident. It never calls the Landfall API and never fires a trigger.
+
+**What it writes** (agents and widgets query these):
+
+| Where | Names | Dimensions |
+| --- | --- | --- |
+| `AWS/CloudFront` | `5xxErrorRate`, `4xxErrorRate`, `CacheHitRate`, `OriginLatencyP99`, `RequestCount` | `DistributionId=E123ABC`, `Region=Global` or an edge region |
+| `AWS/ApplicationELB` | `HealthyHostCount`, `UnHealthyHostCount`, `TargetResponseTime`, `RequestCount`, `HTTPCode_ELB_5XX_Count`, `HTTPCode_Target_5XX_Count` | the web-edge load balancer and target group |
+| `AWS/NATGateway` | `ConnectionAttemptCount`, `ConnectionEstablishedCount`, `PacketsDropCount`, `ErrorPortAllocation`, `ActiveConnectionCount`, `BytesOutToDestination` | `NatGatewayId` (the real ids) |
+| `AWS/RDS` | `DatabaseConnections`, `CPUUtilization`, `ReadLatency`, `WriteLatency` | `DBInstanceIdentifier=checkout-db` |
+| `AWS/SQS` | `ApproximateNumberOfMessagesVisible`, `ApproximateAgeOfOldestMessage`, `NumberOfMessagesSent`, `NumberOfMessagesDeleted` | `QueueName=orders-events` or `orders-events-dlq` |
+| `Landfall/Checkout` | `DbPoolInUse`, `DbPoolWaitMs` per host; `DbPoolErrors`, `ThreadsBusyPercent`, `PaymentsCallP99Ms` | `Service=checkout`, `Host` |
+| `Landfall/Services` | payments `AcquirerErrorRate`, `AcquirerLatencyP99` per zone, `AuthorizationSuccessRate`; inventory `ErrorRate`, `LatencyP99`; orders-worker `ProcessedCount`, `FailureCount` | `Service`, `AvailabilityZone` |
+| Logs | `/landfall/services/{checkout,payments,inventory,orders-worker}`, `/landfall/rds/checkout-db`, `/landfall/alb/web-edge`, `/landfall/cloudfront/E123ABC`, `/landfall/deployments/{web-edge,inventory}`, `/landfall/changes/network`, `/landfall/aws/health` | |
+| EC2 | VPC `web-edge-vpc`, NAT gateways `nat-web-edge-1a/1b/1c`, route tables `rtb-private-1a/1b/1c` | Name tags |
+| S3 | `s3://landfall-ctf-config/web-edge/production.env` (versioned) | |
+
+The NAT gateway has no log anywhere, as in real life. The route tables and the config file cannot be
+read through Landfall's CloudWatch source: a responder finds them with their own AWS CLI and shares them
+to the room, which is the point of the scenario.
+
+**How it works.** The model is integrated in 5 s steps from the start of the seeded hour, driven by an
+ordered list of events (fault, routes, config). A retry-storm state holds the overload once requests are
+failing, which is why restoring the routes alone, or restarting hosts one at a time, does not clear it.
+Same seed and events give the same trajectory, so a restarted `live` rebuilds what it already wrote and
+fills the gap. EC2 is reached through the plain Query API over `fetch`, so the library gains no
+dependency.
+
+**Budget.** One pacer (default 10 requests per 10 s). A 20 s tick costs about 15 requests: one
+`DescribeRouteTables`, one S3 `GetObject`, one `PutMetricData` per namespace (seven), and one
+`PutLogEvents` per log group that has new lines.
+
+**Env**: as web-edge-demo, plus `SIM_CASCADE_BASE` (default `/tmp/cascade-demo`; `.seed.json`,
+`.live.json` and `.cmd.jsonl` sit beside it), `SIM_SEED` (random), `SIM_ZONE`, `SIM_NETWORK_MODE`
+(`auto`, `ec2`, `s3`), `SIM_TICK_MS` (20000), `SIM_MAX_REQUESTS_PER_10S` (10), `SIM_NOTIFY` (1).
