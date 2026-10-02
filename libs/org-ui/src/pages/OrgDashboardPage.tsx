@@ -241,6 +241,13 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
             Self-monitoring
           </Badge>
         )}
+        {/* specs/20261002-124029-practice-rooms: a demo room is marked wherever it
+            is listed. The field rides the list response and may be absent. */}
+        {incident.synthetic === true && (
+          <Badge small tone="accent" title="A demo room on a simulated system. Nothing in it is real.">
+            Demo
+          </Badge>
+        )}
         {incident.severity && (
           <Badge small tone={severityTone(incident.severity)}>
             {incident.severity.toUpperCase()}
@@ -528,7 +535,17 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
               Feature 048 (Problem B): the product's entire purpose is
               spinning up a war room, and this used to be nowhere on the
               dashboard at all. Persistent across every tab. */}
-          <PageHeader title={TAB_TITLE[tab]} actions={<DeclareIncidentButton slug={slug} />} />
+          <PageHeader
+            title={TAB_TITLE[tab]}
+            actions={
+              <>
+                {/* specs/20261002-124029-practice-rooms: the host's own addition to
+                    the Incidents tab (the web's Demo button). Unset in the panel. */}
+                {tab === 'incidents' && orgHost().incidentsExtra?.({ slug, placement: 'header' })}
+                <DeclareIncidentButton slug={slug} />
+              </>
+            }
+          />
 
           {/* A `<div>`, not a second `<main>` — `.shell-main` above is already
               the page's one `<main>` landmark. */}
@@ -582,7 +599,10 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                   />
                 )}
                 {incidentsQuery.isSuccess && incidentRows.length === 0 && (
-                  <div className="od-muted">No incidents yet.</div>
+                  <div className="od-empty" data-testid="incidents-empty">
+                    <div className="od-muted">No incidents yet.</div>
+                    {orgHost().incidentsExtra?.({ slug, placement: 'empty' })}
+                  </div>
                 )}
                 {incidentRows.map((inc) => (
                   <IncidentRow key={inc.id} slug={slug} incident={inc} />

@@ -173,6 +173,14 @@ a.od-row:hover {
 .od-muted {
   color: var(--t3);
 }
+/* The Incidents tab with nothing in it: the sentence, then whatever the host
+   adds under it (the web's pointer at the demo). */
+.od-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
 .od-health--good {
   font-size: 12px;
   font-weight: 700;
