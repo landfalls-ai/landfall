@@ -150,7 +150,8 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
     if (landed === 0) return;
     const heading = root.current?.querySelector<HTMLElement>('.wk-title');
     if (!heading) return;
-    if (heading.getBoundingClientRect().top < 0) heading.scrollIntoView({ block: 'start', behavior: 'auto' });
+    // Above the window, or under a bar that stays at its top.
+    if (heading.getBoundingClientRect().top < 72) heading.scrollIntoView({ block: 'start', behavior: 'auto' });
     heading.focus({ preventScroll: true });
   }, [loadedPath, fragment, landed]);
 

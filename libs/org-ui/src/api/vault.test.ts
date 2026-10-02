@@ -2,7 +2,7 @@
 // specs/20261002-second-brain-vault/contracts/vault.md section 3. Another
 // engineer builds the server against that same file, so a path that drifts here
 // is a 404 nobody sees until the two branches meet.
-import { VaultArchiveTooLargeError, VaultPageNotFoundError, downloadVaultArchive, getConnectorStatus, getVaultPage, getVaultTree, vaultArchiveName } from './vault';
+import { VaultArchiveTooLargeError, VaultPageNotFoundError, downloadVaultArchive, encodePagePath, getConnectorStatus, getVaultPage, getVaultTree, vaultArchiveName } from './vault';
 
 const calls: Array<{ url: string; method: string }> = [];
 let answer: () => Response = () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
@@ -36,6 +36,16 @@ describe('vault api clients (contracts/vault.md section 3)', () => {
     const page = await getVaultPage('acme', 'lessons/A pool of zero.md');
     expect(page.title).toBe('A pool of zero');
     expect(calls).toEqual([{ url: `${BASE}/page?path=lessons%2FA%20pool%20of%20zero.md`, method: 'GET' }]);
+  });
+
+  it('a path with dots in a row never puts ".." on the wire, and decodes to the same path', () => {
+    for (const path of ['lessons/Retries... then nothing.md', 'lessons/a..b.md', 'lessons/....md', 'notes/README.md']) {
+      const encoded = encodePagePath(path);
+      expect(encoded).not.toContain('..');
+      expect(decodeURIComponent(encoded)).toBe(path);
+      expect(new URLSearchParams(`path=${encoded}`).get('path')).toBe(path);
+    }
+    expect(encodePagePath('notes/README.md')).toBe('notes%2FREADME.md');
   });
 
   it('a 404 is thrown with the nearest matches the server sent', async () => {

@@ -10,12 +10,12 @@
 
 ## Track U (interface), branch `20261002-second-brain-vault-ui`
 
-- [ ] U1 API clients + Edge allowlist rows
-- [ ] U2 `WikiView`: tree, page view (properties, Markdown with wiki links, callouts, block targets), backlinks, outgoing links, local graph, quick switcher; address `view=wiki&page=`
-- [ ] U3 Links between the Wiki view and List, Map and the why panel
-- [ ] U4 Download for Obsidian; Connect dialog
-- [ ] U5 Docs pages
-- [ ] U6 Tests, Playwright, screenshots
+- [x] U1 API clients + Edge allowlist rows
+- [x] U2 `WikiView`: tree, page view (properties, Markdown with wiki links, callouts, block targets), backlinks, outgoing links, local graph, quick switcher; address `view=wiki&page=`
+- [x] U3 Links between the Wiki view and List, Map and the why panel
+- [x] U4 Download for Obsidian; Connect dialog
+- [x] U5 Docs pages
+- [x] U6 Tests, Playwright, screenshots
 
 ## Integration
 

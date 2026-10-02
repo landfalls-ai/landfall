@@ -248,6 +248,8 @@ button.wk-folder-head:hover {
   line-height: 1.25;
   margin: 0;
   overflow-wrap: anywhere;
+  /* Room for a bar that stays at the top of the window when a page is scrolled to its title. */
+  scroll-margin-top: 72px;
 }
 .wk-title:focus {
   outline: none;
@@ -752,6 +754,13 @@ input.wk-switcher-input {
   .wk-generated {
     margin-left: 0;
     flex-basis: 100%;
+  }
+  /* No keyboard on a phone: the button stays, the shortcut is not advertised. */
+  .wk-find {
+    padding-right: 12px;
+  }
+  .wk-find kbd {
+    display: none;
   }
   .wk-page {
     padding: 14px 14px 16px;

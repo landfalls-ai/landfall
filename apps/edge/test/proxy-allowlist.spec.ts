@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { __resetWarRoomHostForTests, configureWarRoomUi } from '../../../libs/warroom-ui/src/host';
 import { matchProxyRow, PROXY_ALLOWLIST } from '../src/daemon/ipc/proxy-allowlist';
 import { parseProxyPath } from '../src/daemon/ipc/proxy-verbs';
+import { encodePagePath } from '../../../libs/org-ui/src/api/vault';
 
 const API_DIRS = [
   join(__dirname, '..', '..', '..', 'libs', 'warroom-ui', 'src', 'api'),
@@ -183,6 +184,10 @@ describe('proxy allow-list — generated from libs/warroom-ui/src/api (transport
     }
     // A page's path is a query parameter, never a path segment.
     expect(matchProxyRow('GET', '/o/acme/memory/vault/page/lessons/x.md')).toBeUndefined();
+    // A title may hold dots in a row; the client writes them so the path-shape rule (no `..`) still lets the page through.
+    const dotted = `/o/acme/memory/vault/page?path=${encodePagePath('lessons/Retries... then nothing.md')}`;
+    expect(parseProxyPath(dotted)?.query.get('path')).toBe('lessons/Retries... then nothing.md');
+    expect(parseProxyPath('/o/acme/memory/vault/page?path=lessons/Retries...%20then.md')).toBeUndefined();
     // The fourth call asks the existing assistants route whether the connector is on; it has its own row.
     expect(recorded.filter((c) => c.fn.startsWith('src/api/vault.ts:')).map((c) => `${c.method} ${c.path}`).sort()).toEqual([
       'GET /me/assistants',

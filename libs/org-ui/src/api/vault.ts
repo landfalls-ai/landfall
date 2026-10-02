@@ -113,12 +113,22 @@ export async function getVaultTree(slug: string): Promise<VaultTree> {
 }
 
 /**
+ * A page path as a query value. Two dots in a row are written as `%2E%2E`: a
+ * title may hold them ("Retries... then nothing"), and the desktop app's proxy
+ * refuses any request whose text holds `..`, whatever part of it they are in.
+ * The server reads the same path either way.
+ */
+export function encodePagePath(path: string): string {
+  return encodeURIComponent(path).replace(/\.\./g, '%2E%2E');
+}
+
+/**
  * One page. The path travels as a query parameter because it holds slashes and
  * spaces. A 404 carries the nearest matches and is thrown as
  * {@link VaultPageNotFoundError}, so the view can offer them.
  */
 export async function getVaultPage(slug: string, path: string): Promise<VaultPage> {
-  const res = await fetchResponse(`${vaultPath(slug)}/page?path=${encodeURIComponent(path)}`);
+  const res = await fetchResponse(`${vaultPath(slug)}/page?path=${encodePagePath(path)}`);
   if (res.status === 404) {
     let body: { message?: unknown; nearest?: unknown } = {};
     try {
