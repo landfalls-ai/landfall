@@ -38,7 +38,7 @@ import {
   VAULT_TREE,
   fixturePage,
 } from './vault.fixtures';
-import { POOL } from '../learning.fixtures';
+import { INC_41, INC_44, POOL } from '../learning.fixtures';
 
 jest.mock('../../../api', () => ({
   ...jest.requireActual('../../../api/vault'),
@@ -57,10 +57,12 @@ interface Seed {
   tree?: VaultTree;
   pages?: Record<string, VaultPage>;
   errors?: Record<string, unknown>;
+  /** What another view asked for by id, the way its link puts it in the address. */
+  query?: { entry?: string; incident?: string };
 }
 
 function view(address: string | undefined, seed: Seed = {}, props: { initialSwitcher?: boolean } = {}): string {
-  orgHost().writeQuery({ view: 'wiki', page: address, find: undefined });
+  orgHost().writeQuery({ view: 'wiki', page: address, entry: seed.query?.entry, incident: seed.query?.incident });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } });
   if (seed.tree) client.setQueryData(['vault-tree', 'acme'], seed.tree);
   for (const [path, page] of Object.entries(seed.pages ?? {})) client.setQueryData(['vault-page', 'acme', path], page);
@@ -73,7 +75,7 @@ function view(address: string | undefined, seed: Seed = {}, props: { initialSwit
       <WikiView slug="acme" onOpenWhy={() => undefined} onOpenArchitecture={() => undefined} {...props} />
     </QueryClientProvider>,
   );
-  orgHost().writeQuery({ view: undefined, page: undefined, find: undefined });
+  orgHost().writeQuery({ view: undefined, page: undefined, entry: undefined, incident: undefined });
   return html;
 }
 
@@ -403,6 +405,64 @@ describe('<WikiView>', () => {
     expect(html).toContain('<span class="wk-folder-name">Skills</span>');
     // The Lessons folder starts open, so its empty line shows.
     expect(html).toContain('Nothing here yet.');
+  });
+
+  describe('asked for a lesson or an incident by id (entry=, incident=)', () => {
+    it('opens the lesson page of that memory entry', () => {
+      const html = view(undefined, { tree: VAULT_TREE, pages: { [P_POOL]: POOL_PAGE }, query: { entry: POOL.id } });
+      expect(html).toContain(`<h2 class="wk-title" tabindex="-1">${POOL.title}</h2>`);
+      expect(html).toContain(`class="wk-tree-page wk-tree-page--current" href="${H(P_POOL)}"`);
+      expect(html).not.toContain('data-state="missing"');
+    });
+
+    it('opens the right one of two lessons that share a title', () => {
+      // The retired lesson keeps the plain name; the one learned again later is "(2)". Same title on both.
+      const second = P_POOL.replace(/\.md$/, ' (2).md');
+      const again = 'entry-learned-again';
+      const tree: VaultTree = {
+        ...VAULT_TREE,
+        pages: [
+          ...VAULT_TREE.pages.map((p) => (p.path === P_POOL ? { ...p, maturity: 'retired', status: 'retired' } : p)),
+          { path: second, title: POOL.title, kind: 'lesson', folder: 'lessons', summary: 'Learned again.', maturity: 'seedling', lens: 'stability', status: 'active', entryId: again },
+        ],
+      };
+      const pages = { [P_POOL]: POOL_PAGE, [second]: { ...POOL_PAGE, path: second, markdown: 'The lesson as it was learned again.', entryId: again } };
+      const newer = view(undefined, { tree, pages, query: { entry: again } });
+      expect(newer).toContain(`data-path="${second}"`);
+      expect(newer).toContain('The lesson as it was learned again.');
+      const older = view(undefined, { tree, pages, query: { entry: POOL.id } });
+      expect(older).toContain(`data-path="${P_POOL}"`);
+      expect(older).not.toContain('The lesson as it was learned again.');
+    });
+
+    it('opens the page of that incident', () => {
+      const html = view(undefined, { tree: VAULT_TREE, pages: { [P_INC_41]: INC_41_PAGE }, query: { incident: INC_41.incidentId } });
+      expect(html).toContain(`data-path="${P_INC_41}"`);
+      expect(html).toContain('<h2 class="wk-title" tabindex="-1">ACME-41 Checkout 5xx after a config change</h2>');
+      expect(html).not.toContain('data-state="missing"');
+    });
+
+    it('says so when the wiki has no page for it, and opens no other page in its place', () => {
+      const incident = view(undefined, { tree: VAULT_TREE, pages: { [P_START]: START_PAGE }, query: { incident: INC_44.incidentId } });
+      expect(incident).toContain('data-state="missing" data-missing="incident"');
+      expect(incident).toContain('<h2 class="wk-title" tabindex="-1">This incident is not in the wiki</h2>');
+      expect(incident).toContain('An incident gets a page once its learning review is complete.');
+      // Not Start here, and nothing marked current: the tree is still there to choose from.
+      expect(incident).not.toContain('<h2 class="wk-title" tabindex="-1">Start here</h2>');
+      expect(incident).not.toContain('aria-current="page"');
+      expect(incident).toContain('aria-label="Pages of the wiki"');
+      const lesson = view(undefined, { tree: VAULT_TREE, pages: { [P_START]: START_PAGE }, query: { entry: 'no-such-entry' } });
+      expect(lesson).toContain('data-state="missing" data-missing="entry"');
+      expect(lesson).toContain('This lesson is not in the wiki');
+    });
+
+    it('waits for the tree before saying anything, and a page in the address wins', () => {
+      const loading = view(undefined, { query: { incident: INC_41.incidentId } });
+      expect(loading).toContain('<article class="wk-page" aria-busy="true"');
+      expect(loading).not.toContain('data-state="missing"');
+      const both = view(P_POOL, { tree: VAULT_TREE, pages: { [P_POOL]: POOL_PAGE, [P_INC_41]: INC_41_PAGE }, query: { incident: INC_41.incidentId } });
+      expect(both).toContain(`data-path="${P_POOL}"`);
+    });
   });
 
   it('a tree that cannot be loaded is one plain notice', () => {

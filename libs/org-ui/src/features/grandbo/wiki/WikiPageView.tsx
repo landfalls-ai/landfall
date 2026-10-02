@@ -127,6 +127,8 @@ export interface WikiPageViewProps {
   page?: VaultPage;
   isLoading?: boolean;
   error?: unknown;
+  /** Another view asked for a lesson (`entry`) or an incident by id, and the wiki has no page for it. */
+  missing?: 'entry' | 'incident';
   ctx: Omit<WikiLinkContext, 'currentPath'>;
   /** Opens the why panel of a lesson's thought. */
   onOpenWhy?: (entryId: string) => void;
@@ -152,7 +154,19 @@ function NearestList({ nearest, ctx }: { nearest: readonly VaultPageRef[]; ctx: 
   );
 }
 
-export function WikiPageView({ slug, path, fragment, page, isLoading = false, error, ctx, onOpenWhy, onOpenArchitecture }: WikiPageViewProps): React.ReactElement {
+/** What the page says when the thing asked for by id has no page. */
+const MISSING: Record<'entry' | 'incident', { title: string; note: string }> = {
+  incident: {
+    title: 'This incident is not in the wiki',
+    note: 'An incident gets a page once its learning review is complete. The wiki is refreshed within a minute of that, so a review that has only just finished may not be here yet.',
+  },
+  entry: {
+    title: 'This lesson is not in the wiki',
+    note: 'The wiki has no page for this lesson. It may have been deleted, or it was learned in the last minute and the wiki has not been refreshed yet.',
+  },
+};
+
+export function WikiPageView({ slug, path, fragment, page, isLoading = false, error, missing, ctx, onOpenWhy, onOpenArchitecture }: WikiPageViewProps): React.ReactElement {
   if (isLoading && !page) {
     return (
       <article className="wk-page" aria-busy="true" data-testid="wiki-page">
@@ -176,6 +190,17 @@ export function WikiPageView({ slug, path, fragment, page, isLoading = false, er
     return (
       <article className="wk-page" data-testid="wiki-page" data-state="failed">
         <ApiErrorNotice error={error} fallback="Could not load this page." what="the wiki" />
+      </article>
+    );
+  }
+  if (missing && !page) {
+    return (
+      <article className="wk-page" data-testid="wiki-page" data-state="missing" data-missing={missing}>
+        <h2 className="wk-title" tabIndex={-1}>
+          {MISSING[missing].title}
+        </h2>
+        <p className="sb-note">{MISSING[missing].note}</p>
+        <p className="sb-note">Choose a page from the list, or find one by name.</p>
       </article>
     );
   }

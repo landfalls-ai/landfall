@@ -11,6 +11,11 @@
 // (`view=wiki&page=<path>#<heading or ^block>`), like the view and the open
 // thought, so a page can be linked to. Links inside the view change that state
 // in place; nothing reloads.
+//
+// Another view that knows a lesson or an incident, and not its page, asks by
+// id (`view=wiki&entry=<id>`, `view=wiki&incident=<id>`). The tree this view
+// reads anyway says which page that is, so the asking view never has to read
+// the tree itself, and the address becomes the page's own once it is found.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@landfall/warroom-ui';
@@ -22,7 +27,7 @@ import { WikiPageView } from './WikiPageView';
 import { WikiRail } from './WikiRail';
 import { WikiSwitcher } from './WikiSwitcher';
 import { WikiTree } from './WikiTree';
-import { buildWikiTree, createResolver, fragmentAnchorId, homePath, lessonPageFor, pageAddress, parsePageAddress, topFolder, type PageAddress } from './vaultModel';
+import { buildWikiTree, createResolver, fragmentAnchorId, homePath, pageAddress, pageForSeek, parsePageAddress, seekFromQuery, topFolder, type PageAddress, type WikiSeek } from './vaultModel';
 import './wiki.css';
 
 /** The tree is read by the Wiki view and by the links into it from the other views: one cache entry. */
@@ -32,6 +37,7 @@ export const vaultTreeKey = (slug: string): readonly unknown[] => ['vault-tree',
 export function wikiHref(slug: string, path: string, fragment?: string): string {
   return withQuery(href.grandbo(slug), { view: 'wiki', page: pageAddress(path, fragment) });
 }
+
 
 /** A click the browser should handle itself: a new tab, a new window, a download. */
 const isModified = (e: React.MouseEvent): boolean => e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
@@ -52,8 +58,8 @@ export interface WikiViewProps {
 
 export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher = false }: WikiViewProps): React.ReactElement {
   const [address, setAddress] = useState<PageAddress>(() => parsePageAddress(orgHost().readQuery('page')));
-  /** A title another view asked for (`find=`): opened as soon as the tree says which page it is. */
-  const [seek, setSeek] = useState<string | null>(() => orgHost().readQuery('find') ?? null);
+  /** A lesson or an incident another view asked for by id: opened as soon as the tree says which page it is. A page in the address wins. */
+  const [seek, setSeek] = useState<WikiSeek | null>(() => (address.path ? null : seekFromQuery((key) => orgHost().readQuery(key))));
   const [trail, setTrail] = useState<PageAddress[]>([]);
   const [filter, setFilter] = useState('');
   const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set(['lessons', topFolder({ path: address.path, folder: '' })].filter(Boolean)));
@@ -67,7 +73,12 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
   const treeQuery = useQuery({ queryKey: vaultTreeKey(slug), queryFn: () => getVaultTree(slug) });
   const tree = treeQuery.data;
   const pages = tree?.pages ?? EMPTY_TREE.pages;
-  const path = address.path || (tree ? (homePath(pages) ?? '') : '');
+  const sought = seek && tree ? pageForSeek(pages, seek) : null;
+  /** The tree is here and holds no page for what was asked: said so in the page, never answered with another page. */
+  const missing = seek && tree && !sought ? seek.kind : undefined;
+  // What was asked for by id is shown as soon as it is found; while it is
+  // being looked for, no other page is fetched in its place.
+  const path = address.path || (seek ? (sought?.path ?? '') : tree ? (homePath(pages) ?? '') : '');
 
   const pageQuery = useQuery({
     queryKey: ['vault-page', slug, path],
@@ -88,7 +99,8 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
     (next: PageAddress, remember = true): void => {
       if (remember && path) setTrail((t) => [...t, address.path ? address : { path }].slice(-50));
       setAddress(next);
-      orgHost().writeQuery({ page: pageAddress(next.path, next.fragment), find: undefined });
+      setSeek(null);
+      orgHost().writeQuery({ page: pageAddress(next.path, next.fragment), entry: undefined, incident: undefined });
       const folder = topFolder({ path: next.path, folder: '' });
       if (folder) setOpenFolders((open) => (open.has(folder) ? open : new Set(open).add(folder)));
       setDrawer(false);
@@ -115,19 +127,14 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
     go(previous, false);
   };
 
-  // Another view asked for a lesson by its title: open its page, or put the
-  // title in the filter when no page carries it.
+  // What another view asked for by id was found: the address becomes the
+  // page's own, so it can be copied and so Back has somewhere to return to.
+  // When the wiki has no page for it, the request stays in the address and the
+  // page says so (`missing`), until the person opens something else.
+  const soughtPath = sought?.path;
   useEffect(() => {
-    if (seek === null || !tree) return;
-    const hit = lessonPageFor(tree.pages, seek);
-    if (hit) go({ path: hit.path }, false);
-    else {
-      setFilter(seek);
-      setDrawer(true);
-      orgHost().writeQuery({ find: undefined });
-    }
-    setSeek(null);
-  }, [seek, tree, go]);
+    if (soughtPath) go({ path: soughtPath }, false);
+  }, [soughtPath, go]);
 
   // An earlier title answered with the page it became: the address follows.
   useEffect(() => {
@@ -235,6 +242,7 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
               page={treeQuery.isLoading ? undefined : page}
               isLoading={treeQuery.isLoading || pageQuery.isLoading}
               error={pageQuery.error}
+              missing={missing}
               ctx={{ resolve, hrefFor, onOpen }}
               onOpenWhy={onOpenWhy}
               onOpenArchitecture={onOpenArchitecture}

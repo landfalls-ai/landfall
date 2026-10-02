@@ -40,7 +40,7 @@ jest.mock('../../api', () => ({
 }));
 
 function page(query: Record<string, string | undefined> = {}, seed?: (client: QueryClient) => void): string {
-  orgHost().writeQuery({ view: undefined, thought: undefined, page: undefined, find: undefined, ...query });
+  orgHost().writeQuery({ view: undefined, thought: undefined, page: undefined, entry: undefined, incident: undefined, ...query });
   const client = new QueryClient();
   seed?.(client);
   const html = renderToStaticMarkup(
@@ -48,7 +48,7 @@ function page(query: Record<string, string | undefined> = {}, seed?: (client: Qu
       <GrandboPage slug="acme" />
     </QueryClientProvider>,
   );
-  orgHost().writeQuery({ view: undefined, thought: undefined, page: undefined, find: undefined });
+  orgHost().writeQuery({ view: undefined, thought: undefined, page: undefined, entry: undefined, incident: undefined });
   return html;
 }
 
@@ -196,9 +196,12 @@ describe('GrandboPage', () => {
     }
   });
 
-  it('a list row links to the thought\'s wiki page by its title', () => {
+  it('a list row links to the thought\'s wiki page by its entry id, never by its title', () => {
     const html = page({ view: 'list' }, withEntries());
-    expect(wikiHrefForThought('acme', POOL)).toBe(`/?org=1&slug=acme&tab=grandbo&view=wiki&find=${encodeURIComponent(POOL.title)}`);
+    expect(wikiHrefForThought('acme', POOL)).toBe(`/?org=1&slug=acme&tab=grandbo&view=wiki&entry=${POOL.id}`);
+    // Two thoughts with the same title get two different addresses.
+    expect(wikiHrefForThought('acme', { ...POOL, id: 'another-entry' })).not.toBe(wikiHrefForThought('acme', POOL));
+    expect(wikiHrefForThought('acme', POOL)).not.toContain(encodeURIComponent(POOL.title));
     expect(html).toContain(`<a class="sb-link sb-row-wiki" href="${wikiHrefForThought('acme', POOL).replace(/&/g, '&amp;')}" aria-label="Open wiki page: ${POOL.title}">Open wiki page</a>`);
     expect((html.match(/>Open wiki page</g) ?? []).length).toBe(6);
   });

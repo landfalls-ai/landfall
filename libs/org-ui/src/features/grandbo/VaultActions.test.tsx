@@ -105,10 +105,13 @@ describe('<ConnectBrainView>', () => {
   const view = (over: Partial<Parameters<typeof ConnectBrainView>[0]> = {}): string =>
     renderToStaticMarkup(<ConnectBrainView slug="acme" address={ADDRESS} titleId="t" introId="i" onClose={() => undefined} {...over} />);
 
-  it('says what a connected client can do, and that it is read-only', () => {
+  it('says what a connected client can do, and claims only what is true of the brain', () => {
     const html = view();
     expect(html).toContain('<h2 class="ds-modal-title" id="t">Connect to the Company second brain</h2>');
-    expect(html).toContain('The connection is read-only');
+    expect(html).toContain('The connection reads the brain and cannot change it.');
+    // A grant can carry more than reading (acknowledging an incident), so nothing is promised about the rest of Landfall.
+    expect(html).not.toContain('anything else in Landfall');
+    expect(html).not.toContain('read-only');
     for (const line of ['Read the index of every page.', 'Search the brain.', 'Read any page with the evidence it quotes.', 'See what changed recently.']) expect(html).toContain(`<li>${line}</li>`);
   });
 

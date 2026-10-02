@@ -17,7 +17,6 @@ import { handleLinkClick, href, orgHost } from '../../host';
 import { Button } from '@landfall/warroom-ui';
 import {
   getIncidentLearningReview,
-  getVaultTree,
   type EvidenceRef,
   type IncidentLearning,
   type LearningEmptyReason,
@@ -40,7 +39,6 @@ import {
   relationWords,
   withQuery,
 } from './belief';
-import { incidentPageFor } from './wiki/vaultModel';
 import './second-brain.css';
 
 export const REVIEW_NONE = 'This incident has not been resolved yet. The second brain learns from it once it is.';
@@ -358,7 +356,7 @@ export function LearningReviewView({ slug, learning, isLoading = false, error, s
         <>
           {wikiHref && (
             <p className="sb-note" data-testid="review-wiki-link">
-              This incident has a page in the Company second brain, with each finding it quotes.{' '}
+              The Company second brain keeps a page for this incident, with each finding it quotes.{' '}
               <a className="sb-link" href={wikiHref} onClick={(e) => handleLinkClick(e, wikiHref)}>
                 Open in the wiki
               </a>
@@ -403,6 +401,16 @@ export function pollInterval(status: IncidentLearning['status'] | undefined, now
   return status === 'pending' && now < deadline ? REVIEW_PENDING_REFETCH_MS : false;
 }
 
+/**
+ * Where "Open in the wiki" points for a postmortem, or undefined when there
+ * is nothing to offer: no complete review, or no organization session.
+ */
+export function reviewWikiHref(slug: string, learning: IncidentLearning | undefined, sessionAvailable: boolean): string | undefined {
+  const incidentId = learning?.status === 'complete' ? learning.review?.incidentId : undefined;
+  // `incident=<id>`: the Wiki view opens the incident's page, or says the wiki has none.
+  return incidentId && sessionAvailable ? withQuery(href.grandbo(slug), { view: 'wiki', incident: incidentId }) : undefined;
+}
+
 /** Loads the incident's learning review and draws {@link LearningReviewView}. */
 export function LearningReviewSection({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
   // The window opens at mount and again on "Check again".
@@ -417,19 +425,13 @@ export function LearningReviewSection({ slug, incident }: { slug: string; incide
   });
   const pending = data?.status === 'pending';
 
-  // The incident's page in the wiki, when it has one. The same cache entry the
-  // Wiki view reads. Asked only once a review exists and only with an
-  // organization session; any failure simply leaves the link out.
-  const displayId = data?.status === 'complete' ? data.review?.incidentDisplayId : undefined;
-  const { data: tree } = useQuery({
-    queryKey: ['vault-tree', slug],
-    queryFn: () => getVaultTree(slug),
-    enabled: Boolean(displayId) && orgHost().sessionAvailable(),
-    retry: false,
-    staleTime: 60_000,
-  });
-  const wikiPage = tree && displayId ? incidentPageFor(tree.pages, displayId) : null;
-  const wikiHref = wikiPage ? withQuery(href.grandbo(slug), { view: 'wiki', page: wikiPage.path }) : undefined;
+  // The incident's page in the wiki. The link is built from the incident's id
+  // alone: the Wiki view finds the page in the tree it reads anyway, and says
+  // so when there is none. Nothing is asked of the server here, because asking
+  // for the tree renders the organization's whole vault, and a postmortem must
+  // not cost that only to learn whether one page exists. Offered only with an
+  // organization session: a guest reading the record cannot open the wiki.
+  const wikiHref = reviewWikiHref(slug, data, orgHost().sessionAvailable());
 
   // An unchanged "pending" answer does not re-render, so the end of the window
   // is its own timer: when it fires, the section says so and offers the button.

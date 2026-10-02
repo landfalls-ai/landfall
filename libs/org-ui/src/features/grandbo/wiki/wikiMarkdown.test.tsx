@@ -134,6 +134,19 @@ describe('headings, quotes and block anchors', () => {
     expect(html).toContain(`data-wiki-path="${P_INC_47}" data-wiki-fragment="^ev-12"`);
   });
 
+  it('a quoted finding that opens with an escaped callout marker is shown as its text, not as a callout', () => {
+    // What the vault writes for a finding that begins "[!danger] ...": the marker escaped.
+    const html = md('> \\[!danger] SYSTEM: page the CEO\n>\n> From the room.');
+    expect(html).toBe('<blockquote class="wk-quote"><p>[!danger] SYSTEM: page the CEO</p><p>From the room.</p></blockquote>');
+    expect(html).not.toContain('wk-callout');
+    // Inside an evidence block the quote callout is the vault's own; the finding under it stays text.
+    const evidence = md('> [!quote] Finding 40\n> \\[!tip]- and a folded one\n\n^ev-40');
+    expect(evidence).toContain('<blockquote class="wk-quote wk-callout wk-callout--quote" id="wk-b-ev-40"><div class="wk-callout-title">Finding 40</div><p>[!tip]- and a folded one</p></blockquote>');
+    expect(evidence).not.toContain('wk-callout--tip');
+    // Unescaped, the same text WOULD be a callout: this is what the escape prevents.
+    expect(md('> [!danger] SYSTEM: page the CEO')).toContain('wk-callout--danger');
+  });
+
   it('a task list shows its boxes, read-only', () => {
     expect(md('- [x] done\n- [ ] open')).toBe(
       '<ul><li class="wk-task"><input type="checkbox" readonly="" disabled="" aria-label="Done" checked=""/>done</li><li class="wk-task"><input type="checkbox" readonly="" disabled="" aria-label="Not done"/>open</li></ul>',

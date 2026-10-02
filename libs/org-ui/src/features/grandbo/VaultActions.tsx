@@ -197,7 +197,7 @@ export function ConnectBrainView({ slug, address, status = 'unknown', titleId, i
         Connect to the Company second brain
       </h2>
       <p className="sb-guide-text" id={introId}>
-        An assistant or a coding agent can read the Company second brain from wherever you work. The connection is read-only: a connected client cannot change the brain or anything else in Landfall.
+        An assistant or a coding agent can read the Company second brain from wherever you work. The connection reads the brain and cannot change it.
       </p>
 
       {status === 'off' && (

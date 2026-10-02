@@ -15,13 +15,15 @@ import {
   moveActive,
   neighboursOf,
   pageAddress,
+  pageForSeek,
   parsePageAddress,
+  seekFromQuery,
   recentLessons,
   switcherResults,
   topFolder,
 } from './vaultModel';
 import { EMPTY_VAULT_TREE, P_CANARY, P_CHECKOUT, P_DB, P_DEPENDS, P_HEALTH, P_INC_41, P_INC_47, P_INDEX, P_OLD_CANARY, P_POOL, P_SKILL_QUERY, P_START, P_TYPES, VAULT_PAGES, VAULT_TREE } from './vault.fixtures';
-import { CANARY, POOL } from '../learning.fixtures';
+import { CANARY, INC_41, INC_44, INC_47, NAT, OLD_CANARY, POOL } from '../learning.fixtures';
 
 const titles = (pages: readonly VaultTreePage[]): string[] => pages.map((p) => p.title);
 
@@ -186,18 +188,47 @@ describe('the quick switcher', () => {
 });
 
 describe('finding a page from another view', () => {
-  it('a thought is found by the lesson page with its title', () => {
-    expect(lessonPageFor(VAULT_PAGES, POOL.title)?.path).toBe(P_POOL);
-    expect(lessonPageFor(VAULT_PAGES, `  ${POOL.title.toUpperCase()} `)?.path).toBe(P_POOL);
-    // A resource with the same words is not a lesson.
-    expect(lessonPageFor(VAULT_PAGES, 'checkout-api')).toBeNull();
-    expect(lessonPageFor(VAULT_PAGES, 'One NAT gateway serves every zone')).toBeNull();
+  it('a thought is found by the lesson row that carries its entry id', () => {
+    expect(lessonPageFor(VAULT_PAGES, POOL.id)?.path).toBe(P_POOL);
+    expect(lessonPageFor(VAULT_PAGES, OLD_CANARY.id)?.path).toBe(P_OLD_CANARY);
+    // A thought the wiki has no page for, and nothing at all.
+    expect(lessonPageFor(VAULT_PAGES, NAT.id)).toBeNull();
+    expect(lessonPageFor(VAULT_PAGES, '')).toBeNull();
+    expect(lessonPageFor(VAULT_PAGES, undefined)).toBeNull();
+    // Never by its title: a title is not an address.
+    expect(lessonPageFor(VAULT_PAGES, POOL.title)).toBeNull();
   });
 
-  it('an incident is found by its display id at the start of the file name', () => {
-    expect(incidentPageFor(VAULT_PAGES, 'ACME-47')?.path).toBe(P_INC_47);
-    expect(incidentPageFor(VAULT_PAGES, 'acme-41')?.path).toBe(P_INC_41);
-    expect(incidentPageFor(VAULT_PAGES, 'ACME-4')).toBeNull();
+  it('two lessons with the same title are told apart: each id opens its own page', () => {
+    // The first lesson was retired, and a later incident taught one with the very same title.
+    const retired: VaultTreePage = { path: 'lessons/Same words.md', title: 'Same words', kind: 'lesson', folder: 'lessons', summary: 'Retired. Old.', maturity: 'retired', status: 'retired', entryId: 'entry-old' };
+    const learnedAgain: VaultTreePage = { path: 'lessons/Same words (2).md', title: 'Same words', kind: 'lesson', folder: 'lessons', summary: 'New.', maturity: 'seedling', status: 'active', entryId: 'entry-new' };
+    for (const pages of [[retired, learnedAgain], [learnedAgain, retired]]) {
+      expect(lessonPageFor(pages, 'entry-new')?.path).toBe('lessons/Same words (2).md');
+      expect(lessonPageFor(pages, 'entry-old')?.path).toBe('lessons/Same words.md');
+      expect(pageForSeek(pages, { kind: 'entry', id: 'entry-new' })?.status).toBe('active');
+    }
+  });
+
+  it('an incident is found by the incident row that carries its id', () => {
+    expect(incidentPageFor(VAULT_PAGES, INC_47.incidentId)?.path).toBe(P_INC_47);
+    expect(incidentPageFor(VAULT_PAGES, INC_41.incidentId)?.path).toBe(P_INC_41);
+    // An incident with no learning review has no page.
+    expect(incidentPageFor(VAULT_PAGES, INC_44.incidentId)).toBeNull();
     expect(incidentPageFor(VAULT_PAGES, null)).toBeNull();
+    // An entry id is not an incident id, and the other way round.
+    expect(incidentPageFor(VAULT_PAGES, POOL.id)).toBeNull();
+    expect(lessonPageFor(VAULT_PAGES, INC_47.incidentId)).toBeNull();
+  });
+
+  it('reads the request from the address: entry=, else incident=, else nothing', () => {
+    const read = (query: Record<string, string>) => (key: string): string | undefined => query[key];
+    expect(seekFromQuery(read({ entry: POOL.id }))).toEqual({ kind: 'entry', id: POOL.id });
+    expect(seekFromQuery(read({ incident: ` ${INC_47.incidentId} ` }))).toEqual({ kind: 'incident', id: INC_47.incidentId });
+    expect(seekFromQuery(read({ entry: POOL.id, incident: INC_47.incidentId }))).toEqual({ kind: 'entry', id: POOL.id });
+    expect(seekFromQuery(read({}))).toBeNull();
+    expect(seekFromQuery(read({ entry: '  ', find: POOL.title }))).toBeNull();
+    expect(pageForSeek(VAULT_PAGES, { kind: 'incident', id: INC_47.incidentId })?.path).toBe(P_INC_47);
+    expect(pageForSeek(VAULT_PAGES, { kind: 'entry', id: 'nope' })).toBeNull();
   });
 });

@@ -650,7 +650,8 @@ test.describe('the company second brain as a wiki', () => {
     const article = page.getByTestId('wiki-page');
     await expect(article.getByRole('heading', { name: POOL.title, level: 2 })).toBeVisible();
     await expect.poll(() => addressPage(page)).toBe(P_POOL);
-    expect(new URL(page.url()).searchParams.get('find')).toBeNull();
+    // The row asked for the lesson by its entry id; once found, the address is the page's own.
+    expect(new URL(page.url()).searchParams.get('entry')).toBeNull();
 
     // From the wiki page, "Why panel" opens the thought's why panel in the list.
     await article.getByRole('button', { name: 'Why panel' }).click();
@@ -665,11 +666,12 @@ test.describe('the company second brain as a wiki', () => {
     await page.getByRole('complementary', { name: 'The selected thought' }).getByRole('link', { name: 'Open wiki page' }).click();
     await expect(article.getByRole('heading', { name: POOL.title, level: 2 })).toBeVisible();
 
-    // A thought with no page of its own opens the wiki with its title in the filter.
+    // A thought with no page of its own opens the wiki, which says so and opens no other page in its place.
     await page.goto(brain('&view=list'));
     await page.getByRole('link', { name: `Open wiki page: ${NAT.title}` }).click();
-    await expect(page.getByRole('searchbox', { name: 'Filter pages by title or path' })).toHaveValue(NAT.title);
-    await expect(page.getByText('No page matches.')).toBeVisible();
+    await expect(article.getByRole('heading', { name: 'This lesson is not in the wiki', level: 2 })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('entry')).toBe(NAT.id);
+    expect(addressPage(page)).toBeNull();
   });
 
   test('a postmortem links to the incident page in the wiki', async ({ page }) => {
@@ -679,7 +681,9 @@ test.describe('the company second brain as a wiki', () => {
     const review = page.getByTestId('learning-review');
     await review.getByRole('link', { name: 'Open in the wiki' }).click();
     await expect(page.getByTestId('wiki-page').getByRole('heading', { name: 'ACME-47 Checkout errors after a canary deploy', level: 2 })).toBeVisible();
-    expect(addressPage(page)).toBe(P_INC_47);
+    // The link named the incident by its id; the Wiki view found its page and the address is now that page's.
+    await expect.poll(() => addressPage(page)).toBe(P_INC_47);
+    expect(new URL(page.url()).searchParams.get('incident')).toBeNull();
   });
 
   test('Download for Obsidian saves the archive and says what to do next', async ({ page }) => {
@@ -716,7 +720,7 @@ test.describe('the company second brain as a wiki', () => {
     await open.click();
     const dialog = page.getByRole('dialog', { name: 'Connect to the Company second brain' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('The connection is read-only')).toBeVisible();
+    await expect(dialog.getByText('The connection reads the brain and cannot change it.')).toBeVisible();
     await expect(dialog.getByRole('region', { name: 'What a connected client can do' }).getByRole('listitem')).toHaveCount(4);
 
     // The address is the API base plus the organization, and it can be copied.

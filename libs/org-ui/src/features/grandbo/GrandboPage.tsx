@@ -71,12 +71,13 @@ export function viewFromQuery(value: string | undefined): SecondBrainView {
 const MATURITY_FILTERS: readonly Maturity[] = ['seedling', 'growing', 'established'];
 
 /**
- * Where "Open wiki page" points for a thought. The vault's tree carries no
- * entry ids, so the link names the thought by its title (`find=`) and the Wiki
- * view opens the lesson page with that title, or its filter when none has it.
+ * Where "Open wiki page" points for a thought: the Wiki view, asked for the
+ * lesson by its entry id (`entry=`). Never by its title: two lessons can
+ * share one (a retired lesson and the one learned again later), and a title
+ * would open whichever came first.
  */
-export function wikiHrefForThought(slug: string, entry: Pick<GrandboEntry, 'title'>): string {
-  return withQuery(href.grandbo(slug), { view: 'wiki', find: entry.title });
+export function wikiHrefForThought(slug: string, entry: Pick<GrandboEntry, 'id'>): string {
+  return withQuery(href.grandbo(slug), { view: 'wiki', entry: entry.id });
 }
 
 /** A plain click is handled in the page; a click with a modifier is left to the browser (a new tab). */
@@ -177,8 +178,8 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
 
   const setView = (next: SecondBrainView): void => {
     setViewState(next);
-    // The wiki's own address (its page, a title it was asked to find) leaves with it.
-    orgHost().writeQuery(next === 'wiki' ? { view: next } : { view: next === 'map' ? undefined : next, page: undefined, find: undefined });
+    // The wiki's own address (its page, a lesson or an incident it was asked to find) leaves with it.
+    orgHost().writeQuery(next === 'wiki' ? { view: next } : { view: next === 'map' ? undefined : next, page: undefined, entry: undefined, incident: undefined });
   };
   const setSelectedId = (id: string | null): void => {
     setSelectedState(id);
@@ -224,9 +225,9 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
     if (view !== 'map' && view !== 'list') setView('map');
   };
 
-  /** From a thought to its wiki page: the Wiki view finds the lesson page with this title. */
+  /** From a thought to its wiki page: the Wiki view finds the lesson page of this entry. */
   const openWiki = (entry: GrandboEntry): void => {
-    orgHost().writeQuery({ view: 'wiki', find: entry.title, page: undefined, thought: undefined });
+    orgHost().writeQuery({ view: 'wiki', entry: entry.id, incident: undefined, page: undefined, thought: undefined });
     setSelectedState(null);
     setViewState('wiki');
   };
@@ -240,7 +241,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
     setViewState('list');
     setSelectedState(entryId);
     setFocusId(thoughtId(entryId));
-    orgHost().writeQuery({ view: 'list', thought: entryId, page: undefined, find: undefined });
+    orgHost().writeQuery({ view: 'list', thought: entryId, page: undefined, entry: undefined, incident: undefined });
   };
 
   const toggleMaturity = (m: Maturity): void => {

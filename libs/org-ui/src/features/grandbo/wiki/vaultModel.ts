@@ -353,23 +353,39 @@ export function moveActive(key: string, active: number, count: number): number {
 
 // ── Finding a page from another view ────────────────────────────────────────
 
-const norm = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
-
-/** A thought's wiki page: the tree carries no entry ids, so the lesson with the same title. */
-export function lessonPageFor(pages: readonly VaultTreePage[], title: string): VaultTreePage | null {
-  const lessons = pages.filter((p) => p.kind === 'lesson');
-  return lessons.find((p) => p.title === title) ?? lessons.find((p) => norm(p.title) === norm(title)) ?? null;
+/**
+ * What another view asks the Wiki view to open, when it knows a thing and not
+ * its page: a lesson by its memory entry (`entry=<id>`) or an incident by its
+ * id (`incident=<id>`). Never a title: two lessons can share one (a retired
+ * lesson and the one that was learned again), and a title would open the
+ * wrong page.
+ */
+export interface WikiSeek {
+  kind: 'entry' | 'incident';
+  id: string;
 }
 
-/** An incident's wiki page: its file is named `<display id> <title>.md`. */
-export function incidentPageFor(pages: readonly VaultTreePage[], displayId: string | null | undefined): VaultTreePage | null {
-  const id = (displayId ?? '').trim().toLowerCase();
-  if (!id) return null;
-  return (
-    pages.find((p) => {
-      if (p.kind !== 'incident') return false;
-      const name = stripMd(baseName(p.path)).toLowerCase();
-      return name === id || name.startsWith(`${id} `);
-    }) ?? null
-  );
+/** The request in the address, if it carries one. `entry` wins when both are there. */
+export function seekFromQuery(read: (key: string) => string | undefined): WikiSeek | null {
+  const entry = (read('entry') ?? '').trim();
+  if (entry) return { kind: 'entry', id: entry };
+  const incident = (read('incident') ?? '').trim();
+  return incident ? { kind: 'incident', id: incident } : null;
+}
+
+/** A thought's wiki page: the lesson row that carries its entry id. */
+export function lessonPageFor(pages: readonly VaultTreePage[], entryId: string | null | undefined): VaultTreePage | null {
+  if (!entryId) return null;
+  return pages.find((p) => p.kind === 'lesson' && p.entryId === entryId) ?? null;
+}
+
+/** An incident's wiki page: the incident row that carries its id. Null when the incident has no page (no learning review yet). */
+export function incidentPageFor(pages: readonly VaultTreePage[], incidentId: string | null | undefined): VaultTreePage | null {
+  if (!incidentId) return null;
+  return pages.find((p) => p.kind === 'incident' && p.incidentId === incidentId) ?? null;
+}
+
+/** The page a request names, in a tree that has been read. Null when the wiki has no page for it. */
+export function pageForSeek(pages: readonly VaultTreePage[], seek: WikiSeek): VaultTreePage | null {
+  return seek.kind === 'entry' ? lessonPageFor(pages, seek.id) : incidentPageFor(pages, seek.id);
 }

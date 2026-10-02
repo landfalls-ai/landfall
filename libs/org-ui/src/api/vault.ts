@@ -27,7 +27,11 @@ export type VaultPageKind =
   | 'canvas'
   | 'config';
 
-/** One file of the vault as the tree lists it. Every file is listed, Markdown or not. */
+/**
+ * One file of the vault as the tree lists it. Every file is listed, Markdown
+ * or not, except the one-line redirect pages a renamed lesson leaves in the
+ * download: their addresses answer with the lesson itself.
+ */
 export interface VaultTreePage {
   /** The file's path in the vault, with `/` and its extension: `lessons/A title.md`. */
   path: string;
@@ -38,6 +42,10 @@ export interface VaultTreePage {
   maturity?: string;
   lens?: string;
   status?: string;
+  /** Lesson rows: the memory entry the page renders. Two lessons can share a title; never an id. */
+  entryId?: string;
+  /** Incident rows: the incident the page renders. */
+  incidentId?: string;
 }
 
 /** A resolved wiki link between two Markdown pages, by path. */
@@ -80,7 +88,7 @@ export interface VaultPage {
   incidentId?: string;
   outgoing: VaultPageRef[];
   backlinks: VaultBacklink[];
-  /** Set when the asked path was an earlier title of this page. */
+  /** Set when the asked path was an earlier title of this page, or the redirect page left at its earlier name. */
   redirectedFrom?: string;
 }
 
