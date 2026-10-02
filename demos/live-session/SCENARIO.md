@@ -179,7 +179,8 @@ After recovery, `./session.sh drift` plays a nightly infrastructure pipeline:
 - Because fix B is in place, checkout sheds the failure: Global 5xx about 9%, payments failing fast,
   six hosts healthy, the database quiet.
 - A second alert about 3 minutes later: payment authorizations below 50%. A new room opens.
-- The memory accepted at the end of act 2 and Similar incidents both point at the first room.
+- The lessons the second brain learned when act 2 was resolved are offered to this room, and Similar
+  incidents points at the first room. Nobody accepted anything: the learning pass ran by itself.
   Reapplying fix A ends it. The lasting fix is in code, which is an action item, not a demo step.
 
 ## Host cheat sheet

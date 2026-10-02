@@ -32,7 +32,7 @@ person or agent can hold all of it, and the first plausible explanation is wrong
 | A fix is suggested with blast radius and undo, applied by a person | Suggest only, never execute | Two different people apply two different fixes |
 | The first fix does not bring recovery | The wall tells the truth live | The team has to keep investigating together |
 | Comms draft, human approval | The one approval in the product | A partial recovery needs an honest stakeholder update |
-| Resolve, postmortem, memory proposals | The timeline is the record | The postmortem has two causes and an action list |
+| Resolve, postmortem, the second brain learns | The timeline is the record, and the organization learns from it with nobody filing anything | The postmortem has two causes and an action list, and each lesson quotes the finding it rests on |
 | A second, smaller incident ten minutes later | The organization remembers | The same root cause is recognized in minutes |
 
 Claim discipline from `pitch/`: shared context layer, pain channels first, never "replaces", suggest only.
@@ -80,8 +80,8 @@ Details, numbers and the answer are in SCENARIO.md.
 2. **The cascade (about 45 minutes).** Five services degrade in an order that points away from the
    cause. It takes two independent fixes by two people, and the first alone does not bring recovery.
 3. **The aftershock (about 10 minutes).** A pipeline reverts the first fix. The system degrades
-   gracefully this time, a new room opens, and what the organization accepted into memory in act 2
-   names the cause quickly.
+   gracefully this time, a new room opens, and what the second brain learned from act 2 is offered
+   to it and names the cause quickly.
 
 ## Running a session
 
@@ -94,7 +94,14 @@ Details, numbers and the answer are in SCENARIO.md.
 
 ### T-45 minutes, off the call
 
-Nothing should be merged to `dev` or deployed today: a deploy restarts realtime and the core services.
+Nothing should be merged to `dev` today. A merge deploys by itself whenever GitHub Actions has
+minutes, and a deploy restarts realtime and the core services.
+
+The second brain must not already know the answer. Since 2026-10-02 it learns from every resolved
+room with nobody accepting anything, so a dry run on production teaches it this scenario. Open
+Company second brain and check three places: the List has no lesson about route tables, the NAT
+gateway or the checkout pool timeout; Improvements has none either; the Architecture view does not
+already show the scenario's resources as assumed. See "After a dry run on production" below.
 
 ```sh
 cd demos/live-session
@@ -126,8 +133,8 @@ Then:
 | +5 to +25 | Parallel investigation. Findings posted, one contested, others corroborated |
 | +25 | Fix A is suggested, applied in a terminal by its owner, recorded as applied. The wall shows payments recover and 5xx stop at a plateau |
 | +27 to +38 | "Why is it still down." The second cause. Fix B suggested and applied by the other person |
-| +38 to +48 | Recovery on the wall, the queue drains. Comms update approved, resolve, postmortem, memory proposals accepted |
-| +50 | Off screen: `./session.sh drift`. About 3 minutes later the second alert. Host declares "Card payments failing, checkout is serving", SEV3. New room: memory and Similar incidents point at the first |
+| +38 to +48 | Recovery on the wall, the queue drains. Comms update approved, resolve, postmortem. Within about a minute of resolving, the room shows a "second brain learned" card: open one lesson and read why it is held |
+| +50 | Off screen: `./session.sh drift`. About 3 minutes later the second alert. Host declares "Card payments failing, checkout is serving", SEV3. New room: its related card offers the lessons the first room taught, with the first room under Similar incidents |
 | +60 | Fix A reapplied. Debrief: what helped, what got in the way, what the guest would want next |
 
 This is a live investigation, not a script. When the room stalls for three minutes, use a nudge from the
@@ -161,6 +168,35 @@ investigation button does, or `POST /o/landfall/incidents/<id>/diagnose`.
 
 A local rehearsal needs a LocalStack with EC2 (`SERVICES=s3,logs,sts,cloudwatch,ec2`) and
 `SANDBOX_URL=http://localhost:4566 ./session.sh seed`.
+
+### After a dry run on production
+
+Resolving the dry-run rooms makes the second brain learn the scenario. Before the real session:
+
+- Retire every lesson the dry run taught (Company second brain, List, open the lesson, retire it)
+  and dismiss its improvements. A retired lesson is not offered to a later room, and the related
+  card reaches an earlier room only through a lesson, so the dry-run rooms stop being suggested.
+- The Architecture view keeps the resources the dry run assumed. Removing one from the view leaves
+  a marker that stops the learning pass from adding it again, which would also stop the real
+  session from drawing it. Deleting the rows is a database operation the operator decides on.
+- `./session.sh fresh`, and clear the local session state.
+
+### Rehearsal record (2026-10-02, production)
+
+Two rooms, Landfall 169 (the cascade) and Landfall 170 (the aftershock), after the self-learning
+brain was deployed.
+
+| Check | Result |
+| --- | --- |
+| Beacon investigates through the web-edge connection | 16 queries, unaffected by the new connection scoping |
+| Learning after resolve | A "second brain learned" card about 36 seconds after resolve: 4 lessons, 5 contributing factors, 5 recommendations |
+| The aftershock room | Offered the first room and three lessons on its related card |
+| Use outcomes | Recorded for the offered lessons when the aftershock was resolved |
+
+Cleaned up the same day: 5 lessons retired, 8 improvements dismissed, the sandbox recreated. Still
+there: 8 assumed resources and 7 dependencies on the Architecture view (payments, checkout,
+checkout-db, cardnet.example, the NAT gateway and three route tables). They are context Beacon can
+read, so they are a hint. Removing them is the operator's call.
 
 ## What was changed on the production box (2026-10-01)
 
