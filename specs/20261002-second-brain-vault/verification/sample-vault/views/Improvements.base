@@ -1,0 +1,46 @@
+filters:
+  and:
+    - file.inFolder("improvements")
+properties:
+  file.name:
+    displayName: Improvement
+  note.kind:
+    displayName: Kind
+  note.priority:
+    displayName: Priority
+  note.status:
+    displayName: Status
+  note.owner:
+    displayName: Owner
+  note.lesson:
+    displayName: Lesson
+  note.incidents:
+    displayName: Incident
+  note.created:
+    displayName: Recommended
+views:
+  - type: table
+    name: Open
+    filters:
+      and:
+        - 'note.status == "open"'
+    groupBy:
+      property: note.priority
+      direction: ASC
+    order:
+      - file.name
+      - note.kind
+      - note.owner
+      - note.lesson
+      - note.incidents
+      - note.created
+  - type: table
+    name: All
+    order:
+      - file.name
+      - note.status
+      - note.priority
+      - note.kind
+      - note.owner
+      - note.created
+      - note.updated

@@ -2,11 +2,11 @@
 
 ## Track B (backend), branch `20261002-second-brain-vault`
 
-- [ ] B1 `libs/brain-vault`: types, file names, frontmatter, lesson / resource / incident / improvement pages, index, log, health, start page, `AGENTS.md`, notes README, `.base` views, architecture canvas, skills, `types.json`; `linksOf`, `resolvePath`, `searchVault`; unit tests (determinism, every link resolves, file-name safety, no UUID with ids omitted, frontmatter parses as YAML, canvas and base files parse)
-- [ ] B2 `LearningReviewStore.listComplete`, tenant-wide reads needed for the dump; `MemoryVaultService` (assemble, render, cache); demo rooms excluded
-- [ ] B3 `MemoryVaultController`: `tree`, `page` (with redirect from an earlier title and nearest matches on 404), `archive` (zip, headers, audit record); specs
-- [ ] B4 Connector: `brain_index`, `brain_search`, `brain_read`, `brain_recent_changes`; prompts; instructions; catalog and integration specs updated
-- [ ] B5 Verification: typecheck and unit suites green; one real export unpacked and checked for link integrity
+- [x] B1 `libs/brain-vault`: types, file names, frontmatter, lesson / resource / incident / improvement pages, index, log, health, start page, `AGENTS.md`, notes README, `.base` views, architecture canvas, skills, `types.json`; `linksOf`, `resolvePath`, `searchVault`; unit tests (determinism, every link resolves, file-name safety, no UUID with ids omitted, frontmatter parses as YAML, canvas and base files parse)
+- [x] B2 `LearningReviewStore.listComplete`, tenant-wide reads needed for the dump; `MemoryVaultService` (assemble, render, cache); demo rooms excluded
+- [x] B3 `MemoryVaultController`: `tree`, `page` (with redirect from an earlier title and nearest matches on 404), `archive` (zip, headers, audit record); specs
+- [x] B4 Connector: `brain_index`, `brain_search`, `brain_read`, `brain_recent_changes`; prompts; instructions; catalog and integration specs updated
+- [x] B5 Verification: typecheck and unit suites green; one real export unpacked and checked for link integrity
 
 ## Track U (interface), branch `20261002-second-brain-vault-ui`
 

@@ -1,0 +1,60 @@
+filters:
+  and:
+    - file.inFolder("lessons")
+properties:
+  file.name:
+    displayName: Lesson
+  note.lens:
+    displayName: Lens
+  note.maturity:
+    displayName: Maturity
+  note.status:
+    displayName: Status
+  note.contested:
+    displayName: Contested
+  note.incident_count:
+    displayName: Incidents
+  note.evidence_count:
+    displayName: Findings
+  note.uses:
+    displayName: Offered
+  note.helped:
+    displayName: Helped
+  note.last_confirmed:
+    displayName: Last confirmed
+views:
+  - type: table
+    name: By maturity
+    groupBy:
+      property: note.maturity
+      direction: ASC
+    order:
+      - file.name
+      - note.lens
+      - note.status
+      - note.contested
+      - note.incident_count
+      - note.evidence_count
+      - note.uses
+      - note.helped
+      - note.last_confirmed
+  - type: table
+    name: Contested
+    filters:
+      and:
+        - note.contested == true
+    order:
+      - file.name
+      - note.lens
+      - note.maturity
+      - note.incident_count
+      - note.last_confirmed
+  - type: table
+    name: Retired
+    filters:
+      and:
+        - 'note.status == "retired"'
+    order:
+      - file.name
+      - note.lens
+      - note.updated
