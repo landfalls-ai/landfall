@@ -13,10 +13,11 @@
 // `LearningReviewView` is pure, for the string-rendered tests.
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { handleLinkClick, href } from '../../host';
+import { handleLinkClick, href, orgHost } from '../../host';
 import { Button } from '@landfall/warroom-ui';
 import {
   getIncidentLearningReview,
+  getVaultTree,
   type EvidenceRef,
   type IncidentLearning,
   type LearningEmptyReason,
@@ -39,6 +40,7 @@ import {
   relationWords,
   withQuery,
 } from './belief';
+import { incidentPageFor } from './wiki/vaultModel';
 import './second-brain.css';
 
 export const REVIEW_NONE = 'This incident has not been resolved yet. The second brain learns from it once it is.';
@@ -332,9 +334,11 @@ export interface LearningReviewViewProps {
   onCheckAgain?: () => void;
   /** True while that ask is in flight. */
   checking?: boolean;
+  /** The address of this incident's page in the second brain's Wiki view, when the wiki has one. */
+  wikiHref?: string;
 }
 
-export function LearningReviewView({ slug, learning, isLoading = false, error, stalled = false, onCheckAgain, checking = false }: LearningReviewViewProps): React.ReactElement {
+export function LearningReviewView({ slug, learning, isLoading = false, error, stalled = false, onCheckAgain, checking = false, wikiHref }: LearningReviewViewProps): React.ReactElement {
   const status = learning?.status;
   return (
     <section className="lr" aria-label="Learning review" data-testid="learning-review" data-status={status ?? (isLoading ? 'loading' : error ? 'failed' : 'none')}>
@@ -351,7 +355,17 @@ export function LearningReviewView({ slug, learning, isLoading = false, error, s
         // no organization session to renew, and the rest of the page stands.
         <p className="doc-prose">{REVIEW_FAILED}</p>
       ) : status === 'complete' && learning?.review ? (
-        <ReviewBody slug={slug} review={learning.review} />
+        <>
+          {wikiHref && (
+            <p className="sb-note" data-testid="review-wiki-link">
+              This incident has a page in the Company second brain, with each finding it quotes.{' '}
+              <a className="sb-link" href={wikiHref} onClick={(e) => handleLinkClick(e, wikiHref)}>
+                Open in the wiki
+              </a>
+            </p>
+          )}
+          <ReviewBody slug={slug} review={learning.review} />
+        </>
       ) : status === 'pending' && stalled ? (
         <div className="lr-stalled">
           <p className="doc-prose">{REVIEW_STALLED}</p>
@@ -403,6 +417,20 @@ export function LearningReviewSection({ slug, incident }: { slug: string; incide
   });
   const pending = data?.status === 'pending';
 
+  // The incident's page in the wiki, when it has one. The same cache entry the
+  // Wiki view reads. Asked only once a review exists and only with an
+  // organization session; any failure simply leaves the link out.
+  const displayId = data?.status === 'complete' ? data.review?.incidentDisplayId : undefined;
+  const { data: tree } = useQuery({
+    queryKey: ['vault-tree', slug],
+    queryFn: () => getVaultTree(slug),
+    enabled: Boolean(displayId) && orgHost().sessionAvailable(),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const wikiPage = tree && displayId ? incidentPageFor(tree.pages, displayId) : null;
+  const wikiHref = wikiPage ? withQuery(href.grandbo(slug), { view: 'wiki', page: wikiPage.path }) : undefined;
+
   // An unchanged "pending" answer does not re-render, so the end of the window
   // is its own timer: when it fires, the section says so and offers the button.
   useEffect(() => {
@@ -423,5 +451,5 @@ export function LearningReviewSection({ slug, incident }: { slug: string; incide
     void refetch();
   };
 
-  return <LearningReviewView slug={slug} learning={data} isLoading={isLoading} error={error} stalled={pending && stalled} onCheckAgain={checkAgain} checking={isFetching} />;
+  return <LearningReviewView slug={slug} learning={data} isLoading={isLoading} error={error} stalled={pending && stalled} onCheckAgain={checkAgain} checking={isFetching} wikiHref={wikiHref} />;
 }
