@@ -1098,9 +1098,15 @@ export class TriggersService {
     // so a caller's own row commits with the incident or not at all. Without it
     // the call is exactly what it has always been — one `incidents.create()`,
     // owning its own transaction — so no existing trigger path changes.
+    // A Demo sandbox room says so on its seq-0 alert (`ingestPractice`); the create
+    // is told too, so `incident.created` reports `is_demo: true`. Every other caller
+    // reaches `create` with exactly the arguments it always did.
+    const synthetic = extraTriggeredPayload?.['synthetic'] === true;
     const incident = afterCreate
       ? await withTenant(this.prisma, org.id, async (tx) => {
-          const created = await this.incidents.create(org.slug, actorId, tx, 'trigger');
+          const created = synthetic
+            ? await this.incidents.create(org.slug, actorId, tx, 'trigger', undefined, true)
+            : await this.incidents.create(org.slug, actorId, tx, 'trigger');
           await afterCreate(created.id, tx);
           return created;
         })

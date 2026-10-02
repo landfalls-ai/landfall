@@ -114,7 +114,8 @@ describe('TriggersService.ingestPractice', () => {
     expect(order.slice(0, 5)).toEqual(['tx-open', 'create-in-tx', 'afterCreate:inc-demo', 'tx-commit', 'incident.triggered']);
     expect(afterCreate).toHaveBeenCalledTimes(1);
     expect(afterCreate.mock.calls[0][1]).toBeDefined();
-    expect(incidents.create).toHaveBeenCalledWith('acme', 'cloudwatch', expect.anything(), 'trigger');
+    // Told it is synthetic, so `incident.created` reports `is_demo: true`.
+    expect(incidents.create).toHaveBeenCalledWith('acme', 'cloudwatch', expect.anything(), 'trigger', undefined, true);
 
     const triggered = incidents.appendSystemEvent.mock.calls[0] as unknown as [string, string, { type: string; expectedSeq: number; payload: Record<string, unknown> }, string];
     expect(triggered[2]).toMatchObject({ type: 'incident.triggered', expectedSeq: 0 });
@@ -128,6 +129,12 @@ describe('TriggersService.ingestPractice', () => {
     });
     expect(triggered[3]).toBe('cloudwatch');
     expect(incidents.appendSystemEvent.mock.calls[1][2]).toMatchObject({ type: 'severity.proposed', expectedSeq: 1 });
+  });
+
+  it('without a marker it creates the incident exactly as every other trigger does', async () => {
+    const { service, incidents } = build();
+    await service.ingestPractice(await normalized(), ORG, async () => undefined);
+    expect(incidents.create).toHaveBeenCalledWith('acme', 'cloudwatch', expect.anything(), 'trigger');
   });
 
   it('is never swallowed by a maintenance window', async () => {

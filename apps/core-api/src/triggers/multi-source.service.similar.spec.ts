@@ -25,7 +25,9 @@ function build(incidents: Incident[], markers: Marker[]) {
       findMany: jest.fn(async ({ where }: { where: { NOT: { id: string } } }) => incidents.filter((i) => i.id !== where.NOT.id)),
     },
     timelineEvent: {
-      findMany: jest.fn(async ({ where }: { where: { tenantId: string; type: string } }) => markers.filter((m) => m.type === where.type)),
+      findMany: jest.fn(async ({ where }: { where: { tenantId: string; incidentId: { in: string[] }; type: { in: string[] } } }) =>
+        markers.filter((m) => where.type.in.includes(m.type) && where.incidentId.in.includes(m.incidentId)),
+      ),
     },
   };
   jest.mocked(resolveTenantIdBySlug).mockResolvedValue(TENANT);
@@ -48,14 +50,25 @@ describe('MultiSourceTriggersService.similar and demo rooms', () => {
     const { service, tx } = build([REAL_A, REAL_B, DEMO_SANDBOX, GUIDED_DEMO], MARKERS);
     const { items } = await service.similar('acme', 'real-a');
     expect(items.map((i) => i.incidentId)).toEqual(['real-b']);
-    // The marker read is scoped to the tenant and to the one marker type.
-    expect(tx.timelineEvent.findMany.mock.calls[0][0].where).toEqual({ tenantId: TENANT, type: 'demo.marked' });
+    // The marker read is scoped to the tenant, to the incidents in play and to the two marker types.
+    expect(tx.timelineEvent.findMany.mock.calls[0][0].where).toEqual({
+      tenantId: TENANT,
+      incidentId: { in: ['real-a', 'real-b', 'demo-1', 'demo-2'] },
+      type: { in: ['demo.marked', 'incident.triggered'] },
+    });
   });
 
   it('a demo room is offered nothing, however similar the real record looks', async () => {
     const { service } = build([REAL_A, REAL_B, DEMO_SANDBOX, GUIDED_DEMO], MARKERS);
     expect(await service.similar('acme', 'demo-1')).toEqual({ items: [] });
     expect(await service.similar('acme', 'demo-2')).toEqual({ items: [] });
+  });
+
+  it('a Demo sandbox room whose marker never landed is still a demo: its seq-0 alert says so', async () => {
+    const alertOnly: Marker[] = [{ incidentId: 'demo-1', type: 'incident.triggered', payload: { source: 'cloudwatch', synthetic: true, practice: { runId: 'run-1' } } }];
+    const { service } = build([REAL_A, REAL_B, DEMO_SANDBOX], alertOnly);
+    expect((await service.similar('acme', 'real-a')).items.map((i) => i.incidentId)).toEqual(['real-b']);
+    expect(await service.similar('acme', 'demo-1')).toEqual({ items: [] });
   });
 
   it('with no demo anywhere it ranks exactly the organization incidents, as before', async () => {

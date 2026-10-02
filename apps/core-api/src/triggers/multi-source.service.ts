@@ -11,7 +11,7 @@ import {
   type IncidentSummary,
 } from '@landfall/triggers';
 import { IncidentsService } from '../incidents/incidents.service';
-import { isSyntheticTimeline } from '../incidents/incident-events';
+import { syntheticIncidentIds } from '../incidents/incident-events';
 
 @Injectable()
 export class MultiSourceTriggersService {
@@ -39,22 +39,20 @@ export class MultiSourceTriggersService {
    */
   async similar(slug: string, incidentId: string) {
     const tenantId = await this.resolveTenantId(slug);
-    const { current, others, markers } = await withTenant(this.prisma, tenantId, async (tx) => {
+    const { current, others, demoRooms } = await withTenant(this.prisma, tenantId, async (tx) => {
       const current = await tx.incident.findFirst({ where: { id: incidentId, tenantId }, select: { title: true } });
-      if (!current) return { current, others: [], markers: [] };
-      const markers = await tx.timelineEvent.findMany({
-        where: { tenantId, type: 'demo.marked' },
-        select: { incidentId: true, type: true, payload: true },
-      });
+      if (!current) return { current, others: [], demoRooms: new Set<string>() };
       const others = await tx.incident.findMany({
         where: { tenantId, NOT: { id: incidentId } },
         select: { id: true, title: true },
         take: 200,
       });
-      return { current, others, markers };
+      // One bounded read of the marker events of exactly the incidents in play,
+      // judged by the one shared predicate.
+      const demoRooms = await syntheticIncidentIds(tx, tenantId, [incidentId, ...others.map((o) => o.id)]);
+      return { current, others, demoRooms };
     });
     if (!current) throw new NotFoundException(`incident ${incidentId} not found`);
-    const demoRooms = new Set(markers.filter((m) => isSyntheticTimeline([m])).map((m) => m.incidentId));
     if (demoRooms.has(incidentId)) return { items: [] };
     const candidates: IncidentSummary[] = others
       .filter((o) => !demoRooms.has(o.id))

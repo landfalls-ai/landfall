@@ -7,6 +7,8 @@
 // both the read endpoint (`GET .../state`) and the read-model updater that keeps
 // the denormalized `Incident` columns in sync on every append.
 
+import { isSyntheticIncident, SYNTHETIC_MARKER_EVENT_TYPES } from '@landfall/org-metrics';
+
 /** The dotted event types the incident projection folds over. */
 export const INCIDENT_EVENT_TYPES = [
   'incident.opened',
@@ -378,6 +380,11 @@ export function applyEvent(
         alertSource: readString(event.payload, 'source') ?? state.alertSource,
         alertContext: readString(event.payload, 'rawSummary') ?? state.alertContext,
         alertEntity: readEntity(event.payload, 'entity') ?? state.alertEntity,
+        // specs/20261002-124029-practice-rooms: a Demo sandbox room's alert carries
+        // `synthetic: true`, so the projection (and the list fold) says "demo" from
+        // the room's first event, in step with `isSyntheticIncident`. A real alert
+        // carries no such field and changes nothing.
+        synthetic: readBoolean(event.payload, 'synthetic') === true ? true : state.synthetic,
       };
     case 'status.changed':
       return {
@@ -557,23 +564,40 @@ export function isGuidedDemoMarker(event: MarkerEvent): boolean {
 
 /**
  * Whether a timeline belongs to an incident that never really happened: either
- * kind of demo. This is the predicate the EGRESS gates read (nothing a demo room
- * says leaves the product), so it must already be true for the very first event a
- * reactor can see.
- *
- * `demo.marked { synthetic: true }` is the marker of record. A Demo sandbox room
- * also carries `synthetic: true` on its seq-0 `incident.triggered`, because its
- * marker can only be appended a moment AFTER the trigger core has written the
- * alert: a reactor woken by `incident.triggered` (a Buzz root post, a channel
- * mirror, a workflow step with a standing approval) could otherwise send before
- * the marker landed. Both types are server-only, so neither can be forged.
+ * kind of demo. The ONE predicate, shared with the metrics library
+ * (`isSyntheticIncident` in `@landfall/org-metrics`), so the egress gates, the
+ * list fold, metrics, analytics and every reactor agree. It accepts
+ * `demo.marked { synthetic: true }` (the marker of record) and `synthetic: true`
+ * on the seq-0 `incident.triggered` (a Demo sandbox room is a demo from its first
+ * event). Both types are server-only, so neither can be forged.
  */
 export function isSyntheticTimeline(events: readonly MarkerEvent[]): boolean {
-  return events.some((e) => {
-    if (e.type !== 'demo.marked' && e.type !== 'incident.triggered') return false;
-    const payload = e.payload;
-    return !!payload && typeof payload === 'object' && (payload as Record<string, unknown>)['synthetic'] === true;
+  return isSyntheticIncident(events);
+}
+
+/**
+ * Which of these incidents are synthetic, from ONE bounded read of their marker
+ * events. For a reader that holds incident ids and no timelines (a list, a
+ * reactor). `tx` must be a tenant-set transaction (`withTenant`).
+ */
+export async function syntheticIncidentIds(
+  tx: {
+    timelineEvent: {
+      findMany(args: {
+        where: { tenantId: string; incidentId: { in: string[] }; type: { in: string[] } };
+        select: { incidentId: true; type: true; payload: true };
+      }): Promise<Array<{ incidentId: string; type: string; payload: unknown }>>;
+    };
+  },
+  tenantId: string,
+  incidentIds: readonly string[],
+): Promise<Set<string>> {
+  if (incidentIds.length === 0) return new Set();
+  const markers = await tx.timelineEvent.findMany({
+    where: { tenantId, incidentId: { in: [...incidentIds] }, type: { in: [...SYNTHETIC_MARKER_EVENT_TYPES] } },
+    select: { incidentId: true, type: true, payload: true },
   });
+  return new Set(markers.filter((m) => isSyntheticIncident([m])).map((m) => m.incidentId));
 }
 
 /**

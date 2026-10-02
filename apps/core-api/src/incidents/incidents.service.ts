@@ -210,6 +210,12 @@ export class IncidentsService {
     tx?: Prisma.TransactionClient,
     source: 'manual' | 'trigger' | 'demo' = 'manual',
     declared?: CreateIncident,
+    /**
+     * A Demo sandbox room (specs/20261002-124029-practice-rooms): opened by the
+     * trigger core, so its `source` is `'trigger'`, yet it never really happened.
+     * For analytics only, like `source`: `incident.created` reports `is_demo: true`.
+     */
+    synthetic = false,
   ): Promise<IncidentView> {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
@@ -330,7 +336,7 @@ export class IncidentsService {
     // analytics fix, roughly seven of ten organizations are demo-seeded).
     this.analytics.capture(source === 'trigger' ? null : actor, 'incident.created', {
       source,
-      is_demo: source === 'demo',
+      is_demo: source === 'demo' || synthetic,
     });
     return this.toIncidentView(incident, org.name);
   }

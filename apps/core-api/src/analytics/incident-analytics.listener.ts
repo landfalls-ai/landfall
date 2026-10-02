@@ -23,6 +23,7 @@ import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { mapTimelineEvent } from '@landfall/product-analytics';
 import { AnalyticsService } from './analytics.service';
+import { syntheticIncidentIds } from '../incidents/incident-events';
 
 /** Wildcard subject for every tenant's incident events (streamKey `incident:{id}`). */
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
@@ -115,8 +116,8 @@ export class IncidentAnalyticsListener implements OnModuleInit {
 
   /** When the incident opened, and whether it is synthetic.
    *
-   * Synthetic-ness is read from the existing `demo.marked` projection (feature
-   * 036) rather than from a column, because this feature promised to add no
+   * Synthetic-ness is read from the timeline's own markers (feature 036's
+   * `demo.marked`, or the Demo sandbox's flag on the alert) rather than from a column, because this feature promised to add no
    * durable state. Roughly seven of the ten organizations present today are demo
    * fixtures or created by an automated onboarding check, so a count that
    * ignores this is simply wrong (FR-015). */
@@ -130,11 +131,10 @@ export class IncidentAnalyticsListener implements OnModuleInit {
         select: { createdAt: true },
       });
       if (!incident) return null;
-      const demo = await tx.timelineEvent.findFirst({
-        where: { incidentId, type: 'demo.marked' },
-        select: { id: true },
-      });
-      return { openedAt: incident.createdAt, isDemo: demo !== null };
+      // The one shared predicate (`isSyntheticIncident`): the marker of record, or
+      // a Demo sandbox room's flag on its seq-0 alert.
+      const demo = await syntheticIncidentIds(tx, tenantId, [incidentId]);
+      return { openedAt: incident.createdAt, isDemo: demo.has(incidentId) };
     }).catch(() => null);
 
     if (!found) return null;
