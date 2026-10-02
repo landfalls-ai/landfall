@@ -764,7 +764,9 @@ export class McpIncidentReader implements IncidentReader {
       await this.signals.recordDenied(ctx, args.source, args.operation, params, reason, incident.incidentId, attribution);
       return { refused: true, reason, ...(detail ? { detail } : {}) };
     };
-    const catalog = await this.signals.listPlugins(scope.tenantId);
+    // The room's own listing: a demo room's agent can query its sandbox connection
+    // and nothing else; every other incident gets the organization's listing.
+    const catalog = await this.signals.listPlugins(scope.tenantId, incident.incidentId);
     // Not connected at all: say so before talking about the room's scope,
     // which would otherwise suggest attaching a source nobody can attach. The
     // invoke route asks the same `catalogServes` and lets such a read reach

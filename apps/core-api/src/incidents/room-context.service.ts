@@ -303,7 +303,9 @@ export class RoomContextService {
   private async integrations(tenantId: string): Promise<RoomSourceIntegration[]> {
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.findMany({
-        where: { tenantId, configured: true, integrationId: { not: EGRESS_FLAG_ID } },
+        // Organization-level connections only: one scoped to a single incident room
+        // (a demo sandbox, `scopeIncidentId`) is not something to attach elsewhere.
+        where: { tenantId, configured: true, integrationId: { not: EGRESS_FLAG_ID }, scopeIncidentId: null },
         orderBy: [{ integrationId: 'asc' }, { configuredAt: 'asc' }],
         select: { integrationId: true, connectionId: true, label: true },
       }),

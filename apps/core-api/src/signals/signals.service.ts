@@ -221,8 +221,11 @@ export class SignalsService {
    * AWS". Withholding the capability is cheaper and more truthful than letting
    * the call fail well.
    */
-  listPlugins(tenantId: string): Promise<ConnectedPlugin[]> {
-    return this.tenantRegistry.listFor(tenantId);
+  listPlugins(tenantId: string, incidentId?: string): Promise<ConnectedPlugin[]> {
+    // Demo sandbox: with an incident, a room that has its own scoped connection (a
+    // demo room's sandbox) is listed that connection only. Every other incident,
+    // and every call without one, gets the organization's listing as before.
+    return incidentId ? this.tenantRegistry.listFor(tenantId, incidentId) : this.tenantRegistry.listFor(tenantId);
   }
 
   /**
@@ -283,7 +286,7 @@ export class SignalsService {
    * {@link applyCatalogScope}). The org-level `listPlugins` is never scoped.
    */
   async incidentCatalog(tenantId: string, incidentId: string): Promise<ConnectedPlugin[]> {
-    const [plugins, scope] = await Promise.all([this.listPlugins(tenantId), this.scopeFor(tenantId, incidentId)]);
+    const [plugins, scope] = await Promise.all([this.listPlugins(tenantId, incidentId), this.scopeFor(tenantId, incidentId)]);
     return applyCatalogScope(plugins, scope, this.integrationOf());
   }
 
@@ -312,7 +315,7 @@ export class SignalsService {
     catalog?: readonly ConnectedPlugin[],
   ): Promise<ScopedRead> {
     const scoped = checkScopedRead(await this.scopeFor(ctx.tenantId, incidentId), source, connectionId, this.integrationOf());
-    if (scoped.allowed || (await this.isConnected(ctx, source, connectionId, catalog))) return scoped;
+    if (scoped.allowed || (await this.isConnected(ctx, incidentId, source, connectionId, catalog))) return scoped;
     return { allowed: true, ...(connectionId ? { connectionId } : {}) };
   }
 
@@ -328,14 +331,15 @@ export class SignalsService {
    */
   private async isConnected(
     ctx: TenantContext,
+    incidentId: string,
     source: string,
     connectionId: string | undefined,
     catalog: readonly ConnectedPlugin[] | undefined,
   ): Promise<boolean> {
     try {
-      if (catalogServes(catalog ?? (await this.listPlugins(ctx.tenantId)), source, connectionId)) return true;
+      if (catalogServes(catalog ?? (await this.listPlugins(ctx.tenantId, incidentId)), source, connectionId)) return true;
       const resolved = await this.pluginFor(
-        { tenantId: ctx.tenantId, actorId: ctx.actorId, ...(connectionId ? { connectionId } : {}) },
+        { tenantId: ctx.tenantId, actorId: ctx.actorId, ...(connectionId ? { connectionId } : {}), incidentId },
         source,
       );
       return 'plugin' in resolved;
@@ -409,7 +413,11 @@ export class SignalsService {
     incidentId?: string,
     attribution?: CallAttribution,
   ): Promise<RawResult> {
-    const result = await this.registry.invoke(source, operation, params, ctx);
+    // Demo sandbox (R2): the incident this read is for rides the context, so a room
+    // with its own scoped connection reads through it. A context that already
+    // names one, and a read with no incident, are passed through untouched.
+    const readCtx: TenantContext = incidentId && !ctx.incidentId ? { ...ctx, incidentId } : ctx;
+    const result = await this.registry.invoke(source, operation, params, readCtx);
     await this.recordInvoke(ctx, source, operation, params, result, incidentId, attribution);
     return result;
   }

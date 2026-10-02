@@ -57,7 +57,14 @@ export interface RunScopeForWidgets {
   resources?: string[];
   /** The run's capability catalog (source ↔ operations). When present, the pairing
    * is checked exactly like `query_metric`'s `inScope` guard (review finding 6). */
-  capabilities?: Array<{ source: string; operations: Array<{ operation: string }> }>;
+  capabilities?: Array<{
+    source: string;
+    operations: Array<{ operation: string }>;
+    /** Which connection this capability is, when the catalog says. */
+    connectionId?: string;
+    /** Demo sandbox: this connection exists for this incident room only. */
+    roomScoped?: boolean;
+  }>;
 }
 
 export interface MappedWidget {
@@ -171,6 +178,22 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
     window = spec.request.window;
   }
 
+  // Demo sandbox: a room whose run has exactly one room-scoped connection for this
+  // source (a demo room's sandbox) gets it PINNED into the signed scope when the
+  // agent named none. The wall renders a widget with no incident to resolve from,
+  // and the organization-level inference that would otherwise run at build time
+  // knows only organization-level connections, so without the pin the widget
+  // would read nothing, or the organization's own account. A run with no
+  // room-scoped connection, every real incident, is untouched.
+  const roomConnections = [
+    ...new Set(
+      (runScope?.capabilities ?? [])
+        .filter((c) => c.source === source && c.roomScoped === true && typeof c.connectionId === 'string' && c.connectionId.length > 0)
+        .map((c) => c.connectionId as string),
+    ),
+  ];
+  const pinned = !q.connection && roomConnections.length === 1 ? roomConnections[0] : undefined;
+
   const type = spec.type;
   const transform = asTransform(spec.request.transform);
   const query = {
@@ -193,7 +216,11 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
       sources: [source],
       operations: [operation],
       resources: [resource],
-      ...(q.connection ? { connectionId: q.connection, connectionEvidence: 'named by the agent' } : {}),
+      ...(q.connection
+        ? { connectionId: q.connection, connectionEvidence: 'named by the agent' }
+        : pinned
+          ? { connectionId: pinned, connectionEvidence: "the room's own sandbox connection" }
+          : {}),
       ...(Object.keys(query).length ? { query } : {}),
     },
     // descriptor indexes into the single-element scope arrays above (all 0).

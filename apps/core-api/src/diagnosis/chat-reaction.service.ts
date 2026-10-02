@@ -516,7 +516,7 @@ export class ChatReactionService implements OnModuleInit {
 
     const tenant = { tenantId, actorId: AGENT_ACTOR };
     const live = buildLiveDataPorts(this.signals, tenant, incidentId);
-    const liveScope = await buildLiveScope(this.signals, tenant);
+    const liveScope = await buildLiveScope(this.signals, tenant, incidentId);
     const openingNarrative = deriveOpeningNarrative(visible as unknown as { type?: string; actorType?: string; payload?: Record<string, unknown> | null }[]);
     const engine = await loadDiagnosisEngine();
     // pluggable-core T063 (research.md R14): typed against the CJS mirror of the
