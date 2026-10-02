@@ -27,7 +27,8 @@ skills/brain-review/SKILL.md  skills/brain-notes/SKILL.md
 ```
 
 **File names.** From the title (lessons, improvements), the key (resources) or display id plus title
-(incidents). Characters `* " \ / < > : | ? # ^ [ ]`, the backtick and control characters become a space;
+(incidents). Characters `* " \ / < > : | ? # ^ [ ]`, the backtick and control characters become a space; typographic dashes and quotation marks are
+written as `-` and `'` and an ellipsis is dropped, so an English title gives an ASCII name;
 direction marks and zero-width characters (U+200B to U+200F, U+202A to U+202E, U+2066 to U+2069, U+FEFF)
 are removed; runs of spaces collapse; trailing dots and spaces are trimmed; a trailing `.md` is dropped;
 at most 120 characters AND at most 200 UTF-8 bytes, cut between code points (a file system allows 255

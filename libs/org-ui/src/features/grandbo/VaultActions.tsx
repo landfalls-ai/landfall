@@ -85,7 +85,7 @@ export function DownloadNote({ state, onDismiss, onRetry, onOpenInBrowser }: Dow
           Saved <span className="sb-vault-file">{state.filename}</span>.
         </p>
         <ol className="sb-vault-steps">
-          <li>Unpack the archive.</li>
+          <li>Unpack the archive by opening it in Finder or File Explorer.</li>
           <li>In Obsidian, choose "Open folder as vault" and pick the unpacked folder.</li>
           <li>Start at the page called "Start here".</li>
         </ol>

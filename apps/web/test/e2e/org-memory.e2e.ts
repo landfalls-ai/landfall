@@ -696,7 +696,7 @@ test.describe('the company second brain as a wiki', () => {
     const note = page.getByTestId('vault-download-note');
     await expect(note.getByRole('heading', { name: 'What to do next' })).toBeVisible();
     await expect(note.getByText(ARCHIVE_NAME)).toBeVisible();
-    await expect(note.getByRole('listitem')).toHaveText(['Unpack the archive.', 'In Obsidian, choose "Open folder as vault" and pick the unpacked folder.', 'Start at the page called "Start here".']);
+    await expect(note.getByRole('listitem')).toHaveText(['Unpack the archive by opening it in Finder or File Explorer.', 'In Obsidian, choose "Open folder as vault" and pick the unpacked folder.', 'Start at the page called "Start here".']);
     await note.getByRole('button', { name: 'Dismiss' }).click();
     await expect(note).toHaveCount(0);
   });

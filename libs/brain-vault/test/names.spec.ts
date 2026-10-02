@@ -180,4 +180,14 @@ describe('assignNames', () => {
     expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(requests.length);
     for (const name of names) expectSafe(name);
   });
+  it('writes typographic punctuation in plain ASCII, so an English title gives an ASCII name', () => {
+    // The first production export: Apple's unzip refused "... 09 23\u201309 31 UTC ... an\u2026.md".
+    const name = sanitizeFileName('Crash loop confirmed from 09:23\u201309:31 UTC: web-edge-origin-1 an\u2026');
+    expect(name).toBe('Crash loop confirmed from 09 23-09 31 UTC web-edge-origin-1 an');
+    // eslint-disable-next-line no-control-regex
+    expect(name).toMatch(/^[\x00-\x7f]+$/);
+    expect(sanitizeFileName('The team\u2019s \u201cquick\u201d fix \u2014 reverted')).toBe("The team's 'quick' fix - reverted");
+    // A title in another script keeps its letters.
+    expect(sanitizeFileName('\u05ea\u05e7\u05dc\u05d4 \u2013 \u05e9\u05d9\u05e8\u05d5\u05ea')).toBe('\u05ea\u05e7\u05dc\u05d4 - \u05e9\u05d9\u05e8\u05d5\u05ea');
+  });
 });

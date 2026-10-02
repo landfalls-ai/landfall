@@ -30,6 +30,7 @@ export {
   type ResolvedGithubInstallation,
 } from './tenant/resolve-github-installation';
 export { orgByTenantId } from './tenant/org-by-tenant-id';
+export { listUserTenantIds } from './tenant/list-user-tenants';
 export {
   seedDefaultRoles,
   DEFAULT_SYSTEM_ROLE_KEYS,
