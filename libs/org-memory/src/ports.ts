@@ -108,6 +108,16 @@ export interface ManualEntryInput {
   sourceIncidentIds?: string[];
 }
 
+/** Why and by whom an entry is downgraded. `actorName` is the display name of
+ * a person who retired it (specs/20261002-second-brain-learning-cycle,
+ * FR-021), kept on the event so the entry's history can say who without a
+ * later lookup of a user id. */
+export interface DowngradeOptions {
+  reason?: string;
+  actor?: string;
+  actorName?: string;
+}
+
 export interface MemoryStore {
   /** The implementation id (`'postgres'`, `'zep'`, `'memory'`). Callers never branch on it. */
   readonly name: string;
@@ -143,7 +153,7 @@ export interface MemoryStore {
   createManual(tenantId: string, input: ManualEntryInput, actorUserId: string, actorName: string): Promise<MemoryEntry>;
   /** Downgrade (retained forever). A no-op for an unknown id or an entry that
    * is not in a downgradeable status. */
-  downgrade(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void>;
+  downgrade(tenantId: string, entryId: string, opts?: DowngradeOptions): Promise<void>;
 
   // ── specs/20261002-second-brain-learning-cycle ─────────────────────────────
 

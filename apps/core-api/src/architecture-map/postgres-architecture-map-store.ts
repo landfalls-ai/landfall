@@ -16,20 +16,29 @@ import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import {
   decideDeletion,
   decideElementMatch,
+  decideObservation,
   decideRelationshipMatch,
+  findObservedElement,
+  normalizeElementKey,
   relationshipKeyOf,
   withAttestation,
   withoutAttestation,
   type ArchitectureConflict,
   type ArchitectureElement,
   type ArchitectureElementType,
+  type ArchitectureEvent,
   type ArchitectureEventType,
+  type ArchitectureEvidence,
   type ArchitectureExternalKind,
   type ArchitectureMapStore,
   type ArchitectureRelationship,
   type ArchitectureSource,
+  type ArchitectureTargetType,
   type CreateSourceInput,
+  type IncidentObservationInput,
+  type IncidentObservationResult,
   type MemoryConfidence,
+  type ObservationEvidence,
 } from '@landfall/architecture-map';
 
 const MAX_APPEND_ATTEMPTS = 6;
@@ -40,7 +49,7 @@ function toSource(row: {
   supersedesSourceId: string | null; uploadedByUserId: string | null; uploadedByName: string | null;
   connectionId: string | null; integrationId: string | null; redactedSummary: string | null;
   redactedText: string | null; status: string; failureReason: string | null; secretsRedactedCount: number;
-  createdAt: Date; updatedAt: Date;
+  createdAt: Date; updatedAt: Date; incidentId?: string | null;
 }): ArchitectureSource {
   return {
     id: row.id,
@@ -60,6 +69,7 @@ function toSource(row: {
     supersedesSourceId: row.supersedesSourceId,
     connectionId: row.connectionId,
     integrationId: row.integrationId,
+    incidentId: row.incidentId ?? null,
     uploadedByUserId: row.uploadedByUserId,
     uploadedByName: row.uploadedByName,
     createdAt: row.createdAt.toISOString(),
@@ -504,6 +514,237 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.architectureConflict.update({ where: { id: conflictId }, data: { status: 'resolved', resolvedByUserId: actorUserId, resolvedAt: new Date() } }),
     );
+  }
+
+  // -- observation from an incident (specs/20261002-second-brain-learning-cycle) --
+
+  /** The one source row that stands for an incident. `upsert` on the unique
+   * (tenant, incident) index, so two passes for the same incident share it. */
+  private async incidentSourceId(tenantId: string, incidentId: string, label: string): Promise<string> {
+    const row = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureSource.upsert({
+        where: { tenantId_incidentId: { tenantId, incidentId } },
+        create: { tenantId, origin: 'incident', domain: 'infrastructure', incidentId, redactedSummary: label, status: 'processed' },
+        // A later close may know the incident by a better title.
+        update: { redactedSummary: label },
+      }),
+    );
+    return row.id;
+  }
+
+  /** Evidence rows for one target; the unique index makes a repeat a no-op.
+   * Returns how many were actually new. */
+  private async insertEvidence(
+    tenantId: string,
+    targetType: ArchitectureTargetType,
+    targetId: string,
+    incidentId: string,
+    sourceId: string,
+    reasoning: string,
+    evidence: readonly ObservationEvidence[],
+  ): Promise<number> {
+    if (evidence.length === 0) return 0;
+    const result = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureEvidence.createMany({
+        data: evidence.map((e) => {
+          const at = new Date(e.at);
+          return { tenantId, targetType, targetId, incidentId, seq: e.seq, quote: e.quote, reasoning, sourceId, at: Number.isNaN(at.getTime()) ? new Date() : at };
+        }),
+        skipDuplicates: true,
+      }),
+    );
+    return result.count;
+  }
+
+  /**
+   * FR-017/FR-018. See the port's doc for the contract. Everything that
+   * decides is in `@landfall/architecture-map` (`findObservedElement`,
+   * `decideObservation`); this method only applies the decision. It never
+   * calls `upsertElement`/`upsertRelationship`: those can revise a row's text
+   * and raise a conflict, and an unattended pass must do neither.
+   */
+  async observeFromIncident(tenantId: string, input: IncidentObservationInput): Promise<IncidentObservationResult> {
+    const sourceId = await this.incidentSourceId(tenantId, input.incidentId, input.label);
+    // Every status: a deleted element of the same name must be FOUND, so it is
+    // skipped rather than recreated beside itself.
+    const all = (await withTenant(this.prisma, tenantId, (tx) => tx.architectureElement.findMany({ where: { tenantId } }))).map(toElement);
+
+    const elements: IncidentObservationResult['elements'] = [];
+    /** Input key to the element it resolved to, for the relationships below. */
+    const resolved = new Map<string, ArchitectureElement>();
+
+    for (const candidate of input.elements) {
+      const existing = findObservedElement(all, { key: candidate.key, title: candidate.title });
+      const decision = decideObservation(existing);
+
+      if (decision.kind === 'skip') {
+        elements.push({ key: candidate.key, elementId: null, title: existing!.title, elementType: existing!.elementType, isNew: false });
+        continue;
+      }
+
+      if (decision.kind === 'create') {
+        const id = randomUUID();
+        const elementKey = normalizeElementKey(candidate.key);
+        const seq = await this.appendEventWithRetry(tenantId, 'element', id, 'element.created', input.actor, sourceId, {
+          elementType: candidate.elementType,
+          elementKey,
+          title: candidate.title,
+          externalKind: candidate.externalKind ?? null,
+          confidence: 'unconfirmed',
+          incidentId: input.incidentId,
+          reasoning: candidate.reasoning,
+        });
+        const row = await withTenant(this.prisma, tenantId, (tx) =>
+          tx.architectureElement.create({
+            data: {
+              id, tenantId, elementType: candidate.elementType, externalKind: candidate.externalKind ?? null,
+              elementKey, title: candidate.title, summary: '',
+              // An assumption from one incident, never an established fact.
+              confidence: 'unconfirmed', status: 'active', revision: seq,
+              sourceIds: [sourceId], lastObservedAt: new Date(),
+            },
+          }),
+        );
+        const created = toElement(row);
+        all.push(created);
+        resolved.set(candidate.key, created);
+        await this.insertEvidence(tenantId, 'element', id, input.incidentId, sourceId, candidate.reasoning, candidate.evidence);
+        elements.push({ key: candidate.key, elementId: id, title: created.title, elementType: created.elementType, isNew: true });
+        continue;
+      }
+
+      const target = existing!;
+      resolved.set(candidate.key, target);
+      const added = await this.insertEvidence(tenantId, 'element', target.id, input.incidentId, sourceId, candidate.reasoning, candidate.evidence);
+      if (decision.kind === 'observe' && (added > 0 || !target.sourceIds.includes(sourceId))) {
+        // Title, summary, type, confidence and status are not in this update,
+        // and never will be: an observation only adds.
+        const seq = await this.appendEventWithRetry(tenantId, 'element', target.id, 'element.observed', input.actor, sourceId, {
+          incidentId: input.incidentId,
+          seqs: candidate.evidence.map((e) => e.seq),
+          reasoning: candidate.reasoning,
+        });
+        await withTenant(this.prisma, tenantId, (tx) =>
+          tx.architectureElement.updateMany({
+            // Guarded again at write time: a correction that landed since the
+            // read above must not be followed by any change to the row.
+            where: { id: target.id, tenantId, humanCorrected: false, status: { not: 'deleted' } },
+            data: { revision: seq, sourceIds: withAttestation(target.sourceIds, sourceId), lastObservedAt: new Date() },
+          }),
+        );
+      }
+      elements.push({ key: candidate.key, elementId: target.id, title: target.title, elementType: target.elementType, isNew: false });
+    }
+
+    /** An endpoint is an element of this input, or one the map already holds. */
+    const endpoint = (key: string): ArchitectureElement | undefined => {
+      const fromInput = resolved.get(key) ?? [...resolved.entries()].find(([k]) => normalizeElementKey(k) === normalizeElementKey(key))?.[1];
+      if (fromInput) return fromInput;
+      const known = findObservedElement(all, { key, title: key });
+      return known && known.status !== 'deleted' ? known : undefined;
+    };
+
+    const relationships: IncidentObservationResult['relationships'] = [];
+    for (const candidate of input.relationships) {
+      const from = endpoint(candidate.fromKey);
+      const to = endpoint(candidate.toKey);
+      const none = { fromKey: candidate.fromKey, toKey: candidate.toKey, relationshipId: null, fromTitle: from?.title ?? candidate.fromKey, toTitle: to?.title ?? candidate.toKey, isNew: false };
+      if (!from || !to || from.id === to.id) {
+        relationships.push(none);
+        continue;
+      }
+      const relationshipKey = relationshipKeyOf(from.id, to.id, 'depends_on');
+      const existing = (await this.findRelationshipByKey(tenantId, relationshipKey)) ?? undefined;
+      const decision = decideObservation(existing);
+
+      if (decision.kind === 'skip') {
+        relationships.push(none);
+        continue;
+      }
+
+      if (decision.kind === 'create') {
+        const id = randomUUID();
+        const seq = await this.appendEventWithRetry(tenantId, 'relationship', id, 'relationship.created', input.actor, sourceId, {
+          fromElementId: from.id,
+          toElementId: to.id,
+          relationshipType: 'depends_on',
+          relationshipKey,
+          confidence: 'unconfirmed',
+          incidentId: input.incidentId,
+          reasoning: candidate.reasoning,
+        });
+        await withTenant(this.prisma, tenantId, (tx) =>
+          tx.architectureRelationship.create({
+            data: {
+              id, tenantId, fromElementId: from.id, toElementId: to.id, relationshipType: 'depends_on', relationshipKey,
+              confidence: 'unconfirmed', status: 'active', revision: seq, sourceIds: [sourceId], lastObservedAt: new Date(),
+            },
+          }),
+        );
+        await this.insertEvidence(tenantId, 'relationship', id, input.incidentId, sourceId, candidate.reasoning, candidate.evidence);
+        relationships.push({ ...none, relationshipId: id, isNew: true });
+        continue;
+      }
+
+      const target = existing!;
+      const added = await this.insertEvidence(tenantId, 'relationship', target.id, input.incidentId, sourceId, candidate.reasoning, candidate.evidence);
+      if (decision.kind === 'observe' && (added > 0 || !target.sourceIds.includes(sourceId))) {
+        const seq = await this.appendEventWithRetry(tenantId, 'relationship', target.id, 'relationship.observed', input.actor, sourceId, {
+          incidentId: input.incidentId,
+          seqs: candidate.evidence.map((e) => e.seq),
+          reasoning: candidate.reasoning,
+        });
+        await withTenant(this.prisma, tenantId, (tx) =>
+          tx.architectureRelationship.updateMany({
+            where: { id: target.id, tenantId, humanCorrected: false, status: { not: 'deleted' } },
+            data: { revision: seq, sourceIds: withAttestation(target.sourceIds, sourceId), lastObservedAt: new Date() },
+          }),
+        );
+      }
+      relationships.push({ ...none, relationshipId: target.id });
+    }
+
+    return { sourceId, elements, relationships };
+  }
+
+  async listEvidence(tenantId: string, target?: { targetType: ArchitectureTargetType; targetId: string }): Promise<ArchitectureEvidence[]> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureEvidence.findMany({
+        where: { tenantId, ...(target ? { targetType: target.targetType, targetId: target.targetId } : {}) },
+        orderBy: [{ at: 'asc' }, { seq: 'asc' }],
+      }),
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      tenantId: r.tenantId,
+      targetType: r.targetType as ArchitectureTargetType,
+      targetId: r.targetId,
+      incidentId: r.incidentId,
+      seq: r.seq,
+      quote: r.quote,
+      reasoning: r.reasoning,
+      sourceId: r.sourceId,
+      at: r.at.toISOString(),
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async listEvents(tenantId: string, targetType: ArchitectureTargetType, targetId: string): Promise<ArchitectureEvent[]> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureEvent.findMany({ where: { tenantId, targetType, targetId }, orderBy: { seq: 'asc' } }),
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      tenantId: r.tenantId,
+      targetType: r.targetType as ArchitectureTargetType,
+      targetId: r.targetId,
+      seq: r.seq,
+      eventType: r.eventType as ArchitectureEventType,
+      actor: r.actor,
+      sourceId: r.sourceId,
+      payload: (r.payload ?? {}) as Record<string, unknown>,
+      createdAt: r.createdAt.toISOString(),
+    }));
   }
 
   // -- markNotObserved bookkeeping (M8/data-model.md §9) ---------------------

@@ -13,6 +13,7 @@ import { nextStatus } from '../state-machine';
 import { foldEvidence, markWithdrawn, supportingIncidentIds, unionEvidence } from '../evidence';
 import {
   MemoryNotFoundError,
+  type DowngradeOptions,
   type ManualEntryInput,
   type MemoryCapabilities,
   type MemoryCitation,
@@ -331,12 +332,15 @@ export class InMemoryMemoryStore implements MemoryStore {
     }
   }
 
-  async downgrade(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void> {
+  async downgrade(tenantId: string, entryId: string, opts?: DowngradeOptions): Promise<void> {
     const current = this.tenant(tenantId).entries.get(entryId);
     if (!current) return;
     const status = nextStatus(current.status, 'memory.entry.downgraded');
     if (!status) return;
-    const seq = this.appendEvent(tenantId, entryId, 'memory.entry.downgraded', opts?.actor ?? 'system:downgrade-detector', null, null, opts?.reason ? { reason: opts.reason } : {});
+    const seq = this.appendEvent(tenantId, entryId, 'memory.entry.downgraded', opts?.actor ?? 'system:downgrade-detector', null, null, {
+      ...(opts?.reason ? { reason: opts.reason } : {}),
+      ...(opts?.actorName ? { actorName: opts.actorName } : {}),
+    });
     this.touch(current, { status, revision: seq });
   }
 
