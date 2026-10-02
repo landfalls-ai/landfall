@@ -1,11 +1,12 @@
-// T007 — this feature's three new projects join the EXISTING three-tier CI
-// pipeline, and packaging never does.
+// T007 — this feature's three new projects join the EXISTING CI pipeline, and
+// packaging never does.
 //
 // Both halves are asserted here rather than described in a comment, because
 // both are silent failures:
 //
 //   * `ci.yml`'s verify job runs `nx affected -t lint typecheck test` on a PR
-//     and `nx run-many -t lint typecheck test` on a push. A project that does
+//     and on a push to dev, and `nx run-many -t lint typecheck test` when there
+//     is nothing to compare with (a manual dispatch). A project that does
 //     not DECLARE those three targets is simply skipped — no error, no warning,
 //     an untested project sitting in a green pipeline. So the wiring is the
 //     presence of the targets, and that is what this file checks.
@@ -141,15 +142,12 @@ describe('CI wiring for the Landfall Edge projects (T007)', () => {
       }
     });
 
-    it('verify-feature.yml (Tier 1) is lint+typecheck only, and no packaging step', () => {
-      const tier1 = readFileSync(
-        join(REPO_ROOT, '.github', 'workflows', 'verify-feature.yml'),
-        'utf8',
-      );
-      expect(tier1).toContain('-t lint typecheck');
-      const yaml = executableYaml(tier1);
-      expect(yaml).not.toMatch(/runs-on:\s*macos/);
-      expect(yaml).not.toContain('package:mac');
+    it('no workflow runs on a feature-branch push: verify-feature.yml stays removed', () => {
+      // It was removed on 2026-10-02. On 78% of pushes it checked the commit the
+      // pull request workflow was already checking, and cost 9% of the
+      // repository's Actions minutes. A branch is verified locally before it is
+      // pushed and by ci.yml once it is a pull request.
+      expect(existsSync(join(REPO_ROOT, '.github', 'workflows', 'verify-feature.yml'))).toBe(false);
     });
 
     it('no workflow other than a tag-triggered release-edge.yml may use a macOS runner', () => {

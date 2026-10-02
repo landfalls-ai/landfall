@@ -7,8 +7,7 @@
 # job on the per-PR verify path would consume the whole budget in days.
 #
 # `apps/edge/test/ci-wiring.spec.ts` enforces this from both directions: it
-# asserts that ci.yml and verify-feature.yml name no macOS runner and no
-# signing step, and that NO workflow other than this one uses a macOS runner at
+# asserts that ci.yml names no macOS runner and no signing step, and that NO workflow other than this one uses a macOS runner at
 # all. Adding `pull_request:` or `push: branches:` below breaks that test.
 #
 # ⚠️ WHAT THIS JOB CAN AND CANNOT DO TODAY (T001). No Apple Developer Program

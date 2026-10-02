@@ -1,26 +1,19 @@
 # CI workflow for the Landfall pnpm + Nx monorepo.
 #
-# ── THREE-TIER VERIFICATION PIPELINE ──────────────────────────────────────────
-# This repo uses a three-tier GitHub Actions pipeline to minimize minutes spent
-# on feature branches while maintaining quality gates on merges:
+# ── WHAT RUNS WHEN (redesigned 2026-10-02) ────────────────────────────────────
+# Measured over sixty days, most of this repository's Actions minutes were spent
+# after a merge, not on pull requests. See .github/PIPELINE_OPTIMIZATION.md.
 #
-#   1. FEATURE BRANCH (verify-feature.yml):
-#      - Trigger: push to any `NNN-*` branch
-#      - Cost: ~3-5 min (lint + typecheck only)
-#      - Purpose: fail-fast feedback while developing
-#      - Does NOT block merge (only to dev/main gated by this file)
-#
-#   2. PR TO dev/main (this file, ci.yml):
-#      - Trigger: pull_request to dev or main
-#      - Cost: ~10-15 min (lint + typecheck + unit tests)
-#      - Purpose: gate merge approval
-#      - NOTE: no build, no integration tests (see items below)
-#
-#   3. INTEGRATION TESTS (this file, workflow_dispatch only):
-#      - Trigger: manual via `gh workflow run ci.yml -f full=true`
-#      - Cost: ~20-30 min (Testcontainers suite)
-#      - Purpose: comprehensive validation before a release
-#      - Does NOT auto-run on any branch (see item 5 below)
+#   - A push to a feature branch runs nothing. The workflow that used to
+#     (verify-feature.yml) checked the commit this file was already checking on
+#     the pull request, and was removed.
+#   - A pull request to dev or main runs `verify` over the projects it affects.
+#     Drafts are skipped. Docs-only changes run nothing.
+#   - A push to dev or main runs the same job over what the push changed
+#     (compared with the commit the branch pointed at before), not everything.
+#     Docs-only pushes run nothing.
+#   - Integration tests (Testcontainers) run on a manual dispatch only:
+#     `gh workflow run ci.yml -f full=true`.
 #
 # GIT-FLOW BRANCH MODEL (2026-08-05, repo owner instruction — supersedes the
 # tag-based model item 5 originally described): `dev` is a real branch now,
@@ -32,8 +25,8 @@
 #
 # The two branches get DIFFERENT gates, by design:
 #   - `verify` (lint/typecheck/test, plus the Helm/chart check) gates EVERY
-#     PR and EVERY push, to either branch. Cheap, `nx affected`-scoped on
-#     PRs. `build` deliberately does NOT run here — see item 7 below; it
+#     PR and EVERY push, to either branch. `nx affected`-scoped on both.
+#     `build` deliberately does NOT run here — see item 7 below; it
 #     runs only at actual deploy time, in deploy-aws-dev.yml.
 #   - `integration` (Testcontainers, the single most expensive job) does NOT
 #     auto-run on ANY branch as of 2026-08-07 (repo owner instruction —
@@ -214,10 +207,19 @@ on:
       - .gitignore
   push:
     branches: [dev, main]
-    # No `paths-ignore` here (unlike the `pull_request` trigger above):
-    # push/workflow_dispatch always run the FULL suite regardless of diff
-    # (see the `filter` step below), so a paths-ignore filter would just be a
-    # confusing second gate on top of that, not a cost saving.
+    # The same list as `pull_request` above (2026-10-02). A docs-only PR runs no
+    # check, and its merge then ran every project cold: 42 such merges cost 381
+    # billed minutes in 60 days. A push that does touch code is compared with
+    # the commit it replaced (see the `filter` step), not run in full.
+    paths-ignore:
+      - '**/*.md'
+      - 'specs/**'
+      - 'docs/**'
+      - 'demos/**'
+      - 'pitch/**'
+      - 'Landfall demo build and fixes/**'
+      - LICENSE
+      - .gitignore
   workflow_dispatch:
     inputs:
       full:
@@ -256,7 +258,24 @@ jobs:
     # (header item 5) and runs standalone when someone triggers it, not on
     # this job's result. `e2e` has no job in this workflow at all — item 6.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    timeout-minutes: 20
+    # A cold run of every project took 14 to 20 minutes by October 2026 and the
+    # push to dev after #2316 was cancelled at the old 20 minute limit. A run of
+    # everything is now the exception (a root configuration change, a manual
+    # dispatch), and it has to be able to finish so that it can save the cache.
+    timeout-minutes: 35
+    env:
+      # Nx 20 keeps its cache index in a database named after the machine, and a
+      # hosted runner is a new machine every time. Every run here logged
+      # "Unrecognized Cache Artifacts" and ran cold: the `actions/cache` step
+      # below restored a cache nothing could read. The file cache Nx used before
+      # has no such database, and with the second variable it accepts an
+      # artifact another runner wrote (checked locally: an artifact marked as
+      # written elsewhere is replayed with both set and refused without). This
+      # repository is private and every branch in it is ours, so a restored
+      # artifact is trusted. Nx 21 removes the file cache: when the workspace
+      # moves to it, this needs a remote cache instead.
+      NX_DB_CACHE: 'false'
+      NX_REJECT_UNKNOWN_LOCAL_CACHE: '0'
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -287,14 +306,37 @@ jobs:
         id: filter
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "push or manual dispatch — running everything"
+          # What this run is compared against. A pull request: its base. A push to
+          # dev: the commit dev pointed at before (`github.event.before`), so the
+          # merge re-checks exactly what it changed. Until 2026-10-02 that push
+          # ran every project cold after the PR had already checked them, which
+          # was 28% of the repository's Actions minutes in September 2026. A
+          # manual dispatch, a first push, or a `before` that is not in this
+          # clone still runs everything.
+          BASE=""
+          RANGE=""
+          case "${{ github.event_name }}" in
+            pull_request)
+              BASE="${{ github.event.pull_request.base.sha }}"
+              RANGE="$BASE...HEAD"
+              ;;
+            push)
+              BEFORE="${{ github.event.before }}"
+              if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                BASE="$BEFORE"
+                RANGE="$BASE HEAD"
+              fi
+              ;;
+          esac
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          if [ -z "$BASE" ]; then
+            echo "no base to compare with (manual dispatch or first push): running everything"
             printf 'backend=true\nfrontend=true\ncharts=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          BASE="${{ github.event.pull_request.base.sha }}"
-          CHANGED="$(git diff --name-only "$BASE"...HEAD)"
+          # shellcheck disable=SC2086
+          CHANGED="$(git diff --name-only $RANGE)"
           echo "Changed files:"; echo "$CHANGED" | sed 's/^/  /'
 
           match() { echo "$CHANGED" | grep -qE "$1"; }
@@ -373,9 +415,9 @@ jobs:
       - name: Lint, typecheck, test
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            pnpm nx affected -t lint typecheck test \
-              --base="${{ github.event.pull_request.base.sha }}" --head=HEAD
+          BASE="${{ steps.filter.outputs.base }}"
+          if [ -n "$BASE" ]; then
+            pnpm nx affected -t lint typecheck test --base="$BASE" --head=HEAD
           else
             pnpm nx run-many -t lint typecheck test
           fi
