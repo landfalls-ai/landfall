@@ -430,7 +430,10 @@ export function renderIncident(ctx: VaultContext, incident: VaultIncident): Vaul
     const stated = dayTime(block.at) ? `, stated ${dayTime(block.at)}` : '';
     body.push(`> [!quote] Finding ${block.seq}${stated}${block.withdrawn ? ' (withdrawn later)' : ''}`);
     for (const paragraph of mdParagraphs(block.quote)) body.push(`> ${paragraph || 'The wording of this finding was not kept.'}`);
-    body.push(`^ev-${block.seq}`, '');
+    // Obsidian's rule for a structured block (a quote, a callout, a list, a table): the block id
+    // sits on a line of its own with a blank line before and after. Directly under the quote it
+    // would be read as one more line of the quote.
+    body.push('', `^ev-${block.seq}`, '');
   }
 
   return { path, content: page(properties, body), kind: 'incident', title, summary: incidentSummary(incident) };

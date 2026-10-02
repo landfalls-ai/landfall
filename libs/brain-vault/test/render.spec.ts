@@ -121,7 +121,7 @@ describe('renderVault', () => {
     expect(lesson.content).toContain('[[incidents/Acme 3 Checkout errors for EU customers#^ev-5|Acme 3, finding 5]]');
     expect(lesson.content).toContain('[[incidents/Acme 4 Slow checkout after the morning deploy#^ev-4|Acme 4, finding 4]]');
     const incident = byPath(files, 'incidents/Acme 3 Checkout errors for EU customers.md');
-    expect(incident.content).toMatch(/> \[!quote\] Finding 5, stated 2026-08-20 14:05 UTC\n> p99 latency[^\n]*\n\^ev-5\n/);
+    expect(incident.content).toMatch(/> \[!quote\] Finding 5, stated 2026-08-20 14:05 UTC\n> p99 latency[^\n]*\n\n\^ev-5\n\n/);
     const linked = linksOf(files).filter((l) => l.from === lesson.path).map((l) => l.to);
     expect(linked).toEqual(expect.arrayContaining(['incidents/Acme 3 Checkout errors for EU customers.md', 'incidents/Acme 4 Slow checkout after the morning deploy.md', 'resources/checkout-api.md']));
   });

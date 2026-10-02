@@ -60,8 +60,10 @@ Each finding below is quoted as the room admitted it. A lesson cites a finding b
 
 > [!quote] Finding 4, stated 2026-09-27 09:21 UTC
 > The same pattern repeated on the 09:15 deploy: cold pods, hit rate at 5%, checkout latency above 3 s.
+
 ^ev-4
 
 > [!quote] Finding 7, stated 2026-09-27 09:30 UTC
 > With retries disabled on the canary, latency recovered in 20 seconds instead of 3 minutes.
+
 ^ev-7

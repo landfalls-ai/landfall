@@ -63,16 +63,20 @@ Each finding below is quoted as the room admitted it. A lesson cites a finding b
 
 > [!quote] Finding 5, stated 2026-08-20 14:05 UTC
 > p99 latency on checkout-api rose from 180 ms to 4.2 s forty seconds after the 14:02 deploy.
+
 ^ev-5
 
 > [!quote] Finding 8, stated 2026-08-20 14:11 UTC
 > Cache hit rate on session-cache fell to 3% while the new pods started with empty local caches.
+
 ^ev-8
 
 > [!quote] Finding 9, stated 2026-08-20 14:13 UTC
 > Client retries tripled the request rate to session-cache during the first minute.
+
 ^ev-9
 
 > [!quote] Finding 11, stated 2026-08-20 14:20 UTC
 > checkout-api reads every session from session-cache before it prices a basket.
+
 ^ev-11

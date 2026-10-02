@@ -379,7 +379,7 @@ export function renderSchema(ctx: VaultContext): VaultFile {
     '## How evidence is cited',
     '',
     '- A finding is a statement a war room admitted during an incident. Landfall copies its words; no model rewrites a quote.',
-    '- On an incident page, each quoted finding is a quote callout that ends with a block id of the form `^ev-<seq>`, where `<seq>` is the finding\'s place on the incident\'s timeline.',
+    '- On an incident page, each quoted finding is a quote callout followed by a block id on a line of its own, of the form `^ev-<seq>`, where `<seq>` is the finding\'s place on the incident\'s timeline.',
     '- A lesson or a resource cites a finding as a blockquote followed by a link to that block, for example `[[incidents/Acme 3 Checkout errors#^ev-5|Acme 3, finding 5]]`.',
     '- A finding that was withdrawn later is still shown, marked **Withdrawn**. It no longer counts as support.',
     '- A finding from an incident that has no learning review is named in plain words, without a link, because that incident has no page.',
