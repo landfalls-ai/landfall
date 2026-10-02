@@ -63,3 +63,52 @@ jump from a lesson to the quoted finding on its incident page, a resource, the h
 table view and the canvas shown as text, a missing page, a lesson and an incident opened by id, the
 quick switcher, Download for Obsidian and the Connect dialog. The end-to-end browser tests pass
 (17 of 17).
+
+## On production, after the deploy (2026-10-02)
+
+The feature deployed with #2319 and its follow-up #2320. Both tests were then repeated against
+production itself, as the operator, with the organization's real brain.
+
+### The export
+
+| Check | Result |
+| --- | --- |
+| `tree` and `archive` | 200, about one second each; 41 files, 53 KB |
+| Unpacked with Finder's engine (`ditto`) | 41 files |
+| Unpacked with Apple's command-line `unzip` | failed on the first export, works since #2320 (see below) |
+| Opened in Obsidian 1.13.7 | 40 files indexed, 313 links, none unresolved |
+| Links to a quoted finding | 127, all attached to their quote callout |
+| Table views and the canvas | 7 lessons grouped by maturity; 8 resource cards, 7 arrows |
+
+### The connection, from a remote client
+
+A client built on the MCP SDK connected to `https://api-dev.landfalls.ai/o/landfall/mcp`, the
+address the Connect dialog shows: discovery, dynamic registration, consent with the operator's
+session, token exchange. About 3 seconds to connect, about 200 ms a call.
+
+| Check | Result |
+| --- | --- |
+| Tools and prompts | 17 tools, the four brain tools among them; three prompts |
+| `brain_index`, `brain_search`, `brain_read`, `brain_recent_changes` | real pages of the organization's brain; no internal id in any result |
+| A path outside the vault | refused |
+| The grant the test created | listed under Connected assistants and revoked there (since #2320) |
+
+### Two defects only production could show, fixed in #2320
+
+- **A connected assistant could not be seen or revoked.** The connection worked, and then it was
+  not in the list. `mcp_grants` is under row level security and the `/me/assistants` routes read
+  it with no tenant, which matches nothing under the application role. The integration suite reads
+  as a superuser and could not see it. After the fix the operator's list shows the seven
+  connections made since August, which had been invisible.
+- **Apple's `unzip` stopped on five page names.** They held an en dash or an ellipsis from English
+  titles. The archive was correct and Finder unpacked it. Names now use plain ASCII for typographic
+  punctuation.
+
+### Left for a person
+
+- The consent screen and every `landfall_url` in the vault point at `dev.landfalls.ai`, because
+  that is the web address the production API is configured with (`WEB_BASE_URL`). The app is also
+  served at `app.landfalls.ai`, which is the address people are told to use.
+- A client that is a product, not a script: add the connector address in Claude or in a coding
+  agent and approve it in the browser. The handshake those clients run is the one tested here.
+- The Edge desktop panel was not opened.

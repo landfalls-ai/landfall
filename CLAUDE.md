@@ -4,6 +4,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 <!-- SPECKIT START -->
 
+**Shipped 2026-10-02 (PRs #2314, #2315, #2316, #2317, #2319, #2320), all deployed:** the Company
+second brain became a learning organism, and three things around it. (1) **It learns by itself**
+(`specs/20261002-second-brain-learning-cycle/`): after every resolved room a learning pass reads the
+admitted findings and writes lessons, assumed architecture, improvements and a learning review, with
+nobody accepting anything; each belief shows why it is held; migration 0070. (2) **Demo sandbox**
+(`specs/20261002-124029-practice-rooms/`, code name `practice`): a Demo button on the Incidents tab,
+a catalog of simulated incidents, per-run LocalStack resources; migration 0069; dark in production
+behind `PRACTICE_ENABLED`. (3) **The brain as a vault** (`specs/20261002-second-brain-vault/`):
+Download for Obsidian, four `brain_*` tools and three prompts on the hosted connector, a Wiki view;
+the vault is a projection (`libs/brain-vault`), never the store. (4) **The CI pipeline was
+redesigned** after measuring it (see the pipeline section below). Records of what was run live,
+including the export opened in Obsidian and a remote client against production:
+`verification/` in each directory. Still owed by the operator: whether to remove the architecture
+the 2026-10-02 rehearsal taught the brain before the 2026-10-04 session
+(`demos/live-session/README.md`), enabling the Demo sandbox in production, the constitution note for
+the sandbox console exception, the Edge panel checks, and `WEB_BASE_URL` on production still naming
+`dev.landfalls.ai`.
+
 **Most recently shipped (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
 #2273):** the canvas widget review, seven features against one review
 (`specs/20260921-widget-review/review.md`), each with its own spec directory and record. The
