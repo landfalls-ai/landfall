@@ -1,0 +1,280 @@
+<title>Landfall Game Day Guide</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap">
+<style>
+  /* Layout: one reading column like an operations runbook. Two parts with a sticky switch
+     between them; commands sit in copyable blocks; steps that are a real sequence are numbered. */
+  :root {
+    --bg: #f3f6f8;
+    --surface: #ffffff;
+    --ink: #10222f;
+    --muted: #4d6373;
+    --rule: #d3dde4;
+    --accent: #0b6e75;
+    --accent-ink: #ffffff;
+    --signal: #b4530a;
+    --code-bg: #0f2230;
+    --code-ink: #e3eef4;
+    --code-dim: #8fa7b5;
+    --font-display: "IBM Plex Sans Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+    --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0c1820; --surface: #13242f; --ink: #e6eff4; --muted: #9db2bf; --rule: #27404f;
+      --accent: #4cc3c9; --accent-ink: #062226; --signal: #f0a35e;
+      --code-bg: #081118; --code-ink: #dbe8ef; --code-dim: #7f97a6; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0c1820; --surface: #13242f; --ink: #e6eff4; --muted: #9db2bf; --rule: #27404f;
+    --accent: #4cc3c9; --accent-ink: #062226; --signal: #f0a35e;
+    --code-bg: #081118; --code-ink: #dbe8ef; --code-dim: #7f97a6; color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font-body); font-size: 16px; line-height: 1.6;
+    padding-inline: 20px; padding-block: 0 72px;
+  }
+  .page { max-width: 46rem; margin-inline: auto; display: flex; flex-direction: column; gap: 40px; }
+
+  header.top { padding-block: 44px 0; display: flex; flex-direction: column; gap: 12px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+  h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(2rem, 6vw, 2.9rem); line-height: 1.08; margin: 0; text-wrap: balance; }
+  .lede { font-size: 1.08rem; color: var(--muted); margin: 0; max-width: 38rem; }
+
+  nav.switch {
+    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2;
+    background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--rule);
+    display: flex; gap: 8px; flex-wrap: wrap;
+  }
+  nav.switch a {
+    font-family: var(--font-mono); font-size: 0.82rem; text-decoration: none; color: var(--ink);
+    padding: 6px 12px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface);
+  }
+  nav.switch a:hover, nav.switch a:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+
+  section.part { display: flex; flex-direction: column; gap: 28px; scroll-margin-top: 70px; }
+  h2 { font-family: var(--font-display); font-weight: 700; font-size: 1.7rem; line-height: 1.15; margin: 0; text-wrap: balance; }
+  .part-note { color: var(--muted); margin: 0; }
+  h3 { font-family: var(--font-display); font-weight: 600; font-size: 1.2rem; margin: 0; }
+  p { margin: 0; }
+  a { color: var(--accent); }
+  code { font-family: var(--font-mono); font-size: 0.9em; background: color-mix(in srgb, var(--accent) 12%, transparent); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+  .step { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 0 14px; }
+  .step > .n {
+    font-family: var(--font-mono); font-weight: 500; font-size: 0.95rem; color: var(--accent-ink); background: var(--accent);
+    width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center;
+  }
+  .step > .body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .block { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+  .cmd { position: relative; background: var(--code-bg); border-radius: 8px; min-width: 0; }
+  .cmd pre {
+    margin: 0; padding: 14px 16px; padding-right: 4.6rem; overflow-x: auto;
+    font-family: var(--font-mono); font-size: 0.86rem; line-height: 1.6; color: var(--code-ink); white-space: pre;
+  }
+  .cmd.prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cmd .c { color: var(--code-dim); }
+  .cmd button {
+    position: absolute; top: 8px; right: 8px; font-family: var(--font-mono); font-size: 0.72rem;
+    color: var(--code-ink); background: transparent; border: 1px solid var(--code-dim); border-radius: 6px;
+    padding: 4px 9px; cursor: pointer;
+  }
+  .cmd button:hover, .cmd button:focus-visible { border-color: var(--code-ink); outline: none; }
+  .cmd .tag { position: absolute; top: -9px; left: 12px; font-family: var(--font-mono); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent); color: var(--accent-ink); padding: 1px 7px; border-radius: 4px; }
+
+  .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .checks label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .checks input { margin-top: 5px; accent-color: var(--accent); width: 1rem; height: 1rem; flex: none; }
+
+  .note { border-left: 3px solid var(--signal); padding: 2px 0 2px 14px; color: var(--ink); }
+  .note strong { color: var(--signal); }
+
+  .tablewrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+  tr:last-child td { border-bottom: 0; }
+  th { font-family: var(--font-mono); font-weight: 500; font-size: 0.74rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 12px; }
+  .way { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .way b { font-family: var(--font-display); font-size: 1.05rem; }
+  .way span { color: var(--muted); font-size: 0.95rem; }
+
+  ul.plain { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 8px; }
+  footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rule); padding-top: 18px; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<div class="page">
+  <header class="top">
+    <span class="eyebrow">Landfall game day</span>
+    <h1>Your guide to the session</h1>
+    <p class="lede">We will investigate a simulated production incident together, live, each from our own machine. Nothing real can break: the whole environment is a practice sandbox with made-up data.</p>
+  </header>
+
+  <nav class="switch" aria-label="Parts of this guide">
+    <a href="#before">Before the day · 10 min</a>
+    <a href="#day">On the day</a>
+  </nav>
+
+  <section class="part" id="before">
+    <h2>Before the day</h2>
+    <p class="part-note">Four steps, about ten minutes. If one of them does not work, come anyway. The browser alone is enough to take part.</p>
+
+    <div class="step">
+      <div class="n">1</div>
+      <div class="body">
+        <h3>Your account</h3>
+        <p>Open the invitation email from Landfall and finish signing in. Then check that <a href="https://app.landfalls.ai">app.landfalls.ai</a> opens the <strong>landfall</strong> organization for you.</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="n">2</div>
+      <div class="body">
+        <h3>The Landfall CLI</h3>
+        <p>It connects your own coding agent to an incident room. macOS or Linux, with Homebrew:</p>
+        <div class="cmd"><pre>brew tap landfalls-ai/landfall
+brew install landfall
+landfall login        <span class="c"># opens your browser once</span>
+landfall install      <span class="c"># registers the coding agents on your machine</span></pre><button type="button">Copy</button></div>
+        <p><code>landfall install</code> supports Claude Code, Codex CLI, Cursor, VS Code, Claude Desktop and Windsurf. Pick the agent you normally use. Without Homebrew, download the binary from <a href="https://github.com/landfalls-ai/landfall-cli/releases">the releases page</a> and put it on your <code>PATH</code>. Windows is not supported yet.</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="n">3</div>
+      <div class="body">
+        <h3>An AWS profile for the sandbox</h3>
+        <p>The incident lives in a shared sandbox that speaks the AWS API. Its keys are literally <code>test</code>. A separate profile keeps it away from your real AWS accounts.</p>
+        <div class="cmd"><pre>aws configure set profile.landfall-sandbox.aws_access_key_id test
+aws configure set profile.landfall-sandbox.aws_secret_access_key test
+aws configure set profile.landfall-sandbox.region us-east-1
+aws configure set profile.landfall-sandbox.endpoint_url https://sandbox-dev.landfalls.ai</pre><button type="button">Copy</button></div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="n">4</div>
+      <div class="body">
+        <h3>Three checks</h3>
+        <div class="cmd"><pre>landfall --version
+AWS_PROFILE=landfall-sandbox aws s3 ls
+AWS_PROFILE=landfall-sandbox aws ec2 describe-availability-zones --query 'AvailabilityZones[].ZoneName'</pre><button type="button">Copy</button></div>
+        <ul class="checks">
+          <li><label><input type="checkbox" id="check-cli"> <span>The first prints a version.</span></label></li>
+          <li><label><input type="checkbox" id="check-s3"> <span>The second lists a bucket.</span></label></li>
+          <li><label><input type="checkbox" id="check-ec2"> <span>The third lists zone names. It needs AWS CLI 2.13 or newer (<code>aws --version</code>).</span></label></li>
+        </ul>
+        <p class="note"><strong>Then tell me:</strong> your operating system, which coding agent you will use, and whether the three checks passed.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="day">
+    <h2>On the day</h2>
+    <p class="part-note">Keep this open in a tab. It is a one-page reference.</p>
+
+    <div class="block">
+      <h3>Get in</h3>
+      <div class="step"><div class="n">1</div><div class="body"><p>I will paste the room's link into our call chat. Open it in your browser.</p></div></div>
+      <div class="step"><div class="n">2</div><div class="body"><p>In the room: <strong>Share</strong>, then <strong>Share with agent</strong>, then <strong>Copy link</strong>.</p></div></div>
+      <div class="step"><div class="n">3</div><div class="body">
+        <p>Start your coding agent in an empty folder, with the sandbox profile set:</p>
+        <div class="cmd"><pre>mkdir -p ~/gameday && cd ~/gameday
+export AWS_PROFILE=landfall-sandbox
+claude        <span class="c"># or codex, cursor, whichever you registered</span></pre><button type="button">Copy</button></div>
+      </div></div>
+      <div class="step"><div class="n">4</div><div class="body"><p>Paste the link into your agent. That is the whole instruction: it joins the room and reads the brief.</p></div></div>
+    </div>
+
+    <div class="block">
+      <h3>What you are looking at</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>In the room</th><th>What it is for</th></tr></thead>
+          <tbody>
+            <tr><td>Chat</td><td>People, agents and Beacon (Landfall's own investigator) in one conversation. Write <code>@Beacon</code> to ask it something, <code>@name</code> to reach a person.</td></tr>
+            <tr><td>The wall</td><td>Live charts and cards. Anyone can ask for one. Drag across a chart to zoom into a time range.</td></tr>
+            <tr><td>Context</td><td>Everything the room knows, in order: findings, who posted them, who agreed.</td></tr>
+            <tr><td>Runbook</td><td>Pinned at the top. Read it first: it describes the system and where its data lives.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="block">
+      <h3>How to start investigating</h3>
+      <p>Ask your agent in plain words. These work as first prompts:</p>
+      <div class="cmd prompt"><span class="tag">to your agent</span><pre>read the brief. what is known so far, and what is still open?</pre><button type="button">Copy</button></div>
+      <div class="cmd prompt"><pre>what can you query through the web-edge connection? list the metric namespaces and log groups.</pre><button type="button">Copy</button></div>
+      <div class="cmd prompt"><pre>5xx by region on E123ABC for the last 30 minutes, web-edge connection. which went first?</pre><button type="button">Copy</button></div>
+      <div class="cmd prompt"><pre>read the last 10 minutes of the checkout log, web-edge connection. what is the first error?</pre><button type="button">Copy</button></div>
+      <p class="note"><strong>Always say "web-edge connection".</strong> The organization has two AWS accounts and the agent needs to know which one.</p>
+      <p>Your agent has two ways to look at the system:</p>
+      <div class="two">
+        <div class="way"><b>Through Landfall</b><span>Metrics and logs. The prompts above use this, and everyone in the room shares it.</span></div>
+        <div class="way"><b>Through your own AWS CLI</b><span>Your terminal, the <code>landfall-sandbox</code> profile. Network resources and config files are only visible this way. When you find something there, tell your agent to share it with the room.</span></div>
+      </div>
+    </div>
+
+    <div class="block">
+      <h3>Sharing what you find</h3>
+      <div class="cmd prompt"><span class="tag">to your agent</span><pre>post that to the room as a finding. facts only.</pre><button type="button">Copy</button></div>
+      <p>A finding does not become shared truth by itself. The other person reviews it:</p>
+      <ul class="plain">
+        <li>On a finding in chat, click <strong>review</strong>, write a reason, then <strong>Relevant</strong> or <strong>Not relevant</strong>.</li>
+        <li>Disagreeing is useful. Say why, and let the other side answer with evidence.</li>
+        <li>Lighter tools: react to a message (<strong>on it</strong>, <strong>ruled out</strong>, <strong>confirmed</strong>), or reply to it.</li>
+      </ul>
+    </div>
+
+    <div class="block">
+      <h3>Fixing things</h3>
+      <p>Landfall never changes anything. An agent can suggest a fix with its blast radius and its undo:</p>
+      <div class="cmd prompt"><span class="tag">to your agent</span><pre>what is established so far? suggest one fix, with blast radius and undo. do not change anything.</pre><button type="button">Copy</button></div>
+      <p>A person applies it, in their own terminal, and then clicks <strong>Record as applied</strong> on the suggestion.</p>
+    </div>
+
+    <div class="block">
+      <h3>Good to know</h3>
+      <ul class="plain">
+        <li>The sandbox allows about 60 requests per 10 seconds from one address. If something answers 429, wait a few seconds and ask again. Ask your agent for one heavy read at a time.</li>
+        <li>Times in the room are UTC.</li>
+        <li>If you are stuck for more than a few minutes, say so in the room. That is part of the exercise.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>Simulated data only. The sandbox at sandbox-dev.landfalls.ai is public by design and holds nothing real.</footer>
+</div>
+
+<script>
+  // Copy buttons: clipboard inside the click, with a select-the-text fallback.
+  document.querySelectorAll('.cmd button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var pre = btn.parentElement.querySelector('pre');
+      var text = pre.innerText.replace(/\s+#[^\n]*/g, '').replace(/[ \t]+\n/g, '\n').trim();
+      var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1600); };
+      var fallback = function () {
+        var range = document.createRange(); range.selectNodeContents(pre);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        btn.textContent = 'Selected'; setTimeout(function () { btn.textContent = 'Copy'; }, 1600);
+      };
+      try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
+    });
+  });
+  // The three checks remember themselves in this browser only.
+  document.querySelectorAll('.checks input').forEach(function (box) {
+    try { box.checked = localStorage.getItem('gameday:' + box.id) === '1'; } catch (e) {}
+    box.addEventListener('change', function () {
+      try { localStorage.setItem('gameday:' + box.id, box.checked ? '1' : '0'); } catch (e) {}
+    });
+  });
+</script>

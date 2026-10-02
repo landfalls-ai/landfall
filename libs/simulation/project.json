@@ -59,6 +59,41 @@
           "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/web-edge-demo/cli.ts status"
         }
       }
+    },
+    "cascade-demo": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts status"
+      },
+      "configurations": {
+        "seed": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts seed"
+        },
+        "live": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts live"
+        },
+        "arm": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts arm"
+        },
+        "fault": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts fault"
+        },
+        "heal": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts heal"
+        },
+        "drift": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts drift"
+        },
+        "fix": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts fix"
+        },
+        "reset": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts reset"
+        },
+        "status": {
+          "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cascade-demo/cli.ts status"
+        }
+      }
     }
   }
 }

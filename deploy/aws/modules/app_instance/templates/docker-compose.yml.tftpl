@@ -438,10 +438,14 @@ services:
     # on) with CloudWatch, so a simulated incident has real time series for its
     # charts. Capped at 400m: this box has little headroom (the 26 Sep host stall
     # was memory), so the sandbox runs out of memory itself, never core-api.
+    # 2026-10-01: plus `ec2`, so a simulated network incident has real route tables
+    # and NAT gateways a person can read and fix with their own AWS CLI
+    # (libs/simulation cascade-demo). Measured under this same cap: about 240 MB with
+    # the demo's VPC, about 325 MB after a full session of metrics and logs.
     image: localstack/localstack:4.9
     mem_limit: 400m
     environment:
-      SERVICES: "s3,ecs,logs,sts,cloudwatch"
+      SERVICES: "s3,ecs,logs,sts,cloudwatch,ec2"
       DEFAULT_REGION: us-east-1
       # The wizard's own browser-side reachability check (ConnectLocalStackStep.tsx) is a
       # cross-origin fetch from the web app's own domain — LocalStack's default CORS
