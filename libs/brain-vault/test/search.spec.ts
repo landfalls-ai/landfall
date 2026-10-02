@@ -49,4 +49,9 @@ describe('searchVault', () => {
   it('is deterministic', () => {
     expect(searchVault(files, 'cache deploy', 10)).toEqual(searchVault(files, 'cache deploy', 10));
   });
+  it('does not show a block id that closes a line in a snippet', () => {
+    const hits = searchVault(files, 'external dependency', 10);
+    expect(hits.length).toBeGreaterThan(0);
+    for (const hit of hits) expect(hit.snippet).not.toContain('^summary');
+  });
 });

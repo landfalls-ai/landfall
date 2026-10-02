@@ -26,6 +26,7 @@ function readable(content: string): string {
     .body.replace(/\[\[([^[\]|\n]*)\|([^[\]\n]*)\]\]/g, '$2')
     .replace(/\[\[([^[\]|\n]*)\]\]/g, '$1')
     .replace(/^\^[A-Za-z0-9-]+$/gm, '')
+    .replace(/[ \t]\^[A-Za-z0-9-]+$/gm, '')
     .replace(/^>\s?/gm, '');
 }
 

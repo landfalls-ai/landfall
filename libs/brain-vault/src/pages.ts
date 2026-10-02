@@ -296,6 +296,9 @@ export function resourceSummary(resource: VaultResource): string {
   return text ? `${lead} ${clip(text, SUMMARY_CHARS)}` : lead;
 }
 
+/** The block id of a resource page's one-line summary. The canvas card of the resource shows this block. */
+export const RESOURCE_SUMMARY_BLOCK = 'summary';
+
 export function renderResource(ctx: VaultContext, resource: VaultResource): VaultFile {
   const path = ctx.resourcePath.get(resource.id)!;
   const title = oneLine(resource.title) || oneLine(resource.key) || 'Untitled';
@@ -330,7 +333,11 @@ export function renderResource(ctx: VaultContext, resource: VaultResource): Vaul
     ['landfall_url', ctx.pageUrl(resource.id, path)],
   ];
 
-  const body: string[] = [`# ${mdText(title)}`, '', `**Type:** ${mdText(typeWords)}. ${standing(resource)}`, ''];
+  // One line that says what the resource is. It carries a block id so the architecture canvas can
+  // show this line on the resource's card: a card that shows the whole page opens on its properties.
+  const seen = incidentIds.length > 0 ? ` Seen in ${plural(incidentIds.length, 'incident')}.` : '';
+  const taught = lessons.length > 0 ? ` ${plural(lessons.length, 'lesson')} about it.` : '';
+  const body: string[] = [`# ${mdText(title)}`, '', `**Type:** ${mdText(typeWords)}. ${standing(resource)}${seen}${taught} ^${RESOURCE_SUMMARY_BLOCK}`, ''];
   if (oneLine(resource.summary)) for (const paragraph of mdParagraphs(resource.summary)) body.push(paragraph, '');
 
   body.push('## Why the brain believes it exists', '');

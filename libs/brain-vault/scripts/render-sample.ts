@@ -112,9 +112,13 @@ for (const path of onDisk.filter((p) => p.endsWith('.base'))) {
     fail(`${path}: does not parse as YAML: ${(e as Error).message}`);
   }
 }
-const canvas = JSON.parse(read('maps/Architecture.canvas')) as { nodes: Array<{ id: string; file: string }>; edges: Array<{ fromNode: string; toNode: string }> };
+const canvas = JSON.parse(read('maps/Architecture.canvas')) as { nodes: Array<{ id: string; file: string; subpath?: string }>; edges: Array<{ fromNode: string; toNode: string }> };
 const nodeIds = new Set(canvas.nodes.map((n) => n.id));
-for (const node of canvas.nodes) if (!exists(node.file)) fail(`canvas: ${node.file} names no file`);
+for (const node of canvas.nodes) {
+  if (!exists(node.file)) fail(`canvas: ${node.file} names no file`);
+  const block = node.subpath?.startsWith('#^') ? node.subpath.slice(2) : null;
+  if (block && !new RegExp(` \\^${block}$`, 'm').test(read(node.file))) fail(`canvas: ${node.file} has no block ^${block}`);
+}
 for (const edge of canvas.edges) if (!nodeIds.has(edge.fromNode) || !nodeIds.has(edge.toNode)) fail('canvas: an edge names a node that is not there');
 JSON.parse(read('.obsidian/types.json'));
 for (const required of ['Start here.md', 'AGENTS.md', 'index.md', 'log.md', 'health.md', 'notes/README.md', 'views/Lessons.base', 'maps/Architecture.canvas', 'skills/brain-query/SKILL.md', '.obsidian/types.json']) {

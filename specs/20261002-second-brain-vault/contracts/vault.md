@@ -19,7 +19,8 @@ incidents/<DISPLAY-ID> <Title>.md
 improvements/<Title>.md
 notes/README.md                 the folder for people's own notes; nothing else is generated here
 views/Lessons.base  views/Resources.base  views/Improvements.base
-maps/Architecture.canvas        JSON Canvas 1.0
+maps/Architecture.canvas        JSON Canvas 1.0; each card is a file node with subpath `#^summary`,
+                                the one-line summary block every resource page carries
 skills/brain-schema/SKILL.md  skills/brain-query/SKILL.md  skills/brain-health/SKILL.md
 skills/brain-review/SKILL.md  skills/brain-notes/SKILL.md
 .obsidian/types.json            property types only; no workspace, plugins or themes

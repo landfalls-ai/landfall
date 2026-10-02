@@ -20,7 +20,7 @@ landfall_url: "https://app.landfalls.ai/?org=1&slug=acme&tab=grandbo&view=wiki&p
 
 # Checkout API
 
-**Type:** service. **Assumed:** known only from incidents so far.
+**Type:** service. **Assumed:** known only from incidents so far. Seen in 2 incidents. 2 lessons about it. ^summary
 
 Prices baskets and takes payment.
 

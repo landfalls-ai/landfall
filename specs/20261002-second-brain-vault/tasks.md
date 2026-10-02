@@ -20,5 +20,5 @@
 ## Integration
 
 - [ ] I1 Merge U into B; typecheck
-- [ ] I2 Local run: export, unpack, open the wiki view, read through the connector
+- [x] I2 Local run: export, unpack, open the wiki view, read through the connector, and open the export in Obsidian (verification/live-run.md)
 - [ ] I3 PR; deploy with the rest after 2026-10-04

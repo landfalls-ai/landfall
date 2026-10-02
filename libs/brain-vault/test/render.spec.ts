@@ -456,7 +456,7 @@ describe('renderVault', () => {
   it('writes a canvas that parses, whose edges reference existing nodes and whose nodes reference existing pages', () => {
     const files = renderVault(hostileInput(), { ids: 'include' });
     const canvas = JSON.parse(byPath(files, 'maps/Architecture.canvas').content) as {
-      nodes: Array<{ id: string; type: string; file: string; x: number; y: number; width: number; height: number; color?: string }>;
+      nodes: Array<{ id: string; type: string; file: string; subpath: string; x: number; y: number; width: number; height: number; color?: string }>;
       edges: Array<{ id: string; fromNode: string; toNode: string; label: string }>;
     };
     const ids = new Set(canvas.nodes.map((n) => n.id));
@@ -466,6 +466,12 @@ describe('renderVault', () => {
       expect(node.id).toMatch(/^[0-9a-f]{16}$/);
       expect(node.type).toBe('file');
       expect(files.some((f) => f.path === node.file && f.kind === 'resource')).toBe(true);
+      // A card shows the resource's one-line summary, not the whole page: in Obsidian the whole
+      // page opens on its properties, and the card read "Properties, type, resource".
+      expect(node.subpath).toBe('#^summary');
+      const summaryLines = byPath(files, node.file).content.split('\n').filter((line) => / \^summary$/.test(line));
+      expect(summaryLines).toHaveLength(1);
+      expect(summaryLines[0]).toMatch(/^\*\*Type:\*\* /);
       for (const n of [node.x, node.y, node.width, node.height]) expect(Number.isInteger(n)).toBe(true);
     }
     expect(canvas.edges).toHaveLength(1);

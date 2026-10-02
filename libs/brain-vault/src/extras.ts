@@ -4,6 +4,7 @@
 // types Obsidian reads from `.obsidian/types.json`.
 import type { VaultContext } from './context';
 import { obsidianTypesJson, writeFrontmatter } from './frontmatter';
+import { RESOURCE_SUMMARY_BLOCK } from './pages';
 import { byText, hexId, plural } from './text';
 import type { VaultFile } from './types';
 
@@ -195,6 +196,8 @@ interface CanvasNode {
   id: string;
   type: 'file';
   file: string;
+  /** The block of the page the card shows: its one-line summary, not its properties. */
+  subpath: string;
   x: number;
   y: number;
   width: number;
@@ -287,6 +290,7 @@ export function renderCanvas(ctx: VaultContext): VaultFile {
       id,
       type: 'file',
       file: path,
+      subpath: `#^${RESOURCE_SUMMARY_BLOCK}`,
       x: column * (NODE_WIDTH + COLUMN_GAP),
       y: row * (NODE_HEIGHT + ROW_GAP),
       width: NODE_WIDTH,

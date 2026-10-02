@@ -19,7 +19,7 @@ landfall_url: "https://app.landfalls.ai/?org=1&slug=acme&tab=grandbo&view=wiki&p
 
 # Session cache
 
-**Type:** data store. **Assumed:** known only from incidents so far.
+**Type:** data store. **Assumed:** known only from incidents so far. Seen in 1 incident. 2 lessons about it. ^summary
 
 ## Why the brain believes it exists
 

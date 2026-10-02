@@ -15,7 +15,7 @@ landfall_url: "https://app.landfalls.ai/?org=1&slug=acme&tab=grandbo&view=wiki&p
 
 # Stripe
 
-**Type:** external dependency. **Known:** from the aws inventory and an uploaded document.
+**Type:** external dependency. **Known:** from the aws inventory and an uploaded document. 1 lesson about it. ^summary
 
 Card payments.
 
