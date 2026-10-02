@@ -225,7 +225,7 @@ export interface VaultInput {
   generatedAt: string;
   /** The web app's base address, for `landfall_url`. */
   webBaseUrl: string;
-  /** Every non-deleted entry, retired included. */
+  /** Every entry the member list shows: not deleted, not expired, retired included. */
   lessons: VaultLesson[];
   /** Active architecture elements, each with its evidence. */
   resources: VaultResource[];

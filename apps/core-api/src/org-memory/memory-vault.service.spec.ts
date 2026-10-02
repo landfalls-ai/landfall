@@ -12,7 +12,7 @@ import type { Improvement } from '@landfall/contracts';
 import { MemoryEntryPresenter } from './memory-entry-presenter';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import type { StoredLearningReview } from './learning-review.store';
-import { MemoryVaultService, VAULT_CACHE_MAX, VAULT_CACHE_TTL_MS, type VaultPageResponse } from './memory-vault.service';
+import { MemoryVaultService, VAULT_CACHE_MAX, VAULT_CACHE_MAX_BYTES, VAULT_CACHE_TTL_MS, type VaultPageResponse } from './memory-vault.service';
 
 interface IncidentRow {
   id: string;
@@ -259,20 +259,55 @@ describe('MemoryVaultService.vault: the brain assembled and rendered', () => {
   });
 
   it('puts nothing from a demo room into the vault (FR-008)', async () => {
-    const { service, world, a, checkout } = await populated();
+    const { service, store, world, a, checkout, lessonId } = await populated();
     const demo = incident(99, 'Practice: cascading failure');
     DEMO.add(demo);
     world.reviews.push(review(demo, 10, { body: { narrative: [{ text: 'A scripted finding.', evidence: [{ seq: 1, quote: 'scripted quote from the sandbox' }] }] } }));
     world.improvements.push(improvement(demo, { title: 'An improvement from the sandbox' }));
     world.architectureEvidence.push({ id: randomUUID(), tenantId: TENANT, targetType: 'element', targetId: checkout, incidentId: demo, seq: 1, quote: 'scripted quote from the sandbox', reasoning: 'x', sourceId: null, at: '2026-09-21T00:00:00.000Z', createdAt: '2026-09-21T00:00:00.000Z' });
+    // A lesson reaches the vault through the brain, not through a review. So:
+    // a real lesson that a demo room also "supported" and was offered to, and
+    // a lesson only a demo room taught.
+    await store.applyWrite(TENANT, { kind: 'corroborate', entryId: lessonId, evidence: [evidence(demo, 2, 'the sandbox pool ran dry too')], sourceIncidentId: demo, sourceClaimRef: { incidentId: demo, seq: 2 } }, ACTOR);
+    await store.recordCitation(TENANT, lessonId, demo, 'room-open');
+    await store.recordCitationOutcome(TENANT, lessonId, demo, 'helped');
+    await store.applyWrite(TENANT, lesson(randomUUID(), demo, 3, { title: 'A lesson only the practice room taught', subjectKey: 'practice', learned: { lens: 'response', reasoning: 'Scripted.', evidence: [evidence(demo, 3, 'a scripted sandbox finding')] } }), ACTOR);
 
     const { files, index } = await service.vault('acme', TENANT, { ids: 'include', fresh: true });
     expect(Object.values(index.incidents)).toEqual([a]);
     for (const f of files) {
       expect(f.content).not.toContain('sandbox');
       expect(f.content).not.toContain('Practice: cascading failure');
+      expect(f.content).not.toContain('Acme 99');
+      expect(f.content).not.toContain('practice room');
       expect(f.path).not.toContain('Acme 99');
+      expect(f.path).not.toContain('practice room');
     }
+    // The real lesson is still there, resting on the real incident alone.
+    expect(Object.values(index.lessons)).toEqual([lessonId]);
+    const page = file(files, LESSON_PATH).content;
+    expect(page).toContain('incident_count: 1');
+    expect(page).toContain('evidence_count: 1');
+    expect(page).toContain('uses: 0');
+    expect(page).toContain('Rests on 1 incident and 1 finding. Not offered to a later incident yet.');
+    expect(page).toContain('> pool exhausted under load');
+    expect(page).not.toContain('Supported again');
+  });
+
+  it('leaves out an entry that has expired, as the member list does, and keeps a retired one', async () => {
+    const { service, store } = setup();
+    const a = incident(3, 'First');
+    const retired = randomUUID();
+    await store.applyWrite(TENANT, lesson(retired, a, 2, { title: 'retired lesson' }), ACTOR);
+    await store.downgrade(TENANT, retired, { reason: 'no longer true', actor: 'user:u-dana', actorName: 'Dana Ops' });
+    await store.createManual(TENANT, { subjectType: 'service', subjectKey: 'cdn', title: 'a fact that ran out', summary: 'The certificate is renewed by hand until March.', tags: [], expiresAt: new Date(Date.now() - 60_000) }, 'u-dana', 'Dana Ops');
+    await store.createManual(TENANT, { subjectType: 'service', subjectKey: 'cdn', title: 'a fact still in force', summary: 'The CDN is fronted by two providers.', tags: [], expiresAt: new Date(Date.now() + 86_400_000) }, 'u-dana', 'Dana Ops');
+
+    const visible = (await store.listVisible(TENANT)).map((e) => e.title).sort();
+    expect(visible).toEqual(['a fact still in force', 'retired lesson']);
+    const { files } = await service.vault('acme', TENANT, { ids: 'include', fresh: true });
+    expect(files.filter((f) => f.kind === 'lesson').map((f) => f.title).sort()).toEqual(visible);
+    for (const f of files) expect(f.content).not.toContain('a fact that ran out');
   });
 
   it('tolerates a stored review with missing lists', async () => {
@@ -376,8 +411,9 @@ describe('MemoryEntryPresenter.details: the batched "why" is the per-entry "why"
 describe('MemoryVaultService: the per-process cache', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('reuses one render for thirty seconds per tenant and id mode, then renders again', async () => {
-    const { service, reviews } = await populated();
+  it('reads the brain once for thirty seconds per tenant, renders each id mode once from that read, then reads again', async () => {
+    const { service, reviews, store } = await populated();
+    const events = jest.spyOn(store, 'listEvents');
     let now = 1_000_000;
     jest.spyOn(Date, 'now').mockImplementation(() => now);
 
@@ -386,18 +422,30 @@ describe('MemoryVaultService: the per-process cache', () => {
     expect(second).toBe(first);
     expect(reviews.listComplete).toHaveBeenCalledTimes(1);
 
-    // The other id mode is its own entry.
+    // The other id mode is its own rendering of the SAME read: nothing is read again.
     const omitted = await service.vault('acme', TENANT, { ids: 'omit' });
     expect(omitted).not.toBe(first);
-    expect(reviews.listComplete).toHaveBeenCalledTimes(2);
-    expect(service.cacheSize).toBe(2);
+    expect(omitted.generatedAt).toBe(first.generatedAt);
+    expect(await service.vault('acme', TENANT, { ids: 'omit' })).toBe(omitted);
+    expect(reviews.listComplete).toHaveBeenCalledTimes(1);
+    expect(events).toHaveBeenCalledTimes(1);
+    expect(service.cacheSize).toBe(1);
+    expect(omitted.files.some((f) => f.content.includes('landfall_id: '))).toBe(false);
+    expect(first.files.some((f) => f.content.includes('landfall_id: '))).toBe(true);
 
     now += VAULT_CACHE_TTL_MS - 1;
     expect(await service.vault('acme', TENANT, { ids: 'include' })).toBe(first);
     now += 2;
     const later = await service.vault('acme', TENANT, { ids: 'include' });
     expect(later).not.toBe(first);
-    expect(reviews.listComplete).toHaveBeenCalledTimes(3);
+    expect(reviews.listComplete).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads once when both id modes are asked for at the same moment', async () => {
+    const { service, reviews } = await populated();
+    const [withIds, without] = await Promise.all([service.vault('acme', TENANT, { ids: 'include' }), service.vault('acme', TENANT, { ids: 'omit' })]);
+    expect(withIds).not.toBe(without);
+    expect(reviews.listComplete).toHaveBeenCalledTimes(1);
   });
 
   it('can be bypassed, and a bypassing read does not fill it', async () => {
@@ -423,6 +471,47 @@ describe('MemoryVaultService: the per-process cache', () => {
     expect(service.cacheSize).toBe(0);
   });
 
+  it('is bounded by bytes too: the oldest tenants go when the total passes the limit, and the newest always stays', async () => {
+    const { service } = setup();
+    expect(service.maxCacheBytes).toBe(VAULT_CACHE_MAX_BYTES);
+    await service.vault('acme', 'tenant-0', { ids: 'omit' });
+    const one = service.cacheBytes;
+    // An empty brain still renders its schema, its skills and its views.
+    expect(one).toBeGreaterThan(20_000);
+
+    service.maxCacheBytes = Math.floor(one * 2.5);
+    await service.vault('acme', 'tenant-1', { ids: 'omit' });
+    expect(service.cacheSize).toBe(2);
+    await service.vault('acme', 'tenant-2', { ids: 'omit' });
+    expect(service.cacheSize).toBe(2);
+    expect(service.cacheBytes).toBeLessThanOrEqual(service.maxCacheBytes);
+    // tenant-0 went: asking again reads its brain again.
+    const assemble = jest.spyOn(service, 'assemble');
+    await service.vault('acme', 'tenant-2', { ids: 'omit' });
+    expect(assemble).not.toHaveBeenCalled();
+    await service.vault('acme', 'tenant-0', { ids: 'omit' });
+    expect(assemble).toHaveBeenCalledTimes(1);
+
+    // One vault larger than the whole limit is still kept, alone, so it is not rebuilt on every click.
+    service.maxCacheBytes = 1;
+    const big = await service.vault('acme', 'tenant-9', { ids: 'omit' });
+    expect(service.cacheSize).toBe(1);
+    expect(await service.vault('acme', 'tenant-9', { ids: 'omit' })).toBe(big);
+  });
+
+  it('counts the second rendering and the archive toward the bytes it holds', async () => {
+    const { service } = await populated();
+    await service.vault('acme', TENANT, { ids: 'include' });
+    const afterOne = service.cacheBytes;
+    await service.vault('acme', TENANT, { ids: 'omit' });
+    const afterTwo = service.cacheBytes;
+    expect(afterTwo).toBeGreaterThan(afterOne);
+    const archive = await service.archive('acme', TENANT, 'u-dana');
+    expect(service.cacheBytes).toBe(afterTwo + archive.bytes.length);
+    await service.archive('acme', TENANT, 'u-dana');
+    expect(service.cacheBytes).toBe(afterTwo + archive.bytes.length);
+  });
+
   it('does not keep a failed build', async () => {
     const { service, reviews } = setup();
     reviews.listComplete.mockRejectedValueOnce(new Error('database unavailable'));
@@ -435,20 +524,62 @@ describe('MemoryVaultService: the per-process cache', () => {
 
 describe('MemoryVaultService.tree and page (contracts/vault.md section 3)', () => {
   it('tree lists every file with its folder, and the links between Markdown pages', async () => {
-    const { service } = await populated();
+    const { service, lessonId, a } = await populated();
     const tree = await service.tree('acme', TENANT);
     expect(tree.org).toEqual({ slug: 'acme', name: 'Acme' });
     expect(typeof tree.generatedAt).toBe('string');
     const paths = tree.pages.map((p) => p.path);
     expect(paths).toEqual(expect.arrayContaining(['Start here.md', 'AGENTS.md', 'index.md', LESSON_PATH, INCIDENT_PATH, 'views/Lessons.base', 'maps/Architecture.canvas', '.obsidian/types.json', 'skills/brain-query/SKILL.md']));
     const lessonRow = tree.pages.find((p) => p.path === LESSON_PATH)!;
-    expect(lessonRow).toEqual({ path: LESSON_PATH, title: 'checkout-api exhausts its pool', kind: 'lesson', folder: 'lessons', summary: 'When concurrency exceeds the pool, checkout-api returns 5xx.', maturity: 'seedling', lens: 'stability', status: 'active' });
+    expect(lessonRow).toEqual({ path: LESSON_PATH, title: 'checkout-api exhausts its pool', kind: 'lesson', folder: 'lessons', summary: 'When concurrency exceeds the pool, checkout-api returns 5xx.', maturity: 'seedling', lens: 'stability', status: 'active', entryId: lessonId });
+    expect(tree.pages.find((p) => p.path === INCIDENT_PATH)).toMatchObject({ kind: 'incident', incidentId: a });
+    // Only a lesson row carries an entry id, and only an incident row an incident id.
+    for (const row of tree.pages) {
+      expect('entryId' in row).toBe(row.kind === 'lesson');
+      expect('incidentId' in row).toBe(row.kind === 'incident');
+    }
     expect(tree.pages.find((p) => p.path === 'Start here.md')).toMatchObject({ folder: '', kind: 'start' });
     expect(tree.pages.find((p) => p.path === 'skills/brain-query/SKILL.md')).toMatchObject({ folder: 'skills/brain-query', kind: 'skill' });
     expect(tree.pages.find((p) => p.path === 'improvements/Raise the pool floor.md')).toMatchObject({ status: 'open' });
     expect(tree.pages.find((p) => p.path === 'maps/Architecture.canvas')).not.toHaveProperty('status');
     expect(tree.links).toEqual(expect.arrayContaining([{ from: LESSON_PATH, to: INCIDENT_PATH }]));
     for (const link of tree.links) expect(paths).toContain(link.to);
+  });
+
+  it('tree tells two lessons with the same title apart by their entry ids', async () => {
+    const { service, store, lessonId, a } = await populated();
+    // The first lesson is retired, and a later incident teaches one with the very same title.
+    await store.downgrade(TENANT, lessonId, { reason: 'the pool was resized', actor: 'user:u-dana', actorName: 'Dana Ops' });
+    const again = randomUUID();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await store.applyWrite(TENANT, lesson(again, a, 8), ACTOR);
+
+    const tree = await service.tree('acme', TENANT);
+    const rows = tree.pages.filter((p) => p.kind === 'lesson');
+    expect(rows.map((r) => r.title)).toEqual(['checkout-api exhausts its pool', 'checkout-api exhausts its pool']);
+    const byEntry = new Map(rows.map((r) => [r.entryId, r]));
+    expect(byEntry.get(lessonId)).toMatchObject({ path: LESSON_PATH, status: 'retired' });
+    expect(byEntry.get(again)).toMatchObject({ path: 'lessons/checkout-api exhausts its pool (2).md', status: 'active' });
+  });
+
+  it('tree is worked out once per render, and leaves redirect pages out', async () => {
+    const { service, store, lessonId } = await populated();
+    const b = incident(19, 'Checkout 5xx again');
+    await store.applyWrite(
+      TENANT,
+      { kind: 'revise', entryId: lessonId, subjectType: 'service', subjectKey: 'checkout-api', title: 'checkout-api runs out of connections under load', summary: 'The pool is the limit.', confidence: 'established', sourceIncidentId: b, sourceClaimRef: { incidentId: b, seq: 4 }, learned: { lens: 'stability', reasoning: 'Seen twice.', evidence: [evidence(b, 4, 'pool exhausted again')] } },
+      ACTOR,
+    );
+    const first = await service.tree('acme', TENANT);
+    expect(await service.tree('acme', TENANT)).toBe(first);
+    // The download holds the redirect page; the tree does not list it, and nothing in the tree points at it.
+    const { files } = await service.vault('acme', TENANT, { ids: 'include' });
+    expect(file(files, LESSON_PATH).kind).toBe('redirect');
+    expect(first.pages.some((p) => p.path === LESSON_PATH)).toBe(false);
+    expect(first.pages.filter((p) => p.kind === 'lesson')).toHaveLength(1);
+    expect(first.links.some((l) => l.from === LESSON_PATH || l.to === LESSON_PATH)).toBe(false);
+    // Its address still answers, with the lesson.
+    expect(await service.page('acme', TENANT, LESSON_PATH)).toMatchObject({ path: 'lessons/checkout-api runs out of connections under load.md', redirectedFrom: LESSON_PATH, entryId: lessonId });
   });
 
   it('page answers a lesson with properties, body, raw text, its entry id, outgoing links and backlinks', async () => {
@@ -551,11 +682,15 @@ describe('MemoryVaultService.archive (contracts/vault.md section 3)', () => {
     });
   });
 
-  it('gives the same bytes for two downloads of one render', async () => {
-    const { service } = await populated();
+  it('gives the same bytes for two downloads of one render, compressed once, each download recorded', async () => {
+    const { service, audit } = await populated();
     const a = await service.archive('acme', TENANT, 'u-dana');
-    const b = await service.archive('acme', TENANT, 'u-dana');
+    const b = await service.archive('acme', TENANT, 'u-noa');
     expect(Buffer.from(a.bytes).equals(Buffer.from(b.bytes))).toBe(true);
+    // The very same buffer: the second download did not compress again.
+    expect(b.bytes).toBe(a.bytes);
+    expect(audit.record).toHaveBeenCalledTimes(2);
+    expect(audit.record.mock.calls.map((c) => (c as unknown as [{ actorId: string }])[0].actorId)).toEqual(['u-dana', 'u-noa']);
   });
 
   it('does not record an export that could not be built', async () => {

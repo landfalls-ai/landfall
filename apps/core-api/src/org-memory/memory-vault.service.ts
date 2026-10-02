@@ -13,11 +13,14 @@
 // share one rendering, so a page read remotely, a page in the zip and a page
 // in the Wiki view carry the same content.
 //
-// THE CACHE is a per-process convenience and nothing more: a rendered vault is
-// kept for thirty seconds per tenant and id mode, so opening the Wiki view
-// (one `tree`, then a `page` per click) does not re-read the brain on every
-// click. It is bounded, it is never the truth, and any replica can answer any
-// request without it (Principle III).
+// THE CACHE is a per-process convenience and nothing more: what was read from
+// the brain is kept for thirty seconds per tenant, with the renderings made
+// from it (one per id mode, each made when first asked for), so opening the
+// Wiki view (one `tree`, then a `page` per click) does not re-read the brain
+// on every click, and a member and a connected assistant looking at the same
+// organization cost one read between them. It is bounded twice, by how many
+// tenants it holds and by roughly how many bytes, it is never the truth, and
+// any replica can answer any request without it (Principle III).
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { strToU8, zipSync } from 'fflate';
 import { AppConfigService } from '@landfall/config';
@@ -57,10 +60,18 @@ import { syntheticIncidentIds } from '../incidents/incident-events';
 import { LearningReviewStore, type StoredLearningReview } from './learning-review.store';
 import { MemoryEntryPresenter, type MemoryEntryDetail } from './memory-entry-presenter';
 
-/** How long one rendered vault is reused, per tenant and id mode. */
+/** How long one read of a tenant's brain, and what was rendered from it, is reused. */
 export const VAULT_CACHE_TTL_MS = 30_000;
-/** The most rendered vaults one process keeps. The oldest goes first. */
+/** The most tenants one process keeps a vault for. The oldest goes first. */
 export const VAULT_CACHE_MAX = 64;
+/**
+ * Roughly the most bytes the cache holds across all tenants. A count alone
+ * does not bound memory: a few organizations with very large brains could
+ * hold hundreds of megabytes on a small machine. When the total passes this,
+ * the oldest tenants go first. The newest is always kept, so one brain larger
+ * than the limit is still built once per thirty seconds and not once per click.
+ */
+export const VAULT_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 /** Per-entry history reads kept in flight while assembling. */
 const HISTORY_CONCURRENCY = 8;
 
@@ -79,7 +90,12 @@ export interface VaultSnapshot {
 export interface VaultTreeResponse {
   generatedAt: string;
   org: { slug: string; name: string };
-  pages: Array<{ path: string; title: string; kind: PageKind; folder: string; summary: string; maturity?: string; lens?: string; status?: string }>;
+  /**
+   * Every file except redirect pages. A lesson row carries the id of its
+   * memory entry and an incident row the id of its incident, so another view
+   * can name the page it wants without matching on a title.
+   */
+  pages: Array<{ path: string; title: string; kind: PageKind; folder: string; summary: string; maturity?: string; lens?: string; status?: string; entryId?: string; incidentId?: string }>;
   links: Array<{ from: string; to: string }>;
 }
 
@@ -188,6 +204,38 @@ function toVaultReview(stored: StoredLearningReview): VaultReview {
   };
 }
 
+/**
+ * A lesson with everything from a demo room taken out (FR-008): the findings
+ * quoted from one, the uses in one, the history rows one caused, and its
+ * place among the lesson's sources. Null when a demo room is ALL the lesson
+ * rests on. The counts follow what is left, so the page does not say "rests
+ * on two incidents" and show one.
+ */
+function withoutDemoRooms(lesson: VaultLesson, synthetic: ReadonlySet<string>): VaultLesson | null {
+  const named = [
+    ...lesson.sourceIncidents.map((s) => s.incidentId),
+    ...lesson.evidence.map((e) => e.incidentId),
+    ...lesson.usedIn.map((u) => u.incidentId),
+    ...lesson.history.flatMap((h) => (h.incidentId ? [h.incidentId] : [])),
+  ];
+  if (!named.some((id) => synthetic.has(id))) return lesson;
+  const sourceIncidents = lesson.sourceIncidents.filter((s) => !synthetic.has(s.incidentId));
+  if (lesson.sourceIncidents.length > 0 && sourceIncidents.length === 0) return null;
+  const evidence = lesson.evidence.filter((e) => !synthetic.has(e.incidentId));
+  const usedIn = lesson.usedIn.filter((u) => !synthetic.has(u.incidentId));
+  const droppedStanding = lesson.evidence.filter((e) => synthetic.has(e.incidentId) && e.stillAdmitted).length;
+  return {
+    ...lesson,
+    sourceIncidents,
+    evidence,
+    usedIn,
+    history: lesson.history.filter((h) => !h.incidentId || !synthetic.has(h.incidentId)),
+    incidentCount: Math.min(lesson.incidentCount, sourceIncidents.length),
+    evidenceCount: Math.max(0, lesson.evidenceCount - droppedStanding),
+    uses: { total: usedIn.length, helped: usedIn.filter((u) => u.outcome === 'helped').length, wrong: usedIn.filter((u) => u.outcome === 'wrong').length },
+  };
+}
+
 function toVaultLesson(detail: MemoryEntryDetail): VaultLesson {
   const e = detail.entry;
   return {
@@ -244,9 +292,42 @@ function folderOf(path: string): string {
   return slash < 0 ? '' : path.slice(0, slash);
 }
 
+/** Roughly the bytes a value keeps alive: two per character of every string it holds, eight per number. */
+function approxBytes(value: unknown): number {
+  if (typeof value === 'string') return value.length * 2;
+  if (typeof value === 'number') return 8;
+  if (Array.isArray(value)) {
+    let total = 0;
+    for (const item of value) total += approxBytes(item);
+    return total;
+  }
+  if (value && typeof value === 'object') {
+    let total = 0;
+    for (const item of Object.values(value as Record<string, unknown>)) total += approxBytes(item);
+    return total;
+  }
+  return 0;
+}
+
+/** What the cache keeps for one tenant: one read of the brain, and what was made from it. */
+interface HeldVault {
+  at: number;
+  input: Promise<VaultInput>;
+  rendered: Partial<Record<VaultIdMode, Promise<VaultSnapshot>>>;
+  /** Roughly what this entry keeps alive, counted as each part arrives. */
+  bytes: number;
+}
+
 @Injectable()
 export class MemoryVaultService {
-  private readonly cache = new Map<string, { at: number; snapshot: Promise<VaultSnapshot> }>();
+  private readonly cache = new Map<string, HeldVault>();
+  /** The cache entry a snapshot belongs to, so what is derived from it later is counted there. */
+  private readonly owners = new WeakMap<VaultSnapshot, HeldVault>();
+  /** Derived once per snapshot, kept as long as the snapshot is. */
+  private readonly trees = new WeakMap<VaultSnapshot, VaultTreeResponse>();
+  private readonly zips = new WeakMap<VaultSnapshot, Uint8Array>();
+  /** The byte limit in force. A field so a spec can lower it. */
+  maxCacheBytes = VAULT_CACHE_MAX_BYTES;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -263,31 +344,66 @@ export class MemoryVaultService {
   /**
    * The organization's vault, rendered. `ids: 'include'` for the member
    * surfaces (the Wiki view and the download); `ids: 'omit'` for the hosted
-   * connector, where no result may contain an internal id. `fresh` skips the
-   * cache (and does not fill it), for a caller that must see the brain as it
-   * is this instant.
+   * connector, where no result may contain an internal id. Both are rendered
+   * from ONE read of the brain. `fresh` skips the cache (and does not fill
+   * it), for a caller that must see the brain as it is this instant.
    */
   async vault(slug: string, tenantId: string, opts: { ids: VaultIdMode; fresh?: boolean }): Promise<VaultSnapshot> {
-    if (opts.fresh) return this.build(slug, tenantId, opts.ids);
-    const key = `${tenantId}:${opts.ids}`;
-    const now = Date.now();
-    const hit = this.cache.get(key);
-    if (hit && now - hit.at < VAULT_CACHE_TTL_MS) return hit.snapshot;
+    if (opts.fresh) return render(await this.assemble(slug, tenantId), opts.ids);
+    const held = this.held(slug, tenantId);
+    const ready = held.rendered[opts.ids];
+    if (ready) return ready;
+    const snapshot = held.input.then((input) => render(input, opts.ids));
+    held.rendered[opts.ids] = snapshot;
+    snapshot.then(
+      (made) => {
+        this.owners.set(made, held);
+        this.count(held, approxBytes(made.files));
+      },
+      // A failed render is not kept: the next request tries again.
+      () => {
+        if (held.rendered[opts.ids] === snapshot) delete held.rendered[opts.ids];
+      },
+    );
+    return snapshot;
+  }
 
-    const snapshot = this.build(slug, tenantId, opts.ids);
-    this.cache.delete(key);
+  /** The tenant's entry: the one in force, or a new read of the brain. */
+  private held(slug: string, tenantId: string): HeldVault {
+    const now = Date.now();
+    const hit = this.cache.get(tenantId);
+    if (hit && now - hit.at < VAULT_CACHE_TTL_MS) return hit;
+
+    this.cache.delete(tenantId);
     for (const [k, v] of this.cache) if (now - v.at >= VAULT_CACHE_TTL_MS) this.cache.delete(k);
     while (this.cache.size >= VAULT_CACHE_MAX) {
       const oldest = this.cache.keys().next().value as string | undefined;
       if (oldest === undefined) break;
       this.cache.delete(oldest);
     }
-    this.cache.set(key, { at: now, snapshot });
-    // A failed build is not kept: the next request tries again.
-    snapshot.catch(() => {
-      if (this.cache.get(key)?.snapshot === snapshot) this.cache.delete(key);
-    });
-    return snapshot;
+    const input = this.assemble(slug, tenantId);
+    const held: HeldVault = { at: now, input, rendered: {}, bytes: 0 };
+    this.cache.set(tenantId, held);
+    input.then(
+      (value) => this.count(held, approxBytes(value)),
+      // A failed read is not kept: the next request tries again.
+      () => {
+        if (this.cache.get(tenantId) === held) this.cache.delete(tenantId);
+      },
+    );
+    return held;
+  }
+
+  /** Add to what an entry holds, then let the oldest tenants go until the total fits. The entry just added to stays. */
+  private count(held: HeldVault, bytes: number): void {
+    held.bytes += bytes;
+    let total = this.cacheBytes;
+    for (const [key, entry] of this.cache) {
+      if (total <= this.maxCacheBytes) break;
+      if (entry === held) continue;
+      this.cache.delete(key);
+      total -= entry.bytes;
+    }
   }
 
   /** Forget every rendered vault. For specs. */
@@ -295,24 +411,26 @@ export class MemoryVaultService {
     this.cache.clear();
   }
 
-  /** How many rendered vaults are held. For specs. */
+  /** How many tenants a vault is held for. For specs. */
   get cacheSize(): number {
     return this.cache.size;
   }
 
-  private async build(slug: string, tenantId: string, ids: VaultIdMode): Promise<VaultSnapshot> {
-    const input = await this.assemble(slug, tenantId);
-    const { files, index } = renderVaultIndexed(input, { ids });
-    return { generatedAt: input.generatedAt, org: input.org, files, index };
+  /** Roughly how many bytes the cache holds. For specs. */
+  get cacheBytes(): number {
+    let total = 0;
+    for (const entry of this.cache.values()) total += entry.bytes;
+    return total;
   }
 
   /** Read what the brain holds into the renderer's input. Reads only. */
   async assemble(slug: string, tenantId: string): Promise<VaultInput> {
     const [org, entries, storedReviews, picture, elements, architectureEvidence, improvements] = await Promise.all([
       orgByTenantId(this.prisma, tenantId, { name: true, slug: true }),
-      // Every entry, retired included. `listAll` also returns deleted rows;
-      // the presenter leaves those out, as the member's list does.
-      this.store.listAll(tenantId),
+      // What the member's list shows: every entry that is not deleted and has
+      // not expired, retired ones included. A page for an entry the list
+      // hides would be a page nobody can find in the List or the Map.
+      this.store.listVisible(tenantId),
       this.reviews.listComplete(tenantId),
       this.architecture.getPicture(slug),
       this.architectureStore.listActiveElements(tenantId),
@@ -330,6 +448,17 @@ export class MemoryVaultService {
     for (const review of storedReviews) if (!reviewByIncident.has(review.incidentId)) reviewByIncident.set(review.incidentId, review);
 
     const incidentIds = [...new Set([...reviewByIncident.keys(), ...architectureEvidence.map((e) => e.incidentId), ...improvements.map((i) => i.sourceIncidentId)])];
+    // Every incident a lesson names, anywhere: what it rests on, what it
+    // quotes, where it was used, what changed it. A lesson reaches the vault
+    // through the brain, not through a review, so it is asked about here too.
+    const lessons = details.map(toVaultLesson);
+    const lessonIncidentIds = lessons.flatMap((l) => [
+      ...l.sourceIncidents.map((s) => s.incidentId),
+      ...l.evidence.map((e) => e.incidentId),
+      ...l.usedIn.map((u) => u.incidentId),
+      ...l.history.flatMap((h) => (h.incidentId ? [h.incidentId] : [])),
+    ]);
+    const askedAboutDemo = [...new Set([...incidentIds, ...lessonIncidentIds])];
     const [rows, synthetic] = await Promise.all([
       incidentIds.length
         ? withTenant(this.prisma, tenantId, (tx) =>
@@ -342,7 +471,7 @@ export class MemoryVaultService {
       // FR-008: nothing from a demo room. The learning pass never reviews
       // one, so this finds nothing in a correct build; it is here so that a
       // row written by mistake still cannot reach a vault.
-      withTenant(this.prisma, tenantId, (tx) => syntheticIncidentIds(tx, tenantId, incidentIds)),
+      withTenant(this.prisma, tenantId, (tx) => syntheticIncidentIds(tx, tenantId, askedAboutDemo)),
     ]);
     const incidentById = new Map((rows as IncidentRow[]).map((r) => [r.id, r]));
     const displayId = (id: string): string | null => {
@@ -408,7 +537,7 @@ export class MemoryVaultService {
       org: { slug: org.slug, name: org.name },
       generatedAt: new Date().toISOString(),
       webBaseUrl: this.config.webBaseUrl,
-      lessons: details.map(toVaultLesson),
+      lessons: lessons.flatMap((l) => withoutDemoRooms(l, synthetic) ?? []),
       resources,
       dependencies,
       incidents,
@@ -420,16 +549,39 @@ export class MemoryVaultService {
 
   async tree(slug: string, tenantId: string): Promise<VaultTreeResponse> {
     const snapshot = await this.vault(slug, tenantId, { ids: 'include' });
-    return {
+    const ready = this.trees.get(snapshot);
+    if (ready) return ready;
+    const tree: VaultTreeResponse = {
       generatedAt: snapshot.generatedAt,
       org: snapshot.org,
-      pages: snapshot.files.map((f) => {
-        const properties = isMarkdown(f.path) ? parseFrontmatter(f.content).properties : {};
-        const word = (name: string): Record<string, string> => (typeof properties[name] === 'string' ? { [name]: properties[name] as string } : {});
-        return { path: f.path, title: f.title, kind: f.kind, folder: folderOf(f.path), summary: f.summary, ...word('maturity'), ...word('lens'), ...word('status') };
-      }),
+      // A redirect page is not listed: inside Landfall its path answers with
+      // the lesson it points at (`page`), so it is never a place to be.
+      pages: snapshot.files
+        .filter((f) => f.kind !== 'redirect')
+        .map((f) => {
+          const properties = isMarkdown(f.path) ? parseFrontmatter(f.content).properties : {};
+          const word = (name: string): Record<string, string> => (typeof properties[name] === 'string' ? { [name]: properties[name] as string } : {});
+          const entryId = snapshot.index.lessons[f.path];
+          const incidentId = snapshot.index.incidents[f.path];
+          return {
+            path: f.path,
+            title: f.title,
+            kind: f.kind,
+            folder: folderOf(f.path),
+            summary: f.summary,
+            ...word('maturity'),
+            ...word('lens'),
+            ...word('status'),
+            ...(entryId ? { entryId } : {}),
+            ...(incidentId ? { incidentId } : {}),
+          };
+        }),
       links: linksOf(snapshot.files),
     };
+    // Once per snapshot: the Wiki view asks for the tree on every visit, and
+    // reading the links back out of every page is the costly part of it.
+    this.trees.set(snapshot, tree);
+    return tree;
   }
 
   /**
@@ -450,11 +602,19 @@ export class MemoryVaultService {
   async archive(slug: string, tenantId: string, actorUserId: string): Promise<VaultArchive> {
     const snapshot = await this.vault(slug, tenantId, { ids: 'include' });
     const top = `${snapshot.org.slug}-second-brain`;
-    const entries: Record<string, Uint8Array> = {};
-    for (const file of snapshot.files) entries[`${top}/${file.path}`] = strToU8(file.content);
-    // The generation time as every file's modification time: two downloads of
-    // one render are the same bytes.
-    const bytes = zipSync(entries, { level: 6, mtime: new Date(snapshot.generatedAt) });
+    // Zipped once per snapshot. Compressing runs on the event loop, so a
+    // second download of the same render must not pay for it again.
+    let bytes = this.zips.get(snapshot);
+    if (!bytes) {
+      const entries: Record<string, Uint8Array> = {};
+      for (const file of snapshot.files) entries[`${top}/${file.path}`] = strToU8(file.content);
+      // The generation time as every file's modification time: two downloads of
+      // one render are the same bytes.
+      bytes = zipSync(entries, { level: 6, mtime: new Date(snapshot.generatedAt) });
+      this.zips.set(snapshot, bytes);
+      const owner = this.owners.get(snapshot);
+      if (owner) this.count(owner, bytes.length);
+    }
     await this.audit.record({
       tenantId,
       actorType: 'human',
@@ -467,6 +627,11 @@ export class MemoryVaultService {
     });
     return { bytes, filename: `${top}-${snapshot.generatedAt.slice(0, 10)}.zip`, fileCount: snapshot.files.length };
   }
+}
+
+function render(input: VaultInput, ids: VaultIdMode): VaultSnapshot {
+  const { files, index } = renderVaultIndexed(input, { ids });
+  return { generatedAt: input.generatedAt, org: input.org, files, index };
 }
 
 /** One page of a rendered vault, or a miss with the nearest pages. Shared by the member route and the connector. */

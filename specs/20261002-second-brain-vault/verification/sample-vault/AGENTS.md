@@ -87,7 +87,7 @@ Maturity is derived every time the brain is read. It is never typed in, so it ca
 | `seedling` | One incident supports it and it has not helped anywhere yet. Treat it as a lead. |
 | `growing` | Two incidents support it, or it helped in a later incident, or a person added it by hand. |
 | `established` | Three or more incidents support it, or two incidents and at least one later incident where it helped. A contested lesson is never established. |
-| `retired` | No longer in force: an administrator retired it, the findings it rested on were withdrawn, a later lesson replaced it, or it expired. It stays in the vault with its history. |
+| `retired` | No longer in force: an administrator retired it, the findings it rested on were withdrawn, or a later lesson replaced it. It stays in the vault with its history. An entry that was given an expiry date and has passed it is not in the vault, as it is no longer listed in Landfall. |
 
 Independence is counted by incident. The same incident read twice is one.
 
