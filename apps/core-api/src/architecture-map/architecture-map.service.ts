@@ -18,7 +18,6 @@ import {
   type ArchitectureConflict,
   type ArchitectureElement,
   type ArchitectureEvent,
-  type ArchitectureEvidence,
   type ArchitectureMapStore,
   type ArchitectureRelationship,
   type ArchitectureSource,
@@ -246,9 +245,19 @@ export class ArchitectureMapService {
     const tenantId = await requireTenantId(this.prisma, slug);
     const source = await this.store.getSource(tenantId, sourceId);
     if (!source) throw new NotFoundException(`source not found: ${sourceId}`);
-    const [elements, relationships] = await Promise.all([this.store.listActiveElements(tenantId), this.store.listActiveRelationships(tenantId)]);
-    const survivingElementKeys = elements.filter((e) => !e.sourceIds.every((id) => id === sourceId)).map((e) => e.elementKey);
-    const survivingRelationshipKeys = relationships.filter((r) => !r.sourceIds.every((id) => id === sourceId)).map((r) => r.relationshipKey);
+    const [elements, relationships, sources] = await Promise.all([
+      this.store.listActiveElements(tenantId),
+      this.store.listActiveRelationships(tenantId),
+      this.store.listSources(tenantId),
+    ]);
+    // R9 (review round 2026-10-02): what survives is what ANOTHER document or
+    // the inventory still attests. An incident that once saw the resource is
+    // not attestation, so it is left out of this count (and the store's own
+    // deletion decision ignores it the same way).
+    const incidentSourceIds = new Set(sources.filter((s) => s.origin === 'incident').map((s) => s.id));
+    const attestedElsewhere = (ids: readonly string[]): boolean => ids.some((id) => id !== sourceId && !incidentSourceIds.has(id));
+    const survivingElementKeys = elements.filter((e) => attestedElsewhere(e.sourceIds)).map((e) => e.elementKey);
+    const survivingRelationshipKeys = relationships.filter((r) => attestedElsewhere(r.sourceIds)).map((r) => r.relationshipKey);
     await this.store.applyDeletionPass(tenantId, sourceId, sourceId, survivingElementKeys, survivingRelationshipKeys);
     if (source.objectKey) await this.objectStore.delete(source.objectKey);
     await this.store.deleteSource(tenantId, sourceId);
@@ -274,21 +283,19 @@ export class ArchitectureMapService {
    */
   async getPicture(slug: string): Promise<ArchitecturePicture> {
     const tenantId = await requireTenantId(this.prisma, slug);
-    const [elements, relationships, sources, evidence] = await Promise.all([
+    const [elements, relationships, sources, evidenceCounts] = await Promise.all([
       this.store.listActiveElements(tenantId),
       this.store.listActiveRelationships(tenantId),
       this.store.listSources(tenantId),
-      this.store.listEvidence(tenantId),
+      // Counted by the database: the picture needs two numbers per target, not
+      // every quoted finding of every incident.
+      this.store.evidenceCounts(tenantId),
     ]);
     const sourceById = new Map(sources.map((s) => [s.id, s]));
-    const evidenceByTarget = new Map<string, ArchitectureEvidence[]>();
-    for (const e of evidence) {
-      const key = `${e.targetType}:${e.targetId}`;
-      evidenceByTarget.set(key, [...(evidenceByTarget.get(key) ?? []), e]);
-    }
+    const countsByTarget = new Map(evidenceCounts.map((c) => [`${c.targetType}:${c.targetId}`, c]));
     const counts = (targetType: 'element' | 'relationship', id: string): { evidenceCount: number; incidentCount: number } => {
-      const rows = evidenceByTarget.get(`${targetType}:${id}`) ?? [];
-      return { evidenceCount: rows.length, incidentCount: new Set(rows.map((r) => r.incidentId)).size };
+      const row = countsByTarget.get(`${targetType}:${id}`);
+      return { evidenceCount: row?.evidenceCount ?? 0, incidentCount: row?.incidentCount ?? 0 };
     };
 
     const nodeIds = new Set(elements.map((e) => e.id));

@@ -94,10 +94,24 @@ function world() {
     listSources: jest.fn(async () => sources),
     listEvidence: jest.fn(async (_t: string, target?: { targetType: string; targetId: string }) => evidence.filter((e) => !target || (e.targetType === target.targetType && e.targetId === target.targetId))),
     listEvents: jest.fn(async (_t: string, targetType: string, targetId: string) => events.filter((e) => e.targetType === targetType && e.targetId === targetId)),
+    // What the database's grouped count answers: per target, how many rows and how many distinct incidents.
+    evidenceCounts: jest.fn(async () => {
+      const byTarget = new Map<string, { targetType: 'element' | 'relationship'; targetId: string; evidenceCount: number; incidents: Set<string> }>();
+      for (const e of evidence) {
+        const row = byTarget.get(`${e.targetType}:${e.targetId}`) ?? { targetType: e.targetType, targetId: e.targetId, evidenceCount: 0, incidents: new Set<string>() };
+        row.evidenceCount += 1;
+        row.incidents.add(e.incidentId);
+        byTarget.set(`${e.targetType}:${e.targetId}`, row);
+      }
+      return [...byTarget.values()].map((r) => ({ targetType: r.targetType, targetId: r.targetId, evidenceCount: r.evidenceCount, incidentCount: r.incidents.size }));
+    }),
     getElement: jest.fn(async (_t: string, id: string) => [...elements, element(99, { status: 'deleted' })].find((e) => e.id === id) ?? null),
     getRelationship: jest.fn(async (_t: string, id: string) => relationships.find((r) => r.id === id) ?? null),
+    getSource: jest.fn(async (_t: string, id: string) => sources.find((s) => s.id === id) ?? null),
+    applyDeletionPass: jest.fn(async (..._args: unknown[]): Promise<void> => undefined),
+    deleteSource: jest.fn(async (): Promise<void> => undefined),
   };
-  const service = new ArchitectureMapService({} as never, {} as never, {} as never, store as unknown as ArchitectureMapStore);
+  const service = new ArchitectureMapService({} as never, { delete: jest.fn() } as never, {} as never, store as unknown as ArchitectureMapStore);
   return { service, store, checkout, ordersDb, cache, manual, assumedEdge, knownEdge, dangling };
 }
 
@@ -186,5 +200,37 @@ describe('ArchitectureMapService.listSources', () => {
   it('lists the documents and connections a person manages, never an incident\'s source row', async () => {
     const w = world();
     expect((await w.service.listSources('acme')).map((s) => s.id)).toEqual(['src-doc', 'src-aws']);
+  });
+});
+
+describe('ArchitectureMapService.getPicture reads counts, not rows (review round 2026-10-02)', () => {
+  it('asks the store for grouped counts and never loads the evidence rows', async () => {
+    const w = world();
+    await w.service.getPicture('acme');
+    expect(w.store.evidenceCounts).toHaveBeenCalledTimes(1);
+    expect(w.store.listEvidence).not.toHaveBeenCalled();
+  });
+});
+
+describe('ArchitectureMapService.deleteSource: an incident is not attestation (R9)', () => {
+  it('a resource known from the deleted document and seen in an incident does not survive on the incident alone', async () => {
+    const w = world();
+    await w.service.deleteSource('acme', 'src-doc');
+
+    const [, superseded, , survivingElementKeys, survivingRelationshipKeys] = w.store.applyDeletionPass.mock.calls[0] as [string, string, string, string[], string[]];
+    expect(superseded).toBe('src-doc');
+    // checkout-api is [document, incident]: with the document gone, nothing attests it.
+    expect(survivingElementKeys).not.toContain('checkout-api');
+    // knownEdge is [document, incident B] and dangling is [document]: neither survives.
+    expect(survivingRelationshipKeys).toEqual([]);
+    expect(w.store.deleteSource).toHaveBeenCalledWith(TENANT, 'src-doc');
+  });
+
+  it('what the inventory attests survives the deletion of a document', async () => {
+    const w = world();
+    w.ordersDb.sourceIds = ['src-doc', 'src-aws'];
+    await w.service.deleteSource('acme', 'src-doc');
+    const survivingElementKeys = (w.store.applyDeletionPass.mock.calls[0] as unknown[])[3] as string[];
+    expect(survivingElementKeys).toContain('orders-db');
   });
 });

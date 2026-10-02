@@ -180,6 +180,8 @@ export class ZepMemoryStore implements MemoryStore {
       const current = await this.mustGet(tenantId, write.entryId);
       const status = nextStatus(current.entry.status, 'memory.entry.revised');
       if (!status) return;
+      // A learned refinement never rewrites what a person corrected (FR-013).
+      if (write.learned && current.entry.humanCorrected) return;
       await this.write(
         tenantId,
         this.nextDocument(
@@ -228,7 +230,8 @@ export class ZepMemoryStore implements MemoryStore {
     if (write.kind === 'supersede') {
       const current = await this.mustGet(tenantId, write.entryId);
       const status = nextStatus(current.entry.status, 'memory.entry.superseded');
-      if (!status) return;
+      // An entry a person corrected is never retired by learning.
+      if (!status || current.entry.humanCorrected) return;
       // The contradicting claim is NOT added to the refs: it is not support.
       await this.write(tenantId, this.nextDocument(current, { status, supersededBy: write.supersededBy }));
       return;
@@ -346,6 +349,17 @@ export class ZepMemoryStore implements MemoryStore {
   /** Postgres side table (see file header). */
   listCitations(tenantId: string, entryId: string): Promise<MemoryCitation[]> {
     return this.citations.listCitations(tenantId, entryId);
+  }
+
+  /** A superseded entry back in force. This backend keeps no history, so it
+   * cannot restore a refinement's earlier wording on withdrawal; it can put a
+   * superseded entry back, which is a field of the entry itself. */
+  async reinstate(tenantId: string, entryId: string, _opts?: { reason?: string; actor?: string }): Promise<void> {
+    const current = (await this.loadFolded(tenantId)).get(entryId);
+    if (!current || !current.entry.supersededBy) return;
+    const status = nextStatus(current.entry.status, 'memory.entry.reinstated');
+    if (!status) return;
+    await this.write(tenantId, this.nextDocument(current, { status, supersededBy: null }));
   }
 
   async correct(tenantId: string, entryId: string, _actorUserId: string, patch: { title?: string; summary?: string }): Promise<MemoryEntry> {

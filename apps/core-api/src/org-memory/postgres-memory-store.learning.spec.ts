@@ -9,7 +9,10 @@
 // Same approach as `org-memory-embedding-write.spec.ts`: the store talks to
 // Prisma only through `withTenant`, which calls `prisma.$transaction(fn)`, so
 // the fake is a `tx` with four tables and a `$executeRaw` that swallows
-// `set_config` and the embedding UPDATE.
+// `set_config` and the embedding UPDATE. A transaction that throws is rolled
+// back (an undo log per transaction), as Postgres would: the review round of
+// 2026-10-02 made the event and the projection one transaction, and what that
+// buys is only visible when a failed attempt really leaves nothing behind.
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@landfall/persistence';
 import type { EmbeddingProvider, MemoryEvidenceItem, MemoryWrite } from '@landfall/org-memory';
@@ -58,7 +61,11 @@ function makeFakePrisma() {
   let clock = Date.parse('2026-10-02T00:00:00.000Z');
   const now = (): Date => new Date((clock += 1000));
 
-  const tx = {
+  /** Runs once, right after the next entry read inside a transaction has
+   * taken its snapshot: the moment another writer's commit lands unseen. */
+  let afterNextEntryRead: (() => void) | null = null;
+
+  const makeTx = (undo: Array<() => void>) => ({
     orgMemoryEvent: {
       findFirst: async ({ where, orderBy }: { where: Row; orderBy?: Row }) => ordered(events.filter((r) => matches(r, where)), orderBy)[0] ?? null,
       findMany: async ({ where, orderBy }: { where: Row; orderBy?: Row }) => ordered(events.filter((r) => matches(r, where)), orderBy),
@@ -66,26 +73,42 @@ function makeFakePrisma() {
         if (events.some((e) => e['entryId'] === data['entryId'] && e['seq'] === data['seq'])) throw p2002();
         const row = { ...data, createdAt: now() };
         events.push(row);
+        undo.push(() => void events.splice(events.indexOf(row), 1));
         return row;
       },
     },
     orgMemoryEntry: {
-      findFirst: async ({ where }: { where: Row }) => entries.find((r) => matches(r, where)) ?? null,
+      findFirst: async ({ where }: { where: Row }) => {
+        const row = entries.find((r) => matches(r, where));
+        // A snapshot, as a read is: what lands afterwards is not in it.
+        const snapshot = row ? { ...row } : null;
+        const hook = afterNextEntryRead;
+        afterNextEntryRead = null;
+        hook?.();
+        return snapshot;
+      },
       findMany: async ({ where, orderBy }: { where: Row; orderBy?: Row }) => ordered(entries.filter((r) => matches(r, where)), orderBy),
       create: async ({ data }: { data: Row }) => {
         // The column defaults of migration 0070, as Postgres would fill them.
         const row = { kind: 'fact', lens: null, reasoning: null, evidence: [], humanCorrected: false, supersededBy: null, createdByName: null, expiresAt: null, ...data, createdAt: now(), updatedAt: now() };
         entries.push(row);
+        undo.push(() => void entries.splice(entries.indexOf(row), 1));
         return row;
       },
       update: async ({ where, data }: { where: Row; data: Row }) => {
         const row = entries.find((r) => matches(r, where))!;
+        const before = { ...row };
         Object.assign(row, data, { updatedAt: now() });
+        undo.push(() => void Object.assign(row, before));
         return row;
       },
       updateMany: async ({ where, data }: { where: Row; data: Row }) => {
         const hit = entries.filter((r) => matches(r, where));
-        for (const row of hit) Object.assign(row, data, { updatedAt: now() });
+        for (const row of hit) {
+          const before = { ...row };
+          Object.assign(row, data, { updatedAt: now() });
+          undo.push(() => void Object.assign(row, before));
+        }
         return { count: hit.length };
       },
     },
@@ -114,9 +137,20 @@ function makeFakePrisma() {
       },
     },
     $executeRaw: async () => undefined,
+  });
+  const prisma = {
+    $transaction: async (fn: (t: unknown) => unknown) => {
+      const undo: Array<() => void> = [];
+      try {
+        return await fn(makeTx(undo));
+      } catch (e) {
+        for (const step of undo.reverse()) step();
+        throw e;
+      }
+    },
+    $executeRaw: async () => undefined,
   };
-  const prisma = { $transaction: async (fn: (t: unknown) => unknown) => fn(tx), $executeRaw: tx.$executeRaw };
-  return { prisma: prisma as never, events, entries, links, citations };
+  return { prisma: prisma as never, events, entries, links, citations, onNextEntryRead: (fn: () => void) => { afterNextEntryRead = fn; } };
 }
 
 function makeStore() {
@@ -240,6 +274,8 @@ describe('PostgresMemoryStore: learned writes (specs/20261002-second-brain-learn
     entries[0]['humanCorrected'] = true;
     await store.applyWrite(TENANT, { kind: 'supersede', entryId: id, supersededBy: randomUUID(), reason: 'x', sourceIncidentId: r.incidentId, sourceClaimRef: ref(9) }, ACTOR);
     expect(await store.getById(TENANT, id)).toMatchObject({ status: 'active', supersededBy: null });
+    // And nothing is recorded against it: a refused supersede leaves no history row.
+    expect((await store.listEvents(TENANT, id)).map((e) => e.eventType)).toEqual(['memory.entry.created']);
   });
 
   it('link: one row per (from, to, relation), one history row on each end, and only the linking lesson carries the claim', async () => {
@@ -353,5 +389,192 @@ describe('PostgresMemoryStore: learned writes (specs/20261002-second-brain-learn
     const downgraded = events.filter((e) => e['eventType'] === 'memory.entry.downgraded');
     expect(downgraded[0]).toMatchObject({ actor: 'user:u-dana', payload: { reason: 'reworked', actorName: 'Dana Ops' } });
     expect(downgraded[1]).toMatchObject({ actor: 'system:downgrade-detector', payload: {} });
+  });
+});
+
+// Review round 2026-10-02 (R6 and what rode with it): the event and the
+// projection are one transaction guarded on the revision that was read.
+describe('PostgresMemoryStore: concurrent and refused learned writes (review round 2026-10-02)', () => {
+  const corroborate = (id: string, r: { incidentId: string; seq: number }, quote: string): MemoryWrite => ({ kind: 'corroborate', entryId: id, evidence: [evidenceOf(r, quote)], sourceIncidentId: r.incidentId, sourceClaimRef: r });
+
+  it('two incidents corroborating the same belief at the same moment: neither incident and neither finding is lost', async () => {
+    const { store, events } = makeStore();
+    const first = ref(7);
+    const id = randomUUID();
+    await store.applyWrite(TENANT, lesson(id, first), ACTOR);
+    const b = ref(3);
+    const c = ref(4);
+
+    await Promise.all([store.applyWrite(TENANT, corroborate(id, b, 'seen in B'), ACTOR), store.applyWrite(TENANT, corroborate(id, c, 'seen in C'), ACTOR)]);
+
+    const after = (await store.getById(TENANT, id))!;
+    expect([...after.sourceIncidentIds].sort()).toEqual([first.incidentId, b.incidentId, c.incidentId].sort());
+    expect(after.evidence!.map((e) => e.quote).sort()).toEqual(['pool exhausted under load', 'seen in B', 'seen in C']);
+    expect(after.confidence).toBe('established');
+    // One event per write, on consecutive seqs, and the row carries the last.
+    const seqs = events.filter((e) => e['entryId'] === id).map((e) => e['seq'] as number).sort();
+    expect(seqs).toEqual([1, 2, 3]);
+    expect(after.revision).toBe(3);
+  });
+
+  it('a write planned from a row another writer has since changed is rolled back, event included, and planned again from the fresh row', async () => {
+    const { store, events, entries, onNextEntryRead } = makeStore();
+    const first = ref(7);
+    const id = randomUUID();
+    await store.applyWrite(TENANT, lesson(id, first), ACTOR);
+    const other = ref(2);
+    const mine = ref(3);
+    // Another writer's commit lands after this write has read the row: its
+    // evidence and incident are on the row, and the revision has moved.
+    onNextEntryRead(() => {
+      const row = entries[0];
+      row['evidence'] = [...(row['evidence'] as MemoryEvidenceItem[]), evidenceOf(other, 'the other writer')];
+      row['sourceIncidentIds'] = [...(row['sourceIncidentIds'] as string[]), other.incidentId];
+      row['revision'] = 40;
+    });
+
+    await store.applyWrite(TENANT, corroborate(id, mine, 'seen in mine'), ACTOR);
+
+    const after = (await store.getById(TENANT, id))!;
+    expect(after.evidence!.map((e) => e.quote)).toEqual(['pool exhausted under load', 'the other writer', 'seen in mine']);
+    expect(after.sourceIncidentIds).toEqual([first.incidentId, other.incidentId, mine.incidentId]);
+    // The first attempt's event did not survive its rollback: one corroboration in the history, not two.
+    expect(events.filter((e) => e['eventType'] === 'memory.entry.corroborated')).toHaveLength(1);
+  });
+
+  it('a correction that lands between the read and the write wins: no supersede, and no superseded event left behind', async () => {
+    const { store, events, entries, onNextEntryRead } = makeStore();
+    const r = ref(7);
+    const id = randomUUID();
+    await store.applyWrite(TENANT, lesson(id, r), ACTOR);
+    await store.getById(TENANT, id); // nothing pending
+    let reads = 0;
+    const arm = (): void => onNextEntryRead(() => {
+      // mustGetForUpdate reads first; the correction lands after the read inside the write's own transaction.
+      if (++reads < 2) return arm();
+      entries[0]['humanCorrected'] = true;
+      entries[0]['revision'] = 2;
+    });
+    arm();
+
+    await store.applyWrite(TENANT, { kind: 'supersede', entryId: id, supersededBy: randomUUID(), reason: 'x', sourceIncidentId: r.incidentId, sourceClaimRef: ref(9) }, ACTOR);
+
+    expect(await store.getById(TENANT, id)).toMatchObject({ status: 'active', supersededBy: null, humanCorrected: true });
+    expect(events.map((e) => e['eventType'])).toEqual(['memory.entry.created']);
+  });
+
+  it('a learned refinement never rewrites an entry a person corrected, and records nothing; the legacy revise is unchanged', async () => {
+    const { store, entries, embed } = makeStore();
+    const r = ref(7);
+    const id = randomUUID();
+    await store.applyWrite(TENANT, lesson(id, r), ACTOR);
+    await flush();
+    entries[0]['humanCorrected'] = true;
+    embed.mockClear();
+    const next = ref(9);
+
+    await store.applyWrite(
+      TENANT,
+      { kind: 'revise', entryId: id, subjectType: 'service', subjectKey: 'checkout-api', title: 'a new wording', summary: 'a new statement', confidence: 'unconfirmed', sourceIncidentId: next.incidentId, sourceClaimRef: next, learned: { lens: 'stability', reasoning: 'r', evidence: [evidenceOf(next, 'q')] } },
+      ACTOR,
+    );
+    await flush();
+
+    expect(await store.getById(TENANT, id)).toMatchObject({ title: 'checkout-api exhausts its pool', sourceIncidentIds: [r.incidentId] });
+    expect((await store.listEvents(TENANT, id)).map((e) => e.eventType)).toEqual(['memory.entry.created']);
+    expect(embed).not.toHaveBeenCalled();
+
+    // The pre-learning fold's revise (no learned content) carries no such rule.
+    await store.applyWrite(TENANT, { kind: 'revise', entryId: id, subjectType: 'service', subjectKey: 'checkout-api', title: 'legacy wording', summary: 'legacy statement', confidence: 'established', sourceIncidentId: next.incidentId, sourceClaimRef: next }, 'system:extraction');
+    expect((await store.getById(TENANT, id))!.title).toBe('legacy wording');
+  });
+
+  it('withdrawEvidence restores the wording a learned refinement replaced, records it, and re-embeds the restored text', async () => {
+    const { store, embed } = makeStore();
+    const first = ref(7);
+    const id = randomUUID();
+    await store.applyWrite(TENANT, lesson(id, first), ACTOR);
+    const refining = ref(4);
+    await store.applyWrite(
+      TENANT,
+      { kind: 'revise', entryId: id, subjectType: 'service', subjectKey: 'checkout-api', title: 'the refined title', summary: 'the refined statement', confidence: 'unconfirmed', sourceIncidentId: refining.incidentId, sourceClaimRef: refining, learned: { lens: 'stability', reasoning: 'r', evidence: [evidenceOf(refining, 'the refining finding')] } },
+      ACTOR,
+    );
+    await flush();
+    embed.mockClear();
+
+    await store.withdrawEvidence(TENANT, id, refining, { reason: 'withdrawn' });
+    await flush();
+
+    const after = (await store.getById(TENANT, id))!;
+    expect(after).toMatchObject({ status: 'active', title: 'checkout-api exhausts its pool', summary: 'When concurrency exceeds the pool, checkout-api returns 5xx.', sourceIncidentIds: [first.incidentId] });
+    const withdrawn = (await store.listEvents(TENANT, id)).at(-1)!;
+    expect(withdrawn).toMatchObject({ eventType: 'memory.entry.evidence_withdrawn', payload: { restored: { title: 'checkout-api exhausts its pool', summary: 'When concurrency exceeds the pool, checkout-api returns 5xx.' } } });
+    expect(embed).toHaveBeenCalledWith('checkout-api exhausts its pool\nWhen concurrency exceeds the pool, checkout-api returns 5xx.');
+  });
+
+  it('withdrawing a finding that did not reword the entry restores nothing', async () => {
+    const { store, embed } = makeStore();
+    const first = ref(7);
+    const id = randomUUID();
+    await store.applyWrite(TENANT, lesson(id, first), ACTOR);
+    const second = ref(3);
+    await store.applyWrite(TENANT, corroborate(id, second, 'seen again'), ACTOR);
+    await flush();
+    embed.mockClear();
+
+    await store.withdrawEvidence(TENANT, id, second);
+    await flush();
+
+    expect((await store.listEvents(TENANT, id)).at(-1)!.payload['restored']).toBeUndefined();
+    expect(embed).not.toHaveBeenCalled();
+  });
+
+  it('reinstate: a superseded entry is in force again, with the reason in its history; any other retirement stands', async () => {
+    const { store } = makeStore();
+    const oldRef = ref(7);
+    const oldId = randomUUID();
+    await store.applyWrite(TENANT, lesson(oldId, oldRef), ACTOR);
+    const newRef = ref(9);
+    const newId = randomUUID();
+    await store.applyWrite(TENANT, lesson(newId, newRef, { subjectKey: 'orders-db' }), ACTOR);
+    await store.applyWrite(TENANT, { kind: 'supersede', entryId: oldId, supersededBy: newId, reason: 'r', sourceIncidentId: newRef.incidentId, sourceClaimRef: newRef }, ACTOR);
+
+    await store.reinstate(TENANT, oldId, { reason: 'the finding that replaced it is gone' });
+    await store.reinstate(TENANT, oldId); // already back: nothing more
+
+    expect(await store.getById(TENANT, oldId)).toMatchObject({ status: 'active', supersededBy: null, sourceIncidentIds: [oldRef.incidentId] });
+    const history = await store.listEvents(TENANT, oldId);
+    expect(history.map((e) => e.eventType)).toEqual(['memory.entry.created', 'memory.entry.superseded', 'memory.entry.reinstated']);
+    expect(history[2]).toMatchObject({ actor: 'system:downgrade-detector', payload: { supersededBy: newId, reason: 'the finding that replaced it is gone' } });
+
+    // Retired by a person, or by the detector: not superseded, so it stays retired.
+    await store.downgrade(TENANT, newId, { reason: 'retired by a person', actor: 'user:u-dana' });
+    await store.reinstate(TENANT, newId);
+    expect((await store.getById(TENANT, newId))!.status).toBe('downgraded');
+    // An unknown entry is a no-op.
+    await expect(store.reinstate(TENANT, randomUUID())).resolves.toBeUndefined();
+  });
+
+  it('a corroboration matched by the host carries its reason in the history', async () => {
+    const { store } = makeStore();
+    const first = ref(7);
+    const id = randomUUID();
+    await store.applyWrite(TENANT, lesson(id, first), ACTOR);
+    const second = ref(3);
+    await store.applyWrite(TENANT, { ...corroborate(id, second, 'seen again'), reason: 'Matched automatically to an existing lesson about the same subject (distance 0.12).' } as MemoryWrite, ACTOR);
+    expect((await store.listEvents(TENANT, id)).at(-1)!.payload).toMatchObject({ reason: 'Matched automatically to an existing lesson about the same subject (distance 0.12).' });
+  });
+
+  it('what an entry was WRITTEN from is its primary findings only: a finding it merely cites is evidence, not a source claim', async () => {
+    const { store } = makeStore();
+    const primary = ref(3);
+    const cited = { incidentId: primary.incidentId, seq: 5 };
+    const id = randomUUID();
+    await store.applyWrite(TENANT, lesson(id, primary, { learned: { lens: 'response', reasoning: 'r', evidence: [evidenceOf(primary, 'the canary passed'), evidenceOf(cited, 'the page went to the wrong rotation')] } }), ACTOR);
+
+    const [existing] = await store.listExistingForExtraction(TENANT);
+    expect(existing.sourceClaimRefs).toEqual([primary]);
+    expect(existing.evidence!.map((e) => e.seq)).toEqual([3, 5]);
   });
 });

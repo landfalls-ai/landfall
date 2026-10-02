@@ -27,6 +27,7 @@ function matches(row: Row, where: Row | undefined): boolean {
       const w = want as Row;
       if ('not' in w) return have !== w['not'];
       if ('in' in w) return (w['in'] as unknown[]).includes(have);
+      if ('has' in w) return Array.isArray(have) && have.includes(w['has']);
       return false;
     }
     return have === want;
@@ -50,6 +51,7 @@ function makeStore() {
         sources.push(row);
         return row;
       },
+      findMany: async ({ where }: { where: Row }) => sources.filter((r) => matches(r, where)),
     },
     architectureElement: {
       findMany: async ({ where }: { where: Row }) => elements.filter((r) => matches(r, where)),
@@ -63,6 +65,7 @@ function makeStore() {
         for (const row of hit) Object.assign(row, data);
         return { count: hit.length };
       },
+      update: async ({ where, data }: { where: Row; data: Row }) => Object.assign(elements.find((r) => matches(r, where))!, data),
     },
     architectureRelationship: {
       findFirst: async ({ where }: { where: Row }) => relationships.find((r) => matches(r, where)) ?? null,
@@ -76,9 +79,13 @@ function makeStore() {
         for (const row of hit) Object.assign(row, data);
         return { count: hit.length };
       },
+      findMany: async ({ where }: { where: Row }) => relationships.filter((r) => matches(r, where)),
+      update: async ({ where, data }: { where: Row; data: Row }) => Object.assign(relationships.find((r) => matches(r, where))!, data),
     },
     architectureEvent: {
-      findFirst: async ({ where }: { where: Row }) => events.filter((r) => matches(r, where)).sort((a, b) => (b['seq'] as number) - (a['seq'] as number))[0] ?? null,
+      // The latest event unless the caller asks for the first (`orderBy: { seq: 'asc' }`).
+      findFirst: async ({ where, orderBy }: { where: Row; orderBy?: { seq?: 'asc' | 'desc' } }) =>
+        events.filter((r) => matches(r, where)).sort((a, b) => ((b['seq'] as number) - (a['seq'] as number)) * (orderBy?.seq === 'asc' ? -1 : 1))[0] ?? null,
       create: async ({ data }: { data: Row }) => {
         events.push({ id: randomUUID(), ...data, createdAt: now() });
         return data;
@@ -97,6 +104,17 @@ function makeStore() {
         return { count };
       },
       findMany: async ({ where }: { where: Row }) => evidence.filter((r) => matches(r, where)),
+      // `groupBy({ by: [targetType, targetId, incidentId], _count: { _all: true } })`.
+      groupBy: async ({ by, where }: { by: string[]; where: Row }) => {
+        const groups = new Map<string, Row>();
+        for (const e of evidence.filter((r) => matches(r, where))) {
+          const key = by.map((k) => String(e[k])).join('|');
+          const g = groups.get(key) ?? { ...Object.fromEntries(by.map((k) => [k, e[k]])), _count: { _all: 0 } };
+          (g['_count'] as { _all: number })._all += 1;
+          groups.set(key, g);
+        }
+        return [...groups.values()];
+      },
     },
     $executeRaw: async () => undefined,
   };
@@ -308,5 +326,99 @@ describe('PostgresArchitectureMapStore.observeFromIncident (FR-017, FR-018)', ()
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ incidentId: INCIDENT, quote: expect.any(String), at: AT, reasoning: 'r' });
     expect(await ctx.store.listEvidence(TENANT, { targetType: 'relationship', targetId: result.elements[0].elementId! })).toEqual([]);
+  });
+});
+
+// Review round 2026-10-02.
+describe('PostgresArchitectureMapStore: what a retried pass and the picture need (review round 2026-10-02)', () => {
+  const two = (closeSeq?: number): IncidentObservationInput =>
+    input({
+      ...(closeSeq === undefined ? {} : { closeSeq }),
+      elements: [
+        { key: 'checkout-api', elementType: 'service', title: 'checkout-api', reasoning: 'r', evidence: [ev(7, 'pool exhausted')] },
+        { key: 'orders-db', elementType: 'data_store', title: 'orders-db', reasoning: 'r', evidence: [ev(8, 'connections refused')] },
+      ],
+      relationships: [{ fromKey: 'checkout-api', toKey: 'orders-db', reasoning: 'r', evidence: [ev(8, 'connections refused')] }],
+    });
+
+  it('a pass retried after a crash still reports what its first attempt created as new, so the room card counts it', async () => {
+    const ctx = makeStore();
+    const first = await ctx.store.observeFromIncident(TENANT, two(12));
+    expect(first.elements.map((e) => e.isNew)).toEqual([true, true]);
+    expect(first.relationships.map((r) => r.isNew)).toEqual([true]);
+    expect(ctx.events.filter((e) => String(e['eventType']).endsWith('.created')).map((e) => (e['payload'] as Row)['closeSeq'])).toEqual([12, 12, 12]);
+
+    // The process died before the review was stored; the pass runs again for the SAME close.
+    const retried = await ctx.store.observeFromIncident(TENANT, two(12));
+
+    expect(retried.elements.map((e) => e.isNew)).toEqual([true, true]);
+    expect(retried.relationships.map((r) => r.isNew)).toEqual([true]);
+    // And it created nothing twice.
+    expect(ctx.elements).toHaveLength(2);
+    expect(ctx.relationships).toHaveLength(1);
+  });
+
+  it('a LATER close of the same incident does not count them as new again, and neither does a caller that names no close', async () => {
+    const ctx = makeStore();
+    await ctx.store.observeFromIncident(TENANT, two(12));
+
+    const secondClose = await ctx.store.observeFromIncident(TENANT, two(31));
+    expect(secondClose.elements.map((e) => e.isNew)).toEqual([false, false]);
+    expect(secondClose.relationships.map((r) => r.isNew)).toEqual([false]);
+
+    const unnamed = await ctx.store.observeFromIncident(TENANT, two());
+    expect(unnamed.elements.map((e) => e.isNew)).toEqual([false, false]);
+  });
+
+  it('a resource another source created is never "new" to an incident that only observed it', async () => {
+    const ctx = makeStore();
+    ctx.seedElement({ elementKey: 'checkout-api', title: 'checkout-api' });
+    const result = await ctx.store.observeFromIncident(TENANT, input({ closeSeq: 12 }));
+    expect(result.elements[0].isNew).toBe(false);
+    // Retried: still not new (its first event is not this incident's creation).
+    expect((await ctx.store.observeFromIncident(TENANT, input({ closeSeq: 12 }))).elements[0].isNew).toBe(false);
+  });
+
+  it('evidenceCounts: per target, how many findings and how many distinct incidents, without returning the rows', async () => {
+    const ctx = makeStore();
+    const OTHER = '33333333-3333-4333-8333-333333333333';
+    const a = await ctx.store.observeFromIncident(TENANT, input({ elements: [{ key: 'checkout-api', elementType: 'service', title: 'checkout-api', reasoning: 'r', evidence: [ev(7, 'a'), ev(9, 'b')] }] }));
+    await ctx.store.observeFromIncident(TENANT, input({ incidentId: OTHER, label: 'Acme 13', elements: [{ key: 'checkout-api', elementType: 'service', title: 'checkout-api', reasoning: 'r', evidence: [ev(2, 'c')] }] }));
+
+    expect(await ctx.store.evidenceCounts(TENANT)).toEqual([{ targetType: 'element', targetId: a.elements[0].elementId, evidenceCount: 3, incidentCount: 2 }]);
+  });
+});
+
+describe('PostgresArchitectureMapStore.applyDeletionPass: an incident is not attestation (R9)', () => {
+  it('a resource the superseding document dropped is retired although an incident once saw it; one another document still attests only loses the source', async () => {
+    const ctx = makeStore();
+    const seen = ctx.seedElement({ elementKey: 'legacy-queue', title: 'legacy-queue', sourceIds: ['doc-v1'] });
+    const attested = ctx.seedElement({ elementKey: 'orders-db', title: 'orders-db', sourceIds: ['doc-v1', 'aws-inventory'] });
+    const assumed = ctx.seedElement({ elementKey: 'cache', title: 'cache', sourceIds: [] });
+    // An incident observes all three: its source joins each row's sourceIds.
+    await ctx.store.observeFromIncident(TENANT, input({ elements: ['legacy-queue', 'orders-db', 'cache'].map((key) => ({ key, elementType: 'service' as const, title: key, reasoning: 'r', evidence: [ev(7, 'q')] })) }));
+    const incidentSource = ctx.sources[0]['id'] as string;
+    expect(seen['sourceIds']).toEqual(['doc-v1', incidentSource]);
+
+    // doc-v2 supersedes doc-v1 and names none of them.
+    await ctx.store.applyDeletionPass(TENANT, 'doc-v1', 'doc-v2', [], []);
+
+    expect(seen).toMatchObject({ status: 'deleted' });
+    expect(attested).toMatchObject({ status: 'active', sourceIds: ['aws-inventory', incidentSource] });
+    // Known from the incident alone, never from the superseded document: not this pass's to touch.
+    expect(assumed).toMatchObject({ status: 'active', sourceIds: [incidentSource] });
+  });
+
+  it('the same holds for a dependency', async () => {
+    const ctx = makeStore();
+    const a = ctx.seedElement({ elementKey: 'checkout-api', title: 'checkout-api', sourceIds: ['doc-v1', 'doc-other'] });
+    const b = ctx.seedElement({ elementKey: 'orders-db', title: 'orders-db', sourceIds: ['doc-v1', 'doc-other'] });
+    const rel = ctx.seedRelationship(a, b, { sourceIds: ['doc-v1'] });
+    await ctx.store.observeFromIncident(TENANT, input({ elements: [], relationships: [{ fromKey: 'checkout-api', toKey: 'orders-db', reasoning: 'r', evidence: [ev(7, 'q')] }] }));
+    expect(rel['sourceIds']).toEqual(['doc-v1', ctx.sources[0]['id']]);
+
+    await ctx.store.applyDeletionPass(TENANT, 'doc-v1', 'doc-v2', ['checkout-api', 'orders-db'], []);
+
+    expect(rel).toMatchObject({ status: 'deleted' });
   });
 });

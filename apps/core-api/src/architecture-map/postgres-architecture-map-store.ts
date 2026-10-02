@@ -447,12 +447,19 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
     survivingElementKeys: readonly string[],
     survivingRelationshipKeys: readonly string[],
   ): Promise<void> {
+    // R9 (review round 2026-10-02): an incident that once saw a resource does
+    // not attest that the resource still exists. Without this, anything an
+    // incident ever mentioned would survive every later revision of the
+    // document that described it.
+    const incidentSourceIds = new Set(
+      (await withTenant(this.prisma, tenantId, (tx) => tx.architectureSource.findMany({ where: { tenantId, origin: 'incident' }, select: { id: true } }))).map((s) => s.id),
+    );
     const elements = await withTenant(this.prisma, tenantId, (tx) =>
       tx.architectureElement.findMany({ where: { tenantId, status: 'active', sourceIds: { has: supersededSourceId } } }),
     );
     for (const row of elements) {
       if (survivingElementKeys.includes(row.elementKey)) continue;
-      const decision = decideDeletion(row, supersededSourceId);
+      const decision = decideDeletion(row, supersededSourceId, incidentSourceIds);
       if (decision.kind === 'no_op') continue;
       if (decision.kind === 'shrink_sources') {
         const sourceIds = withoutAttestation(row.sourceIds, supersededSourceId);
@@ -471,7 +478,7 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
     );
     for (const row of relationships) {
       if (survivingRelationshipKeys.includes(row.relationshipKey)) continue;
-      const decision = decideDeletion(row, supersededSourceId);
+      const decision = decideDeletion(row, supersededSourceId, incidentSourceIds);
       if (decision.kind === 'no_op') continue;
       if (decision.kind === 'shrink_sources') {
         const sourceIds = withoutAttestation(row.sourceIds, supersededSourceId);
@@ -592,6 +599,7 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
           externalKind: candidate.externalKind ?? null,
           confidence: 'unconfirmed',
           incidentId: input.incidentId,
+          ...(input.closeSeq !== undefined ? { closeSeq: input.closeSeq } : {}),
           reasoning: candidate.reasoning,
         });
         const row = await withTenant(this.prisma, tenantId, (tx) =>
@@ -633,7 +641,13 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
           }),
         );
       }
-      elements.push({ key: candidate.key, elementId: target.id, title: target.title, elementType: target.elementType, isNew: false });
+      elements.push({
+        key: candidate.key,
+        elementId: target.id,
+        title: target.title,
+        elementType: target.elementType,
+        isNew: await this.createdByThisClose(tenantId, 'element', target, sourceId, input.closeSeq),
+      });
     }
 
     /** An endpoint is an element of this input, or one the map already holds. */
@@ -671,6 +685,7 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
           relationshipKey,
           confidence: 'unconfirmed',
           incidentId: input.incidentId,
+          ...(input.closeSeq !== undefined ? { closeSeq: input.closeSeq } : {}),
           reasoning: candidate.reasoning,
         });
         await withTenant(this.prisma, tenantId, (tx) =>
@@ -701,10 +716,49 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
           }),
         );
       }
-      relationships.push({ ...none, relationshipId: target.id });
+      relationships.push({ ...none, relationshipId: target.id, isNew: await this.createdByThisClose(tenantId, 'relationship', target, sourceId, input.closeSeq) });
     }
 
     return { sourceId, elements, relationships };
+  }
+
+  /**
+   * Whether an existing row was created by THIS close of this incident: its
+   * first event is a creation from the incident's own source, stamped with the
+   * same close. A learning pass retried after a crash finds the rows its first
+   * attempt created and must still report them as new, or the room's card
+   * would say the incident revealed nothing. A later close of the same
+   * incident stamped a different seq and does not count them again.
+   */
+  private async createdByThisClose(
+    tenantId: string,
+    targetType: 'element' | 'relationship',
+    target: { id: string; sourceIds: string[] },
+    sourceId: string,
+    closeSeq: number | undefined,
+  ): Promise<boolean> {
+    if (closeSeq === undefined || !target.sourceIds.includes(sourceId)) return false;
+    const first = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureEvent.findFirst({ where: { tenantId, targetType, targetId: target.id }, orderBy: { seq: 'asc' }, select: { eventType: true, sourceId: true, payload: true } }),
+    );
+    if (!first || first.sourceId !== sourceId || !first.eventType.endsWith('.created')) return false;
+    return (first.payload as Record<string, unknown> | null)?.['closeSeq'] === closeSeq;
+  }
+
+  /** Evidence counted by the database, one row per (target, incident). */
+  async evidenceCounts(tenantId: string): Promise<Array<{ targetType: ArchitectureTargetType; targetId: string; evidenceCount: number; incidentCount: number }>> {
+    const groups = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureEvidence.groupBy({ by: ['targetType', 'targetId', 'incidentId'], where: { tenantId }, _count: { _all: true } }),
+    );
+    const byTarget = new Map<string, { targetType: ArchitectureTargetType; targetId: string; evidenceCount: number; incidentCount: number }>();
+    for (const g of groups) {
+      const key = `${g.targetType}:${g.targetId}`;
+      const row = byTarget.get(key) ?? { targetType: g.targetType as ArchitectureTargetType, targetId: g.targetId, evidenceCount: 0, incidentCount: 0 };
+      row.evidenceCount += g._count._all;
+      row.incidentCount += 1;
+      byTarget.set(key, row);
+    }
+    return [...byTarget.values()];
   }
 
   async listEvidence(tenantId: string, target?: { targetType: ArchitectureTargetType; targetId: string }): Promise<ArchitectureEvidence[]> {

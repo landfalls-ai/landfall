@@ -21,6 +21,7 @@ import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import {
   foldEvidence,
   markWithdrawn,
+  previousTextFor,
   MemoryNotFoundError,
   nextStatus,
   supportingIncidentIds,
@@ -50,6 +51,18 @@ import { POSTGRES_EMBEDDING_DIMENSIONS, PostgresMemoryRetriever } from './postgr
 import { errorMessage } from '../common/error-message';
 
 const MAX_APPEND_ATTEMPTS = 6;
+
+/** What `mutate` writes for one change: the event's payload, the projection's
+ * new values (status and revision are added by `mutate`), and any extra
+ * condition the row must still satisfy at write time. */
+interface MutationStep {
+  payload: Record<string, unknown>;
+  data: Prisma.OrgMemoryEntryUpdateManyMutationInput;
+  guard?: Prisma.OrgMemoryEntryWhereInput;
+}
+
+/** The entry's revision moved between the read and the write. */
+class StaleEntryError extends Error {}
 
 /** specs/20260921-101054-war-room-chat-context (T052c, migration 0068): the
  * shared `expires_at`-exclusion predicate for `listActive`/`listVisible` — a
@@ -144,11 +157,13 @@ export class PostgresMemoryStore implements MemoryStore {
     });
   }
 
-  /** The claims each entry rests on, grouped by entry, plus which entries a
-   * person has corrected. Refs come from the `sourceClaimRef` of the events
-   * that ADD support (`SUPPORTING_EVENT_TYPES`: the claim on a supersede or a
-   * link is the one that disagreed, not support) and from the entry's own
-   * `evidence`, where a lesson keeps the findings beyond its primary one.
+  /** The PRIMARY claims of each entry (the one claim each supporting event
+   * was written from), grouped by entry, plus which entries a person has
+   * corrected. Refs come from the `sourceClaimRef` of the events that ADD
+   * support (`SUPPORTING_EVENT_TYPES`: the claim on a supersede or a link is
+   * the one that disagreed, not support). A lesson's further findings stay in
+   * its `evidence`, which the caller returns beside these: the learning fold
+   * must be able to tell "written from this finding" from "cites it".
    * Filtered in code rather than with a JSON-null predicate: the volume is one
    * organization's memory events, and Prisma's nullable-Json filter shapes
    * are the kind of thing that is easy to get subtly wrong. */
@@ -175,7 +190,6 @@ export class PostgresMemoryStore implements MemoryStore {
       if (!ref || typeof ref.incidentId !== 'string' || typeof ref.seq !== 'number') continue;
       add(e.entryId, { incidentId: ref.incidentId, seq: ref.seq });
     }
-    for (const entry of entries) for (const ev of entry.evidence ?? []) add(entry.id, { incidentId: ev.incidentId, seq: ev.seq });
     return { refs, corrected };
   }
 
@@ -259,6 +273,78 @@ export class PostgresMemoryStore implements MemoryStore {
     throw new ConflictException('org-memory event append: seq allocation did not converge');
   }
 
+  /**
+   * One change to an existing entry: the event and the projection, in ONE
+   * transaction, guarded on the revision that was read (review round
+   * 2026-10-02, R6).
+   *
+   * The learning writes are read-modify-write over `evidence` and
+   * `sourceIncidentIds`. Two passes corroborating the same belief at the same
+   * moment (two incidents closing together) used to read the same row, each
+   * union its own evidence into it, and the second update silently dropped the
+   * first's. Here the update only applies when the row still carries the
+   * revision this call read; when it does not, the whole transaction (the
+   * event included) is rolled back and the step is planned again from the
+   * fresh row. `plan` returning null means "nothing to do" and writes nothing,
+   * not even an event: a refused change leaves no trace in the history.
+   *
+   * Resolves true when the change was applied.
+   */
+  private async mutate(
+    tenantId: string,
+    entryId: string,
+    eventType: MemoryEventType,
+    actor: string,
+    sourceIncidentId: string | null,
+    sourceClaimRef: SourceClaimRef | null,
+    plan: (
+      current: MemoryEntry,
+      tx: Prisma.TransactionClient,
+    ) => MutationStep | null | Promise<MutationStep | null>,
+  ): Promise<boolean> {
+    for (let attempt = 0; attempt < MAX_APPEND_ATTEMPTS; attempt++) {
+      try {
+        return await withTenant(this.prisma, tenantId, async (tx) => {
+          const row = await tx.orgMemoryEntry.findFirst({ where: { tenantId, id: entryId } });
+          if (!row) return false;
+          const current = toMemoryEntry(row);
+          const status = nextStatus(current.status, eventType);
+          if (!status) return false; // not a valid transition from where the entry is now
+          const step = await plan(current, tx);
+          if (!step) return false;
+          const last = await tx.orgMemoryEvent.findFirst({ where: { tenantId, entryId }, orderBy: { seq: 'desc' }, select: { seq: true } });
+          const seq = (last?.seq ?? 0) + 1;
+          await tx.orgMemoryEvent.create({
+            data: {
+              tenantId,
+              entryId,
+              seq,
+              eventType,
+              actor,
+              sourceIncidentId,
+              // The same cast `appendEventWithRetry` uses for a null ref.
+              sourceClaimRef: sourceClaimRef as unknown as Prisma.InputJsonValue,
+              payload: step.payload as Prisma.InputJsonValue,
+            },
+          });
+          const result = await tx.orgMemoryEntry.updateMany({
+            where: { id: entryId, tenantId, revision: current.revision, ...(step.guard ?? {}) },
+            data: { ...step.data, status, revision: seq },
+          });
+          // Someone else changed the entry since it was read: undo the event
+          // (the transaction rolls back on the throw) and plan again.
+          if (result.count === 0) throw new StaleEntryError();
+          return true;
+        });
+      } catch (e) {
+        if (e instanceof StaleEntryError) continue;
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue; // concurrent event seq
+        throw e;
+      }
+    }
+    throw new ConflictException(`org-memory entry ${entryId}: concurrent writers did not converge`);
+  }
+
   /** Apply one proposed write (from `buildMemoryWrites`) — appends the event
    * AND updates the projection, atomically per write. */
   async applyWrite(tenantId: string, write: MemoryWrite, actor: string): Promise<void> {
@@ -314,59 +400,49 @@ export class PostgresMemoryStore implements MemoryStore {
     }
 
     if (write.kind === 'revise') {
-      const current = await this.mustGetForUpdate(tenantId, write.entryId);
-      const status = nextStatus(current.status, 'memory.entry.revised');
-      if (!status) return; // not a valid transition from the current status — silently no-op (e.g. raced to conflicted/downgraded first)
-      const seq = await this.appendEventWithRetry(
-        tenantId,
-        write.entryId,
-        'memory.entry.revised',
-        actor,
-        write.sourceIncidentId,
-        write.sourceClaimRef,
-        {
-          title: write.title,
-          summary: write.summary,
-          confidence: write.confidence,
-          subjectType: write.subjectType,
-          subjectKey: write.subjectKey,
-          // specs/20261002-second-brain-learning-cycle (FR-011): a learned
-          // refinement keeps what the belief said before, in its history.
-          ...(write.learned
-            ? { previous: { title: current.title, summary: current.summary }, lens: write.learned.lens, reasoning: write.learned.reasoning, evidence: write.learned.evidence }
-            : {}),
-        },
-      );
-      // `subjectType`/`subjectKey` move with the revise (feature
-      // 20260904-095747, PR #2174 review): an entry filed under a stale
-      // tag-derived key is re-filed under the subject the re-extracted claim
-      // now derives, so the next incident about that subject revises it
-      // instead of creating a duplicate beside it. A same-subject revise
-      // writes the same values back, which is a no-op for the columns.
-      await withTenant(this.prisma, tenantId, (tx) =>
-        tx.orgMemoryEntry.update({
-          where: { id: write.entryId },
+      const learned = write.learned;
+      await this.mustGetForUpdate(tenantId, write.entryId); // an unknown entry is an error, as it always was
+      const applied = await this.mutate(tenantId, write.entryId, 'memory.entry.revised', actor, write.sourceIncidentId, write.sourceClaimRef, (current) => {
+        // A learned refinement never rewrites what a person corrected
+        // (FR-013). The legacy fold's revise carries no such rule and is
+        // left exactly as it was.
+        if (learned && current.humanCorrected) return null;
+        return {
+          payload: {
+            title: write.title,
+            summary: write.summary,
+            confidence: write.confidence,
+            subjectType: write.subjectType,
+            subjectKey: write.subjectKey,
+            // specs/20261002-second-brain-learning-cycle (FR-011): a learned
+            // refinement keeps what the belief said before, in its history.
+            ...(learned ? { previous: { title: current.title, summary: current.summary }, lens: learned.lens, reasoning: learned.reasoning, evidence: learned.evidence } : {}),
+          },
+          // `subjectType`/`subjectKey` move with the revise (feature
+          // 20260904-095747, PR #2174 review): an entry filed under a stale
+          // tag-derived key is re-filed under the subject the re-extracted
+          // claim now derives. A same-subject revise writes the same values back.
           data: {
             subjectType: write.subjectType,
             subjectKey: write.subjectKey,
             title: write.title,
             summary: write.summary,
             confidence: write.confidence,
-            revision: seq,
             sourceIncidentIds: Array.from(new Set([...current.sourceIncidentIds, write.sourceIncidentId])),
-            ...(write.learned
+            ...(learned
               ? {
                   kind: 'lesson',
                   // A belief keeps the lens it was learned through.
-                  lens: current.lens ?? write.learned.lens,
-                  reasoning: write.learned.reasoning,
-                  evidence: unionEvidence(current.evidence ?? [], write.learned.evidence) as unknown as Prisma.InputJsonValue,
+                  lens: current.lens ?? learned.lens,
+                  reasoning: learned.reasoning,
+                  evidence: unionEvidence(current.evidence ?? [], learned.evidence) as unknown as Prisma.InputJsonValue,
                 }
               : {}),
           },
-        }),
-      );
-      this.embedAndStore(tenantId, write.entryId, write.title, write.summary); // research.md R1/R2
+          ...(learned ? { guard: { humanCorrected: false } } : {}),
+        };
+      });
+      if (applied) this.embedAndStore(tenantId, write.entryId, write.title, write.summary); // research.md R1/R2
       return;
     }
 
@@ -374,46 +450,37 @@ export class PostgresMemoryStore implements MemoryStore {
     // supports the belief. The text is not touched, so there is nothing to
     // re-embed; the incident and its evidence are added.
     if (write.kind === 'corroborate') {
-      const current = await this.mustGetForUpdate(tenantId, write.entryId);
-      const status = nextStatus(current.status, 'memory.entry.corroborated');
-      if (!status) return; // raced to downgraded or deleted first: nothing to support
-      const seq = await this.appendEventWithRetry(tenantId, write.entryId, 'memory.entry.corroborated', actor, write.sourceIncidentId, write.sourceClaimRef, {
-        evidence: write.evidence,
-      });
-      const sourceIncidentIds = Array.from(new Set([...current.sourceIncidentIds, write.sourceIncidentId]));
-      await withTenant(this.prisma, tenantId, (tx) =>
-        tx.orgMemoryEntry.update({
-          where: { id: write.entryId },
+      await this.mustGetForUpdate(tenantId, write.entryId);
+      await this.mutate(tenantId, write.entryId, 'memory.entry.corroborated', actor, write.sourceIncidentId, write.sourceClaimRef, (current) => {
+        const sourceIncidentIds = Array.from(new Set([...current.sourceIncidentIds, write.sourceIncidentId]));
+        return {
+          payload: { evidence: write.evidence, ...(write.reason ? { reason: write.reason } : {}) },
           data: {
-            revision: seq,
             sourceIncidentIds,
             evidence: unionEvidence(current.evidence ?? [], write.evidence) as unknown as Prisma.InputJsonValue,
             // Two independent incidents make an assumption a belief
             // (research.md G, rule 3). One incident read twice is still one.
             ...(sourceIncidentIds.length >= 2 ? { confidence: 'established' } : {}),
           },
-        }),
-      );
+        };
+      });
       return;
     }
 
-    // FR-012: an untouched seedling replaced by a later lesson. Guarded on the
-    // status this call read, like `downgrade` below, so a person's correction
-    // landing in between is never overwritten by a retirement.
+    // FR-012: an untouched seedling replaced by a later lesson. An entry a
+    // person corrected is left alone, and NOTHING is recorded against it: the
+    // event and the projection are one transaction, so a refused supersede
+    // leaves no row in the entry's history.
     if (write.kind === 'supersede') {
-      const current = await this.mustGetForUpdate(tenantId, write.entryId);
-      const status = nextStatus(current.status, 'memory.entry.superseded');
-      if (!status) return;
-      const seq = await this.appendEventWithRetry(tenantId, write.entryId, 'memory.entry.superseded', actor, write.sourceIncidentId, write.sourceClaimRef, {
-        supersededBy: write.supersededBy,
-        reason: write.reason,
+      await this.mustGetForUpdate(tenantId, write.entryId);
+      await this.mutate(tenantId, write.entryId, 'memory.entry.superseded', actor, write.sourceIncidentId, write.sourceClaimRef, (current) => {
+        if (current.humanCorrected) return null;
+        return {
+          payload: { supersededBy: write.supersededBy, reason: write.reason },
+          data: { supersededBy: write.supersededBy },
+          guard: { humanCorrected: false },
+        };
       });
-      await withTenant(this.prisma, tenantId, (tx) =>
-        tx.orgMemoryEntry.updateMany({
-          where: { id: write.entryId, tenantId, status: current.status, humanCorrected: false },
-          data: { status, revision: seq, supersededBy: write.supersededBy },
-        }),
-      );
       return;
     }
 
@@ -641,27 +708,20 @@ export class PostgresMemoryStore implements MemoryStore {
     // Both ends get the link in their history. Only the lesson that draws the
     // relation carries the claim: on the other end that claim is the one that
     // disagreed, and it must never read as something that entry rests on.
-    const from = await this.getById(tenantId, input.fromEntryId);
-    if (from && nextStatus(from.status, 'memory.entry.linked')) {
-      const seq = await this.appendEventWithRetry(tenantId, from.id, 'memory.entry.linked', actor, input.incidentId ?? null, input.sourceClaimRef ?? null, {
-        direction: 'out',
-        otherEntryId: input.toEntryId,
-        relation: input.relation,
-        reason: input.reason,
-      });
-      await withTenant(this.prisma, tenantId, (tx) => tx.orgMemoryEntry.updateMany({ where: { id: from.id, tenantId }, data: { revision: seq } }));
-    }
-    const to = await this.getById(tenantId, input.toEntryId);
-    if (to && nextStatus(to.status, 'memory.entry.linked')) {
-      const seq = await this.appendEventWithRetry(tenantId, to.id, 'memory.entry.linked', actor, null, null, {
+    await this.mutate(tenantId, input.fromEntryId, 'memory.entry.linked', actor, input.incidentId ?? null, input.sourceClaimRef ?? null, () => ({
+      payload: { direction: 'out', otherEntryId: input.toEntryId, relation: input.relation, reason: input.reason },
+      data: {},
+    }));
+    await this.mutate(tenantId, input.toEntryId, 'memory.entry.linked', actor, null, null, () => ({
+      payload: {
         direction: 'in',
         otherEntryId: input.fromEntryId,
         relation: input.relation,
         reason: input.reason,
         ...(input.incidentId ? { incidentId: input.incidentId } : {}),
-      });
-      await withTenant(this.prisma, tenantId, (tx) => tx.orgMemoryEntry.updateMany({ where: { id: to.id, tenantId }, data: { revision: seq } }));
-    }
+      },
+      data: {},
+    }));
   }
 
   async listLinks(tenantId: string, entryIds?: readonly string[]): Promise<MemoryLink[]> {
@@ -684,9 +744,12 @@ export class PostgresMemoryStore implements MemoryStore {
   }
 
   async listEvents(tenantId: string, entryId: string): Promise<MemoryEventRecord[]> {
-    const rows = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.orgMemoryEvent.findMany({ where: { tenantId, entryId }, orderBy: { seq: 'asc' } }),
-    );
+    return withTenant(this.prisma, tenantId, (tx) => this.eventsIn(tx, tenantId, entryId));
+  }
+
+  /** An entry's events, read inside a transaction the caller already holds. */
+  private async eventsIn(tx: Prisma.TransactionClient, tenantId: string, entryId: string): Promise<MemoryEventRecord[]> {
+    const rows = await tx.orgMemoryEvent.findMany({ where: { tenantId, entryId }, orderBy: { seq: 'asc' } });
     return rows.map((r) => {
       const ref = r.sourceClaimRef as Partial<SourceClaimRef> | null;
       return {
@@ -708,35 +771,51 @@ export class PostgresMemoryStore implements MemoryStore {
    * its events, nothing in `evidence`) gets its evidence materialized here,
    * with the withdrawn finding marked and the rest intact. */
   async withdrawEvidence(tenantId: string, entryId: string, ref: SourceClaimRef, opts?: { reason?: string; actor?: string }): Promise<void> {
-    const current = await this.getById(tenantId, entryId);
-    if (!current) return;
-    if (!nextStatus(current.status, 'memory.entry.evidence_withdrawn')) return;
-    const before = foldEvidence(await this.listEvents(tenantId, entryId), current.summary);
-    const item = before.find((e) => e.incidentId === ref.incidentId && e.seq === ref.seq);
-    // Not something the entry rests on, or already withdrawn: nothing to do.
-    if (!item || item.admitted === false) return;
-    const seq = await this.appendEventWithRetry(
+    let restoredText: { title: string; summary: string } | null = null;
+    const applied = await this.mutate(
       tenantId,
       entryId,
       'memory.entry.evidence_withdrawn',
       opts?.actor ?? 'system:downgrade-detector',
       ref.incidentId,
       { incidentId: ref.incidentId, seq: ref.seq },
-      { incidentId: ref.incidentId, seq: ref.seq, ...(opts?.reason ? { reason: opts.reason } : {}) },
+      async (current, tx) => {
+        const history = await this.eventsIn(tx, tenantId, entryId);
+        const before = foldEvidence(history, current.summary);
+        const item = before.find((e) => e.incidentId === ref.incidentId && e.seq === ref.seq);
+        // Not something the entry rests on, or already withdrawn: nothing to do.
+        if (!item || item.admitted === false) return null;
+        // The wording a learned refinement replaced comes back when the
+        // finding that refinement was written from is the one withdrawn.
+        restoredText = previousTextFor(history, ref, current);
+        const evidence = markWithdrawn(before, ref);
+        const stillSupporting = supportingIncidentIds(evidence);
+        return {
+          payload: { incidentId: ref.incidentId, seq: ref.seq, ...(opts?.reason ? { reason: opts.reason } : {}), ...(restoredText ? { restored: restoredText } : {}) },
+          data: {
+            evidence: evidence as unknown as Prisma.InputJsonValue,
+            // An incident with nothing admitted left no longer supports the entry.
+            sourceIncidentIds: current.sourceIncidentIds.filter((id) => id !== ref.incidentId || stillSupporting.includes(id)),
+            ...(restoredText ?? {}),
+          },
+        };
+      },
     );
-    const evidence = markWithdrawn(before, ref);
-    const stillSupporting = supportingIncidentIds(evidence);
-    await withTenant(this.prisma, tenantId, (tx) =>
-      tx.orgMemoryEntry.updateMany({
-        where: { id: entryId, tenantId },
-        data: {
-          revision: seq,
-          evidence: evidence as unknown as Prisma.InputJsonValue,
-          // An incident with nothing admitted left no longer supports the entry.
-          sourceIncidentIds: current.sourceIncidentIds.filter((id) => id !== ref.incidentId || stillSupporting.includes(id)),
-        },
-      }),
-    );
+    const restored = restoredText as { title: string; summary: string } | null;
+    if (applied && restored) this.embedAndStore(tenantId, entryId, restored.title, restored.summary);
+  }
+
+  /** A superseded entry is in force again because the claim that superseded
+   * it was withdrawn. Anything retired another way carries no `supersededBy`
+   * and stays retired. */
+  async reinstate(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void> {
+    await this.mutate(tenantId, entryId, 'memory.entry.reinstated', opts?.actor ?? 'system:downgrade-detector', null, null, (current) => {
+      if (!current.supersededBy) return null;
+      return {
+        payload: { supersededBy: current.supersededBy, ...(opts?.reason ? { reason: opts.reason } : {}) },
+        data: { supersededBy: null },
+      };
+    });
   }
 
   async recordCitationOutcome(tenantId: string, entryId: string, citingIncidentId: string, outcome: MemoryUseOutcome): Promise<void> {
