@@ -252,6 +252,15 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   // the organization's memory and links into the second brain, so it needs the
   // organization session like the comms reads: a guest is refused locally.
   row('GET', `${I}/learning`, '401', 'learning.ts'),
+  // Feature 20261002-second-brain-vault (contracts/vault.md section 3): the
+  // second brain as a vault. Three reads and no write. The page's path travels
+  // as a query parameter (it holds slashes), so the row is the fixed route.
+  // The archive is a zip: the panel's transport asks for it as a blob, and one
+  // over the transfer limit is refused with `open externally`, like an
+  // artifact, so the person downloads it from the web app instead.
+  row('GET', `/o/${SLUG}/memory/vault/tree`, '401', 'vault.ts'),
+  row('GET', `/o/${SLUG}/memory/vault/page`, '401', 'vault.ts'),
+  row('GET', `/o/${SLUG}/memory/vault/archive`, '401', 'vault.ts'),
   row('GET', `/o/${SLUG}/organization`, '401', 'organizations.ts'),
   row('GET', `/o/${SLUG}/admins`, '401', 'organizations.ts'),
   row('GET', `/o/${SLUG}/auth/methods`, '401', 'orgAuth.ts'),

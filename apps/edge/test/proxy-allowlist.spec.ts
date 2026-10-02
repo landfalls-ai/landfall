@@ -172,6 +172,24 @@ describe('proxy allow-list — generated from libs/warroom-ui/src/api (transport
     }
   });
 
+  it('the second brain vault is three reads and no write (contracts/vault.md section 3)', () => {
+    for (const tail of ['tree', 'page', 'archive']) {
+      const pathname = `/o/acme/memory/vault/${tail}`;
+      const row = matchProxyRow('GET', pathname);
+      expect(row?.source).toBe('vault.ts');
+      // The brain belongs to the organization: a guest joined by link is refused locally.
+      expect(row?.guest).toBe('401');
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) expect(matchProxyRow(method, pathname)).toBeUndefined();
+    }
+    // A page's path is a query parameter, never a path segment.
+    expect(matchProxyRow('GET', '/o/acme/memory/vault/page/lessons/x.md')).toBeUndefined();
+    expect(recorded.filter((c) => c.fn.startsWith('src/api/vault.ts:')).map((c) => `${c.method} ${c.path}`).sort()).toEqual([
+      'GET /o/acme/memory/vault/archive',
+      'GET /o/acme/memory/vault/page?path=inc-1',
+      'GET /o/acme/memory/vault/tree',
+    ]);
+  });
+
   it('the guest column is closed: every org-only row is marked, every incident row is guest-ok', () => {
     for (const row of PROXY_ALLOWLIST) {
       // Org-scoped rows and the comms/document reads under an incident that

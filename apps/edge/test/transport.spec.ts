@@ -76,6 +76,18 @@ describe('request() — strips the sentinel origin and rebuilds a Response', () 
     expect(new TextDecoder().decode(await (await res.blob()).arrayBuffer())).toBe('PDF!');
   });
 
+  it('the second brain archive is asked for as a blob, so the zip arrives as bytes', async () => {
+    const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0x80]);
+    const bridge = fakeBridge(() => answered({ body: { base64: zip.toString('base64'), contentType: 'application/zip' } }));
+    const t = createEdgeTransport(bridge.call);
+    const res = await t.request(`${EDGE_SENTINEL_ORIGIN}/o/acme/memory/vault/archive`, { method: 'GET', headers: {} });
+    expect(bridge.calls[0]!.params).toEqual({ method: 'GET', path: '/o/acme/memory/vault/archive', accept: 'blob' });
+    expect(Buffer.from(await (await res.blob()).arrayBuffer())).toEqual(zip);
+    // The tree and a page stay JSON.
+    await t.request(`${EDGE_SENTINEL_ORIGIN}/o/acme/memory/vault/page?path=archive`, { method: 'GET', headers: {} });
+    expect(bridge.calls[1]!.params.accept).toBe('json');
+  });
+
   it('a mirror-served answer sets freshness for the stale badge', async () => {
     const t = createEdgeTransport(fakeBridge(() => answered({ servedFrom: 'mirror', freshnessMs: 4200, body: [] })).call);
     await t.request(`${EDGE_SENTINEL_ORIGIN}/o/acme/incidents/i1/events`, { method: 'GET', headers: {} });
