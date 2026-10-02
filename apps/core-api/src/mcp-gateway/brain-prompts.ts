@@ -11,6 +11,11 @@
 //
 // Prompts are optional per client. A client without them reaches the same
 // text with `brain_read` on the skill's path.
+//
+// Because the text IS the skill, what it says about the tools is written in
+// `libs/brain-vault/src/extras.ts`: that `brain_index` answers with an
+// overview and lists one folder a part at a time, and that `brain_read`
+// returns a long page in parts. Change the tools and that text together.
 import { skillBody, skillDescription } from '@landfall/brain-vault';
 import { BRAIN_PROMPTS, type SessionScope } from '@landfall/mcp-gateway';
 

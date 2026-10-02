@@ -18,6 +18,7 @@
 /** Participant kind — attribution only (mirrors @landfall/edge-consolidation). */
 export type { ParticipantKind } from '@landfall/edge-consolidation';
 import type { ParticipantKind } from '@landfall/edge-consolidation';
+import type { BrainIndexRequest, BrainReadWindow } from './brain';
 
 /** Incident lifecycle as a manager reads it. `open` is reported as `ongoing`.
  * `archived` (feature 081) marks a synthetic/administratively-retired incident —
@@ -369,7 +370,7 @@ export interface ToolDescriptor {
     type: 'object';
     properties: Record<
       string,
-      { type: string; description?: string; minimum?: number; maximum?: number }
+      { type: string; description?: string; minimum?: number; maximum?: number; enum?: string[] }
     >;
     required?: string[];
     additionalProperties: false;
@@ -589,11 +590,39 @@ export interface BrainPageRef {
   title: string;
 }
 
-/** `brain_index` result: every page, and `index.md` itself as Markdown. */
+/** One page as a listing shows it. A very long title is cut here; the page has it whole. */
+export interface BrainPageRow {
+  path: string;
+  title: string;
+  kind: string;
+  summary: string;
+}
+
+/**
+ * `brain_index` with no folder: an overview that stays small however large
+ * the brain is. The top-level pages, and for each folder how many pages it
+ * holds and its first few. `next` says how to get the rest.
+ */
 export interface BrainIndexView {
   generatedAt: string;
-  pages: Array<{ path: string; title: string; kind: string; summary: string }>;
-  index: string;
+  /** Every page the brain lists: the top-level pages and every folder's count. */
+  total: number;
+  top: BrainPageRow[];
+  folders: Array<{ folder: string; count: number; pages: BrainPageRow[]; more: number }>;
+  next: string;
+}
+
+/** `brain_index` with a folder: one part of that folder's pages. */
+export interface BrainFolderView {
+  generatedAt: string;
+  folder: string;
+  /** Pages in the folder, in all. */
+  count: number;
+  offset: number;
+  pages: BrainPageRow[];
+  /** The `offset` of the next part, or null when this part reaches the end. */
+  nextOffset: number | null;
+  next: string | null;
 }
 
 /** `brain_search` result, best match first. */
@@ -601,14 +630,35 @@ export interface BrainSearchView {
   results: Array<{ path: string; title: string; kind: string; summary: string; snippet: string }>;
 }
 
-/** `brain_read` result for a page that exists. `markdown` is the whole file, properties included. */
+/**
+ * `brain_read` result for a page that exists. `markdown` is the file's text,
+ * properties included, from `offset`: the whole file when it fits in the
+ * `maxChars` asked for, else a part that ends at a line end, with
+ * `nextOffset` naming where the next part starts.
+ */
 export interface BrainPageView {
   path: string;
   title: string;
   kind: string;
   markdown: string;
+  offset: number;
+  /** The length of the whole file, in characters. */
+  totalChars: number;
+  /** True when text remains after this part. */
+  truncated: boolean;
+  nextOffset: number | null;
+  next: string | null;
+  /** At most thirty of each; the totals say how many there are. */
   outgoing: BrainPageRef[];
+  outgoingTotal: number;
   backlinks: BrainPageRef[];
+  backlinksTotal: number;
+  /**
+   * Present when the path carried a fragment (`...#^ev-5`, `...#Evidence`):
+   * whether the page has that block or heading, where it starts, and for a
+   * block the quoted text it closes.
+   */
+  anchor?: { id: string; found: boolean; offset?: number; block?: string };
 }
 
 /** `brain_read` result for a path that names no page: the nearest pages instead. */
@@ -877,9 +927,9 @@ export interface IncidentReader {
    * are reads over ONE rendering of the brain with internal ids omitted, the
    * same rendering a member downloads. The dispatcher has already refused an
    * incident-scoped grant and validated the arguments. */
-  brainIndex(scope: SessionScope): Promise<BrainIndexView>;
+  brainIndex(scope: SessionScope, request: BrainIndexRequest): Promise<BrainIndexView | BrainFolderView>;
   brainSearch(scope: SessionScope, query: string, limit: number): Promise<BrainSearchView>;
-  brainRead(scope: SessionScope, path: string): Promise<BrainPageView | BrainPageMiss>;
+  brainRead(scope: SessionScope, path: string, window: BrainReadWindow): Promise<BrainPageView | BrainPageMiss>;
   brainRecentChanges(scope: SessionScope, limit: number): Promise<BrainChangesView>;
   /** 20260906-204144-data-source-sdk (T025): the incident-scoped source
    * catalog, from `SignalsService.listPlugins`. Read-only. */

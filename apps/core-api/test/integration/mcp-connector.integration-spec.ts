@@ -1101,21 +1101,37 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     // `src/mcp-gateway/incident-reader.brain.spec.ts`.
     it('reads the second brain by page path: index, search, read and recent changes, with no raw id (SC-003, SC-004)', async () => {
       const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+      // The overview: the top-level pages, and each folder with its count and
+      // its first pages. One representation, bounded however large the brain.
       const index = toolBody(await client.callTool({ name: 'brain_index', arguments: {} }));
-      const pages = index.pages as Array<{ path: string; kind: string }>;
-      expect(pages.map((p) => p.path)).toEqual(
+      const top = index.top as Array<{ path: string; kind: string }>;
+      expect(top.map((p) => p.path)).toEqual(expect.arrayContaining(['Start here.md', 'AGENTS.md', 'index.md']));
+      const folders = index.folders as Array<{ folder: string; count: number; more: number; pages: Array<{ path: string }> }>;
+      expect(folders.map((f) => f.folder)).toEqual(['lessons', 'resources', 'incidents', 'improvements', 'notes', 'views', 'maps', 'skills']);
+      const lessonFolder = folders.find((f) => f.folder === 'lessons')!;
+      expect(lessonFolder.count).toBeGreaterThanOrEqual(3);
+      expect(index).not.toHaveProperty('index');
+      expect(index).not.toHaveProperty('pages');
+      expect(JSON.stringify(index)).not.toMatch(uuid);
+
+      // One folder, a part at a time.
+      const listed = toolBody(await client.callTool({ name: 'brain_index', arguments: { folder: 'lessons' } }));
+      expect(listed.count).toBe(lessonFolder.count);
+      expect((listed.pages as Array<{ path: string }>).map((p) => p.path)).toEqual(
         expect.arrayContaining([
-          'Start here.md',
-          'AGENTS.md',
-          'index.md',
           'lessons/payments-api database failovers.md',
           'lessons/CDN vendor config drift.md',
           // A retired belief stays in the brain, marked.
           'lessons/legacy queue backlog.md',
         ]),
       );
-      expect(String(index.index)).toContain('# Index');
-      expect(JSON.stringify(index)).not.toMatch(uuid);
+      expect(listed.nextOffset).toBeNull();
+      const firstOnly = toolBody(await client.callTool({ name: 'brain_index', arguments: { folder: 'lessons', limit: 1 } }));
+      expect(firstOnly.pages as unknown[]).toHaveLength(1);
+      expect(firstOnly.nextOffset).toBe(1);
+      expect(JSON.stringify(listed)).not.toMatch(uuid);
+      const badFolder = await client.callTool({ name: 'brain_index', arguments: { folder: 'secrets' } });
+      expect((badFolder as { isError?: boolean }).isError).toBe(true);
 
       const search = toolBody(await client.callTool({ name: 'brain_search', arguments: { query: 'failovers' } }));
       const results = search.results as Array<{ path: string; snippet: string }>;
@@ -1126,7 +1142,17 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       );
       expect(String(page.markdown)).toContain('type: lesson');
       expect(String(page.markdown)).toContain('Two incidents traced to slow database failover on payments-api.');
+      expect(page).toMatchObject({ offset: 0, truncated: false, nextOffset: null, totalChars: String(page.markdown).length });
       expect(JSON.stringify(page)).not.toMatch(uuid);
+
+      // A page read in parts: the part ends at a line end and names where the next one starts.
+      const part = toolBody(await client.callTool({ name: 'brain_read', arguments: { path: 'AGENTS.md', maxChars: 1000 } }));
+      expect(String(part.markdown).length).toBeLessThanOrEqual(1000);
+      expect(part.truncated).toBe(true);
+      expect(part.nextOffset).toBe(String(part.markdown).length);
+      const following = toolBody(await client.callTool({ name: 'brain_read', arguments: { path: 'AGENTS.md', maxChars: 1000, offset: part.nextOffset } }));
+      expect(following.offset).toBe(part.nextOffset);
+      expect(String(following.markdown).length).toBeGreaterThan(0);
 
       const retired = toolBody(
         await client.callTool({ name: 'brain_read', arguments: { path: 'lessons/legacy queue backlog.md' } }),

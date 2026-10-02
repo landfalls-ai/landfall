@@ -40,13 +40,22 @@ import { projectTracks } from '@landfall/dual-track';
 import { dueHandoffWarning, joinStates, projectRoster, projectScheduleResolution, type OnCallResponder } from '@landfall/oncall';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
 import {
+  BRAIN_FOLDERS,
+  BRAIN_INDEX_PREVIEW,
+  BRAIN_LINKS_MAX,
+  BRAIN_LISTING_MAX_BYTES,
+  BRAIN_ROW_TITLE_CHARS,
   buildManagerBrief,
   pendingDecisionsNote,
   type AcknowledgementView,
   type BrainChangesView,
+  type BrainFolderView,
+  type BrainIndexRequest,
   type BrainIndexView,
   type BrainPageMiss,
+  type BrainPageRow,
   type BrainPageView,
+  type BrainReadWindow,
   type BrainSearchView,
   type BriefCoverage,
   type BriefOnCallSchedule,
@@ -93,6 +102,43 @@ import {
 } from '@landfall/mcp-gateway';
 import { projectWidgets, pinnedWidgetSeqs, needsResolution } from '@landfall/widget-catalog';
 import { recentChanges, searchVault } from '@landfall/brain-vault';
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+/** A page title as a listing row carries it: whole, or cut with three dots when very long. */
+function clipTitle(title: string): string {
+  const chars = Array.from(title);
+  return chars.length > BRAIN_ROW_TITLE_CHARS ? `${chars.slice(0, BRAIN_ROW_TITLE_CHARS - 3).join('').trimEnd()}...` : title;
+}
+
+/** The most characters of a quoted block `brain_read` repeats under `anchor`. */
+const ANCHOR_BLOCK_CHARS = 2_000;
+
+/**
+ * Where a link's fragment points on a page. `^ev-5` names a block: the id
+ * stands on a line of its own under the quote it closes, so the quote is the
+ * run of `>` lines just above it. Anything else names a heading by its text.
+ */
+function anchorOf(text: string, fragment: string): { id: string; found: boolean; offset?: number; block?: string } {
+  const lines = text.split('\n');
+  const offsetOf = (index: number): number => lines.slice(0, index).reduce((n, line) => n + line.length + 1, 0);
+  if (fragment.startsWith('^')) {
+    const at = lines.indexOf(fragment);
+    if (at < 0) return { id: fragment, found: false };
+    let last = at - 1;
+    while (last >= 0 && lines[last].trim() === '') last -= 1;
+    let first = last;
+    while (first > 0 && lines[first - 1].startsWith('>')) first -= 1;
+    if (last < 0 || !lines[last].startsWith('>')) return { id: fragment, found: true, offset: offsetOf(at) };
+    const block = lines.slice(first, last + 1).join('\n');
+    return { id: fragment, found: true, offset: offsetOf(first), block: block.length > ANCHOR_BLOCK_CHARS ? `${block.slice(0, ANCHOR_BLOCK_CHARS - 3)}...` : block };
+  }
+  const wanted = fragment.trim().toLowerCase();
+  const at = lines.findIndex((line) => /^#{1,6}\s/.test(line) && line.replace(/^#{1,6}\s+/, '').trim().toLowerCase() === wanted);
+  return at < 0 ? { id: fragment, found: false } : { id: fragment, found: true, offset: offsetOf(at) };
+}
 import { DashboardsService } from '../dashboards/dashboards.service';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
@@ -747,12 +793,61 @@ export class McpIncidentReader implements IncidentReader {
     return this.vault.vault(scope.slug, scope.tenantId, { ids: 'omit' });
   }
 
-  async brainIndex(scope: SessionScope): Promise<BrainIndexView> {
+  /**
+   * The index, bounded. With no folder: the top-level pages, and for each
+   * folder its count and its first pages, so the answer is about the same
+   * size for a brain of five lessons and one of five thousand. With a
+   * folder: one part of it, never more rows than fit the byte limit, with
+   * the offset of the next part. Redirect pages and the settings file are
+   * not listed, as `index.md` does not list them.
+   */
+  async brainIndex(scope: SessionScope, request: BrainIndexRequest): Promise<BrainIndexView | BrainFolderView> {
     const snapshot = await this.brainSnapshot(scope);
+    const listed = snapshot.files.filter((f) => f.kind !== 'redirect' && f.kind !== 'config');
+    const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.indexOf('/')) : '');
+    const row = (f: (typeof listed)[number]): BrainPageRow => ({ path: f.path, title: clipTitle(f.title), kind: f.kind, summary: f.summary });
+    let room = BRAIN_LISTING_MAX_BYTES;
+    /** Rows while they fit what is left of the byte limit. `atLeastOne`: a part is never empty when the folder is not. */
+    const take = (files: readonly (typeof listed)[number][], atLeastOne: boolean): BrainPageRow[] => {
+      const out: BrainPageRow[] = [];
+      for (const f of files) {
+        const next = row(f);
+        const size = Buffer.byteLength(JSON.stringify(next), 'utf8') + 1;
+        if (size > room && !(atLeastOne && out.length === 0)) break;
+        room -= size;
+        out.push(next);
+      }
+      return out;
+    };
+
+    if (request.folder) {
+      const inFolder = listed.filter((f) => folderOf(f.path) === request.folder);
+      const pages = take(inFolder.slice(request.offset, request.offset + request.limit), true);
+      const end = request.offset + pages.length;
+      const nextOffset = end < inFolder.length && pages.length > 0 ? end : null;
+      return {
+        generatedAt: snapshot.generatedAt,
+        folder: request.folder,
+        count: inFolder.length,
+        offset: request.offset,
+        pages,
+        nextOffset,
+        next: nextOffset === null ? null : `Call brain_index with folder "${request.folder}" and offset ${nextOffset} for the next part.`,
+      };
+    }
+
+    const top = take(listed.filter((f) => folderOf(f.path) === ''), false);
+    const folders = BRAIN_FOLDERS.map((folder) => {
+      const inFolder = listed.filter((f) => folderOf(f.path) === folder);
+      const pages = take(inFolder.slice(0, BRAIN_INDEX_PREVIEW), false);
+      return { folder, count: inFolder.length, pages, more: inFolder.length - pages.length };
+    });
     return {
       generatedAt: snapshot.generatedAt,
-      pages: snapshot.files.map((f) => ({ path: f.path, title: f.title, kind: f.kind, summary: f.summary })),
-      index: snapshot.files.find((f) => f.path === 'index.md')?.content ?? '',
+      total: listed.length,
+      top,
+      folders,
+      next: 'This is an overview. To list a whole folder call brain_index with folder set to its name, and when a result carries nextOffset pass it as offset for the next part. To find a page by words call brain_search.',
     };
   }
 
@@ -761,19 +856,59 @@ export class McpIncidentReader implements IncidentReader {
     return { results: searchVault(snapshot.files, query, limit) };
   }
 
-  async brainRead(scope: SessionScope, path: string): Promise<BrainPageView | BrainPageMiss> {
+  /**
+   * One page, bounded. The text comes a part at a time: at most
+   * `window.maxChars` characters from `window.offset`, cut at a line end
+   * where there is one, with the offset of the next part. `log.md` of a
+   * large brain is hundreds of kilobytes and no client takes that in one
+   * answer. The link lists are bounded too (`index.md` links to every page).
+   *
+   * The path may carry the fragment of a wiki link (`...#^ev-5`). A file
+   * name never holds `#`, so when the whole string names no page, what
+   * follows the first `#` is taken off and reported as `anchor`.
+   */
+  async brainRead(scope: SessionScope, path: string, window: BrainReadWindow): Promise<BrainPageView | BrainPageMiss> {
     const snapshot = await this.brainSnapshot(scope);
-    const page = pageOf(snapshot, path, { withIds: false });
+    let page = pageOf(snapshot, path, { withIds: false });
+    let fragment = '';
+    const hash = path.indexOf('#');
+    if ('found' in page && hash > 0) {
+      // An earlier title may itself hold a `#`, which is why the whole string was tried first.
+      page = pageOf(snapshot, path.slice(0, hash).trim(), { withIds: false });
+      fragment = path.slice(hash + 1).trim();
+    }
     if ('found' in page) return { found: false, nearest: page.nearest };
+
+    const text = page.raw;
+    const offset = Math.min(window.offset, text.length);
+    let end = Math.min(text.length, offset + window.maxChars);
+    if (end < text.length) {
+      const lineEnd = text.lastIndexOf('\n', end - 1);
+      if (lineEnd >= offset) end = lineEnd + 1;
+      // No line end in the part: at least do not cut a character in two.
+      else if (end - 1 > offset && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
+    }
+    const nextOffset = end < text.length ? end : null;
+    const anchor = fragment ? anchorOf(text, fragment) : undefined;
+    const ref = (p: { path: string; title: string }): { path: string; title: string } => ({ path: p.path, title: clipTitle(p.title) });
     return {
       path: page.path,
       title: page.title,
       kind: page.kind,
-      // The whole file, properties included: a client reads a lesson's
-      // maturity and its incidents from the same text a person does.
-      markdown: page.raw,
-      outgoing: page.outgoing,
-      backlinks: page.backlinks.map((b) => ({ path: b.path, title: b.title })),
+      // The file as the download holds it, properties included: a client
+      // reads a lesson's maturity and its incidents from the same text a
+      // person does.
+      markdown: text.slice(offset, end),
+      offset,
+      totalChars: text.length,
+      truncated: nextOffset !== null,
+      nextOffset,
+      next: nextOffset === null ? null : `This is a part of the page. Call brain_read with the same path and offset ${nextOffset} for the next part.`,
+      outgoing: page.outgoing.slice(0, BRAIN_LINKS_MAX).map(ref),
+      outgoingTotal: page.outgoing.length,
+      backlinks: page.backlinks.slice(0, BRAIN_LINKS_MAX).map(ref),
+      backlinksTotal: page.backlinks.length,
+      ...(anchor ? { anchor } : {}),
     };
   }
 

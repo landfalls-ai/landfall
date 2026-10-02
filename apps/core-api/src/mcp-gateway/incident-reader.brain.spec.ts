@@ -7,7 +7,7 @@
 // untouched, even when a quoted finding carries an id or a credential.
 import { randomUUID } from 'node:crypto';
 import { InMemoryMemoryRetriever, InMemoryMemoryStore, type MemoryWrite } from '@landfall/org-memory';
-import { dispatchTool, type SessionScope, type ToolResult } from '@landfall/mcp-gateway';
+import { BRAIN_FOLDERS, BRAIN_INDEX_PREVIEW, BRAIN_LINKS_MAX, dispatchTool, type SessionScope, type ToolResult } from '@landfall/mcp-gateway';
 import { MemoryEntryPresenter } from '../org-memory/memory-entry-presenter';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { MemoryVaultService } from '../org-memory/memory-vault.service';
@@ -88,18 +88,109 @@ async function setup() {
 
 const LESSON = 'lessons/checkout-api exhausts its pool.md';
 
+/**
+ * A brain the size the review worried about, and then five times that: `n`
+ * lessons learned from forty reviewed incidents, with titles and statements
+ * as long as real ones. Built through the real store, presenter and renderer.
+ */
+async function largeBrain(n: number) {
+  INCIDENTS.clear();
+  const store = new InMemoryMemoryStore();
+  const read = new OrgMemoryReadService(store, new InMemoryMemoryRetriever(store));
+  const presenter = new MemoryEntryPresenter({} as never, read, store);
+  const incidentIds = Array.from({ length: 40 }, (_, i) => {
+    const id = randomUUID();
+    INCIDENTS.set(id, { id, number: i + 1, title: `Checkout degraded for customers in region ${i + 1} after the weekly deploy`, status: 'resolved', createdAt: new Date(Date.UTC(2026, 0, 1 + i)), metrics: null });
+    return id;
+  });
+  for (let i = 0; i < n; i += 1) {
+    const incidentId = incidentIds[i % incidentIds.length];
+    await store.applyWrite(
+      TENANT,
+      {
+        kind: 'create',
+        entryId: randomUUID(),
+        subjectType: 'service',
+        subjectKey: `service-${i % 60}`,
+        tags: [],
+        title: `Lesson ${String(i).padStart(3, '0')}: connection pools run dry when a cold deploy meets peak traffic on service-${i % 60}`,
+        summary: `When service-${i % 60} is redeployed during peak traffic its connection pool starts empty, every request opens a new connection, and the database refuses connections until the pool has warmed up again.`,
+        confidence: 'unconfirmed',
+        sourceIncidentId: incidentId,
+        sourceClaimRef: { incidentId, seq: i + 1 },
+        learned: { lens: 'stability', reasoning: 'The finding ties the refused connections to the cold pool.', evidence: [{ incidentId, seq: i + 1, quote: `Connections refused on service-${i % 60} for ninety seconds after the deploy finished, while the pool was still empty.`, at: '2026-09-20T14:05:00.000Z' }] },
+      },
+      'system:learning',
+    );
+  }
+  const reviews = incidentIds.map((incidentId) => ({
+    id: randomUUID(),
+    incidentId,
+    closeSeq: 40,
+    status: 'complete' as const,
+    generatedBy: 'model' as const,
+    draft: {} as never,
+    createdAt: new Date('2026-09-20T15:10:00.000Z'),
+    review: { narrative: [{ text: 'The pool ran out under load.', evidence: [] }], lessons: [] } as never,
+  }));
+  const vault = new MemoryVaultService(
+    {} as never,
+    { webBaseUrl: 'https://app.landfalls.ai' } as never,
+    store,
+    presenter,
+    { listComplete: jest.fn(async () => reviews) } as never,
+    { getPicture: jest.fn(async () => ({ nodes: [], edges: [] })) } as never,
+    { listActiveElements: jest.fn(async () => []), listEvidence: jest.fn(async () => []) } as never,
+    { list: jest.fn(async () => []) } as never,
+    { record: jest.fn() } as never,
+  );
+  const reader = new McpIncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, {} as never, vault);
+  return { reader, vault };
+}
+
+type Row = { path: string; title: string; kind: string; summary: string };
+type Overview = { generatedAt: string; total: number; top: Row[]; folders: Array<{ folder: string; count: number; pages: Row[]; more: number }>; next: string };
+type FolderPart = { folder: string; count: number; offset: number; pages: Row[]; nextOffset: number | null; next: string | null };
+type PagePart = { path: string; title: string; kind: string; markdown: string; offset: number; totalChars: number; truncated: boolean; nextOffset: number | null; next: string | null; outgoing: Array<{ path: string; title: string }>; outgoingTotal: number; backlinks: Array<{ path: string; title: string }>; backlinksTotal: number; anchor?: { id: string; found: boolean; offset?: number; block?: string } };
+const bytes = (result: ToolResult): number => Buffer.byteLength(result.content[0].text, 'utf8');
+
 describe('the second brain over the hosted connector', () => {
-  it('brain_index lists every page by path and returns index.md, with no internal id', async () => {
-    const { reader } = await setup();
+  it('brain_index answers with an overview: the top-level pages, and each folder with its count and its first pages, with no internal id', async () => {
+    const { reader, vault } = await setup();
     const res = await dispatchTool('brain_index', {}, scope(), reader);
     expect(res.isError).toBeUndefined();
-    const view = body(res) as { generatedAt: string; pages: Array<{ path: string; title: string; kind: string; summary: string }>; index: string };
+    const view = body(res) as unknown as Overview;
     expect(Number.isNaN(Date.parse(view.generatedAt))).toBe(false);
-    expect(view.pages.map((p) => p.path)).toEqual(expect.arrayContaining(['Start here.md', 'AGENTS.md', 'index.md', LESSON, 'incidents/Acme 12 Checkout 5xx.md', 'skills/brain-query/SKILL.md']));
-    expect(Object.keys(view.pages[0]).sort()).toEqual(['kind', 'path', 'summary', 'title']);
-    expect(view.index).toContain('# Index');
-    expect(view.index).toContain('[[lessons/checkout-api exhausts its pool|checkout-api exhausts its pool]]');
+    expect(view.top.map((p) => p.path)).toEqual(['Start here.md', 'AGENTS.md', 'index.md', 'log.md', 'health.md']);
+    expect(Object.keys(view.top[0]).sort()).toEqual(['kind', 'path', 'summary', 'title']);
+    // The folders are the vault's own, in its order: the list the connector validates against is the list index.md has.
+    const index = (await vault.vault('acme', TENANT, { ids: 'omit' })).files.find((f) => f.path === 'index.md')!.content;
+    expect([...index.matchAll(/^## ([a-z]+) \(\d+\)$/gm)].map((m) => m[1])).toEqual([...BRAIN_FOLDERS]);
+    expect(view.folders.map((f) => f.folder)).toEqual([...BRAIN_FOLDERS]);
+    const folder = (name: string) => view.folders.find((f) => f.folder === name)!;
+    expect(folder('lessons')).toEqual({ folder: 'lessons', count: 1, more: 0, pages: [{ path: LESSON, title: 'checkout-api exhausts its pool', kind: 'lesson', summary: 'When concurrency exceeds the pool, checkout-api returns 5xx.' }] });
+    expect(folder('incidents').pages.map((p) => p.path)).toEqual(['incidents/Acme 12 Checkout 5xx.md']);
+    expect(folder('skills')).toMatchObject({ count: 5, more: 0 });
+    expect(folder('resources')).toEqual({ folder: 'resources', count: 0, more: 0, pages: [] });
+    expect(view.total).toBe(view.top.length + view.folders.reduce((n, f) => n + f.count, 0));
+    expect(view.next).toContain('folder');
+    // One representation only: no second copy of the pages as the text of index.md.
+    expect(view).not.toHaveProperty('index');
+    expect(view).not.toHaveProperty('pages');
     expect(res.content[0].text).not.toMatch(UUID);
+  });
+
+  it('brain_index lists one folder, a part at a time', async () => {
+    const { reader } = await setup();
+    const skills = body(await dispatchTool('brain_index', { folder: 'skills', limit: 2 }, scope(), reader)) as unknown as FolderPart;
+    expect(skills).toMatchObject({ folder: 'skills', count: 5, offset: 0, nextOffset: 2 });
+    expect(skills.pages.map((p) => p.path)).toEqual(['skills/brain-schema/SKILL.md', 'skills/brain-query/SKILL.md']);
+    expect(skills.next).toBe('Call brain_index with folder "skills" and offset 2 for the next part.');
+    const rest = body(await dispatchTool('brain_index', { folder: 'skills', limit: 100, offset: 2 }, scope(), reader)) as unknown as FolderPart;
+    expect(rest.pages).toHaveLength(3);
+    expect(rest).toMatchObject({ offset: 2, nextOffset: null, next: null });
+    expect(body(await dispatchTool('brain_index', { folder: 'skills', offset: 50 }, scope(), reader))).toMatchObject({ count: 5, pages: [], nextOffset: null });
+    expect(body(await dispatchTool('brain_index', { folder: 'resources' }, scope(), reader))).toMatchObject({ count: 0, pages: [], nextOffset: null });
   });
 
   it('brain_search finds the lesson by a word of its title and returns a snippet', async () => {
@@ -116,8 +207,11 @@ describe('the second brain over the hosted connector', () => {
     const { reader, vault, lessonId, incidentId } = await setup();
     const res = await dispatchTool('brain_read', { path: LESSON }, scope(), reader);
     expect(res.isError).toBeUndefined();
-    const view = body(res) as { path: string; title: string; kind: string; markdown: string; outgoing: Array<{ path: string; title: string }>; backlinks: Array<{ path: string; title: string }> };
+    const view = body(res) as unknown as PagePart;
     expect(view).toMatchObject({ path: LESSON, title: 'checkout-api exhausts its pool', kind: 'lesson' });
+    // A page that fits comes whole, and says so.
+    expect(view).toMatchObject({ offset: 0, totalChars: view.markdown.length, truncated: false, nextOffset: null, next: null });
+    expect(view).not.toHaveProperty('anchor');
     expect(view.markdown).toContain('maturity: seedling');
     expect(view.markdown).toContain('> pool exhausted under load, request (id) with (redacted)');
     expect(view.markdown).toContain('[[incidents/Acme 12 Checkout 5xx#^ev-7|Acme 12, finding 7]]');
@@ -145,6 +239,28 @@ describe('the second brain over the hosted connector', () => {
     const skill = body(await dispatchTool('brain_read', { path: 'skills/brain-query/SKILL.md' }, scope(), reader));
     expect(skill.markdown).toContain('name: brain-query');
     expect(skill.markdown).toContain('# Answer a question from the brain');
+  });
+
+  it('brain_read takes a link with its block id as the path, and says whether the finding is there', async () => {
+    const { reader } = await setup();
+    // Exactly what a lesson's citation links to, as it stands in the page.
+    const cited = body(await dispatchTool('brain_read', { path: 'incidents/Acme 12 Checkout 5xx#^ev-7' }, scope(), reader)) as unknown as PagePart;
+    expect(cited.path).toBe('incidents/Acme 12 Checkout 5xx.md');
+    expect(cited.anchor).toMatchObject({ id: '^ev-7', found: true });
+    expect(cited.anchor!.block).toContain('> [!quote] Finding 7');
+    expect(cited.anchor!.block).toContain('> pool exhausted under load');
+    expect(cited.markdown.slice(cited.anchor!.offset!).startsWith('> [!quote] Finding 7')).toBe(true);
+    // With the extension too, and a block the page does not have.
+    expect((body(await dispatchTool('brain_read', { path: 'incidents/Acme 12 Checkout 5xx.md#^ev-7' }, scope(), reader)) as unknown as PagePart).anchor).toMatchObject({ found: true });
+    const absent = body(await dispatchTool('brain_read', { path: 'incidents/Acme 12 Checkout 5xx#^ev-99' }, scope(), reader)) as unknown as PagePart;
+    expect(absent.path).toBe('incidents/Acme 12 Checkout 5xx.md');
+    expect(absent.anchor).toEqual({ id: '^ev-99', found: false });
+    // A heading is found by its text.
+    const heading = body(await dispatchTool('brain_read', { path: `${LESSON}#Connected to` }, scope(), reader)) as unknown as PagePart;
+    expect(heading.anchor).toMatchObject({ id: 'Connected to', found: true });
+    expect(heading.markdown.slice(heading.anchor!.offset!).startsWith('## Connected to')).toBe(true);
+    // A fragment on a page that does not exist is still a miss, with the nearest pages for the page part.
+    expect(body(await dispatchTool('brain_read', { path: 'lessons/checkout-api exhausts the pool#^ev-7' }, scope(), reader))).toMatchObject({ found: false, nearest: expect.arrayContaining([{ path: LESSON, title: 'checkout-api exhausts its pool' }]) });
   });
 
   it('brain_recent_changes lists what changed, newest first, each with the page it is about', async () => {
@@ -176,5 +292,99 @@ describe('the second brain over the hosted connector', () => {
     await dispatchTool('brain_search', { query: 'pool' }, scope(), reader);
     await dispatchTool('brain_read', { path: LESSON }, scope(), reader);
     expect(reviews.listComplete).toHaveBeenCalledTimes(1);
+  });
+
+  // The review's finding: at about a hundred lessons `brain_index` was 111 KB,
+  // about 28,000 tokens, over the 25,000 a common client accepts in one tool
+  // result. Nothing the connector returns may grow with the brain like that.
+  describe('every result stays small, however large the brain (500 lessons)', () => {
+    const LIMIT = 40_000;
+    let reader: McpIncidentReader;
+    let vault: MemoryVaultService;
+    beforeAll(async () => {
+      ({ reader, vault } = await largeBrain(500));
+    });
+
+    it('brain_index: the overview is well under 40 KB and names every folder with its count', async () => {
+      const res = await dispatchTool('brain_index', {}, scope(), reader);
+      expect(bytes(res)).toBeLessThan(LIMIT / 2);
+      const view = body(res) as unknown as Overview;
+      const lessons = view.folders.find((f) => f.folder === 'lessons')!;
+      expect(lessons).toMatchObject({ count: 500, more: 500 - BRAIN_INDEX_PREVIEW });
+      expect(lessons.pages).toHaveLength(BRAIN_INDEX_PREVIEW);
+      expect(view.folders.find((f) => f.folder === 'incidents')).toMatchObject({ count: 40, more: 40 - BRAIN_INDEX_PREVIEW });
+      expect(view.total).toBe(5 + 500 + 40 + 1 + 3 + 1 + 5);
+      // Smaller than the same brain with a hundredth of the lessons would have been before.
+      const whole = (await vault.vault('acme', TENANT, { ids: 'omit' })).files;
+      expect(Buffer.byteLength(JSON.stringify(whole.map((f) => ({ path: f.path, title: f.title, kind: f.kind, summary: f.summary }))), 'utf8')).toBeGreaterThan(150_000);
+    });
+
+    it('brain_index with a folder: every part is under 40 KB, and the parts add up to the folder exactly', async () => {
+      const seen: string[] = [];
+      let offset: number | null = 0;
+      let calls = 0;
+      while (offset !== null) {
+        const res = await dispatchTool('brain_index', { folder: 'lessons', offset }, scope(), reader);
+        expect(bytes(res)).toBeLessThan(LIMIT);
+        const part = body(res) as unknown as FolderPart;
+        expect(part.count).toBe(500);
+        expect(part.pages.length).toBeGreaterThan(0);
+        expect(part.pages.length).toBeLessThanOrEqual(50);
+        seen.push(...part.pages.map((p) => p.path));
+        offset = part.nextOffset;
+        calls += 1;
+        expect(calls).toBeLessThan(60);
+      }
+      expect(seen).toHaveLength(500);
+      expect(new Set(seen).size).toBe(500);
+      // The largest part a client may ask for is bounded by bytes, not only by rows.
+      const most = await dispatchTool('brain_index', { folder: 'lessons', limit: 100 }, scope(), reader);
+      expect(bytes(most)).toBeLessThan(LIMIT);
+      const part = body(most) as unknown as FolderPart;
+      expect(part.nextOffset).toBe(part.pages.length);
+    });
+
+    it('brain_read: log.md and index.md come in parts that add up to the file, each a bounded answer', async () => {
+      const files = (await vault.vault('acme', TENANT, { ids: 'omit' })).files;
+      for (const path of ['log.md', 'index.md']) {
+        const whole = files.find((f) => f.path === path)!.content;
+        expect(whole.length).toBeGreaterThan(100_000);
+        let text = '';
+        let offset: number | null = 0;
+        let parts = 0;
+        while (offset !== null) {
+          const res = await dispatchTool('brain_read', { path, offset }, scope(), reader);
+          // 40,000 characters of page, its escapes, and at most thirty links each way.
+          expect(bytes(res)).toBeLessThan(64_000);
+          const part = body(res) as unknown as PagePart;
+          expect(part.markdown.length).toBeLessThanOrEqual(40_000);
+          expect(part.totalChars).toBe(whole.length);
+          expect(part.offset).toBe(offset);
+          expect(part.outgoing.length).toBeLessThanOrEqual(BRAIN_LINKS_MAX);
+          expect(part.outgoingTotal).toBeGreaterThan(500);
+          // A part ends at a line end, so no link or heading is cut in two.
+          if (part.truncated) {
+            expect(part.markdown.endsWith('\n')).toBe(true);
+            expect(part.next).toBe(`This is a part of the page. Call brain_read with the same path and offset ${part.nextOffset} for the next part.`);
+          }
+          text += part.markdown;
+          offset = part.nextOffset;
+          parts += 1;
+          expect(parts).toBeLessThan(50);
+        }
+        expect(parts).toBeGreaterThan(2);
+        expect(text).toBe(whole);
+      }
+      // A smaller part on request, and a read past the end is empty, not an error.
+      const small = body(await dispatchTool('brain_read', { path: 'log.md', maxChars: 1000 }, scope(), reader)) as unknown as PagePart;
+      expect(small.markdown.length).toBeLessThanOrEqual(1000);
+      expect(small.truncated).toBe(true);
+      expect(body(await dispatchTool('brain_read', { path: 'log.md', offset: 9_000_000 }, scope(), reader))).toMatchObject({ markdown: '', truncated: false, nextOffset: null });
+    });
+
+    it('brain_search and brain_recent_changes at their largest are bounded too', async () => {
+      expect(bytes(await dispatchTool('brain_search', { query: 'connection pool deploy', limit: 20 }, scope(), reader))).toBeLessThan(LIMIT);
+      expect(bytes(await dispatchTool('brain_recent_changes', { limit: 50 }, scope(), reader))).toBeLessThan(LIMIT);
+    });
   });
 });

@@ -31,7 +31,7 @@
 //      session, between the write gate and reference resolution, before the
 //      reader is touched.
 
-import { parseBrainChangesArgs, parseBrainPathArg, parseBrainSearchArgs } from './brain';
+import { parseBrainChangesArgs, parseBrainIndexArgs, parseBrainReadArgs, parseBrainSearchArgs } from './brain';
 import {
   INCIDENT_SCOPED_MEMORY_REFUSAL,
   NO_CLOSED_MESSAGE,
@@ -282,18 +282,22 @@ export async function dispatchTool(
   // other result, which asserts that and repairs nothing.
   if (name === 'brain_index' || name === 'brain_search' || name === 'brain_read' || name === 'brain_recent_changes') {
     if (typeof scope.incidentScope === 'object') return err(INCIDENT_SCOPED_MEMORY_REFUSAL);
-    if (name === 'brain_index') return ok(await reader.brainIndex(scope));
+    if (name === 'brain_index') {
+      const parsed = parseBrainIndexArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      return ok(await reader.brainIndex(scope, { folder: parsed.folder, limit: parsed.limit, offset: parsed.offset }));
+    }
     if (name === 'brain_search') {
       const parsed = parseBrainSearchArgs(args);
       if (!parsed.ok) return err(parsed.error);
       return ok(await reader.brainSearch(scope, parsed.query, parsed.limit));
     }
     if (name === 'brain_read') {
-      const parsed = parseBrainPathArg(args);
+      const parsed = parseBrainReadArgs(args);
       if (!parsed.ok) return err(parsed.error);
       // A path that names no page is an ANSWER (`found: false` with the
       // nearest pages), not an error: the client's next step is to pick one.
-      return ok(await reader.brainRead(scope, parsed.path));
+      return ok(await reader.brainRead(scope, parsed.path, { offset: parsed.offset, maxChars: parsed.maxChars }));
     }
     const parsed = parseBrainChangesArgs(args);
     if (!parsed.ok) return err(parsed.error);

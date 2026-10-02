@@ -53,6 +53,10 @@ describe('the second brain prompts', () => {
       // Static text: nothing in it trips the connector's identifier rule.
       expect(() => assertNoRawIdentifiers(JSON.stringify(prompt))).not.toThrow();
     }
-    expect(getBrainPrompt(ORG_WIDE, 'brain-query')!.messages[0].content.text).toContain('brain_index');
+    const query = getBrainPrompt(ORG_WIDE, 'brain-query')!.messages[0].content.text;
+    expect(query).toContain('brain_index');
+    // The prompts describe the tools as they are: an overview, a folder at a time, a page in parts.
+    for (const word of ['`folder`', '`nextOffset`', '`offset`', '`truncated`', '#^ev-<seq>']) expect(query).toContain(word);
+    expect(getBrainPrompt(ORG_WIDE, 'brain-health')!.messages[0].content.text).toContain('`nextOffset`');
   });
 });

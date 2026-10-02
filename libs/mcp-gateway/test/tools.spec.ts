@@ -81,9 +81,27 @@ describe('the advertised catalog', () => {
       expect(tool.description.length).toBeGreaterThan(60);
     }
     expect(toolByName('brain_search')!.inputSchema).toMatchObject({ required: ['query'], properties: { limit: { type: 'integer', minimum: 1, maximum: 20 } } });
-    expect(toolByName('brain_read')!.inputSchema).toMatchObject({ required: ['path'] });
+    expect(toolByName('brain_read')!.inputSchema).toMatchObject({ required: ['path'], properties: { offset: { type: 'integer', minimum: 0 }, maxChars: { type: 'integer', minimum: 1000, maximum: 80000 } } });
     expect(toolByName('brain_recent_changes')!.inputSchema).toMatchObject({ properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } } });
-    expect(toolByName('brain_index')!.inputSchema.properties).toEqual({});
+    // No argument is required: a bare call answers with the overview.
+    const index = toolByName('brain_index')!.inputSchema as { required?: string[]; properties: Record<string, unknown> };
+    expect(index.required).toBeUndefined();
+    expect(index.properties).toMatchObject({
+      folder: { type: 'string', enum: ['lessons', 'resources', 'incidents', 'improvements', 'notes', 'views', 'maps', 'skills'] },
+      limit: { type: 'integer', minimum: 1, maximum: 100 },
+      offset: { type: 'integer', minimum: 0 },
+    });
+  });
+
+  it('says in the descriptions that a listing and a page come in parts, and how to get the next one', () => {
+    for (const name of ['brain_index', 'brain_read'] as const) {
+      const text = toolByName(name)!.description;
+      expect(text).toContain('nextOffset');
+      expect(text).toContain('offset');
+    }
+    expect(toolByName('brain_index')!.description).not.toContain('every page');
+    expect(toolByName('brain_read')!.description).toContain('#^ev-5');
+    expect(CONNECTOR_INSTRUCTIONS).toContain('nextOffset');
   });
 
   it('offers three of the brain\'s skills as prompts, and tells a client how to use the brain', () => {

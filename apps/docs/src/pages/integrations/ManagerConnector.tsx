@@ -140,7 +140,11 @@ export function ManagerConnectorDoc(): React.ReactElement {
               <td>
                 <span className="mono">brain_index</span>
               </td>
-              <td>Every page of the brain with a one-line summary. The place to start.</td>
+              <td>
+                The place to start. An overview of the brain: its top-level pages, and for each
+                folder how many pages it holds and the first few, each with a one-line summary.
+                Asked for one folder, it lists that folder a part at a time.
+              </td>
             </tr>
             <tr>
               <td>
@@ -154,8 +158,8 @@ export function ManagerConnectorDoc(): React.ReactElement {
               </td>
               <td>
                 One page as Markdown: its properties, its text, the findings it quotes, what it
-                links to and what links to it. A path that does not exist answers with the nearest
-                matches.
+                links to and what links to it. A long page comes in parts, each naming where the
+                next one starts. A path that does not exist answers with the nearest matches.
               </td>
             </tr>
             <tr>
