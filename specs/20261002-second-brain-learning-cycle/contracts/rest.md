@@ -51,6 +51,8 @@ interface EvidenceRef { seq: number; quote: string }   // quote is copied by the
   history: Array<{
     seq: number; type: string;        // memory.entry.created | .revised | .corroborated | .superseded
                                       // | .linked | .evidence_withdrawn | .corrected | .downgraded | .deleted
+                                      // | .reinstated (a superseded belief is in force again because the
+                                      //   finding that replaced it was withdrawn; review round 2026-10-02)
     actor: string; at: string; summary: string;
     incidentId?: string; incidentDisplayId?: string | null;
     previous?: { title: string; summary: string };
@@ -81,7 +83,12 @@ Body `{ reason: string }` (1 to 500 chars). Returns `{ entry: MemoryEntryListIte
 {
   status: 'none' | 'pending' | 'complete' | 'empty';
   // none: incident never closed. pending: closed, pass not finished.
-  // empty: pass ran and had nothing admitted to learn from.
+  // empty: pass ran and stored no review; `reason` says why.
+  reason?: 'demo' | 'disabled' | 'before-feature' | 'nothing-admitted';
+  // Optional, only beside status 'empty'. demo: a demo or practice room, never
+  // learned from. disabled: learning is switched off for the deployment.
+  // before-feature: the incident was closed before the learning cycle existed.
+  // nothing-admitted: nothing was in the main context at close.
   review?: {
     id: string; incidentId: string; incidentDisplayId: string | null;
     closeSeq: number; generatedBy: 'model' | 'fallback'; createdAt: string;
@@ -222,4 +229,6 @@ is dropped.
 ## 8. Config
 
 `ORG_LEARNING_ENABLED` (default true), `ORG_LEARNING_USE_MODEL` (default true),
-`ORG_LEARNING_MODEL_TIMEOUT_MS` (default 120000).
+`ORG_LEARNING_MODEL_TIMEOUT_MS` (default 120000), `ORG_LEARNING_MERGE_DISTANCE` (default 0.25: the
+largest cosine distance at which the host treats a new lesson as the same as an existing one about
+the same subject, when the model named no relation).

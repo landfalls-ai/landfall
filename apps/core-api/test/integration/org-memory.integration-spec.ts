@@ -232,7 +232,10 @@ describe('Org Memory (feature 054)', () => {
       const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
       const entry = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
       expect(entry).toBeTruthy();
-      expect(entry.confidence).toBe('established');
+      // One incident makes an assumption, not a belief (review round
+      // 2026-10-02, R8): a lesson starts unconfirmed on either path and is
+      // established by a second incident.
+      expect(entry.confidence).toBe('unconfirmed');
       expect(entry.status).toBe('active');
       expect(String(entry.summary)).toContain('checkout-api');
     }, 60_000);
@@ -880,7 +883,7 @@ describe('Org Memory (feature 054)', () => {
       for (const e of mine) {
         expect(e.subjectType).toBe('service');
         expect(e.subjectKey).toBe('checkout-api');
-        expect(e.confidence).toBe('established');
+        expect(e.confidence).toBe('unconfirmed'); // one incident: an assumption until a second supports it
         expect(e.status).toBe('active');
       }
       expect(JSON.stringify(entries)).not.toContain('WAITING-CLAIM-MARKER');
