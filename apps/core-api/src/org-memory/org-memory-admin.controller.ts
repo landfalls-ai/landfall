@@ -73,6 +73,21 @@ export async function resolveActorDisplayName(prisma: PrismaService, sub: string
   return displayName || user?.email?.split('@')[0] || sub;
 }
 
+/**
+ * The acting person's own `User.id`, for an audit record
+ * (specs/20261002-second-brain-vault: `memory.vault.exported`). The same
+ * two-branch lookup as {@link resolveActorDisplayName}, for the same reason it
+ * is not `MeService.resolveUserId`: importing `OnboardingModule` here closes a
+ * module cycle. A Keycloak subject is resolved through its identity row and is
+ * never compared against a primary key; when it resolves to nobody the subject
+ * itself is recorded, so the trail still says which credential acted.
+ */
+export async function resolveActorUserId(prisma: PrismaService, sub: string, issuer?: string): Promise<string> {
+  if (issuer !== 'keycloak') return sub;
+  const identity = await prisma.userIdentity.findFirst({ where: { provider: 'keycloak', subject: sub }, select: { userId: true } }).catch(() => null);
+  return identity?.userId ?? sub;
+}
+
 @Controller('o/:slug/memory')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('admin', { objectType: 'organization', param: 'slug' })

@@ -13,7 +13,7 @@
 // `LearningReviewView` is pure, for the string-rendered tests.
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { handleLinkClick, href } from '../../host';
+import { handleLinkClick, href, orgHost } from '../../host';
 import { Button } from '@landfall/warroom-ui';
 import {
   getIncidentLearningReview,
@@ -332,9 +332,11 @@ export interface LearningReviewViewProps {
   onCheckAgain?: () => void;
   /** True while that ask is in flight. */
   checking?: boolean;
+  /** The address of this incident's page in the second brain's Wiki view, when the wiki has one. */
+  wikiHref?: string;
 }
 
-export function LearningReviewView({ slug, learning, isLoading = false, error, stalled = false, onCheckAgain, checking = false }: LearningReviewViewProps): React.ReactElement {
+export function LearningReviewView({ slug, learning, isLoading = false, error, stalled = false, onCheckAgain, checking = false, wikiHref }: LearningReviewViewProps): React.ReactElement {
   const status = learning?.status;
   return (
     <section className="lr" aria-label="Learning review" data-testid="learning-review" data-status={status ?? (isLoading ? 'loading' : error ? 'failed' : 'none')}>
@@ -351,7 +353,17 @@ export function LearningReviewView({ slug, learning, isLoading = false, error, s
         // no organization session to renew, and the rest of the page stands.
         <p className="doc-prose">{REVIEW_FAILED}</p>
       ) : status === 'complete' && learning?.review ? (
-        <ReviewBody slug={slug} review={learning.review} />
+        <>
+          {wikiHref && (
+            <p className="sb-note" data-testid="review-wiki-link">
+              The Company second brain keeps a page for this incident, with each finding it quotes.{' '}
+              <a className="sb-link" href={wikiHref} onClick={(e) => handleLinkClick(e, wikiHref)}>
+                Open in the wiki
+              </a>
+            </p>
+          )}
+          <ReviewBody slug={slug} review={learning.review} />
+        </>
       ) : status === 'pending' && stalled ? (
         <div className="lr-stalled">
           <p className="doc-prose">{REVIEW_STALLED}</p>
@@ -389,6 +401,16 @@ export function pollInterval(status: IncidentLearning['status'] | undefined, now
   return status === 'pending' && now < deadline ? REVIEW_PENDING_REFETCH_MS : false;
 }
 
+/**
+ * Where "Open in the wiki" points for a postmortem, or undefined when there
+ * is nothing to offer: no complete review, or no organization session.
+ */
+export function reviewWikiHref(slug: string, learning: IncidentLearning | undefined, sessionAvailable: boolean): string | undefined {
+  const incidentId = learning?.status === 'complete' ? learning.review?.incidentId : undefined;
+  // `incident=<id>`: the Wiki view opens the incident's page, or says the wiki has none.
+  return incidentId && sessionAvailable ? withQuery(href.grandbo(slug), { view: 'wiki', incident: incidentId }) : undefined;
+}
+
 /** Loads the incident's learning review and draws {@link LearningReviewView}. */
 export function LearningReviewSection({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
   // The window opens at mount and again on "Check again".
@@ -402,6 +424,14 @@ export function LearningReviewSection({ slug, incident }: { slug: string; incide
     retry: false,
   });
   const pending = data?.status === 'pending';
+
+  // The incident's page in the wiki. The link is built from the incident's id
+  // alone: the Wiki view finds the page in the tree it reads anyway, and says
+  // so when there is none. Nothing is asked of the server here, because asking
+  // for the tree renders the organization's whole vault, and a postmortem must
+  // not cost that only to learn whether one page exists. Offered only with an
+  // organization session: a guest reading the record cannot open the wiki.
+  const wikiHref = reviewWikiHref(slug, data, orgHost().sessionAvailable());
 
   // An unchanged "pending" answer does not re-render, so the end of the window
   // is its own timer: when it fires, the section says so and offers the button.
@@ -423,5 +453,5 @@ export function LearningReviewSection({ slug, incident }: { slug: string; incide
     void refetch();
   };
 
-  return <LearningReviewView slug={slug} learning={data} isLoading={isLoading} error={error} stalled={pending && stalled} onCheckAgain={checkAgain} checking={isFetching} />;
+  return <LearningReviewView slug={slug} learning={data} isLoading={isLoading} error={error} stalled={pending && stalled} onCheckAgain={checkAgain} checking={isFetching} wikiHref={wikiHref} />;
 }

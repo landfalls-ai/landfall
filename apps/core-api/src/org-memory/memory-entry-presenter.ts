@@ -14,10 +14,12 @@ import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence'
 import {
   MEMORY_STORE,
   foldEvidence,
+  type MemoryCitation,
   type MemoryEntry,
   type MemoryEventRecord,
   type MemoryEvidenceItem,
   type MemoryLens,
+  type MemoryLink,
   type MemoryMaturity,
   type MemoryRelation,
   type MemoryStore,
@@ -179,6 +181,44 @@ function historySummary(event: MemoryEventRecord, from: string): string {
   }
 }
 
+/** How many per-entry history reads `details` keeps in flight at once. */
+const DETAIL_CONCURRENCY = 8;
+
+/** An entry's evidence: folded from its history when it has one, else what the entry stores. */
+function evidenceOf(entry: MemoryEntry, events: readonly MemoryEventRecord[]): MemoryEvidenceItem[] {
+  return events.length > 0 ? foldEvidence(events, entry.summary) : (entry.evidence ?? []);
+}
+
+/** Every incident one entry's detail names, for one label lookup. */
+function incidentIdsOf(
+  entry: MemoryEntry,
+  evidence: readonly MemoryEvidenceItem[],
+  events: readonly MemoryEventRecord[],
+  citations: readonly MemoryCitation[],
+): string[] {
+  return [
+    ...entry.sourceIncidentIds,
+    ...evidence.map((e) => e.incidentId),
+    ...events.flatMap((e) => (e.sourceIncidentId ? [e.sourceIncidentId] : [])),
+    ...citations.map((c) => c.citingIncidentId),
+  ];
+}
+
+/** `fn` over every item, at most `limit` at a time, results in the items' order. */
+async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return out;
+}
+
 @Injectable()
 export class MemoryEntryPresenter {
   constructor(
@@ -257,21 +297,78 @@ export class MemoryEntryPresenter {
 
     // The log is the truth. A backend that keeps no log (Zep) answers with
     // what the entry itself stores.
-    const evidence: MemoryEvidenceItem[] = events.length > 0 ? foldEvidence(events, entry.summary) : (entry.evidence ?? []);
+    const evidence = evidenceOf(entry, events);
 
     const otherIds = [...new Set(links.map((l) => (l.fromEntryId === entryId ? l.toEntryId : l.fromEntryId)))];
     const others = (await Promise.all(otherIds.map((id) => this.store.getById(tenantId, id)))).filter((e): e is MemoryEntry => !!e);
 
     const [stats, labels] = await Promise.all([
       this.read.beliefStats(tenantId, [entry, ...others]),
-      this.incidentLabels(tenantId, [
-        ...entry.sourceIncidentIds,
-        ...evidence.map((e) => e.incidentId),
-        ...events.flatMap((e) => (e.sourceIncidentId ? [e.sourceIncidentId] : [])),
-        ...citations.map((c) => c.citingIncidentId),
-      ]),
+      this.incidentLabels(tenantId, incidentIdsOf(entry, evidence, events, citations)),
     ]);
 
+    return this.present(entry, evidence, events, links, citations, new Map(others.map((o) => [o.id, o])), stats, labels);
+  }
+
+  /**
+   * The "why" of MANY entries, for a read that spans the brain
+   * (specs/20261002-second-brain-vault: the vault renders every belief with
+   * its evidence, links and history). The same shape `detail` returns, built
+   * by the same code, from batched reads: links and citations are read once
+   * for the tenant, incident labels once for every incident any entry names,
+   * and only the per-entry history (the port has no tenant-wide read of it)
+   * is read per entry, a bounded number at a time.
+   *
+   * Deleted entries are left out, as `detail` answers null for one. A link
+   * whose other side is not among `entries` is left out too, so pass every
+   * entry the caller wants links between.
+   */
+  async details(tenantId: string, entries: readonly MemoryEntry[], opts: { concurrency?: number } = {}): Promise<MemoryEntryDetail[]> {
+    const visible = entries.filter((e) => e.status !== 'deleted');
+    if (visible.length === 0) return [];
+    const byId = new Map(visible.map((e) => [e.id, e]));
+
+    const [links, citationRows, eventLists, stats] = await Promise.all([
+      this.store.listLinks(tenantId),
+      this.store.findCitations(tenantId),
+      mapBounded(visible, opts.concurrency ?? DETAIL_CONCURRENCY, (e) => this.store.listEvents(tenantId, e.id)),
+      this.read.beliefStats(tenantId, visible),
+    ]);
+
+    const linksByEntry = new Map<string, MemoryLink[]>();
+    for (const link of links) {
+      for (const id of new Set([link.fromEntryId, link.toEntryId])) {
+        if (byId.has(id)) linksByEntry.set(id, [...(linksByEntry.get(id) ?? []), link]);
+      }
+    }
+    const citationsByEntry = new Map<string, MemoryCitation[]>();
+    for (const row of citationRows) {
+      if (byId.has(row.entryId)) citationsByEntry.set(row.entryId, [...(citationsByEntry.get(row.entryId) ?? []), row]);
+    }
+
+    const evidenceLists = visible.map((entry, i) => evidenceOf(entry, eventLists[i]));
+    const labels = await this.incidentLabels(
+      tenantId,
+      visible.flatMap((entry, i) => incidentIdsOf(entry, evidenceLists[i], eventLists[i], citationsByEntry.get(entry.id) ?? [])),
+    );
+
+    return visible.map((entry, i) =>
+      this.present(entry, evidenceLists[i], eventLists[i], linksByEntry.get(entry.id) ?? [], citationsByEntry.get(entry.id) ?? [], byId, stats, labels),
+    );
+  }
+
+  /** One detail from what was read. `others` holds the entries a link may point at. */
+  private present(
+    entry: MemoryEntry,
+    evidence: readonly MemoryEvidenceItem[],
+    events: readonly MemoryEventRecord[],
+    links: readonly MemoryLink[],
+    citations: readonly MemoryCitation[],
+    others: ReadonlyMap<string, MemoryEntry>,
+    stats: ReadonlyMap<string, BeliefStats>,
+    labels: ReadonlyMap<string, IncidentLabel>,
+  ): MemoryEntryDetail {
+    const entryId = entry.id;
     return {
       entry: this.toItem(entry, stats.get(entry.id) ?? NO_STATS, labels),
       reasoning: entry.reasoning ?? null,
@@ -302,7 +399,7 @@ export class MemoryEntryPresenter {
       }),
       links: links.flatMap((l) => {
         const out = l.fromEntryId === entryId;
-        const other = others.find((o) => o.id === (out ? l.toEntryId : l.fromEntryId));
+        const other = others.get(out ? l.toEntryId : l.fromEntryId);
         // The other side was deleted or is gone: there is nothing to link to.
         if (!other || other.status === 'deleted') return [];
         return [

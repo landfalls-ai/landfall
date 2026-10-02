@@ -100,6 +100,10 @@ export interface BeliefWhyViewProps {
   initialMode?: 'read' | 'correct' | 'retire' | 'delete';
   /** Leave out the title and summary: a list row above the panel already shows them. */
   hideClaim?: boolean;
+  /** The address of this thought's page in the Wiki view; with it the panel offers "Open wiki page". */
+  wikiHref?: string;
+  /** Opens that page in place on a plain click. Without it the link navigates. */
+  onOpenWiki?: () => void;
 }
 
 export function BeliefWhyView({
@@ -116,6 +120,8 @@ export function BeliefWhyView({
   onOpenThought,
   initialMode = 'read',
   hideClaim = false,
+  wikiHref,
+  onOpenWiki,
 }: BeliefWhyViewProps): React.ReactElement {
   const entry = detail?.entry ?? listEntry;
   const l = learned(entry);
@@ -178,6 +184,21 @@ export function BeliefWhyView({
           <span className="sb-pill" title="Learning never rewrites a thought a person has corrected.">
             corrected by a person
           </span>
+        )}
+        {wikiHref && (
+          <a
+            className="sb-link sb-why-wiki"
+            href={wikiHref}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              if (onOpenWiki) {
+                e.preventDefault();
+                onOpenWiki();
+              } else handleLinkClick(e, wikiHref);
+            }}
+          >
+            Open wiki page
+          </a>
         )}
       </div>
       <p className="sb-note">{MATURITY_MEANING[l.maturity]}</p>

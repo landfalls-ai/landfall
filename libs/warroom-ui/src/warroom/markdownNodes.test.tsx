@@ -8,6 +8,8 @@ import {
   renderMarkdown,
   splitHeadline,
   unescapeEntities,
+  type MarkdownHooks,
+  type MarkdownTokens,
 } from './markdownNodes';
 
 function md(text: string): string {
@@ -101,6 +103,65 @@ describe('renderMarkdown (restricted node tree, never innerHTML)', () => {
     expect(md('')).toBe('');
     expect(md('   \n')).toBe('');
     expect(renderMarkdown(undefined)).toBeNull();
+  });
+});
+
+describe('renderMarkdown hooks (a document host: the second brain wiki)', () => {
+  const hooks: MarkdownHooks = {
+    // A stand-in for a wiki link: `@@name@@` becomes an in-app anchor.
+    text: (text) => {
+      const parts = text.split(/@@([a-z-]+)@@/);
+      if (parts.length === 1) return undefined;
+      return parts.map((part, i) => (i % 2 === 1 ? <a key={i} href={`/page/${part}`}>{part}</a> : part));
+    },
+    verbatim: (text) => text.replace(/@@([a-z-]+)@@/g, '[[$1]]'),
+    block: (token, at, ctx) => {
+      if (token.type === 'heading') {
+        const h = token as MarkdownTokens.Heading;
+        return (
+          <h3 key={at.key} id={`h-${h.text.toLowerCase().replace(/\W+/g, '-')}`}>
+            {ctx.inline(h.tokens)}
+          </h3>
+        );
+      }
+      if (token.type === 'hr') return null;
+      if (token.type === 'code') return <div key={at.key} data-next={at.siblings[at.index + 1]?.type ?? 'none'}>{ctx.fallback(token, 0)}</div>;
+      return undefined;
+    },
+  };
+  const doc = (text: string): string => renderToStaticMarkup(<>{renderMarkdown(text, hooks)}</>);
+
+  it('with no hooks the output is what it always was', () => {
+    const src = '# Title\n\nsee @@pool@@ and `@@pool@@`\n\n---';
+    expect(md(src)).toBe('<p class="wr-md-heading"><strong>Title</strong></p><p>see @@pool@@ and <code>@@pool@@</code></p><hr/>');
+  });
+
+  it('a text hook replaces runs of plain text, and code is shown as written', () => {
+    const html = doc('see @@pool@@ in **@@gate@@** and `@@pool@@`\n\n```\n@@pool@@\n```');
+    expect(html).toContain('see <a href="/page/pool">pool</a> in <strong><a href="/page/gate">gate</a></strong> and <code>[[pool]]</code>');
+    expect(html).toContain('<pre><code>[[pool]]</code></pre>');
+  });
+
+  it('a text hook never nests a link inside a link', () => {
+    const html = doc('[read @@pool@@ here](https://docs.example.com/@@pool@@)');
+    expect(html).toBe('<p><a href="https://docs.example.com/[[pool]]" rel="noopener noreferrer" target="_blank">read [[pool]] here</a></p>');
+  });
+
+  it('a block hook takes a block over, drops one, or leaves it to the default', () => {
+    const html = doc('## What it says\n\nbody @@pool@@\n\n---\n\n```\nx\n```\n\n> quoted');
+    expect(html).toContain('<h3 id="h-what-it-says">What it says</h3>');
+    expect(html).toContain('<p>body <a href="/page/pool">pool</a></p>');
+    expect(html).not.toContain('<hr');
+    // The hook saw its neighbours and reused the default rendering inside its own wrapper.
+    expect(html).toContain('<div data-next="space"><pre><code>x</code></pre></div>');
+    expect(html).toContain('<blockquote><p>quoted</p></blockquote>');
+  });
+
+  it('hooks do not loosen anything: HTML stays text and only web links open', () => {
+    const html = doc('<script>alert(1)</script>\n\n<img src=x onerror=alert(1)> [x](javascript:alert(1)) [y](data:text/html,1)\n\n## <b onclick="x()">t</b>');
+    expect(html).not.toMatch(/<script|<img|<b |href="javascript|href="data/);
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt; x y');
   });
 });
 

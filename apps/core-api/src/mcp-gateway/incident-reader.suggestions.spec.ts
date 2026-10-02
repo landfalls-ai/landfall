@@ -17,7 +17,7 @@ function readerOver(events: unknown[]) {
   };
   const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: false, mode: 'off', policy: undefined })) };
   const moduleRef = { get: jest.fn(() => ({ record: jest.fn(async () => ({ recorded: false })) })) };
-  const reader = new IncidentReader({} as never, incidents as never, admission as never, {} as never, moduleRef as never, {} as never);
+  const reader = new IncidentReader({} as never, incidents as never, admission as never, {} as never, moduleRef as never, {} as never, {} as never);
   const scope = { sub: 'h-lee', displayName: 'Lee', kind: 'member', tenantId: 't', slug: 'acme', orgName: 'Acme', scopes: [], grantId: 'g1' };
   const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1', title: 'Checkout errors' }, lifecycle: 'ongoing' };
   return { reader, scope: scope as never, incident: incident as never };

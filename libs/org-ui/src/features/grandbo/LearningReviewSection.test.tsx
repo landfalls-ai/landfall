@@ -2,7 +2,8 @@
 // postmortem (feature 20261002-second-brain-learning-cycle, User Story 6).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { IncidentLearning, LearningReview } from '../../api';
+import { getVaultTree, type IncidentLearning, type LearningReview } from '../../api';
+import { orgHost } from '../../host';
 import {
   LearningReviewSection,
   LearningReviewView,
@@ -17,8 +18,15 @@ import {
   droppedNote,
   emptyCopy,
   pollInterval,
+  reviewWikiHref,
 } from './LearningReviewSection';
 import { CANARY, INC_47, OLD_CANARY, POOL, REVIEW } from './learning.fixtures';
+
+// The real module, with the one read this section must never make watched.
+jest.mock('../../api', () => {
+  const actual = jest.requireActual('../../api');
+  return { ...actual, getVaultTree: jest.fn(actual.getVaultTree) };
+});
 
 const review = REVIEW.review as LearningReview;
 const text = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -236,5 +244,37 @@ describe('<LearningReviewSection>', () => {
     );
     expect(html).toContain('data-status="complete"');
     expect(html).toContain('How we got here');
+    // This host has no organization session, as a guest reading the record has none: no link to the wiki.
+    expect(html).not.toContain('Open in the wiki');
+  });
+
+  it('links to the incident\'s page in the wiki by the incident\'s id, without reading the vault (feature 20261002-second-brain-vault)', async () => {
+    const session = jest.spyOn(orgHost(), 'sessionAvailable').mockReturnValue(true);
+    const client = new QueryClient();
+    client.setQueryData(['learning-review', 'acme', INC_47.incidentId], REVIEW);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <LearningReviewSection slug="acme" incident={INC_47.incidentId} />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain(`<a class="sb-link" href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;view=wiki&amp;incident=${INC_47.incidentId}">Open in the wiki</a>`);
+    expect(html.indexOf('Open in the wiki')).toBeLessThan(html.indexOf('How we got here'));
+    // Asking for the tree renders the organization's whole vault. A postmortem
+    // must not cost that: no such query exists, and the read is never made.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(getVaultTree).not.toHaveBeenCalled();
+    expect(client.getQueryCache().find({ queryKey: ['vault-tree', 'acme'] })).toBeUndefined();
+    session.mockRestore();
+  });
+
+  it('builds the link only for a complete review and only with an organization session', () => {
+    const expected = `/?org=1&slug=acme&tab=grandbo&view=wiki&incident=${INC_47.incidentId}`;
+    expect(reviewWikiHref('acme', REVIEW, true)).toBe(expected);
+    // A guest reading the record has no organization session, so cannot open the wiki.
+    expect(reviewWikiHref('acme', REVIEW, false)).toBeUndefined();
+    for (const learning of [undefined, { status: 'pending' }, { status: 'none' }, { status: 'empty', reason: 'demo' }, { status: 'complete' }] as Array<IncidentLearning | undefined>) {
+      expect(reviewWikiHref('acme', learning, true)).toBeUndefined();
+    }
+    expect(renderToStaticMarkup(<LearningReviewView slug="acme" learning={{ status: 'pending' }} wikiHref="/x" />)).not.toContain('Open in the wiki');
   });
 });

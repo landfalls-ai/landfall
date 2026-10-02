@@ -3,6 +3,12 @@
 // is passing for the reason it says it is.
 import type {
   AcknowledgementView,
+  BrainChangesView,
+  BrainFolderView,
+  BrainIndexView,
+  BrainPageMiss,
+  BrainPageView,
+  BrainSearchView,
   BriefCoverage,
   ClaimLike,
   ClosedIncidentListView,
@@ -27,6 +33,7 @@ import type {
   SignalQueryRefusal,
   SignalQueryView,
 } from '../src/types';
+import type { BrainIndexRequest, BrainReadWindow } from '../src/brain';
 import type { ConfidenceInputs } from '../src/confidence';
 import type { BriefInput } from '../src/brief';
 import { NOTHING_AWAITS } from '../src/brief';
@@ -255,6 +262,62 @@ export class SpyReader implements IncidentReader {
   async memoryOverview(_s: SessionScope): Promise<MemoryOverviewView> {
     this.calls.push('memoryOverview');
     return { totalEntries: 0, bySubjectType: {}, byStatus: {}, mostRecentUpdateAt: null };
+  }
+
+  // specs/20261002-second-brain-vault: a three-page brain. The reader renders
+  // with ids omitted, so these fixtures carry none either.
+  async brainIndex(_s: SessionScope, request: BrainIndexRequest): Promise<BrainIndexView | BrainFolderView> {
+    const lesson = { path: 'lessons/Cache stampede follows a cold deploy.md', title: 'Cache stampede follows a cold deploy', kind: 'lesson', summary: 'A cold deploy empties the caches.' };
+    if (request.folder) {
+      this.calls.push(`brainIndex:${request.folder}:${request.limit}:${request.offset}`);
+      const pages = request.folder === 'lessons' && request.offset === 0 ? [lesson] : [];
+      return { generatedAt: '2026-10-02T16:00:00.000Z', folder: request.folder, count: request.folder === 'lessons' ? 1 : 0, offset: request.offset, pages, nextOffset: null, next: null };
+    }
+    this.calls.push('brainIndex');
+    return {
+      generatedAt: '2026-10-02T16:00:00.000Z',
+      total: 2,
+      top: [{ path: 'index.md', title: 'Index', kind: 'index', summary: 'Every page, one line each.' }],
+      folders: [{ folder: 'lessons', count: 1, pages: [lesson], more: 0 }],
+      next: 'To list a whole folder call brain_index with folder set to its name.',
+    };
+  }
+
+  async brainSearch(_s: SessionScope, query: string, limit: number): Promise<BrainSearchView> {
+    this.calls.push(`brainSearch:${query}:${limit}`);
+    return {
+      results: [
+        { path: 'lessons/Cache stampede follows a cold deploy.md', title: 'Cache stampede follows a cold deploy', kind: 'lesson', summary: 'A cold deploy empties the caches.', snippet: '...cache hit rate fell to 3%...' },
+      ],
+    };
+  }
+
+  async brainRead(_s: SessionScope, path: string, window: BrainReadWindow): Promise<BrainPageView | BrainPageMiss> {
+    this.calls.push(window.offset === 0 && window.maxChars === 40_000 ? `brainRead:${path}` : `brainRead:${path}:${window.offset}:${window.maxChars}`);
+    if (!path.startsWith('lessons/Cache')) {
+      return { found: false, nearest: [{ path: 'lessons/Cache stampede follows a cold deploy.md', title: 'Cache stampede follows a cold deploy' }] };
+    }
+    const markdown = '---\ntype: lesson\nmaturity: growing\n---\n\n# Cache stampede follows a cold deploy\n\n> Cache hit rate fell to 3%.\n>\n> From [[incidents/Acme 3 Checkout errors#^ev-8|Acme 3, finding 8]].\n';
+    return {
+      path: 'lessons/Cache stampede follows a cold deploy.md',
+      title: 'Cache stampede follows a cold deploy',
+      kind: 'lesson',
+      markdown,
+      offset: 0,
+      totalChars: markdown.length,
+      truncated: false,
+      nextOffset: null,
+      next: null,
+      outgoing: [{ path: 'incidents/Acme 3 Checkout errors.md', title: 'Acme 3: Checkout errors' }],
+      outgoingTotal: 1,
+      backlinks: [{ path: 'index.md', title: 'Index' }],
+      backlinksTotal: 1,
+    };
+  }
+
+  async brainRecentChanges(_s: SessionScope, limit: number): Promise<BrainChangesView> {
+    this.calls.push(`brainRecentChanges:${limit}`);
+    return { changes: [{ date: '2026-09-27', action: 'refined', title: 'Cache stampede follows a cold deploy', path: 'lessons/Cache stampede follows a cold deploy.md' }] };
   }
 
   // 20260906-204144-data-source-sdk (T026): the two signal reads. The catalog

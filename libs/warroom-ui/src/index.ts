@@ -98,6 +98,19 @@ export { WarRoomHeader } from './warroom/WarRoomHeader';
 export type { StartInput } from './warroom/WarRoomHeader';
 export { RoomPanel } from './warroom/RoomPanel';
 export { providerLabel } from './warroom/messageRenderers';
+// The restricted Markdown renderer (no innerHTML), for a host that renders a
+// document with it: the second brain's wiki passes hooks for wiki links,
+// headings and block anchors (feature 20261002-second-brain-vault).
+export {
+  renderMarkdown,
+  lexMarkdown,
+  isSafeHref,
+  type MarkdownHooks,
+  type MarkdownBlockPosition,
+  type MarkdownRenderContext,
+  type MarkdownToken,
+  type MarkdownTokens,
+} from './warroom/markdownNodes';
 export { CanvasPanel } from './warroom/CanvasPanel';
 export { VettingPanel } from './warroom/VettingPanel';
 export { OnCallPanel } from './warroom/OnCallPanel';
