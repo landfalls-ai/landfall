@@ -9,12 +9,18 @@
 import React from 'react';
 import { orgHost } from '../../host';
 import type { GrandboEntry } from '../../api';
+import { MATURITY_LABEL } from './belief';
 import { ROOT_ID, findNode, layoutMindMap, linkPath, pageCount, pathTo, type MapNode, type PlacedNode } from './mindmap';
 
 function nodeTitle(node: MapNode): string {
   if (node.kind === 'more') return node.label;
   if (node.kind === 'incident') return `Open ${node.label}`;
-  if (node.kind === 'thought') return node.entry ? `${node.entry.title}. ${node.entry.summary}` : node.label;
+  if (node.kind === 'thought') {
+    if (!node.entry) return node.label;
+    // The title leads, then how far the brain trusts the thought, then what it says.
+    const trust = node.maturity ? ` ${MATURITY_LABEL[node.maturity]}${node.contested ? ', contested' : ''}.` : '';
+    return `${node.entry.title}.${trust} ${node.entry.summary}`;
+  }
   return `${node.label}: ${node.count} thought${node.count === 1 ? '' : 's'}`;
 }
 
@@ -23,6 +29,8 @@ function nodeClass(p: PlacedNode, selectedEntryId: string | null): string {
   if (p.node.category) classes.push(`sb-node--cat-${p.node.category}`);
   if (p.node.kind === 'thought' && p.node.entry) {
     if (p.node.entry.status !== 'active') classes.push(`sb-node--${p.node.entry.status}`);
+    if (p.node.maturity) classes.push(`sb-node--m-${p.node.maturity}`);
+    if (p.node.contested) classes.push('sb-node--contested');
     if (p.node.entry.id === selectedEntryId) classes.push('sb-node--selected');
   }
   return classes.join(' ');

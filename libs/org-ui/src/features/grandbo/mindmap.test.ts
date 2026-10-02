@@ -212,3 +212,43 @@ describe('layoutMindMap', () => {
     expect(linkPath({ x: 0, y: 0 }, { x: 100, y: 50 })).toMatch(/^M0\.0 0\.0 Q41\.0 20\.5 100\.0 50\.0$/);
   });
 });
+
+describe('maturity and real links (feature 20261002-second-brain-learning-cycle)', () => {
+  const lesson = entry({ id: 'lesson', title: 'A lesson', kind: 'lesson', maturity: 'established', contested: true });
+  const seedling = entry({ id: 'seed', title: 'A seedling', subjectKey: 'payments', tags: [] });
+  const retired = entry({ id: 'old', title: 'A retired thought', maturity: 'retired', supersededBy: 'seed', subjectKey: 'legacy' });
+  const downgraded = entry({ id: 'down', title: 'Downgraded before self-learning', status: 'downgraded', subjectKey: 'legacy' });
+
+  it('a thought node carries its maturity and whether it is contested', () => {
+    const root = buildMindMap([lesson, seedling], 'Second brain');
+    expect(findNode(root, thoughtId('lesson'))).toMatchObject({ maturity: 'established', contested: true });
+    // A server that sends no maturity: the thought reads as a seedling.
+    expect(findNode(root, thoughtId('seed'))).toMatchObject({ maturity: 'seedling', contested: false });
+  });
+
+  it('retired thoughts are left off the map by default, by maturity or by an old downgraded status', () => {
+    const root = buildMindMap([lesson, seedling, retired, downgraded], 'Second brain');
+    expect(root.count).toBe(2);
+    expect(findNode(root, thoughtId('old'))).toBeUndefined();
+    expect(findNode(root, thoughtId('down'))).toBeUndefined();
+    // A subject whose only thoughts are retired is not a branch at all.
+    expect(findNode(root, 'subject:service:legacy')).toBeUndefined();
+  });
+
+  it('includeRetired puts them back, marked retired', () => {
+    const root = buildMindMap([lesson, retired, downgraded], 'Second brain', { includeRetired: true });
+    expect(root.count).toBe(3);
+    expect(findNode(root, thoughtId('old'))?.maturity).toBe('retired');
+    expect(findNode(root, thoughtId('down'))?.maturity).toBe('retired');
+  });
+
+  it('a real link leads the related ring: the thought that replaced this one comes first', () => {
+    // `shared` has more in common with `retired` by the heuristic (same subject, same incident)...
+    const shared = entry({ id: 'shared', subjectKey: 'legacy', sourceIncidents: [INCIDENT_A] });
+    const replaced = { ...retired, sourceIncidents: [INCIDENT_A] };
+    // ...but the list says `seed` replaced it, and that is a fact, not a guess.
+    expect(relatedThoughts(replaced, [replaced, shared, seedling]).map((e) => e.id)).toEqual(['seed', 'shared']);
+    // And it reads the same from the other side.
+    expect(relatedThoughts(seedling, [replaced, shared, seedling]).map((e) => e.id)).toEqual(['old']);
+  });
+});

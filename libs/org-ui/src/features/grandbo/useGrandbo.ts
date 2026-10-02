@@ -9,11 +9,12 @@ import {
   correctMemoryEntry,
   createMemoryEntry,
   deleteMemoryEntry,
-  getMemoryEntryCitations,
+  getMemoryEntryDetail,
   listVisibleMemoryEntries,
-  type Citation,
+  retireMemoryEntry,
   type GrandboEntry,
   type MemoryEntry,
+  type MemoryEntryDetail,
   type MemorySubjectType,
 } from '../../api';
 
@@ -29,11 +30,18 @@ export function useGrandbo(slug: string): {
   // inert, but the type must say what these functions actually return.
   correct: (entryId: string, patch: { title?: string; summary?: string }) => Promise<MemoryEntry>;
   remove: (entryId: string) => Promise<void>;
+  /** Feature 20261002: an administrator retires a thought with a reason. It
+   * stops being offered and stays readable, the reason in its history. */
+  retire: (entryId: string, reason: string) => Promise<GrandboEntry>;
   create: (input: { subjectType: MemorySubjectType; subjectKey: string; title: string; summary: string }) => Promise<GrandboEntry>;
   saving: boolean;
 } {
   const queryClient = useQueryClient();
   const queryKey = ['grandbo', slug];
+  // A change to a thought changes its history too, so the open why panel
+  // (`useGrandboEntryDetail`) is refreshed along with the list.
+  const refresh = (): Promise<unknown> =>
+    Promise.all([queryClient.invalidateQueries({ queryKey }), queryClient.invalidateQueries({ queryKey: ['grandbo-entry', slug] })]);
   const { data, isLoading, error } = useQuery({
     queryKey,
     queryFn: () => listVisibleMemoryEntries(slug),
@@ -48,12 +56,17 @@ export function useGrandbo(slug: string): {
     // below, so the shape difference is inert.
     mutationFn: ({ entryId, patch }: { entryId: string; patch: { title?: string; summary?: string } }) =>
       correctMemoryEntry(slug, entryId, patch),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+    onSuccess: refresh,
   });
 
   const deleteMutation = useMutation({
     mutationFn: (entryId: string) => deleteMemoryEntry(slug, entryId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+    onSuccess: refresh,
+  });
+
+  const retireMutation = useMutation({
+    mutationFn: ({ entryId, reason }: { entryId: string; reason: string }) => retireMemoryEntry(slug, entryId, reason),
+    onSuccess: refresh,
   });
 
   const createMutation = useMutation({
@@ -69,20 +82,20 @@ export function useGrandbo(slug: string): {
     error,
     correct: (entryId, patch) => correctMutation.mutateAsync({ entryId, patch }),
     remove: (entryId) => deleteMutation.mutateAsync(entryId),
+    retire: (entryId, reason) => retireMutation.mutateAsync({ entryId, reason }),
     create: (input) => createMutation.mutateAsync(input),
-    saving: correctMutation.isPending || deleteMutation.isPending || createMutation.isPending,
+    saving: correctMutation.isPending || deleteMutation.isPending || createMutation.isPending || retireMutation.isPending,
   };
 }
 
-/** Grandbo epic (Story 4) — an entry's citation backlinks, fetched
- * independently (only when a detail view is actually opened, not bundled
- * into the list query — a citations list is per-entry and most entries in a
- * large org will never be expanded in a given session). */
-export function useGrandboCitations(slug: string, entryId: string | null): { citations: Citation[]; isLoading: boolean } {
-  const { data, isLoading } = useQuery({
-    queryKey: ['grandbo-citations', slug, entryId],
-    queryFn: () => getMemoryEntryCitations(slug, entryId as string),
+/** Feature 20261002 (User Story 3): everything behind one thought, loaded when
+ * its why panel opens. Kept apart from the list for the same reason the
+ * citations were: most thoughts are never opened in a session. */
+export function useGrandboEntryDetail(slug: string, entryId: string | null): { detail: MemoryEntryDetail | undefined; isLoading: boolean; error: unknown } {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['grandbo-entry', slug, entryId],
+    queryFn: () => getMemoryEntryDetail(slug, entryId as string),
     enabled: entryId !== null,
   });
-  return { citations: data ?? [], isLoading };
+  return { detail: data, isLoading, error };
 }
