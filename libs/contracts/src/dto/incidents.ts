@@ -132,7 +132,9 @@ export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
 
 /**
  * 2026-09-28 (room copy and declare), PR review: timeline event types only
- * Landfall itself writes, in-process, when an alert opens an incident. The
+ * Landfall itself writes, in-process: what an alert said when it opened an
+ * incident, and (since the Demo sandbox) the markers that say what kind of
+ * incident a room is. The
  * trigger gateway, self-monitoring and the local-investigation resolver
  * append `incident.triggered` (the alert: its source, title and entity) and
  * `severity.proposed` (the severity that alert proposes) through
@@ -144,7 +146,22 @@ export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
  * can post a proposal, or an alert, of its own. An agent that thinks the
  * severity is wrong says so in the room; a person sets it (`severity.changed`).
  */
-export const SERVER_ONLY_EVENT_TYPES = ['incident.triggered', 'severity.proposed'] as const;
+export const SERVER_ONLY_EVENT_TYPES = [
+  'incident.triggered',
+  'severity.proposed',
+  // specs/20261002-124029-practice-rooms (Demo sandbox, FR-029): the two MARKERS.
+  // `demo.marked { synthetic }` is what makes an incident count in no statistic,
+  // send nothing outside the product and stay out of similar-incident
+  // suggestions; `selfmon.marked` says an incident is about Landfall's own
+  // infrastructure. Both are appended in-process by the product (the demo
+  // paths, the verified SNS ingest), right after it creates the incident. Left
+  // open, any member or agent could mark a real incident as a demo, which would
+  // silence its resolved notice and its stakeholder updates and drop it from the
+  // organization's numbers, or mark one as self-monitoring. Only the product
+  // itself may mark a room.
+  'demo.marked',
+  'selfmon.marked',
+] as const;
 export type ServerOnlyEventType = (typeof SERVER_ONLY_EVENT_TYPES)[number];
 export function isServerOnlyEventType(type: string): type is ServerOnlyEventType {
   return (SERVER_ONLY_EVENT_TYPES as readonly string[]).includes(type);

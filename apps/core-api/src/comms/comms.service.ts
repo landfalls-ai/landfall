@@ -44,6 +44,7 @@ import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { toClaimLikes, verifiedSeqsOf } from '../org-memory/claim-mapping';
 import { MailTransport } from '../mail/mail-transport.port';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isSyntheticTimeline } from '../incidents/incident-events';
 import { IntegrationsService } from '../integrations/integrations.service';
 
 /**
@@ -188,8 +189,21 @@ export class CommsService {
    */
   async statusUpdate(slug: string, incidentId: string, opts?: { impact?: string; nextUpdateMins?: number; channel?: string }) {
     const channel = opts?.channel?.trim() || DEFAULT_STATUS_CHANNEL;
-    const [draft, delivery] = await Promise.all([this.buildStatusUpdateDraft(slug, incidentId, opts), this.deliveryFor(slug, channel)]);
+    const [draft, delivery] = await Promise.all([this.buildStatusUpdateDraft(slug, incidentId, opts), this.deliveryFor(slug, channel, incidentId)]);
     return { ...draft, delivery };
+  }
+
+  /**
+   * Whether this incident is a demo room (specs/20261002-124029-practice-rooms,
+   * FR-026): the first-run guided demo or a Demo sandbox run, marked by the server
+   * with `demo.marked { synthetic: true }` (a type no client can post). Nothing
+   * said in a demo room leaves the product: every send from one goes to the
+   * dry-run simulation adapter, whatever the organization has connected and
+   * whatever its egress switch says. Channel mirrors, Buzz posts and pages all
+   * egress through `send`, so this one gate covers them.
+   */
+  private async isDemoRoom(slug: string, incidentId: string): Promise<boolean> {
+    return isSyntheticTimeline(await this.events(slug, incidentId));
   }
 
   /**
@@ -289,8 +303,10 @@ export class CommsService {
    * lookup failure reads as not connected: the page must never promise a
    * delivery it cannot vouch for.
    */
-  async deliveryFor(slug: string, channel: string): Promise<CommsDelivery> {
+  async deliveryFor(slug: string, channel: string, incidentId?: string): Promise<CommsDelivery> {
     try {
+      // A demo room delivers nowhere, and the page says so before anyone approves.
+      if (incidentId && (await this.isDemoRoom(slug, incidentId))) return { channel, connected: false };
       const adapter = selectAdapter(await this.adaptersFor(slug), channel);
       if (!adapter || adapter.id === 'simulation' || adapter.id === 'mock-http') return { channel, connected: false };
       if (adapter.id === 'email') return { channel, connected: this.mailTransport.name === 'smtp' };
@@ -418,9 +434,13 @@ export class CommsService {
 
   /** Gated send: re-derive state, apply canSend, then invoke the (simulation) adapter. */
   async send(slug: string, incidentId: string, sender: string, messageId: string) {
-    const m = reduceMessage(messageId, await this.events(slug, incidentId));
+    const events = await this.events(slug, incidentId);
+    const m = reduceMessage(messageId, events);
     if (!m) throw new NotFoundException(`message ${messageId} not found`);
-    const adapters = await this.adaptersFor(slug);
+    // A demo room sends nothing outside the product: the dry-run simulation adapter
+    // is the only one it is ever offered (see `isDemoRoom`). Decided from the same
+    // timeline read the message itself was reduced from.
+    const adapters = isSyntheticTimeline(events) ? [new SimulationCommsAdapter()] : await this.adaptersFor(slug);
     const adapter = selectAdapter(adapters, m.channel);
     const decision = canSend(m, adapter !== undefined);
     if (!decision.ok) return { messageId, status: 'rejected' as const, reason: decision.reason };

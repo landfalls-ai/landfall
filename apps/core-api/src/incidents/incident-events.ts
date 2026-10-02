@@ -479,19 +479,23 @@ export function projectState(events: ProjectableEvent[]): IncidentState {
  */
 export type IncidentTileFields = Pick<
   IncidentState,
-  'selfMonitoring' | 'alertSource' | 'alertContext' | 'alertEntity'
+  'selfMonitoring' | 'alertSource' | 'alertContext' | 'alertEntity' | 'synthetic'
 >;
 
 /**
- * The only event types that can set an {@link IncidentTileFields} field — both
+ * The only event types that can set an {@link IncidentTileFields} field — each
  * appended at most once, at creation time (`incident.triggered` by the trigger
  * gateway at seq 0; `selfmon.marked` right after the verified SNS ingest path
- * creates the incident). Restricting the list read to these types keeps the
+ * creates the incident; `demo.marked` right after a demo path does). Restricting the list read to these types keeps the
  * batch query a few rows per incident instead of a timeline replay.
  */
 export const TILE_MARKER_EVENT_TYPES: readonly string[] = [
   'incident.triggered',
   'selfmon.marked',
+  // specs/20261002-124029-practice-rooms: a demo room's list item carries
+  // `synthetic: true`, which the web shows as a Demo pill. Appended once, right
+  // after the incident is created, like the two above.
+  'demo.marked',
 ];
 
 /**
@@ -500,8 +504,76 @@ export const TILE_MARKER_EVENT_TYPES: readonly string[] = [
  * can never disagree with `GET .../state` about these fields.
  */
 export function foldTileFields(events: ProjectableEvent[]): IncidentTileFields {
-  const { selfMonitoring, alertSource, alertContext, alertEntity } = projectState(events);
-  return { selfMonitoring, alertSource, alertContext, alertEntity };
+  const { selfMonitoring, alertSource, alertContext, alertEntity, synthetic } = projectState(events);
+  return { selfMonitoring, alertSource, alertContext, alertEntity, synthetic };
+}
+
+// ── Demo markers ─────────────────────────────────────────────────────────────
+//
+// Two features mark an incident with `demo.marked { synthetic: true }`, and every
+// reader that only wants to know "is this a real incident?" treats them alike
+// (metrics, analytics, the resolved email, comms egress, similar incidents):
+//
+//   - feature 036's first-run GUIDED demo: `{ synthetic, scenario }`. One per
+//     organization, gated behind a dual-connection wizard, archived when its
+//     suggested fix is recorded as applied.
+//   - the Demo sandbox (specs/20261002-124029-practice-rooms): `{ synthetic,
+//     scenario, practice: { runId } }`. A room a team plays a catalog scenario in.
+//
+// The three readers that implement the GUIDED demo's own behaviour (the manual
+// investigation gate, the auto-archive, the wizard's `GET /demo`) must not treat a
+// Demo sandbox room as one, which is what the two narrower predicates are for.
+// `demo.marked` is server-only (`SERVER_ONLY_EVENT_TYPES`): no client can post one.
+
+/** The minimum of a timeline event these predicates read. */
+export interface MarkerEvent {
+  type?: string | null;
+  payload?: unknown;
+}
+
+function markerPayload(event: MarkerEvent): Record<string, unknown> | null {
+  if (event.type !== 'demo.marked') return null;
+  const payload = event.payload;
+  return payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+}
+
+/** The Demo sandbox run a `demo.marked` event names, or `null` when it names none. */
+export function practiceRunIdOf(event: MarkerEvent): string | null {
+  const practice = markerPayload(event)?.['practice'];
+  if (!practice || typeof practice !== 'object' || Array.isArray(practice)) return null;
+  const runId = (practice as Record<string, unknown>)['runId'];
+  return typeof runId === 'string' && runId.length > 0 ? runId : null;
+}
+
+/** A `demo.marked` event written by the Demo sandbox (it names its run). */
+export function isPracticeMarker(event: MarkerEvent): boolean {
+  return practiceRunIdOf(event) !== null;
+}
+
+/** A `demo.marked` event written by the first-run guided demo: any that names no Demo sandbox run. */
+export function isGuidedDemoMarker(event: MarkerEvent): boolean {
+  return markerPayload(event) !== null && practiceRunIdOf(event) === null;
+}
+
+/**
+ * Whether a timeline belongs to an incident that never really happened: either
+ * kind of demo. This is the predicate the EGRESS gates read (nothing a demo room
+ * says leaves the product), so it must already be true for the very first event a
+ * reactor can see.
+ *
+ * `demo.marked { synthetic: true }` is the marker of record. A Demo sandbox room
+ * also carries `synthetic: true` on its seq-0 `incident.triggered`, because its
+ * marker can only be appended a moment AFTER the trigger core has written the
+ * alert: a reactor woken by `incident.triggered` (a Buzz root post, a channel
+ * mirror, a workflow step with a standing approval) could otherwise send before
+ * the marker landed. Both types are server-only, so neither can be forged.
+ */
+export function isSyntheticTimeline(events: readonly MarkerEvent[]): boolean {
+  return events.some((e) => {
+    if (e.type !== 'demo.marked' && e.type !== 'incident.triggered') return false;
+    const payload = e.payload;
+    return !!payload && typeof payload === 'object' && (payload as Record<string, unknown>)['synthetic'] === true;
+  });
 }
 
 /**

@@ -43,6 +43,7 @@ import { MailerService } from '../onboarding/mailer.service';
 import { buildDemoIncidents } from '@landfall/simulation';
 import {
   foldTileFields,
+  isSyntheticTimeline,
   projectState,
   TILE_MARKER_EVENT_TYPES,
   type IncidentTileFields,
@@ -133,6 +134,11 @@ export interface IncidentView {
   alertSource?: string | null;
   alertContext?: string | null;
   alertEntity?: { kind: string; id: string } | null;
+  /**
+   * True for a demo room (a `demo.marked { synthetic: true }` fold): the first-run
+   * guided demo or a Demo sandbox run. The web shows it as a Demo pill.
+   */
+  synthetic?: boolean;
 }
 
 /**
@@ -535,11 +541,16 @@ export class IncidentsService {
     // TRANSITION only. `existing.status` is the fold as of BEFORE this
     // event (the previous refresh wrote it), so a repeat resolved append
     // is not a transition and sends nothing.
+    //
+    // Never for a demo room (specs/20261002-124029-practice-rooms, FR-026): an
+    // incident that never happened sends nothing outside the product. `rows` is
+    // the full stream this append just refolded, so the marker is at hand.
     let resolvedNotice: ResolvedNotice | null = null;
     if (
       dto.type === 'status.changed' &&
       !isResolvedStatus(existing.status) &&
-      isResolvedStatus(state.status)
+      isResolvedStatus(state.status) &&
+      !isSyntheticTimeline(rows)
     ) {
       const participants = new Set<string>();
       const humanActorIds = new Set<string>();
