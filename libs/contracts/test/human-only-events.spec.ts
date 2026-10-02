@@ -56,8 +56,8 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
 // 2026-09-28 (room copy and declare), PR review: the alert that opened a room
 // and the severity it proposed are Landfall's own record, never a client's.
 describe('SERVER_ONLY_EVENT_TYPES', () => {
-  it("names the trigger's alert and its severity proposal, and nothing else", () => {
-    expect([...SERVER_ONLY_EVENT_TYPES].sort()).toEqual(['incident.triggered', 'severity.proposed']);
+  it("names the trigger's alert, its severity proposal and what the memory learned, and nothing else", () => {
+    expect([...SERVER_ONLY_EVENT_TYPES].sort()).toEqual(['incident.triggered', 'memory.learned', 'severity.proposed']);
   });
   it('never overlaps the human-only list: a type is either a person\'s or the server\'s', () => {
     for (const t of SERVER_ONLY_EVENT_TYPES) expect(isHumanOnlyEventType(t)).toBe(false);
