@@ -70,7 +70,8 @@ merge made while the Mac sleeps is checked and deployed when it wakes.
 |---|---|
 | `runner-1`, `runner-2`, `runner-3` | Three registered runners (`landfall-mac-1` to `-3`), so a deploy's parallel jobs and a check can run together |
 | `node` | A private Node, used only until a job installs its own |
-| `home` | The `HOME` jobs see. It holds no AWS profile, no CLI session and no git identity, so a job cannot use the operator's credentials by accident, and an action that edits dotfiles edits these |
+| `home-1`, `home-2`, `home-3` | The `HOME` each runner's jobs see. It holds no AWS profile, no CLI session and no git identity, so a job cannot use the operator's credentials by accident, and an action that edits dotfiles edits these |
+| `pnpm-store` | The package store the three runners share |
 | `toolcache` | Tools the jobs install, the shared Nx cache and the image build cache |
 
 Each runner is a login service, `~/Library/LaunchAgents/ai.landfalls.actions-runner.N.plist`,
@@ -89,6 +90,16 @@ token from the repository's runner settings, and delete the plist.
 **What changes on a self-hosted runner**, decided inside the workflows by `runner.environment`:
 the pnpm store, the Nx cache and the image layer cache stay on the machine and nothing is sent to
 or fetched from GitHub's cache.
+
+**Three things the first deploy from the Mac taught**, all fixed:
+
+- Docker's sign-in to the image registry waited forever on the macOS Keychain, which cannot answer
+  on a locked screen. The Keychain helper lives in `/usr/local/bin`, so that folder is not in the
+  runners' path and the short-lived registry token is kept in the runner's own home.
+- Three runners sharing one home shared Docker's build state, and one job removed the builder
+  another job was using. Each runner has its own home (`home-1` to `home-3`); the package store is
+  shared (`pnpm-store`).
+- `base64 -w0 <file>` is GNU only. Shell in a workflow has to run on both systems.
 
 **What it does not protect against.** The separate `HOME` stops accidents, not intent. A job is a
 process of the operator's own user: code in a pull request could read files anywhere in that

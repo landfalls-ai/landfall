@@ -18,6 +18,14 @@
 name: deploy-aws-dev
 
 on:
+  # A manual run deploys everything from the tip of `dev`: there is no previous
+  # commit to compare with, so the `changes` job chooses all four parts. Use it
+  # to retry a deploy, or to roll out after a workflow-only fix (a merge that
+  # touches only this folder starts no deploy by itself):
+  #   gh workflow run deploy-aws-dev.yml --ref dev --repo landfalls-ai/landfall
+  # The deploy role trusts `refs/heads/dev` only, so a run from another branch
+  # fails at sign-in to AWS rather than deploying it.
+  workflow_dispatch:
   push:
     branches: ['dev']
     # Found live 2026-08-21: a Terraform-only push (deploy/aws/**, zero apps/libs changes) still
@@ -235,7 +243,10 @@ jobs:
           # path miss this fix and reproduce the same wedge on 2026-09-20). The Terraform redeploy
           # path (the app_instance module's `redeploy_commands`) provisions a 2 GB swapfile so a
           # burst degrades to slow instead of taking the host down.
-          ROLLOUT_B64="$(base64 -w0 deploy/aws/scripts/staged-service-rollout.sh)"
+          # Not `base64 -w0 <file>`: that is GNU only, and this job also runs on a Mac
+          # (found on the first deploy from the self-hosted runner, which stopped here
+          # before anything was sent to the box).
+          ROLLOUT_B64="$(base64 < deploy/aws/scripts/staged-service-rollout.sh | tr -d '\n')"
           COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" --arg rollout "$ROLLOUT_B64" '{
             Parameters: {
               commands: [
