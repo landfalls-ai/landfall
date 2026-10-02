@@ -67,8 +67,9 @@ the `background-worker` process); routes in `core-api`.
 | VII. Spec-driven, test-backed | PLANNED | See Tests. |
 
 **Mandatory senior design review**: the design was produced by an architect pass that read every named
-file in the live source (the findings above are its output). A second, independent review of this plan
-runs alongside the first implementation steps; its findings are recorded in `review.md` and applied.
+file in the live source (the findings above are its output). An independent review of the implemented
+branch then found three blocking and eight further defects; each is recorded with its resolution in
+`review.md`, and the live run that followed is in `verification/README.md`.
 
 ## Design
 
