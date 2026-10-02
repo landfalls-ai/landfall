@@ -7,11 +7,13 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Par
 import { z } from 'zod';
 import { OrgTenantId, PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { PrismaService } from '@landfall/persistence';
-import { computeTags, MEMORY_STORE, MemoryNotFoundError, type MemoryStore } from '@landfall/org-memory';
-import { CorrectMemoryEntrySchema, CreateMemoryEntrySchema, type CorrectMemoryEntry } from '@landfall/contracts';
+import { computeTags, MEMORY_STORE, MemoryNotFoundError, nextStatus, type MemoryStore } from '@landfall/org-memory';
+import { CorrectMemoryEntrySchema, CreateMemoryEntrySchema, RetireMemoryEntrySchema, type CorrectMemoryEntry, type RetireMemoryEntry } from '@landfall/contracts';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { OrgMemoryReadService } from './org-memory-read.service';
+import { isUuid } from '../common/is-uuid';
+import { MemoryEntryPresenter, type MemoryEntryListItem } from './memory-entry-presenter';
 
 /**
  * specs/20260921-101054-war-room-chat-context (T057): `POST /o/:slug/memory`
@@ -55,7 +57,7 @@ async function or404<T>(p: Promise<T>): Promise<T> {
  * (`OrganizationsModule` -> `DemoModule` -> `DiagnosisModule` ->
  * `OrgMemoryModule` -> `OnboardingModule` -> `OrganizationsModule`), caught
  * live by the integration suite when first tried (see `org-memory.module.ts`). */
-async function resolveActorDisplayName(prisma: PrismaService, sub: string, issuer?: string): Promise<string> {
+export async function resolveActorDisplayName(prisma: PrismaService, sub: string, issuer?: string): Promise<string> {
   const user =
     issuer === 'keycloak'
       ? await prisma.userIdentity.findFirst({ where: { provider: 'keycloak', subject: sub }, select: { user: true } }).then((i) => i?.user ?? null).catch(() => null)
@@ -81,6 +83,7 @@ export class OrgMemoryAdminController {
     // pluggable-core T075: the backend-neutral port — the audited admin path
     // is one of the two writers, both through the port (plugin-contract §6).
     @Inject(MEMORY_STORE) private readonly repo: MemoryStore,
+    private readonly presenter: MemoryEntryPresenter,
   ) {}
 
   /** GET /o/:slug/memory — every entry, any status (FR-012, Story 6 scenario 4). */
@@ -138,6 +141,35 @@ export class OrgMemoryAdminController {
   @HttpCode(204)
   async remove(@OrgTenantId() tenantId: string, @Param('entryId') entryId: string, @Req() req: SessionRequest): Promise<void> {
     await or404(this.repo.delete(tenantId, entryId, req.user!.sub));
+  }
+
+  /** POST /o/:slug/memory/:entryId/retire
+   * (specs/20261002-second-brain-learning-cycle, FR-021): an administrator
+   * retires a belief with a reason. It stops being offered (a downgraded
+   * entry is in no retrieval path) and stays readable, with the reason and
+   * who retired it in its history. Nothing is deleted.
+   *
+   * The same 404 for an unknown id and for an entry that cannot be retired
+   * (already retired, or deleted), like `correct` above: a caller cannot tell
+   * the two apart. Retiring is the store's own `downgrade`, so it is one more
+   * `memory.entry.downgraded` event, not a new kind of state. */
+  @Post(':entryId/retire')
+  @HttpCode(200)
+  async retire(
+    @OrgTenantId() tenantId: string,
+    @Param('entryId') entryId: string,
+    @Body(new ZodValidationPipe(RetireMemoryEntrySchema)) body: RetireMemoryEntry,
+    @Req() req: SessionRequest,
+  ): Promise<{ entry: MemoryEntryListItem }> {
+    const current = isUuid(entryId) ? await this.repo.getById(tenantId, entryId) : null;
+    if (!current || !nextStatus(current.status, 'memory.entry.downgraded')) throw new NotFoundException();
+    const actorUserId = req.user!.sub;
+    const actorName = await resolveActorDisplayName(this.prisma, actorUserId, req.user!.issuer);
+    await this.repo.downgrade(tenantId, entryId, { reason: body.reason, actor: `user:${actorUserId}`, actorName });
+    const retired = await this.repo.getById(tenantId, entryId);
+    if (!retired) throw new NotFoundException();
+    const [entry] = await this.presenter.toListItems(tenantId, [retired]);
+    return { entry };
   }
 
 }
