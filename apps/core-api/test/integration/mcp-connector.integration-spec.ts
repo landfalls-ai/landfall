@@ -1095,10 +1095,9 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     });
 
-    // specs/20261002-second-brain-vault (contracts/vault.md section 4). Added
-    // with that feature and NOT yet run against the Testcontainers stack: the
-    // same reads are covered in-process by
-    // `src/mcp-gateway/incident-reader.brain.spec.ts`.
+    // specs/20261002-second-brain-vault (contracts/vault.md section 4). The
+    // same reads are covered in-process, with a 500 lesson brain for the size
+    // limits, by `src/mcp-gateway/incident-reader.brain.spec.ts`.
     it('reads the second brain by page path: index, search, read and recent changes, with no raw id (SC-003, SC-004)', async () => {
       const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
       // The overview: the top-level pages, and each folder with its count and

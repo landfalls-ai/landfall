@@ -38,7 +38,6 @@ export function wikiHref(slug: string, path: string, fragment?: string): string 
   return withQuery(href.grandbo(slug), { view: 'wiki', page: pageAddress(path, fragment) });
 }
 
-
 /** A click the browser should handle itself: a new tab, a new window, a download. */
 const isModified = (e: React.MouseEvent): boolean => e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
 
