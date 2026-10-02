@@ -8,7 +8,7 @@
 // field; when the two disagree, that file wins.
 //
 // Read-only. Nothing here writes to the brain.
-import { fetchJson, fetchResponse, orgPath, parseError } from '@landfall/warroom-ui';
+import { apiBase, fetchJson, fetchResponse, orgPath, parseError } from '@landfall/warroom-ui';
 
 /** What a file of the vault is (contracts/vault.md section 2, `PageKind`). */
 export type VaultPageKind =
@@ -148,8 +148,28 @@ export function vaultArchiveName(slug: string, now: Date = new Date()): string {
 export async function downloadVaultArchive(slug: string): Promise<{ blob: Blob; filename: string }> {
   const res = await fetchResponse(`${vaultPath(slug)}/archive`);
   if (res.status === 413) throw new VaultArchiveTooLargeError();
-  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  // Worded so the page can show it as is (a message holding "load failed" reads as a network failure there).
+  if (!res.ok) throw new Error(`The server did not send the archive (${res.status}).`);
   const disposition = res.headers.get('content-disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);
   return { blob: await res.blob(), filename: match?.[1] ?? vaultArchiveName(slug) };
+}
+
+/** Whether the hosted connector answers on this deployment. */
+export type ConnectorStatus = 'on' | 'off' | 'unknown';
+
+/**
+ * Asks the route that lists a person's connected assistants. The connector is
+ * mounted as a whole or not at all, so when it is switched off for a
+ * deployment that route does not exist and answers 404. No route was added to
+ * learn this; any other failure reads as unknown and the dialog says nothing.
+ */
+export async function getConnectorStatus(): Promise<ConnectorStatus> {
+  try {
+    const res = await fetchResponse(`${apiBase()}/me/assistants`);
+    if (res.status === 404) return 'off';
+    return res.ok ? 'on' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
 }

@@ -183,7 +183,9 @@ describe('proxy allow-list — generated from libs/warroom-ui/src/api (transport
     }
     // A page's path is a query parameter, never a path segment.
     expect(matchProxyRow('GET', '/o/acme/memory/vault/page/lessons/x.md')).toBeUndefined();
+    // The fourth call asks the existing assistants route whether the connector is on; it has its own row.
     expect(recorded.filter((c) => c.fn.startsWith('src/api/vault.ts:')).map((c) => `${c.method} ${c.path}`).sort()).toEqual([
+      'GET /me/assistants',
       'GET /o/acme/memory/vault/archive',
       'GET /o/acme/memory/vault/page?path=inc-1',
       'GET /o/acme/memory/vault/tree',

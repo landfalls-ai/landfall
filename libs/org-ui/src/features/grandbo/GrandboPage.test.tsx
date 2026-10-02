@@ -8,14 +8,24 @@
 // thought, and a thought opens its why panel. Clicks cannot be driven here (no
 // DOM), so the view and the open thought are set the way a link sets them:
 // through the host's query seam. The Playwright spec drives the real clicks.
+//
+// Feature 20261002-second-brain-vault: a fifth view, the Wiki, and two actions
+// in the toolbar (Download for Obsidian, Connect). A thought links to its wiki
+// page by title.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { orgHost } from '../../host';
 import type { GrandboEntry } from '../../api';
-import { GrandboPage, SECOND_BRAIN_VIEWS, ThoughtRow, statusTone, viewFromQuery } from './GrandboPage';
+import { GrandboPage, SECOND_BRAIN_VIEWS, ThoughtRow, statusTone, viewFromQuery, wikiHrefForThought } from './GrandboPage';
+import { P_POOL, POOL_PAGE, VAULT_TREE } from './wiki/vault.fixtures';
 import { CANARY, ENTRIES, FROM_INCIDENT, IMPROVEMENTS, NAT, OLD_CANARY, PICTURE, POOL, POOL_DETAIL } from './learning.fixtures';
 
 jest.mock('../../api', () => ({
+  ...jest.requireActual('../../api/vault'),
+  getVaultTree: jest.fn().mockResolvedValue({ generatedAt: '', org: { slug: 'acme', name: 'Acme' }, pages: [], links: [] }),
+  getVaultPage: jest.fn().mockResolvedValue(undefined),
+  downloadVaultArchive: jest.fn(),
+  getConnectorStatus: jest.fn().mockResolvedValue('unknown'),
   listVisibleMemoryEntries: jest.fn().mockResolvedValue({ entries: [], canAdminister: false }),
   correctMemoryEntry: jest.fn(),
   deleteMemoryEntry: jest.fn(),
@@ -30,7 +40,7 @@ jest.mock('../../api', () => ({
 }));
 
 function page(query: Record<string, string | undefined> = {}, seed?: (client: QueryClient) => void): string {
-  orgHost().writeQuery({ view: undefined, thought: undefined, ...query });
+  orgHost().writeQuery({ view: undefined, thought: undefined, page: undefined, find: undefined, ...query });
   const client = new QueryClient();
   seed?.(client);
   const html = renderToStaticMarkup(
@@ -38,7 +48,7 @@ function page(query: Record<string, string | undefined> = {}, seed?: (client: Qu
       <GrandboPage slug="acme" />
     </QueryClientProvider>,
   );
-  orgHost().writeQuery({ view: undefined, thought: undefined });
+  orgHost().writeQuery({ view: undefined, thought: undefined, page: undefined, find: undefined });
   return html;
 }
 
@@ -56,12 +66,13 @@ describe('statusTone', () => {
 });
 
 describe('the view toggle', () => {
-  it('is Map, List, Architecture, Improvements, in that order', () => {
-    expect(SECOND_BRAIN_VIEWS.map((v) => v.label)).toEqual(['Map', 'List', 'Architecture', 'Improvements']);
+  it('is Map, List, Wiki, Architecture, Improvements, in that order', () => {
+    expect(SECOND_BRAIN_VIEWS.map((v) => v.label)).toEqual(['Map', 'List', 'Wiki', 'Architecture', 'Improvements']);
   });
 
   it('an address picks the view; anything else is the map', () => {
     expect(viewFromQuery('list')).toBe('list');
+    expect(viewFromQuery('wiki')).toBe('wiki');
     expect(viewFromQuery('architecture')).toBe('architecture');
     expect(viewFromQuery('improvements')).toBe('improvements');
     expect(viewFromQuery(undefined)).toBe('map');
@@ -70,11 +81,11 @@ describe('the view toggle', () => {
 });
 
 describe('GrandboPage', () => {
-  it('names the page and shows the four views at once, with a skeleton while thoughts load', () => {
+  it('names the page and shows the five views at once, with a skeleton while thoughts load', () => {
     const html = page();
     expect(html).toContain('<h1 style="margin-top:6px">Company second brain</h1>');
     expect(html).toContain('aria-label="How to show the second brain"');
-    expect(html).toMatch(/aria-pressed="true">Map<\/button><button type="button" aria-pressed="false">List<\/button><button type="button" aria-pressed="false">Architecture<\/button><button type="button" aria-pressed="false">Improvements<\/button>/);
+    expect(html).toMatch(/aria-pressed="true">Map<\/button><button type="button" aria-pressed="false">List<\/button><button type="button" aria-pressed="false">Wiki<\/button><button type="button" aria-pressed="false">Architecture<\/button><button type="button" aria-pressed="false">Improvements<\/button>/);
     // SkeletonLines renders aria-hidden bars: the map is not drawn from stale or empty content.
     expect(html).toContain('aria-hidden="true"');
     expect(html).not.toContain('Mind map centred');
@@ -154,13 +165,64 @@ describe('GrandboPage', () => {
     expect(html).toContain('never applies a change');
   });
 
+  it('the Wiki view shows the page its address names, without the thoughts toolbar', () => {
+    const html = page({ view: 'wiki', page: P_POOL }, (c) => {
+      withEntries(true)(c);
+      c.setQueryData(['vault-tree', 'acme'], VAULT_TREE);
+      c.setQueryData(['vault-page', 'acme', P_POOL], POOL_PAGE);
+    });
+    expect(html).toMatch(/aria-pressed="true">Wiki</);
+    expect(html).toContain('data-testid="wiki-view"');
+    expect(html).toContain(`data-path="${P_POOL}"`);
+    expect(html).toContain('>Why panel</button>');
+    // Search, maturity chips and "Add context" belong to thoughts, not to this view.
+    expect(html).not.toContain('aria-label="Search the second brain"');
+    expect(html).not.toContain('Add context');
+    expect(html).not.toContain('Mind map centred');
+  });
+
+  it('the Wiki view does not wait for the thoughts to load', () => {
+    const html = page({ view: 'wiki' }, (c) => c.setQueryData(['vault-tree', 'acme'], VAULT_TREE));
+    expect(html).toContain('aria-label="Pages of the wiki"');
+  });
+
+  it('every view carries Download for Obsidian and Connect in the toolbar', () => {
+    for (const view of ['map', 'list', 'wiki', 'architecture', 'improvements'] as const) {
+      const html = page({ view }, withEntries());
+      expect(html).toMatch(/<div class="sb-vault-actions"><button type="button" class="ds-btn ds-btn--outline ds-btn--sm"[^>]*>Download for Obsidian<\/button><button type="button" class="ds-btn ds-btn--outline ds-btn--sm" aria-haspopup="dialog"[^>]*>Connect<\/button><\/div>/);
+      // Nothing is said about a download until there has been one, and the dialog is closed.
+      expect(html).not.toContain('vault-download-note');
+      expect(html).not.toContain('role="dialog"');
+    }
+  });
+
+  it('a list row links to the thought\'s wiki page by its title', () => {
+    const html = page({ view: 'list' }, withEntries());
+    expect(wikiHrefForThought('acme', POOL)).toBe(`/?org=1&slug=acme&tab=grandbo&view=wiki&find=${encodeURIComponent(POOL.title)}`);
+    expect(html).toContain(`<a class="sb-link sb-row-wiki" href="${wikiHrefForThought('acme', POOL).replace(/&/g, '&amp;')}" aria-label="Open wiki page: ${POOL.title}">Open wiki page</a>`);
+    expect((html.match(/>Open wiki page</g) ?? []).length).toBe(6);
+  });
+
+  it('beside the map the why panel carries the link; under a list row it does not repeat it', () => {
+    const map = page({ thought: POOL.id }, (c) => {
+      withEntries()(c);
+      c.setQueryData(['grandbo-entry', 'acme', POOL.id], POOL_DETAIL);
+    });
+    expect(map).toContain(`<a class="sb-link sb-why-wiki" href="${wikiHrefForThought('acme', POOL).replace(/&/g, '&amp;')}">Open wiki page</a>`);
+    const list = page({ view: 'list', thought: POOL.id }, (c) => {
+      withEntries()(c);
+      c.setQueryData(['grandbo-entry', 'acme', POOL.id], POOL_DETAIL);
+    });
+    expect(list).not.toContain('sb-why-wiki');
+  });
+
   it('only an administrator is offered "Add context"', () => {
     expect(page({}, withEntries(true))).toContain('Add context');
     expect(page({}, withEntries(false))).not.toContain('Add context');
   });
 
   it('carries no em dash in what a person reads', () => {
-    for (const view of ['map', 'list'] as const) expect(page({ view }, withEntries(true)).replace(/alt="[^"]*"/g, '')).not.toMatch(/[\u2013\u2014]/);
+    for (const view of ['map', 'list', 'wiki'] as const) expect(page({ view }, withEntries(true)).replace(/alt="[^"]*"/g, '')).not.toMatch(/[\u2013\u2014]/);
   });
 });
 

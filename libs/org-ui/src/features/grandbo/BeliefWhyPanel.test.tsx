@@ -195,6 +195,16 @@ describe('<BeliefWhyView> admin actions', () => {
   });
 });
 
+describe('<BeliefWhyView> and the wiki (feature 20261002-second-brain-vault)', () => {
+  it('offers "Open wiki page" when it is given the page\'s address, and nothing otherwise', () => {
+    const withLink = renderToStaticMarkup(<BeliefWhyView slug="acme" entry={POOL} detail={POOL_DETAIL} canAdminister={false} wikiHref="/?org=1&slug=acme&tab=grandbo&view=wiki&find=x" />);
+    expect(withLink).toContain('<a class="sb-link sb-why-wiki" href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;view=wiki&amp;find=x">Open wiki page</a>');
+    // It sits with the pills, before the reasoning.
+    expect(withLink.indexOf('Open wiki page')).toBeLessThan(withLink.indexOf('Why the brain believes this'));
+    expect(renderToStaticMarkup(<BeliefWhyView slug="acme" entry={POOL} detail={POOL_DETAIL} canAdminister={false} />)).not.toContain('Open wiki page');
+  });
+});
+
 describe('<BeliefWhyPanel>', () => {
   it('draws the detail the query holds', () => {
     const client = new QueryClient();

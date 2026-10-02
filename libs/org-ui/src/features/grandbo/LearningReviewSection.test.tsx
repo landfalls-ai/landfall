@@ -19,6 +19,7 @@ import {
   pollInterval,
 } from './LearningReviewSection';
 import { CANARY, INC_47, OLD_CANARY, POOL, REVIEW } from './learning.fixtures';
+import { P_INC_47, VAULT_TREE } from './wiki/vault.fixtures';
 
 const review = REVIEW.review as LearningReview;
 const text = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -236,5 +237,33 @@ describe('<LearningReviewSection>', () => {
     );
     expect(html).toContain('data-status="complete"');
     expect(html).toContain('How we got here');
+    // The wiki has not been read, so nothing is said about it.
+    expect(html).not.toContain('Open in the wiki');
+  });
+
+  it('links to the incident\'s page in the wiki when the wiki has one (feature 20261002-second-brain-vault)', () => {
+    const client = new QueryClient();
+    client.setQueryData(['learning-review', 'acme', INC_47.incidentId], REVIEW);
+    client.setQueryData(['vault-tree', 'acme'], VAULT_TREE);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <LearningReviewSection slug="acme" incident={INC_47.incidentId} />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain(`<a class="sb-link" href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;view=wiki&amp;page=${encodeURIComponent(P_INC_47)}">Open in the wiki</a>`);
+    expect(html.indexOf('Open in the wiki')).toBeLessThan(html.indexOf('How we got here'));
+  });
+
+  it('says nothing about the wiki when it holds no page for this incident, or the review is not complete', () => {
+    const client = new QueryClient();
+    client.setQueryData(['learning-review', 'acme', INC_47.incidentId], REVIEW);
+    client.setQueryData(['vault-tree', 'acme'], { ...VAULT_TREE, pages: VAULT_TREE.pages.filter((p) => p.path !== P_INC_47) });
+    const none = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <LearningReviewSection slug="acme" incident={INC_47.incidentId} />
+      </QueryClientProvider>,
+    );
+    expect(none).not.toContain('Open in the wiki');
+    expect(renderToStaticMarkup(<LearningReviewView slug="acme" learning={{ status: 'pending' }} wikiHref="/x" />)).not.toContain('Open in the wiki');
   });
 });

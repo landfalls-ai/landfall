@@ -1143,3 +1143,126 @@ input.sb-arch-search:focus-visible {
 .lr-stalled .doc-prose {
   margin: 0;
 }
+
+/* ── The vault: Download for Obsidian and Connect (feature 20261002-second-brain-vault) ── */
+.sb-vault-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.sb-row-wiki,
+.sb-why-wiki {
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.sb-why-wiki {
+  margin-left: auto;
+  align-self: center;
+}
+.sb-vault-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  border: 1px solid var(--hair);
+  border-left: 3px solid var(--acbd);
+  border-radius: 0 12px 12px 0;
+  background: var(--wl);
+  padding: 12px 16px;
+  max-width: var(--prose-max);
+}
+.sb-vault-note--failed {
+  border-left-color: var(--rd);
+}
+.sb-vault-note-title {
+  margin: 0;
+  font-size: 14px;
+}
+.sb-vault-file {
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sb-vault-steps,
+.sb-connect-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--t1);
+}
+
+.ds-modal.sb-connect-dialog {
+  max-width: 600px;
+}
+.sb-connect-dialog:focus {
+  outline: none;
+}
+.sb-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.sb-connect .sb-guide-text {
+  margin: 0;
+}
+.sb-connect-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  border-top: 1px solid var(--hair);
+  padding-top: 12px;
+}
+.sb-connect-copy {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  margin-top: 4px;
+}
+.sb-connect-copy code {
+  flex: 1;
+  min-width: 0;
+  /* The whole address and the whole command stay in sight: they wrap, never scroll. */
+  overflow-wrap: anywhere;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.sb-connect-copy .ds-btn {
+  flex: none;
+}
+.sb-connect-off {
+  margin: 0;
+  border-left: 3px solid var(--ambd);
+  border-radius: 0 8px 8px 0;
+  background: var(--amdim);
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--t1);
+}
+.sb-connect-foot {
+  justify-content: flex-end;
+}
+@media (max-width: 480px) {
+  .ds-modal-overlay:has(.sb-connect-dialog) {
+    padding: 12px;
+  }
+  .ds-modal.sb-connect-dialog {
+    max-height: calc(100vh - 24px);
+    padding: 16px 16px 18px;
+  }
+  .sb-vault-actions {
+    margin-left: 0;
+  }
+}

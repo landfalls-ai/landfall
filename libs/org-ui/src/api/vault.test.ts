@@ -2,7 +2,7 @@
 // specs/20261002-second-brain-vault/contracts/vault.md section 3. Another
 // engineer builds the server against that same file, so a path that drifts here
 // is a 404 nobody sees until the two branches meet.
-import { VaultArchiveTooLargeError, VaultPageNotFoundError, downloadVaultArchive, getVaultPage, getVaultTree, vaultArchiveName } from './vault';
+import { VaultArchiveTooLargeError, VaultPageNotFoundError, downloadVaultArchive, getConnectorStatus, getVaultPage, getVaultTree, vaultArchiveName } from './vault';
 
 const calls: Array<{ url: string; method: string }> = [];
 let answer: () => Response = () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
@@ -78,10 +78,25 @@ describe('vault api clients (contracts/vault.md section 3)', () => {
     expect(vaultArchiveName('acme', new Date('2026-10-02T23:59:00.000Z'))).toBe('acme-second-brain-2026-10-02.zip');
   });
 
+  it('learns whether the connector is on from the existing assistants route, with no route of its own', async () => {
+    answer = () => json({ assistants: [] });
+    expect(await getConnectorStatus()).toBe('on');
+    expect(calls).toEqual([{ url: 'http://org-ui.test/me/assistants', method: 'GET' }]);
+    // Switched off, the connector's routes do not exist.
+    answer = () => json({ statusCode: 404, message: 'Cannot GET /me/assistants' }, 404);
+    expect(await getConnectorStatus()).toBe('off');
+    answer = () => json({ message: 'unauthorized' }, 401);
+    // Anything else says nothing either way (a request that never arrives is
+    // retried by the shared client first, then reads the same).
+    expect(await getConnectorStatus()).toBe('unknown');
+    answer = () => json({ message: 'boom' }, 500);
+    expect(await getConnectorStatus()).toBe('unknown');
+  });
+
   it('an archive the desktop app will not carry is its own error; any other failure says its status', async () => {
     answer = () => json({ message: 'open externally', rejectedLocally: true }, 413);
     await expect(downloadVaultArchive('acme')).rejects.toBeInstanceOf(VaultArchiveTooLargeError);
     answer = () => json({ message: 'nope' }, 500);
-    await expect(downloadVaultArchive('acme')).rejects.toThrow('Download failed (500)');
+    await expect(downloadVaultArchive('acme')).rejects.toThrow('The server did not send the archive (500).');
   });
 });
