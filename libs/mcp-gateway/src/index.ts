@@ -26,6 +26,7 @@ export {
   ACK_TOOL,
   ALIAS_TOOLS,
   LOCAL_BRIDGE_WRITE_TOOLS,
+  BRAIN_PROMPTS,
   CONNECTOR_INSTRUCTIONS,
   PRESENTATION_RULES,
   isKnownTool,
@@ -129,3 +130,19 @@ export {
   type ClosedCandidateRow,
   type ClosedListArgsResult,
 } from './closed-list';
+
+// specs/20261002-second-brain-vault: the second brain's four reads (pure core).
+export {
+  parseBrainSearchArgs,
+  parseBrainChangesArgs,
+  parseBrainPathArg,
+  BRAIN_SEARCH_DEFAULT_LIMIT,
+  BRAIN_SEARCH_MAX_LIMIT,
+  BRAIN_CHANGES_DEFAULT_LIMIT,
+  BRAIN_CHANGES_MAX_LIMIT,
+  BRAIN_PATH_MAX_CHARS,
+  INVALID_BRAIN_QUERY_MESSAGE,
+  INVALID_BRAIN_SEARCH_LIMIT_MESSAGE,
+  INVALID_BRAIN_CHANGES_LIMIT_MESSAGE,
+  INVALID_BRAIN_PATH_MESSAGE,
+} from './brain';

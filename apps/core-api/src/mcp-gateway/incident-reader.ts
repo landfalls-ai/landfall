@@ -43,6 +43,11 @@ import {
   buildManagerBrief,
   pendingDecisionsNote,
   type AcknowledgementView,
+  type BrainChangesView,
+  type BrainIndexView,
+  type BrainPageMiss,
+  type BrainPageView,
+  type BrainSearchView,
   type BriefCoverage,
   type BriefOnCallSchedule,
   type ClaimLike,
@@ -87,6 +92,7 @@ import {
   NOTHING_ON_RECORD_MESSAGE,
 } from '@landfall/mcp-gateway';
 import { projectWidgets, pinnedWidgetSeqs, needsResolution } from '@landfall/widget-catalog';
+import { recentChanges, searchVault } from '@landfall/brain-vault';
 import { DashboardsService } from '../dashboards/dashboards.service';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
@@ -94,6 +100,7 @@ import { agentVisible, excludeBookkeeping, type SeqRow } from '../vetting/contex
 import { ContextPullService } from '../edge/context-pull.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { MemoryVaultService, pageOf } from '../org-memory/memory-vault.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
 import { SignalsService, catalogServes } from '../signals/signals.service';
 import { listableProposal } from '../diagnosis/beacon-suggestions';
@@ -140,6 +147,11 @@ export class McpIncidentReader implements IncidentReader {
     // signals facade the war room and every edge agent read through. Exported
     // by `SignalsModule`, which `McpGatewayModule` now imports.
     private readonly signals: SignalsService,
+    // specs/20261002-second-brain-vault: the second brain rendered as a vault.
+    // Exported by `OrgMemoryModule`, which this module already imports. The
+    // same service the Wiki view and the download read, asked here for the
+    // rendering with internal ids omitted.
+    private readonly vault: MemoryVaultService,
   ) {}
 
   /**
@@ -714,6 +726,60 @@ export class McpIncidentReader implements IncidentReader {
       byStatus: {},
       mostRecentUpdateAt: null,
     }));
+  }
+
+  // -------------------------------------------------------------------------
+  // The second brain as a vault (specs/20261002-second-brain-vault,
+  // contracts/vault.md section 4)
+  // -------------------------------------------------------------------------
+  //
+  // Four reads over ONE rendering of the organization's brain, the rendering
+  // a member downloads, made with `ids: 'omit'`: no page carries an internal
+  // id, and an identifier a quoted finding happened to contain is masked
+  // before the page is named. So what leaves here passes the dispatcher's
+  // no-raw-identifier assertion as it is; nothing is masked on the way out.
+  //
+  // The dispatcher has already refused an incident-scoped grant and validated
+  // the arguments. A page is named by its path; `entryId` and `incidentId`,
+  // which the member route returns, are never asked for here.
+
+  private brainSnapshot(scope: SessionScope) {
+    return this.vault.vault(scope.slug, scope.tenantId, { ids: 'omit' });
+  }
+
+  async brainIndex(scope: SessionScope): Promise<BrainIndexView> {
+    const snapshot = await this.brainSnapshot(scope);
+    return {
+      generatedAt: snapshot.generatedAt,
+      pages: snapshot.files.map((f) => ({ path: f.path, title: f.title, kind: f.kind, summary: f.summary })),
+      index: snapshot.files.find((f) => f.path === 'index.md')?.content ?? '',
+    };
+  }
+
+  async brainSearch(scope: SessionScope, query: string, limit: number): Promise<BrainSearchView> {
+    const snapshot = await this.brainSnapshot(scope);
+    return { results: searchVault(snapshot.files, query, limit) };
+  }
+
+  async brainRead(scope: SessionScope, path: string): Promise<BrainPageView | BrainPageMiss> {
+    const snapshot = await this.brainSnapshot(scope);
+    const page = pageOf(snapshot, path, { withIds: false });
+    if ('found' in page) return { found: false, nearest: page.nearest };
+    return {
+      path: page.path,
+      title: page.title,
+      kind: page.kind,
+      // The whole file, properties included: a client reads a lesson's
+      // maturity and its incidents from the same text a person does.
+      markdown: page.raw,
+      outgoing: page.outgoing,
+      backlinks: page.backlinks.map((b) => ({ path: b.path, title: b.title })),
+    };
+  }
+
+  async brainRecentChanges(scope: SessionScope, limit: number): Promise<BrainChangesView> {
+    const snapshot = await this.brainSnapshot(scope);
+    return { changes: recentChanges(snapshot.files, limit) };
   }
 
   // -------------------------------------------------------------------------

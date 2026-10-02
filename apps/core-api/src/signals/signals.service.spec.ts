@@ -506,7 +506,7 @@ describe('the Edge/CLI invoke route and the hosted connector answer the same rea
   it('both say "not connected" for a source the organization never connected, and refuse a connected one outside the scope in the same words', async () => {
     const room = [attachSource(1, { source: 'aws', connection: 'web-edge' }, 'AWS web-edge')];
     const { controller, req, service, registry } = buildController(room);
-    const reader = new McpIncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, service);
+    const reader = new McpIncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, service, {} as never);
     const scope = { sub: 'h1', displayName: 'Dana', kind: 'member', tenantId: TENANT_ID, slug: 'acme', orgName: 'Acme', scopes: ['mcp:read'], grantId: 'g1', incidentScope: { incidentId: 'inc-1' } };
     const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
 

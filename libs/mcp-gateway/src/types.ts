@@ -318,7 +318,13 @@ export type ReadToolName =
   // 20260906-204144-data-source-sdk (T025): the incident's source catalog and
   // one read against it, incident-scoped sessions only.
   | 'get_signal_catalog'
-  | 'query_signals';
+  | 'query_signals'
+  // specs/20261002-second-brain-vault: the Company second brain as a vault of
+  // linked pages. Organization-wide grants only, like the two memory reads.
+  | 'brain_index'
+  | 'brain_search'
+  | 'brain_read'
+  | 'brain_recent_changes';
 
 export type WriteToolName = 'acknowledge_incident';
 
@@ -568,6 +574,52 @@ export interface MemoryOverviewView {
   bySubjectType: Record<string, number>;
   byStatus: Record<string, number>;
   mostRecentUpdateAt: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// The second brain as a vault (specs/20261002-second-brain-vault,
+// contracts/vault.md section 4). Pages are named by PATH, the only handle a
+// client is given. Structurally copied here: this lib imports nothing from
+// `@landfall/brain-vault`.
+// ---------------------------------------------------------------------------
+
+/** One page of the vault, as a listing names it. */
+export interface BrainPageRef {
+  path: string;
+  title: string;
+}
+
+/** `brain_index` result: every page, and `index.md` itself as Markdown. */
+export interface BrainIndexView {
+  generatedAt: string;
+  pages: Array<{ path: string; title: string; kind: string; summary: string }>;
+  index: string;
+}
+
+/** `brain_search` result, best match first. */
+export interface BrainSearchView {
+  results: Array<{ path: string; title: string; kind: string; summary: string; snippet: string }>;
+}
+
+/** `brain_read` result for a page that exists. `markdown` is the whole file, properties included. */
+export interface BrainPageView {
+  path: string;
+  title: string;
+  kind: string;
+  markdown: string;
+  outgoing: BrainPageRef[];
+  backlinks: BrainPageRef[];
+}
+
+/** `brain_read` result for a path that names no page: the nearest pages instead. */
+export interface BrainPageMiss {
+  found: false;
+  nearest: BrainPageRef[];
+}
+
+/** `brain_recent_changes` result, newest first. */
+export interface BrainChangesView {
+  changes: Array<{ date: string; action: string; title: string; path: string }>;
 }
 
 /** Feature 054 (Story 4/7): a relevant org-memory entry as this connector may
@@ -821,6 +873,14 @@ export interface IncidentReader {
   queryMemory(scope: SessionScope, topic: string): Promise<MemoryTopicView>;
   /** Feature 081 (US2): the org-wide memory overview, counts only. */
   memoryOverview(scope: SessionScope): Promise<MemoryOverviewView>;
+  /** specs/20261002-second-brain-vault: the second brain's pages. All four
+   * are reads over ONE rendering of the brain with internal ids omitted, the
+   * same rendering a member downloads. The dispatcher has already refused an
+   * incident-scoped grant and validated the arguments. */
+  brainIndex(scope: SessionScope): Promise<BrainIndexView>;
+  brainSearch(scope: SessionScope, query: string, limit: number): Promise<BrainSearchView>;
+  brainRead(scope: SessionScope, path: string): Promise<BrainPageView | BrainPageMiss>;
+  brainRecentChanges(scope: SessionScope, limit: number): Promise<BrainChangesView>;
   /** 20260906-204144-data-source-sdk (T025): the incident-scoped source
    * catalog, from `SignalsService.listPlugins`. Read-only. */
   signalCatalog(scope: SessionScope, incident: ResolvedIncident): Promise<SignalCatalogView>;

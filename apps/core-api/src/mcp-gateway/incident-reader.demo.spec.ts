@@ -33,7 +33,7 @@ function build() {
     },
   };
   const prisma = { $transaction: async (fn: (t: unknown) => Promise<unknown>) => fn(tx) };
-  const reader = new McpIncidentReader(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+  const reader = new McpIncidentReader(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
   const scope = { sub: 'h-lee', displayName: 'Lee', kind: 'member', tenantId: TENANT, slug: 'acme', orgName: 'Acme', scopes: [], grantId: 'g1' };
   return { reader, scope, tx };
 }

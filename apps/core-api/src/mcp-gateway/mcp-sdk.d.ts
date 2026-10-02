@@ -59,6 +59,15 @@ declare module '@modelcontextprotocol/sdk/types.js' {
   export const ListResourcesRequestSchema: unknown;
   export const ReadResourceRequestSchema: unknown;
   /**
+   * specs/20261002-second-brain-vault: the two prompt schemas. The same rule
+   * as the resource schemas above: registering a handler for either REQUIRES
+   * `capabilities.prompts` to have been declared when the Server was
+   * constructed, or the SDK throws "Server does not support prompts" inside
+   * the per-request path.
+   */
+  export const ListPromptsRequestSchema: unknown;
+  export const GetPromptRequestSchema: unknown;
+  /**
    * The tools/call return shape. The SDK exports this as
    * `Infer<typeof CallToolResultSchema>`, but an ambient `declare module` shadows
    * the package's real typings entirely, so anything imported from this subpath
