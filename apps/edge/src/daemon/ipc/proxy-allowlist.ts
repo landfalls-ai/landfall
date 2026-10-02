@@ -236,6 +236,22 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('PATCH', `/o/${SLUG}/memory/${ID}`, '401', 'org-memory.ts'),
   row('DELETE', `/o/${SLUG}/memory/${ID}`, '401', 'org-memory.ts'),
   row('GET', `/o/${SLUG}/memory/${ID}/citations`, '401', 'org-memory.ts'),
+  // Feature 20261002-second-brain-learning-cycle (contracts/rest.md): the
+  // second brain explains itself. Reads, plus two writes that change nothing
+  // outside Landfall: retiring a thought (admin, the server checks) and
+  // editing an improvement's status, owner, priority or tracker link.
+  // Landfall tracks an improvement; no row here carries one out.
+  row('GET', `/o/${SLUG}/memory/entries/${ID}`, '401', 'learning.ts'),
+  row('POST', `/o/${SLUG}/memory/${ID}/retire`, '401', 'learning.ts'),
+  row('GET', `/o/${SLUG}/architecture-map/picture`, '401', 'learning.ts'),
+  row('GET', `/o/${SLUG}/architecture-map/elements/${ID}/why`, '401', 'learning.ts'),
+  row('GET', `/o/${SLUG}/architecture-map/relationships/${ID}/why`, '401', 'learning.ts'),
+  row('GET', `/o/${SLUG}/improvements`, '401', 'learning.ts'),
+  row('PATCH', `/o/${SLUG}/improvements/${ID}`, '401', 'learning.ts'),
+  // The learning review of one incident, read from its postmortem. It quotes
+  // the organization's memory and links into the second brain, so it needs the
+  // organization session like the comms reads: a guest is refused locally.
+  row('GET', `${I}/learning`, '401', 'learning.ts'),
   row('GET', `/o/${SLUG}/organization`, '401', 'organizations.ts'),
   row('GET', `/o/${SLUG}/admins`, '401', 'organizations.ts'),
   row('GET', `/o/${SLUG}/auth/methods`, '401', 'orgAuth.ts'),

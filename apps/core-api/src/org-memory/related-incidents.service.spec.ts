@@ -7,7 +7,9 @@
 import { ConflictException } from '@nestjs/common';
 import type { TimelineEvent } from '@landfall/contracts';
 import type { MemoryEntry } from '@landfall/org-memory';
+import { RelatedSuggestedPayloadSchema } from '@landfall/contracts';
 import { RelatedIncidentsService } from './related-incidents.service';
+import { beliefStatsOf, type BeliefStats } from './belief-stats';
 
 jest.mock('@landfall/persistence', () => ({
   PrismaService: class {},
@@ -52,9 +54,12 @@ interface Harness {
   append: (type: string, payload: Record<string, unknown>) => number;
   findRelevant: jest.Mock;
   upserts: unknown[];
+  /** `MemoryStore.recordCitation` calls: [tenantId, entryId, citingIncidentId, offeredVia]. */
+  recordCitation: jest.Mock;
+  beliefStats: jest.Mock;
 }
 
-function harness(opts: { entries?: MemoryEntry[]; incidentRows?: IncidentRow[] } = {}): Harness {
+function harness(opts: { entries?: MemoryEntry[]; incidentRows?: IncidentRow[]; stats?: Record<string, Partial<BeliefStats>>; beliefStatsFails?: boolean } = {}): Harness {
   const timeline: TimelineEvent[] = [];
   const append = (type: string, payload: Record<string, unknown>): number => {
     const seq = timeline.length;
@@ -77,7 +82,14 @@ function harness(opts: { entries?: MemoryEntry[]; incidentRows?: IncidentRow[] }
     }),
   };
   const findRelevant = jest.fn(async () => opts.entries ?? []);
-  const orgMemory = { findRelevant };
+  // The real derivation with no citations and no links, overridable per entry.
+  const beliefStats = jest.fn(async (_tenantId: string, entries: MemoryEntry[]) => {
+    if (opts.beliefStatsFails) throw new Error('links table unavailable');
+    return new Map(entries.map((e) => [e.id, { ...beliefStatsOf(e, [], false), ...(opts.stats?.[e.id] ?? {}) }]));
+  });
+  const orgMemory = { findRelevant, beliefStats };
+  const recordCitation = jest.fn(async () => undefined);
+  const store = { recordCitation };
   const incidentRows = opts.incidentRows ?? [];
   const upserts: unknown[] = [];
   withTenant.mockImplementation(async (_prisma: unknown, _tenantId: string, fn: (tx: unknown) => unknown) =>
@@ -94,12 +106,12 @@ function harness(opts: { entries?: MemoryEntry[]; incidentRows?: IncidentRow[] }
     }),
   );
 
-  const service = new RelatedIncidentsService(bus as never, incidents as never, {} as never, config as never, orgMemory as never);
+  const service = new RelatedIncidentsService(bus as never, incidents as never, {} as never, config as never, orgMemory as never, store as never);
   const deliver = async (event: { type: string; payload?: Record<string, unknown>; actorId?: string }): Promise<void> => {
     if (!handler) await service.onModuleInit();
     await handler!({ streamKey: `incident:${INCIDENT}`, type: event.type, tenantId: TENANT, actorId: event.actorId ?? 'u-dana', payload: event.payload ?? {} });
   };
-  return { service, timeline, deliver, append, findRelevant, upserts };
+  return { service, timeline, deliver, append, findRelevant, upserts, recordCitation, beliefStats };
 }
 
 describe('RelatedIncidentsService — related.suggested on agent.run.started (T054, FR-029)', () => {
@@ -169,6 +181,126 @@ describe('RelatedIncidentsService — related.suggested on agent.run.started (T0
   });
 });
 
+// specs/20261002-second-brain-learning-cycle (FR-025): the brain speaks up
+// when a room opens.
+describe('RelatedIncidentsService: beliefs offered beside the related incidents (FR-025)', () => {
+  const PAST_C = 'cccccccc-0000-4000-8000-000000000003';
+
+  it('offers up to three beliefs, best first, each with its derived maturity, and records each as offered at room open', async () => {
+    const entries = [
+      memoryEntry({ id: 'entry-1', title: 'pool exhaustion', summary: 'the pool runs out under load', sourceIncidentIds: [PAST_A, PAST_B, PAST_C] }),
+      memoryEntry({ id: 'entry-2', title: 'retry storms', summary: 'retries amplify load', sourceIncidentIds: [PAST_A] }),
+      memoryEntry({ id: 'entry-3', title: 'third', sourceIncidentIds: [PAST_B] }),
+      memoryEntry({ id: 'entry-4', title: 'fourth', sourceIncidentIds: [PAST_B] }),
+    ];
+    const h = harness({ entries, incidentRows: [{ id: PAST_A, number: 7, title: 'a' }, { id: PAST_B, number: 12, title: 'b' }] });
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    const suggested = h.timeline.filter((e) => e.type === 'related.suggested');
+    expect(suggested).toHaveLength(1);
+    const payload = suggested[0].payload as { beliefs: Array<Record<string, unknown>> };
+    expect(payload.beliefs).toEqual([
+      { entryId: 'entry-1', title: 'pool exhaustion', summary: 'the pool runs out under load', maturity: 'established', corroborations: 3 },
+      { entryId: 'entry-2', title: 'retry storms', summary: 'retries amplify load', maturity: 'seedling', corroborations: 1 },
+      { entryId: 'entry-3', title: 'third', summary: 'summary', maturity: 'seedling', corroborations: 1 },
+    ]);
+    // The payload is the documented shape (contracts/rest.md section 5).
+    expect(RelatedSuggestedPayloadSchema.safeParse(suggested[0].payload).success).toBe(true);
+    // Each offered belief, and only those, is on record as offered to THIS incident.
+    expect(h.recordCitation.mock.calls).toEqual([
+      [TENANT, 'entry-1', INCIDENT, 'room-open'],
+      [TENANT, 'entry-2', INCIDENT, 'room-open'],
+      [TENANT, 'entry-3', INCIDENT, 'room-open'],
+    ]);
+  });
+
+  it('appends the card for beliefs alone, when no past incident can be suggested', async () => {
+    // A hand-added belief rests on no incident, so there is no candidate.
+    const h = harness({ entries: [memoryEntry({ id: 'entry-manual', title: 'page the database owner first', sourceIncidentIds: [], createdByName: 'Dana Ops' })] });
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    const suggested = h.timeline.filter((e) => e.type === 'related.suggested');
+    expect(suggested).toHaveLength(1);
+    expect(suggested[0].payload).toEqual({
+      candidates: [],
+      beliefs: [{ entryId: 'entry-manual', title: 'page the database owner first', summary: 'summary', maturity: 'growing', corroborations: 0 }],
+    });
+  });
+
+  it('never offers architecture context, a belief that is not active, or the lesson this same incident taught', async () => {
+    const entries = [
+      memoryEntry({ id: 'arch:element:el-1', title: 'checkout-api (service)', sourceIncidentIds: [] }),
+      memoryEntry({ id: 'entry-retired', status: 'downgraded', sourceIncidentIds: [PAST_A] }),
+      memoryEntry({ id: 'entry-own', sourceIncidentIds: [INCIDENT] }),
+      memoryEntry({ id: 'entry-ok', title: 'the one that is offered', sourceIncidentIds: [PAST_A] }),
+    ];
+    const h = harness({ entries, incidentRows: [{ id: PAST_A, number: 7, title: 'a' }] });
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    const payload = h.timeline.find((e) => e.type === 'related.suggested')!.payload as { beliefs: Array<{ entryId: string }> };
+    expect(payload.beliefs.map((b) => b.entryId)).toEqual(['entry-ok']);
+    expect(h.recordCitation).toHaveBeenCalledTimes(1);
+  });
+
+  it('a card with only related incidents carries no beliefs field (the shape from before this feature)', async () => {
+    const h = harness({ entries: [memoryEntry({ id: 'entry-retired', status: 'downgraded', sourceIncidentIds: [PAST_A] })], incidentRows: [{ id: PAST_A, number: 7, title: 'a' }] });
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    const payload = h.timeline.find((e) => e.type === 'related.suggested')!.payload as Record<string, unknown>;
+    expect(Object.keys(payload)).toEqual(['candidates']);
+    expect(h.recordCitation).not.toHaveBeenCalled();
+  });
+
+  it('a second run of the same incident offers nothing again and records nothing again', async () => {
+    const h = harness({ entries: [memoryEntry({ id: 'entry-1', sourceIncidentIds: [PAST_A] })], incidentRows: [{ id: PAST_A, number: 1, title: 'past one' }] });
+
+    await h.deliver({ type: 'agent.run.started' });
+    await h.deliver({ type: 'agent.run.started' });
+
+    expect(h.timeline.filter((e) => e.type === 'related.suggested')).toHaveLength(1);
+    expect(h.recordCitation).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not record an offer when another replica put its card in the room first', async () => {
+    const h = harness({ entries: [memoryEntry({ id: 'entry-1', sourceIncidentIds: [PAST_A] })], incidentRows: [{ id: PAST_A, number: 1, title: 'past one' }] });
+    // The other replica's card lands between this one's first read and its append.
+    let reads = 0;
+    const incidents = (h.service as unknown as { incidents: { getTimeline: jest.Mock } }).incidents;
+    incidents.getTimeline.mockImplementation(async () => {
+      reads += 1;
+      if (reads === 2) h.append('related.suggested', { candidates: [] });
+      return [...h.timeline];
+    });
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    expect(h.timeline.filter((e) => e.type === 'related.suggested')).toHaveLength(1);
+    expect(h.recordCitation).not.toHaveBeenCalled();
+  });
+
+  it('still offers the beliefs, as seedlings, when the derived stats cannot be read', async () => {
+    const h = harness({ entries: [memoryEntry({ id: 'entry-1', sourceIncidentIds: [PAST_A, PAST_B] })], incidentRows: [{ id: PAST_A, number: 1, title: 'a' }], beliefStatsFails: true });
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    const payload = h.timeline.find((e) => e.type === 'related.suggested')!.payload as { beliefs: Array<Record<string, unknown>> };
+    expect(payload.beliefs).toEqual([expect.objectContaining({ entryId: 'entry-1', maturity: 'seedling', corroborations: 2 })]);
+  });
+
+  it('clips a long belief summary so the card stays a card', async () => {
+    const h = harness({ entries: [memoryEntry({ id: 'entry-1', summary: 'x'.repeat(900), sourceIncidentIds: [PAST_A] })], incidentRows: [{ id: PAST_A, number: 1, title: 'a' }] });
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    const payload = h.timeline.find((e) => e.type === 'related.suggested')!.payload as { beliefs: Array<{ summary: string }> };
+    expect(payload.beliefs[0].summary).toHaveLength(400);
+  });
+});
+
 describe('RelatedIncidentsService — related.judged upserts related_incident_judgments (T054)', () => {
   it('upserts keyed on tenant/investigated-incident/candidate/actor, mapping payload.incidentId to the candidate column', async () => {
     const h = harness();
@@ -204,5 +336,47 @@ describe('RelatedIncidentsService — related.judged upserts related_incident_ju
     await h.deliver({ type: 'related.judged', payload: { suggestedSeq: 0, incidentId: PAST_A, verdict: 'maybe' }, actorId: 'u-dana' }); // bad verdict
 
     expect(h.upserts).toHaveLength(0);
+  });
+});
+
+// Review round 2026-10-02 (R10): a demo or practice room is offered no belief
+// and records no use, by the same predicate the learning pass skips it with.
+describe('RelatedIncidentsService: a synthetic room (R10)', () => {
+  const entries = [
+    memoryEntry({ id: 'entry-1', title: 'pool exhaustion', sourceIncidentIds: [PAST_A] }),
+    memoryEntry({ id: 'entry-manual', title: 'page the database owner first', sourceIncidentIds: [], createdByName: 'Dana Ops' }),
+  ];
+
+  it.each([
+    ['a demo.marked marker', (h: Harness) => { h.append('incident.opened', { title: 'demo' }); h.append('demo.marked', { synthetic: true, practice: true }); }],
+    ['a seq-0 incident.triggered that says synthetic, before any marker lands', (h: Harness) => { h.append('incident.triggered', { title: 'sandbox', synthetic: true }); }],
+  ])('with %s: still suggests related incidents, offers no beliefs and records no citation', async (_name, mark) => {
+    const h = harness({ entries, incidentRows: [{ id: PAST_A, number: 7, title: 'a' }] });
+    mark(h);
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    const suggested = h.timeline.filter((e) => e.type === 'related.suggested');
+    expect(suggested).toHaveLength(1);
+    const payload = suggested[0].payload as { candidates: unknown[]; beliefs?: unknown[] };
+    expect(payload.candidates).toHaveLength(1);
+    expect(payload).not.toHaveProperty('beliefs');
+    expect(h.recordCitation).not.toHaveBeenCalled();
+    expect(h.beliefStats).not.toHaveBeenCalled();
+  });
+
+  it('appends no card at all when beliefs were the only thing there was to show', async () => {
+    const h = harness({ entries: [entries[1]] });
+    h.append('incident.triggered', { title: 'sandbox', synthetic: true });
+    await h.deliver({ type: 'agent.run.started' });
+    expect(h.timeline.filter((e) => e.type === 'related.suggested')).toEqual([]);
+    expect(h.recordCitation).not.toHaveBeenCalled();
+  });
+
+  it('a real room whose trigger merely carries synthetic: false is offered beliefs as usual', async () => {
+    const h = harness({ entries, incidentRows: [{ id: PAST_A, number: 7, title: 'a' }] });
+    h.append('incident.triggered', { title: 'real', synthetic: false });
+    await h.deliver({ type: 'agent.run.started' });
+    expect(h.recordCitation).toHaveBeenCalledTimes(2);
   });
 });

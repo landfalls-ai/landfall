@@ -20,7 +20,12 @@ export type ArchitectureExternalKind = 'managed' | 'saas';
  * not the sibling auto-mapping feature's own '-'-separated spelling (M8). */
 export type ArchitectureRelationshipType = 'depends_on';
 
-export type ArchitectureSourceOrigin = 'upload' | 'derived';
+/** `incident`: what one finished incident revealed
+ * (specs/20261002-second-brain-learning-cycle, FR-017). One source per
+ * incident, the same way `derived` has one per connection. An element or a
+ * relationship whose every source is an incident is an ASSUMPTION, drawn
+ * differently from one known from inventory or a document. */
+export type ArchitectureSourceOrigin = 'upload' | 'derived' | 'incident';
 
 export type ArchitectureSourceStatus =
   | 'pending'
@@ -39,12 +44,16 @@ export type ArchitectureEventType =
   | 'element.conflict_flagged'
   | 'element.deleted'
   | 'element.attestation_stale'
+  // An incident's learning pass saw this element again: evidence was added
+  // and `lastObservedAt` moved, nothing else (FR-018).
+  | 'element.observed'
   | 'relationship.created'
   | 'relationship.revised'
   | 'relationship.corrected'
   | 'relationship.conflict_flagged'
   | 'relationship.deleted'
-  | 'relationship.attestation_stale';
+  | 'relationship.attestation_stale'
+  | 'relationship.observed';
 
 export type ArchitectureNodeStatus = 'active' | 'conflicted' | 'deleted';
 
@@ -70,6 +79,8 @@ export interface ArchitectureSource {
   supersedesSourceId: string | null;
   connectionId: string | null;
   integrationId: string | null;
+  /** Set only for `origin: 'incident'`: the incident this source stands for. */
+  incidentId: string | null;
   uploadedByUserId: string | null;
   uploadedByName: string | null;
   createdAt: string;
@@ -143,5 +154,27 @@ export interface ArchitectureConflict {
   status: ArchitectureConflictStatus;
   resolvedByUserId: string | null;
   resolvedAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * Why a resource or a dependency is believed
+ * (specs/20261002-second-brain-learning-cycle, FR-017/FR-020): one admitted
+ * finding of one incident, quoted by the host, with the reasoning that tied
+ * it to the target. Append-only; unique per target, incident and finding.
+ */
+export interface ArchitectureEvidence {
+  id: string;
+  tenantId: string;
+  targetType: ArchitectureTargetType;
+  targetId: string;
+  incidentId: string;
+  /** The finding's seq on that incident's timeline. */
+  seq: number;
+  quote: string;
+  reasoning: string;
+  sourceId: string | null;
+  /** When the finding was stated. */
+  at: string;
   createdAt: string;
 }

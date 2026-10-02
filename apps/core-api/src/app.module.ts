@@ -62,6 +62,7 @@ import { SelfMonitoringModule } from './selfmon/selfmon.module';
 import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
+import { ImprovementsModule } from './improvements/improvements.module';
 import { ArchitectureMapModule } from './architecture-map/architecture-map.module';
 import { VendorStatusModule } from './vendor-status/vendor-status.module';
 import { HeartbeatsModule } from './heartbeats/heartbeats.module';
@@ -189,6 +190,10 @@ import { InstructionsModule } from './instructions/instructions.module';
     // closes the loop between incidents (extraction on close, downgrade
     // detection, admin view/correct/delete, Edge Bridge history + summary).
     OrgMemoryModule,
+    // specs/20261002-second-brain-learning-cycle: the Improvements list
+    // (GET/PATCH /o/:slug/improvements). Listed explicitly, like every module
+    // here, though OrgMemoryModule also imports it for the learning pass.
+    ImprovementsModule,
     // specs/20260825-architecture-map: explicit direct import (not relied on
     // transitively via OrgMemoryModule) matching this codebase's own
     // "list every module explicitly" convention (see OrgMemoryModule itself).

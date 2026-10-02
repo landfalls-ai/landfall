@@ -227,9 +227,23 @@ export const RelatedCandidateSchema = z.object({
 });
 export type RelatedCandidate = z.infer<typeof RelatedCandidateSchema>;
 
-/** `related.suggested` — at most three candidates from the retriever. */
+/** A belief the organization memory offers when a room opens
+ * (specs/20261002-second-brain-learning-cycle, FR-025). */
+export const RelatedBeliefSchema = z.object({
+  entryId: z.string().min(1),
+  title: z.string(),
+  summary: z.string(),
+  maturity: z.enum(['seedling', 'growing', 'established', 'retired']),
+  corroborations: z.number().int().nonnegative(),
+});
+export type RelatedBelief = z.infer<typeof RelatedBeliefSchema>;
+
+/** `related.suggested`: at most three candidates from the retriever, and
+ * since 20261002 at most three relevant beliefs beside them (optional, so a
+ * row written before that still parses). */
 export const RelatedSuggestedPayloadSchema = z.object({
   candidates: z.array(RelatedCandidateSchema).max(3),
+  beliefs: z.array(RelatedBeliefSchema).max(3).optional(),
 });
 export type RelatedSuggestedPayload = z.infer<typeof RelatedSuggestedPayloadSchema>;
 

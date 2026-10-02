@@ -92,6 +92,13 @@ export interface DiagnosisEngine {
     elements: Array<{ elementType: string; elementKey: string; title: string; summary: string; externalKind?: string }>;
     relationships: Array<{ fromElementKey: string; toElementKey: string }>;
   }>;
+  // specs/20261002-second-brain-learning-cycle: the learning pass's one model
+  // call (single turn, no tools, structured output). `input` is the record
+  // the host built and is passed to the model as one untrusted-data block.
+  // The result is a DRAFT in the shape of contracts/rest.md section 6; it is
+  // typed `unknown` on purpose, so no caller can use it before
+  // `validateLearningDraft` has checked it against what was shown.
+  synthesizeLearningReview: (model: unknown, input: Record<string, unknown>, opts?: { cancelSignal?: AbortSignal }) => Promise<unknown>;
 }
 
 let cached: Promise<DiagnosisEngine> | null = null;

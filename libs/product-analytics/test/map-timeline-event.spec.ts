@@ -220,6 +220,16 @@ describe('mapTimelineEvent', () => {
       expect(mapTimelineEvent(human('related.judged', { suggestedSeq: 3, incidentId: 'i1', verdict: 'not_related' }), CTX)).toEqual({ event: 'related.judged', props: { verdict: 'not_related', is_demo: false }, userId: 'user-9' });
     });
 
+    it('what the memory learned carries counts and who drafted it, never a lesson title', () => {
+      const out = mapTimelineEvent(
+        ev({ type: 'memory.learned', actorType: 'system', actorId: 'system:learning', payload: { closeSeq: 9, reviewId: 'r1', generatedBy: 'model', lessons: [{ entryId: 'e1', title: 'secret lesson', lens: 'stability', outcome: 'new' }], architecture: { elements: 1, relationships: 0 }, improvements: 2 } }),
+        CTX,
+      );
+      expect(out).toEqual({ event: 'memory.learned', props: { lesson_count: 1, improvement_count: 2, generated_by: 'model', is_demo: false }, userId: null });
+      expect(JSON.stringify(out)).not.toContain('secret lesson');
+      expect(mapTimelineEvent(ev({ type: 'memory.learned', actorType: 'system', actorId: 'system:learning', payload: { generatedBy: 'a person' } }), CTX)?.props).toEqual({ lesson_count: 0, improvement_count: 0, generated_by: 'unknown', is_demo: false });
+    });
+
     it('a change card carries counts and the closed mapping status, never a commit message or a repo', () => {
       const out = mapTimelineEvent(
         ev({ type: 'changes.observed', actorType: 'system', actorId: 'core-api', payload: { repo: { owner: 'secret-org', repo: 'r' }, window: { since: 'a', until: 'b' }, commits: [{ sha: '1', message: 'secret message', url: 'u', at: 't' }], pulls: [], mappingStatus: 'pending-confirmation' } }),
@@ -229,7 +239,7 @@ describe('mapTimelineEvent', () => {
       expect(JSON.stringify(out)).not.toContain('secret');
     });
 
-    it.each(['context.attached', 'context.detached', 'steer.recorded', 'beacon.listening.changed', 'chat.reaction', 'agent.step', 'memory.proposed', 'memory.proposal.decided', 'related.suggested', 'related.judged', 'changes.observed', 'repo.mapping.confirmed'])(
+    it.each(['context.attached', 'context.detached', 'steer.recorded', 'beacon.listening.changed', 'chat.reaction', 'agent.step', 'memory.proposed', 'memory.proposal.decided', 'related.suggested', 'related.judged', 'changes.observed', 'repo.mapping.confirmed', 'memory.learned'])(
       '%s is mapped (never dropped) and carries the demo flag',
       (type) => {
         const out = mapTimelineEvent(ev({ type, payload: {} }), { ...CTX, isDemo: true });

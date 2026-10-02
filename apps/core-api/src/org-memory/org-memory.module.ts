@@ -29,12 +29,18 @@ import type { EmbeddingProvider } from '@landfall/org-memory';
 // NOT import this module back (it has its own private EMBEDDING_PROVIDER
 // binding), so this stays one-directional — no cycle.
 import { ArchitectureMapModule } from '../architecture-map/architecture-map.module';
+import { ImprovementsModule } from '../improvements/improvements.module';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { VettingModule } from '../vetting/vetting.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { OrgMemoryRepository } from './org-memory.repository';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import { OrgMemoryExtractionService } from './org-memory-extraction.service';
+import { OrgLearningService } from './org-learning.service';
+import { OrgLearningController } from './org-learning.controller';
+import { OrgLearningRecoverySweep } from './org-learning-recovery.sweep';
+import { LearningReviewStore } from './learning-review.store';
+import { MemoryEntryPresenter } from './memory-entry-presenter';
 import { MemoryProposalService } from './memory-proposal.service';
 import { RelatedIncidentsService } from './related-incidents.service';
 import { OrgMemoryDowngradeService } from './org-memory-downgrade.service';
@@ -51,8 +57,11 @@ import { ZepMemoryRetriever } from './zep/zep-memory-retriever';
 import { ZepMemoryStore } from './zep/zep-memory-store';
 
 @Module({
-  imports: [IncidentsModule, VettingModule, ArchitectureMapModule],
-  controllers: [OrgMemoryAdminController, OrgMemoryIncidentHistoryController, OrgMemorySummaryController],
+  // ImprovementsModule (specs/20261002-second-brain-learning-cycle): the
+  // learning pass writes each recommendation of a review as a tracked
+  // improvement. One-directional: that module imports nothing from this one.
+  imports: [IncidentsModule, VettingModule, ArchitectureMapModule, ImprovementsModule],
+  controllers: [OrgMemoryAdminController, OrgMemoryIncidentHistoryController, OrgMemorySummaryController, OrgLearningController],
   providers: [
     // The production default (today's behaviour) — always constructed: the
     // Zep backend composes the Postgres store for its citation side table.
@@ -76,6 +85,13 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
     { provide: MEMORY_STORE, useFactory: (b: MemoryBackend) => b.store, inject: [MEMORY_BACKEND] },
     { provide: MEMORY_RETRIEVER, useFactory: (b: MemoryBackend) => b.retriever, inject: [MEMORY_BACKEND] },
     OrgMemoryReadService,
+    // specs/20261002-second-brain-learning-cycle: what the routes return for a
+    // belief (list item and "why"), the stored review of one close, and the
+    // learning pass itself. Registered BEFORE the extraction reactor, which
+    // is its only trigger and injects it.
+    MemoryEntryPresenter,
+    LearningReviewStore,
+    OrgLearningService,
     OrgMemoryExtractionService,
     // specs/20260921-101054-war-room-chat-context (T052b): the reactor that
     // turns a `memory.proposal.decided` (from either this service's own
@@ -91,6 +107,11 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
     // proximity to its sibling org-memory reactors.
     RelatedIncidentsService,
     OrgMemoryDowngradeService,
+    // Review round 2026-10-02 (R4): a scheduled job (ScheduledJobRegistry,
+    // owned by `sweeps`) that finishes learning passes which started and
+    // never completed. Without it a failed pass waited for another event on
+    // an incident nobody posts to any more.
+    OrgLearningRecoverySweep,
     // Feature 20260904-095747 (FR-019): registered AFTER the two reactors so
     // its `onModuleInit` runs after the extraction subscriber's; it is a
     // one-pass, idempotent-by-state sweep, not a subscriber.

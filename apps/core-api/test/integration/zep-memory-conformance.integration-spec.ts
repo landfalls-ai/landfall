@@ -81,6 +81,9 @@ describeWithKey('Zep memory implementations (conformance on Zep Cloud; needs ZEP
     freshTenant,
     admittedRef: () => ({ incidentId: randomUUID(), seq: ++seq }),
     unadmittedRef: () => ({ incidentId: randomUUID(), seq: ++seq }),
+    // Zep stores entry states, not events: `listEvents` answers empty, and the
+    // battery's history assertions are skipped (20261002).
+    keepsHistory: false,
   };
 
   runMemoryConformance(() => harness);

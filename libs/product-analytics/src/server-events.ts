@@ -76,6 +76,10 @@ export const SERVER_EVENT_NAMES = [
   'related.judged', // timeline `related.judged`
   'changes.observed', // timeline `changes.observed`
   'repo.mapping_confirmed', // timeline `repo.mapping.confirmed`
+  // specs/20261002-second-brain-learning-cycle: what the organization memory
+  // learned from one close of an incident. Server-owned by construction (the
+  // learning pass appends it in-process; no client can post one).
+  'memory.learned', // timeline `memory.learned`
 ] as const;
 
 export type ServerEventName = (typeof SERVER_EVENT_NAMES)[number];
@@ -155,6 +159,8 @@ export interface ServerEventPropsMap {
   'related.judged': { verdict: RelatedVerdict; is_demo: boolean };
   'changes.observed': { commit_count: number; pull_count: number; mapping_status: MappingStatus; is_demo: boolean };
   'repo.mapping_confirmed': { is_demo: boolean };
+  /** Counts and one closed vocabulary only: never a lesson's words. */
+  'memory.learned': { lesson_count: number; improvement_count: number; generated_by: LearningGeneratedBy; is_demo: boolean };
 }
 
 export type AttachmentKind = 'repo' | 'component' | 'source' | 'window' | 'artifact' | 'past_incident' | 'unknown';
@@ -163,6 +169,7 @@ export type MemoryProposalOrigin = 'resolution' | 'agent' | 'unknown';
 export type MemoryProposalDecision = 'accepted' | 'edited' | 'rejected' | 'unknown';
 export type RelatedVerdict = 'related' | 'not_related' | 'unknown';
 export type MappingStatus = 'confirmed' | 'pending-confirmation' | 'manual' | 'attached' | 'unknown';
+export type LearningGeneratedBy = 'model' | 'fallback' | 'unknown';
 
 export type AllowedServerProps<E extends ServerEventName> = ServerEventPropsMap[E];
 
@@ -198,4 +205,5 @@ export const SERVER_EVENT_PROPS: Record<ServerEventName, readonly string[]> = {
   'related.judged': ['verdict', 'is_demo'],
   'changes.observed': ['commit_count', 'pull_count', 'mapping_status', 'is_demo'],
   'repo.mapping_confirmed': ['is_demo'],
+  'memory.learned': ['lesson_count', 'improvement_count', 'generated_by', 'is_demo'],
 };

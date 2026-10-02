@@ -15,7 +15,10 @@
 //
 // The page draws what these return and nothing else, so both are unit-tested.
 
-import type { GrandboEntry, MemorySubjectType } from '../../api';
+import type { GrandboEntry, Maturity, MemorySubjectType } from '../../api';
+import { incidentLabel, isRetired, learned } from './belief';
+
+export { incidentLabel };
 
 export type MapNodeKind = 'root' | 'category' | 'subject' | 'thought' | 'incident' | 'more';
 
@@ -30,6 +33,10 @@ export interface MapNode {
   children: MapNode[];
   /** The memory entry, on a thought. */
   entry?: GrandboEntry;
+  /** On a thought: how far the brain trusts it (seedling, growing, established, retired). */
+  maturity?: Maturity;
+  /** On a thought: another thought contradicts it. */
+  contested?: boolean;
   /** The incident, on an incident node. */
   incidentId?: string;
   /** On a "+N more" node: the node to focus to see the rest. */
@@ -52,13 +59,6 @@ const categoryId = (c: MemorySubjectType): string => `category:${c}`;
 const subjectId = (c: MemorySubjectType, key: string): string => `subject:${c}:${key}`;
 export const thoughtId = (entryId: string): string => `thought:${entryId}`;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
-
-/** An incident's name as a person would say it. Old incidents have no display id and carry their raw id. */
-export function incidentLabel(displayId: string): string {
-  return UUID.test(displayId) ? `Incident ${displayId.slice(0, 8)}` : displayId;
-}
-
 /**
  * What a subject is called on the map. Entries filed under the incident they came
  * from carry a machine key (`incident-<uuid>`); the incident's display id reads
@@ -71,10 +71,35 @@ export function subjectLabel(entry: GrandboEntry): string {
   return entry.subjectKey;
 }
 
-/** How strongly two thoughts are connected: a shared source incident, the same subject, shared tags. */
+const INCIDENT_KEY = /^incident-/i;
+const ANY_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * The heading a thought is listed under. The same naming the map uses: a
+ * thought filed under the incident it came from reads "From an incident" with
+ * that incident's name, never its machine key (`incident-<uuid>`), and no
+ * heading ever prints a raw id.
+ */
+export function listGroupLabel(entry: GrandboEntry): string {
+  if (entry.subjectType === 'other' && INCIDENT_KEY.test(entry.subjectKey)) {
+    const source = entry.sourceIncidents[0];
+    return source ? `From an incident: ${incidentLabel(source.incidentDisplayId)}` : 'From an incident';
+  }
+  const key = entry.subjectKey.replace(ANY_UUID, (id) => id.slice(0, 8));
+  return `${entry.subjectType === 'other' ? 'Other' : entry.subjectType}: ${key}`;
+}
+
+/**
+ * How strongly two thoughts are connected. A real link counts most: the list
+ * says when one thought replaced another (`supersededBy`), and that pair always
+ * leads the related ring. The list carries no other links (a thought's full set
+ * is in its why panel), so the rest is what the two have in common: a shared
+ * source incident, the same subject, shared tags.
+ */
 export function relatedness(a: GrandboEntry, b: GrandboEntry): number {
   if (a.id === b.id) return 0;
   let score = 0;
+  if (a.supersededBy === b.id || b.supersededBy === a.id) score += 10;
   const incidents = new Set(a.sourceIncidents.map((s) => s.incidentId));
   if (b.sourceIncidents.some((s) => incidents.has(s.incidentId))) score += 3;
   if (a.subjectType === b.subjectType && a.subjectKey === b.subjectKey) score += 2;
@@ -100,13 +125,24 @@ function thoughtNode(entry: GrandboEntry, all: readonly GrandboEntry[]): MapNode
   }
   for (const other of relatedThoughts(entry, all)) {
     // A related thought is a way across the map, not a subtree: focusing it re-centres on that thought.
-    children.push({ id: `related:${entry.id}:${other.id}`, kind: 'thought', label: other.title, count: 1, category: other.subjectType, entry: other, targetId: thoughtId(other.id), children: [] });
+    children.push({ id: `related:${entry.id}:${other.id}`, kind: 'thought', label: other.title, count: 1, category: other.subjectType, entry: other, ...trust(other), targetId: thoughtId(other.id), children: [] });
   }
-  return { id: thoughtId(entry.id), kind: 'thought', label: entry.title, count: 1, category: entry.subjectType, entry, children };
+  return { id: thoughtId(entry.id), kind: 'thought', label: entry.title, count: 1, category: entry.subjectType, entry, ...trust(entry), children };
+}
+
+function trust(entry: GrandboEntry): { maturity: Maturity; contested: boolean } {
+  const l = learned(entry);
+  return { maturity: l.maturity, contested: l.contested };
+}
+
+export interface MindMapOptions {
+  /** Retired thoughts are left off the map unless this is set: the map is what the brain holds now. */
+  includeRetired?: boolean;
 }
 
 /** The whole tree. `rootLabel` is the organization's name. */
-export function buildMindMap(entries: readonly GrandboEntry[], rootLabel: string): MapNode {
+export function buildMindMap(all: readonly GrandboEntry[], rootLabel: string, options: MindMapOptions = {}): MapNode {
+  const entries = options.includeRetired ? all : all.filter((e) => !isRetired(e));
   const categories: MapNode[] = [];
   for (const category of CATEGORY_ORDER) {
     const inCategory = entries.filter((e) => e.subjectType === category);

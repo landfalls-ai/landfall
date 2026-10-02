@@ -654,6 +654,49 @@ export const configSchema = z.object({
   ORG_MEMORY_BACKEND: z.enum(['postgres', 'memory', 'zep']).default('postgres'),
   ZEP_API_KEY: z.string().default(''),
 
+  /** specs/20261002-second-brain-learning-cycle (FR-027). Whether the
+   *  organization memory learns from an incident when it is resolved. On by
+   *  default: learning is autonomous, with no accept step, and a person
+   *  corrects afterwards (operator decision 2026-10-02, which reverses the
+   *  propose-then-accept rule of 2026-09-21). `'false'` turns the pass off for
+   *  the deployment; nothing is learned and nothing is proposed. */
+  ORG_LEARNING_ENABLED: z.string().default('true'),
+  /** Whether the pass drafts with the investigator's model (`'true'`), or only
+   *  ever stores the admitted findings as stated (`'false'`). Separate from
+   *  the switch above so a deployment can keep learning with no model in the
+   *  loop. The deterministic path is also what a failed or timed-out model
+   *  call falls back to, and what MODEL_PROVIDER=memory always uses. */
+  ORG_LEARNING_USE_MODEL: z.string().default('true'),
+  /** The largest cosine distance at which the host treats a new lesson as the
+   *  same as an existing one about the same subject, when the model named no
+   *  relation between them (review round 2026-10-02, L3). A number in (0, 1];
+   *  smaller is stricter. A matched lesson corroborates the existing one
+   *  instead of becoming a second entry beside it. */
+  ORG_LEARNING_MERGE_DISTANCE: z
+    .string()
+    .default('0.25')
+    .transform((raw, ctx) => {
+      const n = Number(raw);
+      if (raw.trim() === '' || !Number.isFinite(n) || n <= 0 || n > 1) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'ORG_LEARNING_MERGE_DISTANCE must be a number greater than 0 and at most 1' });
+        return z.NEVER;
+      }
+      return n;
+    }),
+  /** How long the pass waits for the model's single turn before it falls back.
+   *  Milliseconds, a positive integer. */
+  ORG_LEARNING_MODEL_TIMEOUT_MS: z
+    .string()
+    .default('120000')
+    .transform((raw, ctx) => {
+      const n = Number(raw);
+      if (!/^\d+$/.test(raw.trim()) || !Number.isFinite(n) || n <= 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'ORG_LEARNING_MODEL_TIMEOUT_MS must be a positive integer (ms)' });
+        return z.NEVER;
+      }
+      return n;
+    }),
+
   /** Phase 2 — the process-level default on-call provider; a tenant's configured
    *  integration overrides it per request. `pagerduty` = today's only provider. */
   ONCALL_PROVIDER: z.enum(['pagerduty', 'memory']).default('pagerduty'),

@@ -151,3 +151,38 @@ describe('config.schema — session secret on a deployed environment', () => {
     expect(cfg.AUTH_SESSION_SECRET).toBe('s'.repeat(48));
   });
 });
+
+// specs/20261002-second-brain-learning-cycle (FR-027). Learning is on by
+// default and has no accept step: a deliberate reversal of the 2026-09-21
+// propose-then-accept rule, asserted here so a future reader sees it was a
+// decision, not drift.
+describe('config.schema: the learning pass (20261002, FR-027)', () => {
+  it('ORG_LEARNING_ENABLED and ORG_LEARNING_USE_MODEL default to "true" and can each be switched off', () => {
+    const defaults = validate({ ...BASE_ENV });
+    expect(defaults.ORG_LEARNING_ENABLED).toBe('true');
+    expect(defaults.ORG_LEARNING_USE_MODEL).toBe('true');
+    const off = validate({ ...BASE_ENV, ORG_LEARNING_ENABLED: 'false', ORG_LEARNING_USE_MODEL: 'false' });
+    expect(off.ORG_LEARNING_ENABLED).toBe('false');
+    expect(off.ORG_LEARNING_USE_MODEL).toBe('false');
+  });
+
+  it('ORG_LEARNING_MODEL_TIMEOUT_MS defaults to 120000 and parses a positive integer', () => {
+    expect(validate({ ...BASE_ENV }).ORG_LEARNING_MODEL_TIMEOUT_MS).toBe(120_000);
+    expect(validate({ ...BASE_ENV, ORG_LEARNING_MODEL_TIMEOUT_MS: '30000' }).ORG_LEARNING_MODEL_TIMEOUT_MS).toBe(30_000);
+  });
+
+  it('ORG_LEARNING_MERGE_DISTANCE defaults to 0.25 and accepts a number in (0, 1]', () => {
+    expect(validate({ ...BASE_ENV }).ORG_LEARNING_MERGE_DISTANCE).toBe(0.25);
+    expect(validate({ ...BASE_ENV, ORG_LEARNING_MERGE_DISTANCE: '0.1' }).ORG_LEARNING_MERGE_DISTANCE).toBe(0.1);
+    expect(validate({ ...BASE_ENV, ORG_LEARNING_MERGE_DISTANCE: '1' }).ORG_LEARNING_MERGE_DISTANCE).toBe(1);
+    for (const bad of ['0', '-0.2', '1.5', 'near', '']) {
+      expect(() => validate({ ...BASE_ENV, ORG_LEARNING_MERGE_DISTANCE: bad })).toThrow(/ORG_LEARNING_MERGE_DISTANCE/);
+    }
+  });
+
+  it('ORG_LEARNING_MODEL_TIMEOUT_MS rejects zero, a negative, a fractional or a non-numeric value', () => {
+    for (const bad of ['0', '-1', '1.5', 'soon']) {
+      expect(() => validate({ ...BASE_ENV, ORG_LEARNING_MODEL_TIMEOUT_MS: bad })).toThrow(/ORG_LEARNING_MODEL_TIMEOUT_MS/);
+    }
+  });
+});
