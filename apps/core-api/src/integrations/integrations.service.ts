@@ -647,6 +647,14 @@ export class IntegrationsService {
        * an auto-seeded sandbox is not a customer connecting telemetry, and
        * counting it would credit every signup with activation. */
       seededByPlatform?: boolean;
+      /**
+       * Demo sandbox (specs/20261002-124029-practice-rooms): store this connection
+       * as one that exists for a single incident room. It is left out of every
+       * organization-level listing and is not "the organization connecting
+       * telemetry": no activation event, and no `integration.connected` on the
+       * bus, which would start an architecture mapping pass over a sandbox.
+       */
+      scopeIncidentId?: string;
     } = {},
   ) {
     const tenantId = await this.tenantId(slug);
@@ -671,6 +679,7 @@ export class IntegrationsService {
       label?: string;
       actorUserId?: string | null;
       seededByPlatform?: boolean;
+      scopeIncidentId?: string;
     } = {},
   ) {
     const adapter = this.registry.get(id);
@@ -762,7 +771,15 @@ export class IntegrationsService {
       secretKeys: Object.keys(secrets),
       secrets,
       configuredAt: new Date().toISOString(),
+      ...(options.scopeIncidentId ? { scopeIncidentId: options.scopeIncidentId } : {}),
     });
+
+    // Demo sandbox: a room-scoped connection is the product's own write for one
+    // demo room. It is not an organization connecting telemetry, so neither the
+    // activation event nor the bus event below fires for it.
+    if (options.scopeIncidentId) {
+      return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };
+    }
 
     // 2026-08-17 activation instrumentation. Fired only AFTER the save, and,
     // for the telemetry/cloud providers, after the provider itself verified the

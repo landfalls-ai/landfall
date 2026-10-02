@@ -981,6 +981,33 @@ export class TriggersService {
     return rows.length > 0 ? rows[0].incident_id : null;
   }
 
+  /**
+   * Open a Demo sandbox room (specs/20261002-124029-practice-rooms) from the alert
+   * its scenario raises. A thin wrapper over {@link ingest}, the same core every
+   * other entry point ends in, so a demo room is a real incident with a real
+   * `incident.triggered` at seq 0. It is its own entry point for three reasons:
+   *
+   *   - NOT `ingestAutomated`: that one is suppressible, so a maintenance window
+   *     could swallow a demo a person just asked for (`suppressible: false` here),
+   *     and it runs the dedup decision, which a demo has no use for (the alarm ARN
+   *     carries the run's own account id, so it could never match a real alarm).
+   *   - Beacon is not started here. The caller marks the room as a demo first and
+   *     launches the investigation itself, whatever `DIAGNOSIS_AUTOSTART` says.
+   *   - `afterCreate` runs INSIDE the incident's creation transaction, which is
+   *     where the caller points its room-scoped connection at the new incident, so
+   *     that connection exists from the instant the incident does.
+   *
+   * The actor is the alert's source and the credential path is `internal`: no
+   * token or session admitted this trigger, the product raised it itself.
+   */
+  async ingestPractice(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    afterCreate: (incidentId: string, tx: Prisma.TransactionClient) => Promise<unknown>,
+  ): Promise<TriggerResult> {
+    return this.ingest(normalized, org, normalized.source, 'internal', false, normalized.externalRef, afterCreate, undefined, false);
+  }
+
   /** Ingest a manual (session) trigger and seed an incident. */
   async ingestManual(
     body: Parameters<typeof normalizeManual>[0],
