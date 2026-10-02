@@ -454,7 +454,11 @@ export function runMemoryConformance(getHarness: () => Promise<MemoryConformance
       const after = (await h.store.getById(tenant, entry.id))!;
       expect(after.status).toBe('active');
       expect(after.sourceIncidentIds).toEqual([second.incidentId]);
-      expect(after.evidence!.find((e) => e.seq === first.seq)).toMatchObject({ admitted: false, quote: entry.summary });
+      expect(after.evidence!.find((e) => e.seq === first.seq)).toMatchObject({ admitted: false });
+      // With a history, the quote is what the entry said when that claim was
+      // written; a backend without one can only quote the entry as it is now.
+      if (h.keepsHistory === false) return notDeclared('history');
+      expect(after.evidence!.find((e) => e.seq === first.seq)!.quote).toBe(entry.summary);
     });
 
     it('citations carry how they were offered and what came of them; the first offer wins; findCitations spans entries', async () => {
