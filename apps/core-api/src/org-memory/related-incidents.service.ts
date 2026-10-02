@@ -38,7 +38,7 @@ import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import type { RelatedBelief, RelatedCandidate } from '@landfall/contracts';
-import { MEMORY_STORE, type MemoryEntry, type MemoryStore } from '@landfall/org-memory';
+import { MEMORY_STORE, isSyntheticRoom, type MemoryEntry, type MemoryStore } from '@landfall/org-memory';
 import { isArchitectureEntryId } from '@landfall/architecture-map';
 import { IncidentsService } from '../incidents/incidents.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
@@ -146,7 +146,11 @@ export class RelatedIncidentsService implements OnModuleInit {
     if (!entries.length) return;
 
     const candidates = await this.buildCandidates(tenantId, incidentId, entries);
-    const beliefs = await this.buildBeliefs(tenantId, incidentId, entries);
+    // A demo or practice room is offered no belief and records no use: its
+    // investigation is scripted, and "helped" from one would mature a belief
+    // on an incident that never happened. The same predicate the learning
+    // pass skips such a room by.
+    const beliefs = isSyntheticRoom(tl) ? [] : await this.buildBeliefs(tenantId, incidentId, entries);
     if (!candidates.length && !beliefs.length) return;
 
     const appended = await this.appendOnce(slug, incidentId, RELATED_SUGGESTED_EVENT, { candidates, ...(beliefs.length ? { beliefs } : {}) });
@@ -178,7 +182,7 @@ export class RelatedIncidentsService implements OnModuleInit {
     return picked.map((e) => ({
       entryId: e.id,
       title: e.title,
-      summary: e.summary.length > BELIEF_SUMMARY_CHARS ? `${e.summary.slice(0, BELIEF_SUMMARY_CHARS - 1)}…` : e.summary,
+      summary: e.summary.length > BELIEF_SUMMARY_CHARS ? `${e.summary.slice(0, BELIEF_SUMMARY_CHARS - 3)}...` : e.summary,
       maturity: stats.get(e.id)?.maturity ?? 'seedling',
       corroborations: stats.get(e.id)?.corroborations ?? e.sourceIncidentIds.length,
     }));

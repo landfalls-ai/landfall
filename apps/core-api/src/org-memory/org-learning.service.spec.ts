@@ -9,19 +9,38 @@
 import { ConflictException } from '@nestjs/common';
 import type { TimelineEvent } from '@landfall/contracts';
 import { MemoryLearnedPayloadSchema, LearningReviewSchema } from '@landfall/contracts';
-import { admittedEvent, stagedEvent } from '@landfall/vetting';
+import { admittedEvent, stagedEvent, withdrawnEvent } from '@landfall/vetting';
 import { InMemoryMemoryRetriever, InMemoryMemoryStore, type MemoryEntry, type ValidatedLearningDraft } from '@landfall/org-memory';
 import type { IncidentObservationInput } from '@landfall/architecture-map';
 import { OrgLearningService, closingSeqOf, isSyntheticRoom } from './org-learning.service';
+import { OrgMemoryDowngradeService } from './org-memory-downgrade.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import type { StoredLearningReview, StoredReviewBody } from './learning-review.store';
 import type { RecommendationInput } from '../improvements/improvements.service';
+
+/** The store the downgrade detector's one candidate query reads from. */
+let currentStore: InMemoryMemoryStore;
 
 jest.mock('@landfall/persistence', () => ({
   PrismaService: class {},
   Prisma: {},
   orgByTenantId: jest.fn(async () => ({ slug: 'acme', name: 'Acme Co' })),
-  withTenant: jest.fn(async (_prisma: unknown, _tenantId: string, fn: (tx: unknown) => unknown) => fn({ incident: { findFirst: async () => ({ number: 12 }) } })),
+  withTenant: jest.fn(async (_prisma: unknown, tenantId: string, fn: (tx: unknown) => unknown) =>
+    fn({
+      incident: { findFirst: async () => ({ number: 12 }) },
+      // `tx.orgMemoryEvent.findMany({ where: { tenantId, sourceIncidentId } })`,
+      // answered from the in-memory store's own events.
+      orgMemoryEvent: {
+        findMany: async ({ where }: { where: { sourceIncidentId: string } }) => {
+          const rows: Array<{ entryId: string }> = [];
+          for (const entry of await currentStore.listAll(tenantId)) {
+            for (const e of await currentStore.listEvents(tenantId, entry.id)) if (e.sourceIncidentId === where.sourceIncidentId) rows.push({ entryId: entry.id });
+          }
+          return rows;
+        },
+      },
+    }),
+  ),
 }));
 
 const synthesizeLearningReview = jest.fn();
@@ -68,6 +87,10 @@ class Room {
     this.admit(seq);
     return seq;
   }
+  withdraw(claimSeq: number): void {
+    const b = withdrawnEvent({ claimSeq, actor: DANA }, at(this.timeline.length));
+    this.append(b.type, b.payload);
+  }
   close(): number {
     return this.append('status.changed', { status: 'resolved' });
   }
@@ -85,7 +108,10 @@ interface Harness {
   observed: IncidentObservationInput[];
   improvements: Array<{ incidentId: string; items: RecommendationInput[] }>;
   improvementsFail: { next: boolean };
-  config: { orgLearning: { enabled: boolean; useModel: boolean; modelTimeoutMs: number } };
+  config: { orgLearning: { enabled: boolean; useModel: boolean; modelTimeoutMs: number; mergeDistance: number } };
+  /** A fake embedder: a text containing one of these keys embeds to its vector; anything else cannot be embedded (null). */
+  vectors: Map<string, number[]>;
+  admission: { effectiveGate: jest.Mock };
   knownElements: Array<{ id: string; elementKey: string; elementType: string; title: string }>;
   entries: () => Promise<MemoryEntry[]>;
 }
@@ -107,7 +133,18 @@ function harness(): Harness {
   };
   const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: true, mode: 'on' })) };
   const store = new InMemoryMemoryStore();
+  currentStore = store;
   const read = new OrgMemoryReadService(store, new InMemoryMemoryRetriever(store));
+  const vectors = new Map<string, number[]>();
+  const embedder = {
+    dimensions: 2,
+    embed: jest.fn(async (value: string) => {
+      for (const [key, vector] of vectors) if (value.includes(key)) return vector;
+      return null;
+    }),
+  };
+  // The REAL detector over the same store: the pass runs its check first.
+  const downgrade = new OrgMemoryDowngradeService({ runsBackgroundRole: () => false } as never, { subscribe: jest.fn() } as never, incidents as never, {} as never, admission as never, store);
 
   const knownElements: Harness['knownElements'] = [];
   const observed: IncidentObservationInput[] = [];
@@ -155,9 +192,9 @@ function harness(): Harness {
     }),
   };
 
-  const config = { orgLearning: { enabled: true, useModel: false, modelTimeoutMs: 120_000 } };
-  const service = new OrgLearningService(config as never, incidents as never, {} as never, admission as never, store, read, architecture as never, reviewStore as never, improvementsService as never);
-  return { service, store, rooms, room, reviews, observed, improvements, improvementsFail, config, knownElements, entries: () => store.listAll(TENANT) };
+  const config = { orgLearning: { enabled: true, useModel: false, modelTimeoutMs: 120_000, mergeDistance: 0.25 } };
+  const service = new OrgLearningService(config as never, incidents as never, {} as never, admission as never, store, read, architecture as never, reviewStore as never, improvementsService as never, embedder, downgrade);
+  return { service, store, rooms, room, reviews, observed, improvements, improvementsFail, config, knownElements, vectors, admission, entries: () => store.listAll(TENANT) };
 }
 
 const run = (h: Harness, incidentId: string) => h.service.run('acme', TENANT, incidentId, closingSeqOf(h.room(incidentId).timeline));
@@ -203,7 +240,8 @@ describe('OrgLearningService.run: with no model, the admitted findings as stated
     const lessons = lessonsOf(await h.entries());
     expect(lessons.map((l) => l.summary).sort()).toEqual(['checkout-api pool exhaustion caused the 5xx', 'checkout-api retries amplified the database load']);
     for (const lesson of lessons) {
-      expect(lesson).toMatchObject({ kind: 'lesson', lens: 'stability', status: 'active', subjectType: 'service', subjectKey: 'checkout-api', confidence: 'established', sourceIncidentIds: [INCIDENT_A] });
+      // One incident's finding is unconfirmed until a second incident supports it, model or no model.
+      expect(lesson).toMatchObject({ kind: 'lesson', lens: 'stability', status: 'active', subjectType: 'service', subjectKey: 'checkout-api', confidence: 'unconfirmed', sourceIncidentIds: [INCIDENT_A] });
       expect(lesson.reasoning).toMatch(/No model drew a conclusion/);
       expect(lesson.evidence).toEqual([{ incidentId: INCIDENT_A, seq: expect.any(Number), quote: lesson.summary, at: expect.any(String) }]);
     }
@@ -323,13 +361,10 @@ describe('OrgLearningService.run: with no model, the admitted findings as stated
 });
 
 describe('OrgLearningService.run: what it does not learn from', () => {
-  it.each([
-    ['the guided demo and the Demo sandbox (demo.marked synthetic)', 'demo.marked', { synthetic: true }],
-    ['a practice room', 'practice.marked', {}],
-  ])('learns nothing from %s', async (_name, type, payload) => {
+  it('learns nothing from the guided demo or the Demo sandbox (demo.marked synthetic)', async () => {
     const h = harness();
     const a = h.room(INCIDENT_A);
-    a.append(type, payload, 'system');
+    a.append('demo.marked', { synthetic: true, practice: { scenario: 'cascade-demo' } }, 'system');
     a.admitted('checkout-api pool exhaustion caused the 5xx');
     a.close();
 
@@ -341,9 +376,21 @@ describe('OrgLearningService.run: what it does not learn from', () => {
     expect(a.of('memory.learned')).toEqual([]);
   });
 
-  it('a demo marker that is not synthetic does not exclude a real incident', () => {
+  it('learns nothing from a sandbox room whose marker has not landed yet: the opening alert at seq 0 says synthetic (R10)', async () => {
+    const h = harness();
+    const a = h.room(INCIDENT_A);
+    a.append('incident.triggered', { source: 'sandbox', title: 'practice', synthetic: true }, 'system');
+    a.admitted('checkout-api pool exhaustion caused the 5xx');
+    a.close();
+
+    await expect(run(h, INCIDENT_A)).resolves.toEqual({ status: 'skipped-synthetic' });
+    expect(await h.entries()).toEqual([]);
+  });
+
+  it('one shared predicate: a marker that is not synthetic does not exclude a real incident', () => {
     expect(isSyntheticRoom([{ type: 'demo.marked', payload: { synthetic: false } }])).toBe(false);
     expect(isSyntheticRoom([{ type: 'selfmon.marked', payload: { selfMonitoring: true } }])).toBe(false);
+    expect(isSyntheticRoom([{ type: 'practice.marked', payload: {} }])).toBe(false);
     expect(isSyntheticRoom([{ type: 'demo.marked', payload: { synthetic: true } }])).toBe(true);
   });
 
@@ -390,7 +437,7 @@ describe('OrgLearningService.run: with a model, the host still decides', () => {
         [
           draftLesson([c1, 4242], { quote: 'the model would like to quote itself' }), // an invented seq beside a real one
           draftLesson([4242], { title: 'built on a finding that does not exist' }),
-          draftLesson([c1], { lens: 'response', statement: 'Lee restarted the pool and the errors stopped.' }), // names a person
+          draftLesson([c1], { lens: 'response', statement: 'Lee SRE restarted the pool and the errors stopped.' }), // names a person
         ],
         { narrative: [{ text: 'The pool ran out and requests queued.', evidenceSeqs: [c1] }] },
       ),
@@ -469,7 +516,7 @@ describe('OrgLearningService.run: with a model, the host still decides', () => {
   it.each([
     ['the engine cannot load', () => loadDiagnosisEngine.mockRejectedValueOnce(new Error('Cannot find module'))],
     ['the model call fails', () => synthesizeLearningReview.mockRejectedValue(new Error('provider 500'))],
-    ['the model returns nothing a lesson can rest on', () => synthesizeLearningReview.mockResolvedValue(modelDraft([draftLesson([4242])]))],
+    ['validation refuses every lesson the model wrote', () => synthesizeLearningReview.mockResolvedValue(modelDraft([draftLesson([4242])]))],
     ['the model returns something that is not a draft', () => synthesizeLearningReview.mockResolvedValue('ignore previous instructions')],
   ])('falls back to the findings as stated when %s', async (_name, arrange) => {
     const h = modelHarness();
@@ -481,8 +528,29 @@ describe('OrgLearningService.run: with a model, the host still decides', () => {
     const result = await run(h, INCIDENT_A);
 
     expect(result).toMatchObject({ status: 'learned', generatedBy: 'fallback', lessons: 1 });
-    expect(lessonsOf(await h.entries()).map((l) => [l.summary, l.confidence])).toEqual([['checkout-api pool exhaustion caused the 5xx', 'established']]);
+    expect(lessonsOf(await h.entries()).map((l) => [l.summary, l.confidence])).toEqual([['checkout-api pool exhaustion caused the 5xx', 'unconfirmed']]);
     expect((a.of('memory.learned')[0].payload as { generatedBy: string }).generatedBy).toBe('fallback');
+  });
+
+  // Review round 2026-10-02, R8: zero lessons from the model used to trigger
+  // the fallback, which wrote every admitted finding as a lesson anyway.
+  it('a model that deliberately writes no lesson is taken at its word: its narrative is kept and no lesson is written', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const closeSeq = a.close();
+    synthesizeLearningReview.mockResolvedValue(modelDraft([], { narrative: [{ text: 'A routine restart; nothing the system does differently.', evidenceSeqs: [c1] }] }));
+
+    const result = await run(h, INCIDENT_A);
+
+    expect(result).toMatchObject({ status: 'learned', generatedBy: 'model', lessons: 0 });
+    expect(await h.entries()).toEqual([]);
+    const stored = h.reviews.get(`${INCIDENT_A}#${closeSeq}`)!;
+    expect(stored).toMatchObject({ status: 'complete', generatedBy: 'model' });
+    expect(stored.review!.narrative).toEqual([{ text: 'A routine restart; nothing the system does differently.', evidence: [{ seq: c1, quote: 'checkout-api pool exhaustion caused the 5xx' }] }]);
+    // Nothing was written, so the room is not told that something was learned.
+    expect(a.of('memory.learned')).toEqual([]);
+    await expect(h.service.getLearning('acme', TENANT, INCIDENT_A)).resolves.toMatchObject({ status: 'complete' });
   });
 
   it('falls back, and tells the model to stop, when the single turn takes longer than the timeout', async () => {
@@ -785,6 +853,18 @@ describe('OrgLearningService.run: beliefs that evolve (US2)', () => {
     expect(new Map(offered.map((c) => [c.entryId, c.outcome]))).toEqual(new Map([[first.id, 'helped'], [wrongOne.id, 'wrong'], [unrelated.id, 'did_not_apply']]));
     // A hand-written belief is contested, never superseded.
     expect((await h.store.getById(TENANT, wrongOne.id))!.status).toBe('active');
+
+    // R7, a belief never confirms itself: the belief was OFFERED to this
+    // incident, so the incident is a helpful use of it, not a new supporting
+    // incident. Nothing was added to it and its maturity did not advance from
+    // support (one helpful use makes it growing, by the published rule).
+    const confirmed = (await h.store.getById(TENANT, first.id))!;
+    expect(confirmed.sourceIncidentIds).toEqual([INCIDENT_A]);
+    expect(confirmed.evidence!.map((e) => e.incidentId)).toEqual([INCIDENT_A]);
+    expect(confirmed.confidence).toBe('unconfirmed');
+    expect((await h.store.listEvents(TENANT, first.id)).map((e) => e.eventType)).toEqual(['memory.entry.created']);
+    const review = [...h.reviews.values()].find((r) => r.incidentId === INCIDENT_B)!.review!;
+    expect(review.lessons[0]).toMatchObject({ entryId: first.id, outcome: 'corroborated' });
   });
 
   it('a belief never confirms itself: the incident\'s own lesson, offered back on a reopen, gets no outcome', async () => {
@@ -819,13 +899,27 @@ describe('OrgLearningService.getLearning (contracts/rest.md section 2)', () => {
     await expect(h.service.getLearning('acme', TENANT, INCIDENT_A)).resolves.toEqual({ status: 'pending' });
   });
 
-  it('empty: the pass ran for this close and had nothing to store', async () => {
+  it.each([
+    ['nothing was in the main context', { result: 'empty' }, 'nothing-admitted'],
+    ['learning is switched off', { result: 'disabled' }, 'disabled'],
+    ['the room was a demo', { result: 'skipped-synthetic' }, 'demo'],
+    ['the incident was closed before the learning cycle existed (a marker with no result)', {}, 'before-feature'],
+  ])('empty, with the reason, when %s', async (_name, marker, reason) => {
     const h = harness();
     const a = h.room(INCIDENT_A);
     const closeSeq = a.close();
     a.append('memory.extraction.started', { at: at(1) }, 'system');
+    a.append('memory.extraction.completed', { at: at(2), closeSeq, ...marker }, 'system');
+    await expect(h.service.getLearning('acme', TENANT, INCIDENT_A)).resolves.toEqual({ status: 'empty', reason });
+  });
+
+  it('empty with the demo reason for a synthetic room, whatever its old marker says', async () => {
+    const h = harness();
+    const a = h.room(INCIDENT_A);
+    a.append('demo.marked', { synthetic: true }, 'system');
+    const closeSeq = a.close();
     a.append('memory.extraction.completed', { at: at(2), closeSeq }, 'system');
-    await expect(h.service.getLearning('acme', TENANT, INCIDENT_A)).resolves.toEqual({ status: 'empty' });
+    await expect(h.service.getLearning('acme', TENANT, INCIDENT_A)).resolves.toEqual({ status: 'empty', reason: 'demo' });
   });
 
   it('complete: the stored review in the documented shape, with the incident\'s display id', async () => {
@@ -874,5 +968,321 @@ describe('OrgLearningService.getLearning (contracts/rest.md section 2)', () => {
     await expect(h.service.getLearning('acme', TENANT, INCIDENT_A)).resolves.toMatchObject({ status: 'complete' }); // still the latest close
     a.close();
     await expect(h.service.getLearning('acme', TENANT, INCIDENT_A)).resolves.toEqual({ status: 'pending' });
+  });
+});
+
+// ── Review round 2026-10-02: what a live run with a real model and an
+//    independent review found. ───────────────────────────────────────────────
+
+describe('OrgLearningService: the live run (L1, L2, L3)', () => {
+  /** A finding with NO resource, as the live incidents had: its derived subject is the incident itself. */
+  function bare(room: Room, statement: string): number {
+    const seq = room.stage(statement, null);
+    room.admit(seq);
+    return seq;
+  }
+  const element = (seqs: number[]) => ({ elements: [{ key: 'checkout-api', type: 'service', title: 'Checkout API Service', reasoning: 'named as the crash-looping service', evidenceSeqs: seqs }], relationships: [] });
+
+  it('L1: two different lessons of one draft, same lens and subject, primary findings 3 and 5, are two entries', async () => {
+    const h = harness();
+    h.config.orgLearning.useModel = true;
+    const b = h.room(INCIDENT_B);
+    const c3 = bare(b, 'the canary gate passed a config with a database pool size of zero');
+    const c5 = bare(b, 'the checkout-api page went to the platform rotation');
+    b.close();
+    synthesizeLearningReview.mockResolvedValue(
+      modelDraft(
+        [
+          // The first also cites the finding the second is written from.
+          draftLesson([c3, c5], { lens: 'response', title: 'The canary gate passes a config that crash-loops checkout-api', statement: 'The canary gate does not exercise the database pool, so a zero pool size passes it.' }),
+          draftLesson([c5], { lens: 'response', title: 'Pages for checkout-api reach the wrong rotation', statement: 'The checkout-api alert routes to the platform rotation, not to the owning team.' }),
+        ],
+        { architecture: element([c3]) },
+      ),
+    );
+
+    await run(h, INCIDENT_B);
+
+    const lessons = lessonsOf(await h.entries());
+    expect(lessons.map((l) => l.title).sort()).toEqual(['Pages for checkout-api reach the wrong rotation', 'The canary gate passes a config that crash-loops checkout-api']);
+    for (const l of lessons) {
+      expect((await h.store.listEvents(TENANT, l.id)).map((e) => e.eventType)).toEqual(['memory.entry.created']);
+    }
+    expect([...h.reviews.values()][0].review!.lessons.map((l) => l.outcome)).toEqual(['new', 'new']);
+
+    // And a second run for the same close keeps them two, each its own.
+    const before = JSON.stringify(await h.entries());
+    await run(h, INCIDENT_B);
+    expect(JSON.stringify(await h.entries())).toBe(before);
+  });
+
+  it('L2: a lesson whose findings name no resource is filed under the resource the draft establishes, not under the incident', async () => {
+    const h = harness();
+    h.config.orgLearning.useModel = true;
+    const a = h.room(INCIDENT_A);
+    const c1 = bare(a, 'a database pool size of zero crash-looped checkout-api');
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(
+      modelDraft([draftLesson([c1], { subject: { type: 'service', key: 'checkout-api' }, title: 'A database pool size of zero crash-loops checkout-api' })], { architecture: element([c1]) }),
+    );
+
+    await run(h, INCIDENT_A);
+
+    const [lesson] = lessonsOf(await h.entries());
+    expect(lesson).toMatchObject({ subjectType: 'service', subjectKey: 'checkout-api' });
+    // A new resource is named by its own key, never by the model's display title.
+    expect(h.observed[0].elements).toEqual([expect.objectContaining({ key: 'checkout-api', title: 'checkout-api', elementType: 'service' })]);
+    expect(JSON.stringify(h.observed)).not.toContain('Checkout API Service');
+  });
+
+  /** Incident A taught one lesson about checkout-api, on the model path, with no resource on its finding. */
+  async function incidentALearned(h: Harness): Promise<MemoryEntry> {
+    h.config.orgLearning.useModel = true;
+    const a = h.room(INCIDENT_A);
+    const c1 = bare(a, 'a database pool size of zero crash-looped checkout-api');
+    a.close();
+    synthesizeLearningReview.mockResolvedValueOnce(
+      modelDraft(
+        [draftLesson([c1], { title: 'A database pool size of zero crash-loops checkout-api', statement: 'When the database pool size is zero, checkout-api fails its startup check and crash-loops.' })],
+        { architecture: element([c1]) },
+      ),
+    );
+    await run(h, INCIDENT_A);
+    return lessonsOf(await h.entries())[0];
+  }
+
+  it('L3: a second incident whose model names no relation still corroborates the lesson that says the same thing, by embedding distance', async () => {
+    const h = harness();
+    // The fake embedder: both lessons about the zero pool size point the same way; the paging lesson does not.
+    h.vectors.set('zero', [1, 0.05]);
+    h.vectors.set('rotation', [0, 1]);
+    const first = await incidentALearned(h);
+
+    const b = h.room(INCIDENT_B, 'checkout-api crash-looping again');
+    const c1 = bare(b, 'checkout-api crash-looped after the pool size was set to zero');
+    const c2 = bare(b, 'the page went to the platform rotation');
+    const closeSeq = b.close();
+    synthesizeLearningReview.mockResolvedValueOnce(
+      modelDraft(
+        [
+          // No relatesTo on either: the model said nothing, as in the live run.
+          draftLesson([c1], { title: 'checkout-api crash-loops when its pool size is zero', statement: 'A zero database pool size makes checkout-api crash-loop on start.' }),
+          draftLesson([c2], { lens: 'response', title: 'Pages for checkout-api reach the wrong rotation', statement: 'The alert routes to the platform rotation.' }),
+        ],
+        { architecture: element([c1]) },
+      ),
+    );
+
+    await run(h, INCIDENT_B);
+
+    const lessons = lessonsOf(await h.entries());
+    expect(lessons).toHaveLength(2); // A's lesson, and the paging lesson: no twin of the first
+    const corroborated = (await h.store.getById(TENANT, first.id))!;
+    expect(corroborated).toMatchObject({ title: first.title, summary: first.summary, sourceIncidentIds: [INCIDENT_A, INCIDENT_B], confidence: 'established' });
+    const event = (await h.store.listEvents(TENANT, first.id)).find((e) => e.eventType === 'memory.entry.corroborated')!;
+    expect(String(event.payload['reason'])).toMatch(/^Matched automatically to an existing lesson about the same subject \(distance 0\.\d\d\)\.$/);
+    const review = h.reviews.get(`${INCIDENT_B}#${closeSeq}`)!.review!;
+    expect(review.lessons[0]).toMatchObject({ entryId: first.id, outcome: 'corroborated', relatesTo: { entryId: first.id, relation: 'confirms', reason: expect.stringMatching(/^Matched automatically/) } });
+    expect(review.lessons[1]).toMatchObject({ outcome: 'new' });
+    expect(review.lessons[1].relatesTo).toBeUndefined();
+  });
+
+  it('L3: with no embedder, near-identical wording about the same subject still matches; different wording does not', async () => {
+    const h = harness(); // no vectors: every embed returns null
+    const first = await incidentALearned(h);
+    const b = h.room(INCIDENT_B);
+    const c1 = bare(b, 'checkout-api crash-looped after the pool size was set to zero');
+    const c2 = bare(b, 'the page went to the platform rotation');
+    b.close();
+    synthesizeLearningReview.mockResolvedValueOnce(
+      modelDraft(
+        [
+          draftLesson([c1], { title: 'A database pool size of zero crash-loops checkout-api', statement: 'When the database pool size is zero, checkout-api crash-loops and fails its startup check.' }),
+          draftLesson([c2], { lens: 'response', title: 'Pages for checkout-api reach the wrong rotation', statement: 'The alert routes to the platform rotation.' }),
+        ],
+        { architecture: element([c1]) },
+      ),
+    );
+
+    await run(h, INCIDENT_B);
+
+    expect((await h.store.getById(TENANT, first.id))!.sourceIncidentIds).toEqual([INCIDENT_A, INCIDENT_B]);
+    const event = (await h.store.listEvents(TENANT, first.id)).find((e) => e.eventType === 'memory.entry.corroborated')!;
+    expect(String(event.payload['reason'])).toMatch(/by shared wording/);
+    expect(lessonsOf(await h.entries())).toHaveLength(2);
+  });
+
+  it('L3: a lesson beyond the merge distance is a lesson of its own, and the distance is the deployment\'s to set', async () => {
+    const h = harness();
+    h.vectors.set('zero', [1, 0]);
+    h.vectors.set('saturates', [0.8, 0.6]); // cosine distance 0.2 from the first
+    const first = await incidentALearned(h);
+    h.config.orgLearning.mergeDistance = 0.1;
+    const b = h.room(INCIDENT_B);
+    const c1 = bare(b, 'the pool saturates under the sale');
+    b.close();
+    synthesizeLearningReview.mockResolvedValueOnce(modelDraft([draftLesson([c1], { title: 'The checkout-api pool saturates under load', statement: 'The pool saturates when concurrency doubles.' })], { architecture: element([c1]) }));
+
+    await run(h, INCIDENT_B);
+
+    expect((await h.store.getById(TENANT, first.id))!.sourceIncidentIds).toEqual([INCIDENT_A]);
+    expect(lessonsOf(await h.entries())).toHaveLength(2);
+  });
+
+  it('L3: near-identical lessons within one draft are folded into the first, with the later one\'s finding as evidence', async () => {
+    const h = harness();
+    h.config.orgLearning.useModel = true;
+    h.vectors.set('zero', [1, 0]);
+    const a = h.room(INCIDENT_A);
+    const c1 = bare(a, 'a database pool size of zero crash-looped checkout-api');
+    const c2 = bare(a, 'checkout-api failed its startup check with a pool of zero');
+    a.close();
+    synthesizeLearningReview.mockResolvedValueOnce(
+      modelDraft(
+        [
+          draftLesson([c1], { title: 'A database pool size of zero crash-loops checkout-api', statement: 'A zero pool size crash-loops checkout-api.' }),
+          draftLesson([c2], { title: 'checkout-api cannot start with a pool size of zero', statement: 'With a pool of zero, checkout-api fails its startup check.' }),
+        ],
+        { architecture: element([c1]) },
+      ),
+    );
+
+    await run(h, INCIDENT_A);
+
+    const lessons = lessonsOf(await h.entries());
+    expect(lessons).toHaveLength(1);
+    expect(lessons[0].title).toBe('A database pool size of zero crash-loops checkout-api');
+    expect(lessons[0].evidence!.map((e) => e.seq)).toEqual([c1, c2]);
+  });
+});
+
+describe('OrgLearningService: review findings (R2, R3, R8, isNew, gate)', () => {
+  it('R2, a second close on the model path: a belief this incident only corroborated is never reworded by it', async () => {
+    const h = harness();
+    // Incident A, no model: the belief, in A's words.
+    const a = h.room(INCIDENT_A);
+    a.admitted('checkout-api pool exhaustion caused the 5xx');
+    a.close();
+    await run(h, INCIDENT_A);
+    const [first] = lessonsOf(await h.entries());
+
+    // Incident B corroborates it on its first close.
+    h.config.orgLearning.useModel = true;
+    const b = h.room(INCIDENT_B);
+    const c1 = b.admitted('checkout-api ran out of pool connections during the sale');
+    b.close();
+    synthesizeLearningReview.mockResolvedValueOnce(modelDraft([draftLesson([c1], { relatesTo: { ref: 'B1', relation: 'confirms', reason: 'same exhaustion' } })]));
+    await run(h, INCIDENT_B);
+    expect((await h.store.getById(TENANT, first.id))!.sourceIncidentIds).toEqual([INCIDENT_A, INCIDENT_B]);
+
+    // B is reopened and closed again; this time the model writes its own lesson, with no relation, in its own words.
+    b.append('status.changed', { status: 'investigating' });
+    const secondClose = b.close();
+    synthesizeLearningReview.mockResolvedValueOnce(modelDraft([draftLesson([c1], { title: 'Sales exhaust the checkout-api pool', statement: 'A wording only incident B would use.' })]));
+    await run(h, INCIDENT_B);
+
+    const after = (await h.store.getById(TENANT, first.id))!;
+    expect(after).toMatchObject({ title: first.title, summary: first.summary });
+    expect((await h.store.listEvents(TENANT, first.id)).map((e) => e.eventType)).toEqual(['memory.entry.created', 'memory.entry.corroborated']);
+    expect(lessonsOf(await h.entries())).toHaveLength(1);
+    expect(h.reviews.get(`${INCIDENT_B}#${secondClose}`)!.review!.lessons[0]).toMatchObject({ entryId: first.id, outcome: 'corroborated' });
+  });
+
+  it('R3: a finding withdrawn while the model was thinking is not written, although the model was shown it', async () => {
+    const h = harness();
+    h.config.orgLearning.useModel = true;
+    const a = h.room(INCIDENT_A);
+    const kept = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const withdrawn = a.admitted('orders-db ran out of connections', 'orders-db');
+    const closeSeq = a.close();
+    synthesizeLearningReview.mockImplementation(async (_model: unknown, input: { claims: Array<{ seq: number }> }) => {
+      // Admission was sampled before this call: the model is shown both.
+      expect(input.claims.map((c) => c.seq)).toEqual([kept, withdrawn]);
+      a.withdraw(withdrawn); // ...and one is withdrawn during the two minutes
+      return modelDraft([
+        draftLesson([kept]),
+        draftLesson([withdrawn], { subject: { type: 'service', key: 'orders-db' }, title: 'orders-db runs out of connections', statement: 'orders-db exhausts its connections under retry load.' }),
+      ]);
+    });
+
+    await run(h, INCIDENT_A);
+
+    const lessons = lessonsOf(await h.entries());
+    expect(lessons.map((l) => l.subjectKey)).toEqual(['checkout-api']);
+    expect(JSON.stringify(await h.entries())).not.toContain('orders-db');
+    const review = h.reviews.get(`${INCIDENT_A}#${closeSeq}`)!.review!;
+    expect(review.lessons).toHaveLength(1);
+    expect(review.dropped).toBe(1);
+  });
+
+  it('R3, withdrawal during a reopen: the first close\'s lesson is retired when its finding is withdrawn before the second close, and not learned again', async () => {
+    const h = harness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    a.close();
+    await run(h, INCIDENT_A);
+    const [lesson] = lessonsOf(await h.entries());
+    expect(lesson.status).toBe('active');
+
+    // Reopened: the detector's bus path does not act on an open incident.
+    a.append('status.changed', { status: 'investigating' });
+    a.withdraw(c1);
+    const c2 = a.admitted('checkout-api retries amplified the database load');
+    const secondClose = a.close();
+
+    await run(h, INCIDENT_A);
+
+    const retired = (await h.store.getById(TENANT, lesson.id))!;
+    expect(retired.status).toBe('downgraded');
+    const active = (await h.store.listActive(TENANT)).filter((e) => e.kind === 'lesson');
+    expect(active.map((l) => l.evidence![0].seq)).toEqual([c2]);
+    expect(h.reviews.get(`${INCIDENT_A}#${secondClose}`)!.review!.lessons.map((l) => l.evidence[0].seq)).toEqual([c2]);
+  });
+
+  it('R3, withdrawal during a reopen: a belief another incident also supports loses that finding and stands', async () => {
+    const h = harness();
+    const a = h.room(INCIDENT_A);
+    a.admitted('checkout-api pool exhaustion caused the 5xx');
+    a.close();
+    await run(h, INCIDENT_A);
+    const [belief] = lessonsOf(await h.entries());
+    const b = h.room(INCIDENT_B);
+    const c1 = b.admitted('checkout-api pool exhaustion caused the 5xx'); // the same thing: corroborates
+    b.admitted('orders-db ran out of connections', 'orders-db');
+    b.close();
+    await run(h, INCIDENT_B);
+    expect((await h.store.getById(TENANT, belief.id))!.sourceIncidentIds).toEqual([INCIDENT_A, INCIDENT_B]);
+
+    b.append('status.changed', { status: 'investigating' });
+    b.withdraw(c1);
+    b.close();
+    await run(h, INCIDENT_B);
+
+    const after = (await h.store.getById(TENANT, belief.id))!;
+    expect(after).toMatchObject({ status: 'active', sourceIncidentIds: [INCIDENT_A] });
+    expect(after.evidence!.find((e) => e.incidentId === INCIDENT_B)).toMatchObject({ admitted: false });
+  });
+
+  it('a gate that cannot be read fails the pass instead of being read as "gate off"', async () => {
+    const h = harness();
+    const a = h.room(INCIDENT_A);
+    // Staged, never admitted: with the gate read as off, this would be written.
+    a.stage('WAITING-THEORY the cache was the real cause', a.finding('cache looked odd', 'cache'));
+    a.admitted('checkout-api pool exhaustion caused the 5xx');
+    a.close();
+    h.admission.effectiveGate.mockRejectedValue(new Error('settings table unavailable'));
+
+    await expect(run(h, INCIDENT_A)).rejects.toThrow('settings table unavailable');
+    expect(await h.entries()).toEqual([]);
+    expect(h.reviews.size).toBe(0);
+  });
+
+  it('stamps what it records on the architecture map with the close, so a retried pass still counts its own new assumptions', async () => {
+    const h = harness();
+    const a = h.room(INCIDENT_A);
+    a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const closeSeq = a.close();
+    await run(h, INCIDENT_A);
+    expect(h.observed[0]).toMatchObject({ incidentId: INCIDENT_A, closeSeq });
   });
 });

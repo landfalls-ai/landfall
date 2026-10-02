@@ -38,6 +38,7 @@ import { OrgMemoryReadService } from './org-memory-read.service';
 import { OrgMemoryExtractionService } from './org-memory-extraction.service';
 import { OrgLearningService } from './org-learning.service';
 import { OrgLearningController } from './org-learning.controller';
+import { OrgLearningRecoverySweep } from './org-learning-recovery.sweep';
 import { LearningReviewStore } from './learning-review.store';
 import { MemoryEntryPresenter } from './memory-entry-presenter';
 import { MemoryProposalService } from './memory-proposal.service';
@@ -106,6 +107,11 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
     // proximity to its sibling org-memory reactors.
     RelatedIncidentsService,
     OrgMemoryDowngradeService,
+    // Review round 2026-10-02 (R4): a scheduled job (ScheduledJobRegistry,
+    // owned by `sweeps`) that finishes learning passes which started and
+    // never completed. Without it a failed pass waited for another event on
+    // an incident nobody posts to any more.
+    OrgLearningRecoverySweep,
     // Feature 20260904-095747 (FR-019): registered AFTER the two reactors so
     // its `onModuleInit` runs after the extraction subscriber's; it is a
     // one-pass, idempotent-by-state sweep, not a subscriber.

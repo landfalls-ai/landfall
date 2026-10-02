@@ -225,7 +225,9 @@ export class MemoryProposalService implements OnModuleInit {
     const seqs = new Set((fact.sourceClaimRefs ?? []).map((r) => r.seq));
     if (seqs.size === 0) return null;
     const existing = await this.store.listExistingForExtraction(tenantId);
-    const holder = existing.find((e) => (e.sourceClaimRefs ?? []).some((r) => r.incidentId === incidentId && seqs.has(r.seq)));
+    // Written from the finding, or citing it among its evidence: either way
+    // the finding is already in memory.
+    const holder = existing.find((e) => [...(e.sourceClaimRefs ?? []), ...(e.evidence ?? [])].some((r) => r.incidentId === incidentId && seqs.has(r.seq)));
     return holder?.id ?? null;
   }
 

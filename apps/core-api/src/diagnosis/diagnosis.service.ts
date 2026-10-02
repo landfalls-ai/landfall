@@ -42,7 +42,7 @@ import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } fr
 import { logShadowExclusions, type ShadowBoundary } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
-import { MEMORY_STORE, type MemoryStore } from '@landfall/org-memory';
+import { MEMORY_STORE, isSyntheticRoom, type MemoryStore } from '@landfall/org-memory';
 import { isArchitectureEntryId } from '@landfall/architecture-map';
 import { withDeadline } from './run-deadline';
 import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
@@ -615,6 +615,8 @@ export class DiagnosisService {
           projectAttachments(rawTimeline as unknown as FrameEvent[]),
           this.runScopeLookups(tenantId),
         );
+        // The one shared predicate for "not a real incident" (see its header).
+        const syntheticRoom = isSyntheticRoom(rawTimeline);
         // Feature 20260819 (Org-Editable Agent Definitions, "Beacon"), moved
         // to the versioned instructions document (FR-025, research.md R9):
         // the current body plus a section per PINNED component. The service
@@ -774,11 +776,19 @@ export class DiagnosisService {
                   // FK for org_memory_citations, so it is excluded from this
                   // fan-out entirely (isArchitectureEntryId checks the
                   // `arch:` prefix the read-time adapter always applies).
-                  void Promise.allSettled(
-                    entries
-                      .filter((e) => !isArchitectureEntryId(e.id))
-                      .map((e) => this.orgMemoryRepo.recordCitation(tenantId, e.id, incidentId).catch(() => undefined)),
-                  );
+                  //
+                  // specs/20261002-second-brain-learning-cycle (review round,
+                  // R10): nothing is recorded for a demo or practice room. A
+                  // citation is a USE of a belief, and uses mature it; a
+                  // scripted investigation is not one. The entries are still
+                  // returned, so the demo's Beacon behaves as a real one does.
+                  if (!syntheticRoom) {
+                    void Promise.allSettled(
+                      entries
+                        .filter((e) => !isArchitectureEntryId(e.id))
+                        .map((e) => this.orgMemoryRepo.recordCitation(tenantId, e.id, incidentId).catch(() => undefined)),
+                    );
+                  }
                   // specs/20261002-second-brain-learning-cycle (FR-026): how much
                   // each belief can be leaned on. A lesson one incident taught
                   // (a seedling) and one three incidents support read the same

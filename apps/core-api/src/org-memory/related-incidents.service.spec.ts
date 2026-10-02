@@ -338,3 +338,45 @@ describe('RelatedIncidentsService — related.judged upserts related_incident_ju
     expect(h.upserts).toHaveLength(0);
   });
 });
+
+// Review round 2026-10-02 (R10): a demo or practice room is offered no belief
+// and records no use, by the same predicate the learning pass skips it with.
+describe('RelatedIncidentsService: a synthetic room (R10)', () => {
+  const entries = [
+    memoryEntry({ id: 'entry-1', title: 'pool exhaustion', sourceIncidentIds: [PAST_A] }),
+    memoryEntry({ id: 'entry-manual', title: 'page the database owner first', sourceIncidentIds: [], createdByName: 'Dana Ops' }),
+  ];
+
+  it.each([
+    ['a demo.marked marker', (h: Harness) => { h.append('incident.opened', { title: 'demo' }); h.append('demo.marked', { synthetic: true, practice: true }); }],
+    ['a seq-0 incident.triggered that says synthetic, before any marker lands', (h: Harness) => { h.append('incident.triggered', { title: 'sandbox', synthetic: true }); }],
+  ])('with %s: still suggests related incidents, offers no beliefs and records no citation', async (_name, mark) => {
+    const h = harness({ entries, incidentRows: [{ id: PAST_A, number: 7, title: 'a' }] });
+    mark(h);
+
+    await h.deliver({ type: 'agent.run.started' });
+
+    const suggested = h.timeline.filter((e) => e.type === 'related.suggested');
+    expect(suggested).toHaveLength(1);
+    const payload = suggested[0].payload as { candidates: unknown[]; beliefs?: unknown[] };
+    expect(payload.candidates).toHaveLength(1);
+    expect(payload).not.toHaveProperty('beliefs');
+    expect(h.recordCitation).not.toHaveBeenCalled();
+    expect(h.beliefStats).not.toHaveBeenCalled();
+  });
+
+  it('appends no card at all when beliefs were the only thing there was to show', async () => {
+    const h = harness({ entries: [entries[1]] });
+    h.append('incident.triggered', { title: 'sandbox', synthetic: true });
+    await h.deliver({ type: 'agent.run.started' });
+    expect(h.timeline.filter((e) => e.type === 'related.suggested')).toEqual([]);
+    expect(h.recordCitation).not.toHaveBeenCalled();
+  });
+
+  it('a real room whose trigger merely carries synthetic: false is offered beliefs as usual', async () => {
+    const h = harness({ entries, incidentRows: [{ id: PAST_A, number: 7, title: 'a' }] });
+    h.append('incident.triggered', { title: 'real', synthetic: false });
+    await h.deliver({ type: 'agent.run.started' });
+    expect(h.recordCitation).toHaveBeenCalledTimes(2);
+  });
+});

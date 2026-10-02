@@ -62,6 +62,9 @@ const COMPLETED_EVENT = 'memory.extraction.completed';
 const ABANDON_AFTER_MS = 5 * 60_000;
 /** Same vocabulary org-metrics already uses for "is this status resolved-like?" (R2). */
 const RESOLVED_STATUSES = new Set(['resolved', 'closed', 'mitigated', 'recovered', 'done']);
+/** How many closes one call learns back to back. A third reopen-and-close
+ * inside one call is left to its own event or to the recovery sweep. */
+const MAX_ROUNDS = 3;
 
 @Injectable()
 export class OrgMemoryExtractionService implements OnModuleInit {
@@ -104,25 +107,55 @@ export class OrgMemoryExtractionService implements OnModuleInit {
       if (!RESOLVED_STATUSES.has(status.toLowerCase())) return;
 
       const incidentId = event.streamKey.slice('incident:'.length);
-      if (this.inFlight.has(incidentId)) return;
       const slug = await this.slugForTenant(event.tenantId);
       if (!slug) return;
-
-      this.inFlight.add(incidentId);
-      try {
-        const claimed = await this.claimStart(slug, incidentId);
-        if (!claimed) return; // already completed, or another replica is actively on it
-        await this.extract(slug, event.tenantId, incidentId);
-        await this.markCompleted(slug, incidentId);
-      } finally {
-        this.inFlight.delete(incidentId);
-      }
+      await this.process(slug, event.tenantId, incidentId);
     } catch (err) {
       // extract() threw: `started` is on the timeline but `completed` never
-      // will be — exactly the state a LATER attempt (this incident's next
-      // event, or a redelivery) recognizes as abandoned once ABANDON_AFTER_MS
-      // has passed, per claimStart() below.
+      // will be. A later attempt recognizes that as abandoned once
+      // ABANDON_AFTER_MS has passed (claimStart below): this incident's next
+      // event, a redelivery, or the recovery sweep
+      // (`org-learning-recovery.sweep.ts`), which is what makes the retry
+      // happen even when no further event ever arrives.
       this.logger.warn(`org-memory extraction error: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Finish whatever is unfinished for this incident's latest close. The
+   * recovery sweep's entry point; the same guarded path a bus event takes, so
+   * a pass that is completed, or freshly claimed by someone else, is left
+   * alone. Throws what the pass throws.
+   */
+  async resume(slug: string, tenantId: string, incidentId: string): Promise<void> {
+    await this.process(slug, tenantId, incidentId);
+  }
+
+  /**
+   * Claim, learn, mark, and then LOOK AGAIN (review round 2026-10-02, R5).
+   *
+   * The completion marker is stamped with the close the pass actually learned,
+   * read once, right after the claim. It used to be stamped with whatever the
+   * latest close was when the pass finished: a reopen and a second close
+   * during a two-minute pass was then recorded as learned although nothing
+   * had read it, and its own bus event had been dropped by the in-flight
+   * guard. So after marking, the timeline is read once more, and a close newer
+   * than the one learned gets its own pass, here, now.
+   */
+  private async process(slug: string, tenantId: string, incidentId: string): Promise<void> {
+    if (this.inFlight.has(incidentId)) return;
+    this.inFlight.add(incidentId);
+    try {
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const claimed = await this.claimStart(slug, incidentId);
+        if (!claimed) return; // already completed, or another replica is actively on it
+        const { closeSeq, result } = await this.extract(slug, tenantId, incidentId);
+        await this.markCompleted(slug, incidentId, closeSeq, result);
+        const after = await this.incidents.getTimeline(slug, incidentId);
+        if (this.closingSeq(after) <= closeSeq) return;
+      }
+    } finally {
+      this.inFlight.delete(incidentId);
     }
   }
 
@@ -196,17 +229,20 @@ export class OrgMemoryExtractionService implements OnModuleInit {
     return false;
   }
 
-  /** Appended only once `extract()` has returned without throwing. */
-  private async markCompleted(slug: string, incidentId: string): Promise<void> {
+  /** Appended only once `extract()` has returned without throwing. Stamped
+   * with the close that was LEARNED (never with whatever is latest now) and
+   * with how the pass ended, which is what lets the learning read say why a
+   * close has no review. */
+  private async markCompleted(slug: string, incidentId: string, closeSeq: number, result: string): Promise<void> {
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
-      if (this.isCompleted(tl)) return;
+      if (tl.some((e) => e.type === COMPLETED_EVENT && ((e.payload ?? {}) as Record<string, unknown>)['closeSeq'] === closeSeq)) return;
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(
           slug,
           incidentId,
-          { type: COMPLETED_EVENT, expectedSeq, payload: { at: new Date().toISOString(), closeSeq: this.closingSeq(tl) } },
+          { type: COMPLETED_EVENT, expectedSeq, payload: { at: new Date().toISOString(), closeSeq, result } },
           AGENT_ACTOR,
         );
         return;
@@ -226,12 +262,15 @@ export class OrgMemoryExtractionService implements OnModuleInit {
    * the pass keeps its validated draft, so the retry finishes the same work
    * rather than drafting it again.
    */
-  private async extract(slug: string, tenantId: string, incidentId: string): Promise<void> {
+  private async extract(slug: string, tenantId: string, incidentId: string): Promise<{ closeSeq: number; result: string }> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const closeSeq = this.closingSeq(tl);
-    if (closeSeq < 0) return; // reopened between the event and the claim: nothing is closed
+    // Reopened between the event and the claim: nothing is closed. The marker
+    // still closes this claim (stamped -1), so nothing retries it for nothing.
+    if (closeSeq < 0) return { closeSeq, result: 'not-closed' };
     const result = await this.learning.run(slug, tenantId, incidentId, closeSeq);
     this.logger.log(`org-memory learning for incident ${incidentId} close ${closeSeq}: ${result.status}`);
+    return { closeSeq, result: result.status };
   }
 
   private async slugForTenant(tenantId: string): Promise<string | null> {

@@ -205,3 +205,105 @@ describe('OrgMemoryExtractionService: at most one pass per close', () => {
     expect(h.run).toHaveBeenCalledTimes(1);
   });
 });
+
+// Review round 2026-10-02 (R4, R5): the marker names the close that was
+// LEARNED, a newer close is looked for after marking, and the recovery sweep
+// has a way in.
+describe('OrgMemoryExtractionService: a close that lands during a pass (R5)', () => {
+  const completed = (h: Harness) => h.markers('memory.extraction.completed').map((m) => m.payload as { closeSeq: number; result: string });
+
+  it('stamps the completion marker with the close it learned and how the pass ended', async () => {
+    const h = harness();
+    const closeSeq = h.close();
+    await h.deliver();
+    expect(completed(h)).toEqual([expect.objectContaining({ closeSeq, result: 'learned' })]);
+  });
+
+  it('a reopen and a second close DURING the pass: the marker names the first close, and the second gets its own pass in the same call', async () => {
+    const h = harness();
+    const firstClose = h.close();
+    let secondClose = -1;
+    h.run.mockImplementationOnce(async () => {
+      // While the model is thinking: reopened, more work, closed again. That
+      // close's own bus event is dropped by the in-flight guard.
+      h.append('status.changed', { status: 'investigating' });
+      secondClose = h.close();
+      await h.deliver();
+      return { status: 'learned' };
+    });
+    h.run.mockImplementationOnce(async () => ({ status: 'empty' }));
+
+    await h.deliver();
+
+    expect(h.run.mock.calls.map((c) => c[3])).toEqual([firstClose, secondClose]);
+    expect(completed(h)).toEqual([expect.objectContaining({ closeSeq: firstClose, result: 'learned' }), expect.objectContaining({ closeSeq: secondClose, result: 'empty' })]);
+    expect(h.markers('memory.extraction.started')).toHaveLength(2);
+  });
+
+  it('a reopen with no second close during the pass is not a new close: one pass, one marker', async () => {
+    const h = harness();
+    const closeSeq = h.close();
+    h.run.mockImplementationOnce(async () => {
+      h.append('status.changed', { status: 'investigating' });
+      return { status: 'learned' };
+    });
+    await h.deliver();
+    expect(h.run).toHaveBeenCalledTimes(1);
+    expect(completed(h)).toEqual([expect.objectContaining({ closeSeq })]);
+  });
+
+  it('is bounded: an incident closed again during every pass is learned three times in one call, and the rest is left to its own event', async () => {
+    const h = harness();
+    h.close();
+    h.run.mockImplementation(async () => {
+      h.append('status.changed', { status: 'investigating' });
+      h.close();
+      return { status: 'learned' };
+    });
+    await h.deliver();
+    expect(h.run).toHaveBeenCalledTimes(3);
+  });
+
+  it('an incident reopened between the event and the claim closes its claim as not-closed and runs nothing', async () => {
+    const h = harness();
+    h.append('incident.opened', { title: 'declared' });
+    await h.service.resume('acme', TENANT, INCIDENT);
+    expect(h.run).not.toHaveBeenCalled();
+    expect(completed(h)).toEqual([expect.objectContaining({ closeSeq: -1, result: 'not-closed' })]);
+  });
+});
+
+describe('OrgMemoryExtractionService.resume: the recovery sweep\'s way in (R4)', () => {
+  it('finishes an abandoned claim for the latest close', async () => {
+    const h = harness();
+    const closeSeq = h.close();
+    h.append('memory.extraction.started', { at: at(0) }, new Date(Date.now() - 10 * 60_000).toISOString());
+
+    await h.service.resume('acme', TENANT, INCIDENT);
+
+    expect(h.run).toHaveBeenCalledWith('acme', TENANT, INCIDENT, closeSeq);
+    expect(h.markers('memory.extraction.completed')).toHaveLength(1);
+  });
+
+  it('leaves a completed close alone, and a claim that is still fresh', async () => {
+    const done = harness();
+    done.close();
+    await done.deliver();
+    await done.service.resume('acme', TENANT, INCIDENT);
+    expect(done.run).toHaveBeenCalledTimes(1);
+
+    const fresh = harness();
+    fresh.close();
+    fresh.append('memory.extraction.started', { at: at(0) }); // seconds old
+    await fresh.service.resume('acme', TENANT, INCIDENT);
+    expect(fresh.run).not.toHaveBeenCalled();
+  });
+
+  it('throws what the pass throws, so the sweep can count it, and leaves the close unmarked for the next sweep', async () => {
+    const h = harness();
+    h.close();
+    h.run.mockRejectedValueOnce(new Error('model unavailable'));
+    await expect(h.service.resume('acme', TENANT, INCIDENT)).rejects.toThrow('model unavailable');
+    expect(h.markers('memory.extraction.completed')).toEqual([]);
+  });
+});

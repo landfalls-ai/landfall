@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { TimelineEvent } from '@landfall/contracts';
 import { admittedEvent, stagedEvent, withdrawnEvent } from '@landfall/vetting';
 import { InMemoryMemoryStore, type MemoryEvidenceItem, type MemoryWrite } from '@landfall/org-memory';
-import { EVIDENCE_WITHDRAWN_REASON, OrgMemoryDowngradeService } from './org-memory-downgrade.service';
+import { EVIDENCE_WITHDRAWN_REASON, OrgMemoryDowngradeService, REINSTATED_REASON } from './org-memory-downgrade.service';
 
 /** The store the candidate query below reads its events from. */
 let currentStore: InMemoryMemoryStore;
@@ -60,6 +60,11 @@ class Room {
     this.push(admitted.type, admitted.payload);
     return seq;
   }
+  /** A claim that was staged and never admitted. Returns its seq. */
+  staged(statement: string, at = AT): number {
+    const staged = stagedEvent({ claimClass: 'causal', statement, provenance: [], actor: DANA }, at);
+    return this.push(staged.type, staged.payload);
+  }
   withdraw(claimSeq: number): void {
     const b = withdrawnEvent({ claimSeq, actor: DANA }, AT);
     this.push(b.type, b.payload);
@@ -77,14 +82,14 @@ function harness(opts: { runsReactors?: boolean } = {}) {
     getTimeline: jest.fn(async (_slug: string, id: string) => [...rooms.get(id)!.timeline]),
     getState: jest.fn(async (_slug: string, id: string) => ({ state: { status: rooms.get(id)!.status } })),
   };
-  const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: true })) };
+  const admission = { effectiveGate: jest.fn(async (): Promise<{ gateEnabled: boolean; policy?: unknown; gateEnabledAt?: string }> => ({ gateEnabled: true })) };
   const service = new OrgMemoryDowngradeService(config as never, bus as never, incidents as never, {} as never, admission as never, store);
   /** The vetting decision arrives on the bus, as it does after the append. */
   const deliver = async (incidentId: string, type = 'claim.withdrawn'): Promise<void> => {
     if (!handler) await service.onModuleInit();
     await handler?.({ streamKey: `incident:${incidentId}`, type, tenantId: TENANT, payload: {} });
   };
-  return { store, service, rooms, a: rooms.get(INCIDENT_A)!, b: rooms.get(INCIDENT_B)!, deliver, subscribe: bus.subscribe };
+  return { store, service, rooms, a: rooms.get(INCIDENT_A)!, b: rooms.get(INCIDENT_B)!, deliver, subscribe: bus.subscribe, admission };
 }
 
 const evidence = (incidentId: string, seq: number, quote: string): MemoryEvidenceItem => ({ incidentId, seq, quote, at: AT });
@@ -256,5 +261,164 @@ describe('OrgMemoryDowngradeService (FR-015): withdraw the evidence, retire only
     const off = harness({ runsReactors: false });
     await off.service.onModuleInit();
     expect(off.subscribe).not.toHaveBeenCalled();
+  });
+});
+
+// Review round 2026-10-02: what the detector missed, and what a lost finding
+// had done to OTHER beliefs.
+describe('OrgMemoryDowngradeService: review round 2026-10-02', () => {
+  it('acts when the withdrawn finding was the ONLY claim of its incident', async () => {
+    const h = harness();
+    const a1 = h.a.admitted('the pool ran out'); // nothing else in the room
+    const id = randomUUID();
+    await h.store.applyWrite(TENANT, lesson(id, INCIDENT_A, [a1]), ACTOR);
+
+    h.a.withdraw(a1);
+    await h.deliver(INCIDENT_A);
+
+    expect((await h.store.getById(TENANT, id))!.status).toBe('downgraded');
+  });
+
+  it('restores the wording a finding refined when that finding is withdrawn', async () => {
+    const h = harness();
+    const a1 = h.a.admitted('the pool ran out');
+    const b1 = h.b.admitted('the pool ran out because it was sized below peak');
+    const id = randomUUID();
+    await h.store.applyWrite(TENANT, lesson(id, INCIDENT_A, [a1]), ACTOR);
+    const original = (await h.store.getById(TENANT, id))!;
+    await h.store.applyWrite(
+      TENANT,
+      {
+        kind: 'revise', entryId: id, subjectType: 'service', subjectKey: 'checkout-api', title: 'checkout-api exhausts a pool sized below peak', summary: 'The pool is sized below peak, so checkout-api returns 5xx at peak.',
+        confidence: 'unconfirmed', sourceIncidentId: INCIDENT_B, sourceClaimRef: { incidentId: INCIDENT_B, seq: b1 },
+        learned: { lens: 'stability', reasoning: 'r', evidence: [evidence(INCIDENT_B, b1, `finding ${b1}`)] },
+      },
+      ACTOR,
+    );
+    expect((await h.store.getById(TENANT, id))!.title).toBe('checkout-api exhausts a pool sized below peak');
+
+    h.b.withdraw(b1);
+    await h.deliver(INCIDENT_B);
+
+    const after = (await h.store.getById(TENANT, id))!;
+    expect(after).toMatchObject({ status: 'active', title: original.title, summary: original.summary, sourceIncidentIds: [INCIDENT_A] });
+    const withdrawn = (await h.store.listEvents(TENANT, id)).at(-1)!;
+    expect(withdrawn.eventType).toBe('memory.entry.evidence_withdrawn');
+    expect(withdrawn.payload['restored']).toEqual({ title: original.title, summary: original.summary });
+  });
+
+  it('does not undo a person\'s correction made after the refinement', async () => {
+    const h = harness();
+    const a1 = h.a.admitted('the pool ran out');
+    const b1 = h.b.admitted('the pool was sized below peak');
+    const id = randomUUID();
+    await h.store.applyWrite(TENANT, lesson(id, INCIDENT_A, [a1]), ACTOR);
+    await h.store.applyWrite(
+      TENANT,
+      { kind: 'revise', entryId: id, subjectType: 'service', subjectKey: 'checkout-api', title: 'refined title', summary: 'refined summary', confidence: 'unconfirmed', sourceIncidentId: INCIDENT_B, sourceClaimRef: { incidentId: INCIDENT_B, seq: b1 }, learned: { lens: 'stability', reasoning: 'r', evidence: [evidence(INCIDENT_B, b1, 'f')] } },
+      ACTOR,
+    );
+    await h.store.correct(TENANT, id, 'u-dana', { title: 'what Dana wrote', summary: 'the corrected statement' });
+
+    h.b.withdraw(b1);
+    await h.deliver(INCIDENT_B);
+
+    expect(await h.store.getById(TENANT, id)).toMatchObject({ title: 'what Dana wrote', summary: 'the corrected statement', status: 'active' });
+  });
+
+  it('reinstates a belief that was superseded when the contradicting finding is withdrawn, and retires the lesson that replaced it', async () => {
+    const h = harness();
+    const a1 = h.a.admitted('the pool is the limit');
+    const b1 = h.b.admitted('the pool is not the limit, the database is');
+    const old = randomUUID();
+    const replacement = randomUUID();
+    await h.store.applyWrite(TENANT, lesson(old, INCIDENT_A, [a1]), ACTOR);
+    await h.store.applyWrite(TENANT, lesson(replacement, INCIDENT_B, [b1]), ACTOR);
+    await h.store.applyWrite(TENANT, { kind: 'supersede', entryId: old, supersededBy: replacement, reason: 'incident B showed otherwise', sourceIncidentId: INCIDENT_B, sourceClaimRef: { incidentId: INCIDENT_B, seq: b1 } }, ACTOR);
+    expect(await h.store.getById(TENANT, old)).toMatchObject({ status: 'downgraded', supersededBy: replacement });
+
+    h.b.withdraw(b1);
+    await h.deliver(INCIDENT_B);
+
+    const back = (await h.store.getById(TENANT, old))!;
+    expect(back.status).toBe('active');
+    expect(back.supersededBy ?? null).toBeNull();
+    expect(back.sourceIncidentIds).toEqual([INCIDENT_A]);
+    const reinstated = (await h.store.listEvents(TENANT, old)).at(-1)!;
+    expect(reinstated).toMatchObject({ eventType: 'memory.entry.reinstated', payload: { reason: REINSTATED_REASON, supersededBy: replacement } });
+    expect((await h.store.getById(TENANT, replacement))!.status).toBe('downgraded');
+
+    // Idempotent: nothing more on a second trigger.
+    await h.deliver(INCIDENT_B);
+    expect((await types(h.store, old)).filter((t) => t === 'memory.entry.reinstated')).toHaveLength(1);
+  });
+
+  it('leaves a superseded belief retired while the finding that replaced it stands, and one a person retired', async () => {
+    const h = harness();
+    const a1 = h.a.admitted('the pool is the limit');
+    const b1 = h.b.admitted('the pool is not the limit');
+    const b2 = h.b.admitted('an unrelated finding');
+    const old = randomUUID();
+    const replacement = randomUUID();
+    await h.store.applyWrite(TENANT, lesson(old, INCIDENT_A, [a1]), ACTOR);
+    await h.store.applyWrite(TENANT, lesson(replacement, INCIDENT_B, [b1]), ACTOR);
+    await h.store.applyWrite(TENANT, { kind: 'supersede', entryId: old, supersededBy: replacement, reason: 'r', sourceIncidentId: INCIDENT_B, sourceClaimRef: { incidentId: INCIDENT_B, seq: b1 } }, ACTOR);
+
+    h.b.withdraw(b2); // not the finding that superseded it
+    await h.deliver(INCIDENT_B);
+
+    expect((await h.store.getById(TENANT, old))!.status).toBe('downgraded');
+  });
+
+  it('projects admission as the learning pass does: the organization\'s policy and the moment its gate was switched on', async () => {
+    const h = harness();
+    // Staged before the gate was switched on, never voted on: grandfathered in.
+    const a1 = h.a.staged('the pool ran out', '2026-09-01T00:00:00.000Z');
+    const a2 = h.a.admitted('a finding that is then withdrawn');
+    const kept = randomUUID();
+    const lost = randomUUID();
+    await h.store.applyWrite(TENANT, lesson(kept, INCIDENT_A, [a1]), ACTOR);
+    await h.store.applyWrite(TENANT, lesson(lost, INCIDENT_A, [a2], 'orders-db'), ACTOR);
+    h.admission.effectiveGate.mockResolvedValue({ gateEnabled: true, gateEnabledAt: '2026-09-15T00:00:00.000Z' });
+
+    h.a.withdraw(a2);
+    await h.deliver(INCIDENT_A);
+
+    // With the gate read as "on" alone, the grandfathered finding looks unadmitted and its belief would be retired.
+    expect((await h.store.getById(TENANT, kept))!.status).toBe('active');
+    expect((await h.store.getById(TENANT, lost))!.status).toBe('downgraded');
+  });
+
+  it('checkIncident is callable for an OPEN incident (the learning pass runs it at the start of every pass), and throws on an unreadable gate when told to', async () => {
+    const h = harness();
+    const a1 = h.a.admitted('the pool ran out');
+    const id = randomUUID();
+    await h.store.applyWrite(TENANT, lesson(id, INCIDENT_A, [a1]), ACTOR);
+    h.a.status = 'investigating';
+    h.a.withdraw(a1);
+
+    h.admission.effectiveGate.mockRejectedValueOnce(new Error('settings unavailable'));
+    await expect(h.service.checkIncident('acme', TENANT, INCIDENT_A, 'throw')).rejects.toThrow('settings unavailable');
+    expect((await h.store.getById(TENANT, id))!.status).toBe('active');
+
+    await h.service.checkIncident('acme', TENANT, INCIDENT_A, 'throw');
+    expect((await h.store.getById(TENANT, id))!.status).toBe('downgraded');
+  });
+
+  it('on the bus path an unreadable gate is read as off, which can only remove less: a withdrawn finding is still acted on', async () => {
+    const h = harness();
+    const a1 = h.a.admitted('the pool ran out');
+    const a2 = h.a.staged('a theory nobody admitted');
+    const withdrawnOne = randomUUID();
+    const stagedOne = randomUUID();
+    await h.store.applyWrite(TENANT, lesson(withdrawnOne, INCIDENT_A, [a1]), ACTOR);
+    await h.store.applyWrite(TENANT, lesson(stagedOne, INCIDENT_A, [a2], 'orders-db'), ACTOR);
+    h.admission.effectiveGate.mockRejectedValue(new Error('settings unavailable'));
+
+    h.a.withdraw(a1);
+    await h.deliver(INCIDENT_A);
+
+    expect((await h.store.getById(TENANT, withdrawnOne))!.status).toBe('downgraded');
+    expect((await h.store.getById(TENANT, stagedOne))!.status).toBe('active'); // gate read as off: a staged claim counts
   });
 });

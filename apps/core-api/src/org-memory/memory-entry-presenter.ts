@@ -152,7 +152,9 @@ function historySummary(event: MemoryEventRecord, from: string): string {
     case 'memory.entry.revised':
       return p['previous'] ? `Refined with what was found${byIncident ? ` in ${from}` : ''}. The earlier wording is kept here.` : `Revised${byIncident}.`;
     case 'memory.entry.corroborated':
-      return from ? `Supported again by ${from}.` : 'Supported again by a later incident.';
+      // The reason is the model's own, or the host's when it matched the two
+      // lessons automatically (it then says so, with the distance).
+      return [from ? `Supported again by ${from}.` : 'Supported again by a later incident.', reason].filter(Boolean).join(' ');
     case 'memory.entry.superseded':
       return reason ? `Replaced by a later lesson: ${reason}` : 'Replaced by a later lesson.';
     case 'memory.entry.linked': {
@@ -161,7 +163,9 @@ function historySummary(event: MemoryEventRecord, from: string): string {
       return reason ? `${sentence} ${reason}` : sentence;
     }
     case 'memory.entry.evidence_withdrawn':
-      return [`A finding${byIncident} it rested on was withdrawn.`, reason].filter(Boolean).join(' ');
+      return [`A finding${byIncident} it rested on was withdrawn.`, reason, p['restored'] ? 'The earlier wording was restored.' : ''].filter(Boolean).join(' ');
+    case 'memory.entry.reinstated':
+      return reason ? `Back in force: ${reason}` : 'Back in force.';
     case 'memory.entry.corrected':
       return 'Corrected by a person.';
     case 'memory.entry.downgraded':

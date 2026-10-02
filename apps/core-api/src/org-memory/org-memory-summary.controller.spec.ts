@@ -286,6 +286,43 @@ describe('OrgMemorySummaryController (contracts/rest.md section 1)', () => {
       expect(entry.title).toBe('sharper');
     });
 
+    // Review round 2026-10-02: the history says why, in words, for the three
+    // things that round added (an automatic match, a restored wording, a
+    // belief back in force).
+    it('says when a corroboration was matched automatically, when a wording was restored, and when a belief is back in force', async () => {
+      const { store, controller } = setup();
+      const a = incident(12, 'Checkout 5xx');
+      const b = incident(19, 'Checkout 5xx again');
+      const id = randomUUID();
+      await store.applyWrite(TENANT, lesson(id, a, 7), ACTOR);
+      const matched = 'Matched automatically to an existing lesson about the same subject (distance 0.12).';
+      await store.applyWrite(TENANT, { kind: 'corroborate', entryId: id, evidence: [evidence(b, 3, 'seen again')], sourceIncidentId: b, sourceClaimRef: { incidentId: b, seq: 3 }, reason: matched }, ACTOR);
+      await store.applyWrite(
+        TENANT,
+        { kind: 'revise', entryId: id, subjectType: 'service', subjectKey: 'checkout-api', title: 'sharper', summary: 'sharper statement', confidence: 'established', sourceIncidentId: b, sourceClaimRef: { incidentId: b, seq: 4 }, learned: { lens: 'stability', reasoning: 'narrowed', evidence: [evidence(b, 4, 'narrower')] } },
+        ACTOR,
+      );
+      await store.withdrawEvidence(TENANT, id, { incidentId: b, seq: 4 }, { reason: 'The finding is no longer in the main context.' });
+
+      const detail = await controller.entry(TENANT, id);
+      expect(detail.entry.title).toBe('checkout-api exhausts its pool'); // restored
+      expect(detail.history.find((h) => h.type === 'memory.entry.corroborated')!.summary).toBe(`Supported again by Acme Co 19. ${matched}`);
+      expect(detail.history.at(-1)).toMatchObject({ type: 'memory.entry.evidence_withdrawn', summary: 'A finding from Acme Co 19 it rested on was withdrawn. The finding is no longer in the main context. The earlier wording was restored.' });
+
+      // A superseded belief that comes back.
+      const old = randomUUID();
+      const replacement = randomUUID();
+      await store.applyWrite(TENANT, lesson(old, a, 8, { subjectKey: 'orders-db', title: 'the pool is the limit' }), ACTOR);
+      await store.applyWrite(TENANT, lesson(replacement, b, 5, { subjectKey: 'orders-db', title: 'the database is the limit' }), ACTOR);
+      await store.applyWrite(TENANT, { kind: 'supersede', entryId: old, supersededBy: replacement, reason: 'the database saturated first', sourceIncidentId: b, sourceClaimRef: { incidentId: b, seq: 5 } }, ACTOR);
+      await store.reinstate(TENANT, old, { reason: 'The finding that replaced it is no longer in the main context.' });
+
+      const back = await controller.entry(TENANT, old);
+      expect(back.entry).toMatchObject({ supersededBy: null });
+      expect(back.history.map((h) => h.type)).toEqual(['memory.entry.created', 'memory.entry.superseded', 'memory.entry.reinstated']);
+      expect(back.history[2]).toMatchObject({ actor: 'Evidence check', summary: 'Back in force: The finding that replaced it is no longer in the main context.' });
+    });
+
     it('an entry from before the learning cycle shows the finding it stored as its evidence', async () => {
       const { store, controller } = setup();
       const a = incident(5, 'Legacy');
