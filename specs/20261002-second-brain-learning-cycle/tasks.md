@@ -4,18 +4,18 @@ Two tracks run in parallel from the same contract (`contracts/rest.md`).
 
 ## Track B (backend), branch `20261002-second-brain-learning-cycle`
 
-- [ ] B1 `libs/contracts/src/dto/learning.ts`; `memory.learned` in `SERVER_ONLY_EVENT_TYPES`; `beliefs` on `related.suggested`
-- [ ] B2 `libs/org-memory`: `learning.ts` (validate, fallback, writes, maturity, timings) + types, state machine, ports, in-memory store; `learning.spec.ts`
-- [ ] B3 `libs/diagnosis-agent/src/learning.mjs` + export + `learning.test.mjs`
-- [ ] B4 `libs/architecture-map`: origin `incident`, `observeFromIncident`, `listEvidence` (port + in-memory if any)
-- [ ] B5 Migration `0070_second_brain_learning` + Prisma models
-- [ ] B6 Postgres stores: memory (corroborate, supersede, link, listLinks, listEvents, withdrawEvidence, recordCitationOutcome), architecture (`observeFromIncident`, `listEvidence`), reviews, improvements
-- [ ] B7 `OrgLearningService` + rewire `OrgMemoryExtractionService`; demo and practice skip; proposal guard; config
-- [ ] B8 Downgrade service: all refs, withdraw evidence
-- [ ] B9 Controllers: entry detail, retire, learning review, picture, why, improvements; list fields
-- [ ] B10 Offer at room open (`related.suggested.beliefs`), citation outcomes, Beacon port fields
-- [ ] B11 context-frame delta, product analytics mapping, local harness check
-- [ ] B12 Tests: new and rewritten suites listed in plan.md; typecheck and unit suites green
+- [x] B1 `libs/contracts/src/dto/learning.ts`; `memory.learned` in `SERVER_ONLY_EVENT_TYPES`; `beliefs` on `related.suggested`
+- [x] B2 `libs/org-memory`: `learning.ts` (validate, fallback, writes, maturity, timings) + types, state machine, ports, in-memory store; `learning.spec.ts`
+- [x] B3 `libs/diagnosis-agent/src/learning.mjs` + export + `learning.test.mjs`
+- [x] B4 `libs/architecture-map`: origin `incident`, `observeFromIncident`, `listEvidence` (port + in-memory if any)
+- [x] B5 Migration `0070_second_brain_learning` + Prisma models
+- [x] B6 Postgres stores: memory (corroborate, supersede, link, listLinks, listEvents, withdrawEvidence, recordCitationOutcome), architecture (`observeFromIncident`, `listEvidence`), reviews, improvements
+- [x] B7 `OrgLearningService` + rewire `OrgMemoryExtractionService`; demo and practice skip; proposal guard; config
+- [x] B8 Downgrade service: all refs, withdraw evidence
+- [x] B9 Controllers: entry detail, retire, learning review, picture, why, improvements; list fields
+- [x] B10 Offer at room open (`related.suggested.beliefs`), citation outcomes, Beacon port fields
+- [x] B11 context-frame delta, product analytics mapping, local harness check
+- [x] B12 Tests: new and rewritten suites listed in plan.md; typecheck and unit suites green
 
 ## Track U (interface), branch `20261002-second-brain-learning-ui`
 
