@@ -36,6 +36,7 @@ export * from './governanceSettings';
 export * from './guestJoin';
 export * from './integrations';
 export * from './invitations';
+export * from './learning';
 export * from './maintenance-windows';
 export * from './marketplace';
 export * from './metrics';

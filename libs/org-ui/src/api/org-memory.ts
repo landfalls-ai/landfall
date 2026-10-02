@@ -4,6 +4,7 @@
 // contracts/grandbo-admin-api.md.
 // Thin fetchJson/fetchVoid wrappers, matching api/integrations.ts's shape.
 import { fetchJson, fetchVoid, orgPath } from '@landfall/warroom-ui';
+import type { MemoryLearningFields } from './learning';
 
 export type MemoryConfidence = 'established' | 'unconfirmed';
 export type MemoryEntryStatus = 'active' | 'conflicted' | 'downgraded' | 'deleted';
@@ -40,8 +41,14 @@ export interface MemoryEntry {
 /** The Grandbo member-facing entries route's shape — `sourceIncidents` is
  * paired (not the bare `sourceIncidentIds` the admin route still returns),
  * and `createdByName` is present only on a manually-created entry. Never
- * `createdByUserId` — that stays server-side only (research.md R13). */
-export interface GrandboEntry {
+ * `createdByUserId` — that stays server-side only (research.md R13).
+ *
+ * Feature 20261002-second-brain-learning-cycle (contracts/rest.md section 1):
+ * the route now also sends what the brain knows about each thought (kind,
+ * lens, maturity, how many incidents support it, how it was used, whether it
+ * is contested). Those are `MemoryLearningFields`, all optional here, so the
+ * page still renders against a server that has not shipped them. */
+export interface GrandboEntry extends MemoryLearningFields {
   id: string;
   subjectType: MemorySubjectType;
   subjectKey: string;
