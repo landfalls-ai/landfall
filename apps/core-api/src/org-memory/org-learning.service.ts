@@ -119,6 +119,15 @@ export type LearningRunResult =
   | { status: 'disabled' | 'skipped-synthetic' | 'empty' }
   | { status: 'learned'; reviewId: string; generatedBy: 'model' | 'fallback'; lessons: number };
 
+/** A model draft with neither a narrative nor a lesson. `null` (no draft at
+ * all) is not thin: that is the fallback's case, handled where it is used. */
+export function isThinDraft(draft: unknown): boolean {
+  if (draft === null || typeof draft !== 'object' || Array.isArray(draft)) return false;
+  const d = draft as Record<string, unknown>;
+  const empty = (v: unknown): boolean => !Array.isArray(v) || v.length === 0;
+  return empty(d['narrative']) && empty(d['lessons']);
+}
+
 function payloadOf(e: { payload?: unknown }): Record<string, unknown> {
   return (e.payload ?? {}) as Record<string, unknown>;
 }
@@ -309,7 +318,7 @@ export class OrgLearningService {
     });
     const fallback = (): ValidatedLearningDraft => validateLearningDraft(buildDeterministicDraft({ claims: typed, trigger, remediations }), validation);
 
-    const modelDraft = await this.modelDraft({
+    const modelInput = {
       incident: { title, severity },
       claims: claims.map((c) => ({ seq: c.seq, kind: c.kind, statement: c.statement, ...(c.resource ? { resource: c.resource } : {}) })),
       timeline,
@@ -317,7 +326,19 @@ export class OrgLearningService {
       timings: computeLearningTimings(events, { closeSeq, admittedClaims: claims }),
       knownBeliefs: knownBeliefs.map((b) => ({ ref: b.ref, lens: b.lens, subject: b.subject, title: b.title, statement: b.statement, maturity: b.maturity })),
       knownElements,
-    });
+    };
+    let modelDraft = await this.modelDraft(modelInput);
+    this.logDraft(incidentId, modelDraft, 1);
+    // A THIN draft: admitted claims went in, and neither a narrative nor a lesson
+    // came out. On production (2026-10-02) the model once answered with the
+    // architecture alone; asked again with the same record it writes all of it.
+    // So a thin draft is asked for once more before it is believed.
+    if (claims.length > 0 && isThinDraft(modelDraft)) {
+      this.logger.warn(`learning: the model draft for incident ${incidentId} has no narrative and no lesson for ${claims.length} admitted claims; asking once more`);
+      const second = await this.modelDraft(modelInput);
+      this.logDraft(incidentId, second, 2);
+      if (second !== null && !isThinDraft(second)) modelDraft = second;
+    }
 
     // The fallback is for a model that FAILED: the call errored or timed out,
     // it returned something that is not a draft, or validation refused every
@@ -334,6 +355,14 @@ export class OrgLearningService {
       if (wrote > 0 && validated.lessons.length === 0) {
         this.logger.warn(`learning: validation refused all ${wrote} lessons of the model draft for incident ${incidentId}; using the findings as stated`);
         draft = fallback();
+      } else if (claims.length > 0 && isThinDraft(modelDraft)) {
+        // Still thin after the second ask. The findings as stated are a better
+        // record than an empty review; what the model did write about the
+        // architecture passed validation, so it is kept.
+        this.logger.warn(`learning: the model draft for incident ${incidentId} stayed thin; using the findings as stated and keeping its architecture`);
+        const stated = fallback();
+        const hasArchitecture = validated.elements.length > 0 || validated.relationships.length > 0;
+        draft = hasArchitecture ? { ...stated, elements: validated.elements, relationships: validated.relationships } : stated;
       } else {
         generatedBy = 'model';
         draft = validated;
@@ -384,6 +413,24 @@ export class OrgLearningService {
 
   /** The model's draft, or null for "use the fallback". Never throws: every
    * way the model path can fail ends in the deterministic one. */
+  /** One line per model answer saying how much of each section came back, so a
+   * draft that is missing sections is visible in the logs and not only in the
+   * review a person happens to open. */
+  private logDraft(incidentId: string, draft: unknown, attempt: number): void {
+    if (draft === null || typeof draft !== 'object' || Array.isArray(draft)) {
+      this.logger.log(`learning: no model draft for incident ${incidentId} (attempt ${attempt})`);
+      return;
+    }
+    const d = draft as Record<string, unknown>;
+    const count = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
+    const arch = (d['architecture'] ?? {}) as Record<string, unknown>;
+    this.logger.log(
+      `learning: model draft for incident ${incidentId} (attempt ${attempt}): narrative ${count(d['narrative'])}, factors ${count(d['contributingFactors'])}, ` +
+        `went well ${count(d['wentWell'])}, lessons ${count(d['lessons'])}, elements ${count(arch['elements'])}, relationships ${count(arch['relationships'])}, ` +
+        `recommendations ${count(d['recommendations'])}`,
+    );
+  }
+
   private async modelDraft(input: Record<string, unknown>): Promise<unknown | null> {
     const { useModel, modelTimeoutMs } = this.config.orgLearning;
     if (!useModel) return null;
