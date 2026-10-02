@@ -47,6 +47,55 @@ Expected (an estimate, to be checked against October's billing): from about 6,30
 to about 2,600 to 3,500 at September's volume. That is
 still above the 2,000 included, so one of the options below is needed to stop paying or stopping.
 
+## The self-hosted runner (chosen 2026-10-03)
+
+The operator chose the first option in the table below: jobs run on their own Mac and bill no
+minutes. `verify` and every deploy job read the repository variable `CI_RUNNER`. It is set to
+`landfall-mac`. The manual integration job stays on a hosted runner, because its service
+containers need a Linux runner.
+
+**Switch back to hosted runners** when the Mac is away, asleep or busy. No file changes:
+
+```sh
+gh variable delete CI_RUNNER --repo landfalls-ai/landfall        # hosted again
+gh variable set CI_RUNNER --repo landfalls-ai/landfall --body landfall-mac   # the Mac again
+```
+
+A job queued for an offline self-hosted runner does not fail. It waits, for up to a day, so a
+merge made while the Mac sleeps is checked and deployed when it wakes.
+
+**What is on the Mac.** Everything lives in `~/actions-runner`:
+
+| Path | What |
+|---|---|
+| `runner-1`, `runner-2`, `runner-3` | Three registered runners (`landfall-mac-1` to `-3`), so a deploy's parallel jobs and a check can run together |
+| `node` | A private Node, used only until a job installs its own |
+| `home` | The `HOME` jobs see. It holds no AWS profile, no CLI session and no git identity, so a job cannot use the operator's credentials by accident, and an action that edits dotfiles edits these |
+| `toolcache` | Tools the jobs install, the shared Nx cache and the image build cache |
+
+Each runner is a login service, `~/Library/LaunchAgents/ai.landfalls.actions-runner.N.plist`,
+started through `caffeinate -s`: while a runner is loaded the Mac does not idle-sleep on AC power.
+On battery, or with the lid closed and no display, it still sleeps and the jobs wait.
+
+```sh
+launchctl bootout gui/$(id -u)/ai.landfalls.actions-runner.1      # stop one (repeat for 2 and 3)
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.landfalls.actions-runner.1.plist
+tail -f ~/Library/Logs/ai.landfalls.actions-runner.1/stdout.log
+```
+
+To remove a runner for good: stop it, then in its folder run `./config.sh remove` with a removal
+token from the repository's runner settings, and delete the plist.
+
+**What changes on a self-hosted runner**, decided inside the workflows by `runner.environment`:
+the pnpm store, the Nx cache and the image layer cache stay on the machine and nothing is sent to
+or fetched from GitHub's cache.
+
+**What it does not protect against.** The separate `HOME` stops accidents, not intent. A job is a
+process of the operator's own user: code in a pull request could read files anywhere in that
+user's account. The repository is private and every branch in it is the operator's or their
+agents', which already run on this machine. If outside contributors ever get push access, move
+the runners to a separate macOS user or a virtual machine first.
+
 ## Options that need the operator
 
 | Option | Monthly cost | What it takes | Risk |

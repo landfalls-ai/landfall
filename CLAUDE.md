@@ -306,6 +306,16 @@ duplicate feature-branch check 9%).
   Locally: one suite at a time, see the integration notes in the session memory and
   `.github/PIPELINE_OPTIMIZATION.md`.
 
+### Where jobs run (since 2026-10-03)
+
+`verify` and every deploy job run on **three self-hosted runners on the operator's Mac** (label
+`landfall-mac`, in `~/actions-runner`), chosen by the repository variable `CI_RUNNER`, and bill no
+minutes. Delete that variable and every job is back on a GitHub-hosted runner with no other change:
+do that when the Mac is away. A job for an offline runner waits, it does not fail, so check
+`gh api repos/landfalls-ai/landfall/actions/runners` before concluding a run is stuck. Jobs see a
+separate `HOME` with none of the operator's credentials. Operating notes, how to stop or remove a
+runner, and what the isolation does not cover: `.github/PIPELINE_OPTIMIZATION.md`.
+
 ### Rules for whoever opens PRs (people and agents)
 
 - Run `pnpm nx affected -t lint typecheck test --base=origin/dev` locally before the first push.

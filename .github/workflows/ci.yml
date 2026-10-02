@@ -163,9 +163,12 @@
 # ASSERTS the targets exist rather than trusting this comment. It checks the
 # two libs conditionally, so they cannot land unwired either.
 #
-# WHAT MUST NEVER BE ADDED HERE: signing, notarization or packaging. Every
-# `runs-on:` in this repo is `ubuntu-*`, and macOS bills 10x against a
-# hard-capped Actions budget (see the MINUTE BUDGET section above). Edge's
+# WHAT MUST NEVER BE ADDED HERE: signing, notarization or packaging. A
+# GitHub-hosted macOS runner bills 10x against a hard-capped Actions budget
+# (see the MINUTE BUDGET section above), so no job here names one: a job is
+# either on `ubuntu-*` or on whatever the CI_RUNNER variable names, which is
+# the operator's own Mac and bills nothing. That Mac running `verify` does not
+# make this the place for packaging: verify runs lint, typecheck and test. Edge's
 # `package:mac` target is tag-triggered on a macOS runner only, in its own
 # workflow; `apps/edge/build/assert-macos-runner.mjs` makes it fail loudly if
 # it is ever run anywhere else, and the same spec asserts this file names no
@@ -250,7 +253,14 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # WHICH MACHINE (2026-10-03). The repository variable CI_RUNNER names a
+    # runner label. It is set to `landfall-mac`: three self-hosted runners on the
+    # operator's Mac, which cost no Actions minutes. Unset it (or set it to
+    # `ubuntu-latest`) and this job is back on a GitHub-hosted runner with no
+    # other change, which is what to do when that Mac is away or asleep. A job
+    # for an offline self-hosted runner does not fail, it waits.
+    # See .github/PIPELINE_OPTIMIZATION.md, "The self-hosted runner".
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Draft PRs cost nothing. Push as often as you like while the work is in
     # progress; CI fires when you mark it ready for review. Runs on a PR/push
     # to EITHER `dev` or `main` — this is the one gate both branches share.
@@ -369,11 +379,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          # A hosted runner starts empty, so the pnpm store comes from GitHub's
+          # cache. A self-hosted runner keeps its store on disk: downloading a
+          # copy of it on every job would only cost time and bandwidth.
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
 
       # Nx's computation cache, persisted across runs. Unchanged projects then
-      # replay from cache instead of re-running tsc / jest / webpack.
+      # replay from cache instead of re-running tsc / jest / webpack. On a
+      # self-hosted runner the cache is a folder on that machine, shared by its
+      # runners, and nothing is uploaded or downloaded.
+      - name: Use the runner's own Nx cache
+        if: runner.environment == 'self-hosted'
+        run: echo "NX_CACHE_DIRECTORY=${RUNNER_TOOL_CACHE}/nx-cache" >> "$GITHUB_ENV"
+
       - name: Restore Nx cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
           path: .nx/cache
@@ -436,8 +456,8 @@ jobs:
         if: steps.filter.outputs.charts == 'true'
         run: |
           helm lint deploy/helm/landfall
-          helm template landfall deploy/helm/landfall > /tmp/rendered.yaml
-          test -s /tmp/rendered.yaml
+          helm template landfall deploy/helm/landfall > "$RUNNER_TEMP/rendered.yaml"
+          test -s "$RUNNER_TEMP/rendered.yaml"
 
       # apps/gateway and apps/billing no longer exist (#179) — both were
       # Phase-1 scaffolds that were never anything but a dead health check.
