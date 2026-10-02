@@ -90,30 +90,38 @@ test('isExplicitlyAddressed mirrors reaction-policy.ts isDirectedAddress', () =>
   assert.equal(isExplicitlyAddressed('   '), false);
 });
 
-// ---- T058a: the org-memory accept-then-cite sequence's pure timeline logic ----
-import { firstProposedFact, findWrittenEntry } from '../../local-harness/checks/org-memory';
+// ---- the org-memory learn-then-cite sequence's pure timeline logic ----
+// (specs/20261002-second-brain-learning-cycle: `memory.learned` replaced the
+// propose-and-accept pair this used to read.)
+import { firstLearnedLesson, findWrittenEntry } from '../../local-harness/checks/org-memory';
 
-test('firstProposedFact: the first memory.proposed with a non-empty facts[] is the evidence', () => {
+test('firstLearnedLesson: the first memory.learned naming a lesson is the evidence', () => {
   const timeline = [
     ev(1, 'status.changed', { status: 'resolved' }),
-    ev(2, 'memory.proposed', { facts: [], origin: 'resolution' }),
-    ev(3, 'memory.proposed', {
-      facts: [
-        { key: 'f1', title: 'Pool leak', summary: 's', subjectType: 'service', subjectKey: 'orders-api', sourceClaimRefs: [] },
-        { key: 'f2', title: 'Other', summary: 's2', subjectType: 'service', subjectKey: 'billing', sourceClaimRefs: [] },
+    ev(2, 'memory.learned', { closeSeq: 1, reviewId: 'r0', generatedBy: 'fallback', lessons: [], architecture: { elements: 1, relationships: 0 }, improvements: 0 }),
+    ev(3, 'memory.learned', {
+      closeSeq: 1,
+      reviewId: 'r1',
+      generatedBy: 'model',
+      lessons: [
+        { entryId: 'e1', title: 'Pool leak', lens: 'stability', outcome: 'new' },
+        { entryId: 'e2', title: 'Other', lens: 'response', outcome: 'corroborated' },
       ],
-      origin: 'resolution',
+      architecture: { elements: 0, relationships: 0 },
+      improvements: 1,
     }),
   ];
-  const found = firstProposedFact(timeline);
+  const found = firstLearnedLesson(timeline);
   assert.equal(found?.seq, 3);
-  assert.equal(found?.fact.key, 'f1');
-  assert.equal(found?.fact.subjectKey, 'orders-api');
+  assert.equal(found?.lesson.entryId, 'e1');
+  assert.equal(found?.lesson.lens, 'stability');
 });
 
-test('firstProposedFact: no memory.proposed, or only ones with empty facts[], is undefined', () => {
-  assert.equal(firstProposedFact([ev(1, 'incident.opened')]), undefined);
-  assert.equal(firstProposedFact([ev(1, 'memory.proposed', { facts: [] })]), undefined);
+test('firstLearnedLesson: no memory.learned, or only ones with no lesson, is undefined', () => {
+  assert.equal(firstLearnedLesson([ev(1, 'incident.opened')]), undefined);
+  assert.equal(firstLearnedLesson([ev(1, 'memory.learned', { lessons: [] })]), undefined);
+  // An old proposal on a past timeline is not a lesson.
+  assert.equal(firstLearnedLesson([ev(1, 'memory.proposed', { facts: [{ key: 'f1' }] })]), undefined);
 });
 
 test('findWrittenEntry: the entry whose sourceIncidentIds names the incident', () => {
