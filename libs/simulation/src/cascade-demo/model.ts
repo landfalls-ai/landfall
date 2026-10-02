@@ -52,6 +52,8 @@ export interface Infra {
   rtbIds: string[];
   /** Per zone: the AZ ID AWS Health would name (use1-az6 ...). */
   zoneIds: string[];
+  /** ec2 mode: the elastic IP allocations made for the NAT gateways, released on destroy. */
+  allocationIds?: string[];
   /**
    * The config bucket this run owns. Absent means the shared demo bucket. S3 bucket
    * names are global on LocalStack even across accounts, so two runs on one sandbox

@@ -1,4 +1,5 @@
-// Practice scenario: the egress cascade (cascade-demo's model, played by a team).
+// Demo scenario "Everything is red at once": the egress cascade (cascade-demo's
+// model, played by a team).
 //
 // The run starts already broken: the network event began seven minutes before the
 // room opens, so the alert has fired, the database is at its ceiling, and AWS
@@ -55,12 +56,13 @@ import type {
   PrepareOptions,
   RunSnapshot,
   SandboxAccess,
+  ScenarioAlert,
   ScenarioMilestone,
   Tone,
 } from '../types';
 
 export interface CascadeState extends PracticeState {
-  scenario: 'egress-cascade';
+  scenario: 'everything-is-red';
   seed: number;
   zone: number;
   anchorMs: number;
@@ -110,27 +112,43 @@ function network(io: PracticeIo, infra: { mode: 'ec2' | 's3'; bucket?: string })
   return new NetworkActuator(io, { endpoint: 'http://sandbox', region: 'us-east-1', accessKeyId: 'test', secretAccessKey: 'test' }, infra.mode, io.ec2 ?? none, infra.bucket);
 }
 
+function incidentOf(state: CascadeState): IncidentSeed {
+  const since = hhmm((faultAt(timelineOf(state)) ?? state.anchorMs) + 1 * MIN);
+  return {
+    title: 'Checkout and catalog 5xx on E123ABC, every edge region',
+    severity: 'sev2',
+    entityHint: CASCADE.distributionId,
+    summary: `Alert: Global 5xxErrorRate on CloudFront ${CASCADE.distributionId} above 5% for 2 minutes, every edge region, climbing since about ${since} UTC. Checkout and catalog pages are failing.`,
+  };
+}
+
 const tone5xx = (pct: number): Tone => (pct > 15 ? 'critical' : pct > 1 ? 'warning' : 'good');
 
 export const egressCascade: PracticeScenario<CascadeState> = {
   card: {
-    key: 'egress-cascade',
+    key: 'everything-is-red',
     title: 'Everything is red at once',
     premise:
       'Checkout and the catalog are failing in every region, the database log is full of refusals, and hosts keep dropping out of the load balancer. Five services are unhappy and each one blames another.',
-    difficulty: 'advanced',
+    level: 'hard',
+    kind: 'Network',
+    alertSource: 'CloudWatch alarm',
     minutes: 45,
-    players: { min: 2, best: 2 },
+    people: '2 or more',
+    needs: 'A terminal with the AWS CLI, or the sandbox console.',
     exercises: ['Splitting an investigation between two people', 'Contesting a plausible first conclusion', 'Finding facts outside the shared telemetry', 'Deciding what to do when the first fix is not enough'],
-    needs: 'A terminal with the AWS CLI (version 2.13 or newer).',
+    guided: false,
+    available: true,
   },
 
   briefing: [
     'You are on call for the Landfall Demo Store. The pager went off a few minutes ago: errors at the edge in every region.',
-    'This is a practice incident on a sandbox that belongs to your team. Nothing real can break, and the system reacts truthfully to whatever you change.',
+    'This is a demo incident on a sandbox that belongs to your team. Nothing real can break, and the system reacts truthfully to whatever you change.',
     'It is built for two people. A good first move is to split: one person takes the network and the cloud account, the other the application and its data.',
     'Landfall will not fix it for you. Agents can suggest a change; a person applies it from their own terminal and records it in the room.',
   ],
+
+  guidedSteps: [],
 
   hints: [
     'Which service started failing first? Put the error rates of checkout, payments and inventory on one time axis.',
@@ -168,7 +186,7 @@ export const egressCascade: PracticeScenario<CascadeState> = {
     ];
     const state: CascadeState = {
       v: 1,
-      scenario: 'egress-cascade',
+      scenario: 'everything-is-red',
       bucket: opts.bucket,
       startedAt: opts.now,
       seed: opts.seed,
@@ -263,12 +281,40 @@ export const egressCascade: PracticeScenario<CascadeState> = {
   },
 
   incident(state: CascadeState): IncidentSeed {
-    const since = hhmm((faultAt(timelineOf(state)) ?? state.anchorMs) + 1 * MIN);
+    return incidentOf(state);
+  },
+
+  alert(state: CascadeState, access: SandboxAccess): ScenarioAlert {
+    const seed = incidentOf(state);
+    const firedAt = (faultAt(timelineOf(state)) ?? state.anchorMs) + 3 * MIN;
+    const alarm = `web-edge-global-5xx-${CASCADE.distributionId}`;
     return {
-      title: 'Checkout and catalog 5xx on E123ABC, every edge region',
-      severity: 'sev2',
-      entityHint: CASCADE.distributionId,
-      summary: `Alert: Global 5xxErrorRate on CloudFront ${CASCADE.distributionId} above 5% for 2 minutes, every edge region, climbing since about ${since} UTC. Checkout and catalog pages are failing.`,
+      source: 'cloudwatch',
+      payload: {
+        AlarmName: seed.title,
+        AlarmDescription: `Global 5xxErrorRate on CloudFront ${CASCADE.distributionId} above 5% for 2 minutes.`,
+        AWSAccountId: access.accessKeyId,
+        // The run's own account id is part of the ARN: no real alarm can share it.
+        AlarmArn: `arn:aws:cloudwatch:${access.region}:${access.accessKeyId}:alarm:${alarm}`,
+        Region: access.region,
+        OldStateValue: 'OK',
+        NewStateValue: 'ALARM',
+        NewStateReason: seed.summary,
+        StateChangeTime: new Date(firedAt).toISOString(),
+        Trigger: {
+          MetricName: '5xxErrorRate',
+          Namespace: 'AWS/CloudFront',
+          Statistic: 'AVERAGE',
+          Dimensions: [
+            { name: 'DistributionId', value: CASCADE.distributionId },
+            { name: 'Region', value: 'Global' },
+          ],
+          Period: 60,
+          EvaluationPeriods: 2,
+          ComparisonOperator: 'GreaterThanThreshold',
+          Threshold: 5,
+        },
+      },
     };
   },
 

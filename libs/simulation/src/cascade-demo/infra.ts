@@ -210,7 +210,21 @@ export class NetworkActuator {
     if (infra.mode !== 'ec2' || !infra.vpcId) return;
     const gone = (): boolean => true;
     const vpcFilter = { 'Filter.1.Name': 'vpc-id', 'Filter.1.Value.1': infra.vpcId };
+    // The elastic IPs `ensure` allocated for the NAT gateways: the ones recorded at
+    // creation, plus whatever the gateways themselves still name (a network found by
+    // tag carries no record). Read before the gateways go, released after.
+    const allocations = new Set(infra.allocationIds ?? []);
+    const nats = await this.ec2.query('DescribeNatGateways', vpcFilter, gone);
+    for (const nat of xmlItems(nats, 'natGatewaySet')) {
+      const id = xmlText(nat, 'natGatewayId');
+      if (!id || !infra.natIds.includes(id)) continue;
+      for (const address of xmlItems(nat, 'natGatewayAddressSet')) {
+        const allocationId = xmlText(address, 'allocationId');
+        if (allocationId) allocations.add(allocationId);
+      }
+    }
     for (const natId of infra.natIds) await this.ec2.query('DeleteNatGateway', { NatGatewayId: natId }, gone);
+    for (const allocationId of allocations) await this.ec2.query('ReleaseAddress', { AllocationId: allocationId }, gone);
     const tables = await this.ec2.query('DescribeRouteTables', vpcFilter, gone);
     for (const table of xmlItems(tables, 'routeTableSet')) {
       const id = xmlText(table, 'routeTableId');
@@ -265,6 +279,7 @@ export class NetworkActuator {
 
     const natIds: string[] = [];
     const rtbIds: string[] = [];
+    const allocationIds: string[] = [];
     for (let z = 0; z < ZONE_COUNT; z += 1) {
       const pub = await this.ec2.query('CreateSubnet', { VpcId: vpcId, CidrBlock: NETWORK.publicCidrs[z], AvailabilityZone: ZONES[z], ...tagSpec('subnet', NETWORK.publicSubnetNames[z]) });
       const pubId = xmlText(xmlChild(pub, 'subnet'), 'subnetId') ?? '';
@@ -272,7 +287,9 @@ export class NetworkActuator {
       const priv = await this.ec2.query('CreateSubnet', { VpcId: vpcId, CidrBlock: NETWORK.privateCidrs[z], AvailabilityZone: ZONES[z], ...tagSpec('subnet', NETWORK.privateSubnetNames[z]) });
       const privId = xmlText(xmlChild(priv, 'subnet'), 'subnetId') ?? '';
       const eip = await this.ec2.query('AllocateAddress', { Domain: 'vpc' });
-      const nat = await this.ec2.query('CreateNatGateway', { SubnetId: pubId, AllocationId: xmlText(eip, 'allocationId') ?? '', ...tagSpec('natgateway', NETWORK.natNames[z]) });
+      const allocationId = xmlText(eip, 'allocationId') ?? '';
+      if (allocationId) allocationIds.push(allocationId);
+      const nat = await this.ec2.query('CreateNatGateway', { SubnetId: pubId, AllocationId: allocationId, ...tagSpec('natgateway', NETWORK.natNames[z]) });
       const natId = xmlText(xmlChild(nat, 'natGateway'), 'natGatewayId');
       const rtb = await this.ec2.query('CreateRouteTable', { VpcId: vpcId, ...tagSpec('route-table', NETWORK.rtbNames[z]) });
       const rtbId = xmlText(xmlChild(rtb, 'routeTable'), 'routeTableId');
@@ -281,7 +298,7 @@ export class NetworkActuator {
       natIds.push(natId);
       rtbIds.push(rtbId);
     }
-    return { mode: 'ec2', vpcId, zoneIds, natIds, rtbIds };
+    return { mode: 'ec2', vpcId, zoneIds, natIds, rtbIds, allocationIds };
   }
 
   /** The three NAT gateways and private route tables of an existing demo VPC, by Name tag. */

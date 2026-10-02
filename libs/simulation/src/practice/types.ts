@@ -1,8 +1,8 @@
-// practice: the scenario pool behind Practice rooms.
+// practice: the scenario catalog behind the Demo sandbox.
 //
 // A scenario is one self-contained simulated incident a team can play: how it is
-// presented in the pool, how its sandbox is prepared, how it advances and reacts
-// to what people change, and what its debrief says. Everything here is driven by
+// presented in the catalog, how its sandbox is prepared, which alert opens its room,
+// how it advances and reacts to what people change, and what its debrief says. Everything here is driven by
 // the caller (the product's practice service): a scenario never reads a clock,
 // never keeps state between calls, and never talks to Landfall. Its whole state
 // is one JSON value the caller stores and hands back.
@@ -50,20 +50,49 @@ export interface PracticeIo {
   ec2?: Ec2Querier;
 }
 
-export type Difficulty = 'starter' | 'intermediate' | 'advanced';
+export type ScenarioLevel = 'easy' | 'medium' | 'hard';
 
-/** What the pool page shows. Nothing here may reveal the cause. */
+/** What the catalog shows for one scenario. Nothing here may reveal the cause. */
 export interface ScenarioCard {
   key: string;
   title: string;
   premise: string;
-  difficulty: Difficulty;
+  level: ScenarioLevel;
+  /** The kind of incident, for example 'Deploy and config' or 'Network'. */
+  kind: string;
+  /** What raises the alert that opens the room, for example 'CloudWatch alarm'. */
+  alertSource: string;
   /** Expected minutes to resolve. */
   minutes: number;
-  players: { min: number; best: number };
-  exercises: string[];
-  /** What a participant needs on their own machine to apply the fix. */
+  /** The team size it suits, as shown: '1 to 2', '2 or more'. */
+  people: string;
+  /** What a participant needs on their own machine. */
   needs: string;
+  exercises: string[];
+  /** Easy scenarios carry guided steps. */
+  guided: boolean;
+  /** False means coming soon: listed in the catalog, not startable. */
+  available: boolean;
+}
+
+/** One step of a guided (easy) scenario. A step never states the cause. */
+export interface GuidedStep {
+  title: string;
+  /** What to do in the room. */
+  do: string;
+  /** Why an experienced responder does it, in one sentence. */
+  why: string;
+  /** What to look for while doing it. */
+  notice?: string;
+  /** Something to paste into the room's chat. */
+  prompt?: string;
+}
+
+/** The alert that opens the room: which provider's shape it has, and its payload. */
+export interface ScenarioAlert {
+  /** The trigger source whose normalizer accepts `payload`, for example 'cloudwatch'. */
+  source: string;
+  payload: Record<string, unknown>;
 }
 
 export interface IncidentSeed {
@@ -127,9 +156,11 @@ export interface PracticeState {
 
 export interface PracticeScenario<S extends PracticeState = PracticeState> {
   readonly card: ScenarioCard;
-  /** Paragraphs shown before and during the practice. No spoilers. */
+  /** Paragraphs shown before and during the demo. No spoilers. */
   readonly briefing: readonly string[];
-  /** Questions, in order, each pointing at evidence. */
+  /** Guided steps, for an easy scenario. Empty for medium and hard. */
+  readonly guidedSteps: readonly GuidedStep[];
+  /** Questions, in order, each pointing at evidence. A hint never states the cause. */
   readonly hints: readonly string[];
   /** Whether the scenario needs the sandbox's EC2 service for its real fix. */
   readonly usesEc2: boolean;
@@ -141,6 +172,12 @@ export interface PracticeScenario<S extends PracticeState = PracticeState> {
   snapshot(state: S, now: number): RunSnapshot;
   /** The incident the room opens with: what the alert said. */
   incident(state: S): IncidentSeed;
+  /**
+   * The alert that opens the room, shaped as its provider would send it, so the
+   * product's own trigger normalizer reads it. The run's account id is part of the
+   * alert's identity, so it can never match an alarm from a real account.
+   */
+  alert(state: S, access: SandboxAccess): ScenarioAlert;
   /** The system's runbook, as the team that owns it would have written it. Describes, does not diagnose. */
   runbook(state: S, access: SandboxAccess): { name: string; markdown: string };
   access(state: S, access: SandboxAccess): AccessGuide;
