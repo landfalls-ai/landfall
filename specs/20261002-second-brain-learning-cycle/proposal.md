@@ -69,8 +69,8 @@ Three loops, eleven stages. Stage 1 exists; stage 3 exists in a narrow form.
 declared objective, dependencies the plan missed, plan used as written). Response (respond, monitor,
 learn, anticipate; adaptations; what responders lacked).
 
-**Maturity**: Seedling (one incident) → Growing (confirmed by helpful reuse or a second incident) →
-Established (verified by a drill or held in a later incident) → Retired (replaced, dated, readable).
+**Maturity**: Seedling (one incident), then Growing (confirmed by helpful reuse or a second incident), then
+Established (verified by a drill or held in a later incident), then Retired (replaced, dated, readable).
 
 ## Build plan
 
