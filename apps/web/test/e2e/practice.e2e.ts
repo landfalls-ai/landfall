@@ -367,6 +367,30 @@ test.describe('Demo sandbox: from the Incidents tab to a demo room', () => {
     await expect(page).not.toHaveURL(/demo=1/);
   });
 
+  test('the catalog holds the keyboard: focus moves in, Tab stays in, and closing gives focus back', async ({ page }) => {
+    await stubApi(page);
+    await signIn(page);
+    await page.goto(INCIDENTS);
+    await page.getByTestId('practice-demo-button').focus();
+    await page.keyboard.press('Enter');
+    const sheet = page.getByRole('dialog', { name: 'Demo' });
+    await expect(sheet.getByTestId('practice-level-hard')).toBeVisible();
+    const focusInside = () => page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement) ?? false);
+    expect(await focusInside()).toBe(true);
+    // More presses than there are controls, forwards and then backwards: focus never leaves the sheet.
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      expect(await focusInside()).toBe(true);
+    }
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await focusInside()).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId('practice-demo-button')).toBeFocused();
+  });
+
   test('a demo in progress: the button says so, the catalog shows who started it, and its row carries a Demo pill', async ({ page }) => {
     await stubApi(page, { initial: 'running' });
     await signIn(page);
@@ -413,7 +437,10 @@ test.describe('Demo sandbox: from the Incidents tab to a demo room', () => {
 
 // ---- screenshots for the spec directory -------------------------------------
 
-const SCREENS_DIR = path.resolve(__dirname, '../../../../specs/20261002-124029-practice-rooms/screens');
+// PRACTICE_SCREENS_DIR and PRACTICE_SCREENS_SCHEME=dark are for a look at the dark theme without
+// touching the committed set.
+const SCREENS_DIR = process.env.PRACTICE_SCREENS_DIR ?? path.resolve(__dirname, '../../../../specs/20261002-124029-practice-rooms/screens');
+const SCHEME: 'dark' | 'light' = process.env.PRACTICE_SCREENS_SCHEME === 'dark' ? 'dark' : 'light';
 
 test.describe('Demo sandbox screens', () => {
   test.skip(process.env.PRACTICE_SCREENS !== '1', 'set PRACTICE_SCREENS=1 to write the screenshots');
@@ -430,7 +457,7 @@ test.describe('Demo sandbox screens', () => {
     test(`screens at ${width}px: from the Incidents tab to the room`, async ({ page }) => {
       test.setTimeout(60_000);
       await page.setViewportSize({ width, height });
-      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: SCHEME });
       const shot = shooter(page);
       await stubApi(page);
       await signIn(page);
@@ -488,7 +515,7 @@ test.describe('Demo sandbox screens', () => {
 
     test(`screens at ${width}px: a demo in progress`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: SCHEME });
       const shot = shooter(page);
       await stubApi(page, { initial: 'running' });
       await signIn(page);
@@ -506,6 +533,7 @@ test.describe('Demo sandbox screens', () => {
 
     test(`screens at ${width}px: no incidents yet`, async ({ page }) => {
       await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: SCHEME });
       const shot = shooter(page);
       await stubApi(page, { incidents: false });
       await signIn(page);
