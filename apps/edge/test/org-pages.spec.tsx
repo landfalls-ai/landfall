@@ -120,7 +120,7 @@ describe('the organization pages inside Edge (US5)', () => {
     for (const tab of ['integrations', 'grandbo', 'architecture'] as const) {
       const html = render(<OrgDashboardPage slug={SLUG} tab={tab} />, seeded('admin'));
       expect(html).toContain('od-root');
-      expect(html).toContain(tab === 'integrations' ? 'Integrations sections' : tab === 'grandbo' ? 'Grandbo' : 'Architecture');
+      expect(html).toContain(tab === 'integrations' ? 'Integrations sections' : tab === 'grandbo' ? 'Company second brain' : 'Architecture');
     }
   });
 

@@ -38,7 +38,7 @@ export const VIEW_DESTINATIONS: ReadonlyArray<{ label: string; dest: Destination
   { label: 'Home', dest: { page: 'home' } },
   { label: 'Incidents', dest: { page: 'incidents' } },
   { label: 'Integrations', dest: { page: 'integrations' } },
-  { label: 'Grandbo', dest: { page: 'grandbo' } },
+  { label: 'Company second brain', dest: { page: 'grandbo' } },
   { label: 'Architecture', dest: { page: 'architecture' } },
   { label: 'Settings', dest: { page: 'settings' }, adminOnly: true },
   { label: 'Your settings', dest: { page: 'me' } },

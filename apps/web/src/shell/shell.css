@@ -153,20 +153,6 @@
   height: 20px;
 }
 
-/* The character motifs — Grandbo's head crop (33x28) and Beacon's lamp crop
-   (10x14) — are pixel art, not stroked glyphs, and their aspect ratios differ
-   in opposite directions. Sizing by HEIGHT is what makes them comparable: each
-   one's cap-to-base run is 20px, the same vertical run the drawn icons occupy,
-   so all five rows carry the same optical weight. Width then falls where the
-   art puts it — Grandbo overflows the 20px box slightly, Beacon under-fills it
-   — and `.rail-mark` centres either one. Edges stay hard. */
-.rail-icon--figure {
-  width: auto;
-  height: 20px;
-  max-width: none;
-  image-rendering: pixelated;
-}
-
 .rail-label {
   font-size: 9px;
   letter-spacing: 0.02em;
@@ -199,6 +185,22 @@
 .rail--expanded .rail-label {
   font-size: 13px;
   font-weight: 500;
+}
+
+/* A destination whose full name cannot fit under the collapsed 56px column
+   carries a short name too: the full one beside the icon when expanded, the
+   short one under it when collapsed. */
+.rail-label--full {
+  display: none;
+}
+
+.rail--expanded .rail-label--full {
+  display: inline;
+  white-space: nowrap;
+}
+
+.rail--expanded .rail-label--short {
+  display: none;
 }
 
 .rail--expanded .rail-org-name {
