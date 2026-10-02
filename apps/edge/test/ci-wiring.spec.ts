@@ -150,6 +150,25 @@ describe('CI wiring for the Landfall Edge projects (T007)', () => {
       expect(existsSync(join(REPO_ROOT, '.github', 'workflows', 'verify-feature.yml'))).toBe(false);
     });
 
+    it('a job runs where the CI_RUNNER variable says, and on a hosted ubuntu runner when it is unset', () => {
+      // 2026-10-03: verify and the deploy jobs moved to self-hosted runners on the
+      // operator's Mac, chosen by a repository variable. The fallback is what keeps
+      // the pipeline usable when that Mac is away: unset the variable and every job
+      // is back on a hosted runner. A hard-coded self-hosted label would remove
+      // that way back, and a hard-coded hosted macOS label would bill 10x.
+      for (const file of ['ci.yml', 'deploy-aws-dev.yml']) {
+        const yaml = executableYaml(readFileSync(join(REPO_ROOT, '.github', 'workflows', file), 'utf8'));
+        const runners = yaml
+          .split('\n')
+          .filter((line) => /^\s*runs-on:/.test(line))
+          .map((line) => line.replace(/^\s*runs-on:\s*/, '').trim());
+        expect(runners.length).toBeGreaterThan(0);
+        for (const runner of runners) {
+          expect(runner).toMatch(/^(ubuntu-[a-z0-9.-]+|\$\{\{ vars\.CI_RUNNER \|\| 'ubuntu-[a-z0-9.-]+' \}\})$/);
+        }
+      }
+    });
+
     it('no workflow other than a tag-triggered release-edge.yml may use a macOS runner', () => {
       const workflowDir = join(REPO_ROOT, '.github', 'workflows');
       const offenders = readdirSync(workflowDir)

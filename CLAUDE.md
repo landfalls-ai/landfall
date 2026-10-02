@@ -19,8 +19,10 @@ including the export opened in Obsidian and a remote client against production:
 `verification/` in each directory. Still owed by the operator: whether to remove the architecture
 the 2026-10-02 rehearsal taught the brain before the 2026-10-04 session
 (`demos/live-session/README.md`), enabling the Demo sandbox in production, the constitution note for
-the sandbox console exception, the Edge panel checks, and `WEB_BASE_URL` on production still naming
-`dev.landfalls.ai`.
+the sandbox console exception, and the Edge panel checks. Production's web address is
+`app.landfalls.ai` since 2026-10-03 (`WEB_BASE_URL`; `dev.landfalls.ai` still serves the same app and
+stays an allowed origin). The API's public address is still `api-dev.landfalls.ai`: renaming it
+breaks every connected assistant, so it waits for the operator's word.
 
 **Most recently shipped (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
 #2273):** the canvas widget review, seven features against one review
@@ -303,6 +305,16 @@ duplicate feature-branch check 9%).
 - **Integration (Testcontainers):** `workflow_dispatch` only (`gh workflow run ci.yml -f full=true`).
   Locally: one suite at a time, see the integration notes in the session memory and
   `.github/PIPELINE_OPTIMIZATION.md`.
+
+### Where jobs run (since 2026-10-03)
+
+`verify` and every deploy job run on **three self-hosted runners on the operator's Mac** (label
+`landfall-mac`, in `~/actions-runner`), chosen by the repository variable `CI_RUNNER`, and bill no
+minutes. Delete that variable and every job is back on a GitHub-hosted runner with no other change:
+do that when the Mac is away. A job for an offline runner waits, it does not fail, so check
+`gh api repos/landfalls-ai/landfall/actions/runners` before concluding a run is stuck. Jobs see a
+separate `HOME` with none of the operator's credentials. Operating notes, how to stop or remove a
+runner, and what the isolation does not cover: `.github/PIPELINE_OPTIMIZATION.md`.
 
 ### Rules for whoever opens PRs (people and agents)
 

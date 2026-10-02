@@ -68,9 +68,10 @@ export function toOrigin(url: string): string {
 /**
  * The single, shared list-building step both `main.ts` and `redis-io.adapter.ts`
  * call before constructing their own `buildCorsOriginCheck` — real production
- * bug, 2026-08-21: `app.landfalls.ai` is a second CloudFront alias for the same
- * deployed web app as `WEB_BASE_URL` (`dev.landfalls.ai`), and a user who landed
- * on that alias was silently CORS-rejected on login, because `webBaseUrl`/
+ * bug, 2026-08-21: the deployed web app is served on two hosts
+ * (`app.landfalls.ai` and `dev.landfalls.ai`), `WEB_BASE_URL` named one of them,
+ * and a user who landed on the other was silently CORS-rejected on login, because
+ * `webBaseUrl`/
  * `publicBaseUrl` alone can only ever express ONE web origin as "allowed."
  * `additionalCorsOrigins` is exactly that: more valid origins for the SAME
  * deployed app, additive to (never a replacement for) the two primaries.

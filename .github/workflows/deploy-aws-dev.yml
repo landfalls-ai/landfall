@@ -81,7 +81,10 @@ jobs:
   # Dockerfile, a deploy script), or when the affected set cannot be computed. Otherwise Nx's
   # own project graph says which deployable apps the changed files reach.
   changes:
-    runs-on: ubuntu-latest
+    # Every job here runs where the repository variable CI_RUNNER says (the
+    # operator's Mac, label `landfall-mac`, since 2026-10-03), and on a
+    # GitHub-hosted runner when it is unset. ci.yml's `verify` job has the note.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 8
     outputs:
       backend: ${{ steps.detect.outputs.backend }}
@@ -96,7 +99,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Decide what this push needs to deploy
         id: detect
@@ -141,7 +144,7 @@ jobs:
     # emulation of anything doing real compilation (Prisma, native npm deps) is drastically slower
     # than running natively. GitHub's arm64 Linux runners bill at the same 1x rate as amd64 Linux
     # (unlike Windows 2x / macOS 10x), so this is a pure win, not a cost tradeoff.
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04-arm' }}
     strategy:
       fail-fast: false
       # `gateway` and `billing` were removed from the repo entirely (#179, and
@@ -168,7 +171,12 @@ jobs:
           # every OTHER behavior stays byte-for-byte identical, per this script's own header
           # comment. Without this, every build reran `npm install`/Prisma-generate/etc. from
           # scratch on every deploy; with it, only layers that actually changed rebuild.
-          BUILDX_CACHE: gha
+          #
+          # On a self-hosted runner the layer cache is a folder on that machine
+          # instead: sending it to GitHub's cache and fetching it back on every
+          # deploy would move gigabytes over a home connection for nothing.
+          BUILDX_CACHE: ${{ runner.environment == 'github-hosted' && 'gha' || 'local' }}
+          BUILDX_CACHE_DIR: ${{ runner.tool_cache }}/buildx-cache
         run: |
           ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
           ECR_REPO_URL="${ACCOUNT_ID}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/landfall-dev-${{ matrix.service }}"
@@ -186,7 +194,7 @@ jobs:
     needs: [changes, build-push]
     if: needs.changes.outputs.backend == 'true'
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
@@ -267,14 +275,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -324,14 +332,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -412,14 +420,14 @@ jobs:
     needs: changes
     if: vars.MARKETING_DEPLOY_ENABLED == 'true' && needs.changes.outputs.marketing == 'true'
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - uses: aws-actions/configure-aws-credentials@v4
         with:
