@@ -30,9 +30,9 @@ import { lexMarkdown, renderMarkdown, type MarkdownHooks, type MarkdownRenderCon
 import type { VaultTreePage } from '../../../api';
 import { blockAnchorId, headingAnchorId, parseWikiLink, type PageResolver, type ParsedWikiLink } from './vaultModel';
 
-const OPEN = '';
-const CLOSE = '';
-const SENTINEL = /(\d+)/g;
+const OPEN = '\uE000';
+const CLOSE = '\uE001';
+const SENTINEL = /\uE000(\d+)\uE001/g;
 const WIKI_LINK = /!?\[\[([^[\]\n]{1,400})\]\]/g;
 /** A block id closing a line: `... ^ev-5`. */
 const TRAILING_ID = /(?:^|[ \t\n])\^([A-Za-z0-9][A-Za-z0-9-]{0,63})[ \t]*$/;
@@ -142,7 +142,7 @@ interface Prepared {
 function prepare(markdown: string): Prepared {
   const links: ParsedWikiLink[] = [];
   const raws: string[] = [];
-  const source = markdown.replace(/[]/g, '').replace(WIKI_LINK, (all, inner: string) => {
+  const source = markdown.replace(/[\uE000\uE001]/g, '').replace(WIKI_LINK, (all, inner: string) => {
     links.push(parseWikiLink(inner));
     raws.push(all);
     return `${OPEN}${links.length - 1}${CLOSE}`;

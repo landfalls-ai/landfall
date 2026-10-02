@@ -429,7 +429,7 @@ describe('<WikiView>', () => {
     for (const [address, page] of [[P_POOL, POOL_PAGE], [P_INC_41, INC_41_PAGE], [P_BASE, BASE_PAGE]] as const) {
       const html = view(address, { tree: VAULT_TREE, pages: { [address]: page } }, { initialSwitcher: true });
       // The graph shortens a long title the way the map does; that mark is the one exception.
-      expect(html.replace(/<text[^>]*>[^<]*<\/text>/g, '')).not.toMatch(/[–—…←-⇿]/);
+      expect(html.replace(/<text[^>]*>[^<]*<\/text>/g, '')).not.toMatch(/[\u2013\u2014\u2026\u2190-\u21FF]/);
     }
   });
 });

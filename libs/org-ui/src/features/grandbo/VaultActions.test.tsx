@@ -151,7 +151,7 @@ describe('<ConnectBrainView>', () => {
   });
 
   it('carries no em dash, arrow or ellipsis', () => {
-    expect(view({ status: 'off' })).not.toMatch(/[–—…←-⇿]/);
+    expect(view({ status: 'off' })).not.toMatch(/[\u2013\u2014\u2026\u2190-\u21FF]/);
   });
 });
 

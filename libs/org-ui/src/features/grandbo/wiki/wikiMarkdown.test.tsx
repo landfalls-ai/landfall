@@ -182,7 +182,7 @@ describe('hostile input', () => {
 
   it('a page cannot forge the placeholder a wiki link is carried in', () => {
     // The private-use characters around an index are removed from the source before any link is counted.
-    const html = md('0 and 5 then [[resources/checkout-api]]');
+    const html = md('\uE0000\uE001 and \uE0005\uE001 then [[resources/checkout-api]]');
     expect((html.match(/<a /g) ?? []).length).toBe(1);
     expect(html).toContain('<p>0 and 5 then <a class="wk-link"');
   });
