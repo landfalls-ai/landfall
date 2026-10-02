@@ -290,12 +290,14 @@ function Hints({
   const [opening, setOpening] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const alive = React.useRef(true);
-  React.useEffect(
-    () => () => {
+  React.useEffect(() => {
+    // StrictMode mounts, cleans up and mounts again in development. Without this
+    // reset the flag stays false and every async result is dropped.
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const { opened, total } = run.hints;
   if (total === 0 && opened.length === 0) return null;
   const left = opened.length < total;

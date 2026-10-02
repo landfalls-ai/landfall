@@ -126,12 +126,14 @@ export function AgentLinkBox({
   const [creating, setCreating] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const alive = React.useRef(true);
-  React.useEffect(
-    () => () => {
+  React.useEffect(() => {
+    // StrictMode mounts, cleans up and mounts again in development. Without this
+    // reset the flag stays false and every async result is dropped.
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const create = async (): Promise<void> => {
     if (creating) return;
@@ -201,12 +203,14 @@ export function EndDemoControl({
   const [ending, setEnding] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const alive = React.useRef(true);
-  React.useEffect(
-    () => () => {
+  React.useEffect(() => {
+    // StrictMode mounts, cleans up and mounts again in development. Without this
+    // reset the flag stays false and every async result is dropped.
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const end = async (): Promise<void> => {
     if (ending) return;

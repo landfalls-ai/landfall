@@ -88,12 +88,14 @@ export function PracticeCatalogDialog({
   const [startError, setStartError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const alive = React.useRef(true);
-  React.useEffect(
-    () => () => {
+  React.useEffect(() => {
+    // StrictMode mounts, cleans up and mounts again in development. Without this
+    // reset the flag stays false and every async result is dropped.
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const runChanged = React.useRef(onRunChange);
   runChanged.current = onRunChange;
