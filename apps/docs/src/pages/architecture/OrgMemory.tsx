@@ -406,10 +406,11 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         that runs after an incident is resolved is what writes the wiki, and nobody maintains it by
         hand. Keep your own notes in <span className="mono">notes/</span> and link them to
         generated pages. To refresh a downloaded vault, download again and replace the generated
-        folders: page names stay the same while a title does not change, and a page whose title
-        changed keeps its earlier title as an alias, so your links keep working. An edit made to a
-        generated page in Obsidian is lost on the next download. Nothing from a demo room is in the
-        vault.
+        folders. A page keeps its name while its title does not change. When a lesson is reworded
+        its page is renamed, and a one-line redirect page is left at the earlier name that links to
+        the lesson, so a link you wrote to the earlier name still opens a page that leads there. An
+        edit made to a generated page in Obsidian is lost on the next download. Nothing from a demo
+        room is in the vault.
       </p>
 
       <h2 id="summary">In one sentence, per signal</h2>

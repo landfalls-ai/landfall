@@ -51,7 +51,8 @@ both incident pages and to its service page, and the files open in Obsidian with
    resource it is about as links, and its body carries the statement, the reasoning, each piece of
    evidence quoted with a link to that quote on the incident's page, its relations with reasons, and its
    history.
-4. **Given** a lesson whose title was refined, **Then** its page carries its earlier titles as aliases.
+4. **Given** a lesson whose title was refined, **Then** its page carries its earlier titles as aliases, and
+   a redirect page at each earlier name links to it.
 5. **Given** an export, **Then** it is recorded in the organization's audit trail with who exported it.
 6. **Given** a demo room, **Then** nothing from it is in the vault.
 
@@ -104,7 +105,10 @@ clients.
 
 A person who downloaded the vault last week downloads it again and replaces the generated folders. Their
 own notes, kept in the folder set aside for people, are untouched. Page names are stable, so their links
-into generated pages keep working; a page whose title changed keeps its old title as an alias.
+into generated pages keep working. A lesson whose title changed is renamed; its old title is kept as an
+alias (which Obsidian uses for search and link completion, not to resolve a written link), and a one-line
+redirect page is left at the old name that links to the lesson, so a link to the old name still opens a
+page that leads there.
 
 ### Edge Cases
 
@@ -139,11 +143,15 @@ into generated pages keep working; a page whose title changed keeps its old titl
   depends on it, the evidence for each, and the lessons about it. An improvement page MUST carry its kind,
   priority, status, end state, and its source incident and lesson.
 - **FR-006**: Page names MUST be readable, valid on Windows, macOS and Linux, unique, and stable while the
-  title does not change. Earlier titles MUST be kept as aliases and MUST still resolve inside Landfall.
+  title does not change. Earlier titles MUST be kept as aliases and MUST still resolve inside Landfall, by
+  the title as written and by the page address it had. In a downloaded vault a redirect page MUST be left
+  at each earlier name that is still free, so that a link written to it leads to the lesson.
 - **FR-007**: The health report MUST list, by rule and without a model: contested lessons, lessons resting
   on withdrawn evidence, seedlings older than 30 days, pages nothing links to, resources assumed from one
   incident only, and improvements open for more than 30 days.
-- **FR-008**: Nothing from a demo room MUST appear in the vault.
+- **FR-008**: Nothing from a demo room MUST appear in the vault. That holds for a lesson too: what a lesson
+  quotes from a demo room, its use in one and its place among the lesson's sources are left out, and a
+  lesson that only a demo room taught has no page.
 
 **Download**
 
@@ -155,7 +163,9 @@ into generated pages keep working; a page whose title changed keeps its old titl
 **Remote connection**
 
 - **FR-012**: The hosted connector MUST offer read tools for the second brain: index, search, read a page,
-  recent changes, with paths as the only handles. Results MUST contain no internal identifier.
+  recent changes, with paths as the only handles. Results MUST contain no internal identifier. Every result
+  MUST stay small enough for a client to accept whatever the size of the brain: the index is an overview,
+  and a folder listing or a page too large for one answer comes in parts, each naming where the next starts.
 - **FR-013**: The brain tools MUST require an organization-wide grant and the read scope, and MUST be
   refused to an incident-scoped grant.
 - **FR-014**: The connector's instructions MUST tell a client how to use the brain, and the skills MUST be

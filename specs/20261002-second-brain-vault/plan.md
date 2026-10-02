@@ -72,7 +72,8 @@ depth, assumed items coloured), the five skills, `AGENTS.md`, `Start here.md`, `
   presenter (batched), tenant-wide links and citations, a new `LearningReviewStore.listComplete(tenantId)`,
   `ArchitectureMapService.getPicture` plus tenant-wide evidence, `ImprovementsService.list('all')` and
   incident display ids and titles. Entry history is read per entry with bounded concurrency. A per-tenant
-  cache of the rendered vault for 30 seconds, keyed by slug and id mode.
+  cache for 30 seconds: one read of the brain, and each id mode rendered from it when first asked for, with
+  the tree response and the zip made once per rendering. Bounded by tenant count and by approximate bytes.
 - `MemoryVaultController`: `tree`, `page`, `archive` per the contract; the archive zipped with `fflate`
   and audited as `memory.vault.exported`.
 - Connector: four descriptors in `READ_TOOLS`, branches in `dispatchTool`, methods on the `IncidentReader`
@@ -95,8 +96,13 @@ depth, assumed items coloured), the five skills, `AGENTS.md`, `Start here.md`, `
 
 ## Risks
 
-- A lesson title change renames its file; aliases and `resolvePath` keep old links working inside
-  Landfall and in Obsidian's own link resolution, but a person's Markdown links by path would break.
+- A lesson title change renames its file. Inside Landfall the old address still answers with the lesson
+  (`resolvePath`, by the earlier title as written or as the file name it had). In a downloaded vault
+  Obsidian's `aliases` do NOT keep a written link working: they feed search and link completion only, and
+  `[[lessons/Old title]]` in a person's note would be unresolved after the next download. So the vault also
+  writes a one-line redirect page at each earlier name, which that link opens and which links to the
+  lesson. What still breaks: a link to an earlier name that another page has since taken (it opens that
+  page), and a link to an earlier name that carried a ` (2)` suffix (no redirect page can be named for it).
 - People editing generated files in a downloaded vault lose those edits on the next download; the schema
   file and the `notes/` folder say so.
 - Clients differ: prompts and resources are not supported everywhere, so the tools carry everything.
