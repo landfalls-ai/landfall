@@ -13,7 +13,7 @@ function event(type: string, seq: number): DomainEvent {
   return { id: `ev-${seq}`, tenantId: TENANT, type, streamKey: 'incident:inc-1', seq, actorType: 'system', actorId: 'x', occurredAt: new Date().toISOString(), payload: {} } as unknown as DomainEvent;
 }
 
-function build(opts: { connected?: boolean; lastHash?: string | null } = {}) {
+function build(opts: { connected?: boolean; lastHash?: string | null; incidents?: Array<{ id: string; title: string }>; demoRooms?: string[] } = {}) {
   const posts: PostInput[] = [];
   let lastHash: string | null = opts.lastHash ?? null;
   const dashboards = {
@@ -53,9 +53,10 @@ function build(opts: { connected?: boolean; lastHash?: string | null } = {}) {
   );
   svc.debounceMs = 5;
   (svc as unknown as { slugForTenant: () => Promise<string> }).slugForTenant = async () => 'acme';
-  (svc as unknown as { openIncidents: () => Promise<unknown[]> }).openIncidents = async () => [
-    { id: 'inc-1', title: 'Checkout down', severity: 'sev2', status: 'open', createdAt: new Date('2026-09-05T10:00:00Z') },
-  ];
+  (svc as unknown as { openIncidents: () => Promise<unknown[]> }).openIncidents = async () =>
+    (opts.incidents ?? [{ id: 'inc-1', title: 'Checkout down' }]).map((i) => ({ ...i, severity: 'sev2', status: 'open', createdAt: new Date('2026-09-05T10:00:00Z') }));
+  (svc as unknown as { demoRooms: (tenantId: string, ids: string[]) => Promise<Set<string>> }).demoRooms = async (_tenantId, ids) =>
+    new Set(ids.filter((id) => (opts.demoRooms ?? []).includes(id)));
   return { svc, posts, setHash: (h: string | null) => (lastHash = h) };
 }
 
@@ -84,6 +85,27 @@ describe('BuzzCanvasService', () => {
     expect(p.body).not.toContain('Updated 2026-09-05 10:00 UTC');
     expect(p.body).toMatch(/_Updated \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
     svc.onModuleDestroy();
+  });
+
+  // specs/20261002-124029-practice-rooms (FR-026): the block goes to the real channel.
+  it('never carries a demo room: a pin in a real incident does not post the running demo to the real channel', async () => {
+    const { svc, posts } = build({
+      incidents: [
+        { id: 'demo-1', title: 'Checkout 5xx through CloudFront E123ABC, eu-west-1 worst' },
+        { id: 'inc-1', title: 'Checkout down' },
+      ],
+      demoRooms: ['demo-1'],
+    });
+    expect(await svc.republish(TENANT, 'inc-1', 7)).toBe('posted');
+    expect(posts[0].body).toContain('Checkout down');
+    expect(posts[0].body).not.toContain('E123ABC');
+    expect(posts[0].body).not.toContain('demo-1');
+  });
+
+  it('posts nothing at all when the only open room is a demo', async () => {
+    const { svc, posts } = build({ incidents: [{ id: 'demo-1', title: 'Demo' }], demoRooms: ['demo-1'] });
+    expect(await svc.republish(TENANT, 'demo-1', 7)).toBe('skipped');
+    expect(posts).toEqual([]);
   });
 
   it('stamps the canvas with the triggering event time', async () => {

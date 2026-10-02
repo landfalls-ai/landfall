@@ -60,6 +60,7 @@ import { GithubAppAuth, type ConfigStore } from '@landfall/integrations';
 import { projectAttachments, type FrameEvent } from '@landfall/context-frame';
 import type { ObservedCommit, ObservedPull, RepoMappingStatus } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isSyntheticTimeline } from '../incidents/incident-events';
 import { incidentService, repoRows, type RoomSourceRepo } from '../incidents/room-context.service';
 import { CONFIG_STORE } from './config-store.token';
 
@@ -213,6 +214,11 @@ export class ChangeCardService implements OnModuleInit {
 
   private async observeChanges(slug: string, incidentId: string, tenantId: string): Promise<void> {
     const timeline = await this.incidents.getTimeline(slug, incidentId);
+    // A demo room (specs/20261002-124029-practice-rooms): its system is simulated,
+    // so there are no real changes behind it. Reading GitHub with the
+    // organization's own installation would write the organization's REAL commits
+    // into a room that is not about them. Nothing is read and nothing is appended.
+    if (isSyntheticTimeline(timeline)) return;
     const frameEvents = timeline as unknown as FrameEvent[];
     const attachments = projectAttachments(frameEvents);
     const window = this.resolveWindow(attachments, timeline[0]?.occurredAt);
