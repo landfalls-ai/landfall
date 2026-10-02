@@ -19,14 +19,14 @@ Two tracks run in parallel from the same contract (`contracts/rest.md`).
 
 ## Track U (interface), branch `20261002-second-brain-learning-ui`
 
-- [ ] U1 API clients (`learning.ts`, memory and architecture additions) + Edge allowlist rows
-- [ ] U2 `BeliefWhyPanel` replacing the entry detail; maturity styling in the list and the map
-- [ ] U3 `ArchitecturePicture` + `ArchitectureWhyPanel`
-- [ ] U4 `ImprovementsList`
-- [ ] U5 View toggle Map, List, Architecture, Improvements; `mindmap.ts` uses real links
-- [ ] U6 `LearnedCard` in the room; `MemoryProposalCard` read-only
-- [ ] U7 `LearningReviewSection` on the postmortem page
-- [ ] U8 Tests: component tests, mindmap tests, allowlist spec, e2e for the second brain page
+- [x] U1 API clients (`learning.ts`, memory and architecture additions) + Edge allowlist rows
+- [x] U2 `BeliefWhyPanel` replacing the entry detail; maturity styling in the list and the map
+- [x] U3 `ArchitecturePicture` + `ArchitectureWhyPanel`
+- [x] U4 `ImprovementsList`
+- [x] U5 View toggle Map, List, Architecture, Improvements; `mindmap.ts` uses real links
+- [x] U6 `LearnedCard` in the room; `MemoryProposalCard` read-only
+- [x] U7 `LearningReviewSection` on the postmortem page
+- [x] U8 Tests: component tests, mindmap tests, allowlist spec, e2e for the second brain page
 
 ## Integration
 
