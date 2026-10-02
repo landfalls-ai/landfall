@@ -42,8 +42,8 @@ CREATE TABLE "practice_runs" (
   "updated_at"          TIMESTAMPTZ(6) NOT NULL,
 
   CONSTRAINT "practice_runs_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "practice_runs_tenant_fkey" FOREIGN KEY ("tenant_id")
-    REFERENCES "organizations"("id") ON DELETE CASCADE,
+  CONSTRAINT "practice_runs_tenant_id_fkey" FOREIGN KEY ("tenant_id")
+    REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "practice_runs_state_check"
     CHECK ("state" IN ('preparing', 'running', 'ended', 'failed')),
   CONSTRAINT "practice_runs_hints_opened_check" CHECK ("hints_opened" >= 0)
