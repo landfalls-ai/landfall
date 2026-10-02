@@ -46,6 +46,7 @@ import {
   sameConfig,
   type AppConfig,
 } from '../../cascade-demo/refs';
+import { runCleanup, type CleanupStep } from '../cleanup';
 import type {
   AccessGuide,
   Debrief,
@@ -135,7 +136,7 @@ export const egressCascade: PracticeScenario<CascadeState> = {
     alertSource: 'CloudWatch alarm',
     minutes: 45,
     people: '2 or more',
-    needs: 'A terminal with the AWS CLI, or the sandbox console.',
+    needs: 'A terminal with the AWS CLI.',
     exercises: ['Splitting an investigation between two people', 'Contesting a plausible first conclusion', 'Finding facts outside the shared telemetry', 'Deciding what to do when the first fix is not enough'],
     guided: false,
     available: true,
@@ -472,9 +473,27 @@ export const egressCascade: PracticeScenario<CascadeState> = {
     };
   },
 
-  async cleanup(io: PracticeIo, state: CascadeState): Promise<void> {
-    for (const group of Object.values(CASCADE.logGroups)) await io.deleteLogGroup(group);
-    await io.deleteBucket(state.bucket);
-    await network(io, state.infra).destroy(state.infra);
+  cleanup(io: PracticeIo, state: CascadeState): Promise<void> {
+    return runCleanup([
+      ...storageSteps(io, state.bucket),
+      { what: 'the network', run: () => network(io, state.infra).destroy(state.infra) },
+    ]);
+  },
+
+  cleanupPartial(io: PracticeIo, opts: { bucket: string }): Promise<void> {
+    // No state says which network was built, or how far: it is found by its name
+    // tags in the run's own account. A sandbox without EC2 kept its routes in the
+    // bucket, which goes with the bucket.
+    return runCleanup([
+      ...storageSteps(io, opts.bucket),
+      { what: 'the network', run: () => network(io, { mode: io.ec2 ? 'ec2' : 's3', bucket: opts.bucket }).destroyDiscovered() },
+    ]);
   },
 };
+
+function storageSteps(io: PracticeIo, bucket: string): CleanupStep[] {
+  return [
+    ...Object.values(CASCADE.logGroups).map((group) => ({ what: `log group ${group}`, run: () => io.deleteLogGroup(group) })),
+    { what: `bucket ${bucket}`, run: () => io.deleteBucket(bucket) },
+  ];
+}

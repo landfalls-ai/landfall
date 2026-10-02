@@ -33,6 +33,8 @@ export const SANDBOX_SECRET = 'test' as const;
 export const PREPARE_TIMEOUT_MS = 100_000;
 export const TICK_TIMEOUT_MS = 15_000;
 export const CLEANUP_TIMEOUT_MS = 60_000;
+/** How long the sandbox has to say which services it runs, inside the build's own timeout. */
+export const DETECT_TIMEOUT_MS = 5_000;
 
 class EngineTimeout extends Error {
   constructor(what: string, ms: number) {
@@ -76,29 +78,52 @@ export class PracticeEngineService {
     });
   }
 
-  /** One scenario call against a freshly opened sandbox client, closed afterwards whatever happens. */
-  private async withSandbox<T>(what: string, run: RunSandbox, ec2: boolean, timeoutMs: number, fn: (io: practice.PracticeIo) => Promise<T>): Promise<T> {
-    const io = this.open(run, ec2);
+  /**
+   * One scenario call against a freshly opened sandbox client, closed afterwards
+   * whatever happens. EVERYTHING the call does to the sandbox is inside the one
+   * timeout, deciding whether the sandbox has EC2 included (`ec2` may be a
+   * question that itself asks the sandbox).
+   */
+  private async withSandbox<T>(what: string, run: RunSandbox, ec2: boolean | (() => Promise<boolean>), timeoutMs: number, fn: (io: practice.PracticeIo) => Promise<T>): Promise<T> {
+    let io: practice.PracticeIoHandle | undefined;
+    let abandoned = false;
     let timer: NodeJS.Timeout | undefined;
+    const work = (async (): Promise<T> => {
+      const useEc2 = typeof ec2 === 'function' ? await ec2() : ec2;
+      // The timeout fired while the question was still open: do not open a client nobody will close.
+      if (abandoned) throw new EngineTimeout(what, timeoutMs);
+      io = this.open(run, useEc2);
+      return fn(io);
+    })();
     try {
       return await Promise.race([
-        fn(io),
+        work,
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => reject(new EngineTimeout(what, timeoutMs)), timeoutMs);
         }),
       ]);
     } finally {
+      abandoned = true;
       if (timer) clearTimeout(timer);
+      // The abandoned work may still reject later; it has been answered for already.
+      work.catch(() => undefined);
       // Closing the clients also ends whatever an abandoned call still had in flight.
-      io.destroy();
+      io?.destroy();
     }
+  }
+
+  /** Whether the sandbox has the EC2 service. Its own short limit, so a sandbox that hangs here reads as "no". */
+  private async hasEc2(): Promise<boolean> {
+    const mode = await practice.detectNetworkMode(this.config.practiceEngineEndpoint, (url) => fetch(url, { signal: AbortSignal.timeout(DETECT_TIMEOUT_MS) }));
+    return mode === 'ec2';
   }
 
   /** Build the run's sandbox: its resources, the broken state and an hour of history. */
   async prepare(scenario: practice.AnyPracticeScenario, run: RunSandbox, now: number, seed: number): Promise<practice.PracticeState> {
     // Real network resources only where the sandbox has the EC2 service; a scenario
     // that wants them falls back to its own stand-in (a file in the run's bucket).
-    const ec2 = scenario.usesEc2 && (await practice.detectNetworkMode(this.config.practiceEngineEndpoint)) === 'ec2';
+    // The question is asked inside the build's own timeout.
+    const ec2 = scenario.usesEc2 ? () => this.hasEc2() : false;
     return this.withSandbox('Building the sandbox', run, ec2, PREPARE_TIMEOUT_MS, (io) => scenario.prepare(io, { now, seed, bucket: run.bucket }));
   }
 
@@ -111,15 +136,18 @@ export class PracticeEngineService {
   }
 
   /**
-   * Remove what the run created. Best effort and safe to repeat. A run whose
-   * sandbox was never fully built has no state to clean from; its bucket (the one
-   * name that is global on the sandbox) is removed and the rest stays in an
-   * account nothing else can reach.
+   * Remove what the run created. Never throws, and safe to repeat. The scenario
+   * tries every step (once more when one throws) and reports what it could not
+   * remove, which is logged here. A run whose sandbox was never fully built has no
+   * state to clean from: the scenario then removes whatever a build that stopped
+   * partway may have left, found by name in the run's own account. A run whose
+   * scenario has left the catalog has only its bucket removed.
    */
   async cleanup(scenario: practice.AnyPracticeScenario | undefined, run: RunSandbox, state: practice.PracticeState | null): Promise<void> {
     try {
       await this.withSandbox('Cleaning up the sandbox', run, scenario?.usesEc2 ?? false, CLEANUP_TIMEOUT_MS, async (io) => {
         if (scenario && state) await scenario.cleanup(io, state);
+        else if (scenario) await scenario.cleanupPartial(io, { bucket: run.bucket });
         else await io.deleteBucket(run.bucket);
       });
     } catch (error) {

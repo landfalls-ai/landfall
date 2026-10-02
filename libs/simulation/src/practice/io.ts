@@ -1,5 +1,6 @@
 // The real PracticeIo: the demos' paced AWS client plus the plain EC2 Query client,
 // pointed at one run's sandbox account.
+import { randomInt } from 'node:crypto';
 import { DEFAULT_PACING, DemoAws, type PacingOptions } from '../web-edge-demo/aws';
 import { Ec2Api } from '../cascade-demo/infra';
 import type { PracticeIo, SandboxAccess } from './types';
@@ -43,9 +44,15 @@ export function createPracticeIo(access: SandboxAccess, opts: { ec2: boolean; pa
   };
 }
 
-/** Twelve digits: LocalStack treats such an access key id as the account id, so each run gets its own account. */
-export function sandboxAccountId(random: () => number = Math.random): string {
-  let id = String(1 + Math.floor(random() * 9));
-  while (id.length < 12) id += String(Math.floor(random() * 10));
+/**
+ * Twelve digits: LocalStack treats such an access key id as the account id, so each
+ * run gets its own account. On a sandbox anybody can reach, this number is the only
+ * thing between one run and another, so it comes from the operating system's
+ * cryptographic generator, never from `Math.random`. `digit(min, maxExclusive)` is
+ * replaceable for tests.
+ */
+export function sandboxAccountId(digit: (min: number, maxExclusive: number) => number = (min, max) => randomInt(min, max)): string {
+  let id = String(digit(1, 10));
+  while (id.length < 12) id += String(digit(0, 10));
   return id;
 }

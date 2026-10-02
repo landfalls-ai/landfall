@@ -1,8 +1,13 @@
 // A PracticeIo with no network: buckets, objects (every version), metric points and
 // log lines are kept in memory, and every call is recorded by name.
+import type { Ec2Querier } from '../src/cascade-demo/infra';
 import type { PracticeIo, PracticeLogEvent, PracticeMetricPoint } from '../src/practice/types';
 
 export class FakePracticeIo implements PracticeIo {
+  /** Present when a test wants the sandbox to have the EC2 service. */
+  ec2?: Ec2Querier;
+  /** How many more times a call fails, by `op` or `op:argument` (for example `deleteBucket`, `deleteLogGroup:/a/group`). */
+  readonly failures = new Map<string, number>();
   readonly calls: string[] = [];
   readonly buckets = new Map<string, Map<string, string[]>>();
   readonly versioned = new Set<string>();
@@ -30,8 +35,20 @@ export class FakePracticeIo implements PracticeIo {
     this.logGroups.add(group);
   }
 
+  /** Throw when a failure is still owed for this call. */
+  private fail(op: string, arg: string): void {
+    for (const key of [`${op}:${arg}`, op]) {
+      const left = this.failures.get(key) ?? 0;
+      if (left > 0) {
+        this.failures.set(key, left - 1);
+        throw new Error(`${op} failed (sandbox error)`);
+      }
+    }
+  }
+
   async deleteLogGroup(group: string): Promise<void> {
     this.calls.push('deleteLogGroup');
+    this.fail('deleteLogGroup', group);
     this.logGroups.delete(group);
     this.deletedLogGroups.push(group);
   }
@@ -61,6 +78,7 @@ export class FakePracticeIo implements PracticeIo {
 
   async deleteBucket(bucket: string): Promise<void> {
     this.calls.push('deleteBucket');
+    this.fail('deleteBucket', bucket);
     this.buckets.delete(bucket);
     this.deletedBuckets.push(bucket);
   }

@@ -251,6 +251,37 @@ export class NetworkActuator {
     await this.ec2.query('DeleteVpc', { VpcId: infra.vpcId }, gone);
   }
 
+  /**
+   * Remove a network that `ensure` may have left half built, for a caller that has
+   * no `Infra` to hand to `destroy` (the build threw before returning one). The
+   * network is found by its Name tag, its NAT gateways by the VPC they are in.
+   *
+   * ONLY for an account the caller owns outright (a demo run's own sandbox
+   * account): after the gateways are gone it releases every elastic IP in the
+   * account that is attached to nothing, which is where an address allocated for
+   * a gateway that was never created ends up. Best effort, like `destroy`.
+   */
+  async destroyDiscovered(): Promise<void> {
+    if (this.mode !== 'ec2') return;
+    const gone = (): boolean => true;
+    const vpcs = await this.ec2.query('DescribeVpcs', { 'Filter.1.Name': 'tag:Name', 'Filter.1.Value.1': NETWORK.vpcName }, gone);
+    for (const vpc of xmlItems(vpcs, 'vpcSet')) {
+      const vpcId = xmlText(vpc, 'vpcId');
+      if (!vpcId) continue;
+      const nats = await this.ec2.query('DescribeNatGateways', { 'Filter.1.Name': 'vpc-id', 'Filter.1.Value.1': vpcId }, gone);
+      const natIds = xmlItems(nats, 'natGatewaySet')
+        .filter((n) => !/delet/.test(xmlText(n, 'state') ?? ''))
+        .map((n) => xmlText(n, 'natGatewayId'))
+        .filter((id): id is string => !!id);
+      await this.destroy({ mode: 'ec2', vpcId, natIds, rtbIds: [], zoneIds: [] });
+    }
+    const addresses = await this.ec2.query('DescribeAddresses', {}, gone);
+    for (const address of xmlItems(addresses, 'addressesSet')) {
+      const allocationId = xmlText(address, 'allocationId');
+      if (allocationId && !xmlText(address, 'associationId')) await this.ec2.query('ReleaseAddress', { AllocationId: allocationId }, gone);
+    }
+  }
+
   private async ensureEc2(): Promise<Infra> {
     const zonesDoc = await this.ec2.query('DescribeAvailabilityZones');
     const zoneIds = ZONES.map((zone, i) => {

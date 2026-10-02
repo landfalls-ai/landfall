@@ -188,6 +188,17 @@ export interface PracticeScenario<S extends PracticeState = PracticeState> {
   runbook(state: S, access: SandboxAccess): { name: string; markdown: string };
   access(state: S, access: SandboxAccess): AccessGuide;
   debrief(state: S, now: number): Debrief;
-  /** Remove everything `prepare` created. Best effort and safe to repeat. */
+  /**
+   * Remove everything `prepare` created. Safe to repeat. Every step is tried (once
+   * more when it throws) even when another fails; what could not be removed is
+   * reported in one `CleanupIncomplete` at the end.
+   */
   cleanup(io: PracticeIo, state: S): Promise<void>;
+  /**
+   * Remove whatever a `prepare` that did not finish may have left behind. There is
+   * no state to clean from, only the run's bucket name: the run owns its whole
+   * sandbox account, so everything this scenario could have created there is found
+   * by its fixed names and removed. Same guarantees as `cleanup`.
+   */
+  cleanupPartial(io: PracticeIo, opts: { bucket: string }): Promise<void>;
 }

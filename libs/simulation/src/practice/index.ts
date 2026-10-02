@@ -4,6 +4,7 @@
 export * from './types';
 export * from './io';
 export * from './catalog';
+export * from './cleanup';
 export { egressCascade, type CascadeState } from './scenarios/cascade';
 export { oneBadValue, type OneBadValueState } from './scenarios/one-bad-value';
 /** Whether a sandbox has the EC2 service (some scenarios use real network resources when it does). */

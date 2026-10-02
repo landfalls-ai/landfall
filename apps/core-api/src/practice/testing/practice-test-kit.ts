@@ -326,6 +326,7 @@ export function buildKit(opts: KitOptions = {}) {
     cleanup: jest.fn(async (scenario: practice.AnyPracticeScenario | undefined, run: { bucket: string }, state: practice.PracticeState | null) => {
       order.push('sandbox-cleaned');
       if (scenario && state) await scenario.cleanup(sandbox, state);
+      else if (scenario) await scenario.cleanupPartial(sandbox, { bucket: run.bucket });
       else await sandbox.deleteBucket(run.bucket);
     }),
   };

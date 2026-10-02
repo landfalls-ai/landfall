@@ -1,11 +1,13 @@
 -- 0069_practice_runs — specs/20261002-124029-practice-rooms (Demo sandbox, code name `practice`).
 --
--- One new tenant-scoped table, one new nullable column, two SECURITY DEFINER functions.
+-- One new tenant-scoped table, one new nullable column, two new SECURITY DEFINER functions, and
+-- one existing function replaced.
 --
 --   practice_runs                         one team's play of one catalog scenario
 --   integration_configs.scope_incident_id a connection that exists for one incident room only
 --   landfall_list_practice_tenant_ids()   which tenants have a run in progress (the tick job)
 --   landfall_count_active_practice_runs() how many runs are in progress, all tenants (the cap)
+--   landfall_list_mappable_tenant_ids()   (0058) now leaves room-scoped connections out
 --
 -- RLS shape copied from 0062_maintenance_windows. FK delete rule: practice_runs.tenant_id uses
 -- ON DELETE CASCADE (an organization's deletion must not be blocked by this feature's table).
@@ -74,6 +76,23 @@ ALTER TABLE "integration_configs" ADD COLUMN "scope_incident_id" UUID;
 
 CREATE INDEX "integration_configs_tenant_id_scope_incident_id_idx"
   ON "integration_configs"("tenant_id", "scope_incident_id");
+
+-- The architecture-mapping sweep finds its tenants through this function (migration 0058). A
+-- connection scoped to one demo room is not an organization connecting AWS, so it must not make
+-- an organization "mappable". Same signature, SECURITY DEFINER and search_path as 0058; only the
+-- last predicate is new. (A demo room's connection is also kept, unconfigured, after its demo
+-- ends; `configured = true` already leaves that tombstone out.)
+CREATE OR REPLACE FUNCTION "landfall_list_mappable_tenant_ids"()
+  RETURNS TABLE(tenant_id uuid)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = public
+AS $$
+  SELECT DISTINCT tenant_id FROM integration_configs
+   WHERE integration_id IN ('aws', 'github') AND configured = true
+     AND scope_incident_id IS NULL;
+$$;
 
 -- ===========================================================================
 -- Cross-tenant discovery for the tick job and the deployment-wide cap

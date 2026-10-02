@@ -102,10 +102,24 @@ describe('the scenario catalog', () => {
     }
   });
 
-  it('gives each run its own twelve-digit account id', () => {
-    const id = practice.sandboxAccountId();
-    expect(id).toMatch(/^[1-9]\d{11}$/);
-    expect(practice.sandboxAccountId(() => 0)).toBe('100000000000');
+  it('gives each run its own twelve-digit account id, drawn from the cryptographic generator', () => {
+    const ids = Array.from({ length: 20 }, () => practice.sandboxAccountId());
+    for (const id of ids) expect(id).toMatch(/^[1-9]\d{11}$/);
+    expect(new Set(ids).size).toBe(20);
+    // The digits come from the source it is given: the lowest of each range, then the highest.
+    expect(practice.sandboxAccountId((min) => min)).toBe('100000000000');
+    expect(practice.sandboxAccountId((_min, max) => max - 1)).toBe('999999999999');
+    // Never Math.random: the account id is the only boundary between runs on a public sandbox.
+    const random = jest.spyOn(Math, 'random');
+    practice.sandboxAccountId();
+    expect(random).not.toHaveBeenCalled();
+    random.mockRestore();
+  });
+
+  it('says what a participant really needs for the two playable scenarios: the fix is applied from a terminal', () => {
+    expect(practice.oneBadValue.card.needs).toBe('A terminal with the AWS CLI, or a coding agent that has one.');
+    expect(practice.egressCascade.card.needs).toBe('A terminal with the AWS CLI.');
+    for (const card of practice.CATALOG.filter((c) => c.available)) expect(card.needs).not.toMatch(/optional|console/i);
   });
 });
 
@@ -463,6 +477,100 @@ describe('everything-is-red (the cascade engine, on a sandbox without EC2)', () 
     expect(io.deletedBuckets).toEqual([BUCKET]);
     expect(io.buckets.size).toBe(0);
     await expect(scenario.cleanup(io, state)).resolves.toBeUndefined();
+  });
+});
+
+describe('cleanup finishes what it can', () => {
+  it('runCleanup tries a failing step once more, keeps going past one that fails twice, and reports it at the end', async () => {
+    const ran: string[] = [];
+    let flaky = 0;
+    const steps: practice.CleanupStep[] = [
+      { what: 'first', run: async () => void ran.push('first') },
+      { what: 'flaky', run: async () => { flaky += 1; ran.push('flaky'); if (flaky === 1) throw new Error('once'); } },
+      { what: 'broken', run: async () => { ran.push('broken'); throw new Error('always'); } },
+      { what: 'last', run: async () => void ran.push('last') },
+    ];
+    const error = await practice.runCleanup(steps).catch((e) => e);
+    expect(ran).toEqual(['first', 'flaky', 'flaky', 'broken', 'broken', 'last']);
+    expect(error).toBeInstanceOf(practice.CleanupIncomplete);
+    expect((error as practice.CleanupIncomplete).failed).toEqual([{ what: 'broken', error: 'always' }]);
+    await expect(practice.runCleanup(steps.filter((s) => s.what !== 'broken'))).resolves.toBeUndefined();
+  });
+
+  it('one-bad-value: a log group that fails once is retried, and nothing is reported', async () => {
+    const io = new FakePracticeIo();
+    const state = await practice.oneBadValue.prepare(io, { now: T0, seed: 7, bucket: BUCKET });
+    io.failures.set(`deleteLogGroup:${WEB_EDGE_DEMO.logGroups.checkout}`, 1);
+    await expect(practice.oneBadValue.cleanup(io, state)).resolves.toBeUndefined();
+    expect(io.logGroups.size).toBe(0);
+    expect(io.deletedBuckets).toEqual([BUCKET]);
+  });
+
+  it('everything-is-red: a bucket that cannot be deleted does not stop the network teardown', async () => {
+    const io = new FakePracticeIo();
+    const actions: string[] = [];
+    io.ec2 = { query: async (action) => void actions.push(action) as undefined };
+    const state = await practice.egressCascade.prepare(new FakePracticeIo(), { now: T0, seed: 7, bucket: BUCKET });
+    // The run's network lives in EC2.
+    const ec2State = { ...state, infra: { mode: 'ec2' as const, vpcId: 'vpc-1', natIds: ['nat-1'], rtbIds: [], zoneIds: [], allocationIds: ['eipalloc-1'], bucket: BUCKET } };
+    io.failures.set('deleteBucket', 5);
+
+    const error = await practice.egressCascade.cleanup(io, ec2State).catch((e) => e);
+
+    expect(error).toBeInstanceOf(practice.CleanupIncomplete);
+    expect((error as practice.CleanupIncomplete).failed.map((f) => f.what)).toEqual([`bucket ${BUCKET}`]);
+    // Tried twice, then every later step still ran: the gateways, their addresses, the VPC.
+    expect(io.calls.filter((c) => c === 'deleteBucket')).toHaveLength(2);
+    expect(io.deletedLogGroups.sort()).toEqual(Object.values(CASCADE.logGroups).sort());
+    expect(actions).toEqual(expect.arrayContaining(['DeleteNatGateway', 'ReleaseAddress', 'DeleteVpc']));
+  });
+
+  it('a prepare that failed partway: one-bad-value removes its log groups and its bucket knowing only the bucket', async () => {
+    const io = new FakePracticeIo();
+    await io.ensureBucket(BUCKET);
+    await io.ensureLogStream(WEB_EDGE_DEMO.logGroups.checkout);
+    await practice.oneBadValue.cleanupPartial(io, { bucket: BUCKET });
+    expect(io.deletedBuckets).toEqual([BUCKET]);
+    expect(io.deletedLogGroups.sort()).toEqual(Object.values(WEB_EDGE_DEMO.logGroups).sort());
+    expect(io.buckets.size).toBe(0);
+  });
+
+  it('a prepare that failed partway: everything-is-red finds its half-built network by tag and removes all of it', async () => {
+    const node = (name: string, children: XmlNode[] = [], text = ''): XmlNode => ({ name, text, children });
+    const set = (name: string, items: XmlNode[][]): XmlNode => node(name, items.map((children) => node('item', children)));
+    const calls: Array<{ action: string; params: Record<string, string> }> = [];
+    const io = new FakePracticeIo();
+    io.ec2 = {
+      query: async (action, params = {}) => {
+        calls.push({ action, params });
+        if (action === 'DescribeVpcs') return node('r', [set('vpcSet', [[node('vpcId', [], 'vpc-half')]])]);
+        if (action === 'DescribeNatGateways') {
+          return node('r', [set('natGatewaySet', [[node('natGatewayId', [], 'nat-1'), node('state', [], 'available'), set('natGatewayAddressSet', [[node('allocationId', [], 'eipalloc-used')]])]])]);
+        }
+        // The second zone's address was allocated, and its gateway never created.
+        if (action === 'DescribeAddresses') {
+          return node('r', [set('addressesSet', [[node('allocationId', [], 'eipalloc-orphan')], [node('allocationId', [], 'eipalloc-busy'), node('associationId', [], 'eipassoc-1')]])]);
+        }
+        return node('r');
+      },
+    };
+    await io.ensureBucket(BUCKET);
+
+    await practice.egressCascade.cleanupPartial(io, { bucket: BUCKET });
+
+    expect(calls.find((c) => c.action === 'DescribeVpcs')!.params).toMatchObject({ 'Filter.1.Name': 'tag:Name', 'Filter.1.Value.1': NETWORK.vpcName });
+    expect(calls.filter((c) => c.action === 'DeleteNatGateway').map((c) => c.params['NatGatewayId'])).toEqual(['nat-1']);
+    expect(calls.filter((c) => c.action === 'ReleaseAddress').map((c) => c.params['AllocationId']).sort()).toEqual(['eipalloc-orphan', 'eipalloc-used']);
+    expect(calls.filter((c) => c.action === 'DeleteVpc').map((c) => c.params['VpcId'])).toEqual(['vpc-half']);
+    expect(io.deletedBuckets).toEqual([BUCKET]);
+    expect(io.deletedLogGroups.sort()).toEqual(Object.values(CASCADE.logGroups).sort());
+  });
+
+  it('a prepare that failed partway on a sandbox without EC2 asks EC2 nothing', async () => {
+    const io = new FakePracticeIo();
+    await io.ensureBucket(BUCKET);
+    await expect(practice.egressCascade.cleanupPartial(io, { bucket: BUCKET })).resolves.toBeUndefined();
+    expect(io.deletedBuckets).toEqual([BUCKET]);
   });
 });
 

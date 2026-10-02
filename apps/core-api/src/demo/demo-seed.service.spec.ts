@@ -2,7 +2,7 @@
 // second seed call for the same tenant never produces a second demo incident,
 // and a failure never escapes the best-effort call. No Nest, no real DB, no
 // real network — plantCtfFlags is stubbed via jest.mock.
-import { DemoSeedService } from './demo-seed.service';
+import { DemoSeedService, MARKER_PAGE } from './demo-seed.service';
 import type { IncidentsService } from '../incidents/incidents.service';
 
 jest.mock('@landfall/simulation', () => ({
@@ -21,7 +21,8 @@ function makeTx(markers: string | null | MarkerRow[]) {
   return {
     $executeRaw: jest.fn().mockResolvedValue(undefined),
     timelineEvent: {
-      findMany: jest.fn().mockResolvedValue(rows),
+      // Paged like the real query: newest first, `skip` and `take` honoured.
+      findMany: jest.fn(async (args: { skip?: number; take?: number }) => rows.slice(args?.skip ?? 0, (args?.skip ?? 0) + (args?.take ?? rows.length))),
     },
   };
 }
@@ -210,6 +211,29 @@ describe('DemoSeedService and the Demo sandbox', () => {
     expect(await svc.findDemoIncidentId(tenantId)).toBe('guided-room');
   });
 
+  it('finds the guided demo however many Demo sandbox runs came after it, and stops reading once it has', async () => {
+    const incidents = { create: jest.fn(), appendEvent: jest.fn() } as unknown as IncidentsService;
+    const many = Array.from({ length: 2 * MARKER_PAGE + 17 }, (_, i) => practiceMarker(`practice-${i}`));
+    const { prisma, tx } = makePrisma([...many, guidedMarker('guided-room'), guidedMarker('older-guided-room')]);
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents, makeIntegrations().double);
+    expect(await svc.findDemoIncidentId(tenantId)).toBe('guided-room');
+    expect(tx.timelineEvent.findMany).toHaveBeenCalledTimes(3);
+    expect(tx.timelineEvent.findMany.mock.calls.map(([args]) => [args.skip, args.take])).toEqual([
+      [0, MARKER_PAGE],
+      [MARKER_PAGE, MARKER_PAGE],
+      [2 * MARKER_PAGE, MARKER_PAGE],
+    ]);
+  });
+
+  it('answers null, after reading every page, for an organization that only ever played Demo sandbox runs', async () => {
+    const incidents = { create: jest.fn(), appendEvent: jest.fn() } as unknown as IncidentsService;
+    const { prisma, tx } = makePrisma(Array.from({ length: MARKER_PAGE }, (_, i) => practiceMarker(`practice-${i}`)));
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents, makeIntegrations().double);
+    expect(await svc.findDemoIncidentId(tenantId)).toBeNull();
+    // A full first page means there may be more: one more, empty, read settles it.
+    expect(tx.timelineEvent.findMany).toHaveBeenCalledTimes(2);
+  });
+
   it('seeds nothing on organization creation while the Demo sandbox is on for that organization', async () => {
     const create = jest.fn().mockResolvedValue({ id: 'incident-1' });
     const incidents = { create, appendEvent: jest.fn() } as unknown as IncidentsService;
@@ -317,7 +341,7 @@ describe('DemoSeedService.startDemo — member-initiated replay', () => {
     await svc.findDemoIncidentId(tenantId);
 
     expect(tx.timelineEvent.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { occurredAt: 'desc' } }),
+      expect.objectContaining({ orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }] }),
     );
   });
 });

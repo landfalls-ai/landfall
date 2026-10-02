@@ -34,6 +34,7 @@ import {
   type DemoTimeline,
   type DemoTransition,
 } from '../../web-edge-demo/story';
+import { runCleanup, type CleanupStep } from '../cleanup';
 import type {
   AccessGuide,
   Debrief,
@@ -103,7 +104,7 @@ export const oneBadValue: PracticeScenario<OneBadValueState> = {
     alertSource: 'CloudWatch alarm',
     minutes: 15,
     people: '1 to 2',
-    needs: 'A browser. A terminal is optional.',
+    needs: 'A terminal with the AWS CLI, or a coding agent that has one.',
     exercises: ['Finding the change that matters among two', 'Reading the first error after a deploy', 'Sharing a finding and having it reviewed', 'Applying a fix and watching recovery'],
     guided: true,
     available: true,
@@ -415,8 +416,19 @@ export const oneBadValue: PracticeScenario<OneBadValueState> = {
     };
   },
 
-  async cleanup(io: PracticeIo, state: OneBadValueState): Promise<void> {
-    for (const group of Object.values(WEB_EDGE_DEMO.logGroups)) await io.deleteLogGroup(group);
-    await io.deleteBucket(state.bucket);
+  cleanup(io: PracticeIo, state: OneBadValueState): Promise<void> {
+    return runCleanup(cleanupSteps(io, state.bucket));
+  },
+
+  cleanupPartial(io: PracticeIo, opts: { bucket: string }): Promise<void> {
+    // Everything this scenario creates has a fixed name or is the run's bucket.
+    return runCleanup(cleanupSteps(io, opts.bucket));
   },
 };
+
+function cleanupSteps(io: PracticeIo, bucket: string): CleanupStep[] {
+  return [
+    ...Object.values(WEB_EDGE_DEMO.logGroups).map((group) => ({ what: `log group ${group}`, run: () => io.deleteLogGroup(group) })),
+    { what: `bucket ${bucket}`, run: () => io.deleteBucket(bucket) },
+  ];
+}

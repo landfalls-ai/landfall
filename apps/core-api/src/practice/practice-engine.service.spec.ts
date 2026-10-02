@@ -76,6 +76,54 @@ describe('PracticeEngineService', () => {
     expect(calls).toEqual([{ ec2: false, opts: { now: 1000, seed: 7, bucket: RUN.bucket } }]);
   });
 
+  it('asks whether the sandbox has EC2 INSIDE the build timeout, and with a limit of its own', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      // The health request carries its own abort signal: a sandbox that hangs here cannot hold the build.
+      expect((init as RequestInit).signal).toBeInstanceOf(AbortSignal);
+      return new Response(JSON.stringify({ services: { ec2: 'available', s3: 'running' } }), { status: 200 });
+    });
+    try {
+      const seen: boolean[] = [];
+      const s = scenario({
+        usesEc2: true,
+        prepare: async (io: practice.PracticeIo) => {
+          seen.push(io.ec2 !== undefined);
+          return STATE;
+        },
+      });
+      const e = engine();
+      const withSandbox = jest.spyOn(e as unknown as { withSandbox: (...args: unknown[]) => Promise<unknown> }, 'withSandbox');
+      await e.prepare(s, RUN, 1000, 7);
+      expect(seen).toEqual([true]);
+      expect(fetchSpy).toHaveBeenCalledWith('http://localstack.internal:4566/_localstack/health', expect.anything());
+      // The question is handed to the timed call as a function, not answered before it.
+      expect(typeof withSandbox.mock.calls[0][2]).toBe('function');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('a sandbox that cannot say which services it runs builds without EC2', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('The operation was aborted due to timeout'));
+    try {
+      const seen: boolean[] = [];
+      const s = scenario({ usesEc2: true, prepare: async (io: practice.PracticeIo) => (seen.push(io.ec2 !== undefined), STATE) });
+      await engine().prepare(s, RUN, 1000, 7);
+      expect(seen).toEqual([false]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('a prepare that never finished is cleaned through the scenario partial cleanup, by bucket', async () => {
+    const partial: unknown[] = [];
+    const full = jest.fn();
+    const s = scenario({ cleanup: full, cleanupPartial: async (_io: practice.PracticeIo, opts: { bucket: string }) => void partial.push(opts) });
+    await engine().cleanup(s, RUN, null);
+    expect(partial).toEqual([{ bucket: RUN.bucket }]);
+    expect(full).not.toHaveBeenCalled();
+  });
+
   it('cleanup runs the scenario own cleanup and never throws, whatever it does', async () => {
     const cleaned: unknown[] = [];
     const ok = scenario({ cleanup: async (_io: practice.PracticeIo, state: practice.PracticeState) => void cleaned.push(state) });
