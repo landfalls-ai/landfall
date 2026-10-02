@@ -490,7 +490,7 @@ export type IncidentTileFields = Pick<
 >;
 
 /**
- * The only event types that can set an {@link IncidentTileFields} field — each
+ * The only event types that can set an {@link IncidentTileFields} field, each
  * appended at most once, at creation time (`incident.triggered` by the trigger
  * gateway at seq 0; `selfmon.marked` right after the verified SNS ingest path
  * creates the incident; `demo.marked` right after a demo path does). Restricting the list read to these types keeps the

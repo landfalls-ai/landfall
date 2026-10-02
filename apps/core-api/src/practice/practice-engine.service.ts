@@ -1,4 +1,4 @@
-// practice-engine.service.ts — Demo sandbox (specs/20261002-124029-practice-rooms).
+// practice-engine.service.ts: Demo sandbox (specs/20261002-124029-practice-rooms).
 //
 // The ONE place the product talks to a demo run's sandbox. A scenario
 // (`@landfall/simulation` `practice`) never builds its own clients: it is handed a

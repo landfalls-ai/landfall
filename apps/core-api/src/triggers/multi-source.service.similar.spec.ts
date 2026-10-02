@@ -1,4 +1,4 @@
-// multi-source.service.similar.spec.ts — specs/20261002-124029-practice-rooms (FR-026).
+// multi-source.service.similar.spec.ts: specs/20261002-124029-practice-rooms (FR-026).
 //
 // Similar-incident suggestions never cross between demo rooms and the
 // organization's real record: a demo room (the first-run guided demo, or a Demo

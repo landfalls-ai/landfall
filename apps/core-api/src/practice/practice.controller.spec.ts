@@ -1,4 +1,4 @@
-// practice.controller.spec.ts — Demo sandbox (specs/20261002-124029-practice-rooms).
+// practice.controller.spec.ts: Demo sandbox (specs/20261002-124029-practice-rooms).
 //
 // The REST surface as `contracts/rest.md` describes it: when the feature is off for
 // the organization, `status` answers `{ enabled: false }` and every other route is

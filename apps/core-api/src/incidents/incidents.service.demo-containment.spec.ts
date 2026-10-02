@@ -1,4 +1,4 @@
-// incidents.service.demo-containment.spec.ts — specs/20261002-124029-practice-rooms
+// incidents.service.demo-containment.spec.ts: specs/20261002-124029-practice-rooms
 // (FR-026): a demo room sends nothing outside the product.
 //
 // The resolved wrap-up email goes to every human who took part in an incident, on

@@ -1,4 +1,4 @@
-// practice-view.ts — Demo sandbox: a stored run as the REST contract shows it
+// practice-view.ts: Demo sandbox: a stored run as the REST contract shows it
 // (`specs/20261002-124029-practice-rooms/contracts/rest.md`, `PracticeRunView`).
 // Pure: everything it needs is handed in, so the shape is testable on its own.
 import { practice } from '@landfall/simulation';
@@ -70,7 +70,7 @@ export function roomUrl(webBaseUrl: string, slug: string, incidentId: string): s
   return `${webBaseUrl.replace(/\/$/, '')}/?warroom=1&slug=${encodeURIComponent(slug)}&incident=${encodeURIComponent(incidentId)}`;
 }
 
-/** Four `export …` lines: a terminal that pastes them, and any agent started from it, reaches this sandbox and nothing real. */
+/** Four `export` lines: a terminal that pastes them, and any agent started from it, reaches this sandbox and nothing real. */
 export function envBlock(access: practice.SandboxAccess): string {
   return [
     `export AWS_ENDPOINT_URL=${access.endpoint}`,

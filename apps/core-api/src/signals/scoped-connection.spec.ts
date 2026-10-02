@@ -1,4 +1,4 @@
-// scoped-connection.spec.ts — specs/20261002-124029-practice-rooms (Demo sandbox).
+// scoped-connection.spec.ts: specs/20261002-124029-practice-rooms (Demo sandbox).
 //
 // A demo room's data source is an ordinary AWS connection that exists for that ONE
 // incident room. Three rules carry it, and this file is their truth table:

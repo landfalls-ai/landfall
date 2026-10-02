@@ -1,4 +1,4 @@
-// triggers.service.practice.spec.ts — specs/20261002-124029-practice-rooms (Demo sandbox).
+// triggers.service.practice.spec.ts: specs/20261002-124029-practice-rooms (Demo sandbox).
 //
 // `ingestPractice` opens a demo room from the alert its scenario raises. It goes
 // through the same core every trigger does, with three differences this file pins:

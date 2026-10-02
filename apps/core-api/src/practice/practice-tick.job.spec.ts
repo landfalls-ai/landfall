@@ -1,4 +1,4 @@
-// practice-tick.job.spec.ts — Demo sandbox (specs/20261002-124029-practice-rooms).
+// practice-tick.job.spec.ts: Demo sandbox (specs/20261002-124029-practice-rooms).
 //
 // The job that keeps every demo's simulation live: which tenants it visits, what it
 // does with a run that is preparing, running, or whose feature was switched off,

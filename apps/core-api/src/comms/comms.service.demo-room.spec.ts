@@ -1,4 +1,4 @@
-// comms.service.demo-room.spec.ts — specs/20261002-124029-practice-rooms (FR-026).
+// comms.service.demo-room.spec.ts: specs/20261002-124029-practice-rooms (FR-026).
 //
 // A demo room sends nothing outside the product. Every outbound message (a
 // stakeholder update, a channel mirror, a Buzz post, a page) leaves through

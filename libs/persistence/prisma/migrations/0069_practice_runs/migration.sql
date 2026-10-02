@@ -1,4 +1,4 @@
--- 0069_practice_runs — specs/20261002-124029-practice-rooms (Demo sandbox, code name `practice`).
+-- 0069_practice_runs: specs/20261002-124029-practice-rooms (Demo sandbox, code name `practice`).
 --
 -- One new tenant-scoped table, one new nullable column, two new SECURITY DEFINER functions, and
 -- one existing function replaced.

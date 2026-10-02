@@ -1,4 +1,4 @@
-// practice-runs.service.spec.ts — Demo sandbox (specs/20261002-124029-practice-rooms).
+// practice-runs.service.spec.ts: Demo sandbox (specs/20261002-124029-practice-rooms).
 //
 // The lifecycle of a demo run, against an in-memory stand-in for the database, the
 // trigger core and the sandbox (`testing/practice-test-kit.ts`), with the REAL

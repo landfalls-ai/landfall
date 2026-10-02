@@ -1,4 +1,4 @@
-// practice-tick.job.ts — Demo sandbox (specs/20261002-124029-practice-rooms).
+// practice-tick.job.ts: Demo sandbox (specs/20261002-124029-practice-rooms).
 //
 // The simulation's clock. Every 20 seconds, for every demo run in progress: read
 // what people changed in its sandbox, write what happened since the last tick,

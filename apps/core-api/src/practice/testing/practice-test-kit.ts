@@ -1,4 +1,4 @@
-// practice-test-kit.ts — an in-memory stand-in for everything a demo run touches,
+// practice-test-kit.ts: an in-memory stand-in for everything a demo run touches,
 // shared by the practice specs: the `practice_runs` table (with its one-active-run
 // rule), the run's room-scoped connection, the room's incident and timeline, the
 // trigger core that opens the room, and a sandbox that holds objects in memory so

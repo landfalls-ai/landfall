@@ -95,7 +95,7 @@ describe('the scenario catalog', () => {
       ...userFacingStrings(practice.oneBadValue),
       ...userFacingStrings(practice.egressCascade),
     ];
-    for (const s of strings) expect(s).not.toMatch(/[—–→←]|->|=>/);
+    for (const s of strings) expect(s).not.toMatch(/[\u2014\u2013\u2192\u2190\u2026]|->|=>/);
     for (const scenario of [practice.oneBadValue, practice.egressCascade]) {
       expect(scenario.hints.length).toBeGreaterThanOrEqual(3);
       for (const hint of scenario.hints) expect(hint).toMatch(/\?/);

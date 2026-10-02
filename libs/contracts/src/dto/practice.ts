@@ -47,7 +47,7 @@ export interface PracticeSandboxAccess {
   region: string;
   accessKeyId: string;
   secretAccessKey: 'test';
-  /** Four `export …` lines, ready to paste into a terminal. */
+  /** Four `export` lines, ready to paste into a terminal. */
   envBlock: string;
 }
 
@@ -75,7 +75,7 @@ export interface PracticeRunView {
   endedAt: string | null;
   incidentId: string | null;
   incidentDisplayId: string | null;
-  /** `${web}/?warroom=1&slug=…&incident=…`; null while preparing. */
+  /** `${web}/?warroom=1&slug=<slug>&incident=<id>`; null while preparing. */
   roomUrl: string | null;
   sandbox: PracticeSandboxAccess | null;
   /** Paragraphs. */

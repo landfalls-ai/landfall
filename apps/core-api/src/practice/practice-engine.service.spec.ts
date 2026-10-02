@@ -1,4 +1,4 @@
-// practice-engine.service.spec.ts — Demo sandbox (specs/20261002-124029-practice-rooms).
+// practice-engine.service.spec.ts: Demo sandbox (specs/20261002-124029-practice-rooms).
 //
 // The one place the product talks to a run's sandbox. Pinned here, with scenario
 // stand-ins and no network: the two addresses (people use the public one, the

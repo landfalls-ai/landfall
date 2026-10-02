@@ -1,4 +1,4 @@
-// practice.controller.ts — Demo sandbox (specs/20261002-124029-practice-rooms).
+// practice.controller.ts: Demo sandbox (specs/20261002-124029-practice-rooms).
 //
 // The REST surface under `/o/:slug/practice`, exactly as the feature's
 // `contracts/rest.md` describes it. Same guard pair as every other member route:
