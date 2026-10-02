@@ -26,14 +26,14 @@
 // consumer is not yet a design-system primitive. If a second surface needs
 // icons, this file is the thing to move and generalize — not to copy.
 //
-// ── WHY INCIDENTS IS NOT HERE ─────────────────────────────────────────────
+// ── INCIDENTS AND THE SECOND BRAIN ARE DRAWN TOO ──────────────────────────
 //
-// There WAS an `IncidentsIcon` (a drawn warning triangle, the shape the old
-// `⚠` was reaching for). It is gone: Incidents now carries Beacon's lamp
-// (`assets/sprites/beacon-mark.svg`, wired in `AppRail.tsx`), the same
-// crop-a-fragment-of-the-mascot technique Grandbo's rail motif uses. Deleted
-// rather than left exported-and-unused, so this file keeps describing exactly
-// what the rail draws.
+// For a while Incidents carried a crop of Beacon's sprite and the memory page a
+// crop of Grandbo's. The operator asked for both to go (2026-10-02): the rail
+// names destinations, it does not introduce characters. So both are now drawn
+// in the same line language as the rest: a pulse for Incidents (something is
+// happening, look), and a hub with three thoughts for the company second brain
+// (the same shape its page draws as a mind map).
 import React from 'react';
 
 /** Shared geometry. Every icon is one 20x20 stroked box, no fills. */
@@ -62,6 +62,30 @@ export function HomeIcon(): React.ReactElement {
     <Glyph>
       <path d="M3 9.6 10 3.8l7 5.8" />
       <path d="M5.4 8.4v7.8h9.2V8.4" />
+    </Glyph>
+  );
+}
+
+/** Incidents: a pulse. Not a warning triangle (every product's hazard sign). */
+export function IncidentsIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <path d="M2.8 10.4h3.4l1.9-5 3.3 9.6 2-4.6h3.8" />
+    </Glyph>
+  );
+}
+
+/** Company second brain: a hub and three connected thoughts, the page's own mind map in miniature. */
+export function SecondBrainIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <circle cx="10" cy="10" r="2.4" />
+      <circle cx="4.4" cy="5.2" r="1.5" />
+      <circle cx="15.8" cy="5.6" r="1.5" />
+      <circle cx="13.4" cy="15.8" r="1.5" />
+      <path d="M8.2 8.4 5.5 6.2" />
+      <path d="M12 8.6l2.6-2" />
+      <path d="M11.1 12.2l1.6 2.3" />
     </Glyph>
   );
 }

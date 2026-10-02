@@ -31,14 +31,11 @@ import type { QueryGroup } from './coalesceQueries';
 import { isDirectedAddress } from './isDirectedAddress';
 import { CONFIDENCE_LABELS, confidenceLevel, type ConfidenceLevel } from '../lib/confidence';
 import { estimateLines, renderMarkdown, splitHeadline } from './markdownNodes';
-import {
-  MemoryProposalCard,
-  type MemoryDecideInput,
-  type MemoryDecisionInfo,
-  type MemoryFact,
-} from './cards/MemoryProposalCard';
+import { MemoryProposalCard, type MemoryDecisionInfo, type MemoryFact } from './cards/MemoryProposalCard';
+import { LearnedCard, type MemoryLearnedPayload } from './cards/LearnedCard';
 import {
   RelatedIncidentsCard,
+  type OfferedBelief,
   type RelatedCandidate,
   type RelatedJudgeInput,
   type RelatedJudgmentInfo,
@@ -923,11 +920,10 @@ export interface RenderContext {
   /** The current org's slug — a `RelatedIncidentsCard` row links to a
    * candidate's own room. */
   orgSlug?: string;
+  /** This incident's id: the `LearnedCard` links to its learning review. */
+  incidentId?: string;
   /** `memory.proposed` seq → factKey → the decision recorded for it. */
   memoryDecisions?: Map<number, Map<string, MemoryDecisionInfo>>;
-  /** Accept/Edit/Reject a memory fact. Undefined (read-only viewer, or no
-   * write path wired) drops the card's controls (FR-034). */
-  onDecideMemory?: (input: { proposedSeq: number } & MemoryDecideInput) => void;
   /** `related.suggested` seq → incidentId → the judgment recorded for it. */
   relatedJudgments?: Map<number, Map<string, RelatedJudgmentInfo>>;
   onJudgeRelated?: (input: { suggestedSeq: number } & RelatedJudgeInput) => void;
@@ -1331,40 +1327,43 @@ export function renderMessage(
       );
     }
 
-    // 20260921-101054 (FR-028, T052/T053): the "Remember this?" card. Its
-    // decisions (`memory.proposal.decided`) never render a row of their own
-    // (contracts/events.md) — they fold into this one via `ctx.memoryDecisions`.
+    // A past room's memory proposal (feature 20260921-101054, FR-028). Read-only
+    // since 20261002-second-brain-learning-cycle: proposals are no longer
+    // emitted and nothing decides one any more. The decisions recorded at the
+    // time (`memory.proposal.decided`) still fold in via `ctx.memoryDecisions`
+    // and never render a row of their own.
     case 'memory.proposed': {
       const raw = e.payload as { facts?: MemoryFact[] };
       const facts = Array.isArray(raw.facts) ? raw.facts : [];
       const decisions = e.seq != null ? ctx.memoryDecisions?.get(e.seq) : undefined;
       return (
         <AgentRow key={key} time={time} qualifier="memory proposal">
-          <MemoryProposalCard
-            facts={facts}
-            decisions={decisions}
-            readOnly={!ctx.onDecideMemory}
-            onDecide={
-              ctx.onDecideMemory && e.seq != null
-                ? (input: MemoryDecideInput) => ctx.onDecideMemory?.({ proposedSeq: e.seq as number, ...input })
-                : undefined
-            }
-          />
+          <MemoryProposalCard facts={facts} decisions={decisions} />
         </AgentRow>
       );
     }
+
+    // 20261002-second-brain-learning-cycle (FR-008): what the second brain
+    // learned from this incident, once per close. Informational: no control.
+    case 'memory.learned':
+      return (
+        <AgentRow key={key} time={time} qualifier="second brain">
+          <LearnedCard payload={e.payload as MemoryLearnedPayload} orgSlug={ctx.orgSlug} incidentId={ctx.incidentId} />
+        </AgentRow>
+      );
 
     // 20260921-101054 (FR-029, T053/T054): "We have seen this before". Its
     // judgments (`related.judged`) fold in via `ctx.relatedJudgments`, never a
     // row of their own.
     case 'related.suggested': {
-      const raw = e.payload as { candidates?: RelatedCandidate[] };
+      const raw = e.payload as { candidates?: RelatedCandidate[]; beliefs?: OfferedBelief[] };
       const candidates = Array.isArray(raw.candidates) ? raw.candidates : [];
       const judgments = e.seq != null ? ctx.relatedJudgments?.get(e.seq) : undefined;
       return (
         <AgentRow key={key} time={time} qualifier="related incidents">
           <RelatedIncidentsCard
             candidates={candidates}
+            beliefs={Array.isArray(raw.beliefs) ? raw.beliefs : undefined}
             orgSlug={ctx.orgSlug}
             judgments={judgments}
             readOnly={!ctx.onJudgeRelated}

@@ -159,9 +159,14 @@ describe('RoomPanel — the four card controls reach the cards (FR-028..FR-031)'
     );
   }
 
-  it('a writable room renders the memory/related/change/staged controls', () => {
+  it('a writable room renders the related/change/staged controls; a memory proposal is read-only', () => {
     const html = render(false);
-    expect(html).toContain('wr-card-btn--accept'); // MemoryProposalCard's "Accept"
+    // 20261002-second-brain-learning-cycle: the proposal card has no control
+    // for anyone. The one accept-styled button left is the related card's.
+    expect(html).toContain('memory-proposal-card');
+    expect(html).toContain('Proposals were replaced by self-learning');
+    expect(html).not.toContain('wr-card-expiry');
+    expect(html).not.toMatch(/>Accept</);
     expect(html).toMatch(/>Related</); // RelatedIncidentsCard's "Related" button
     expect(html).toContain('confirm mapping'); // ChangeCard's control
     expect(html).toContain('wr-staged-review"'); // StagedPlaceholder's "review" BUTTON

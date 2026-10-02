@@ -100,6 +100,13 @@ export const KNOWN_ROUTINE_TYPES: ReadonlySet<string> = new Set([
   'changes.observed',
   'related.judged',
   'repo.mapping.confirmed',
+  // specs/20261002-second-brain-learning-cycle: what the organization memory
+  // learned from this incident, appended once after it is resolved. It is
+  // news for the second brain, not for an agent still in the room: the
+  // incident is over, the card has no controls, and the lessons themselves
+  // reach the next investigation through `query_org_memory`. Decided, not
+  // left to fall through.
+  'memory.learned',
   // 2026-09-29: the rest of the human-only vocabulary
   // (`HUMAN_ONLY_EVENT_TYPES`), decided rather than left to fall through: the
   // incident's category, what is pinned to or arranged on the canvas, and the

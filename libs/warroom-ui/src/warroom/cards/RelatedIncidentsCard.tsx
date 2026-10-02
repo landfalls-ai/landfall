@@ -6,7 +6,14 @@
 // controls; a candidate a later `related.judged` already covers shows its
 // verdict instead. No controls for a read-only viewer (FR-034); the link to
 // each incident's room stays, since it is navigation, not a mutation.
+//
+// Feature 20261002-second-brain-learning-cycle (FR-025, contracts/rest.md
+// section 5): the same event may carry up to three `beliefs`, lessons the
+// second brain already holds that look relevant here. They are listed under
+// the incidents, each with how far the brain trusts it, and link to the
+// thought so a responder can read why it is held. Offered, never asserted.
 import React from 'react';
+import { warRoomHost } from '../../host';
 import { handleLinkClick, href } from '../../navigation';
 
 export interface RelatedCandidate {
@@ -15,6 +22,30 @@ export interface RelatedCandidate {
   title: string;
   score: number;
   entryIds?: string[];
+}
+
+/** A lesson the second brain offers when a room opens (`related.suggested.beliefs`). */
+export interface OfferedBelief {
+  entryId: string;
+  title: string;
+  summary: string;
+  maturity: string;
+  corroborations: number;
+}
+
+const MATURITY_WORD: Record<string, string> = {
+  seedling: 'seedling',
+  growing: 'growing',
+  established: 'established',
+  retired: 'retired',
+};
+
+/** "established, 3 incidents": how far to trust an offered lesson. */
+export function beliefTrust(belief: Pick<OfferedBelief, 'maturity' | 'corroborations'>): string {
+  const n = typeof belief.corroborations === 'number' && belief.corroborations > 0 ? Math.floor(belief.corroborations) : 0;
+  const word = MATURITY_WORD[belief.maturity] ?? '';
+  const incidents = n > 0 ? `${n} ${n === 1 ? 'incident' : 'incidents'}` : '';
+  return [word, incidents].filter(Boolean).join(', ');
 }
 
 export interface RelatedJudgmentInfo {
@@ -107,6 +138,8 @@ export interface RelatedIncidentsCardProps {
   /** FR-034: a read-only viewer sees the card and its links, never the
    * Related / Not related controls. */
   readOnly?: boolean;
+  /** Up to 3 lessons the second brain already holds (feature 20261002). */
+  beliefs?: OfferedBelief[];
 }
 
 export function RelatedIncidentsCard({
@@ -115,7 +148,10 @@ export function RelatedIncidentsCard({
   judgments,
   onJudge,
   readOnly,
+  beliefs,
 }: RelatedIncidentsCardProps): React.ReactElement {
+  const offered = (beliefs ?? []).filter((b) => b && typeof b.title === 'string').slice(0, 3);
+  const brain = orgSlug ? warRoomHost().href.grandbo?.(orgSlug) : undefined;
   return (
     <div className="wr-card wr-card--related" data-testid="related-incidents-card">
       <div className="wr-headline">We have seen this before</div>
@@ -134,6 +170,30 @@ export function RelatedIncidentsCard({
           />
         ))}
       </div>
+      {offered.length > 0 && (
+        <div className="wr-card-beliefs" data-testid="offered-beliefs">
+          <div className="wr-card-subtitle">What the second brain already holds that may apply. Check it against this incident.</div>
+          <ul className="wr-card-learned-list">
+            {offered.map((b) => {
+              const to = brain && b.entryId ? `${brain}${brain.includes('?') ? '&' : '?'}thought=${encodeURIComponent(b.entryId)}` : undefined;
+              const trust = beliefTrust(b);
+              return (
+                <li key={b.entryId} className="wr-card-learned-row" data-testid="offered-belief">
+                  {to ? (
+                    <a className="wr-card-related-link" href={to} onClick={(e) => handleLinkClick(e, to)} title="Open this lesson to see why the brain holds it">
+                      {b.title}
+                    </a>
+                  ) : (
+                    <span className="wr-card-learned-title">{b.title}</span>
+                  )}
+                  {trust && <span className="wr-card-learned-outcome">{trust}</span>}
+                  {b.summary && <span className="wr-card-belief-summary">{b.summary}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

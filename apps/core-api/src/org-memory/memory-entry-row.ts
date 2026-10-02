@@ -1,7 +1,7 @@
 // memory-entry-row.ts — the one `org_memory_entries` row → `MemoryEntry`
 // projection, shared by the Postgres store and retriever (pluggable-core
 // T072; moved verbatim from org-memory.repository.ts).
-import type { MemoryEntry, MemoryEntryStatus } from '@landfall/org-memory';
+import { parseEvidence, type MemoryEntry, type MemoryEntryKind, type MemoryEntryStatus, type MemoryLens } from '@landfall/org-memory';
 
 export function toMemoryEntry(row: {
   id: string;
@@ -21,6 +21,15 @@ export function toMemoryEntry(row: {
   // absent on any row read before this feature (older Prisma Client
   // generations of the same table shape) — treated as never-expiring.
   expiresAt?: Date | null;
+  // specs/20261002-second-brain-learning-cycle (migration 0070). Optional for
+  // the same reason: a row shape from before that migration reads as a fact
+  // with no lens and no stored evidence.
+  kind?: string;
+  lens?: string | null;
+  reasoning?: string | null;
+  evidence?: unknown;
+  humanCorrected?: boolean;
+  supersededBy?: string | null;
 }): MemoryEntry {
   return {
     id: row.id,
@@ -43,5 +52,11 @@ export function toMemoryEntry(row: {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     ...(row.expiresAt ? { expiresAt: row.expiresAt.toISOString() } : {}),
+    kind: (row.kind === 'lesson' ? 'lesson' : 'fact') as MemoryEntryKind,
+    lens: (row.lens ?? null) as MemoryLens | null,
+    reasoning: row.reasoning ?? null,
+    evidence: parseEvidence(row.evidence),
+    humanCorrected: row.humanCorrected === true,
+    supersededBy: row.supersededBy ?? null,
   };
 }

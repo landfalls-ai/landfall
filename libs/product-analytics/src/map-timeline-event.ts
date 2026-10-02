@@ -23,6 +23,7 @@ import type {
   AuthorKind,
   MappingStatus,
   MemoryProposalDecision,
+  LearningGeneratedBy,
   MemoryProposalOrigin,
   ReactionKind,
   RelatedVerdict,
@@ -96,6 +97,7 @@ const MEMORY_ORIGINS: readonly MemoryProposalOrigin[] = ['resolution', 'agent'];
 const MEMORY_DECISIONS: readonly MemoryProposalDecision[] = ['accepted', 'edited', 'rejected'];
 const RELATED_VERDICTS: readonly RelatedVerdict[] = ['related', 'not_related'];
 const MAPPING_STATUSES: readonly MappingStatus[] = ['confirmed', 'pending-confirmation', 'manual', 'attached'];
+const LEARNING_GENERATED_BY: readonly LearningGeneratedBy[] = ['model', 'fallback'];
 
 /**
  * Map one timeline event to one analytics event, or to nothing.
@@ -235,6 +237,20 @@ export function mapTimelineEvent(
           is_demo: ctx.isDemo,
         },
         userId: humanId(event),
+      };
+
+    // specs/20261002-second-brain-learning-cycle: one per close. How much was
+    // learned and whether a model drafted it; never a lesson's title.
+    case 'memory.learned':
+      return {
+        event: 'memory.learned',
+        props: {
+          lesson_count: count(event.payload?.['lessons']),
+          improvement_count: typeof event.payload?.['improvements'] === 'number' ? (event.payload['improvements'] as number) : 0,
+          generated_by: closed(event.payload?.['generatedBy'], LEARNING_GENERATED_BY),
+          is_demo: ctx.isDemo,
+        },
+        userId: null,
       };
 
     case 'related.suggested':

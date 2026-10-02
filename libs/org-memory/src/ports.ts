@@ -12,7 +12,17 @@
 // Every method is tenant-scoped by its `tenantId` argument, exactly as the
 // repository was — an implementation never infers the tenant from anything
 // else.
-import type { ExistingEntryForExtraction, MemoryEntry, MemoryWrite, OrgMemorySummary, SourceClaimRef } from './types';
+import type {
+  ExistingEntryForExtraction,
+  MemoryEntry,
+  MemoryEventType,
+  MemoryOfferedVia,
+  MemoryRelation,
+  MemoryUseOutcome,
+  MemoryWrite,
+  OrgMemorySummary,
+  SourceClaimRef,
+} from './types';
 
 /** What an implementation declares about itself (contracts/phase-2-ports.md). */
 export interface MemoryCapabilities {
@@ -33,6 +43,50 @@ export interface MemoryCapabilities {
 export interface MemoryCitation {
   citingIncidentId: string;
   citedAt: Date;
+  /** specs/20261002-second-brain-learning-cycle (FR-025). Optional so a
+   * backend or a fixture from before that feature still satisfies the type;
+   * absent reads as `query` with no outcome yet. */
+  offeredVia?: MemoryOfferedVia;
+  outcome?: MemoryUseOutcome | null;
+  outcomeAt?: Date | null;
+}
+
+/** A citation with the entry it belongs to, for the reads that span entries. */
+export interface MemoryCitationRow extends MemoryCitation {
+  entryId: string;
+}
+
+/** A reasoned relation from one belief to another (FR-012). */
+export interface MemoryLink {
+  fromEntryId: string;
+  toEntryId: string;
+  relation: MemoryRelation;
+  reason: string;
+  /** The incident whose learning pass drew the relation, when one did. */
+  incidentId: string | null;
+  createdAt: Date;
+}
+
+export interface MemoryLinkInput {
+  fromEntryId: string;
+  toEntryId: string;
+  relation: MemoryRelation;
+  reason: string;
+  incidentId?: string | null;
+  /** The claim the linking lesson rests on, kept on the event for the audit trail. */
+  sourceClaimRef?: SourceClaimRef | null;
+}
+
+/** One row of an entry's append-only history (FR-016). */
+export interface MemoryEventRecord {
+  entryId: string;
+  seq: number;
+  eventType: MemoryEventType;
+  actor: string;
+  sourceIncidentId: string | null;
+  sourceClaimRef: SourceClaimRef | null;
+  payload: Record<string, unknown>;
+  createdAt: Date;
 }
 
 /** Input to {@link MemoryStore.createManual} — an admin's hand-written entry,
@@ -54,12 +108,23 @@ export interface ManualEntryInput {
   sourceIncidentIds?: string[];
 }
 
+/** Why and by whom an entry is downgraded. `actorName` is the display name of
+ * a person who retired it (specs/20261002-second-brain-learning-cycle,
+ * FR-021), kept on the event so the entry's history can say who without a
+ * later lookup of a user id. */
+export interface DowngradeOptions {
+  reason?: string;
+  actor?: string;
+  actorName?: string;
+}
+
 export interface MemoryStore {
   /** The implementation id (`'postgres'`, `'zep'`, `'memory'`). Callers never branch on it. */
   readonly name: string;
   capabilities(): MemoryCapabilities;
 
-  /** Apply one proposed write (from `buildMemoryWrites`): create / revise / conflict. */
+  /** Apply one proposed write: create / revise / conflict from
+   * `buildMemoryWrites`, plus corroborate / supersede from `buildLearningWrites`. */
   applyWrite(tenantId: string, write: MemoryWrite, actor: string): Promise<void>;
   /** Every `active` entry in the narrow shape the extraction fold reads. */
   listExistingForExtraction(tenantId: string): Promise<ExistingEntryForExtraction[]>;
@@ -72,8 +137,11 @@ export interface MemoryStore {
   /** Only `active` entries — the eligible set for every read-only consumer. */
   listActive(tenantId: string): Promise<MemoryEntry[]>;
   getById(tenantId: string, entryId: string): Promise<MemoryEntry | null>;
-  /** Idempotent per `(tenantId, entryId, citingIncidentId)`. */
-  recordCitation(tenantId: string, entryId: string, citingIncidentId: string): Promise<void>;
+  /** Idempotent per `(tenantId, entryId, citingIncidentId)`. `offeredVia`
+   * says how the entry reached the incident and is kept from the FIRST record:
+   * a belief offered when the room opened stays `room-open` when Beacon also
+   * asks for it later. */
+  recordCitation(tenantId: string, entryId: string, citingIncidentId: string, offeredVia?: MemoryOfferedVia): Promise<void>;
   /** Newest first. */
   listCitations(tenantId: string, entryId: string): Promise<MemoryCitation[]>;
   /** Admin correction; resolves a conflict back to `active`. Throws
@@ -85,7 +153,43 @@ export interface MemoryStore {
   createManual(tenantId: string, input: ManualEntryInput, actorUserId: string, actorName: string): Promise<MemoryEntry>;
   /** Downgrade (retained forever). A no-op for an unknown id or an entry that
    * is not in a downgradeable status. */
-  downgrade(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void>;
+  downgrade(tenantId: string, entryId: string, opts?: DowngradeOptions): Promise<void>;
+
+  // ── specs/20261002-second-brain-learning-cycle ─────────────────────────────
+
+  /** Record a relation between two beliefs. Idempotent per
+   * `(tenantId, fromEntryId, toEntryId, relation)`: a second call writes nothing. */
+  link(tenantId: string, input: MemoryLinkInput, actor: string): Promise<void>;
+  /** Every link of the tenant, or only those touching one of `entryIds`. Oldest first. */
+  listLinks(tenantId: string, entryIds?: readonly string[]): Promise<MemoryLink[]>;
+  /** An entry's history, oldest first. Empty for an unknown entry, and for a
+   * backend that keeps no per-entry log. */
+  listEvents(tenantId: string, entryId: string): Promise<MemoryEventRecord[]>;
+  /**
+   * One finding an entry rested on is no longer admitted, and something else
+   * still supports the entry (FR-015). Marks that evidence withdrawn, drops
+   * the incident from the entry's supporting incidents when nothing else from
+   * it remains, and leaves text and status alone. Idempotent per ref; a no-op
+   * for an unknown or deleted entry. Whether to retire the entry instead is
+   * the caller's decision (`downgrade`).
+   *
+   * When the withdrawn finding is the one a learned refinement was written
+   * from, and the entry still carries that refinement's wording, the wording
+   * it replaced is restored (`previousTextFor`).
+   */
+  withdrawEvidence(tenantId: string, entryId: string, ref: SourceClaimRef, opts?: { reason?: string; actor?: string }): Promise<void>;
+  /**
+   * Put a SUPERSEDED entry back in force, because the claim that superseded
+   * it was withdrawn. A no-op for anything else: an entry a person retired, or
+   * one retired for lost evidence, carries no `supersededBy` and stays retired.
+   */
+  reinstate(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void>;
+  /** What a later incident showed about an entry it was offered. A no-op when
+   * the entry was never cited by that incident. */
+  recordCitationOutcome(tenantId: string, entryId: string, citingIncidentId: string, outcome: MemoryUseOutcome): Promise<void>;
+  /** Citations across entries: everything one incident was offered, or (no
+   * filter) every citation of the tenant for the per-entry use counts. Newest first. */
+  findCitations(tenantId: string, filter?: { citingIncidentId?: string }): Promise<MemoryCitationRow[]>;
 }
 
 /** One retrieval hit. `validFrom`/`validTo` are set only by a `temporal` backend. */

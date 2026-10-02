@@ -144,7 +144,16 @@ export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
  * can post a proposal, or an alert, of its own. An agent that thinks the
  * severity is wrong says so in the room; a person sets it (`severity.changed`).
  */
-export const SERVER_ONLY_EVENT_TYPES = ['incident.triggered', 'severity.proposed'] as const;
+export const SERVER_ONLY_EVENT_TYPES = [
+  'incident.triggered',
+  'severity.proposed',
+  // specs/20261002-second-brain-learning-cycle: what the organization memory
+  // learned from one close of the incident. The learning pass appends it
+  // in-process, once per close; the room renders it as an informational card
+  // that links to beliefs. A client that could post one could point that card
+  // at lessons nobody learned, so it is refused on the public route.
+  'memory.learned',
+] as const;
 export type ServerOnlyEventType = (typeof SERVER_ONLY_EVENT_TYPES)[number];
 export function isServerOnlyEventType(type: string): type is ServerOnlyEventType {
   return (SERVER_ONLY_EVENT_TYPES as readonly string[]).includes(type);

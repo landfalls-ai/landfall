@@ -9,6 +9,13 @@
 // tenant, and appends `related.suggested { candidates[] }` ONCE PER INCIDENT
 // — never re-suggested on a later run of the same incident.
 //
+// THE BRAIN SPEAKS UP (specs/20261002-second-brain-learning-cycle, FR-025):
+// the same card also carries up to three relevant BELIEFS, each with its
+// maturity, and each is recorded as offered to this incident
+// (`offered_via = 'room-open'`). When the incident is later learned, every
+// offered belief gets an outcome. The card is appended when there is at least
+// one related incident OR one belief.
+//
 // OCC CLAIM MARKER, same idiom as `org-memory-extraction.service.ts`'s
 // `claimStart`/`ChatReactionService.claim()`, but simpler: `related.suggested`
 // is its own marker — there is no separate started/completed pair, because
@@ -30,8 +37,9 @@ import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@ne
 import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
-import type { RelatedCandidate } from '@landfall/contracts';
-import type { MemoryEntry } from '@landfall/org-memory';
+import type { RelatedBelief, RelatedCandidate } from '@landfall/contracts';
+import { MEMORY_STORE, isSyntheticRoom, type MemoryEntry, type MemoryStore } from '@landfall/org-memory';
+import { isArchitectureEntryId } from '@landfall/architecture-map';
 import { IncidentsService } from '../incidents/incidents.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import { deriveOpeningNarrative, type NarrativeRow } from '../diagnosis/opening-context';
@@ -42,6 +50,10 @@ const RELATED_SUGGESTED_EVENT = 'related.suggested';
 const RELATED_JUDGED_EVENT = 'related.judged';
 /** FR-029: "up to three". */
 const MAX_CANDIDATES = 3;
+/** specs/20261002-second-brain-learning-cycle (FR-025): up to three beliefs
+ * offered beside the related incidents. */
+const MAX_BELIEFS = 3;
+const BELIEF_SUMMARY_CHARS = 400;
 /** Wildcard subject for every tenant's incident events (streamKey `incident:{id}`). */
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
 
@@ -60,6 +72,10 @@ export class RelatedIncidentsService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
     private readonly orgMemory: OrgMemoryReadService,
+    // specs/20261002-second-brain-learning-cycle (FR-025): the citation write
+    // that records a belief as OFFERED to this incident. The backend-neutral
+    // port, never a concrete store.
+    @Inject(MEMORY_STORE) private readonly store: MemoryStore,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -130,9 +146,46 @@ export class RelatedIncidentsService implements OnModuleInit {
     if (!entries.length) return;
 
     const candidates = await this.buildCandidates(tenantId, incidentId, entries);
-    if (!candidates.length) return;
+    // A demo or practice room is offered no belief and records no use: its
+    // investigation is scripted, and "helped" from one would mature a belief
+    // on an incident that never happened. The same predicate the learning
+    // pass skips such a room by.
+    const beliefs = isSyntheticRoom(tl) ? [] : await this.buildBeliefs(tenantId, incidentId, entries);
+    if (!candidates.length && !beliefs.length) return;
 
-    await this.appendOnce(slug, incidentId, RELATED_SUGGESTED_EVENT, { candidates });
+    const appended = await this.appendOnce(slug, incidentId, RELATED_SUGGESTED_EVENT, { candidates, ...(beliefs.length ? { beliefs } : {}) });
+    if (!appended) return; // another replica's card is the one in the room: its offer is the one on record
+    // Recorded AFTER the card is on the timeline, so "offered" is only ever
+    // said of a belief the room was actually shown. When this incident is
+    // itself learned, each offered belief gets an outcome (helped, did not
+    // apply, wrong). Best-effort: a failed write costs an outcome, never the card.
+    await Promise.allSettled(beliefs.map((b) => this.store.recordCitation(tenantId, b.entryId, incidentId, 'room-open')));
+  }
+
+  /**
+   * specs/20261002-second-brain-learning-cycle (FR-025): the up to three most
+   * relevant BELIEFS, best first, with how mature each is. Architecture
+   * context the read seam merges in is not a belief and is left out; so is a
+   * belief this same incident taught on an earlier close (it would be offering
+   * the room its own conclusion back as memory).
+   */
+  private async buildBeliefs(tenantId: string, incidentId: string, entries: readonly MemoryEntry[]): Promise<RelatedBelief[]> {
+    const picked = entries
+      .filter((e) => !isArchitectureEntryId(e.id) && e.status === 'active')
+      .filter((e) => !(e.sourceIncidentIds.length > 0 && e.sourceIncidentIds.every((id) => id === incidentId)))
+      .slice(0, MAX_BELIEFS);
+    if (picked.length === 0) return [];
+    const stats = await this.orgMemory.beliefStats(tenantId, picked).catch((err: Error) => {
+      this.logger.warn(`related-incidents beliefStats failed for ${incidentId}: ${err.message}`);
+      return new Map<string, { maturity: RelatedBelief['maturity']; corroborations: number }>();
+    });
+    return picked.map((e) => ({
+      entryId: e.id,
+      title: e.title,
+      summary: e.summary.length > BELIEF_SUMMARY_CHARS ? `${e.summary.slice(0, BELIEF_SUMMARY_CHARS - 3)}...` : e.summary,
+      maturity: stats.get(e.id)?.maturity ?? 'seedling',
+      corroborations: stats.get(e.id)?.corroborations ?? e.sourceIncidentIds.length,
+    }));
   }
 
   /**
@@ -235,20 +288,22 @@ export class RelatedIncidentsService implements OnModuleInit {
 
   /** Append with OCC retry; skips (does not retry/throw) once a
    * `related.suggested` for this incident is already present — the "claim
-   * marker" IS the event itself, per R12. */
-  private async appendOnce(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+   * marker" IS the event itself, per R12. Resolves true only when THIS call
+   * appended the event. */
+  private async appendOnce(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<boolean> {
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
-      if (tl.some((e) => e.type === type)) return;
+      if (tl.some((e) => e.type === type)) return false;
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, AGENT_ACTOR);
-        return;
+        return true;
       } catch (e) {
         if (e instanceof ConflictException) continue; // concurrent writer — re-read and reassess
         throw e;
       }
     }
     this.logger.warn(`could not append ${type} for incident ${incidentId} after retries`);
+    return false;
   }
 }

@@ -57,7 +57,7 @@ export class OrgMemoryRepository {
   applyWrite(tenantId: string, write: MemoryWrite, actor: string): Promise<void> {
     return this.store.applyWrite(tenantId, write, actor);
   }
-  downgrade(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void> {
+  downgrade(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string; actorName?: string }): Promise<void> {
     return this.store.downgrade(tenantId, entryId, opts);
   }
   correct(tenantId: string, entryId: string, actorUserId: string, patch: { title?: string; summary?: string }): Promise<MemoryEntry> {
@@ -69,8 +69,8 @@ export class OrgMemoryRepository {
   createManual(tenantId: string, input: ManualEntryInput, actorUserId: string, actorName: string): Promise<MemoryEntry> {
     return this.store.createManual(tenantId, input, actorUserId, actorName);
   }
-  recordCitation(tenantId: string, entryId: string, citingIncidentId: string): Promise<void> {
-    return this.store.recordCitation(tenantId, entryId, citingIncidentId);
+  recordCitation(tenantId: string, entryId: string, citingIncidentId: string, offeredVia?: 'query' | 'room-open'): Promise<void> {
+    return this.store.recordCitation(tenantId, entryId, citingIncidentId, offeredVia);
   }
   listCitations(tenantId: string, entryId: string): Promise<MemoryCitation[]> {
     return this.store.listCitations(tenantId, entryId);

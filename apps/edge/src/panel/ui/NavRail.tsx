@@ -48,7 +48,7 @@ export const RAIL_ITEMS: readonly RailItem[] = [
   { page: 'home', label: 'Home', glyph: '⌂' },
   { page: 'incidents', label: 'Incidents', glyph: '◉' },
   { page: 'integrations', label: 'Integrations', glyph: '⇄' },
-  { page: 'grandbo', label: 'Grandbo', glyph: '✧' },
+  { page: 'grandbo', label: 'Second brain', glyph: '✧' },
   { page: 'architecture', label: 'Architecture', glyph: '⌬' },
   { page: 'settings', label: 'Settings', glyph: '⚙', adminOnly: true },
   { page: 'me', label: 'Your settings', glyph: '☺' },

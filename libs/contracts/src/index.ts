@@ -30,6 +30,9 @@ export * from './dto/edge-decisions';
 export * from './dto/edge-routing';
 export * from './dto/governance';
 export * from './dto/org-memory';
+// Second brain learning cycle (20261002): the model draft, the stored review,
+// `memory.learned` and improvements.
+export * from './dto/learning';
 export * from './dto/api-keys';
 // Data source marketplace (20260906-204144-data-source-sdk, US5).
 export * from './dto/marketplace';

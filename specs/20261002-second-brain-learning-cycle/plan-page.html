@@ -1,0 +1,473 @@
+<title>Second Brain Learning Cycle</title>
+<style>
+  /* Layout: one reading column in the product's own look (monochrome, semantic color only where it
+     carries state). The cycle diagram is three bands of ordered stages; mock cards show the planned
+     screens with example content. */
+  :root {
+    --bg: #ffffff; --sf: #ffffff; --sf2: #fafaf9; --wl: #f4f4f2;
+    --hair: rgba(0,0,0,0.09); --bd: #dfdfdb;
+    --t1: #141414; --t2: #55554f; --t3: #8d8d85;
+    --ac: #141414; --on-ac: #ffffff;
+    --good: #2e7d46; --good-bg: rgba(46,125,70,0.10);
+    --warn: #9a6700; --warn-bg: rgba(154,103,0,0.11);
+    --bad: #c0271e; --bad-bg: rgba(192,39,30,0.09);
+    --info: #2a78d6; --info-bg: rgba(42,120,214,0.10);
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f0f0f; --sf: #171717; --sf2: #1b1b1a; --wl: #232322;
+      --hair: rgba(255,255,255,0.10); --bd: #343432;
+      --t1: #f2f2f0; --t2: #b4b4ac; --t3: #7f7f78;
+      --ac: #f2f2f0; --on-ac: #141414;
+      --good: #6fcf8f; --good-bg: rgba(111,207,143,0.13);
+      --warn: #e3b341; --warn-bg: rgba(227,179,65,0.13);
+      --bad: #f0807a; --bad-bg: rgba(240,128,122,0.13);
+      --info: #7fb2f0; --info-bg: rgba(127,178,240,0.13); color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f0f0f; --sf: #171717; --sf2: #1b1b1a; --wl: #232322;
+    --hair: rgba(255,255,255,0.10); --bd: #343432;
+    --t1: #f2f2f0; --t2: #b4b4ac; --t3: #7f7f78;
+    --ac: #f2f2f0; --on-ac: #141414;
+    --good: #6fcf8f; --good-bg: rgba(111,207,143,0.13);
+    --warn: #e3b341; --warn-bg: rgba(227,179,65,0.13);
+    --bad: #f0807a; --bad-bg: rgba(240,128,122,0.13);
+    --info: #7fb2f0; --info-bg: rgba(127,178,240,0.13); color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--t1); font-family: var(--font); font-size: 15px; line-height: 1.55; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding-inline: 20px; padding-block: 28px 80px; display: flex; flex-direction: column; gap: 44px; }
+  a { color: inherit; text-decoration: underline; text-decoration-color: var(--bd); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--t1); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+  h1 { font-size: clamp(26px, 4.4vw, 38px); line-height: 1.12; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
+  h2 { font-size: 22px; line-height: 1.2; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+  h3 { font-size: 15px; margin: 0; }
+  p { margin: 0; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--t3); }
+  .lede { font-size: 17px; color: var(--t2); max-width: 66ch; }
+  .muted { color: var(--t2); }
+  .read { max-width: 68ch; }
+  header.top { display: flex; flex-direction: column; gap: 14px; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 6px; }
+  nav.toc a { font-size: 13px; text-decoration: none; border: 1px solid var(--bd); border-radius: 999px; padding: 3px 12px; color: var(--t2); }
+  nav.toc a:hover { color: var(--t1); border-color: var(--t1); }
+  section { display: flex; flex-direction: column; gap: 16px; scroll-margin-top: 16px; }
+  .sec-h { display: flex; flex-direction: column; gap: 6px; }
+
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; border-radius: 999px; padding: 1px 9px; border: 1px solid var(--bd); color: var(--t2); white-space: nowrap; }
+  .pill.good { color: var(--good); background: var(--good-bg); border-color: transparent; font-weight: 600; }
+  .pill.warn { color: var(--warn); background: var(--warn-bg); border-color: transparent; font-weight: 600; }
+  .pill.bad { color: var(--bad); background: var(--bad-bg); border-color: transparent; font-weight: 600; }
+  .pill.info { color: var(--info); background: var(--info-bg); border-color: transparent; font-weight: 600; }
+  .ex { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--info); border: 1px solid var(--info); border-radius: 999px; padding: 0 7px; }
+
+  /* Today */
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 16px; align-items: start; }
+  .panel { border: 1px solid var(--hair); border-radius: 14px; background: var(--sf); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .panel.flat { background: var(--sf2); border-color: transparent; }
+  ul.plain, ol.plain { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: 7px; }
+  ol.gaps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; counter-reset: gap; }
+  ol.gaps li { counter-increment: gap; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px 8px; padding: 9px 0; border-top: 1px solid var(--hair); }
+  ol.gaps li:first-child { border-top: 0; padding-top: 0; }
+  ol.gaps li::before { content: counter(gap); font-family: var(--mono); font-size: 12px; color: var(--t3); padding-top: 2px; }
+  ol.gaps b { display: block; }
+  ol.gaps span { grid-column: 2; color: var(--t2); font-size: 14px; }
+
+  /* Research table */
+  .tablewrap { overflow-x: auto; border: 1px solid var(--hair); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 13px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-family: var(--mono); font-weight: 500; font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--t3); background: var(--sf2); }
+  td.src { color: var(--t2); font-size: 13px; min-width: 190px; }
+  td.take { min-width: 250px; }
+  td.n { font-family: var(--mono); font-size: 12px; color: var(--t3); width: 28px; }
+
+  /* Cycle */
+  .cycle { display: flex; flex-direction: column; gap: 12px; }
+  .band { border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .band-h { background: var(--sf2); padding: 10px 16px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; border-bottom: 1px solid var(--hair); }
+  .band-h b { font-size: 17px; letter-spacing: -0.01em; }
+  .band-h span { font-size: 12.5px; color: var(--t2); }
+  .stages { list-style: none; margin: 0; padding: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .stage { border: 1px solid var(--hair); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; background: var(--sf); min-width: 0; }
+  .stage .n { font-family: var(--mono); font-size: 11px; color: var(--t3); }
+  .stage b { font-size: 14.5px; }
+  .stage span { font-size: 13px; color: var(--t2); }
+  .stage.new { border-color: var(--t1); }
+  .returns { font-size: 13px; color: var(--t2); padding: 0 4px; }
+  .lenses { display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 12px; }
+  .lens { border-top: 2px solid var(--t1); padding-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+  .lens p { font-size: 14px; color: var(--t2); }
+  .maturity { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0; border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; }
+  .maturity div { padding: 12px 14px; border-right: 1px solid var(--hair); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 13.5px; color: var(--t2); }
+  .maturity div:last-child { border-right: 0; }
+
+  /* Mock screens */
+  .mock { border: 1px solid var(--bd); border-radius: 14px; overflow: hidden; background: var(--sf); }
+  .mock-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--hair); background: var(--sf2); font-size: 13px; }
+  .mock-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .mock-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .lesson { border: 1px solid var(--hair); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .lesson .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .lesson .ev { font-size: 12.5px; color: var(--t3); }
+  .lesson .acts { display: flex; gap: 6px; }
+  .btn { font: inherit; font-size: 12.5px; border: 1px solid var(--bd); background: var(--sf); color: var(--t1); border-radius: 999px; padding: 2px 11px; cursor: default; }
+  .btn.primary { background: var(--ac); color: var(--on-ac); border-color: var(--ac); }
+  .times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .times div { background: var(--wl); border-radius: 8px; padding: 8px 10px; }
+  .times b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .times span { font-size: 12px; color: var(--t2); }
+  .kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 5px 12px; font-size: 13.5px; margin: 0; }
+  .kv dt { color: var(--t3); } .kv dd { margin: 0; }
+  .scale { display: grid; grid-template-columns: 92px minmax(0, 1fr) 96px; gap: 10px; align-items: center; font-size: 13.5px; }
+  .segs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+  .segs i { height: 10px; border-radius: 3px; background: var(--wl); }
+  .segs i.on { background: var(--t1); }
+  .scale .lvl { color: var(--t2); font-size: 12.5px; text-align: right; }
+
+  /* Phases */
+  .phases { display: flex; flex-direction: column; gap: 10px; }
+  .phase { border: 1px solid var(--hair); border-radius: 14px; padding: 14px 18px; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 18px; }
+  .phase .ph { display: flex; flex-direction: column; gap: 4px; }
+  .phase .ph b { font-size: 16px; }
+  .phase .on { font-size: 13px; color: var(--t3); grid-column: 2; }
+  .phase.first { border-color: var(--t1); }
+  .decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .sources { columns: 2 320px; column-gap: 28px; font-size: 13px; color: var(--t2); padding-left: 1.1rem; margin: 0; }
+  .sources li { break-inside: avoid; margin-bottom: 5px; }
+
+  @media (max-width: 760px) {
+    .two, .mock-grid { grid-template-columns: minmax(0, 1fr); }
+    .phase { grid-template-columns: minmax(0, 1fr); }
+    .phase .on { grid-column: 1; }
+    .maturity div { border-right: 0; border-bottom: 1px solid var(--hair); }
+    .maturity div:last-child { border-bottom: 0; }
+    .scale { grid-template-columns: 80px minmax(0, 1fr); }
+    .scale .lvl { grid-column: 2; text-align: left; }
+  }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="eyebrow">Landfall · plan · 2 October 2026</span>
+    <h1>The company second brain as a learning organism</h1>
+    <p class="lede">Today the second brain keeps facts from finished incidents. This plan makes every finished incident run a learning cycle. The organization draws lessons about its architecture, stability, continuity and response, acts on them, checks that they held, and becomes harder to break with each incident.</p>
+    <nav class="toc" aria-label="Sections">
+      <a href="#today">1 Where it stands</a>
+      <a href="#research">2 What the research says</a>
+      <a href="#cycle">3 The learning cycle</a>
+      <a href="#screens">4 What people will see</a>
+      <a href="#build">5 Build plan</a>
+      <a href="#rules">6 Guardrails and measures</a>
+      <a href="#decisions">7 Decisions for you</a>
+    </nav>
+  </header>
+
+  <section id="today">
+    <div class="sec-h"><span class="eyebrow">1 · Read from the code on 2 October</span><h2>Where the second brain stands today</h2></div>
+    <div class="two">
+      <div class="panel flat">
+        <h3>What already works</h3>
+        <ul class="plain">
+          <li>A fact enters only from a finding the room admitted, and only after a person accepts it.</li>
+          <li>Beacon is required to consult the brain while it investigates. Search is by meaning and by keyword together.</li>
+          <li>Every fact keeps its source incident, and the page shows where a fact was looked up later.</li>
+          <li>The mind map drills from a category to a subject to a thought to its incidents.</li>
+          <li>An architecture map of services and dependencies exists and is already searched alongside the brain.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>What stops it from learning</h3>
+        <ol class="gaps">
+          <li><b>It stores findings. It draws no conclusions.</b><span>After a resolution it offers at most three admitted findings, word for word. There is no lesson, no cause pattern and no recommendation. Findings beyond the third are dropped silently.</span></li>
+          <li><b>Every accepted fact is a new, separate entry.</b><span>The code that merges, revises and flags contradictions exists, and the accept path bypasses it. "From N incidents" is in practice always one.</span></li>
+          <li><b>A fact never changes after it is accepted.</b><span>No review, no ageing, no confirmation by reuse. When its source finding is later withdrawn, the fact stays as it was.</span></li>
+          <li><b>Use is not measured.</b><span>The only record is that one of Beacon's searches matched a fact. Nothing says whether it was used or whether it helped.</span></li>
+          <li><b>Members' own agents cannot read it.</b><span>Claude Code, Codex and the desktop app receive the room. They have no way to ask the brain.</span></li>
+          <li><b>Nothing is offered when a room opens.</b><span>The brain answers when asked and stays silent otherwise.</span></li>
+          <li><b>Nothing happens after the incident.</b><span>The postmortem has no lessons and no follow-up actions. Nothing tracks whether anything was changed afterwards.</span></li>
+          <li><b>There is no view across incidents.</b><span>No recurrence detection and no history per service. Services carry no owner, no tier and no recovery objective.</span></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="research">
+    <div class="sec-h"><span class="eyebrow">2 · Web research, sources linked</span><h2>Fourteen practices the plan is built on</h2>
+      <p class="muted read">Three bodies of work were read: how a second brain stays alive, how organizations learn from incidents, and how resilience and continuity are assessed. Each row is a practice the plan adopts.</p></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th></th><th>Practice</th><th>From</th><th>What the plan takes</th></tr></thead>
+      <tbody>
+        <tr><td class="n">1</td><td><b>Two loops: one per case, one across cases</b></td><td class="src"><a href="https://library.serviceinnovation.org/KCS/KCS_v6/KCS_v6_Practices_Guide/030/025" target="_blank" rel="noopener">Knowledge-Centered Service v6</a>, Solve loop and Evolve loop</td><td class="take">A learning review after each incident, and a consolidation pass across incidents that resets the standards.</td></tr>
+        <tr><td class="n">2</td><td><b>Reuse is review</b></td><td class="src"><a href="https://library.serviceinnovation.org/KCS/KCS_v6/KCS_v6_Practices_Guide/030/030" target="_blank" rel="noopener">KCS</a>: "flag it or fix it"; validation by reuse</td><td class="take">Each use of a lesson records whether it helped. Use advances it. Authorship does not.</td></tr>
+        <tr><td class="n">3</td><td><b>Visible maturity and a "last tended" date</b></td><td class="src"><a href="https://maggieappleton.com/garden-history" target="_blank" rel="noopener">Digital gardens</a>; expiring verification in <a href="https://www.getguru.com/features/verification" target="_blank" rel="noopener">Guru</a> and <a href="https://www.notion.com/help/wikis-and-verified-pages" target="_blank" rel="noopener">Notion</a></td><td class="take">Every lesson shows how grown it is, when it was last confirmed and by what.</td></tr>
+        <tr><td class="n">4</td><td><b>One thought per note, linked with a stated reason</b></td><td class="src"><a href="https://zettelkasten.de/introduction/" target="_blank" rel="noopener">Zettelkasten</a>; <a href="https://notes.andymatuschak.org/Evergreen_notes" target="_blank" rel="noopener">evergreen notes</a></td><td class="take">Links carry a reason: confirms, refines, contradicts, replaces. The map draws them.</td></tr>
+        <tr><td class="n">5</td><td><b>Distill and express. Collecting is the trap</b></td><td class="src"><a href="https://fortelabs.com/blog/basboverview/" target="_blank" rel="noopener">Building a Second Brain</a>; <a href="https://zettelkasten.de/posts/collectors-fallacy/" target="_blank" rel="noopener">the collector's fallacy</a></td><td class="take">The brain produces output: lessons, patterns, recommendations and a digest.</td></tr>
+        <tr><td class="n">6</td><td><b>Question the rule as well as the error</b></td><td class="src"><a href="https://en.wikipedia.org/wiki/Double-loop_learning" target="_blank" rel="noopener">Argyris, double-loop learning</a></td><td class="take">Patterns propose changes to runbooks, alert rules and the organization's instructions.</td></tr>
+        <tr><td class="n">7</td><td><b>Contributing factors and themes. No single root cause</b></td><td class="src"><a href="https://howie-guide.pagerduty.com/report/" target="_blank" rel="noopener">Howie guide</a>; <a href="https://how.complexsystems.fail/" target="_blank" rel="noopener">Cook</a>; <a href="https://postmortems.pagerduty.com/how_to_write/writing/" target="_blank" rel="noopener">PagerDuty</a></td><td class="take">The review is a "how we got here" narrative with a set of factors and two to five themes.</td></tr>
+        <tr><td class="n">8</td><td><b>Intended against actual. What went well is evidence</b></td><td class="src"><a href="https://nick.groenen.me/attachments/public/gitignored/TC%2025-20%20A%20Leader's%20Guide%20to%20After-Action%20Reviews.pdf" target="_blank" rel="noopener">US Army After Action Review</a>; <a href="https://www.era.europa.eu/system/files/2022-10/From%20Safety-I%20to%20Safety-II%20White%20Paper.pdf" target="_blank" rel="noopener">Safety-II</a></td><td class="take">The review compares the runbook with what responders did, and records the adaptations that saved time.</td></tr>
+        <tr><td class="n">9</td><td><b>Actions with an owner and a verifiable end state</b></td><td class="src"><a href="https://sre.google/workbook/postmortem-culture/" target="_blank" rel="noopener">Google SRE</a>; <a href="https://aws.amazon.com/blogs/mt/why-you-should-develop-a-correction-of-error-coe" target="_blank" rel="noopener">AWS Correction of Error</a>; <a href="https://www.usenix.org/system/files/login/articles/login_spring17_09_lunney.pdf" target="_blank" rel="noopener">Google's action item study</a></td><td class="take">Recommendations become tracked improvements, shown by age and priority.</td></tr>
+        <tr><td class="n">10</td><td><b>A resilience profile, never one score</b></td><td class="src">Hollnagel's four potentials (<a href="https://resilienceroundup.com/issues/measuring-system-resilience-with-the-resilience-analysis-grid/" target="_blank" rel="noopener">Resilience Analysis Grid</a>); <a href="https://resilienceroundup.com/issues/four-concepts-for-resilience-and-the-implications-for-the-future-of-resilience-engineering/" target="_blank" rel="noopener">Woods</a></td><td class="take">Each incident is evidence for the ability to respond, monitor, learn and anticipate.</td></tr>
+        <tr><td class="n">11</td><td><b>Real recovery against the declared objective</b></td><td class="src"><a href="https://dri.ca/docs/ISO_DIS_22301_(E).pdf" target="_blank" rel="noopener">ISO 22301</a>; <a href="https://nvlpubs.nist.gov/nistpubs/legacy/sp/nistspecialpublication800-34r1.pdf" target="_blank" rel="noopener">NIST SP 800-34</a>; <a href="https://www.digital-operational-resilience-act.com/Article_13.html" target="_blank" rel="noopener">EU DORA Article 13</a>; <a href="https://www.bankofengland.co.uk/-/media/boe/files/prudential-regulation/supervisory-statement/2021/ss121-march-21.pdf" target="_blank" rel="noopener">UK impact tolerances</a></td><td class="take">A continuity lens: actual recovery and data loss against the objective, and dependencies the plan missed.</td></tr>
+        <tr><td class="n">12</td><td><b>A lesson is unverified until it is tested</b></td><td class="src"><a href="https://principlesofchaos.org/" target="_blank" rel="noopener">Principles of Chaos</a>; <a href="https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_testing_resiliency_game_days_resiliency.html" target="_blank" rel="noopener">AWS game days</a>; ISO 22301 clause 10</td><td class="take">A lesson can be replayed as a drill in the Demo sandbox. Passing it is what marks the lesson established.</td></tr>
+        <tr><td class="n">13</td><td><b>Replace with history. Keep provenance</b></td><td class="src"><a href="https://arxiv.org/html/2501.13956" target="_blank" rel="noopener">Zep temporal graph</a>; <a href="https://docs.letta.com/guides/agents/architectures/sleeptime" target="_blank" rel="noopener">Letta background consolidation</a>; <a href="https://arxiv.org/abs/2608.01679" target="_blank" rel="noopener">provenance loss in consolidation</a></td><td class="take">A contradicted lesson is retired with a date and stays readable. Merged lessons keep every source.</td></tr>
+        <tr><td class="n">14</td><td><b>One service's lesson becomes everyone's readiness question</b></td><td class="src"><a href="https://docs.aws.amazon.com/wellarchitected/latest/operational-readiness-reviews/wa-operational-readiness-reviews.html" target="_blank" rel="noopener">AWS Operational Readiness Review</a>; <a href="https://sre.google/sre-book/evolving-sre-engagement-model/" target="_blank" rel="noopener">Google Production Readiness Review</a></td><td class="take">Recurring factors turn into a checklist the organization can run against other services.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted read"><b>Where the market is.</b> Incident products ship retrospective documents and follow-up lists. AI responders ship agent memory that people cannot inspect; the most advanced one found re-tests its memories nightly and forgets the wrong ones (<a href="https://incident.io/blog/building-investigations-what-it-takes-to-build-an-ai-sre" target="_blank" rel="noopener">incident.io</a>). None of the product pages read show lessons with visible maturity, validation by reuse, or a cross-incident consolidation that people can read and correct. That reading is ours, from those pages.</p>
+  </section>
+
+  <section id="cycle">
+    <div class="sec-h"><span class="eyebrow">3 · The proposal</span><h2>The learning cycle: three loops, eleven stages</h2>
+      <p class="muted read">Stage 1 exists today. Stage 3 exists in a narrow form. Everything with a dark outline is new.</p></div>
+    <div class="cycle">
+      <div class="band">
+        <div class="band-h"><b>Learn</b><span>After every finished incident</span></div>
+        <ol class="stages">
+          <li class="stage"><span class="n">1</span><b>Capture</b><span>The room already holds the timeline, the admitted findings and what was changed, by whom.</span></li>
+          <li class="stage new"><span class="n">2</span><b>Distill</b><span>A learning review is drafted in the background: how we got here, contributing factors, what went well, where the time went, and lessons through four lenses.</span></li>
+          <li class="stage new"><span class="n">3</span><b>Decide</b><span>People accept, edit or reject each lesson and each recommendation. Nothing enters the brain unaccepted.</span></li>
+          <li class="stage new"><span class="n">4</span><b>Link</b><span>Each lesson is tied to the services it concerns and to earlier lessons, with the reason for the link.</span></li>
+          <li class="stage new"><span class="n">5</span><b>Act</b><span>Each recommendation becomes an improvement with an owner, a priority and a way to tell it is done.</span></li>
+        </ol>
+      </div>
+      <div class="band">
+        <div class="band-h"><b>Use</b><span>In every later incident</span></div>
+        <ol class="stages" start="6">
+          <li class="stage new"><span class="n">6</span><b>Offer</b><span>When a room opens, the brain offers what it knows about the affected services to Beacon and to every member's agent.</span></li>
+          <li class="stage new"><span class="n">7</span><b>Use is review</b><span>Each time a lesson is used, the room records whether it helped. Confirmed lessons mature. Wrong ones go to review.</span></li>
+        </ol>
+      </div>
+      <div class="band">
+        <div class="band-h"><b>Evolve</b><span>Across incidents, weekly and on demand</span></div>
+        <ol class="stages" start="8">
+          <li class="stage new"><span class="n">8</span><b>Consolidate</b><span>Merge duplicates, surface contradictions and find repeats. The same factor in several incidents becomes a pattern.</span></li>
+          <li class="stage new"><span class="n">9</span><b>Assess</b><span>Per service and for the organization: resilience profile, continuity scorecard, open improvements by age.</span></li>
+          <li class="stage new"><span class="n">10</span><b>Question the rules</b><span>Patterns propose changes to runbooks, alert rules, Beacon's instructions and a readiness checklist for other services.</span></li>
+          <li class="stage new"><span class="n">11</span><b>Verify and tend</b><span>A review queue for stale and unused lessons. A lesson replayed as a drill. A monthly digest of what was learned.</span></li>
+        </ol>
+      </div>
+      <p class="returns">Stage 11 feeds stage 6: what was verified and tended is what the next room is offered first.</p>
+    </div>
+
+    <h3 style="margin-top:8px">The four lenses of a learning review</h3>
+    <div class="lenses">
+      <div class="lens"><b>Architecture</b><p>Single points of failure, hidden dependencies, missing isolation, and the coupling that let one failure spread.</p></div>
+      <div class="lens"><b>Stability</b><p>How it was detected and how late. Alert gaps and noise. Change safety: canary, rollback, limits. Capacity margins.</p></div>
+      <div class="lens"><b>Continuity</b><p>Actual recovery time and data loss against the declared objective. Dependencies the continuity plan did not list. Whether the plan was used as written.</p></div>
+      <div class="lens"><b>Response</b><p>The ability to respond, monitor, learn and anticipate. Which adaptation saved the day. What the responders lacked.</p></div>
+    </div>
+
+    <h3 style="margin-top:8px">How a lesson grows</h3>
+    <div class="maturity">
+      <div><span class="pill warn">Seedling</span>Accepted from one incident. Offered with that caveat.</div>
+      <div><span class="pill info">Growing</span>Confirmed by reuse that helped, or by a second incident.</div>
+      <div><span class="pill good">Established</span>Verified by a drill, or it held in a later incident.</div>
+      <div><span class="pill">Retired</span>Replaced or contradicted. Dated and still readable.</div>
+    </div>
+  </section>
+
+  <section id="screens">
+    <div class="sec-h"><span class="eyebrow">4 · Sketches with example content</span><h2>What people will see</h2>
+      <p class="muted read">The example uses the rehearsal incident from this week: a network fault in one zone that became a fleet-wide overload through retries. The figures and the second incident are illustrative.</p></div>
+
+    <div class="mock" aria-label="Sketch of a learning review">
+      <div class="mock-bar"><b>Learning review</b><span class="muted">Landfall 168 · Checkout and catalog 5xx, all regions</span><span class="ex">example</span><span style="margin-left:auto" class="pill warn">Draft · 5 lessons to decide</span></div>
+      <div class="mock-body">
+        <div class="mock-grid">
+          <div style="display:flex; flex-direction:column; gap:12px; min-width:0">
+            <div><h3>How we got here</h3><p class="muted" style="font-size:14px; margin-top:4px">A route change removed egress for one zone. Payment calls from that zone began to time out. Checkout retried each call three times with a ten second timeout, so healthy hosts filled with waiting requests and dropped out of the load balancer. Restoring the route alone did not end it. The overload held until the retry limits were lowered.</p></div>
+            <div class="times">
+              <div><b>9 min</b><span>to detect</span></div>
+              <div><b>22 min</b><span>to diagnose</span></div>
+              <div><b>10 min</b><span>to mitigate</span></div>
+            </div>
+            <div><h3>Contributing factors</h3>
+              <ul class="plain" style="font-size:14px; margin-top:6px">
+                <li>One route table per zone with no failover route.</li>
+                <li>Retries without a cap or backoff on the payments client.</li>
+                <li>No alarm on payment authorization success, only on 5xx.</li>
+                <li>Network changes were not visible in the room's telemetry.</li>
+              </ul></div>
+            <div><h3>What went well</h3><p class="muted" style="font-size:14px; margin-top:4px">One responder checked the network from their own terminal and shared it within two minutes. A second responder contested the first conclusion before a fix was applied.</p></div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px; min-width:0">
+            <h3>Lessons to decide</h3>
+            <div class="lesson"><div class="meta"><span class="pill">Architecture</span><span class="pill">checkout</span></div>A single zone's loss of egress can take down checkout in every zone, because retries turn a partial failure into fleet-wide load.<span class="ev">Evidence: 4 admitted findings · confirms a lesson from Landfall 141</span><div class="acts"><span class="btn primary">Accept</span><span class="btn">Edit</span><span class="btn">Reject</span></div></div>
+            <div class="lesson"><div class="meta"><span class="pill">Continuity</span><span class="pill">checkout</span></div>Checkout recovered in 41 minutes. Its declared objective is 15.<span class="ev">Evidence: timeline, alarm history</span><div class="acts"><span class="btn primary">Accept</span><span class="btn">Edit</span><span class="btn">Reject</span></div></div>
+            <div class="lesson"><div class="meta"><span class="pill">Stability</span><span class="pill">payments client</span></div>The first signal was payment failures, nine minutes before any alarm fired.<span class="ev">Evidence: 2 admitted findings</span><div class="acts"><span class="btn primary">Accept</span><span class="btn">Edit</span><span class="btn">Reject</span></div></div>
+            <h3 style="margin-top:6px">Recommendations</h3>
+            <div class="lesson"><div class="meta"><span class="pill">Prevent</span><span class="pill">P1</span></div>Cap payment retries at one with a three second timeout.<span class="ev">Done when: the limit is in the release config and a drill of this incident recovers without a config change.</span><div class="acts"><span class="btn primary">Track</span><span class="btn">Edit</span><span class="btn">Dismiss</span></div></div>
+            <div class="lesson"><div class="meta"><span class="pill">Detect</span><span class="pill">P2</span></div>Alarm on payment authorization success below 95% for two minutes.<div class="acts"><span class="btn primary">Track</span><span class="btn">Edit</span><span class="btn">Dismiss</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mock-grid">
+      <div class="mock" aria-label="Sketch of a lesson in the second brain">
+        <div class="mock-bar"><b>A lesson in the second brain</b><span class="ex">example</span></div>
+        <div class="mock-body">
+          <div style="display:flex; gap:6px; flex-wrap:wrap"><span class="pill info">Growing</span><span class="pill">Architecture</span><span class="pill">checkout</span><span class="pill">payments client</span></div>
+          <b>Retries turn a one-zone failure into fleet-wide overload.</b>
+          <dl class="kv">
+            <dt>Last tended</dt><dd>2 October, confirmed in Landfall 168</dd>
+            <dt>Evidence</dt><dd>Landfall 141, Landfall 168 · 7 admitted findings</dd>
+            <dt>Used</dt><dd>4 times · helped 3 · did not apply 1 · wrong 0</dd>
+            <dt>Links</dt><dd>Confirms "Payments client has no backoff". Replaces "Zone failures stay in their zone" (retired 2 October).</dd>
+            <dt>Improvement</dt><dd>Cap payment retries · P1 · open 3 days · owner: payments team</dd>
+            <dt>Verified</dt><dd>Not yet. A drill is available in the Demo sandbox.</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="mock" aria-label="Sketch of the organization view">
+        <div class="mock-bar"><b>How well we withstand incidents</b><span class="ex">example</span></div>
+        <div class="mock-body">
+          <div style="display:flex; flex-direction:column; gap:8px">
+            <div class="scale"><span>Respond</span><span class="segs"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><span class="lvl">satisfactory</span></div>
+            <div class="scale"><span>Monitor</span><span class="segs"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><span class="lvl">unacceptable</span></div>
+            <div class="scale"><span>Learn</span><span class="segs"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><span class="lvl">acceptable</span></div>
+            <div class="scale"><span>Anticipate</span><span class="segs"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span><span class="lvl">unacceptable</span></div>
+          </div>
+          <p class="muted" style="font-size:13px">A profile from the last ten incidents, each rating linked to its evidence. There is no total.</p>
+          <dl class="kv">
+            <dt>Continuity</dt><dd>checkout: objective 15 min, last three recoveries 41, 12 and 27 min</dd>
+            <dt>Repeats</dt><dd>"Change without a canary" in 3 incidents within 60 days</dd>
+            <dt>Improvements</dt><dd>7 open · 2 are P1 and older than 30 days</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="build">
+    <div class="sec-h"><span class="eyebrow">5 · Six phases, each one shippable</span><h2>Build plan</h2></div>
+    <div class="phases">
+      <div class="phase first"><div class="ph"><span class="eyebrow">Phase 0</span><b>Mend the foundation</b></div>
+        <ul class="plain">
+          <li>Accepted facts go through the merge and corroboration logic that already exists, and keep their link to the source finding. A withdrawn finding then downgrades its fact.</li>
+          <li>All candidate facts are offered. The silent cap of three goes.</li>
+          <li>Members' agents can read the brain: the brief carries the relevant lessons and a recall tool is added. The command line tool gets the same in its own repository.</li>
+          <li>Relevant lessons are offered when a room opens.</li>
+          <li>Each use is recorded with an outcome: helped, did not apply, wrong.</li>
+          <li>Facts are tied to typed resources, so the Resources page and the brain meet.</li>
+        </ul>
+        <span class="on">Builds on: the existing memory store and its unused write path, the brief, the typed resource reference from the widget review.</span></div>
+      <div class="phase first"><div class="ph"><span class="eyebrow">Phase 1</span><b>The learning review</b></div>
+        <ul class="plain">
+          <li>A background analyst drafts the review when an incident is resolved, from admitted findings, the timeline, recorded fixes and the architecture map. Every sentence of a lesson cites its evidence.</li>
+          <li>A review page in the incident: narrative, factors, what went well, the three times, lessons by lens, recommendations.</li>
+          <li>The same accept, edit, reject pattern people use today.</li>
+          <li>The postmortem gains contributing factors, what went well, lessons and recommendations.</li>
+        </ul>
+        <span class="on">Builds on: the model seam already used to read architecture documents, the resolution trigger that proposes facts today, the postmortem builder.</span></div>
+      <div class="phase"><div class="ph"><span class="eyebrow">Phase 2</span><b>Improvements</b></div>
+        <ul class="plain">
+          <li>An accepted recommendation becomes an improvement: owner, priority, kind (investigate, mitigate, repair, detect, prevent) and a verifiable end state.</li>
+          <li>A link out to the team's tracker. Landfall tracks and reminds. It never executes.</li>
+          <li>Open improvements by age and priority, and fixes that were suggested in a room and never recorded as applied.</li>
+        </ul>
+        <span class="on">Builds on: the suggested-fix record and its "applied externally" state.</span></div>
+      <div class="phase"><div class="ph"><span class="eyebrow">Phase 3</span><b>Living memory</b></div>
+        <ul class="plain">
+          <li>Maturity states and the "last tended" date, shown on the map and to agents.</li>
+          <li>A review queue: unverified, unused, contradicted, expiring.</li>
+          <li>Replace with history. A nightly consolidation pass proposes merges, links and retirements for a person to accept.</li>
+        </ul>
+        <span class="on">Builds on: the entry event log, the scheduled job registry, the expiry field that already exists.</span></div>
+      <div class="phase"><div class="ph"><span class="eyebrow">Phase 4</span><b>The organization view</b></div>
+        <ul class="plain">
+          <li>Services gain an owner, a tier and declared recovery objectives, entered by people on the architecture map.</li>
+          <li>Recurrence detection and patterns across closed incidents.</li>
+          <li>The resilience profile, the continuity scorecard and readiness questions for other services.</li>
+          <li>A monthly digest and a yearly summary for management.</li>
+        </ul>
+        <span class="on">Builds on: the architecture map, organization metrics, the Resources page.</span></div>
+      <div class="phase"><div class="ph"><span class="eyebrow">Phase 5</span><b>Verify by drill</b></div>
+        <ul class="plain">
+          <li>A lesson can be turned into a Demo sandbox scenario or a game day checklist.</li>
+          <li>A passed drill marks the lesson established and closes the improvement's end state.</li>
+        </ul>
+        <span class="on">Builds on: the Demo sandbox and its scenario kit, planned alongside this.</span></div>
+    </div>
+    <p class="muted read">Phases 0 and 1 are outlined because they change what the next real incident leaves behind. Each phase goes through its own specification and design review before any code.</p>
+  </section>
+
+  <section id="rules">
+    <div class="sec-h"><span class="eyebrow">6</span><h2>Guardrails and measures</h2></div>
+    <div class="two" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+      <div class="panel">
+        <h3>What stays true</h3>
+        <ul class="plain">
+          <li>A person accepts every lesson, pattern and rule change. The analyst only proposes.</li>
+          <li>Drafts are built from admitted findings and the timeline. A sentence without evidence is not offered.</li>
+          <li>No root cause field and no total resilience score.</li>
+          <li>Lessons name systems and conditions, never a person.</li>
+          <li>Landfall suggests and tracks. It never applies a change.</li>
+          <li>Nothing is deleted. Retired lessons keep their history and sources.</li>
+          <li>Demo rooms never feed the brain.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>How we will know it works</h3>
+        <ul class="plain">
+          <li><b>Reuse rate and reuse accuracy.</b> How often lessons are used, and how often they helped.</li>
+          <li><b>Time to the first relevant lesson</b> in a new room.</li>
+          <li><b>Repeats per pattern.</b> A pattern with an established lesson should stop recurring.</li>
+          <li><b>Open improvements by age and priority.</b></li>
+          <li><b>Share of established lessons verified by a drill.</b></li>
+          <li><b>Recovery against objective,</b> per service, over time.</li>
+        </ul>
+        <p class="muted" style="font-size:13px">Averages such as mean time to recover are kept out of this list on purpose. The incident data studies read show they mislead on skewed data (<a href="https://www.infoq.com/articles/incident-metrics-void/" target="_blank" rel="noopener">VOID report</a>).</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <div class="sec-h"><span class="eyebrow">7</span><h2>Four decisions for you</h2></div>
+    <div class="decisions">
+      <div class="panel"><h3>1. A model writes the first draft</h3><p class="muted">Today no model touches memory: facts are admitted findings, word for word. A learning review needs synthesis. Recommended: allow it, with evidence cited per sentence and a person accepting each lesson.</p></div>
+      <div class="panel"><h3>2. Where improvements live</h3><p class="muted">Recommended: a light tracker inside Landfall with a link out to Jira, Linear or GitHub. Two-way sync can follow once teams use it.</p></div>
+      <div class="panel"><h3>3. Recovery objectives</h3><p class="muted">Only people can declare them. Recommended: optional fields on the architecture map. Until filled, the continuity lens says "no objective declared" and reports the actual recovery alone.</p></div>
+      <div class="panel"><h3>4. Order</h3><p class="muted">Recommended: phases 0 and 1 first, then 2, 3, 4 and 5. The Demo sandbox can proceed in parallel; phase 5 joins the two.</p></div>
+    </div>
+  </section>
+
+  <section id="sources">
+    <div class="sec-h"><span class="eyebrow">Sources</span><h2>What was read</h2>
+      <p class="muted read">Read on the page unless marked. Secondary means a summary was read because the original was not reachable.</p></div>
+    <ul class="sources">
+      <li><a href="https://library.serviceinnovation.org/KCS/KCS_v6/KCS_v6_Practices_Guide/030/040/010/030" target="_blank" rel="noopener">KCS v6: article states and validation</a></li>
+      <li><a href="https://library.serviceinnovation.org/KCS/KCS_v6/KCS_v6_Practices_Guide/030/040/010/065" target="_blank" rel="noopener">KCS v6: reuse rate and reuse accuracy</a></li>
+      <li><a href="https://fortelabs.com/blog/progressive-summarization-a-practical-technique-for-designing-discoverable-notes/" target="_blank" rel="noopener">Forte: progressive summarization</a></li>
+      <li><a href="https://notes.andymatuschak.org/Evergreen_note_maintenance_approximates_spaced_repetition" target="_blank" rel="noopener">Matuschak: maintenance as review</a></li>
+      <li><a href="https://en.wikipedia.org/wiki/SECI_model_of_knowledge_dimensions" target="_blank" rel="noopener">Nonaka and Takeuchi: SECI model</a></li>
+      <li><a href="https://www.apqc.org/resource-library/resource-listing/apqcs-knowledge-flow-process-framework" target="_blank" rel="noopener">APQC knowledge flow</a> (search excerpt only)</li>
+      <li><a href="https://sre.google/sre-book/postmortem-culture/" target="_blank" rel="noopener">Google SRE: postmortem culture</a></li>
+      <li><a href="https://sre.google/workbook/error-budget-policy/" target="_blank" rel="noopener">Google SRE: error budget policy</a></li>
+      <li><a href="https://howie-guide.pagerduty.com/meet/" target="_blank" rel="noopener">Howie guide to post-incident learning</a></li>
+      <li><a href="https://extfiles.etsy.com/DebriefingFacilitationGuide.pdf" target="_blank" rel="noopener">Etsy debriefing facilitation guide</a></li>
+      <li><a href="https://publications.tno.nl/publication/34612238/mlSFSa/drupsteen-2014-improving.pdf" target="_blank" rel="noopener">Drupsteen: where learning from incidents is lost</a></li>
+      <li><a href="https://www.infoq.com/articles/analyzing-incident-data/" target="_blank" rel="noopener">VOID report 2021</a></li>
+      <li><a href="https://github.com/joelparkerhenderson/causal-analysis-based-on-system-theory" target="_blank" rel="noopener">Leveson: CAST</a> (secondary)</li>
+      <li><a href="https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_testing_resiliency_rca_resiliency.html" target="_blank" rel="noopener">AWS Well-Architected: post-incident analysis</a></li>
+      <li><a href="https://docs.aws.amazon.com/wellarchitected/latest/operational-excellence-pillar/learn-share-and-improve.html" target="_blank" rel="noopener">AWS Well-Architected: learn, share and improve</a></li>
+      <li><a href="https://dora.dev/guides/dora-metrics/" target="_blank" rel="noopener">DORA software delivery metrics</a></li>
+      <li><a href="https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf" target="_blank" rel="noopener">NIST Cybersecurity Framework 2.0</a></li>
+      <li><a href="https://handbook.fca.org.uk/handbook/sysc15a/sysc15as5" target="_blank" rel="noopener">UK FCA: lessons learned after disruption</a></li>
+      <li>ISO 22301 was read from the public 2019 draft, not the final paid text.</li>
+      <li><a href="https://ar5iv.labs.arxiv.org/html/2304.03442" target="_blank" rel="noopener">Generative Agents: reflection</a></li>
+      <li><a href="https://langchain-ai.github.io/langmem/concepts/conceptual_guide/" target="_blank" rel="noopener">LangMem: memory types and background formation</a></li>
+      <li><a href="https://cleric.ai/blog/why-your-ai-sre-needs-memory" target="_blank" rel="noopener">Cleric: reinforcement and expiry of memories</a></li>
+      <li><a href="https://docs.datadoghq.com/bits_ai/bits_investigation/improve_accuracy/" target="_blank" rel="noopener">Datadog Bits: memories from feedback</a></li>
+      <li><a href="https://docs.incident.io/post-incident/follow-ups" target="_blank" rel="noopener">incident.io: follow-ups</a></li>
+      <li><a href="https://www.pagerduty.com/eng/how-we-rebuilt-post-incident-reviews-inside-pagerduty/" target="_blank" rel="noopener">PagerDuty: post-incident reviews rebuilt</a></li>
+      <li><a href="https://www.arthurperret.fr/blog/2022-02-13-what-is-the-point-of-a-graph-view.html" target="_blank" rel="noopener">Perret: what a graph view is for</a></li>
+    </ul>
+  </section>
+</div>

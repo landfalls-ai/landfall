@@ -65,7 +65,7 @@ export function AddMemoryEntryForm({
             setSummary('');
           }}
         >
-          Add to Grandbo
+          Add to the second brain
         </Button>
         <Button variant="ghost" small disabled={busy} onClick={onCancel}>
           Cancel

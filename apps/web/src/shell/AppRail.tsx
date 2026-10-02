@@ -43,9 +43,7 @@ import { navigate } from '../app/navigate';
 import { useOrgName } from '../features/org/useOrgName';
 import { OrgSwitcher } from './OrgSwitcher';
 import { isRailExpanded, setRailExpanded } from './railWidth';
-import { ArchitectureIcon, HomeIcon, IntegrationsIcon, SettingsIcon } from './RailIcons';
-import grandboMark from '../assets/figures-catalogue/grandbo-mark.svg';
-import beaconMark from '../assets/sprites/beacon-mark.svg';
+import { ArchitectureIcon, HomeIcon, IncidentsIcon, IntegrationsIcon, SecondBrainIcon, SettingsIcon } from './RailIcons';
 import './shell.css';
 
 /** Feature 20260904-091743: the "Your settings" glyph, stroked like its siblings. */
@@ -87,25 +85,34 @@ function monogram(name: string): string {
 
 interface RailLinkProps {
   href: string;
+  /** The destination's name, shown beside the icon when the rail is expanded. */
   label: string;
-  /** The destination's mark. A drawn icon (`RailIcons`) for the destinations
-   * that are purely functional (Home, Integrations, Settings); Incidents and
-   * Grandbo pass a cropped fragment of their character's sprite instead. */
+  /** A shorter name for the collapsed rail (9px under a 56px column), when the full one cannot fit. */
+  shortLabel?: string;
+  /** The destination's mark: a drawn icon from `RailIcons`, for every destination. */
   icon: React.ReactNode;
   active: boolean;
 }
 
-function RailLink({ href: to, label, icon, active }: RailLinkProps): React.ReactElement {
+function RailLink({ href: to, label, shortLabel, icon, active }: RailLinkProps): React.ReactElement {
   return (
     <a
       className={`rail-link${active ? ' rail-link--active' : ''}`}
       href={to}
       onClick={(e) => handleLinkClick(e, to)}
       aria-current={active ? 'page' : undefined}
+      aria-label={label}
       title={label}
     >
       <span className="rail-mark">{icon}</span>
-      <span className="rail-label">{label}</span>
+      {shortLabel ? (
+        <>
+          <span className="rail-label rail-label--full" aria-hidden="true">{label}</span>
+          <span className="rail-label rail-label--short" aria-hidden="true">{shortLabel}</span>
+        </>
+      ) : (
+        <span className="rail-label">{label}</span>
+      )}
     </a>
   );
 }
@@ -170,71 +177,21 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
        * actually navigate between during an incident. */}
       <div className="rail-nav">
         <RailLink href={href.org(slug)} label="Home" icon={<HomeIcon />} active={section === 'home'} />
-        {/* Incidents is Beacon's lamp, not a warning triangle.
-         *
-         * The triangle was a generic hazard sign — every product's "something
-         * is wrong" glyph, saying nothing about who works the incident here.
-         * Beacon is the Diagnosis Agent (`libs/diagnosis-agent`), the character
-         * that actually investigates one, and a lighthouse lamp is literally
-         * what a beacon signals with — so the destination now shows the thing
-         * that lights up when there is something to look at.
-         *
-         * Same derivation as Grandbo's motif below: `beacon-mark.svg` is a
-         * 10x14 CROP of `beacon-mascot.svg`'s own pixel grid (top-left origin
-         * x=2,y=0 of the 14x18 figure) — lamp, lantern roof, face, and two
-         * tower bands — not the whole figure scaled down. The full figure would
-         * put its 2-row lamp under a single device pixel here; the crop keeps
-         * ~1.4 CSS px per art pixel in the 20px mark box.
-         *
-         * The crop height was picked by looking, not by arithmetic. Ending at
-         * the lantern (10x10) or after one band (10x12) reads as a face with a
-         * stray red underline — the band looks detached. Two bands is the point
-         * where it resolves into a striped tower and the whole mark reads as a
-         * lighthouse; a third (10x16) starts squeezing the lamp and face. */}
-        <RailLink
-          href={`${href.org(slug)}&tab=incidents`}
-          label="Incidents"
-          icon={
-            <img
-              src={beaconMark}
-              alt=""
-              className="rail-icon rail-icon--figure"
-              width={10}
-              height={14}
-              aria-hidden="true"
-            />
-          }
-          active={section === 'incidents'}
-        />
+        <RailLink href={`${href.org(slug)}&tab=incidents`} label="Incidents" icon={<IncidentsIcon />} active={section === 'incidents'} />
         <RailLink
           href={`${href.org(slug)}&tab=integrations`}
           label="Integrations"
           icon={<IntegrationsIcon />}
           active={section === 'integrations'}
         />
-        {/* Grandbo epic (FR-001): a dedicated top-level destination, not a
-         * Settings sub-tab — org memory's new branded home.
-         *
-         * One of the two destinations carrying a portrait rather than a drawn
-         * icon (Incidents/Beacon is the other): it is named after a character,
-         * and the rail is where that character should be visible.
-         * `grandbo-mark.svg` is a head crop of the full figure, not the figure
-         * scaled down — the catalogue README records that the full figures
-         * "read muddled" at icon sizes, and a 33x28 crop keeps roughly one art
-         * pixel per device pixel here instead of dissolving. */}
+        {/* The organization's memory: a dedicated top-level destination, not a
+         * Settings sub-tab. Named for what it is (operator, 2026-10-02): the
+         * company second brain. The route and tab id stay `grandbo`. */}
         <RailLink
           href={`${href.org(slug)}&tab=grandbo`}
-          label="Grandbo"
-          icon={
-            <img
-              src={grandboMark}
-              alt=""
-              className="rail-icon rail-icon--figure"
-              width={33}
-              height={28}
-              aria-hidden="true"
-            />
-          }
+          label="Company second brain"
+          shortLabel="Second brain"
+          icon={<SecondBrainIcon />}
           active={section === 'grandbo'}
         />
         {/* specs/20260825-architecture-map (epic #2027): member-readable
