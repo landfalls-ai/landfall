@@ -1,23 +1,50 @@
 // GrandboPage.test.tsx — was OrgMemoryPanel.test.tsx (feature 054), relocated
 // + extended for the Grandbo epic (R6). Jest, renderToStaticMarkup, no jsdom
-// (matches this app's convention). `../../api` is mocked wholesale since the
-// real client uses `import.meta`, incompatible with Jest's node environment.
-// Interactive state (edit/save/delete/add/expand) lives in `useGrandbo`'s
-// React Query mutations and component `useState`, not testable without jsdom
-// here — the presentational pure helper (`statusTone`) and the synchronous
-// first-render (loading) state are what this file actually exercises, same
-// scope as the original.
+// (matches this app's convention). `../../api` is mocked so no test reaches
+// the network: the page's queries are answered from a seeded QueryClient.
+//
+// Feature 20261002-second-brain-learning-cycle: the page has four views (Map,
+// List, Architecture, Improvements), the list rows say how far to trust each
+// thought, and a thought opens its why panel. Clicks cannot be driven here (no
+// DOM), so the view and the open thought are set the way a link sets them:
+// through the host's query seam. The Playwright spec drives the real clicks.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { GrandboPage, statusTone } from './GrandboPage';
+import { orgHost } from '../../host';
+import type { GrandboEntry } from '../../api';
+import { GrandboPage, SECOND_BRAIN_VIEWS, ThoughtRow, statusTone, viewFromQuery } from './GrandboPage';
+import { CANARY, ENTRIES, IMPROVEMENTS, NAT, OLD_CANARY, PICTURE, POOL, POOL_DETAIL } from './learning.fixtures';
 
 jest.mock('../../api', () => ({
   listVisibleMemoryEntries: jest.fn().mockResolvedValue({ entries: [], canAdminister: false }),
   correctMemoryEntry: jest.fn(),
   deleteMemoryEntry: jest.fn(),
   createMemoryEntry: jest.fn(),
-  getMemoryEntryCitations: jest.fn().mockResolvedValue([]),
+  retireMemoryEntry: jest.fn(),
+  getMemoryEntryDetail: jest.fn().mockResolvedValue(undefined),
+  getArchitecturePicture: jest.fn().mockResolvedValue({ nodes: [], edges: [] }),
+  getArchitectureElementWhy: jest.fn(),
+  getArchitectureRelationshipWhy: jest.fn(),
+  listImprovements: jest.fn().mockResolvedValue([]),
+  updateImprovement: jest.fn(),
 }));
+
+function page(query: Record<string, string | undefined> = {}, seed?: (client: QueryClient) => void): string {
+  orgHost().writeQuery({ view: undefined, thought: undefined, ...query });
+  const client = new QueryClient();
+  seed?.(client);
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <GrandboPage slug="acme" />
+    </QueryClientProvider>,
+  );
+  orgHost().writeQuery({ view: undefined, thought: undefined });
+  return html;
+}
+
+const withEntries = (canAdminister = false) => (client: QueryClient): void => {
+  client.setQueryData(['grandbo', 'acme'], { entries: ENTRIES, canAdminister });
+};
 
 describe('statusTone', () => {
   it('maps each status to the right badge tone', () => {
@@ -28,18 +55,137 @@ describe('statusTone', () => {
   });
 });
 
+describe('the view toggle', () => {
+  it('is Map, List, Architecture, Improvements, in that order', () => {
+    expect(SECOND_BRAIN_VIEWS.map((v) => v.label)).toEqual(['Map', 'List', 'Architecture', 'Improvements']);
+  });
+
+  it('an address picks the view; anything else is the map', () => {
+    expect(viewFromQuery('list')).toBe('list');
+    expect(viewFromQuery('architecture')).toBe('architecture');
+    expect(viewFromQuery('improvements')).toBe('improvements');
+    expect(viewFromQuery(undefined)).toBe('map');
+    expect(viewFromQuery('nonsense')).toBe('map');
+  });
+});
+
 describe('GrandboPage', () => {
-  it('renders the loading skeleton on first render, before the query resolves', () => {
-    const client = new QueryClient();
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <GrandboPage slug="acme" />
-      </QueryClientProvider>,
-    );
-    // SkeletonLines renders aria-hidden bars, not the "Grandbo" heading —
-    // confirms the page defers to the loading state rather than rendering
-    // stale/empty content before the first fetch completes.
+  it('names the page and shows the four views at once, with a skeleton while thoughts load', () => {
+    const html = page();
+    expect(html).toContain('<h1 style="margin-top:6px">Company second brain</h1>');
+    expect(html).toContain('aria-label="How to show the second brain"');
+    expect(html).toMatch(/aria-pressed="true">Map<\/button><button type="button" aria-pressed="false">List<\/button><button type="button" aria-pressed="false">Architecture<\/button><button type="button" aria-pressed="false">Improvements<\/button>/);
+    // SkeletonLines renders aria-hidden bars: the map is not drawn from stale or empty content.
     expect(html).toContain('aria-hidden="true"');
-    expect(html).not.toContain('Company second brain');
+    expect(html).not.toContain('Mind map centred');
+  });
+
+  it('with nothing learned yet says it fills in by itself', () => {
+    const html = page({}, (c) => c.setQueryData(['grandbo', 'acme'], { entries: [], canAdminister: false }));
+    expect(html).toContain('Nothing learned yet. This fills in by itself as incidents are resolved.');
+  });
+
+  it('the map leaves retired thoughts off and says how many', () => {
+    const html = page({}, withEntries());
+    expect(html).toContain('Mind map centred on Second brain');
+    expect(html).toContain('1 retired thought is left off the map; the list can show it.');
+    // Services holds three thoughts in the fixtures; one is retired.
+    expect(html).toContain('aria-label="Services: 2 thoughts"');
+  });
+
+  it('a thought opened by a link shows its why panel beside the map', () => {
+    const html = page({ thought: POOL.id }, (c) => {
+      withEntries(true)(c);
+      c.setQueryData(['grandbo-entry', 'acme', POOL.id], POOL_DETAIL);
+    });
+    expect(html).toContain('aria-label="The selected thought"');
+    expect(html).toContain(`<h2 class="sb-why-title">${POOL.title}</h2>`);
+    expect(html).toContain('Why the brain believes this');
+    expect(html).toContain(POOL_DETAIL.reasoning as string);
+    expect(html).toContain(`Mind map centred on ${POOL.title}`);
+    // An administrator gets the actions.
+    expect(html).toContain('>Retire<');
+  });
+
+  it('the list shows each thought with its maturity, lens, incident count and contested mark', () => {
+    const html = page({ view: 'list' }, withEntries());
+    expect(html).toMatch(/aria-pressed="true">List</);
+    expect((html.match(/data-testid="thought-row"/g) ?? []).length).toBe(5);
+    expect(html).toContain('>Established<');
+    expect(html).toContain('>Seedling<');
+    expect(html).toContain('>Stability<');
+    expect(html).toContain('3 incidents');
+    expect(html).toContain('added by hand');
+    expect((html.match(/>contested</g) ?? []).length).toBe(1);
+    // Retired thoughts are hidden until asked for, and the switch says how many there are.
+    expect(html).not.toContain(OLD_CANARY.title);
+    expect(html).toMatch(/aria-pressed="false">Show retired<span class="sb-chip-count">1<\/span>/);
+    expect(html).not.toContain('Mind map centred');
+  });
+
+  it('in the list, the thought an address names is open, with its why panel under the row', () => {
+    const html = page({ view: 'list', thought: CANARY.id }, (c) => {
+      withEntries()(c);
+      c.setQueryData(['grandbo-entry', 'acme', CANARY.id], { entry: CANARY, reasoning: 'r', evidence: [], history: [], links: [], citations: [] });
+    });
+    expect(html).toContain('sb-row sb-row--open');
+    expect(html).toMatch(/aria-expanded="true"><b>The canary gate only checks global 5xx<\/b>/);
+    // The row above already shows the claim, so the panel does not repeat it.
+    expect(html).not.toContain('sb-why-title');
+  });
+
+  it('the Architecture view draws the picture', () => {
+    const html = page({ view: 'architecture' }, (c) => c.setQueryData(['architecture-picture', 'acme'], PICTURE));
+    expect(html).toMatch(/aria-pressed="true">Architecture</);
+    expect(html).toContain('Architecture picture: 9 resources and 7 dependencies.');
+    // Search and maturity chips belong to thoughts, not to this view.
+    expect(html).not.toContain('aria-label="Search the second brain"');
+  });
+
+  it('the Improvements view lists what the reviews recommend', () => {
+    const html = page({ view: 'improvements' }, (c) => c.setQueryData(['improvements', 'acme', 'open'], IMPROVEMENTS));
+    expect(html).toMatch(/aria-pressed="true">Improvements</);
+    expect((html.match(/data-testid="improvement"/g) ?? []).length).toBe(4);
+    expect(html).toContain('never applies a change');
+  });
+
+  it('only an administrator is offered "Add context"', () => {
+    expect(page({}, withEntries(true))).toContain('Add context');
+    expect(page({}, withEntries(false))).not.toContain('Add context');
+  });
+
+  it('carries no em dash in what a person reads', () => {
+    for (const view of ['map', 'list'] as const) expect(page({ view }, withEntries(true)).replace(/alt="[^"]*"/g, '')).not.toContain('—');
+  });
+});
+
+describe('<ThoughtRow>', () => {
+  it('a hand-added fact with no learning fields reads as a seedling fact', () => {
+    // What a server that predates self-learning sends: the entry and none of the learning fields.
+    const bare: GrandboEntry = {
+      id: NAT.id,
+      subjectType: NAT.subjectType,
+      subjectKey: NAT.subjectKey,
+      tags: NAT.tags,
+      title: NAT.title,
+      summary: NAT.summary,
+      confidence: NAT.confidence,
+      status: NAT.status,
+      revision: NAT.revision,
+      sourceIncidents: [],
+      createdByName: NAT.createdByName,
+      createdAt: NAT.createdAt,
+      updatedAt: NAT.updatedAt,
+    };
+    const html = renderToStaticMarkup(<ThoughtRow entry={bare} expanded={false} onToggle={() => undefined} />);
+    expect(html).toContain('>Seedling<');
+    expect(html).toContain('added by hand');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('>contested<');
+  });
+
+  it('a legacy conflicted thought still shows that status', () => {
+    const html = renderToStaticMarkup(<ThoughtRow entry={{ ...POOL, status: 'conflicted' }} expanded={false} onToggle={() => undefined} />);
+    expect(html).toContain('>conflicted<');
   });
 });

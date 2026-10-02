@@ -104,7 +104,6 @@ function readOnlyRoom(): string {
             subjectKey: 'checkout-api',
           },
         ]}
-        readOnly
       />,
     ),
     renderToStaticMarkup(
@@ -163,18 +162,13 @@ describe('a read-only viewer sees the room but cannot change it (FR-034)', () =>
       renderToStaticMarkup(<BeaconPopover state="idle" listening onListening={() => undefined} />),
       renderToStaticMarkup(<ScopePopover attachments={attachments} sources={[]} onDetach={() => undefined} />),
       renderToStaticMarkup(<Composer onSend={() => undefined} sending={false} />),
+      // The memory proposal card left this list on 2026-10-02: it is read-only
+      // for everyone now. A related-incident judgment is still a card control.
       renderToStaticMarkup(
-        <MemoryProposalCard
-          facts={[
-            {
-              key: 'f1',
-              title: 'checkout-api pool limit',
-              summary: 'The connection pool caps at 20.',
-              subjectType: 'service',
-              subjectKey: 'checkout-api',
-              },
-          ]}
-          onDecide={() => undefined}
+        <RelatedIncidentsCard
+          candidates={[{ incidentId: 'i-9', displayId: 'LH-9', title: 'Pool exhausted', score: 0.7, entryIds: [] }]}
+          orgSlug="o"
+          onJudge={() => undefined}
         />,
       ),
     ].join('\n');

@@ -9,12 +9,18 @@
 import React from 'react';
 import { orgHost } from '../../host';
 import type { GrandboEntry } from '../../api';
+import { MATURITY_LABEL } from './belief';
 import { ROOT_ID, findNode, layoutMindMap, linkPath, pageCount, pathTo, type MapNode, type PlacedNode } from './mindmap';
 
 function nodeTitle(node: MapNode): string {
   if (node.kind === 'more') return node.label;
   if (node.kind === 'incident') return `Open ${node.label}`;
-  if (node.kind === 'thought') return node.entry ? `${node.entry.title}. ${node.entry.summary}` : node.label;
+  if (node.kind === 'thought') {
+    if (!node.entry) return node.label;
+    // The title leads, then how far the brain trusts the thought, then what it says.
+    const trust = node.maturity ? ` ${MATURITY_LABEL[node.maturity]}${node.contested ? ', contested' : ''}.` : '';
+    return `${node.entry.title}.${trust} ${node.entry.summary}`;
+  }
   return `${node.label}: ${node.count} thought${node.count === 1 ? '' : 's'}`;
 }
 
@@ -23,6 +29,8 @@ function nodeClass(p: PlacedNode, selectedEntryId: string | null): string {
   if (p.node.category) classes.push(`sb-node--cat-${p.node.category}`);
   if (p.node.kind === 'thought' && p.node.entry) {
     if (p.node.entry.status !== 'active') classes.push(`sb-node--${p.node.entry.status}`);
+    if (p.node.maturity) classes.push(`sb-node--m-${p.node.maturity}`);
+    if (p.node.contested) classes.push('sb-node--contested');
     if (p.node.entry.id === selectedEntryId) classes.push('sb-node--selected');
   }
   return classes.join(' ');
@@ -42,6 +50,15 @@ export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, 
   const [page, setPage] = React.useState(0);
   // A new focus starts on its first page.
   React.useEffect(() => setPage(0), [focus.id]);
+
+  // On a narrow screen the map keeps a readable size and scrolls inside its own
+  // box. The focus is always drawn at the centre, so the box starts centred on
+  // it: before this a phone opened the map on its empty left edge.
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (el && el.scrollWidth > el.clientWidth) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+  }, [focus.id]);
 
   const layout = React.useMemo(() => layoutMindMap(focus, page), [focus, page]);
   const trail = pathTo(root, focus.id);
@@ -96,7 +113,7 @@ export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, 
         )}
       </nav>
 
-      <div className="sb-map-scroll">
+      <div className="sb-map-scroll" ref={scrollRef}>
         <svg
           className="sb-map"
           viewBox={`${-layout.halfWidth} ${-layout.halfHeight} ${layout.halfWidth * 2} ${layout.halfHeight * 2}`}

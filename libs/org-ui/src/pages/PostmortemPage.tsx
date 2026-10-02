@@ -16,6 +16,7 @@ import { friendlyTime } from '../lib/friendlyTime';
 import { mainContextStateLabel } from '../lib/plainLabels';
 import { useOrgName } from '../hooks/useOrgName';
 import { useViewOnce } from '../hooks/useViewOnce';
+import { LearningReviewSection } from '../features/grandbo/LearningReviewSection';
 
 // ── 2026-09-28 readable record ────────────────────────────────────────────
 //
@@ -453,6 +454,14 @@ export function PostmortemPage({
       )}
 
       {post && <EstablishedFindingsSections post={post} />}
+
+      {/*
+        Feature 20261002-second-brain-learning-cycle (FR-024): what the second
+        brain learned from this incident, read from the learning pass that runs
+        when it is resolved. Its own read, so the draft above never waits on it
+        and a failure there leaves the record standing.
+      */}
+      <LearningReviewSection slug={slug} incident={incident} />
 
       {post && post.participants.length > 0 && (
         <div>
