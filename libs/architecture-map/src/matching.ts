@@ -111,3 +111,54 @@ export function withAttestation(sourceIds: readonly string[], sourceId: string):
 export function withoutAttestation(sourceIds: readonly string[], sourceId: string): string[] {
   return sourceIds.filter((id) => id !== sourceId);
 }
+
+// ---------------------------------------------------------------------------
+// Observation from an incident (specs/20261002-second-brain-learning-cycle,
+// FR-017/FR-018). Deliberately NOT `decideElementMatch`: that decision can
+// revise a row's text or raise a conflict, which is right for a document a
+// person uploaded and wrong for an unattended pass that learned something
+// from an incident. An observation may only ADD: a new unconfirmed row, or
+// evidence and a last-observed time on an existing one.
+// ---------------------------------------------------------------------------
+
+/**
+ * The existing element an incident's resource is, if the map already holds
+ * it: by key as given, then by normalized key, then by title. Keys written by
+ * the auto-mapping feature are provider-namespaced and stored verbatim, so
+ * the title match is what keeps "checkout-api" from an incident from landing
+ * beside "aws:ecs:checkout-api" as a second node. A row that still exists is
+ * preferred over a deleted one with the same name.
+ */
+export function findObservedElement<T extends Pick<ArchitectureElement, 'elementKey' | 'title' | 'status'>>(
+  elements: readonly T[],
+  candidate: { key: string; title: string },
+): T | undefined {
+  const key = candidate.key.trim();
+  const normalizedKey = normalizeElementKey(candidate.key);
+  const normalizedTitle = normalizeElementKey(candidate.title);
+  const live = (list: T[]): T | undefined => list.find((e) => e.status !== 'deleted') ?? list[0];
+  const byKey = elements.filter((e) => e.elementKey === key);
+  if (byKey.length) return live(byKey);
+  const byNormalizedKey = elements.filter((e) => normalizeElementKey(e.elementKey) === normalizedKey);
+  if (byNormalizedKey.length) return live(byNormalizedKey);
+  const byTitle = elements.filter((e) => normalizeElementKey(e.title) === normalizedTitle || normalizeElementKey(e.title) === normalizedKey);
+  return byTitle.length ? live(byTitle) : undefined;
+}
+
+/** What an incident's observation does to a row. */
+export type ObservationDecision =
+  /** Nothing matches: a new row, unconfirmed, sourced from the incident. */
+  | { kind: 'create' }
+  /** The row exists: add the incident as a source and move `lastObservedAt`. */
+  | { kind: 'observe' }
+  /** A person corrected the row: record the evidence beside it, leave the row untouched. */
+  | { kind: 'evidence_only' }
+  /** The row was deleted: learning does not bring it back or attach to it. */
+  | { kind: 'skip' };
+
+export function decideObservation(existing: Pick<ArchitectureElement | ArchitectureRelationship, 'status' | 'humanCorrected'> | undefined): ObservationDecision {
+  if (!existing) return { kind: 'create' };
+  if (existing.status === 'deleted') return { kind: 'skip' };
+  if (existing.humanCorrected) return { kind: 'evidence_only' };
+  return { kind: 'observe' };
+}

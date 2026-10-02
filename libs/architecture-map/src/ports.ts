@@ -5,6 +5,8 @@ import type { RelevantEntries } from '@landfall/org-memory';
 import type {
   ArchitectureConflict,
   ArchitectureElement,
+  ArchitectureEvent,
+  ArchitectureEvidence,
   ArchitectureElementType,
   ArchitectureExternalKind,
   ArchitectureRelationship,
@@ -30,6 +32,43 @@ export interface CreateSourceInput {
   supersedesSourceId: string | null;
   uploadedByUserId: string;
   uploadedByName: string;
+}
+
+/** One admitted finding an observation rests on, quoted by the host. */
+export interface ObservationEvidence {
+  seq: number;
+  quote: string;
+  /** When the finding was stated. */
+  at: string;
+}
+
+/** What one finished incident revealed about the architecture
+ * (specs/20261002-second-brain-learning-cycle, FR-017). */
+export interface IncidentObservationInput {
+  incidentId: string;
+  /** What a reader sees as the source, e.g. the incident's display id and title. */
+  label: string;
+  actor: string;
+  elements: Array<{
+    key: string;
+    elementType: ArchitectureElementType;
+    externalKind?: ArchitectureExternalKind;
+    title: string;
+    reasoning: string;
+    evidence: ObservationEvidence[];
+  }>;
+  /** `fromKey` depends on `toKey`. Each key is an element of this input or one the map already holds. */
+  relationships: Array<{ fromKey: string; toKey: string; reasoning: string; evidence: ObservationEvidence[] }>;
+}
+
+export interface IncidentObservationResult {
+  sourceId: string;
+  /** One per input element, in order. `elementId` is null when the map holds a
+   * deleted element of that name, which learning leaves alone. */
+  elements: Array<{ key: string; elementId: string | null; title: string; elementType: ArchitectureElementType; isNew: boolean }>;
+  /** One per input relationship, in order. `relationshipId` is null when an
+   * endpoint could not be resolved or the relationship was deleted. */
+  relationships: Array<{ fromKey: string; toKey: string; relationshipId: string | null; fromTitle: string; toTitle: string; isNew: boolean }>;
 }
 
 export interface ArchitectureMapStore {
@@ -90,6 +129,31 @@ export interface ArchitectureMapStore {
    * ArchitectureMapWritePort implementation so there is exactly one place
    * this event is appended, not one per adapter. */
   appendAttestationStale(tenantId: string, targetType: ArchitectureTargetType, targetId: string, actor: string, payload: Record<string, unknown>): Promise<void>;
+
+  // -- specs/20261002-second-brain-learning-cycle ---------------------------
+
+  /**
+   * Record what an incident revealed, without ever changing what is already
+   * known (FR-018). NOT `upsertElement`: this never revises a title or a
+   * summary, never changes a status and never raises a conflict.
+   *
+   * - One `architecture_sources` row per incident, origin `incident`.
+   * - An element is matched by key, then by title. No match: created
+   *   `unconfirmed`. A match: the incident is added as a source and
+   *   `lastObservedAt` moves, nothing else. A human-corrected match is not
+   *   touched at all. A deleted match is skipped.
+   * - `architecture_evidence` is written for every target that exists and is
+   *   not deleted, the human-corrected ones included.
+   * - Idempotent per incident: a second call with the same input writes
+   *   nothing new and reports `isNew: false`.
+   */
+  observeFromIncident(tenantId: string, input: IncidentObservationInput): Promise<IncidentObservationResult>;
+
+  /** Every piece of evidence of the tenant, or of one target. Oldest first. */
+  listEvidence(tenantId: string, target?: { targetType: ArchitectureTargetType; targetId: string }): Promise<ArchitectureEvidence[]>;
+
+  /** One target's history, oldest first. */
+  listEvents(tenantId: string, targetType: ArchitectureTargetType, targetId: string): Promise<ArchitectureEvent[]>;
 }
 
 export const ARCHITECTURE_MAP_STORE = Symbol('ARCHITECTURE_MAP_STORE');
