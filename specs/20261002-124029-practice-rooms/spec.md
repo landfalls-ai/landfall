@@ -13,6 +13,13 @@
    and hard scenarios in different kind of incident and triggers. I want you to plan a demo sandbox user
    interface with different scenarios of incidents that user will be able to easily choose from the list
    and together investigate to see the value of the system."
+4. Revision, later the same day: "I don't think that it should have its own vertical in the side menu
+   because that's something that is going to be more or less used once or maybe twice when a new
+   organization is being created. So it should be somewhere in the incident tab, the ability to click on
+   demo. And then there should be a list with all the incidents that can be created ... There should be a
+   general explanation what is going to happen, but once clicked and started, basically local stack or
+   whatever other simulator should be loaded with the incident resources and a link should be provided
+   to the investigators. So they can start investigating."
 
 **Names.** What a person sees is the **Demo sandbox**: a **scenario catalog**, and **demo rooms**. In code
 the feature is `practice` (the repository already has a `demo` module, the first-run guided demo, and a
@@ -39,11 +46,14 @@ picks one that suits their level, brings colleagues in, and resolves it together
 
 ### User Story 1 - Choose a scenario from the catalog and be inside it in a minute (Priority: P1)
 
-A member who has never been in an incident room opens the product. Home tells them there is a way to try
-it now. They open the Demo sandbox and see a catalog: scenarios grouped from easy to hard, each with a
+A member who has never been in an incident room opens the product. The Incidents page carries a Demo
+button (and, while the organization has no incidents, its empty state points at it). They click it and
+see a short explanation of what is about to happen, followed by a catalog: scenarios grouped from easy to hard, each with a
 premise that gives nothing away, the kind of incident it is, what raised the alarm, how long it takes,
 how many people it suits and what it needs. They can narrow the list by level, kind and alert source.
-They pick one and start it. Within a minute they are in a real incident room, clearly marked as a demo,
+They pick one and start it. The simulator is loaded with that incident's resources, and the page hands
+them the links an investigator needs: the room, the join link for a coding agent, and how to reach the
+sandbox from a terminal. Within a minute they are in a real incident room, clearly marked as a demo,
 where a simulated system is failing live: charts move, logs arrive, Beacon investigates, and their own
 coding agent can join with a link exactly as it would in a real incident.
 
@@ -56,8 +66,8 @@ working agent share link, with no setup outside the product.
 
 **Acceptance Scenarios**:
 
-1. **Given** a member who has never completed a scenario, **When** they open Home, **Then** they see an
-   invitation to the Demo sandbox.
+1. **Given** any member, **When** they open the Incidents page, **Then** they see a Demo button; the
+   product's side menu has no Demo destination.
 2. **Given** the catalog, **When** the member reads a scenario, **Then** they see its title, a premise
    that does not reveal the cause, its level, the kind of incident, the alert source that raises it,
    expected duration, the team size it suits, what it exercises and what a participant needs.
@@ -247,7 +257,9 @@ move, and a new demo can be started.
 
 **The catalog**
 
-- **FR-001**: The product MUST offer a Demo sandbox page listing every scenario with its title, a
+- **FR-001**: The Incidents page MUST carry a Demo button that opens the Demo sandbox: a general
+  explanation of what will happen (a sandbox is built, an alert fires, a real room opens, nothing real
+  can break), followed by a list of every scenario with its title, a
   premise that does not reveal the cause, level (easy, medium, hard), kind of incident, alert source,
   expected duration, suited team size, what it exercises and what a participant needs.
 - **FR-002**: The catalog MUST be filterable by level, kind of incident and alert source, and MUST group
@@ -259,9 +271,10 @@ move, and a new demo can be started.
   a scenario is one self-contained definition.
 - **FR-005**: The catalog MUST show, per member, which scenarios they have completed, and MUST suggest
   the next one.
-- **FR-006**: Home MUST invite a member who has not completed any scenario to the Demo sandbox, and MUST
-  show every member a demo in progress in their organization with a way to join. The product's left
-  menu MUST carry a Demo sandbox destination.
+- **FR-006**: The Demo sandbox MUST NOT have a destination of its own in the product's side menu. It is
+  reached from the Incidents page. The Incidents page MUST show every member a demo in progress in their
+  organization with a way to join, and its empty state (an organization with no incidents) MUST point at
+  the Demo button.
 
 **Starting and joining**
 
@@ -274,8 +287,10 @@ move, and a new demo can be started.
 - **FR-010**: A demo room MUST be a real incident room with every room capability a member has in a
   real incident, and MUST be marked as a demo wherever it appears (room header, incident lists, Home,
   the postmortem).
-- **FR-011**: Members MUST be able to bring others in through the product's existing ways of sharing a
-  room, including a person's own coding agent.
+- **FR-011**: Once a demo has started, the product MUST hand the investigators what they need to begin,
+  in one place and copyable: the link to the room, the room's join link for a coding agent, and the
+  sandbox access block of FR-014. Members MUST also be able to bring others in through the product's
+  existing ways of sharing a room.
 
 **The sandbox**
 

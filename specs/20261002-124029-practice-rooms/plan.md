@@ -183,6 +183,11 @@ v2.2.1).
 
 ### D8. Web
 
+**Revised 2026-10-02 by the operator**: no side-menu entry. The entry is a Demo button on the Incidents
+page; the catalog opens from it with a general explanation on top; after Start the page shows the links
+an investigator needs (room, agent join link, sandbox access). The paragraph below is kept as first
+written; where it says `AppRail` entry or Home invitation, read "Incidents page".
+
 `apps/web` only in the first release (Edge parity deferred; a demo room already opens in Edge like any
 room). New route and `AppRail` entry "Demo sandbox"; pages `DemoSandboxPage` (catalog, filters,
 in-progress banner), `ScenarioPage`; in the room, a "Demo guide" button opening a side panel with four
