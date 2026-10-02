@@ -26,15 +26,21 @@ test('LearningDraftSchema accepts the fixture shared with the contracts schema',
   assert.equal(parsed.recommendations[0].lessonIndex, 0);
 });
 
-test('LearningDraftSchema fills every section a model left out with an empty one', () => {
-  assert.deepEqual(LearningDraftSchema.parse({}), {
-    narrative: [],
-    contributingFactors: [],
-    wentWell: [],
-    lessons: [],
-    architecture: { elements: [], relationships: [] },
-    recommendations: [],
-  });
+// Production, 2026-10-02: with every section optional, the model once returned the
+// architecture and nothing else. A section may be empty; it may not be absent.
+test('LearningDraftSchema requires every section: an empty list is accepted, a missing one is refused', () => {
+  const empty = { narrative: [], contributingFactors: [], wentWell: [], lessons: [], architecture: { elements: [], relationships: [] }, recommendations: [] };
+  assert.deepEqual(LearningDraftSchema.parse(empty), empty);
+  for (const section of Object.keys(empty)) {
+    const { [section]: _omitted, ...rest } = empty;
+    assert.throws(() => LearningDraftSchema.parse(rest), `a draft without "${section}" must be refused`);
+  }
+  assert.throws(() => LearningDraftSchema.parse({ ...empty, architecture: { elements: [] } }), 'architecture needs both lists');
+});
+
+test('the system prompt asks for all six parts every time', () => {
+  assert.match(LEARNING_SYSTEM_PROMPT, /Return ALL six parts every time/);
+  assert.match(LEARNING_SYSTEM_PROMPT, /never left\s+out/);
 });
 
 test('LearningDraftSchema refuses an unknown lens, a lesson without evidence, an unknown relation and too many lessons', () => {
