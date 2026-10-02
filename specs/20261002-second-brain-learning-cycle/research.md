@@ -115,3 +115,97 @@ of three, the bypassed merge path, no memory for Edge and CLI agents) were re-ch
 - Reusable: `ScheduledJob` registry; the resolution reactor's started and completed marker pattern;
   single-turn structured model calls through `loadDiagnosisEngine` (`extractArchitecture`);
   `RemediationState` with `applied-externally`.
+
+## G. Autonomous, self-maintaining, explainable memory (second pass, 2026-10-02)
+
+Gathered after the operator decided the brain learns without an approval gate and must explain itself.
+
+**Belief maintenance**
+
+- Doyle's TMS records the reasons for each belief so it can be revised. https://dspace.mit.edu/handle/1721.1/5733
+- de Kleer's ATMS labels each datum with the assumption sets it holds under; "only assertions directly
+  affected by the contradiction should be retracted"; contradictory sets are kept as nogoods.
+  https://dekleer.org/Publications/An%20Assumption-Based%20TMS.pdf
+- AGM belief revision: expansion, contraction, revision; give up the least entrenched first; revision
+  (we were wrong) differs from update (the world changed). https://plato.stanford.edu/entries/logic-belief-revision/
+- NELL promotes a candidate to a belief on one high-confidence source or on several agreeing sources,
+  with type and mutual-exclusion checks and a cap per iteration; an autonomous learner "can at best
+  detect only that it is internally consistent". https://www.cs.cmu.edu/~acarlson/papers/carlson-aaai10.pdf ·
+  https://burrsettles.com/pub/mitchell.cacm18.pdf
+- Knowledge Vault calibrates confidence from extractor agreement. https://www.cs.ubc.ca/~murphyk/papers/kv-kdd14.pdf
+- Subjective logic: belief, disbelief, uncertainty from positive and negative evidence counts;
+  cumulative fusion only for independent sources. https://en.wikipedia.org/wiki/Subjective_logic
+
+**Provenance and explanation**
+
+- W3C PROV: entity, activity, agent, wasDerivedFrom; a revision is a new entity. https://www.w3.org/TR/prov-primer/
+- Wikidata ranks keep wrong statements as deprecated with a reason; references carry "stated in",
+  "retrieved" and a quotation; derived statements say "inferred from". https://www.wikidata.org/wiki/Help:Ranking ·
+  https://www.wikidata.org/wiki/Help:Sources
+- Diffbot attaches origin, timestamp and confidence to each fact.
+  https://blog.diffbot.com/knowledge-graph-glossary/data-provenance/
+- Claude memory and Letta ADE expose memories as readable, editable entries.
+  https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context ·
+  https://docs.letta.com/v1-sdk/ade
+
+**Inferring an architecture picture**
+
+- Datadog Service Map: edges age out after 30 days without traces; uninstrumented dependencies are
+  inferred from span attributes. https://docs.datadoghq.com/tracing/services/services_map/ ·
+  https://docs.datadoghq.com/tracing/services/inferred_services/
+- Dynatrace Smartscape: a connection is inactive after 2 hours and ages out after 72.
+  https://docs.dynatrace.com/docs/analyze-explore-automate/smartscape-classic
+- Cartography stamps nodes and relationships with the sync's update tag; what is not re-seen is stale.
+  https://docs.cartography.dev/ops.html
+- AWS Config separates direct from indirect relationships. https://docs.aws.amazon.com/config/latest/developerguide/faq.html
+- AID scores dependency intensity instead of a binary edge. https://arxiv.org/abs/2109.04893
+- No published work was found on learning topology from postmortems; nearest are SoftNER
+  (https://arxiv.org/abs/2101.05961) and a 2026 graph of postmortems (https://zenodo.org/records/23040083).
+
+**Showing an evolving graph**
+
+- Local graph with a depth control (Obsidian, New Relic depth 1 by default); progressive disclosure
+  against hairballs (Cambridge Intelligence); every line labelled and a legend on every diagram (C4).
+  https://obsidian.md/help/plugins/graph · https://docs.newrelic.com/docs/new-relic-solutions/new-relic-one/ui-data/service-maps/service-maps/ ·
+  https://cambridge-intelligence.com/blog/designing-intuitive-data-experiences-with-graph-visualizations/ ·
+  https://c4model.com/diagrams/notation
+- Dashed lines for assumed edges are our own convention, inferred from data-driven styling plus the
+  C4 legend rule; no page prescribes it.
+
+**Risks of autonomous memory**
+
+- Injected instructions can land in long-term memory through summarisation (Unit 42).
+  https://unit42.paloaltonetworks.com/indirect-prompt-injection-poisons-ai-longterm-memory/
+- A stored wrong outcome becomes precedent, a "self-reinforcing error cycle" (A-MemGuard).
+  https://arxiv.org/abs/2510.02373 · experience-following: https://arxiv.org/abs/2505.16067
+- Screening text alone does not catch poisoned memories; external grounding is needed.
+  https://arxiv.org/abs/2608.21230
+- Lineage of derivations (MemLineage). https://arxiv.org/abs/2605.14421
+- Audit log of every write, snapshots, one-click correction (mem0; Microsoft).
+  https://mem0.ai/blog/ai-memory-security-best-practices ·
+  https://www.microsoft.com/en-us/security/blog/2026/02/10/ai-recommendation-poisoning/
+
+**Design rules adopted** (each from the sources above)
+
+1. Every belief is stored with its justification set, never as a bare fact.
+2. Three kinds are kept apart: observed (telemetry or a cloud API), stated (a person or document),
+   inferred (the model concluded it).
+3. An assumption becomes a belief on one observed source or on two independent incidents.
+4. Independence is counted by incident; the same incident re-read does not count twice.
+5. A belief never confirms itself: one that was retrieved into an investigation is not fresh evidence
+   for itself.
+6. Positive and negative evidence are counted separately and shown as counts, not a bare percentage.
+7. When support is withdrawn, the beliefs that rested on it are weakened or retired automatically,
+   and the records are kept so they can be reinstated.
+8. Retire with a reason; never delete. A retired belief is not re-learned from the same evidence.
+9. "We were wrong" and "the architecture changed" are different events.
+10. Every belief carries a last-confirmed date; architecture edges that are not re-seen fade.
+11. A cap on what one incident can teach, and type checks before writing.
+12. Text that came from outside the organization (alert payloads, pasted content) is evidence, never
+    instruction: the learning pass treats claim text as data.
+13. Every write is in an append-only log; a person can correct or retire any belief in one action.
+
+**What a "why" panel shows**: the claim, its kind and status; the supporting evidence quoted with its
+incident and date; what it was inferred from; counts for and against; its history; when it was last
+confirmed; what depends on it; contradicting and superseded versions; the actions correct, retire,
+restore.
