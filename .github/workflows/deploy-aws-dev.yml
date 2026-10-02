@@ -113,7 +113,7 @@ jobs:
           fi
           CHANGED="$(git diff --name-only "$BEFORE" HEAD)"
           echo "Changed files:"; echo "$CHANGED" | sed 's/^/  /'
-          if echo "$CHANGED" | grep -qE '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|nx\.json|tsconfig\.base\.json|\.npmrc|deploy/docker/|deploy/aws/scripts/|prisma/|external/)'; then
+          if echo "$CHANGED" | grep -qE '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|nx\.json|tsconfig\.base\.json|\.npmrc|\.dockerignore|\.nxignore|tools/|deploy/docker/|deploy/aws/scripts/|external/)'; then
             everything "a shared input changed"
           fi
           AFFECTED="$(pnpm nx show projects --affected --base="$BEFORE" --head=HEAD --json 2>/dev/null)" || AFFECTED=''
