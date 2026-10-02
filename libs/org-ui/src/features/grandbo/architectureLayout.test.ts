@@ -1,7 +1,7 @@
 // architectureLayout.test.ts: what the Architecture view draws and where is
 // decided here, so it is pinned here.
 import type { ArchitecturePictureView, PictureEdge, PictureNode } from '../../api';
-import { NO_FILTERS, PICTURE as P, byEvidence, layerNodes, layoutPicture, pictureType, selectPicture } from './architectureLayout';
+import { NO_FILTERS, PICTURE as P, byEvidence, layerNodes, layoutPicture, nodeBox, pictureType, selectPicture } from './architectureLayout';
 import { PICTURE } from './learning.fixtures';
 
 function node(id: string, over: Partial<PictureNode> = {}): PictureNode {
@@ -21,7 +21,7 @@ describe('selectPicture', () => {
 
   it('narrows by type', () => {
     const s = selectPicture(PICTURE, { ...NO_FILTERS, types: new Set(['data_store']) });
-    expect(s.nodes.map((n) => n.title).sort()).toEqual(['orders-archive', 'payments-db', 'session-cache']);
+    expect(s.nodes.map((n) => n.title).sort()).toEqual(['Orders Archive Database', 'payments-db', 'session-cache']);
     expect(s.edges).toHaveLength(0);
   });
 
@@ -125,7 +125,7 @@ describe('layoutPicture', () => {
   });
 
   it('keeps a resource with no dependency in a grid underneath', () => {
-    const loose = at('orders-archive');
+    const loose = at('Orders Archive Database');
     expect(loose.connected).toBe(false);
     expect(layout.looseTop).not.toBeNull();
     for (const p of layout.nodes.filter((n) => n.connected)) expect(p.y).toBeLessThan(loose.y);
@@ -175,9 +175,31 @@ describe('layoutPicture', () => {
     expect(l.height).toBe(P.padY * 2 + P.nodeHeight);
   });
 
-  it('shortens a long title to fit its box', () => {
-    const l = layoutPicture([node('a', { title: 'a-very-long-resource-name-that-will-not-fit', incidentCount: 2 })], []);
-    expect(l.nodes[0].text.length).toBeLessThanOrEqual(P.maxChars);
-    expect(l.nodes[0].text.endsWith('…')).toBe(true);
+  it('sizes a box to its name, and shortens only a name past about 28 characters', () => {
+    // The names a real organization had: drawn in full, in boxes wide enough for them.
+    const full = nodeBox(node('a', { title: 'Checkout API Service' }));
+    expect(full.text).toBe('Checkout API Service');
+    expect(nodeBox(node('b', { title: 'Payments Database (Postgres)' })).text).toBe('Payments Database (Postgres)');
+    // A short name keeps the minimum box; a longer one gets a wider box.
+    expect(nodeBox(node('c', { title: 'api' })).width).toBe(P.minNodeWidth);
+    expect(full.width).toBeGreaterThan(P.minNodeWidth);
+    expect(full.width).toBeGreaterThanOrEqual(P.labelLeft + 'Checkout API Service'.length * P.charWidth + P.labelRight);
+    // The incident count gets its own room, so it never sits on the name.
+    expect(nodeBox(node('d', { title: 'Checkout API Service', incidentCount: 2 })).width).toBe(full.width + P.countRoom);
+    // Past the maximum the name is shortened and the box stops growing.
+    const long = nodeBox(node('e', { title: 'a-very-long-resource-name-that-will-not-fit-in-any-box', incidentCount: 2 }));
+    expect(long.text).toHaveLength(P.maxChars);
+    expect(long.text.endsWith('…')).toBe(true);
+    expect(long.width).toBe(nodeBox(node('f', { title: 'x'.repeat(200), incidentCount: 2 })).width);
+  });
+
+  it('gives every box in a column the width of its longest name', () => {
+    const nodes = [node('hub', { title: 'hub' }), node('a', { title: 'cache' }), node('b', { title: 'Payments Database (Postgres)' })];
+    const l = layoutPicture(nodes, [edge('hub', 'a'), edge('hub', 'b')]);
+    const width = (id: string): number => l.nodes.find((p) => p.node.id === id)!.width;
+    expect(width('a')).toBe(width('b'));
+    expect(width('a')).toBe(nodeBox(nodes[2]).width);
+    expect(width('hub')).toBe(P.minNodeWidth);
+    expect(l.nodes.find((p) => p.node.id === 'b')!.text).toBe('Payments Database (Postgres)');
   });
 });

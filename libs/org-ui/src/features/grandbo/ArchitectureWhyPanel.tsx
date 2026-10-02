@@ -11,7 +11,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { handleLinkClick, href } from '../../host';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
-import { getArchitectureElementWhy, getArchitectureRelationshipWhy, type ArchitectureWhy } from '../../api';
+import { getArchitectureElementWhy, getArchitectureRelationshipWhy, type ArchitectureWhy, type ArchitectureWhyEvidence } from '../../api';
 import { IncidentLink } from './BeliefWhyPanel';
 import { friendlyDate } from './belief';
 import { PICTURE_TYPE_LABEL, pictureType } from './architectureLayout';
@@ -51,6 +51,43 @@ export function architectureHistoryLabel(type: string): string {
   return words ? words.replace(/^./, (c) => c.toUpperCase()) : 'Changed';
 }
 
+/** What one incident showed: the reasoning drawn from it, once, and every finding quoted for it. */
+export interface EvidenceGroup {
+  incidentId: string;
+  incidentDisplayId: string | null;
+  incidentTitle: string | null;
+  reasoning: string;
+  /** The newest quote's time: what the groups are ordered by. */
+  at: string;
+  quotes: Array<{ seq: number; quote: string; at: string }>;
+}
+
+/**
+ * The server sends one evidence row per quote, and every row of one
+ * observation carries the same reasoning. Printed row by row, the panel said
+ * the same sentence above each quote. Rows are grouped by incident and
+ * reasoning: the reasoning once, its quotes beneath in timeline order, and the
+ * groups newest incident first.
+ */
+export function groupEvidence(evidence: readonly ArchitectureWhyEvidence[]): EvidenceGroup[] {
+  const groups = new Map<string, EvidenceGroup>();
+  for (const ev of evidence) {
+    const reasoning = (ev.reasoning ?? '').trim();
+    const key = `${ev.incidentId}\u0000${reasoning}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { incidentId: ev.incidentId, incidentDisplayId: ev.incidentDisplayId, incidentTitle: ev.incidentTitle, reasoning, at: ev.at, quotes: [] };
+      groups.set(key, group);
+    }
+    // The same quote sent twice is one quote.
+    if (!group.quotes.some((q) => q.seq === ev.seq && q.quote === ev.quote)) group.quotes.push({ seq: ev.seq, quote: ev.quote, at: ev.at });
+    if (ev.at.localeCompare(group.at) > 0) group.at = ev.at;
+  }
+  const out = [...groups.values()];
+  for (const g of out) g.quotes.sort((a, b) => a.seq - b.seq || a.at.localeCompare(b.at));
+  return out.sort((a, b) => b.at.localeCompare(a.at) || a.incidentId.localeCompare(b.incidentId) || a.reasoning.localeCompare(b.reasoning));
+}
+
 export const ASSUMED_NOTE = 'The brain assumed this from what incidents showed. No cloud account or document confirms it yet.';
 export const KNOWN_NOTE = 'Known from a cloud account or a document. Incidents that showed it are added as evidence.';
 
@@ -85,7 +122,7 @@ export function ArchitectureWhyView({ slug, selection, preview, why, isLoading =
   const assumed = target?.assumed ?? preview?.assumed ?? false;
   const type = target?.type ?? preview?.type;
   const toMap = href.architecture(slug);
-  const evidence = why ? [...why.evidence].sort((a, b) => b.at.localeCompare(a.at) || b.seq - a.seq) : [];
+  const evidence = why ? groupEvidence(why.evidence) : [];
   const history = why ? [...why.history].sort((a, b) => b.at.localeCompare(a.at)) : [];
 
   return (
@@ -131,14 +168,16 @@ export function ArchitectureWhyView({ slug, selection, preview, why, isLoading =
               <p className="sb-note">{assumed ? 'No quoted finding is on record for this assumption.' : 'No incident has shown this yet. It is known from its sources.'}</p>
             ) : (
               <ul className="sb-quotes">
-                {evidence.map((ev) => (
-                  <li key={`${ev.incidentId}:${ev.seq}`}>
-                    {ev.reasoning && <p className="sb-why-reasoning">{ev.reasoning}</p>}
+                {evidence.map((group) => (
+                  <li key={`${group.incidentId}:${group.reasoning}`} data-testid="evidence-group">
+                    {group.reasoning && <p className="sb-why-reasoning">{group.reasoning}</p>}
                     <figure className="sb-quote">
-                      <blockquote>“{ev.quote}”</blockquote>
+                      {group.quotes.map((q) => (
+                        <blockquote key={`${q.seq}:${q.quote}`}>“{q.quote}”</blockquote>
+                      ))}
                       <figcaption className="sb-quote-meta">
-                        <IncidentLink slug={slug} incidentId={ev.incidentId} displayId={ev.incidentDisplayId} title={ev.incidentTitle} />
-                        {friendlyDate(ev.at) && <time dateTime={ev.at}>{friendlyDate(ev.at)}</time>}
+                        <IncidentLink slug={slug} incidentId={group.incidentId} displayId={group.incidentDisplayId} title={group.incidentTitle} />
+                        {friendlyDate(group.at) && <time dateTime={group.at}>{friendlyDate(group.at)}</time>}
                       </figcaption>
                     </figure>
                   </li>

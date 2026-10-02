@@ -1,4 +1,4 @@
-// LearnedCard.test.tsx — feature 20261002-second-brain-learning-cycle (FR-008).
+// LearnedCard.test.tsx: feature 20261002-second-brain-learning-cycle (FR-008).
 // String-render (react-dom/server), no jsdom.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { configureWarRoomUi, warRoomHost } from '../../host';
@@ -57,7 +57,7 @@ describe('LearnedCard with a host that has a second brain', () => {
   });
 
   it('carries no em dash and no arrow', () => {
-    expect(html()).not.toMatch(/[—→←]/);
+    expect(html()).not.toMatch(/[\u2013\u2014\u2190\u2192]/);
   });
 });
 

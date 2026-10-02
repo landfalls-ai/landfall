@@ -36,7 +36,15 @@ export function pictureType(type: string): PictureNodeType {
 export const PICTURE = {
   /** Past this many resources the picture shows the best-evidenced ones and their neighbours. */
   cap: 40,
-  nodeWidth: 150,
+  /** A resource's box is as wide as its name needs, between these two. */
+  minNodeWidth: 104,
+  /** Width of one character of a 12.5px label, a little generous so capitals fit. */
+  charWidth: 6.7,
+  /** Room in a box left of the name (the type glyph) and right of it. */
+  labelLeft: 28,
+  labelRight: 12,
+  /** Room for the incident count, when there is one. */
+  countRoom: 22,
   nodeHeight: 36,
   columnGap: 60,
   rowGap: 12,
@@ -46,7 +54,8 @@ export const PICTURE = {
   maxRows: 9,
   /** Room between the connected picture and the grid of unconnected resources. */
   looseGap: 44,
-  maxChars: 15,
+  /** A name is drawn in full up to this many characters, then shortened; the tooltip always has all of it. */
+  maxChars: 28,
   /**
    * The picture shrinks to fit its box down to this scale and no further: past
    * it the labels stop being readable, so the box scrolls sideways instead.
@@ -253,6 +262,14 @@ function loopsBack(from: PlacedPictureNode, to: PlacedPictureNode): boolean {
   return to.x - to.width / 2 <= from.x + from.width / 2;
 }
 
+/** The name as drawn, and the box it needs. */
+export function nodeBox(node: PictureNode): { text: string; width: number } {
+  const P = PICTURE;
+  const text = shorten(node.title, P.maxChars);
+  const width = Math.ceil(P.labelLeft + text.length * P.charWidth + (node.incidentCount > 0 ? P.countRoom : 0) + P.labelRight);
+  return { text, width: Math.max(P.minNodeWidth, width) };
+}
+
 export function layoutPicture(nodes: readonly PictureNode[], edges: readonly PictureEdge[]): PictureLayout {
   const P = PICTURE;
   const ids = new Set(nodes.map((n) => n.id));
@@ -278,24 +295,42 @@ export function layoutPicture(nodes: readonly PictureNode[], edges: readonly Pic
     for (let i = 0; i < layer.length; i += P.maxRows) columns.push(layer.slice(i, i + P.maxRows));
   }
 
-  const step = P.nodeWidth + P.columnGap;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const boxes = new Map(nodes.map((n) => [n.id, nodeBox(n)]));
+  const box = (id: string): { text: string; width: number } => boxes.get(id) as { text: string; width: number };
+  // Every box in a column takes the width of the column's longest name, so a
+  // column reads as a tidy stack and its arrows start and end on one line.
+  const columnWidths = columns.map((column) => column.reduce<number>((w, id) => Math.max(w, box(id).width), P.minNodeWidth));
+  const columnLeft: number[] = [];
+  let cursor = P.padX;
+  for (const w of columnWidths) {
+    columnLeft.push(cursor);
+    cursor += w + P.columnGap;
+  }
+  const connectedWidth = columns.length > 0 ? cursor - P.columnGap - P.padX : 0;
+
   const rowStep = P.nodeHeight + P.rowGap;
   const tallest = columns.reduce((m, c) => Math.max(m, c.length), 0);
   const connectedHeight = tallest > 0 ? tallest * rowStep - P.rowGap : 0;
-  const looseColumns = Math.max(columns.length, Math.min(4, Math.max(1, loose.length)));
-  const baseWidth = P.padX * 2 + Math.max(columns.length, loose.length > 0 ? looseColumns : 0, 1) * step - P.columnGap;
 
-  const byId = new Map(nodes.map((n) => [n.id, n]));
   const placed = new Map<string, PlacedPictureNode>();
-  const text = (n: PictureNode): string => shorten(n.title, n.incidentCount > 0 ? P.maxChars : P.maxChars + 3);
   columns.forEach((column, c) => {
-    const x = P.padX + c * step + P.nodeWidth / 2;
+    const width = columnWidths[c];
+    const x = columnLeft[c] + width / 2;
     const top = P.padY + (connectedHeight - (column.length * rowStep - P.rowGap)) / 2;
     column.forEach((id, i) => {
-      const node = byId.get(id) as PictureNode;
-      placed.set(id, { node, x, y: top + i * rowStep + P.nodeHeight / 2, width: P.nodeWidth, height: P.nodeHeight, text: text(node), connected: true });
+      placed.set(id, { node: byId.get(id) as PictureNode, x, y: top + i * rowStep + P.nodeHeight / 2, width, height: P.nodeHeight, text: box(id).text, connected: true });
     });
   });
+
+  // Unconnected resources: a grid of equal cells under the picture, as many to a
+  // row as fit under it (or up to four when there is no picture above).
+  const cell = loose.reduce<number>((w, n) => Math.max(w, box(n.id).width), P.minNodeWidth);
+  const cellStep = cell + P.columnGap;
+  const looseColumns =
+    loose.length === 0 ? 0 : columns.length > 0 ? Math.max(1, Math.min(loose.length, Math.floor((connectedWidth + P.columnGap) / cellStep))) : Math.min(4, loose.length);
+  const looseWidth = looseColumns > 0 ? looseColumns * cellStep - P.columnGap : 0;
+  const baseWidth = P.padX * 2 + Math.max(connectedWidth, looseWidth, P.minNodeWidth);
 
   const looseTop = loose.length > 0 && columns.length > 0 ? P.padY + connectedHeight + P.looseGap : null;
   const looseStart = looseTop ?? P.padY;
@@ -304,15 +339,15 @@ export function layoutPicture(nodes: readonly PictureNode[], edges: readonly Pic
     const row = Math.floor(i / looseColumns);
     placed.set(node.id, {
       node,
-      x: P.padX + col * step + P.nodeWidth / 2,
+      x: P.padX + col * cellStep + cell / 2,
       y: looseStart + row * rowStep + P.nodeHeight / 2,
-      width: P.nodeWidth,
+      width: cell,
       height: P.nodeHeight,
-      text: text(node),
+      text: box(node.id).text,
       connected: false,
     });
   });
-  const looseRows = Math.ceil(loose.length / looseColumns);
+  const looseRows = looseColumns > 0 ? Math.ceil(loose.length / looseColumns) : 0;
   const looseHeight = looseRows > 0 ? looseRows * rowStep - P.rowGap : 0;
   const height = loose.length === 0 ? P.padY * 2 + connectedHeight : looseStart + looseHeight + P.padY;
 

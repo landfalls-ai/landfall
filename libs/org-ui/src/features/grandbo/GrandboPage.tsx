@@ -32,7 +32,7 @@ import { BeliefWhyPanel, ContestedPill, MaturityPill } from './BeliefWhyPanel';
 import { ArchitecturePicture } from './ArchitecturePicture';
 import { ImprovementsList } from './ImprovementsList';
 import { SecondBrainMap } from './SecondBrainMap';
-import { CATEGORY_LABEL, CATEGORY_ORDER, ROOT_ID, buildMindMap, subjectLabel as mapSubjectLabel, thoughtId } from './mindmap';
+import { CATEGORY_LABEL, CATEGORY_ORDER, ROOT_ID, buildMindMap, listGroupLabel, subjectLabel as mapSubjectLabel, thoughtId } from './mindmap';
 import { LENS_LABEL, MATURITY_LABEL, incidentsLabel, isRetired, learned } from './belief';
 import type { GrandboEntry, Maturity, MemoryEntryStatus } from '../../api';
 import './second-brain.css';
@@ -60,10 +60,6 @@ export function viewFromQuery(value: string | undefined): SecondBrainView {
 
 /** The maturities a person can filter to. Retired has its own switch, in the list. */
 const MATURITY_FILTERS: readonly Maturity[] = ['seedling', 'growing', 'established'];
-
-function subjectLabel(entry: GrandboEntry): string {
-  return `${entry.subjectType}: ${entry.subjectKey}`;
-}
 
 /** One thought in the list: what it says and how far to trust it. Opening it shows why. */
 export function ThoughtRow({ entry, expanded, onToggle, children }: { entry: GrandboEntry; expanded: boolean; onToggle: () => void; children?: React.ReactNode }): React.ReactElement {
@@ -158,7 +154,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
   const grouped = useMemo(() => {
     const groups = new Map<string, GrandboEntry[]>();
     for (const entry of listed) {
-      const key = subjectLabel(entry);
+      const key = listGroupLabel(entry);
       const existing = groups.get(key);
       if (existing) existing.push(entry);
       else groups.set(key, [entry]);

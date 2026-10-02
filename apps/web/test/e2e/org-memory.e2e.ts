@@ -1,4 +1,4 @@
-// org-memory.e2e.ts — the company second brain, end to end in the real
+// org-memory.e2e.ts: the company second brain, end to end in the real
 // production bundle. Began as feature 054 Story 6 (an admin browses, edits and
 // deletes an entry); extended for feature 20261002-second-brain-learning-cycle:
 // a lesson explains itself in its why panel, the Architecture view shows what
@@ -22,6 +22,7 @@ import {
   CANARY,
   EDGE_CHECKOUT_DB,
   ENTRIES,
+  FROM_INCIDENT,
   IMPROVEMENTS,
   IMPROVEMENT_DONE,
   INC_47,
@@ -52,7 +53,7 @@ const ME = {
 
 // The default settings sub-tab ('general') mounts GuestJoinConfig +
 // AdmissionPolicyConfig, which need these shapes to avoid crashing the whole
-// page to a white screen before the second brain is ever reached — same
+// page to a white screen before the second brain is ever reached. Same
 // fixture shapes as tour.e2e.ts's stubApi. The gate is STUBBED OFF here as a
 // scenario choice (this test never reaches the feed); the shipped default is
 // ON since Main-Context Governance FR-027.
@@ -264,7 +265,7 @@ test.describe('the company second brain', () => {
     await expect(page.getByRole('group', { name: /Mind map/ })).toHaveCount(0);
 
     const rows = page.getByTestId('thought-row');
-    await expect(rows).toHaveCount(5);
+    await expect(rows).toHaveCount(6);
     const pool = rows.filter({ hasText: POOL.title });
     await expect(pool.getByText('Established', { exact: true })).toBeVisible();
     await expect(pool.getByText('3 incidents')).toBeVisible();
@@ -274,8 +275,16 @@ test.describe('the company second brain', () => {
     // Retired thoughts are hidden until asked for.
     await expect(page.getByText(OLD_CANARY.title, { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Show retired/ }).click();
-    await expect(rows).toHaveCount(6);
+    await expect(rows).toHaveCount(7);
     await expect(rows.filter({ hasText: OLD_CANARY.title }).getByText('Retired', { exact: true })).toBeVisible();
+
+    // A thought filed under its incident is headed by that incident's name; no
+    // heading prints the machine key or a raw id.
+    await expect(page.getByText('From an incident: ACME-44', { exact: true })).toBeVisible();
+    await expect(rows.filter({ hasText: FROM_INCIDENT.title })).toHaveCount(1);
+    for (const heading of await page.locator('.sb-group-label').allTextContents()) {
+      expect(heading).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
+    }
 
     // A row opens its why panel underneath; a hand-added thought says where it came from.
     await rows.filter({ hasText: NAT.title }).getByRole('button', { name: new RegExp(NAT.title) }).click();
@@ -293,6 +302,8 @@ test.describe('the company second brain', () => {
 
     await expect(page.getByRole('group', { name: 'Architecture picture: 9 resources and 7 dependencies.' })).toBeVisible();
     await expect(page.getByText('Dashed: assumed from incidents only')).toBeVisible();
+    // A name is drawn in full, in a box sized to it.
+    await expect(page.locator('.sb-arch-node-text', { hasText: 'Orders Archive Database' })).toHaveText('Orders Archive Database');
     await expect(page.getByText('Solid: known from a cloud account or a document')).toBeVisible();
 
     // A resource: click it.
@@ -309,7 +320,11 @@ test.describe('the company second brain', () => {
     await expect(why.getByRole('heading', { name: 'checkout-api depends on payments-db' })).toBeVisible();
     await expect(why.getByText('Assumed from incidents', { exact: true })).toBeVisible();
     await expect(why.getByText(/Order writes from checkout-api time out against payments-db/)).toBeVisible();
+    // Two quotes from ACME-47 carry the same reasoning: it is printed once (a
+    // second copy would make this locator ambiguous), with both quotes under it.
     await expect(why.getByText('Order writes go straight from checkout-api to payments-db.')).toBeVisible();
+    await expect(why.getByText(/payments-db shows no connections from checkout-api/)).toBeVisible();
+    await expect(why.getByTestId('evidence-group')).toHaveCount(2);
     await expect(why.getByRole('link', { name: /^ACME-47/ })).toBeVisible();
     expect(stub.whyReads.some((p) => p.endsWith(`/relationships/${EDGE_CHECKOUT_DB}/why`))).toBe(true);
 
@@ -359,6 +374,8 @@ test.describe('the company second brain', () => {
     await expect(review.getByText('27 min')).toBeVisible();
     await expect(review.getByText('1 drafted item was dropped because no admitted finding supported it.')).toBeVisible();
     await expect(review.getByText(/root cause/i)).toHaveCount(0);
+    // The one stage with no figure shows a plain hyphen, said aloud as "not recorded".
+    await expect(review.getByLabel('not recorded')).toHaveText('-');
 
     // Two clicks from a lesson to why the brain holds it (SC-005): this is the first.
     await review.getByRole('link', { name: POOL.title }).click();

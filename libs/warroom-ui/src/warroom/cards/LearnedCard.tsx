@@ -1,4 +1,4 @@
-// LearnedCard — feature 20261002-second-brain-learning-cycle (FR-008,
+// LearnedCard: feature 20261002-second-brain-learning-cycle (FR-008,
 // contracts/rest.md section 5). The BODY of a `memory.learned` row: one per
 // close of an incident, appended by the server once the learning pass has
 // written what the incident taught into the second brain.

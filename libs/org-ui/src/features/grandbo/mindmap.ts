@@ -71,6 +71,24 @@ export function subjectLabel(entry: GrandboEntry): string {
   return entry.subjectKey;
 }
 
+const INCIDENT_KEY = /^incident-/i;
+const ANY_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * The heading a thought is listed under. The same naming the map uses: a
+ * thought filed under the incident it came from reads "From an incident" with
+ * that incident's name, never its machine key (`incident-<uuid>`), and no
+ * heading ever prints a raw id.
+ */
+export function listGroupLabel(entry: GrandboEntry): string {
+  if (entry.subjectType === 'other' && INCIDENT_KEY.test(entry.subjectKey)) {
+    const source = entry.sourceIncidents[0];
+    return source ? `From an incident: ${incidentLabel(source.incidentDisplayId)}` : 'From an incident';
+  }
+  const key = entry.subjectKey.replace(ANY_UUID, (id) => id.slice(0, 8));
+  return `${entry.subjectType === 'other' ? 'Other' : entry.subjectType}: ${key}`;
+}
+
 /**
  * How strongly two thoughts are connected. A real link counts most: the list
  * says when one thought replaced another (`supersededBy`), and that pair always

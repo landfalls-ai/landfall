@@ -629,6 +629,9 @@
   color: var(--t1);
   overflow-wrap: anywhere;
 }
+.sb-quote blockquote + blockquote {
+  margin-top: 6px;
+}
 .sb-quote-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1129,4 +1132,14 @@ input.sb-arch-search:focus-visible {
 }
 .lr-card-reason {
   color: var(--t2);
+}
+
+.lr-stalled {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.lr-stalled .doc-prose {
+  margin: 0;
 }

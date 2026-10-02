@@ -121,6 +121,12 @@ describe('sentences', () => {
   it('a history actor is a name, the second brain, or nothing; never an id', () => {
     expect(historyActor('Dana Ops')).toBe('Dana Ops');
     expect(historyActor('system')).toBe('the second brain');
+    // The learning pass under its other names.
+    for (const name of ['Learning pass', 'learning-pass', 'org-learning', 'org_learning', 'learning', 'Learning service', 'second brain']) {
+      expect(historyActor(name)).toBe('the second brain');
+    }
+    // A person whose name happens to contain the word is still a person.
+    expect(historyActor('Dana Learning')).toBe('Dana Learning');
     expect(historyActor('019fb74a-99e5-7c32-8ef5-3151b77c87c4')).toBeNull();
     expect(historyActor('')).toBeNull();
   });

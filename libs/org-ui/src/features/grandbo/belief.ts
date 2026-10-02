@@ -137,6 +137,13 @@ export function showsPreviousText(type: string): boolean {
 }
 
 /**
+ * Actors that are the learning pass itself under one of its names: `system`,
+ * `Learning pass`, `org-learning`, `learning-service` and the like. A person
+ * reads all of them as the second brain.
+ */
+const SECOND_BRAIN_ACTOR = /^(system|beacon|(the )?second[- _]?brain|(org[- _]?)?(memory[- _]?)?learning([- _]?(pass|service|job|worker))?)$/i;
+
+/**
  * Who a history row names. The contract's `actor` is a string; when it is an id
  * rather than a name nothing is printed (a raw id is never shown to a person),
  * and the learning pass itself reads as the second brain.
@@ -144,7 +151,7 @@ export function showsPreviousText(type: string): boolean {
 export function historyActor(actor: string | null | undefined): string | null {
   const a = (actor ?? '').trim();
   if (!a) return null;
-  if (/^(system|learning|org-learning|beacon|second[- ]brain)$/i.test(a)) return 'the second brain';
+  if (SECOND_BRAIN_ACTOR.test(a)) return 'the second brain';
   if (looksLikeId(a)) return null;
   return a;
 }

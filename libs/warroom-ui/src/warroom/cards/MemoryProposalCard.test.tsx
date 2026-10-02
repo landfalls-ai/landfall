@@ -1,4 +1,4 @@
-// MemoryProposalCard.test.tsx — string-render (react-dom/server), no jsdom,
+// MemoryProposalCard.test.tsx: string-render (react-dom/server), no jsdom,
 // this workspace's convention.
 //
 // The card is READ-ONLY since feature 20261002-second-brain-learning-cycle:

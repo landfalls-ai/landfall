@@ -57,7 +57,7 @@ describe('<ImprovementsListView> open', () => {
   });
 
   it('carries no em dash and no arrow', () => {
-    expect(html).not.toMatch(/[—→←]/);
+    expect(html).not.toMatch(/[\u2013\u2014\u2190\u2192]/);
   });
 });
 
