@@ -13,8 +13,9 @@
 // percent signs becomes one (two of them open a comment inside a link), a
 // name Windows reserves gets a leading underscore, an empty name becomes
 // "Untitled", characters nobody can see (direction marks, zero-width
-// characters) are removed, and a trailing ".md" is dropped so the extension
-// is not written twice.
+// characters) are removed, a trailing ".md" is dropped so the extension
+// is not written twice, and typographic dashes, quotation marks and the
+// ellipsis are written in plain ASCII or dropped.
 //
 // The backtick is in the list because the link reader blanks inline code
 // before it looks for links: a name that held one would hide every link to
@@ -24,6 +25,16 @@ import { byText, INVISIBLE } from './text';
 
 // eslint-disable-next-line no-control-regex
 const FORBIDDEN = /[*"\\/<>:|?#^[\]`\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+/**
+ * Typographic punctuation is written in plain ASCII in a NAME (the title on the
+ * page keeps it). Apple's command-line `unzip` garbles any name that is not
+ * ASCII, even with the archive's UTF-8 flag set, and the first production
+ * export had five such names, all from an en dash or an ellipsis in an English
+ * title. A name in another script still needs Finder, Explorer or a current
+ * unzip; this only stops punctuation from being the reason.
+ */
+const DASHES = /[\u2010-\u2015\u2212]/g;
+const QUOTE_MARKS = /[\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u2032\u2033]/g;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i;
 export const MAX_NAME_CHARS = 120;
 /**
@@ -67,6 +78,9 @@ export function sanitizeFileName(raw: string, fallback = 'Untitled'): string {
   let s = String(raw ?? '')
     .normalize('NFC')
     .replace(INVISIBLE, '')
+    .replace(DASHES, '-')
+    .replace(QUOTE_MARKS, "'")
+    .replace(/\u2026/g, '')
     .replace(FORBIDDEN, ' ')
     .replace(/%{2,}/g, '%')
     .replace(/\s+/g, ' ');

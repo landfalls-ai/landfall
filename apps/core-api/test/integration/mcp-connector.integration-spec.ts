@@ -75,6 +75,9 @@ async function drainThrottle(app: INestApplication): Promise<void> {
   await storage.clearNamespace();
 }
 
+import { appRoleClient, assertDefaultDeny, provisionRlsAndAppRole } from './rls-role';
+import { findGrantOfUser, listLiveGrantsOfUser } from '../../src/mcp-gateway/assistant-grants';
+
 jest.setTimeout(240_000);
 
 // ---------------------------------------------------------------------------
@@ -831,6 +834,44 @@ describe('hosted manager connector (feature 042) — end to end', () => {
         .set('Accept', 'application/json, text/event-stream')
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
         .expect(401);
+    });
+
+    // ⚠️ THE TEST ABOVE PASSES ON A DATABASE WHERE THE ROUTE DOES NOT WORK.
+    // This suite reads as a superuser, which row level security does not bind.
+    // Production reads as `landfall_app`, and `mcp_grants` is FORCE ROW LEVEL
+    // SECURITY: the list route's bare read matched zero rows there, so a
+    // connected assistant could be neither seen nor revoked from Landfall
+    // (found on 2026-10-02 by connecting a real client to production and then
+    // looking for it). This case reads through the same functions the route
+    // uses, on a `landfall_app` connection with the committed policies applied.
+    it('lists and finds a grant on a connection that row level security binds', async () => {
+      await connectClient(baseUrl, slugA, sessionA);
+      const sub = (jwt: string): string => (JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8')) as { sub: string }).sub;
+      const userA = sub(sessionA);
+      const userB = sub(sessionB);
+
+      await provisionRlsAndAppRole(stack.prisma, ['mcp_grants', 'incidents']);
+      const appRole = appRoleClient(process.env.DATABASE_URL as string);
+      try {
+        await assertDefaultDeny(appRole);
+        // The read the route used to make: nothing, and no error either.
+        expect(await appRole.mcpGrant.findMany({ where: { userId: userA, revokedAt: null } })).toHaveLength(0);
+
+        const listed = await listLiveGrantsOfUser(appRole, userA);
+        expect(listed.length).toBeGreaterThan(0);
+        expect(listed.every((g) => g.organizationName === 'Acme')).toBe(true);
+        expect(listed[0].clientName).toBe('Landfall integration client');
+
+        const found = await findGrantOfUser(appRole, userA, listed[0].id);
+        expect(found).toEqual({ id: listed[0].id, tenantId: listed[0].tenantId, clientId: listed[0].clientId });
+
+        // A grant id is not authorization: another person can neither list nor find it.
+        expect(await findGrantOfUser(appRole, userB, listed[0].id)).toBeNull();
+        expect((await listLiveGrantsOfUser(appRole, userB)).map((g) => g.id)).not.toContain(listed[0].id);
+        expect(await findGrantOfUser(appRole, userA, 'not-a-grant-id')).toBeNull();
+      } finally {
+        await appRole.$disconnect();
+      }
     });
   });
 

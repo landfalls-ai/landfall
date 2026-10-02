@@ -65,7 +65,7 @@ describe('<DownloadNote>', () => {
     expect(html).toContain('role="status"');
     expect(html).toContain('<h2 class="sb-vault-note-title">What to do next</h2>');
     expect(text(html)).toContain('Saved acme-second-brain-2026-10-02.zip .');
-    const steps = ['Unpack the archive.', 'In Obsidian, choose &quot;Open folder as vault&quot; and pick the unpacked folder.', 'Start at the page called &quot;Start here&quot;.'];
+    const steps = ['Unpack the archive by opening it in Finder or File Explorer.', 'In Obsidian, choose &quot;Open folder as vault&quot; and pick the unpacked folder.', 'Start at the page called &quot;Start here&quot;.'];
     const at = steps.map((step) => html.indexOf(`<li>${step}</li>`));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
