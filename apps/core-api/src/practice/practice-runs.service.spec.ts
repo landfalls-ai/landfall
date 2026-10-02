@@ -243,7 +243,7 @@ describe('PracticeRunsService: a start that fails', () => {
     const kit = buildKit({ failAt: 'ingest' });
     const started = await startAndSettle(kit);
     expect(await kit.service.get(SLUG, TENANT, started.id)).toMatchObject({ state: 'failed', failure: 'The room could not be opened. Try again in a minute.', incidentId: null });
-    expect(kit.order).toEqual(['sandbox-prepared', 'connection-created', 'sandbox-cleaned', 'connection-removed']);
+    expect(kit.order).toEqual(['sandbox-prepared', 'connection-created', 'connection-removed', 'sandbox-cleaned']);
     expect(kit.connections).toEqual([]);
     expect(kit.diagnosis.launch).not.toHaveBeenCalled();
   });
@@ -382,7 +382,10 @@ describe('PracticeRunsService.end', () => {
     const run = kit.row(started.id);
     expect(run).toMatchObject({ state: 'ended', endReason: 'member' });
     expect(run.endedAt).toBeInstanceOf(Date);
-    expect(kit.order).toEqual(['sandbox-cleaned', 'connection-removed', 'append:status.changed']);
+    // What people see first: the connection is gone and the room is closed. The
+    // sandbox is emptied last, and the request did not have to wait for it.
+    await kit.service.settled(started.id);
+    expect(kit.order).toEqual(['connection-removed', 'append:status.changed', 'sandbox-cleaned']);
     expect(kit.store.remove).toHaveBeenCalledWith(TENANT, 'aws', run.connectionId);
     expect(kit.connections).toEqual([]);
     expect(kit.sandbox.deletedBuckets).toContain(run.bucket);
@@ -425,6 +428,28 @@ describe('PracticeRunsService.end', () => {
     expect(debrief!.cause.detail.split('\n\n')).toHaveLength(3);
     expect(debrief!.fix.title).toBe('Two fixes, in either order');
     expect(debrief!.falseLeads).toHaveLength(4);
+  });
+
+  it('End answers without waiting for the sandbox to be emptied', async () => {
+    const kit = buildKit();
+    const started = await startAndSettle(kit);
+    let finishCleanup!: () => void;
+    kit.engine.cleanup.mockImplementationOnce(() => new Promise<void>((resolve) => (finishCleanup = resolve)));
+
+    await kit.service.end(SLUG, TENANT, started.id, DANA);
+    // Answered: ended, disconnected, archived, and free to start another, with the cleanup still running.
+    expect(kit.row(started.id).state).toBe('ended');
+    expect(kit.connections).toEqual([]);
+    expect(kit.incidents.get(kit.row(started.id).incidentId!)!.status).toBe('archived');
+    expect(await kit.service.activeRun(TENANT)).toBeNull();
+
+    let settled = false;
+    const waiting = kit.service.settled(started.id).then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    finishCleanup();
+    await waiting;
+    expect(settled).toBe(true);
   });
 
   it('ending twice does nothing the second time', async () => {

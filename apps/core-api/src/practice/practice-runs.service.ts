@@ -92,6 +92,8 @@ export class PracticeRunsService {
 
   /** Starts still in flight in THIS process, so a test (or a shutdown) can wait for one. Emptied as each settles. */
   private readonly opening = new Map<string, Promise<void>>();
+  /** Sandbox cleanups a member's End left running in THIS process. Emptied as each settles. */
+  private readonly cleaning = new Map<string, Promise<void>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -256,9 +258,14 @@ export class PracticeRunsService {
     return this.view(slug, run);
   }
 
-  /** Resolves once the start with this id has finished in this process (opened or failed). Immediately when none is in flight. */
-  settled(runId: string): Promise<void> {
-    return this.opening.get(runId) ?? Promise.resolve();
+  /**
+   * Resolves once nothing this process started for the run is still in flight: its
+   * start (opened or failed) and a sandbox cleanup left running by End. Immediately
+   * when there is neither.
+   */
+  async settled(runId: string): Promise<void> {
+    await this.opening.get(runId);
+    await this.cleaning.get(runId);
   }
 
   private async alreadyRunning(slug: string, run: PracticeRunRow): Promise<ConflictException> {
@@ -387,20 +394,24 @@ export class PracticeRunsService {
 
   // ── End ────────────────────────────────────────────────────────────────────
 
-  /** A member ends the demo. Ending one that is already over does nothing. */
+  /**
+   * A member ends the demo. Ending one that is already over does nothing. The
+   * request answers once the run is ended, its connection removed and its room
+   * closed; emptying the sandbox (which can take several seconds) goes on behind it.
+   */
   async end(slug: string, tenantId: string, runId: string, userId: string): Promise<void> {
     const run = await this.mustFind(tenantId, runId);
-    if (await this.endRun(slug, run, 'member')) {
+    if (await this.endRun(slug, run, 'member', { waitForSandbox: false })) {
       await this.record(tenantId, userId, 'practice.run.ended', run.id, { reason: 'member' });
     }
   }
 
   /**
    * End a run: the row first (so the organization can start another at once), then
-   * the sandbox, the connection and the room. Returns false when the run was
+   * the connection, the room and the sandbox. Returns false when the run was
    * already over. The engine state is kept: the debrief is read from it.
    */
-  async endRun(slug: string, run: PracticeRunRow, reason: EndReason): Promise<boolean> {
+  async endRun(slug: string, run: PracticeRunRow, reason: EndReason, opts: { waitForSandbox: boolean } = { waitForSandbox: true }): Promise<boolean> {
     const endedAt = new Date();
     const { count } = await withTenant(this.prisma, run.tenantId, (tx) =>
       tx.practiceRun.updateMany({
@@ -409,7 +420,7 @@ export class PracticeRunsService {
       }),
     );
     if (count !== 1) return false;
-    await this.teardown(slug, run, 'ended');
+    await this.teardown(slug, run, 'ended', opts);
     this.logger.log(`demo ${run.id} ended (${reason})`);
     return true;
   }
@@ -434,11 +445,14 @@ export class PracticeRunsService {
   }
 
   /**
-   * Release everything a run holds. Each step is best effort and independent, so
-   * one that fails does not strand the others; all three are safe to repeat.
+   * Release everything a run holds: its connection (so nothing reads the sandbox
+   * through the product any more), its room (closed, kept as a record), and the
+   * sandbox itself. Each step is best effort and independent, so one that fails
+   * does not strand the others; all three are safe to repeat. The sandbox is last
+   * because it is the slow one and the only one nobody is waiting to see; a
+   * member's End does not wait for it at all.
    */
-  private async teardown(slug: string, run: PracticeRunRow, outcome: 'ended' | 'failed'): Promise<void> {
-    await this.engine.cleanup(practice.scenarioByKey(run.scenarioKey), run, engineStateOf(run));
+  private async teardown(slug: string, run: PracticeRunRow, outcome: 'ended' | 'failed', opts: { waitForSandbox: boolean } = { waitForSandbox: true }): Promise<void> {
     try {
       // Through the store, so this process forgets the connection at once.
       await this.store.remove(run.tenantId, PRACTICE_INTEGRATION, run.connectionId);
@@ -450,6 +464,16 @@ export class PracticeRunsService {
         this.logger.warn(`demo ${run.id}: its room could not be closed: ${errorMessage(error)}`),
       );
     }
+    // `engine.cleanup` never rejects: it logs what it could not remove.
+    const cleaning = this.engine.cleanup(practice.scenarioByKey(run.scenarioKey), run, engineStateOf(run));
+    if (opts.waitForSandbox) {
+      await cleaning;
+      return;
+    }
+    const tracked = cleaning.catch(() => undefined).finally(() => {
+      if (this.cleaning.get(run.id) === tracked) this.cleaning.delete(run.id);
+    });
+    this.cleaning.set(run.id, tracked);
   }
 
   /**
