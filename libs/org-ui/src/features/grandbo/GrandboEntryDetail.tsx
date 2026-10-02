@@ -9,13 +9,14 @@ import { href } from '../../host';
 import { handleLinkClick } from '../../host';
 import { attributionLabel } from '@landfall/warroom-ui';
 import { useGrandboCitations } from './useGrandbo';
+import { incidentLabel } from './mindmap';
 import type { GrandboEntry } from '../../api';
 
 function IncidentLink({ slug, incidentId, incidentDisplayId }: { slug: string; incidentId: string; incidentDisplayId: string }): React.ReactElement {
   const to = href.warroom(slug, incidentId);
   return (
     <a href={to} onClick={(e) => handleLinkClick(e, to)} className="ds-mono">
-      {incidentDisplayId}
+      {incidentLabel(incidentDisplayId)}
     </a>
   );
 }
