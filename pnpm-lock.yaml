@@ -119,6 +119,9 @@ importers:
       '@landfall/auth':
         specifier: workspace:*
         version: link:../../libs/auth
+      '@landfall/brain-vault':
+        specifier: workspace:*
+        version: link:../../libs/brain-vault
       '@landfall/buzz-bridge':
         specifier: workspace:*
         version: link:../../libs/buzz-bridge
@@ -245,6 +248,9 @@ importers:
       argon2:
         specifier: ^0.41.0
         version: 0.41.1
+      fflate:
+        specifier: ^0.8.1
+        version: 0.8.1
       helmet:
         specifier: ^8.0.0
         version: 8.3.0
@@ -559,6 +565,15 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.1
+
+  libs/brain-vault:
+    devDependencies:
+      fflate:
+        specifier: ^0.8.1
+        version: 0.8.1
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.0
 
   libs/buzz-bridge:
     dependencies:
