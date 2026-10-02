@@ -214,10 +214,19 @@ on:
       - .gitignore
   push:
     branches: [dev, main]
-    # No `paths-ignore` here (unlike the `pull_request` trigger above):
-    # push/workflow_dispatch always run the FULL suite regardless of diff
-    # (see the `filter` step below), so a paths-ignore filter would just be a
-    # confusing second gate on top of that, not a cost saving.
+    # The same list as `pull_request` above (2026-10-02). A docs-only PR runs no
+    # check, and its merge then ran every project cold: 42 such merges cost 381
+    # billed minutes in 60 days. A push that does touch code is compared with
+    # the commit it replaced (see the `filter` step), not run in full.
+    paths-ignore:
+      - '**/*.md'
+      - 'specs/**'
+      - 'docs/**'
+      - 'demos/**'
+      - 'pitch/**'
+      - 'Landfall demo build and fixes/**'
+      - LICENSE
+      - .gitignore
   workflow_dispatch:
     inputs:
       full:
@@ -257,6 +266,13 @@ jobs:
     # this job's result. `e2e` has no job in this workflow at all — item 6.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     timeout-minutes: 20
+    env:
+      # Nx 20 keeps its cache index in a local database and, by default, refuses
+      # artifacts that database did not write. Every run here logged
+      # "Unrecognized Cache Artifacts" and ran cold, so the `actions/cache` step
+      # below restored a cache nothing read. This repository is private and
+      # every branch in it is ours, so a restored artifact is trusted.
+      NX_REJECT_UNKNOWN_LOCAL_CACHE: '0'
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -287,14 +303,37 @@ jobs:
         id: filter
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "push or manual dispatch — running everything"
+          # What this run is compared against. A pull request: its base. A push to
+          # dev: the commit dev pointed at before (`github.event.before`), so the
+          # merge re-checks exactly what it changed. Until 2026-10-02 that push
+          # ran every project cold after the PR had already checked them, which
+          # was 28% of the repository's Actions minutes in September 2026. A
+          # manual dispatch, a first push, or a `before` that is not in this
+          # clone still runs everything.
+          BASE=""
+          RANGE=""
+          case "${{ github.event_name }}" in
+            pull_request)
+              BASE="${{ github.event.pull_request.base.sha }}"
+              RANGE="$BASE...HEAD"
+              ;;
+            push)
+              BEFORE="${{ github.event.before }}"
+              if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                BASE="$BEFORE"
+                RANGE="$BASE HEAD"
+              fi
+              ;;
+          esac
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          if [ -z "$BASE" ]; then
+            echo "no base to compare with (manual dispatch or first push): running everything"
             printf 'backend=true\nfrontend=true\ncharts=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          BASE="${{ github.event.pull_request.base.sha }}"
-          CHANGED="$(git diff --name-only "$BASE"...HEAD)"
+          # shellcheck disable=SC2086
+          CHANGED="$(git diff --name-only $RANGE)"
           echo "Changed files:"; echo "$CHANGED" | sed 's/^/  /'
 
           match() { echo "$CHANGED" | grep -qE "$1"; }
@@ -373,9 +412,9 @@ jobs:
       - name: Lint, typecheck, test
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            pnpm nx affected -t lint typecheck test \
-              --base="${{ github.event.pull_request.base.sha }}" --head=HEAD
+          BASE="${{ steps.filter.outputs.base }}"
+          if [ -n "$BASE" ]; then
+            pnpm nx affected -t lint typecheck test --base="$BASE" --head=HEAD
           else
             pnpm nx run-many -t lint typecheck test
           fi
