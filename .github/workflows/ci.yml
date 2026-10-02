@@ -265,13 +265,23 @@ jobs:
     # (header item 5) and runs standalone when someone triggers it, not on
     # this job's result. `e2e` has no job in this workflow at all — item 6.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    timeout-minutes: 20
+    # A cold run of every project took 14 to 20 minutes by October 2026 and the
+    # push to dev after #2316 was cancelled at the old 20 minute limit. A run of
+    # everything is now the exception (a root configuration change, a manual
+    # dispatch), and it has to be able to finish so that it can save the cache.
+    timeout-minutes: 35
     env:
-      # Nx 20 keeps its cache index in a local database and, by default, refuses
-      # artifacts that database did not write. Every run here logged
-      # "Unrecognized Cache Artifacts" and ran cold, so the `actions/cache` step
-      # below restored a cache nothing read. This repository is private and
-      # every branch in it is ours, so a restored artifact is trusted.
+      # Nx 20 keeps its cache index in a database named after the machine, and a
+      # hosted runner is a new machine every time. Every run here logged
+      # "Unrecognized Cache Artifacts" and ran cold: the `actions/cache` step
+      # below restored a cache nothing could read. The file cache Nx used before
+      # has no such database, and with the second variable it accepts an
+      # artifact another runner wrote (checked locally: an artifact marked as
+      # written elsewhere is replayed with both set and refused without). This
+      # repository is private and every branch in it is ours, so a restored
+      # artifact is trusted. Nx 21 removes the file cache: when the workspace
+      # moves to it, this needs a remote cache instead.
+      NX_DB_CACHE: 'false'
       NX_REJECT_UNKNOWN_LOCAL_CACHE: '0'
     outputs:
       backend: ${{ steps.filter.outputs.backend }}

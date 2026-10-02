@@ -39,7 +39,8 @@ What the numbers say:
 | Push to `dev` checks what the merge changed, not everything; docs-only merges run nothing | `ci.yml` | about 1,040 to 1,400 |
 | The duplicate feature-branch workflow is removed | `verify-feature.yml` (deleted) | about 910 |
 | Deploy builds and deploys only the parts the merge reaches; the health check is a step, not a job | `deploy-aws-dev.yml` | about 900 to 1,400 |
-| The restored Nx cache is accepted | `ci.yml` (`NX_REJECT_UNKNOWN_LOCAL_CACHE=0`) | faster re-pushes; not sized |
+| The restored Nx cache is readable: Nx 20's database cache is named after the machine, so CI uses the file cache | `ci.yml` (`NX_DB_CACHE=false`, `NX_REJECT_UNKNOWN_LOCAL_CACHE=0`) | faster re-pushes and faster full runs; not sized |
+| The verify job may run 35 minutes: a cold run of everything took 14 to 20 by October and was being cancelled at 20 | `ci.yml` | none; it lets a full run finish and save the cache |
 | A test that failed CI by one millisecond is fixed | `edge.service.spec.ts` | fewer wasted re-runs |
 
 Expected (an estimate, to be checked against October's billing): from about 6,300 minutes a month
