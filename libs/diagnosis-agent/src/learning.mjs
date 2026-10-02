@@ -106,7 +106,7 @@ Write:
 - "lessons": what the organization now knows about its system. See "What a lesson is" below.
 - "architecture": the resources ("elements") and the "A depends on B" dependencies
   ("relationships", "from" depends on "to") that the admitted claims reveal. "key" is the resource's
-  own name exactly as the findings write it (for example "checkout-api"), and "title" is that same
+  own name exactly as the findings write it (for example "ledger-export"), and "title" is that same
   name: never a description or a display name you made up. Use a known element's key when the
   resource is already known. "type" is one of: service, component, database, cache, queue, table,
   bucket, vendor, external_dependency.
@@ -117,9 +117,11 @@ Write:
 What a lesson is:
 - A lesson is a present-tense, falsifiable statement about how THIS system behaves or fails,
   specific enough that a later incident could confirm it or contradict it.
-  Good: "A database pool size of zero crash-loops checkout-api."
-  Bad (a topic, not a statement): "Impact of DB pool size config change."
-  Bad (advice, not a statement): "Canary gate thresholds should be reviewed."
+  Good: "The ledger-export job stops draining its queue when the archive bucket is unreachable."
+  Bad (a topic, not a statement): "Impact of archive bucket outages."
+  Bad (advice, not a statement): "Export retries should be reviewed."
+  These examples show the form only. They describe a made-up system: never reuse their words,
+  and write every lesson from the admitted claims of this incident alone.
 - Advice, next steps and anything with "should" belong in "recommendations", never in a lesson.
 - "title" is the claim itself in at most 90 characters, not a heading about it. "statement" says the
   same claim in full, with the condition under which it holds.

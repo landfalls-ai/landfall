@@ -57,7 +57,10 @@ test('the system prompt says the record is data, forbids naming a person and for
 // lessons and put a configuration lesson under "response".
 test('the system prompt defines a lesson as a falsifiable statement, sends advice to recommendations and defines the four lenses', () => {
   assert.match(LEARNING_SYSTEM_PROMPT, /present-tense, falsifiable statement/);
-  assert.match(LEARNING_SYSTEM_PROMPT, /A database pool size of zero crash-loops checkout-api\./);
+  assert.match(LEARNING_SYSTEM_PROMPT, /The ledger-export job stops draining its queue when the archive bucket is unreachable\./);
+  // The examples must not describe a system an incident is likely to be about: a model copies them.
+  assert.doesNotMatch(LEARNING_SYSTEM_PROMPT, /checkout-api/);
+  assert.match(LEARNING_SYSTEM_PROMPT, /never reuse their words/);
   assert.match(LEARNING_SYSTEM_PROMPT, /belong in "recommendations", never in a lesson/);
   assert.match(LEARNING_SYSTEM_PROMPT, /at most 90 characters/);
   for (const lens of ['architecture', 'stability', 'continuity', 'response']) assert.match(LEARNING_SYSTEM_PROMPT, new RegExp(`"${lens}": `));
