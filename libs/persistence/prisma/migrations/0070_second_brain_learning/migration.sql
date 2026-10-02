@@ -1,4 +1,4 @@
--- 0070_second_brain_learning — specs/20261002-second-brain-learning-cycle
+-- 0070_second_brain_learning: specs/20261002-second-brain-learning-cycle
 -- (plan.md "core-api", contracts/rest.md).
 --
 -- (0069 is taken by the Demo sandbox feature, built in parallel.)

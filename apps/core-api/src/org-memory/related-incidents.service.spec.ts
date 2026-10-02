@@ -183,7 +183,7 @@ describe('RelatedIncidentsService — related.suggested on agent.run.started (T0
 
 // specs/20261002-second-brain-learning-cycle (FR-025): the brain speaks up
 // when a room opens.
-describe('RelatedIncidentsService — beliefs offered beside the related incidents (FR-025)', () => {
+describe('RelatedIncidentsService: beliefs offered beside the related incidents (FR-025)', () => {
   const PAST_C = 'cccccccc-0000-4000-8000-000000000003';
 
   it('offers up to three beliefs, best first, each with its derived maturity, and records each as offered at room open', async () => {

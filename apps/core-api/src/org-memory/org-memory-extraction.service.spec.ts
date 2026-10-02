@@ -1,4 +1,4 @@
-// org-memory-extraction.service.spec.ts — the reactor that TRIGGERS learning.
+// org-memory-extraction.service.spec.ts: the reactor that TRIGGERS learning.
 // Rewritten for specs/20261002-second-brain-learning-cycle: this service no
 // longer folds claims or appends `memory.proposed`; it claims a close on the
 // timeline and hands it to `OrgLearningService.run`. What the pass learns is
@@ -72,7 +72,7 @@ function harness(opts: { runsReactors?: boolean } = {}): Harness {
 
 beforeEach(() => orgByTenantId.mockClear());
 
-describe('OrgMemoryExtractionService — the trigger of the learning pass', () => {
+describe('OrgMemoryExtractionService: the trigger of the learning pass', () => {
   it('on a resolved status, hands the close to the learning pass with the tenant, the incident and the closing seq', async () => {
     const h = harness();
     h.append('incident.opened', { title: 'declared' });
@@ -128,7 +128,7 @@ describe('OrgMemoryExtractionService — the trigger of the learning pass', () =
   });
 });
 
-describe('OrgMemoryExtractionService — at most one pass per close', () => {
+describe('OrgMemoryExtractionService: at most one pass per close', () => {
   it('a redelivery of the SAME close is a no-op: the marker is already there', async () => {
     const h = harness();
     h.close();

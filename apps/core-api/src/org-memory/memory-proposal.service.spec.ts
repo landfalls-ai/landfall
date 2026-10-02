@@ -259,7 +259,7 @@ describe('MemoryProposalService.foldDecisions — the deliver-new-EventBus compe
 // specs/20261002-second-brain-learning-cycle: the learning pass writes what an
 // incident taught without an accept step, so a finding on an old proposal
 // card may already be in memory when someone accepts it.
-describe('MemoryProposalService — no double write beside a learned lesson (20261002)', () => {
+describe('MemoryProposalService: no double write beside a learned lesson (20261002)', () => {
   it('accepting a fact whose finding an active entry already rests on writes nothing and points the guard row at that entry', async () => {
     const h = harness();
     const proposedSeq = proposeFacts(h, [FACT]);

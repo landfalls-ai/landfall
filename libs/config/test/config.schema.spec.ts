@@ -156,7 +156,7 @@ describe('config.schema — session secret on a deployed environment', () => {
 // default and has no accept step: a deliberate reversal of the 2026-09-21
 // propose-then-accept rule, asserted here so a future reader sees it was a
 // decision, not drift.
-describe('config.schema — the learning pass (20261002, FR-027)', () => {
+describe('config.schema: the learning pass (20261002, FR-027)', () => {
   it('ORG_LEARNING_ENABLED and ORG_LEARNING_USE_MODEL default to "true" and can each be switched off', () => {
     const defaults = validate({ ...BASE_ENV });
     expect(defaults.ORG_LEARNING_ENABLED).toBe('true');

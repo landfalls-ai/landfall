@@ -395,7 +395,7 @@ describe('Org Memory (feature 054)', () => {
   // US5 — conflict detection
   // ---------------------------------------------------------------------------
 
-  describe('US5 — a later incident that disagrees never hides or rewrites the earlier lesson', () => {
+  describe('US5: a later incident that disagrees never hides or rewrites the earlier lesson', () => {
     it('both lessons stay active and readable; learning never moves an entry to conflicted (20261002 FR-012)', async () => {
       const id1 = await openIncident();
       const seq1 = await stageClaimAbout(id1, 'inventory-service', 'inventory-service sync lag traced to database replication delay');

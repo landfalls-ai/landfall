@@ -81,7 +81,7 @@ export class OrgMemoryExtractionService implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     // 20260825-service-extraction-roadmap (design-review F14): ephemeral
-    // deliver-new subscriber — a second subscribing process would run the
+    // deliver-new subscriber: a second subscribing process would run the
     // learning pass TWICE per incident close. Role-gated like the sweeps:
     // unset = legacy (run here), 'none' = the worker owns reactors.
     if (!this.config.runsBackgroundRole('reactors')) {

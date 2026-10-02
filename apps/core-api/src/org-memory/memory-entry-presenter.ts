@@ -197,7 +197,7 @@ export class MemoryEntryPresenter {
   }
 
   private toItem(e: MemoryEntry, stats: BeliefStats, labels: ReadonlyMap<string, IncidentLabel>): MemoryEntryListItem {
-    // Explicit field list, NOT `...e` — `sourceIncidentIds` (raw) is replaced
+    // Explicit field list, NOT `...e`: `sourceIncidentIds` (raw) is replaced
     // by `sourceIncidents` (paired), and `evidence` (raw incident ids) is
     // never part of the list item (research.md R16/S9 of the Grandbo epic).
     return {

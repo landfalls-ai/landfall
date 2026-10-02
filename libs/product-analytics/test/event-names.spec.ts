@@ -71,7 +71,7 @@ describe('event-name drift guard (plan.md Complexity Tracking)', () => {
   // 13 → 15 (2026-08-17): `integration.connected` and `edge_agent.joined`
   // added (activation instrumentation). 15 → 27 (feature 20260921-101054):
   // the twelve war-room chat-context timeline types, each folded by
-  // map-timeline-event.ts. 27 → 28 (20261002-second-brain-learning-cycle):
+  // map-timeline-event.ts. 27 to 28 (20261002-second-brain-learning-cycle):
   // `memory.learned`, the one row the learning pass appends per close.
   it('the lib declares the 28-event server canon', () => {
     expect(server).toHaveLength(28);

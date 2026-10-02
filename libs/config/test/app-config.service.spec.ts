@@ -97,7 +97,7 @@ describe('AppConfigService.chatReaction — addressing policy (20260921-101054)'
 });
 
 // specs/20261002-second-brain-learning-cycle (FR-027).
-describe('AppConfigService.orgLearning — the learning pass (20261002)', () => {
+describe('AppConfigService.orgLearning: the learning pass (20261002)', () => {
   it('is on, with the model, by default: only the literal "false" turns either off', () => {
     expect(makeConfig({}).orgLearning).toEqual({ enabled: true, useModel: true, modelTimeoutMs: 120_000 });
     expect(makeConfig({ ORG_LEARNING_ENABLED: 'true', ORG_LEARNING_USE_MODEL: 'true' }).orgLearning).toMatchObject({ enabled: true, useModel: true });

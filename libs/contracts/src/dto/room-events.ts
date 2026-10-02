@@ -238,7 +238,7 @@ export const RelatedBeliefSchema = z.object({
 });
 export type RelatedBelief = z.infer<typeof RelatedBeliefSchema>;
 
-/** `related.suggested` — at most three candidates from the retriever, and
+/** `related.suggested`: at most three candidates from the retriever, and
  * since 20261002 at most three relevant beliefs beside them (optional, so a
  * row written before that still parses). */
 export const RelatedSuggestedPayloadSchema = z.object({
