@@ -1,7 +1,7 @@
 // mindmap.test.ts: the second brain's map is drawn entirely from what these two
 // functions return, so the tree and the layout are pinned here.
 import type { GrandboEntry } from '../../api';
-import { LAYOUT, ROOT_ID, buildMindMap, findNode, layoutMindMap, linkPath, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
+import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, layoutMindMap, linkPath, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
 
 let n = 0;
 function entry(over: Partial<GrandboEntry>): GrandboEntry {
@@ -49,7 +49,17 @@ describe('buildMindMap', () => {
 
   it('names a subject filed under its incident by the incident display id, not the machine key', () => {
     expect(subjectLabel(entries[4])).toBe('Landfall 166');
-    expect(root.children[3].children[0].label).toBe('Landfall 166');
+    expect(incidentLabel('Landfall 166')).toBe('Landfall 166');
+    // An old incident has no display id and carries its raw id: say so in words.
+    expect(incidentLabel('01a06c20-7487-79b1-8ce8-f51987570dbc')).toBe('Incident 01a06c20');
+  });
+
+  it('hangs thoughts filed under nothing in particular straight off their category', () => {
+    const fromIncidents = root.children[3];
+    expect(fromIncidents.label).toBe('From incidents');
+    expect(fromIncidents.children.map((c) => c.kind)).toEqual(['thought']);
+    expect(fromIncidents.children[0].entry?.id).toBe('misc');
+    expect(pathTo(root, thoughtId('misc')).map((x) => x.label)).toEqual(['Second brain', 'From incidents', 'Edge warning named the wrong layer']);
   });
 
   it('gives each thought its connections: the incidents it came from and the thoughts related to it', () => {

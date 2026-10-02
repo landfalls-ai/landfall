@@ -52,6 +52,13 @@ const categoryId = (c: MemorySubjectType): string => `category:${c}`;
 const subjectId = (c: MemorySubjectType, key: string): string => `subject:${c}:${key}`;
 export const thoughtId = (entryId: string): string => `thought:${entryId}`;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
+
+/** An incident's name as a person would say it. Old incidents have no display id and carry their raw id. */
+export function incidentLabel(displayId: string): string {
+  return UUID.test(displayId) ? `Incident ${displayId.slice(0, 8)}` : displayId;
+}
+
 /**
  * What a subject is called on the map. Entries filed under the incident they came
  * from carry a machine key (`incident-<uuid>`); the incident's display id reads
@@ -59,7 +66,7 @@ export const thoughtId = (entryId: string): string => `thought:${entryId}`;
  */
 export function subjectLabel(entry: GrandboEntry): string {
   if (entry.subjectType === 'other' && /^incident-[0-9a-f-]{8,}/i.test(entry.subjectKey) && entry.sourceIncidents[0]) {
-    return entry.sourceIncidents[0].incidentDisplayId;
+    return incidentLabel(entry.sourceIncidents[0].incidentDisplayId);
   }
   return entry.subjectKey;
 }
@@ -89,7 +96,7 @@ export function relatedThoughts(entry: GrandboEntry, all: readonly GrandboEntry[
 function thoughtNode(entry: GrandboEntry, all: readonly GrandboEntry[]): MapNode {
   const children: MapNode[] = [];
   for (const source of entry.sourceIncidents) {
-    children.push({ id: `incident:${entry.id}:${source.incidentId}`, kind: 'incident', label: source.incidentDisplayId, count: 0, incidentId: source.incidentId, children: [] });
+    children.push({ id: `incident:${entry.id}:${source.incidentId}`, kind: 'incident', label: incidentLabel(source.incidentDisplayId), count: 0, incidentId: source.incidentId, children: [] });
   }
   for (const other of relatedThoughts(entry, all)) {
     // A related thought is a way across the map, not a subtree: focusing it re-centres on that thought.
@@ -104,6 +111,14 @@ export function buildMindMap(entries: readonly GrandboEntry[], rootLabel: string
   for (const category of CATEGORY_ORDER) {
     const inCategory = entries.filter((e) => e.subjectType === category);
     if (inCategory.length === 0) continue;
+    if (category === 'other') {
+      // Thoughts that were filed under nothing in particular carry machine-made
+      // subject keys, one thought each. A level of those is noise: the thoughts
+      // hang straight off the category, newest first.
+      const thoughts = [...inCategory].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((e) => thoughtNode(e, entries));
+      categories.push({ id: categoryId(category), kind: 'category', label: CATEGORY_LABEL[category], count: inCategory.length, category, children: thoughts });
+      continue;
+    }
     const bySubject = new Map<string, GrandboEntry[]>();
     for (const entry of inCategory) {
       const list = bySubject.get(entry.subjectKey) ?? [];
@@ -181,7 +196,7 @@ export interface MindMapLayout {
 
 export const LAYOUT = {
   /** The view is always this big, in map units, so the map never jumps in scale as a person drills. */
-  halfWidth: 430,
+  halfWidth: 446,
   halfHeight: 300,
   ring1: { rx: 192, ry: 118 },
   ring2: { rx: 356, ry: 240 },

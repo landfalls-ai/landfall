@@ -309,7 +309,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
                 {selected ? (
                   <>
                     <span className="ds-label sb-thought-subject">
-                      {CATEGORY_LABEL[selected.subjectType]} · {mapSubjectLabel(selected)}
+                      {selected.subjectType === 'other' ? CATEGORY_LABEL.other : `${CATEGORY_LABEL[selected.subjectType]} · ${mapSubjectLabel(selected)}`}
                     </span>
                     <EntryRow
                       key={selected.id}
