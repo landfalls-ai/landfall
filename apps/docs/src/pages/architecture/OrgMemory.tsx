@@ -250,6 +250,168 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         state.
       </p>
 
+      <h2 id="vault">The vault</h2>
+      <p>
+        The store above stays the single source of truth. The <strong>vault</strong> is one more
+        shape of what it holds: a set of Markdown pages that link to each other, rendered from the
+        store on demand by one function. Two renders of the same state give the same pages, so the
+        three places a vault is read always agree.
+      </p>
+      <div className="flow">
+        <div className="flow-node accent">
+          <div className="fl">One rendering</div>
+          <div className="fn">The brain as pages</div>
+        </div>
+        <div className="flow-node">
+          <div className="fl">Download</div>
+          <div className="fn">An archive you open in Obsidian</div>
+        </div>
+        <div className="flow-node">
+          <div className="fl">Connector</div>
+          <div className="fn">An assistant or a coding agent reads it</div>
+        </div>
+        <div className="flow-node">
+          <div className="fl">Wiki view</div>
+          <div className="fn">Read it inside Landfall</div>
+        </div>
+      </div>
+      <ul>
+        <li>
+          <strong>Download.</strong> On the Company second brain page, <strong>Download for
+          Obsidian</strong> saves one archive. Unpack it, choose &ldquo;Open folder as vault&rdquo;
+          in Obsidian, and start at the page called Start here. It opens with no plugin. Each
+          download is recorded in the audit log.
+        </li>
+        <li>
+          <strong>Connector.</strong> An assistant or a coding agent reads the same pages through
+          four read-only tools. Setup:{' '}
+          <a href="/integrations/manager-connector#second-brain">
+            Connect to the Company second brain
+          </a>
+          .
+        </li>
+        <li>
+          <strong>Wiki view.</strong> The Company second brain has a Wiki view: the pages on the
+          left, one page in the middle with its properties, and on the right what links to it, what
+          it links to and a small graph of its neighbours. Every page has an address you can share.
+        </li>
+      </ul>
+      <figure>
+        <div className="browser-frame">
+          <div className="browser-chrome">
+            <div className="dot3" />
+            <div className="dot3" />
+            <div className="dot3" />
+            <div className="url">Company second brain: Wiki</div>
+          </div>
+          <img
+            src="/images/second-brain/wiki-lesson.jpg"
+            alt="The Wiki view on a lesson page: the page tree on the left with Lessons open, the lesson in the middle with its properties table, and on the right the pages that link to it, the pages it links to and a local graph."
+          />
+        </div>
+        <figcaption>
+          A lesson in the Wiki view. The same page is in the download and is what a connected
+          client reads.
+        </figcaption>
+      </figure>
+
+      <h3 id="vault-layout">The layout</h3>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Where</th>
+              <th>What it holds</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <span className="mono">Start here.md</span>, <span className="mono">index.md</span>
+              </td>
+              <td>Where to begin, and every page with a one-line summary.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">log.md</span>, <span className="mono">health.md</span>
+              </td>
+              <td>
+                What changed, newest first, and what needs a look: contested lessons, lessons
+                resting on withdrawn evidence, old seedlings, improvements open for a long time.
+                The health report is made by rule, with no model.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">AGENTS.md</span>
+              </td>
+              <td>The schema: the layout, the properties and the relation words.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">lessons/</span>
+              </td>
+              <td>
+                One page per lesson: what it says, why, each finding quoted with a link to that
+                quote on the incident&apos;s page, what it is connected to, and how it changed.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">resources/</span>
+              </td>
+              <td>One page per service or data store: what it depends on and the lessons about it.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">incidents/</span>
+              </td>
+              <td>One page per incident with a learning review, each quoted finding as a block a lesson can link to.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">improvements/</span>
+              </td>
+              <td>One page per recommendation, with its source incident and lesson.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">views/</span>, <span className="mono">maps/</span>
+              </td>
+              <td>Table views and an architecture canvas for Obsidian.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">skills/</span>
+              </td>
+              <td>
+                Five short instruction files in the Agent Skills format that teach an agent the
+                layout, how to answer from the brain with citations, how to read the health report,
+                how to run a review, and how to add your notes.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">notes/</span>
+              </td>
+              <td>Yours. Nothing is generated here.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 id="vault-yours">What is generated and what is yours</h3>
+      <p>
+        Everything outside <span className="mono">notes/</span> is generated. The learning pass
+        that runs after an incident is resolved is what writes the wiki, and nobody maintains it by
+        hand. Keep your own notes in <span className="mono">notes/</span> and link them to
+        generated pages. To refresh a downloaded vault, download again and replace the generated
+        folders: page names stay the same while a title does not change, and a page whose title
+        changed keeps its earlier title as an alias, so your links keep working. An edit made to a
+        generated page in Obsidian is lost on the next download. Nothing from a demo room is in the
+        vault.
+      </p>
+
       <h2 id="summary">In one sentence, per signal</h2>
       <div className="table-wrap">
         <table>

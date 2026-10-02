@@ -1,4 +1,5 @@
 import React from 'react';
+import { CodeBlock } from '../../components/CodeBlock';
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
 
@@ -96,6 +97,110 @@ export function ManagerConnectorDoc(): React.ReactElement {
           carries a confidence label, and anything the team later judged wrong is excluded.
         </li>
       </ul>
+
+      <h2 id="second-brain">Connect to the Company second brain</h2>
+      <p>
+        The same connector lets an assistant or a coding agent read the{' '}
+        <a href="/architecture/org-memory#vault">Company second brain</a>: what your organization
+        has learned from its incidents, as pages that link to each other and quote the findings
+        they rest on. A manager asks an assistant what the company knows about a service. An
+        investigator&apos;s coding agent reads the lessons about the code it is about to change.
+        Both read the pages a person reads in the Wiki view and in a downloaded vault.
+      </p>
+      <figure>
+        <div className="browser-frame">
+          <div className="browser-chrome">
+            <div className="dot3" />
+            <div className="dot3" />
+            <div className="dot3" />
+            <div className="url">Company second brain: Connect</div>
+          </div>
+          <img
+            src="/images/second-brain/connect-dialog.jpg"
+            alt="The Connect dialog on the Company second brain page: what a connected client can do, the connector address with a Copy button, three steps for an assistant, and the Claude Code command for a coding agent."
+          />
+        </div>
+        <figcaption>
+          Company second brain, then <strong>Connect</strong>: the address for your organization
+          and the steps, ready to copy.
+        </figcaption>
+      </figure>
+
+      <h3>What the four brain tools do</h3>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Tool</th>
+              <th>What it returns</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <span className="mono">brain_index</span>
+              </td>
+              <td>Every page of the brain with a one-line summary. The place to start.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">brain_search</span>
+              </td>
+              <td>The pages that match a question, each with the passage that matched.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">brain_read</span>
+              </td>
+              <td>
+                One page as Markdown: its properties, its text, the findings it quotes, what it
+                links to and what links to it. A path that does not exist answers with the nearest
+                matches.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">brain_recent_changes</span>
+              </td>
+              <td>What was learned, refined or retired lately, newest first.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        All four are read-only, and a page path is the only handle: no result carries an internal
+        identifier. A client that supports prompts is also offered three of the brain&apos;s
+        skills as prompts (<span className="mono">brain-query</span>,{' '}
+        <span className="mono">brain-health</span>, <span className="mono">brain-review</span>),
+        which tell it to start at the index, cite the page and the quoted finding, and say when the
+        brain does not know. The brain tools need an organization-wide connection. A connection
+        pinned to one incident is refused, like the other organization-wide reads.
+      </p>
+
+      <h3>In your assistant (Claude, ChatGPT)</h3>
+      <ol>
+        <li>Open the assistant&apos;s connector settings and add a custom connector.</li>
+        <li>
+          Paste your organization&apos;s connector address:{' '}
+          <span className="mono">{API_URL}/o/&lt;your-org&gt;/mcp</span>. The Connect dialog shows
+          it with your organization filled in.
+        </li>
+        <li>Sign in to Landfall and approve the connection.</li>
+      </ol>
+
+      <h3>In your coding agent</h3>
+      <ol>
+        <li>In Claude Code, run this command with your organization&apos;s address:</li>
+      </ol>
+      <CodeBlock>{`claude mcp add --transport http landfall ${API_URL}/o/<your-org>/mcp`}</CodeBlock>
+      <ol start={2}>
+        <li>Sign in to Landfall and approve the connection when the agent asks.</li>
+      </ol>
+      <p>
+        Other agents that support remote MCP servers take the same address. Every connection is
+        listed under <strong>Your settings</strong>, <strong>Connected assistants</strong>, where
+        you can revoke it at any time.
+      </p>
 
       <h2>What it can never do</h2>
       <p>
