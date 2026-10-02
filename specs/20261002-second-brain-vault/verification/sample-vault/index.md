@@ -71,6 +71,7 @@ Instructions for an agent working with this vault.
 - [[skills/brain-review/SKILL|brain-review]]: Run a periodic review of the brain.
 - [[skills/brain-notes/SKILL|brain-notes]]: Add a person's own notes.
 
-## Not a page
+## Not listed above
 
 - `.obsidian/types.json`: the type of each property, so Obsidian shows dates as dates and counts as numbers. It carries no workspace state, plugin or theme.
+- 1 redirect page under `lessons/`: a one-line page at an earlier name of a renamed lesson, with `type: redirect`, that links to the lesson. It is not counted as a lesson.

@@ -9,7 +9,7 @@
 import { maskInput, VaultContext } from './context';
 import { renderCanvas, renderSkills, renderTypes, renderViews } from './extras';
 import { renderHealth, renderIndex, renderLog, renderNotesReadme, renderSchema, renderStart } from './meta';
-import { renderImprovement, renderIncident, renderLesson, renderResource } from './pages';
+import { renderImprovement, renderIncident, renderLesson, renderRedirects, renderResource } from './pages';
 import { byText, maskIdentifiers } from './text';
 import type { RenderedVault, RenderOptions, VaultFile, VaultInput, VaultPathIndex } from './types';
 
@@ -19,7 +19,10 @@ import type { RenderedVault, RenderOptions, VaultFile, VaultInput, VaultPathInde
  */
 export function renderVaultIndexed(rawInput: VaultInput, opts: RenderOptions): RenderedVault {
   const omit = opts.ids === 'omit';
-  const ctx = new VaultContext(omit ? maskInput(rawInput) : rawInput, opts);
+  // With ids omitted the input is masked before anything is named, so a page
+  // can get another name than it has in the Wiki view. The unmasked names are
+  // worked out once so that `landfall_url` is written only where it opens a page.
+  const ctx = omit ? new VaultContext(maskInput(rawInput), opts, new VaultContext(rawInput, opts).allPaths()) : new VaultContext(rawInput, opts);
 
   const byPath = (a: VaultFile, b: VaultFile): number => byText(a.path, b.path);
   const lessons = ctx.lessons.map((l) => renderLesson(ctx, l)).sort(byPath);
@@ -27,6 +30,9 @@ export function renderVaultIndexed(rawInput: VaultInput, opts: RenderOptions): R
   const incidents = ctx.incidents.map((i) => renderIncident(ctx, i)).sort(byPath);
   const improvements = ctx.improvements.map((i) => renderImprovement(ctx, i)).sort(byPath);
   const entities = [...lessons, ...resources, ...incidents, ...improvements];
+  // Kept apart from the entities: a redirect page is not listed in the index,
+  // counted as a lesson, or asked "does anything link here" by the health report.
+  const redirects = renderRedirects(ctx).sort(byPath);
 
   const start = renderStart(ctx);
   const schema = renderSchema(ctx);
@@ -34,9 +40,9 @@ export function renderVaultIndexed(rawInput: VaultInput, opts: RenderOptions): R
   const log = renderLog(ctx, entities);
   const rest = [renderNotesReadme(ctx), ...renderViews(), renderCanvas(ctx), ...renderSkills()];
   const config = renderTypes();
-  const index = renderIndex(ctx, [start, schema, log, health, ...entities, ...rest]);
+  const index = renderIndex(ctx, [start, schema, log, health, ...entities, ...rest], redirects.length);
 
-  let files: VaultFile[] = [start, schema, index, log, health, ...entities, ...rest, config];
+  let files: VaultFile[] = [start, schema, index, log, health, ...entities, ...redirects, ...rest, config];
   // Belt and braces for the connector's rule. The input was masked before
   // anything was named, so this pass finds nothing in a correct build; it
   // exists so that one future field cannot put an id into a remote result.

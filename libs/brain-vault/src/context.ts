@@ -85,9 +85,17 @@ export class VaultContext {
 
   private readonly resourceByKey = new Map<string, VaultResource>();
 
-  constructor(input: VaultInput, opts: RenderOptions) {
+  /**
+   * Entity id to the path its page has in the Wiki view (the render WITH
+   * ids). Set only when this render masks identifiers: a masked title can
+   * give a page another name here than it has there.
+   */
+  private readonly viewPath: ReadonlyMap<string, string> | null;
+
+  constructor(input: VaultInput, opts: RenderOptions, viewPath: ReadonlyMap<string, string> | null = null) {
     this.input = input;
     this.includeIds = opts.ids === 'include';
+    this.viewPath = viewPath;
 
     const oldestFirst = <T extends { id: string }>(items: readonly T[], at: (item: T) => string | null | undefined): T[] =>
       [...items].sort((a, b) => byText(at(a) ?? '', at(b) ?? '') || byText(a.id, b.id));
@@ -169,6 +177,23 @@ export class VaultContext {
     const base = this.input.webBaseUrl.replace(/\/+$/, '');
     const query = new URLSearchParams({ org: '1', slug: this.input.org.slug, tab: 'grandbo', view: 'wiki', page: path });
     return `${base}/?${query.toString()}`;
+  }
+
+  /**
+   * `landfall_url` for an entity's page, or null when the page has another
+   * name in the Wiki view. That happens only with identifiers masked: a title
+   * that quotes a request id is masked before the page is named, the Wiki view
+   * names it unmasked, and the unmasked path cannot be written here. No
+   * address is better than one that opens nothing.
+   */
+  pageUrl(id: string, path: string): string | null {
+    if (this.viewPath && this.viewPath.get(id) !== path) return null;
+    return this.url(path);
+  }
+
+  /** Every entity's id and the path of its page in this render. */
+  allPaths(): Map<string, string> {
+    return new Map([...this.lessonPath, ...this.resourcePath, ...this.incidentPath, ...this.improvementPath]);
   }
 
   /** The second brain in Landfall. */

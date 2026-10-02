@@ -1,6 +1,7 @@
 filters:
   and:
     - file.inFolder("lessons")
+    - 'note.type == "lesson"'
 properties:
   file.name:
     displayName: Lesson

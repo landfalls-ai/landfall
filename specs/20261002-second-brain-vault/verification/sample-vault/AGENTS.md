@@ -11,7 +11,7 @@ This vault is the Company second brain of Acme, rendered by Landfall on 2026-10-
 | `index.md` | Every page, one line each, grouped by folder. Start a search here. |
 | `log.md` | What changed, newest first. |
 | `health.md` | A rule-based report of what needs attention. |
-| `lessons/<Title>.md` | One page per lesson the brain holds, retired ones included. |
+| `lessons/<Title>.md` | One page per lesson the brain holds, retired ones included. A renamed lesson also leaves a one-line redirect page at each earlier name. |
 | `resources/<key>.md` | One page per resource: service, component, data store or external dependency. |
 | `incidents/<Display id> <Title>.md` | One page per incident that has a learning review, with its findings quoted. |
 | `improvements/<Title>.md` | One page per tracked recommendation. |
@@ -25,8 +25,8 @@ This vault is the Company second brain of Acme, rendered by Landfall on 2026-10-
 
 - **Generated: never edit.** Every file outside `notes/`. Each download replaces these files, so an edit is lost the next time the vault is refreshed. To change what a lesson says, change it in Landfall (an administrator can correct or retire a lesson), or let the next incident teach the brain.
 - **A person's: `notes/`.** Landfall writes only `notes/README.md` there. Everything else in `notes/` belongs to whoever wrote it and is left alone by a refresh, as long as the generated folders are replaced and `notes/` is kept.
-- **Names are stable.** A page keeps its file name while its title does not change. When a lesson is reworded, its earlier titles are kept in `aliases`, so a link to the old title still resolves.
-- **File names.** The characters `* " \ / < > : | ? # ^ [ ]` become a space, runs of spaces collapse, and a name is at most 120 characters. Two pages that would share a name get ` (2)`, ` (3)`, the oldest keeping the plain name.
+- **Names are stable.** A page keeps its file name while its title does not change. When a lesson is reworded its file is renamed. Its earlier titles are kept in `aliases`, which Obsidian uses for search and link completion, and a one-line page with `type: redirect` is left at each earlier name and links to the lesson. So a link written to the earlier name, for example from `notes/`, opens the redirect page, one step from the lesson. No redirect page is written where another page now has that name, or for an earlier name that carried a ` (2)` suffix. A redirect page is not listed in `index.md`, not counted as a lesson, and filtered out of the table views.
+- **File names.** The characters `* " \ / < > : | ? # ^ [ ]` and the backtick become a space, characters that cannot be seen (direction marks, zero-width characters) are removed, runs of spaces collapse, a trailing `.md` in a title is dropped, and a name is at most 120 characters and 200 bytes. Two pages that would share a name get ` (2)`, ` (3)`, the oldest keeping the plain name.
 
 ## Properties
 
@@ -34,9 +34,9 @@ Properties are flat, and a name has one type across the whole vault. A link insi
 
 | Name | Type | On | Meaning |
 |---|---|---|---|
-| `type` | text | all four | `lesson`, `resource`, `incident` or `improvement`. |
+| `type` | text | all four, redirect pages | `lesson`, `resource`, `incident` or `improvement`. `redirect` on the one-line page left at an earlier name of a renamed lesson. |
 | `title` | text | all four | The page title as Landfall holds it. The file name is derived from it. |
-| `aliases` | aliases | lesson | Earlier titles of the lesson. A link to an earlier title still resolves. |
+| `aliases` | aliases | lesson | Earlier titles of the lesson. Obsidian offers them in search and in link completion. A link written to an earlier name is served by the redirect page left there, not by this property. |
 | `tags` | tags | all four | Nested tags such as `lesson/stability`, `maturity/growing`, `resource/assumed`, `priority/p1`. |
 | `lens` | text | lesson | `architecture`, `stability`, `continuity` or `response`: what kind of thing the lesson is about. |
 | `maturity` | text | lesson | `seedling`, `growing`, `established` or `retired`. See the ladder below. |
@@ -63,7 +63,7 @@ Properties are flat, and a name has one type across the whole vault. A link insi
 | `opened` | date (YYYY-MM-DD) | incident | When the incident opened. |
 | `resolved` | date (YYYY-MM-DD) | incident | When it was resolved. |
 | `landfall_id` | text | all four | Landfall's own id for the thing. Present in a downloaded vault only. |
-| `landfall_url` | text | all four | The address of this page in Landfall. |
+| `landfall_url` | text | all four | The address of this page in Landfall. Left out of a page read over the connector when the page is named differently there (a title that quotes an identifier is masked). |
 | `name` | text | skills | The skill's name (Agent Skills format). |
 | `description` | text | skills | What the skill does and when to use it (Agent Skills format). |
 

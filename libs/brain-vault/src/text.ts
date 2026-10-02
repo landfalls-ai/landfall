@@ -55,8 +55,10 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 /**
  * Incident text made safe to stand inline in a Markdown page, on one line.
  * Escapes what would otherwise change the page's structure: wiki link
- * brackets, comment markers, raw HTML, a trailing block id, and a leading
- * block marker (heading, quote, list, rule, fence).
+ * brackets, comment markers, raw HTML, a trailing block id, a leading block
+ * marker (heading, quote, list, rule, fence), and a leading `[!`, which on
+ * the first line of a blockquote would turn the quote into a callout whose
+ * kind and title the quoted text chose.
  */
 export function mdText(raw: string | null | undefined): string {
   let s = oneLine(raw);
@@ -68,6 +70,7 @@ export function mdText(raw: string | null | undefined): string {
   s = s.replace(/(^|\s)\^(?=[A-Za-z0-9-]+$)/, '$1\\^');
   s = s.replace(/^(\d+)([.)])(\s)/, '$1\\$2$3');
   s = s.replace(/^(#{1,6}(?=\s)|>|[-+*](?=\s)|-{3,}|={3,}|`{3,}|~{3,})/, (m) => `\\${m}`);
+  s = s.replace(/^\[!/, '\\[!');
   return s;
 }
 
@@ -89,9 +92,20 @@ export function propText(raw: string | null | undefined): string {
   return oneLine(raw).replace(/\[{2,}/g, '[').replace(/\]{2,}/g, ']');
 }
 
-/** Text for a wiki link's label: one line, with the three characters a label cannot hold replaced. */
+/** Direction marks and zero-width characters: U+200B to U+200F, U+202A to U+202E, U+2066 to U+2069, U+FEFF. */
+export const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+
+/**
+ * Text for a wiki link's label: one line, with the characters a label cannot
+ * hold replaced. Brackets and the bar would end the label. A backtick would
+ * open inline code, and the link reader blanks inline code before it looks
+ * for links, so one in a label could hide the link itself. Characters nobody
+ * can see are removed, so a label cannot be reordered on screen by a
+ * direction mark. The page's own heading and `title` property keep the title
+ * as it is.
+ */
 export function linkLabel(raw: string): string {
-  return oneLine(raw.replace(/[[\]|]/g, ' '));
+  return oneLine(raw.replace(INVISIBLE, '').replace(/[[\]|`]/g, ' '));
 }
 
 /** A subject or resource key as it is compared: case, spacing and separators folded. */

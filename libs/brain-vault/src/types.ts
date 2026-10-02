@@ -17,6 +17,8 @@ export type PageKind =
   | 'resource'
   | 'incident'
   | 'improvement'
+  /** A small page left at an earlier name of a renamed lesson. It links to the lesson and holds nothing else. */
+  | 'redirect'
   | 'note'
   | 'skill'
   | 'view'

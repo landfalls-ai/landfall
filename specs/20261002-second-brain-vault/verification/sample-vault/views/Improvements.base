@@ -1,6 +1,7 @@
 filters:
   and:
     - file.inFolder("improvements")
+    - 'note.type == "improvement"'
 properties:
   file.name:
     displayName: Improvement

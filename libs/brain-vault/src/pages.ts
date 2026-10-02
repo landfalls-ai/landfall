@@ -3,6 +3,7 @@
 // spec FR-004 and FR-005).
 import type { VaultContext } from './context';
 import { writeFrontmatter, type PropertyValue } from './frontmatter';
+import { sanitizeFileName } from './names';
 import { byText, clip, day, dayTime, duration, mdParagraphs, mdText, oneLine, plural, propText, tagPart } from './text';
 import type { VaultArchitectureEvidence, VaultDependency, VaultFile, VaultImprovement, VaultIncident, VaultLesson, VaultResource } from './types';
 
@@ -14,7 +15,11 @@ function page(properties: Property[], body: string[]): string {
   return `${writeFrontmatter(properties)}\n${body.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`;
 }
 
-/** A blockquote: the quoted paragraphs, then one attribution line. */
+/**
+ * A blockquote: the quoted paragraphs, then one attribution line. Each
+ * paragraph goes through `mdText`, which also escapes a leading `[!`: on the
+ * first line of a blockquote that marker would make the quote a callout.
+ */
 function quoteBlock(quote: string, attribution: string): string[] {
   const out: string[] = [];
   for (const paragraph of mdParagraphs(quote)) {
@@ -85,13 +90,9 @@ export function renderLesson(ctx: VaultContext, lesson: VaultLesson): VaultFile 
   const resource = ctx.resourceForLesson(lesson);
   const lens = lesson.lens ? oneLine(lesson.lens) : '';
 
-  const incidentLinks: string[] = [];
-  for (const source of lesson.sourceIncidents) {
-    const incident = ctx.incidentById.get(source.incidentId);
-    if (!incident) continue;
-    const link = ctx.wiki(ctx.incidentPath.get(incident.id)!, incident.displayId);
-    if (!incidentLinks.includes(link)) incidentLinks.push(link);
-  }
+  // In the order the incidents opened, whatever order the input names them in.
+  const sourceIds = new Set(lesson.sourceIncidents.map((s) => s.incidentId));
+  const incidentLinks = ctx.incidents.filter((i) => sourceIds.has(i.id)).map((i) => ctx.wiki(ctx.incidentPath.get(i.id)!, i.displayId));
 
   const properties: Property[] = [
     ['type', 'lesson'],
@@ -112,7 +113,7 @@ export function renderLesson(ctx: VaultContext, lesson: VaultLesson): VaultFile 
     ['updated', day(lesson.updatedAt)],
     ['last_confirmed', day(lesson.lastConfirmedAt)],
     ['landfall_id', ctx.includeIds ? lesson.id : null],
-    ['landfall_url', ctx.url(path)],
+    ['landfall_url', ctx.pageUrl(lesson.id, path)],
   ];
 
   const body: string[] = [`# ${mdText(title)}`, ''];
@@ -162,7 +163,13 @@ export function renderLesson(ctx: VaultContext, lesson: VaultLesson): VaultFile 
   body.push('## Connected to', '');
   const connections: string[] = [];
   const linked = new Set<string>();
-  for (const link of lesson.links) {
+  // By relation, then the other lesson's title, then its id: the input's own
+  // order can tie (two relations recorded in one pass) and must not show.
+  const otherTitle = (id: string): string => oneLine(ctx.lessonById.get(id)?.title).toLowerCase();
+  const links = [...lesson.links].sort(
+    (a, b) => byText(a.relation, b.relation) || byText(otherTitle(a.lessonId), otherTitle(b.lessonId)) || byText(a.lessonId, b.lessonId) || byText(a.direction, b.direction) || byText(a.reason, b.reason),
+  );
+  for (const link of links) {
     if (!ctx.lessonById.has(link.lessonId)) continue;
     linked.add(`${link.direction}:${link.relation}:${link.lessonId}`);
     const word = (link.direction === 'out' ? RELATION_OUT : RELATION_IN)[link.relation] ?? 'relates to';
@@ -205,6 +212,49 @@ export function renderLesson(ctx: VaultContext, lesson: VaultLesson): VaultFile 
   return { path, content: page(properties, body), kind: 'lesson', title, summary: lessonSummary(lesson) };
 }
 
+// ── redirects ──────────────────────────────────────────────────────────────
+
+/**
+ * One small page at each earlier name of a renamed lesson, so that a link a
+ * person wrote in their own notes to the old name (`[[lessons/Old title]]`)
+ * still opens a page after the vault is downloaded again, and that page links
+ * to the lesson. Obsidian's `aliases` do not do this: they feed search and
+ * link completion, and a link written to a path that no longer exists stays
+ * unresolved.
+ *
+ * A redirect page never takes a name a real page has, and the oldest lesson
+ * wins when two had the same earlier title. An earlier title whose file name
+ * was given a ` (2)` suffix cannot be known from the title and gets no page.
+ */
+export function renderRedirects(ctx: VaultContext): VaultFile[] {
+  const taken = new Set([...ctx.lessonPath.values()].map((path) => path.toLowerCase()));
+  const out: VaultFile[] = [];
+  for (const lesson of ctx.lessons) {
+    const now = oneLine(lesson.title) || 'Untitled';
+    for (const earlier of earlierTitles(lesson)) {
+      const name = sanitizeFileName(earlier, '');
+      if (!name) continue;
+      const path = `lessons/${name}.md`;
+      if (taken.has(path.toLowerCase())) continue;
+      taken.add(path.toLowerCase());
+      out.push({
+        path,
+        kind: 'redirect',
+        title: earlier,
+        summary: clip(`An earlier name of the lesson ${now}.`, SUMMARY_CHARS),
+        content: page(
+          [
+            ['type', 'redirect'],
+            ['title', propText(earlier)],
+          ],
+          [`This lesson was renamed and is now ${ctx.lessonLink(lesson.id)}.`],
+        ),
+      });
+    }
+  }
+  return out;
+}
+
 // ── resources ──────────────────────────────────────────────────────────────
 
 const RESOURCE_TYPE_WORDS: Record<string, string> = {
@@ -215,7 +265,7 @@ const RESOURCE_TYPE_WORDS: Record<string, string> = {
 };
 
 function originWords(origins: readonly string[]): string {
-  const words = origins.map((o) => {
+  const words = [...new Set(origins)].sort(byText).map((o) => {
     if (o === 'incident') return 'incidents';
     if (o === 'document') return 'an uploaded document';
     if (o === 'manual') return 'a person who added it';
@@ -277,7 +327,7 @@ export function renderResource(ctx: VaultContext, resource: VaultResource): Vaul
     ['evidence_count', resource.evidence.length],
     ['updated', day(resource.lastObservedAt)],
     ['landfall_id', ctx.includeIds ? resource.id : null],
-    ['landfall_url', ctx.url(path)],
+    ['landfall_url', ctx.pageUrl(resource.id, path)],
   ];
 
   const body: string[] = [`# ${mdText(title)}`, '', `**Type:** ${mdText(typeWords)}. ${standing(resource)}`, ''];
@@ -351,7 +401,7 @@ export function renderIncident(ctx: VaultContext, incident: VaultIncident): Vaul
     ['resolved', day(incident.resolvedAt)],
     ['updated', day(review.createdAt)],
     ['landfall_id', ctx.includeIds ? incident.id : null],
-    ['landfall_url', ctx.url(path)],
+    ['landfall_url', ctx.pageUrl(incident.id, path)],
   ];
 
   const facts = [
@@ -480,7 +530,7 @@ export function renderImprovement(ctx: VaultContext, improvement: VaultImproveme
     ['created', day(improvement.createdAt)],
     ['updated', day(improvement.statusChangedAt)],
     ['landfall_id', ctx.includeIds ? improvement.id : null],
-    ['landfall_url', ctx.url(path)],
+    ['landfall_url', ctx.pageUrl(improvement.id, path)],
   ];
 
   const body: string[] = [`# ${mdText(title)}`, ''];

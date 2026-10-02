@@ -4,6 +4,7 @@
 // and the Wiki view answer "what links where" from the same bytes a person
 // downloads (contracts/vault.md: three surfaces, one rendering).
 import { parseFrontmatter } from './frontmatter';
+import { sanitizeFileName } from './names';
 import type { VaultChange, VaultFile, WikiLink } from './types';
 
 const WIKI_LINK = /(?<!\\)\[\[([^[\]|#\n]*)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/g;
@@ -50,10 +51,12 @@ export function wikiLinksIn(content: string): WikiLink[] {
 interface Lookup {
   byPath: Map<string, VaultFile>;
   byLowerPath: Map<string, VaultFile>;
-  /** Lower-cased file name without folder or extension, first page wins. */
+  /** Lower-cased file name without folder or extension, first page wins. A redirect page never wins over a real one. */
   byName: Map<string, VaultFile>;
-  /** Lower-cased earlier title, first page wins. */
+  /** Lower-cased earlier title, as it was written and as the file name it had, first page wins. */
   byAlias: Map<string, VaultFile>;
+  /** The path of a redirect page to the path of the page it points at. */
+  redirectTo: Map<string, string>;
 }
 
 const lookups = new WeakMap<readonly VaultFile[], Lookup>();
@@ -66,22 +69,35 @@ function baseName(path: string): string {
 function lookupOf(files: readonly VaultFile[]): Lookup {
   const cached = lookups.get(files);
   if (cached) return cached;
-  const built: Lookup = { byPath: new Map(), byLowerPath: new Map(), byName: new Map(), byAlias: new Map() };
+  const built: Lookup = { byPath: new Map(), byLowerPath: new Map(), byName: new Map(), byAlias: new Map(), redirectTo: new Map() };
   for (const file of files) {
     built.byPath.set(file.path, file);
     if (!built.byLowerPath.has(file.path.toLowerCase())) built.byLowerPath.set(file.path.toLowerCase(), file);
-    if (!isMarkdown(file.path)) continue;
-    const name = baseName(file.path).toLowerCase();
-    if (!built.byName.has(name)) built.byName.set(name, file);
+  }
+  for (const redirect of [false, true]) {
+    for (const file of files) {
+      if (!isMarkdown(file.path) || (file.kind === 'redirect') !== redirect) continue;
+      const name = baseName(file.path).toLowerCase();
+      if (!built.byName.has(name)) built.byName.set(name, file);
+    }
   }
   for (const file of files) {
     if (file.kind !== 'lesson') continue;
     const aliases = parseFrontmatter(file.content).properties['aliases'];
     if (!Array.isArray(aliases)) continue;
     for (const alias of aliases) {
-      const key = alias.trim().toLowerCase();
-      if (key && !built.byAlias.has(key)) built.byAlias.set(key, file);
+      // The title as it was written, and the file name it was given: an old
+      // address holds the second ("Redis: evictions?" was "Redis evictions.md").
+      for (const key of [alias.trim().toLowerCase(), sanitizeFileName(alias, '').toLowerCase()]) {
+        if (key && !built.byAlias.has(key)) built.byAlias.set(key, file);
+      }
     }
+  }
+  for (const file of files) {
+    if (file.kind !== 'redirect') continue;
+    const target = wikiLinksIn(file.content)[0]?.target;
+    const to = target ? (built.byPath.get(`${target}.md`) ?? built.byPath.get(target)) : undefined;
+    if (to && to.kind !== 'redirect') built.redirectTo.set(file.path, to.path);
   }
   lookups.set(files, built);
   return built;
@@ -97,20 +113,33 @@ export function fileForTarget(files: readonly VaultFile[], target: string): Vaul
  * Resolve what a person or a client typed to a page: a path (with or without
  * `.md`, any case), a page's file name alone, or an EARLIER title of a
  * lesson. `redirected` is true only for the last: the page now lives under
- * another name.
+ * another name. A redirect page (the small page the vault leaves at a
+ * lesson's earlier name) is never the answer: the lesson it points at is.
  */
 export function resolvePath(files: readonly VaultFile[], pathOrAlias: string): { path: string; redirected: boolean } | null {
   const wanted = String(pathOrAlias ?? '').trim().replace(/^\/+/, '');
   if (!wanted) return null;
   const lookup = lookupOf(files);
+  const found = (file: VaultFile): { path: string; redirected: boolean } => {
+    const to = lookup.redirectTo.get(file.path);
+    return to ? { path: to, redirected: true } : { path: file.path, redirected: false };
+  };
   const direct = lookup.byPath.get(wanted) ?? lookup.byPath.get(`${wanted}.md`) ?? lookup.byLowerPath.get(wanted.toLowerCase()) ?? lookup.byLowerPath.get(`${wanted.toLowerCase()}.md`);
-  if (direct) return { path: direct.path, redirected: false };
+  if (direct) return found(direct);
+  // An earlier title that held a `/` ("CPU/memory limits") is not a path:
+  // it is tried whole before anything is read as a folder and a name.
+  if (wanted.includes('/')) {
+    const whole = lookup.byAlias.get(wanted.toLowerCase());
+    if (whole) return { path: whole.path, redirected: true };
+  }
   const name = baseName(wanted).trim().toLowerCase();
   if (!name) return null;
   // A bare name (no folder) is how Obsidian's own short links name a page.
   if (!wanted.includes('/')) {
     const named = lookup.byName.get(name);
-    if (named) return { path: named.path, redirected: false };
+    if (named) return found(named);
+    const whole = lookup.byAlias.get(wanted.toLowerCase());
+    if (whole) return { path: whole.path, redirected: true };
   }
   // An earlier title, alone or as the old path under lessons/.
   if (!wanted.includes('/') || wanted.toLowerCase().startsWith('lessons/')) {
@@ -120,11 +149,20 @@ export function resolvePath(files: readonly VaultFile[], pathOrAlias: string): {
   return null;
 }
 
-/** Resolved wiki links between files, Markdown pages only, each pair once, a page's link to itself left out. */
+const linkLists = new WeakMap<readonly VaultFile[], Array<{ from: string; to: string }>>();
+
+/**
+ * Resolved wiki links between files, Markdown pages only, each pair once, a
+ * page's link to itself left out. A redirect page is not a source: its one
+ * link is how it points, not something the brain says. Computed once per
+ * list of files; callers must not change what comes back.
+ */
 export function linksOf(files: readonly VaultFile[]): Array<{ from: string; to: string }> {
+  const cached = linkLists.get(files);
+  if (cached) return cached;
   const out: Array<{ from: string; to: string }> = [];
   for (const file of files) {
-    if (!isMarkdown(file.path)) continue;
+    if (!isMarkdown(file.path) || file.kind === 'redirect') continue;
     const seen = new Set<string>();
     for (const link of wikiLinksIn(file.content)) {
       const target = link.target ? fileForTarget(files, link.target) : null;
@@ -133,6 +171,7 @@ export function linksOf(files: readonly VaultFile[]): Array<{ from: string; to: 
       out.push({ from: file.path, to: target.path });
     }
   }
+  linkLists.set(files, out);
   return out;
 }
 
@@ -153,13 +192,13 @@ export function outgoingOf(files: readonly VaultFile[], path: string): Array<{ p
 
 const backlinkIndexes = new WeakMap<readonly VaultFile[], Map<string, Array<{ path: string; title: string; context: string }>>>();
 
-/** The pages that link to one page, each with the first line that does. */
+/** The pages that link to one page, each with the first line that does. Redirect pages are left out. */
 export function backlinksOf(files: readonly VaultFile[], path: string): Array<{ path: string; title: string; context: string }> {
   let index = backlinkIndexes.get(files);
   if (!index) {
     index = new Map();
     for (const file of files) {
-      if (!isMarkdown(file.path)) continue;
+      if (!isMarkdown(file.path) || file.kind === 'redirect') continue;
       const seen = new Set<string>();
       for (const link of wikiLinksIn(file.content)) {
         const target = link.target ? fileForTarget(files, link.target) : null;
@@ -194,7 +233,7 @@ export function nearestPages(files: readonly VaultFile[], pathOrTitle: string, l
   const wanted = bigrams(baseName(String(pathOrTitle ?? '')));
   if (wanted.size === 0) return [];
   return files
-    .filter((f) => isMarkdown(f.path))
+    .filter((f) => isMarkdown(f.path) && f.kind !== 'redirect')
     .map((f) => ({ file: f, score: Math.max(similarity(wanted, bigrams(baseName(f.path))), similarity(wanted, bigrams(f.title))) }))
     .filter((s) => s.score >= 0.25)
     .sort((a, b) => b.score - a.score || (a.file.path < b.file.path ? -1 : a.file.path > b.file.path ? 1 : 0))

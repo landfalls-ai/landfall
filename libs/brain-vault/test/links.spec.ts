@@ -68,6 +68,52 @@ describe('resolvePath', () => {
     expect(resolvePath(files, 'lessons/checkout slows down after a deploy')).toEqual({ path: STAMPEDE, redirected: true });
   });
 
+  describe('an earlier title that held characters a file name cannot (FR-006)', () => {
+    // Two lessons renamed away from titles whose file names differed from the titles.
+    const input = sampleInput();
+    const renamed = (id: string, title: string, earlier: string): (typeof input.lessons)[number] => ({
+      ...input.lessons[0],
+      id,
+      title,
+      createdAt: '2026-09-28T00:00:00.000Z',
+      sourceIncidents: [],
+      evidence: [],
+      links: [],
+      usedIn: [],
+      history: [{ seq: 1, type: 'memory.entry.revised', actor: 'Learning pass', at: '2026-09-28T00:00:00.000Z', summary: 'Refined.', previous: { title: earlier, summary: 'x' } }],
+    });
+    input.lessons.push(renamed('0199b000-0000-7000-8000-0000000000d1', 'Redis evicts keys when memory is full', 'Redis: evictions under load?'), renamed('0199b000-0000-7000-8000-0000000000d2', 'Limits on CPU and memory', 'CPU/memory limits'));
+    const rendered = renderVault(input, { ids: 'include' });
+    const REDIS = 'lessons/Redis evicts keys when memory is full.md';
+    const LIMITS = 'lessons/Limits on CPU and memory.md';
+    // The aliases alone must carry this: a redirect page is not written when its name is taken.
+    const withoutRedirectPages = rendered.filter((f) => f.kind !== 'redirect');
+
+    it.each([
+      ['with the redirect pages', rendered],
+      ['from the aliases alone', withoutRedirectPages],
+    ])('resolves the old page address, %s', (_, list) => {
+      expect(resolvePath(list, 'lessons/Redis evictions under load.md')).toEqual({ path: REDIS, redirected: true });
+      expect(resolvePath(list, 'lessons/Redis evictions under load')).toEqual({ path: REDIS, redirected: true });
+      expect(resolvePath(list, 'Redis evictions under load')).toEqual({ path: REDIS, redirected: true });
+      expect(resolvePath(list, 'lessons/CPU memory limits.md')).toEqual({ path: LIMITS, redirected: true });
+    });
+
+    it.each([
+      ['with the redirect pages', rendered],
+      ['from the aliases alone', withoutRedirectPages],
+    ])('resolves the earlier title as it was written, a slash in it included, %s', (_, list) => {
+      expect(resolvePath(list, 'Redis: evictions under load?')).toEqual({ path: REDIS, redirected: true });
+      expect(resolvePath(list, 'CPU/memory limits')).toEqual({ path: LIMITS, redirected: true });
+      expect(resolvePath(list, 'cpu/MEMORY limits')).toEqual({ path: LIMITS, redirected: true });
+    });
+
+    it('still reads a real path as a path', () => {
+      expect(resolvePath(rendered, 'resources/checkout-api')).toEqual({ path: 'resources/checkout-api.md', redirected: false });
+      expect(resolvePath(rendered, 'incidents/CPU memory limits')).toBeNull();
+    });
+  });
+
   it('answers null for what does not exist', () => {
     expect(resolvePath(files, 'lessons/No such lesson.md')).toBeNull();
     expect(resolvePath(files, '')).toBeNull();

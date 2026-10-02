@@ -1,6 +1,7 @@
 filters:
   and:
     - file.inFolder("resources")
+    - 'note.type == "resource"'
 properties:
   file.name:
     displayName: Key

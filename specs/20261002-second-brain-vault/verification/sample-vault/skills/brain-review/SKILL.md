@@ -9,7 +9,7 @@ A review answers four questions for a period (a week, a month, or since a given 
 
 ## 1. What was learned
 
-Read `log.md` from the top (over the connector: `brain_recent_changes`). Take the entries inside the period with the action `learned`, `recorded` or `added by a person`, and the `reviewed` entries for incidents. For each new lesson, give its title, its lens, the incident it came from, and one quoted finding.
+Read `log.md` from the top (over the connector: `brain_recent_changes`, which returns the newest entries as data; `brain_read` on `log.md` returns the page in parts). Take the entries inside the period with the action `learned`, `recorded` or `added by a person`, and the `reviewed` entries for incidents. For each new lesson, give its title, its lens, the incident it came from, and one quoted finding.
 
 ## 2. What matured
 

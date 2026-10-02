@@ -187,8 +187,8 @@ function topFolder(path: string): string {
   return slash < 0 ? '' : path.slice(0, slash);
 }
 
-export function renderIndex(ctx: VaultContext, files: readonly VaultFile[]): VaultFile {
-  const listed = files.filter((f) => f.kind !== 'config' && f.path !== 'index.md');
+export function renderIndex(ctx: VaultContext, files: readonly VaultFile[], redirectCount = 0): VaultFile {
+  const listed = files.filter((f) => f.kind !== 'config' && f.kind !== 'redirect' && f.path !== 'index.md');
   const lines: string[] = [
     '# Index',
     '',
@@ -206,7 +206,12 @@ export function renderIndex(ctx: VaultContext, files: readonly VaultFile[]): Vau
     if (inFolder.length === 0) lines.push('Nothing here yet.', '');
     else lines.push(...inFolder.map(entry), '');
   }
-  lines.push('## Not a page', '', '- `.obsidian/types.json`: the type of each property, so Obsidian shows dates as dates and counts as numbers. It carries no workspace state, plugin or theme.');
+  lines.push('## Not listed above', '', '- `.obsidian/types.json`: the type of each property, so Obsidian shows dates as dates and counts as numbers. It carries no workspace state, plugin or theme.');
+  if (redirectCount > 0) {
+    lines.push(
+      `- ${plural(redirectCount, 'redirect page')} under \`lessons/\`: a one-line page at an earlier name of a renamed lesson, with \`type: redirect\`, that links to the lesson. ${redirectCount === 1 ? 'It is' : 'They are'} not counted as ${redirectCount === 1 ? 'a lesson' : 'lessons'}.`,
+    );
+  }
   return file('index.md', 'index', 'Index', `Every page, one line each, grouped by folder. ${plural(listed.length + 1, 'page')}.`, lines);
 }
 
@@ -250,7 +255,7 @@ export function renderStart(ctx: VaultContext): VaultFile {
     '',
     '## What is yours and what is generated',
     '',
-    'Everything outside `notes/` is generated and is replaced the next time you download the vault. Do not edit it: your changes would be lost. Write in `notes/` and link from there to any page. Page names stay the same while a title does not change, and a lesson whose title changed keeps its earlier titles as aliases, so your links keep working.',
+    'Everything outside `notes/` is generated and is replaced the next time you download the vault. Do not edit it: your changes would be lost. Write in `notes/` and link from there to any page. A page keeps its name while its title does not change. When a lesson is reworded its page is renamed, and a one-line redirect page is left at the earlier name that links to the lesson, so a link you wrote to the earlier name still opens a page that leads there.',
     '',
     '## For an agent',
     '',
@@ -262,9 +267,9 @@ export function renderStart(ctx: VaultContext): VaultFile {
 // ── AGENTS.md ──────────────────────────────────────────────────────────────
 
 const PROPERTY_NOTES: Record<string, { on: string; meaning: string }> = {
-  type: { on: 'all four', meaning: '`lesson`, `resource`, `incident` or `improvement`.' },
+  type: { on: 'all four, redirect pages', meaning: '`lesson`, `resource`, `incident` or `improvement`. `redirect` on the one-line page left at an earlier name of a renamed lesson.' },
   title: { on: 'all four', meaning: 'The page title as Landfall holds it. The file name is derived from it.' },
-  aliases: { on: 'lesson', meaning: 'Earlier titles of the lesson. A link to an earlier title still resolves.' },
+  aliases: { on: 'lesson', meaning: 'Earlier titles of the lesson. Obsidian offers them in search and in link completion. A link written to an earlier name is served by the redirect page left there, not by this property.' },
   tags: { on: 'all four', meaning: 'Nested tags such as `lesson/stability`, `maturity/growing`, `resource/assumed`, `priority/p1`.' },
   lens: { on: 'lesson', meaning: '`architecture`, `stability`, `continuity` or `response`: what kind of thing the lesson is about.' },
   maturity: { on: 'lesson', meaning: '`seedling`, `growing`, `established` or `retired`. See the ladder below.' },
@@ -291,7 +296,7 @@ const PROPERTY_NOTES: Record<string, { on: string; meaning: string }> = {
   opened: { on: 'incident', meaning: 'When the incident opened.' },
   resolved: { on: 'incident', meaning: 'When it was resolved.' },
   landfall_id: { on: 'all four', meaning: "Landfall's own id for the thing. Present in a downloaded vault only." },
-  landfall_url: { on: 'all four', meaning: 'The address of this page in Landfall.' },
+  landfall_url: { on: 'all four', meaning: 'The address of this page in Landfall. Left out of a page read over the connector when the page is named differently there (a title that quotes an identifier is masked).' },
   name: { on: 'skills', meaning: "The skill's name (Agent Skills format)." },
   description: { on: 'skills', meaning: 'What the skill does and when to use it (Agent Skills format).' },
 };
@@ -322,7 +327,7 @@ export function renderSchema(ctx: VaultContext): VaultFile {
     '| `index.md` | Every page, one line each, grouped by folder. Start a search here. |',
     '| `log.md` | What changed, newest first. |',
     '| `health.md` | A rule-based report of what needs attention. |',
-    '| `lessons/<Title>.md` | One page per lesson the brain holds, retired ones included. |',
+    '| `lessons/<Title>.md` | One page per lesson the brain holds, retired ones included. A renamed lesson also leaves a one-line redirect page at each earlier name. |',
     '| `resources/<key>.md` | One page per resource: service, component, data store or external dependency. |',
     '| `incidents/<Display id> <Title>.md` | One page per incident that has a learning review, with its findings quoted. |',
     '| `improvements/<Title>.md` | One page per tracked recommendation. |',
@@ -336,8 +341,8 @@ export function renderSchema(ctx: VaultContext): VaultFile {
     '',
     '- **Generated: never edit.** Every file outside `notes/`. Each download replaces these files, so an edit is lost the next time the vault is refreshed. To change what a lesson says, change it in Landfall (an administrator can correct or retire a lesson), or let the next incident teach the brain.',
     '- **A person\'s: `notes/`.** Landfall writes only `notes/README.md` there. Everything else in `notes/` belongs to whoever wrote it and is left alone by a refresh, as long as the generated folders are replaced and `notes/` is kept.',
-    '- **Names are stable.** A page keeps its file name while its title does not change. When a lesson is reworded, its earlier titles are kept in `aliases`, so a link to the old title still resolves.',
-    '- **File names.** The characters `* " \\ / < > : | ? # ^ [ ]` become a space, runs of spaces collapse, and a name is at most 120 characters. Two pages that would share a name get ` (2)`, ` (3)`, the oldest keeping the plain name.',
+    '- **Names are stable.** A page keeps its file name while its title does not change. When a lesson is reworded its file is renamed. Its earlier titles are kept in `aliases`, which Obsidian uses for search and link completion, and a one-line page with `type: redirect` is left at each earlier name and links to the lesson. So a link written to the earlier name, for example from `notes/`, opens the redirect page, one step from the lesson. No redirect page is written where another page now has that name, or for an earlier name that carried a ` (2)` suffix. A redirect page is not listed in `index.md`, not counted as a lesson, and filtered out of the table views.',
+    '- **File names.** The characters `* " \\ / < > : | ? # ^ [ ]` and the backtick become a space, characters that cannot be seen (direction marks, zero-width characters) are removed, runs of spaces collapse, a trailing `.md` in a title is dropped, and a name is at most 120 characters and 200 bytes. Two pages that would share a name get ` (2)`, ` (3)`, the oldest keeping the plain name.',
     '',
     '## Properties',
     '',
@@ -422,7 +427,7 @@ export function renderNotesReadme(ctx: VaultContext): VaultFile {
     '',
     '## Refreshing the vault',
     '',
-    'Download the vault again from Landfall and replace every file and folder except `notes/`. Page names are stable while titles do not change, and a reworded lesson keeps its earlier titles as aliases, so links from your notes keep resolving.',
+    'Download the vault again from Landfall and replace every file and folder except `notes/`. A page keeps its name while its title does not change. A reworded lesson is renamed, and a one-line redirect page is left at its earlier name, so a link from your notes to that name opens a page that links to the lesson. Point the link at the new name when you next edit the note.',
   ];
   return file('notes/README.md', 'note', 'Your own notes', "The folder for people's own notes. Nothing else is generated here.", lines);
 }

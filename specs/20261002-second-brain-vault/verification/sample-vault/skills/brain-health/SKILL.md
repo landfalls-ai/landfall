@@ -20,7 +20,7 @@ description: "Reads the health report of the Company second brain and explains e
 
 ## Steps
 
-1. Read `health.md` (over the connector: `brain_read` with the path `health.md`).
+1. Read `health.md` (over the connector: `brain_read` with the path `health.md`; if the result says `truncated`, read the rest with the `nextOffset` it gives as `offset`).
 2. For each listed page, open it and read why it was picked out: the contradicting lesson, the withdrawn finding, the age.
 3. Report per section: how many items, the two or three that matter most, and the resolution the report names.
 4. Recommend, never act. Retiring or correcting a lesson is done by an administrator in Landfall. Closing an improvement is done by the person who owns it.

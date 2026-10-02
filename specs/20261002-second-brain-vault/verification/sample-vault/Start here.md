@@ -28,7 +28,7 @@ It holds 4 lessons in force and 1 retired, 3 resources, 2 reviewed incidents and
 
 ## What is yours and what is generated
 
-Everything outside `notes/` is generated and is replaced the next time you download the vault. Do not edit it: your changes would be lost. Write in `notes/` and link from there to any page. Page names stay the same while a title does not change, and a lesson whose title changed keeps its earlier titles as aliases, so your links keep working.
+Everything outside `notes/` is generated and is replaced the next time you download the vault. Do not edit it: your changes would be lost. Write in `notes/` and link from there to any page. A page keeps its name while its title does not change. When a lesson is reworded its page is renamed, and a one-line redirect page is left at the earlier name that links to the lesson, so a link you wrote to the earlier name still opens a page that leads there.
 
 ## For an agent
 

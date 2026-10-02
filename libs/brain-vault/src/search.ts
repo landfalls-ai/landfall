@@ -60,7 +60,8 @@ export function searchVault(files: readonly VaultFile[], query: string, limit: n
   const phrase = oneLine(String(query)).toLowerCase();
   const scored: Array<{ file: VaultFile; score: number; text: string }> = [];
   for (const file of files) {
-    if (!isMarkdown(file.path)) continue;
+    // A redirect page holds one line that points at a lesson. The lesson is the result, never the pointer.
+    if (!isMarkdown(file.path) || file.kind === 'redirect') continue;
     const title = file.title.toLowerCase();
     const summary = file.summary.toLowerCase();
     const text = readable(file.content);

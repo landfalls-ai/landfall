@@ -11,4 +11,4 @@ This folder is yours. Landfall generates nothing here except this file, and it n
 
 ## Refreshing the vault
 
-Download the vault again from Landfall and replace every file and folder except `notes/`. Page names are stable while titles do not change, and a reworded lesson keeps its earlier titles as aliases, so links from your notes keep resolving.
+Download the vault again from Landfall and replace every file and folder except `notes/`. A page keeps its name while its title does not change. A reworded lesson is renamed, and a one-line redirect page is left at its earlier name, so a link from your notes to that name opens a page that links to the lesson. Point the link at the new name when you next edit the note.

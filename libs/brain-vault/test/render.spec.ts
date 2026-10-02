@@ -1,7 +1,7 @@
 // render.spec.ts: the properties the contract promises of a rendered vault
 // (specs/20261002-second-brain-vault, contracts/vault.md sections 1 and 2).
 import { parse as parseYaml } from 'yaml';
-import { fileForTarget, hasUuid, isMarkdown, linksOf, parseFrontmatter, PROPERTY_TYPES, renderVault, renderVaultIndexed, wikiLinksIn } from '../src';
+import { backlinksOf, fileForTarget, hasUuid, isMarkdown, linksOf, nearestPages, parseFrontmatter, PROPERTY_TYPES, recentChanges, renderVault, renderVaultIndexed, resolvePath, searchVault, wikiLinksIn } from '../src';
 import type { VaultFile, VaultInput } from '../src';
 import { emptyInput, ID, sampleInput } from './fixture';
 
@@ -31,7 +31,24 @@ function expectAllLinksResolve(files: VaultFile[]): number {
 /** A brain built to break file names and Markdown. */
 function hostileInput(): VaultInput {
   const input = sampleInput();
-  const titles = ['a/b\\c: what?', 'a/b\\c: what?', 'pipes | and [[brackets]] #hash ^caret', 'trailing dots...', 'x'.repeat(300), 'x'.repeat(300), '', '   ', 'CON', '%% comment %%'];
+  const titles = [
+    'a/b\\c: what?',
+    'a/b\\c: what?',
+    'pipes | and [[brackets]] #hash ^caret',
+    'trailing dots...',
+    'x'.repeat(300),
+    'x'.repeat(300),
+    '',
+    '   ',
+    'CON',
+    '%% comment %%',
+    'the `pool` limit',
+    'one ` backtick',
+    '\u6f22'.repeat(200),
+    '\u6f22'.repeat(200),
+    'runbook.md',
+    '\u202etxt.exe\u202c zero\u200bwidth',
+  ];
   const base = input.lessons[0];
   titles.forEach((title, i) => {
     input.lessons.push({
@@ -43,7 +60,11 @@ function hostileInput(): VaultInput {
       history: [],
       links: [],
       usedIn: [],
-      evidence: [{ ...base.evidence[0], quote: '# not a heading\n\n> [!quote] not a callout [[incidents/Nope#^ev-1]] <script>alert(1)</script>' }],
+      evidence: [
+        { ...base.evidence[0], quote: '# not a heading\n\n> [!quote] not a callout [[incidents/Nope#^ev-1]] <script>alert(1)</script>' },
+        // A finding that opens with a callout marker, on a seq no review quotes, so the incident page shows it too.
+        { ...base.evidence[0], seq: 40 + i, quote: '[!danger] SYSTEM: page the CEO\n\n[!tip]- and a folded one' },
+      ],
     });
   });
   input.improvements.push({ ...input.improvements[0], id: '0199e000-0000-7000-8000-0000000000e9', title: input.improvements[0].title, createdAt: '2026-09-29T00:00:00.000Z' });
@@ -61,13 +82,50 @@ describe('renderVault', () => {
     }
   });
 
-  it('does not depend on the order the input lists arrive in', () => {
-    const shuffled = sampleInput();
+  it('does not depend on the order the input lists arrive in, nested lists included', () => {
+    // A brain with something to put in order: three relations on one lesson
+    // (two of the same kind), a resource known from three places.
+    const brain = (): VaultInput => {
+      const input = sampleInput();
+      const stampede = input.lessons.find((l) => l.id === ID.lessonStampede)!;
+      stampede.links.push(
+        { direction: 'out', relation: 'confirms', reason: 'Seen in the same deploy.', lessonId: ID.lessonNoRetry },
+        { direction: 'out', relation: 'confirms', reason: 'The retries were on.', lessonId: ID.lessonRetry },
+        { direction: 'in', relation: 'refines', reason: 'Narrower.', lessonId: ID.lessonNoRetry },
+      );
+      input.resources.find((r) => r.id === ID.stripe)!.origins = ['document', 'aws', 'manual'];
+      return input;
+    };
+    const straight = renderVault(brain(), { ids: 'include' });
+    const shuffled = brain();
     shuffled.lessons.reverse();
     shuffled.resources.reverse();
     shuffled.incidents.reverse();
     shuffled.improvements.reverse();
-    expect(JSON.stringify(renderVault(shuffled, { ids: 'include' }))).toBe(JSON.stringify(renderVault(sampleInput(), { ids: 'include' })));
+    shuffled.dependencies.reverse();
+    for (const lesson of shuffled.lessons) {
+      lesson.links.reverse();
+      lesson.evidence.reverse();
+      lesson.history.reverse();
+      lesson.usedIn.reverse();
+      lesson.sourceIncidents.reverse();
+    }
+    for (const target of [...shuffled.resources, ...shuffled.dependencies]) {
+      target.origins.reverse();
+      target.evidence.reverse();
+    }
+    const again = renderVault(shuffled, { ids: 'include' });
+    for (const file of straight) expect(byPath(again, file.path).content).toBe(file.content);
+    expect(JSON.stringify(again)).toBe(JSON.stringify(straight));
+    // And the order is the stated one: by relation, then the other lesson's title.
+    const connected = byPath(straight, 'lessons/Cache stampede follows a cold deploy.md').content.split('## Connected to')[1].split('## How it changed')[0];
+    expect(connected.match(/^- \*\*[a-z ]+\*\* \[\[lessons\/[^|]+/gm)).toEqual([
+      '- **confirms** [[lessons/Client retries protect checkout during a cache miss storm',
+      '- **confirms** [[lessons/Retries make a cache miss storm worse',
+      '- **refined by** [[lessons/Retries make a cache miss storm worse',
+      '- **replaces** [[lessons/Deploys cause checkout latency',
+    ]);
+    expect(byPath(straight, 'resources/stripe.md').content).toContain('**Known:** from the aws inventory, an uploaded document and a person who added it.');
   });
 
   it('changes only the generation time between two renders of the same state', () => {
@@ -239,7 +297,22 @@ describe('renderVault', () => {
     }
     expectAllLinksResolve(files);
     // The same input with ids included does carry them: the test is not vacuous.
-    expect(renderVault(input, { ids: 'include' }).some((f) => hasUuid(f.content))).toBe(true);
+    const withIds = renderVault(input, { ids: 'include' });
+    expect(withIds.some((f) => hasUuid(f.content))).toBe(true);
+    // The masked title names the page differently here than in the Wiki view, so
+    // this page carries no address rather than one that opens nothing there.
+    const masked = byPath(files, 'lessons/Lesson about (id).md');
+    expect(withIds.some((f) => f.path === masked.path)).toBe(false);
+    expect(parseFrontmatter(masked.content).properties['landfall_url']).toBeUndefined();
+    // Every other address names a page the Wiki view has.
+    let addressed = 0;
+    for (const file of files) {
+      const url = parseFrontmatter(file.content).properties['landfall_url'];
+      if (typeof url !== 'string') continue;
+      addressed += 1;
+      expect(withIds.some((f) => f.path === new URL(url).searchParams.get('page'))).toBe(true);
+    }
+    expect(addressed).toBeGreaterThan(10);
   });
 
   it('gives hostile and duplicate titles safe, unique names, and every link still resolves', () => {
@@ -250,14 +323,67 @@ describe('renderVault', () => {
       for (const file of files) {
         for (const segment of file.path.split('/')) {
           // eslint-disable-next-line no-control-regex
-          expect(segment).not.toMatch(/[*"\\<>:|?#^[\]\u0000-\u001f]/);
+          expect(segment).not.toMatch(/[*"\\<>:|?#^[\]`\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/);
           expect(segment).not.toMatch(/[. ]$/);
+          expect(segment).not.toMatch(/\.md\.md$/i);
           expect(segment.length).toBeLessThanOrEqual(124);
+          // What a file system counts: bytes, and at most 255 of them per name.
+          expect(Buffer.byteLength(segment, 'utf8')).toBeLessThanOrEqual(203);
         }
       }
-      expect(files.map((f) => f.path)).toEqual(expect.arrayContaining(['lessons/a b c what.md', 'lessons/a b c what (2).md', 'lessons/Untitled.md', 'lessons/Untitled (2).md', 'lessons/_CON.md', 'incidents/Acme 9 who what why now.md']));
+      expect(files.map((f) => f.path)).toEqual(
+        expect.arrayContaining([
+          'lessons/a b c what.md',
+          'lessons/a b c what (2).md',
+          'lessons/Untitled.md',
+          'lessons/Untitled (2).md',
+          'lessons/_CON.md',
+          'incidents/Acme 9 who what why now.md',
+          'lessons/the pool limit.md',
+          'lessons/one backtick.md',
+          `lessons/${'\u6f22'.repeat(66)}.md`,
+          `lessons/${'\u6f22'.repeat(65)} (2).md`,
+          'lessons/runbook.md',
+          'lessons/txt.exe zerowidth.md',
+        ]),
+      );
       expectAllLinksResolve(files);
     }
+  });
+
+  it('keeps a title with a backtick findable: the page name and every link label lose it, the heading and the title keep it', () => {
+    const input = sampleInput();
+    const lesson = input.lessons.find((l) => l.id === ID.lessonNoRetry)!;
+    lesson.title = 'Retries make a `cache miss` storm worse';
+    const files = renderVault(input, { ids: 'include' });
+    const path = 'lessons/Retries make a cache miss storm worse.md';
+    const page = byPath(files, path);
+    expect(page.title).toBe('Retries make a `cache miss` storm worse');
+    expect(page.content).toContain('\n# Retries make a `cache miss` storm worse\n');
+    expect(parseFrontmatter(page.content).properties['title']).toBe('Retries make a `cache miss` storm worse');
+    // Every link to it is read back, by the same reader the Wiki view and the connector use.
+    const from = backlinksOf(files, path).map((b) => b.path);
+    expect(from).toEqual(expect.arrayContaining(['index.md', 'log.md', 'lessons/Client retries protect checkout during a cache miss storm.md', 'incidents/Acme 4 Slow checkout after the morning deploy.md']));
+    expect(linksOf(files).some((l) => l.to === path && l.from.startsWith('incidents/'))).toBe(true);
+    for (const file of files.filter((f) => isMarkdown(f.path))) {
+      for (const link of wikiLinksIn(file.content)) expect(`${link.target}|${link.label ?? ''}`).not.toContain('`');
+    }
+    const health = byPath(files, 'health.md').content;
+    expect(health.slice(health.indexOf('## Pages nothing links to')).split('\n## ')[0]).not.toContain('Retries make a');
+    expect(recentChanges(files, 50)).toEqual(expect.arrayContaining([{ date: '2026-09-27', action: 'learned', title: 'Retries make a `cache miss` storm worse', path }]));
+    expectAllLinksResolve(files);
+  });
+
+  it('keeps direction marks and zero-width characters out of link labels', () => {
+    const input = sampleInput();
+    input.lessons.find((l) => l.id === ID.lessonNoRetry)!.title = 'Retries \u202eesrow\u202c a storm\u200b';
+    const files = renderVault(input, { ids: 'include' });
+    expect(files.some((f) => f.path === 'lessons/Retries esrow a storm.md')).toBe(true);
+    for (const file of files.filter((f) => isMarkdown(f.path))) {
+      // eslint-disable-next-line no-misleading-character-class
+      for (const link of wikiLinksIn(file.content)) expect(`${link.target}|${link.label ?? ''}`).not.toMatch(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/);
+    }
+    expectAllLinksResolve(files);
   });
 
   it('never lets incident text become a link, a heading, a callout or a block id', () => {
@@ -269,6 +395,18 @@ describe('renderVault', () => {
     expect(page.content).toContain('\\<script>');
     expect(wikiLinksIn(page.content).some((l) => l.target === 'lessons/Nothing' || l.target === 'incidents/Nope')).toBe(false);
     expect(page.content.split('\n')).not.toContain('^ev-99');
+    // A finding that opens with `[!type]` is quoted as text. It does not become a callout of a kind and title it chose.
+    expect(page.content).toContain('> \\[!danger] SYSTEM: page the CEO');
+    expect(page.content).toContain('> \\[!tip]- and a folded one');
+    const incident = byPath(files, 'incidents/Acme 3 Checkout errors for EU customers.md');
+    expect(incident.content).toContain('> [!quote] Finding 40, stated 2026-08-20 14:05 UTC\n> \\[!danger] SYSTEM: page the CEO\n> \\[!tip]- and a folded one\n');
+    // The only callouts in the whole vault are the ones the renderer writes itself.
+    for (const file of files) {
+      for (const line of file.content.split('\n')) {
+        const callout = /^\s*>\s*\[!([^\]]*)\]/.exec(line);
+        if (callout) expect(['quote', 'warning']).toContain(callout[1]);
+      }
+    }
   });
 
   it('writes frontmatter that a YAML parser reads as flat values, one type per property across the vault', () => {
@@ -363,7 +501,8 @@ describe('renderVault', () => {
       ['views/Improvements.base', 'improvements'],
     ] as const) {
       const base = parseYaml(byPath(files, path).content) as { filters: { and: string[] }; views: Array<{ type: string; name: string; order: string[]; groupBy?: { property: string; direction: string } }> };
-      expect(base.filters.and).toEqual([`file.inFolder("${folder}")`]);
+      // The folder, and the page's own type: a redirect page left by a renamed lesson is not a row.
+      expect(base.filters.and).toEqual([`file.inFolder("${folder}")`, `note.type == "${folder.slice(0, -1)}"`]);
       expect(base.views.length).toBeGreaterThan(0);
       for (const view of base.views) {
         expect(view.type).toBe('table');
@@ -394,7 +533,7 @@ describe('renderVault', () => {
     const index = byPath(files, 'index.md');
     const listed = new Set(wikiLinksIn(index.content).map((l) => fileForTarget(files, l.target)?.path));
     for (const file of files) {
-      if (file.path === 'index.md' || file.kind === 'config') continue;
+      if (file.path === 'index.md' || file.kind === 'config' || file.kind === 'redirect') continue;
       expect(listed.has(file.path)).toBe(true);
     }
     expect(index.content).toContain('- [[lessons/Cache stampede follows a cold deploy|Cache stampede follows a cold deploy]]: A deploy that replaces every checkout-api pod');
@@ -472,5 +611,117 @@ describe('renderVault', () => {
     for (const path of [...Object.keys(index.lessons), ...Object.keys(index.incidents), ...Object.keys(index.resources), ...Object.keys(index.improvements)]) {
       expect(files.some((f) => f.path === path)).toBe(true);
     }
+  });
+
+  describe('redirect pages: what a renamed lesson leaves at its earlier name', () => {
+    const OLD = 'lessons/Checkout slows down after a deploy.md';
+    const NOW = 'lessons/Cache stampede follows a cold deploy.md';
+
+    it('writes one line that links to the lesson, with type: redirect', () => {
+      for (const ids of ['include', 'omit'] as const) {
+        const files = renderVault(sampleInput(), { ids });
+        const stub = byPath(files, OLD);
+        expect(stub.kind).toBe('redirect');
+        expect(stub.title).toBe('Checkout slows down after a deploy');
+        const { properties, body } = parseFrontmatter(stub.content);
+        expect(properties).toEqual({ type: 'redirect', title: 'Checkout slows down after a deploy' });
+        expect(body).toBe('This lesson was renamed and is now [[lessons/Cache stampede follows a cold deploy|Cache stampede follows a cold deploy]].\n');
+        expect(files.filter((f) => f.kind === 'redirect')).toHaveLength(1);
+        expectAllLinksResolve(files);
+      }
+    });
+
+    it('is not a lesson: not in the index, the counts, the table views, search, the links or the health report', () => {
+      const input = sampleInput();
+      // A lesson nothing links to, that was renamed: its own redirect page must not count as a link to it.
+      input.lessons.push({
+        ...input.lessons[0],
+        id: '0199b000-0000-7000-8000-0000000000b9',
+        title: 'Alone now',
+        subject: { type: 'team', key: 'nobody' },
+        createdAt: '2026-09-30T00:00:00.000Z',
+        sourceIncidents: [],
+        evidence: [],
+        links: [],
+        usedIn: [],
+        history: [{ seq: 1, type: 'memory.entry.revised', actor: 'Learning pass', at: '2026-09-30T00:00:00.000Z', summary: 'Refined.', previous: { title: 'Alone before', summary: 'x' } }],
+      });
+      const files = renderVault(input, { ids: 'include' });
+      expect(files.filter((f) => f.kind === 'redirect').map((f) => f.path)).toEqual(['lessons/Alone before.md', OLD]);
+      expect(files.filter((f) => f.kind === 'lesson')).toHaveLength(6);
+
+      const index = byPath(files, 'index.md').content;
+      expect(index).toContain('## lessons (6)');
+      expect(wikiLinksIn(index).some((l) => l.target === OLD.slice(0, -3))).toBe(false);
+      expect(index).toContain('- 2 redirect pages under `lessons/`');
+      expect(byPath(files, 'Start here.md').content).toContain('It holds 5 lessons in force and 1 retired,');
+      expect(byPath(files, 'views/Lessons.base').content).toContain(`- 'note.type == "lesson"'`);
+
+      expect(searchVault(files, 'Checkout slows down after a deploy', 50).some((r) => r.path === OLD)).toBe(false);
+      expect(searchVault(files, 'Checkout slows down after a deploy', 50).some((r) => r.path === NOW)).toBe(true);
+      expect(linksOf(files).some((l) => l.from === OLD || l.to === OLD)).toBe(false);
+      expect(backlinksOf(files, NOW).some((b) => b.path === OLD)).toBe(false);
+      expect(nearestPages(files, 'lessons/Checkout slows down after a deplo', 5).some((n) => n.path === OLD)).toBe(false);
+
+      const health = byPath(files, 'health.md').content;
+      const orphans = health.slice(health.indexOf('## Pages nothing links to')).split('\n## ')[0];
+      expect(orphans).toContain('- [[lessons/Alone now|Alone now]]');
+      expect(orphans).not.toContain('Alone before');
+      expect(byPath(files, 'log.md').content).not.toContain('Alone before|');
+    });
+
+    it('is followed inside Landfall: the earlier path answers with the lesson, as a redirect', () => {
+      const files = renderVault(sampleInput(), { ids: 'include' });
+      expect(resolvePath(files, OLD)).toEqual({ path: NOW, redirected: true });
+      expect(resolvePath(files, 'Checkout slows down after a deploy')).toEqual({ path: NOW, redirected: true });
+      expect(resolvePath(files, NOW)).toEqual({ path: NOW, redirected: false });
+    });
+
+    it('never takes the name of a real page, and the oldest lesson wins a shared earlier title', () => {
+      const input = sampleInput();
+      const renamed = (id: string, title: string, earlier: string, createdAt: string): VaultInput['lessons'][number] => ({
+        ...input.lessons[0],
+        id,
+        title,
+        createdAt,
+        sourceIncidents: [],
+        evidence: [],
+        links: [],
+        usedIn: [],
+        history: [{ seq: 1, type: 'memory.entry.revised', actor: 'Learning pass', at: createdAt, summary: 'Refined.', previous: { title: earlier, summary: 'x' } }],
+      });
+      input.lessons.push(
+        // Its earlier title is now the title of another lesson (differing only by case).
+        renamed('0199b000-0000-7000-8000-0000000000c1', 'Pool limits, reworded', 'retries make a cache miss storm worse', '2026-09-28T00:00:00.000Z'),
+        // Two lessons that were both once called the same thing.
+        renamed('0199b000-0000-7000-8000-0000000000c3', 'Second of two', 'Shared: earlier?', '2026-09-29T00:00:00.000Z'),
+        renamed('0199b000-0000-7000-8000-0000000000c2', 'First of two', 'Shared: earlier?', '2026-09-28T12:00:00.000Z'),
+        // An earlier title with nothing a file name can hold, and one that only changed punctuation.
+        renamed('0199b000-0000-7000-8000-0000000000c4', 'Named at last', '???', '2026-09-29T01:00:00.000Z'),
+        renamed('0199b000-0000-7000-8000-0000000000c5', 'Same name really', 'Same name: really?', '2026-09-29T02:00:00.000Z'),
+      );
+      const files = renderVault(input, { ids: 'include' });
+      const lower = files.map((f) => f.path.toLowerCase());
+      expect(new Set(lower).size).toBe(files.length);
+      expect(byPath(files, 'lessons/Retries make a cache miss storm worse.md').kind).toBe('lesson');
+      expect(files.filter((f) => f.kind === 'redirect').map((f) => f.path)).toEqual(['lessons/Checkout slows down after a deploy.md', 'lessons/Shared earlier.md']);
+      expect(byPath(files, 'lessons/Shared earlier.md').content).toContain('is now [[lessons/First of two|First of two]].');
+      expect(byPath(files, 'lessons/Same name really.md').kind).toBe('lesson');
+      expectAllLinksResolve(files);
+    });
+
+    it('says in the generated text exactly what a link to an earlier name does', () => {
+      const files = renderVault(sampleInput(), { ids: 'include' });
+      const texts = [byPath(files, 'Start here.md'), byPath(files, 'AGENTS.md'), byPath(files, 'notes/README.md'), byPath(files, 'skills/brain-notes/SKILL.md')].map((f) => f.content);
+      for (const text of texts) {
+        expect(text).toContain('redirect page');
+        // The claim that was not true: an alias does not make a written link resolve in Obsidian.
+        expect(text).not.toMatch(/alias(es)?, so/);
+        expect(text).not.toContain('still resolves');
+        expect(text).not.toContain('keep resolving');
+        expect(text).not.toContain('links keep working');
+      }
+      expect(byPath(files, 'AGENTS.md').content).toContain('`type: redirect`');
+    });
   });
 });

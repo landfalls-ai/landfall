@@ -129,11 +129,16 @@ if (failures.length === 0) {
 }
 rmSync(temp, { recursive: true, force: true });
 
-const count = (folder: string): number => onDisk.filter((p) => p.startsWith(`${folder}/`)).length;
+// Counted by what a page IS: a redirect page sits under lessons/ and is not a lesson.
+const count = (kind: string): number => files.filter((f) => f.kind === kind && onDisk.includes(f.path)).length;
+for (const file of files) {
+  const bytes = Math.max(...file.path.split('/').map((segment) => Buffer.byteLength(segment, 'utf8')));
+  if (bytes > 255) fail(`${file.path}: a name of ${bytes} bytes does not fit a file system`);
+}
 process.stdout.write(
   [
     `archive: ${archive.length} bytes, ${files.length} files under ${TOP}/`,
-    `pages: ${count('lessons')} lessons, ${count('resources')} resources, ${count('incidents')} incidents, ${count('improvements')} improvements`,
+    `pages: ${count('lesson')} lessons, ${count('resource')} resources, ${count('incident')} incidents, ${count('improvement')} improvements, ${count('redirect')} redirect page(s)`,
     `links: ${links} wiki links resolve to files on disk, ${blockLinks} of them to an evidence block`,
     `properties: ${pagesWithProperties} pages parse as flat YAML`,
     `canvas: ${canvas.nodes.length} file nodes, ${canvas.edges.length} labelled edge(s)`,

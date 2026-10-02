@@ -9,12 +9,15 @@ import type { VaultFile } from './types';
 
 // ── views/*.base ───────────────────────────────────────────────────────────
 //
-// Kept to the documented core of the Bases syntax: one folder filter, plain
-// property names, table views, one `groupBy`. Nothing here depends on a plugin.
+// Kept to the documented core of the Bases syntax: a folder filter and a
+// filter on the page's `type` (so the one-line redirect page a renamed lesson
+// leaves behind is not a row), plain property names, table views, one
+// `groupBy`. Nothing here depends on a plugin.
 
 const LESSONS_BASE = `filters:
   and:
     - file.inFolder("lessons")
+    - 'note.type == "lesson"'
 properties:
   file.name:
     displayName: Lesson
@@ -77,6 +80,7 @@ views:
 const RESOURCES_BASE = `filters:
   and:
     - file.inFolder("resources")
+    - 'note.type == "resource"'
 properties:
   file.name:
     displayName: Key
@@ -124,6 +128,7 @@ views:
 const IMPROVEMENTS_BASE = `filters:
   and:
     - file.inFolder("improvements")
+    - 'note.type == "improvement"'
 properties:
   file.name:
     displayName: Improvement
@@ -332,7 +337,7 @@ const SKILLS: Skill[] = [
       '',
       '## Folders',
       '',
-      '- `lessons/`: one page per lesson. The statement, why the brain believes it, each finding quoted, its relations and its history.',
+      '- `lessons/`: one page per lesson. The statement, why the brain believes it, each finding quoted, its relations and its history. A page with `type: redirect` is only a pointer left at an earlier name of a renamed lesson: follow its link.',
       '- `resources/`: one page per service, component, data store or external dependency, with what it depends on and what depends on it.',
       '- `incidents/`: one page per incident that has a learning review. The findings other pages cite are quoted here, each under a block id `^ev-<seq>`.',
       '- `improvements/`: one page per recommendation a review made.',
@@ -368,10 +373,10 @@ const SKILLS: Skill[] = [
       '',
       '## Steps',
       '',
-      '1. **Start at the index.** Read `index.md` (over the connector: `brain_index`). Pick pages by name. For a service, look under `resources/` first, then at the lessons listed on its page.',
+      '1. **Start at the index.** Read `index.md`. Over the connector call `brain_index`: it answers with the top-level pages and, for each folder, how many pages it holds and the first few. To list one folder, pass `folder` (for example `lessons`), and pass the `nextOffset` it returns as `offset` for the following part. Pick pages by name. For a service, look under `resources/` first, then at the lessons listed on its page.',
       '2. **Search when the index is not enough.** Search for the service name, the symptom, or the vendor (over the connector: `brain_search`). A match in a title ranks above a match in the text.',
-      '3. **Read the page, then follow its links.** A lesson links the resource it is about, the incidents it rests on, and the lessons it confirms, refines, contradicts or replaces. Read a contested lesson together with the one that disputes it.',
-      '4. **Check the evidence.** Under "Why the brain believes this", each finding is quoted with a link to the exact quote on the incident page. Follow one link to confirm the quote says what the lesson claims.',
+      '3. **Read the page, then follow its links.** A lesson links the resource it is about, the incidents it rests on, and the lessons it confirms, refines, contradicts or replaces. Read a contested lesson together with the one that disputes it. Over the connector a long page comes in parts: when `brain_read` says `truncated`, call it again with the `nextOffset` it gives as `offset`.',
+      '4. **Check the evidence.** Under "Why the brain believes this", each finding is quoted with a link to the exact quote on the incident page. Follow one link to confirm the quote says what the lesson claims. Over the connector, pass the link target as the path, block id included (`incidents/<page name>#^ev-<seq>`): the result says whether the block is there and quotes it.',
       '5. **Answer with citations.** For each claim give the page path and quote the finding, for example: `lessons/Cache stampede follows a cold deploy` says so, resting on "p99 latency rose 40 seconds after the deploy" (Acme 3, finding 5).',
       '',
       '## Rules',
@@ -407,7 +412,7 @@ const SKILLS: Skill[] = [
       '',
       '## Steps',
       '',
-      '1. Read `health.md` (over the connector: `brain_read` with the path `health.md`).',
+      '1. Read `health.md` (over the connector: `brain_read` with the path `health.md`; if the result says `truncated`, read the rest with the `nextOffset` it gives as `offset`).',
       '2. For each listed page, open it and read why it was picked out: the contradicting lesson, the withdrawn finding, the age.',
       '3. Report per section: how many items, the two or three that matter most, and the resolution the report names.',
       '4. Recommend, never act. Retiring or correcting a lesson is done by an administrator in Landfall. Closing an improvement is done by the person who owns it.',
@@ -430,7 +435,7 @@ const SKILLS: Skill[] = [
       '',
       '## 1. What was learned',
       '',
-      'Read `log.md` from the top (over the connector: `brain_recent_changes`). Take the entries inside the period with the action `learned`, `recorded` or `added by a person`, and the `reviewed` entries for incidents. For each new lesson, give its title, its lens, the incident it came from, and one quoted finding.',
+      'Read `log.md` from the top (over the connector: `brain_recent_changes`, which returns the newest entries as data; `brain_read` on `log.md` returns the page in parts). Take the entries inside the period with the action `learned`, `recorded` or `added by a person`, and the `reviewed` entries for incidents. For each new lesson, give its title, its lens, the incident it came from, and one quoted finding.',
       '',
       '## 2. What matured',
       '',
@@ -469,7 +474,7 @@ const SKILLS: Skill[] = [
       '',
       '## Refreshing',
       '',
-      'To refresh, download the vault again and replace everything except `notes/`. Names of generated pages are stable while titles do not change. A reworded lesson keeps its earlier titles as aliases, so a link to the old title still opens the lesson.',
+      'To refresh, download the vault again and replace everything except `notes/`. Names of generated pages are stable while titles do not change. A reworded lesson is renamed, and a one-line redirect page is left at its earlier name that links to the lesson, so a link to the old name opens that page. When you meet such a link in a note, point it at the new name.',
       '',
       '## A good note',
       '',
