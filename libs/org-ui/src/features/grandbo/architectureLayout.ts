@@ -36,17 +36,22 @@ export function pictureType(type: string): PictureNodeType {
 export const PICTURE = {
   /** Past this many resources the picture shows the best-evidenced ones and their neighbours. */
   cap: 40,
-  nodeWidth: 172,
-  nodeHeight: 38,
-  columnGap: 68,
-  rowGap: 14,
+  nodeWidth: 150,
+  nodeHeight: 36,
+  columnGap: 60,
+  rowGap: 12,
   padX: 14,
   padY: 14,
   /** A layer taller than this wraps into a second column beside it. */
   maxRows: 9,
   /** Room between the connected picture and the grid of unconnected resources. */
   looseGap: 44,
-  maxChars: 17,
+  maxChars: 15,
+  /**
+   * The picture shrinks to fit its box down to this scale and no further: past
+   * it the labels stop being readable, so the box scrolls sideways instead.
+   */
+  minScale: 0.78,
 } as const;
 
 export interface PictureFilters {
@@ -216,6 +221,7 @@ export function layerNodes(ids: readonly string[], edges: ReadonlyArray<{ from: 
 }
 
 const r1 = (v: number): string => v.toFixed(1);
+const LABEL_LIFT = 10;
 
 function edgePath(from: PlacedPictureNode, to: PlacedPictureNode): { path: string; labelX: number; labelY: number } {
   const sx = from.x + from.width / 2;
@@ -226,8 +232,9 @@ function edgePath(from: PlacedPictureNode, to: PlacedPictureNode): { path: strin
     const bend = Math.max(24, (tx - sx) / 2);
     return {
       path: `M${r1(sx)} ${r1(sy)} C${r1(sx + bend)} ${r1(sy)} ${r1(tx - bend)} ${r1(to.y)} ${r1(tx)} ${r1(to.y)}`,
+      // Just above the middle of the line, so the words never sit on the arrow.
       labelX: (sx + tx) / 2,
-      labelY: (sy + to.y) / 2,
+      labelY: (sy + to.y) / 2 - LABEL_LIFT,
     };
   }
   // The target is in the same column or to the left (a cycle, or a wrapped layer):
@@ -237,8 +244,13 @@ function edgePath(from: PlacedPictureNode, to: PlacedPictureNode): { path: strin
   return {
     path: `M${r1(sx)} ${r1(sy)} C${r1(reach)} ${r1(sy)} ${r1(reach)} ${r1(to.y)} ${r1(tx)} ${r1(to.y)}`,
     labelX: reach - 8,
-    labelY: (sy + to.y) / 2,
+    labelY: (sy + to.y) / 2 - LABEL_LIFT,
   };
+}
+
+/** True when an edge has to loop back: its target is not in a column to the right. */
+function loopsBack(from: PlacedPictureNode, to: PlacedPictureNode): boolean {
+  return to.x - to.width / 2 <= from.x + from.width / 2;
 }
 
 export function layoutPicture(nodes: readonly PictureNode[], edges: readonly PictureEdge[]): PictureLayout {
@@ -271,8 +283,7 @@ export function layoutPicture(nodes: readonly PictureNode[], edges: readonly Pic
   const tallest = columns.reduce((m, c) => Math.max(m, c.length), 0);
   const connectedHeight = tallest > 0 ? tallest * rowStep - P.rowGap : 0;
   const looseColumns = Math.max(columns.length, Math.min(4, Math.max(1, loose.length)));
-  // Room on the right for an edge that loops back.
-  const width = P.padX * 2 + Math.max(columns.length, loose.length > 0 ? looseColumns : 0, 1) * step - P.columnGap + (columns.length > 0 ? P.columnGap * 0.5 : 0);
+  const baseWidth = P.padX * 2 + Math.max(columns.length, loose.length > 0 ? looseColumns : 0, 1) * step - P.columnGap;
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const placed = new Map<string, PlacedPictureNode>();
@@ -305,9 +316,10 @@ export function layoutPicture(nodes: readonly PictureNode[], edges: readonly Pic
   const looseHeight = looseRows > 0 ? looseRows * rowStep - P.rowGap : 0;
   const height = loose.length === 0 ? P.padY * 2 + connectedHeight : looseStart + looseHeight + P.padY;
 
-  const placedEdges: PlacedPictureEdge[] = live
-    .map((edge) => ({ edge, ...edgePath(placed.get(edge.from) as PlacedPictureNode, placed.get(edge.to) as PlacedPictureNode) }))
-    .sort((a, b) => cmp(a.edge.id, b.edge.id));
+  const ends = (edge: PictureEdge): [PlacedPictureNode, PlacedPictureNode] => [placed.get(edge.from) as PlacedPictureNode, placed.get(edge.to) as PlacedPictureNode];
+  const placedEdges: PlacedPictureEdge[] = live.map((edge) => ({ edge, ...edgePath(...ends(edge)) })).sort((a, b) => cmp(a.edge.id, b.edge.id));
+  // Room on the right only when some edge loops back (a cycle, or a wrapped layer).
+  const width = baseWidth + (live.some((edge) => loopsBack(...ends(edge))) ? P.columnGap * 0.5 : 0);
 
   return {
     // Reading order for the keyboard: column by column, top to bottom, then the grid.

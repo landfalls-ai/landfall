@@ -51,6 +51,15 @@ export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, 
   // A new focus starts on its first page.
   React.useEffect(() => setPage(0), [focus.id]);
 
+  // On a narrow screen the map keeps a readable size and scrolls inside its own
+  // box. The focus is always drawn at the centre, so the box starts centred on
+  // it: before this a phone opened the map on its empty left edge.
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (el && el.scrollWidth > el.clientWidth) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+  }, [focus.id]);
+
   const layout = React.useMemo(() => layoutMindMap(focus, page), [focus, page]);
   const trail = pathTo(root, focus.id);
   const byId = new Map(layout.nodes.map((p) => [p.node.id, p]));
@@ -104,7 +113,7 @@ export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, 
         )}
       </nav>
 
-      <div className="sb-map-scroll">
+      <div className="sb-map-scroll" ref={scrollRef}>
         <svg
           className="sb-map"
           viewBox={`${-layout.halfWidth} ${-layout.halfHeight} ${layout.halfWidth * 2} ${layout.halfHeight * 2}`}

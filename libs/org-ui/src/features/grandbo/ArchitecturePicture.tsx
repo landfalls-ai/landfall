@@ -157,7 +157,7 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
   }
 
   return (
-    <div className="sb-layout">
+    <div className="sb-layout sb-layout--arch">
       <div className="sb-map-wrap">
         <div className="sb-arch-filters" role="group" aria-label="Filter the picture">
           {PICTURE_TYPES.map((t) => (
@@ -195,8 +195,9 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
           <div className="sb-map-scroll">
             <svg
               className="sb-arch"
-              width={layout.width}
-              height={layout.height}
+              // Drawn at its own size when there is room; shrinks to fit a narrower
+              // box, down to the scale where labels stay readable, then scrolls.
+              style={{ maxWidth: layout.width, minWidth: Math.round(layout.width * PICTURE.minScale) }}
               viewBox={`0 0 ${layout.width} ${layout.height}`}
               role="group"
               aria-label={`Architecture picture: ${plural(layout.nodes.length, 'resource', 'resources')} and ${plural(layout.edges.length, 'dependency', 'dependencies')}${filtering ? ', filtered' : ''}.`}

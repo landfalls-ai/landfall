@@ -818,7 +818,14 @@ input.sb-arch-search:focus-visible {
 .sb-arch {
   display: block;
   margin: 0 auto;
-  max-width: none;
+  width: 100%;
+  height: auto;
+}
+/* The picture gets the room; its why panel is a little narrower than the map's. */
+@media (min-width: 1101px) {
+  .sb-layout--arch {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  }
 }
 .sb-arch-node,
 .sb-arch-edge {
