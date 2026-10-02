@@ -120,6 +120,7 @@ const HISTORY_LABEL: Record<string, string> = {
   'memory.entry.superseded': 'Replaced',
   'memory.entry.linked': 'Connected',
   'memory.entry.evidence_withdrawn': 'Evidence withdrawn',
+  'memory.entry.reinstated': 'Back in force',
   'memory.entry.corrected': 'Corrected by a person',
   'memory.entry.downgraded': 'Retired',
   'memory.entry.deleted': 'Deleted',
