@@ -64,6 +64,9 @@ describe('<BeliefWhyView> for a learned lesson', () => {
     expect(html).toContain('Before this change it read');
     expect(html).toContain('checkout-api restarts in a loop.');
     expect(html).toContain('by the second brain');
+    // One row's actor is "Learning pass": it reads the same, never under that name.
+    expect((html.match(/by the second brain/g) ?? []).length).toBe(4);
+    expect(html).not.toContain('Learning pass');
     // A machine event name never reaches the page.
     expect(html).not.toContain('memory.entry.');
   });
@@ -90,7 +93,7 @@ describe('<BeliefWhyView> for a learned lesson', () => {
   });
 
   it('carries no em dash and no arrow', () => {
-    expect(html).not.toMatch(/[—→←]/);
+    expect(html).not.toMatch(/[\u2013\u2014\u2190\u2192]/);
   });
 });
 

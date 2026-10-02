@@ -11,10 +11,20 @@
 // so a reader is two clicks from why the brain holds something.
 //
 // `LearningReviewView` is pure, for the string-rendered tests.
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { handleLinkClick, href } from '../../host';
-import { getIncidentLearningReview, type EvidenceRef, type IncidentLearning, type LearningReview, type Lens, type ReviewLesson, type ReviewStatement } from '../../api';
+import { Button } from '@landfall/warroom-ui';
+import {
+  getIncidentLearningReview,
+  type EvidenceRef,
+  type IncidentLearning,
+  type LearningEmptyReason,
+  type LearningReview,
+  type Lens,
+  type ReviewLesson,
+  type ReviewStatement,
+} from '../../api';
 import { SkeletonLines } from '../org/apiErrors';
 import { PICTURE_TYPE_LABEL, pictureType } from './architectureLayout';
 import {
@@ -33,7 +43,20 @@ import './second-brain.css';
 
 export const REVIEW_NONE = 'This incident has not been resolved yet. The second brain learns from it once it is.';
 export const REVIEW_PENDING = 'The second brain is still learning from this incident. It usually takes a couple of minutes; this section fills in by itself.';
-export const REVIEW_EMPTY = 'The learning pass ran and had nothing to learn from: no finding was admitted to the shared context.';
+/** Asked for a while and still not done: a quiet line and a way to ask again. */
+export const REVIEW_STALLED = 'The second brain has not finished learning from this incident yet.';
+
+/** Why a closed incident taught nothing, by the reason the server gives. Absent reads as nothing admitted. */
+export const REVIEW_EMPTY_COPY: Record<LearningEmptyReason, string> = {
+  demo: 'The second brain does not learn from demo rooms.',
+  disabled: 'Learning is switched off for this deployment.',
+  'before-feature': 'This incident was closed before the second brain started learning by itself.',
+  'nothing-admitted': 'Nothing was admitted in this room, so there was nothing to learn from.',
+};
+
+export function emptyCopy(reason: LearningEmptyReason | string | null | undefined): string {
+  return (reason && REVIEW_EMPTY_COPY[reason as LearningEmptyReason]) || REVIEW_EMPTY_COPY['nothing-admitted'];
+}
 export const REVIEW_FAILED = 'The learning review could not be loaded.';
 export const REVIEW_FALLBACK_NOTE = 'No model drew conclusions here; these are the findings as they were admitted.';
 
@@ -184,7 +207,7 @@ function ReviewBody({ slug, review }: { slug: string; review: LearningReview }):
                   <div className="doc-meta-value">{figure}</div>
                 ) : (
                   <div className="doc-meta-value lr-missing" aria-label="not recorded" title="Not recorded for this incident">
-                    –
+                    -
                   </div>
                 )}
               </div>
@@ -303,9 +326,15 @@ export interface LearningReviewViewProps {
   learning?: IncidentLearning;
   isLoading?: boolean;
   error?: unknown;
+  /** Still pending after the polling window: stop saying it fills in by itself. */
+  stalled?: boolean;
+  /** Ask once more and start a new polling window. Without it the stalled line has no button. */
+  onCheckAgain?: () => void;
+  /** True while that ask is in flight. */
+  checking?: boolean;
 }
 
-export function LearningReviewView({ slug, learning, isLoading = false, error }: LearningReviewViewProps): React.ReactElement {
+export function LearningReviewView({ slug, learning, isLoading = false, error, stalled = false, onCheckAgain, checking = false }: LearningReviewViewProps): React.ReactElement {
   const status = learning?.status;
   return (
     <section className="lr" aria-label="Learning review" data-testid="learning-review" data-status={status ?? (isLoading ? 'loading' : error ? 'failed' : 'none')}>
@@ -323,12 +352,21 @@ export function LearningReviewView({ slug, learning, isLoading = false, error }:
         <p className="doc-prose">{REVIEW_FAILED}</p>
       ) : status === 'complete' && learning?.review ? (
         <ReviewBody slug={slug} review={learning.review} />
+      ) : status === 'pending' && stalled ? (
+        <div className="lr-stalled">
+          <p className="doc-prose">{REVIEW_STALLED}</p>
+          {onCheckAgain && (
+            <Button small disabled={checking} onClick={onCheckAgain}>
+              {checking ? 'Checking' : 'Check again'}
+            </Button>
+          )}
+        </div>
       ) : status === 'pending' ? (
         <p className="doc-prose" role="status">
           {REVIEW_PENDING}
         </p>
       ) : status === 'empty' ? (
-        <p className="doc-prose">{REVIEW_EMPTY}</p>
+        <p className="doc-prose">{emptyCopy(learning?.reason)}</p>
       ) : (
         <p className="doc-prose">{REVIEW_NONE}</p>
       )}
@@ -338,15 +376,52 @@ export function LearningReviewView({ slug, learning, isLoading = false, error }:
 
 /** How often a pending review is asked for again. */
 export const REVIEW_PENDING_REFETCH_MS = 15_000;
+/** How long a pending review is polled before the section stops and offers "Check again". */
+export const REVIEW_POLL_WINDOW_MS = 5 * 60_000;
+
+/**
+ * The polling rule, as a pure function: ask again only while the review is
+ * pending AND the window is still open. A pass that never finishes (a worker
+ * that was down at the close, a deployment with learning off) must not leave an
+ * open postmortem asking every 15 seconds for as long as the tab lives.
+ */
+export function pollInterval(status: IncidentLearning['status'] | undefined, now: number, deadline: number): number | false {
+  return status === 'pending' && now < deadline ? REVIEW_PENDING_REFETCH_MS : false;
+}
 
 /** Loads the incident's learning review and draws {@link LearningReviewView}. */
 export function LearningReviewSection({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
-  const { data, isLoading, error } = useQuery({
+  // The window opens at mount and again on "Check again".
+  const [deadline, setDeadline] = useState(() => Date.now() + REVIEW_POLL_WINDOW_MS);
+  const [stalled, setStalled] = useState(false);
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['learning-review', slug, incident],
     queryFn: () => getIncidentLearningReview(slug, incident),
-    // The pass takes a couple of minutes after a close: keep asking while it runs, then stop.
-    refetchInterval: (query) => (query.state.data?.status === 'pending' ? REVIEW_PENDING_REFETCH_MS : false),
+    // The pass takes a couple of minutes after a close: keep asking while it runs, for at most the window.
+    refetchInterval: (query) => pollInterval(query.state.data?.status, Date.now(), deadline),
     retry: false,
   });
-  return <LearningReviewView slug={slug} learning={data} isLoading={isLoading} error={error} />;
+  const pending = data?.status === 'pending';
+
+  // An unchanged "pending" answer does not re-render, so the end of the window
+  // is its own timer: when it fires, the section says so and offers the button.
+  useEffect(() => {
+    if (!pending) return undefined;
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      setStalled(true);
+      return undefined;
+    }
+    setStalled(false);
+    const timer = setTimeout(() => setStalled(true), left);
+    return () => clearTimeout(timer);
+  }, [pending, deadline]);
+
+  const checkAgain = (): void => {
+    setDeadline(Date.now() + REVIEW_POLL_WINDOW_MS);
+    setStalled(false);
+    void refetch();
+  };
+
+  return <LearningReviewView slug={slug} learning={data} isLoading={isLoading} error={error} stalled={pending && stalled} onCheckAgain={checkAgain} checking={isFetching} />;
 }

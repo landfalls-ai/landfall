@@ -41,7 +41,7 @@ export interface MemoryEntry {
 /** The Grandbo member-facing entries route's shape — `sourceIncidents` is
  * paired (not the bare `sourceIncidentIds` the admin route still returns),
  * and `createdByName` is present only on a manually-created entry. Never
- * `createdByUserId` — that stays server-side only (research.md R13).
+ * `createdByUserId`: that stays server-side only (research.md R13).
  *
  * Feature 20261002-second-brain-learning-cycle (contracts/rest.md section 1):
  * the route now also sends what the brain knows about each thought (kind,

@@ -6,12 +6,17 @@ import type { IncidentLearning, LearningReview } from '../../api';
 import {
   LearningReviewSection,
   LearningReviewView,
-  REVIEW_EMPTY,
+  REVIEW_EMPTY_COPY,
   REVIEW_FAILED,
   REVIEW_FALLBACK_NOTE,
   REVIEW_NONE,
   REVIEW_PENDING,
+  REVIEW_PENDING_REFETCH_MS,
+  REVIEW_POLL_WINDOW_MS,
+  REVIEW_STALLED,
   droppedNote,
+  emptyCopy,
+  pollInterval,
 } from './LearningReviewSection';
 import { CANARY, INC_47, OLD_CANARY, POOL, REVIEW } from './learning.fixtures';
 
@@ -32,9 +37,30 @@ describe('<LearningReviewView> status handling', () => {
     expect(html).toContain('role="status"');
   });
 
-  it('empty: the pass ran and had nothing admitted to learn from', () => {
-    const html = renderToStaticMarkup(<LearningReviewView slug="acme" learning={{ status: 'empty' }} />);
-    expect(html).toContain(REVIEW_EMPTY);
+  it('empty: says why, from the reason the server gives', () => {
+    const say = (reason?: 'demo' | 'disabled' | 'before-feature' | 'nothing-admitted'): string =>
+      renderToStaticMarkup(<LearningReviewView slug="acme" learning={{ status: 'empty', reason }} />);
+    expect(say('demo')).toContain('The second brain does not learn from demo rooms.');
+    expect(say('disabled')).toContain('Learning is switched off for this deployment.');
+    expect(say('before-feature')).toContain('This incident was closed before the second brain started learning by itself.');
+    expect(say('nothing-admitted')).toContain('Nothing was admitted in this room, so there was nothing to learn from.');
+    // A server that sends no reason, or one this page does not know: nothing admitted.
+    expect(say()).toContain(REVIEW_EMPTY_COPY['nothing-admitted']);
+    expect(emptyCopy('something-new')).toBe(REVIEW_EMPTY_COPY['nothing-admitted']);
+    expect(emptyCopy(null)).toBe(REVIEW_EMPTY_COPY['nothing-admitted']);
+  });
+
+  it('pending past the polling window: a quiet line and a "Check again" button', () => {
+    const html = renderToStaticMarkup(<LearningReviewView slug="acme" learning={{ status: 'pending' }} stalled onCheckAgain={() => undefined} />);
+    expect(html).toContain(REVIEW_STALLED);
+    expect(html).toMatch(/<button[^>]*>Check again<\/button>/);
+    // It no longer claims to fill in by itself.
+    expect(html).not.toContain(REVIEW_PENDING);
+    // While the ask is in flight the button says so and cannot be pressed twice.
+    const checking = renderToStaticMarkup(<LearningReviewView slug="acme" learning={{ status: 'pending' }} stalled onCheckAgain={() => undefined} checking />);
+    expect(checking).toMatch(/<button[^>]*disabled=""[^>]*>Checking<\/button>/);
+    // A review that arrived is shown, stalled or not.
+    expect(renderToStaticMarkup(<LearningReviewView slug="acme" learning={REVIEW} stalled />)).toContain('How we got here');
   });
 
   it('loading is a skeleton; a failure is one quiet line, never a raw code or a sign-in prompt', () => {
@@ -84,7 +110,7 @@ describe('<LearningReviewView> complete', () => {
     expect(timings).toContain('>2 min<');
     expect(timings).toContain('>11 min<');
     expect(timings).toContain('>27 min<');
-    expect(timings).toMatch(/aria-label="not recorded"[^>]*>–</);
+    expect(timings).toMatch(/aria-label="not recorded"[^>]*>-</);
     expect((timings.match(/class="doc-meta-cell"/g) ?? []).length).toBe(4);
   });
 
@@ -140,7 +166,7 @@ describe('<LearningReviewView> complete', () => {
   });
 
   it('carries no em dash and no arrow', () => {
-    expect(html).not.toMatch(/[—→←]/);
+    expect(html).not.toMatch(/[\u2013\u2014\u2190\u2192]/);
   });
 });
 
@@ -176,6 +202,26 @@ describe('<LearningReviewView> fallback and sparse reviews', () => {
     expect((html.match(/aria-label="not recorded"/g) ?? []).length).toBe(4);
     // A lesson that was not written (no entry) has a title and no link.
     expect(html).toContain(`<span class="lr-card-title">${POOL.title}</span>`);
+  });
+});
+
+describe('pollInterval (the polling is capped)', () => {
+  const start = 1_000_000;
+  const deadline = start + REVIEW_POLL_WINDOW_MS;
+
+  it('asks again every 15 seconds while pending, for five minutes', () => {
+    expect(REVIEW_POLL_WINDOW_MS).toBe(5 * 60_000);
+    expect(pollInterval('pending', start, deadline)).toBe(REVIEW_PENDING_REFETCH_MS);
+    expect(pollInterval('pending', deadline - 1, deadline)).toBe(REVIEW_PENDING_REFETCH_MS);
+  });
+
+  it('stops at the end of the window, however long the review stays pending', () => {
+    expect(pollInterval('pending', deadline, deadline)).toBe(false);
+    expect(pollInterval('pending', deadline + 60 * 60_000, deadline)).toBe(false);
+  });
+
+  it('never polls a review that is not pending', () => {
+    for (const status of ['none', 'empty', 'complete', undefined] as const) expect(pollInterval(status, start, deadline)).toBe(false);
   });
 });
 

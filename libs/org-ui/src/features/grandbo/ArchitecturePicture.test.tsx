@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ArchitecturePicture, ArchitecturePictureGraph, edgeSentence, nodeSentence } from './ArchitecturePicture';
-import { ASSUMED_NOTE, ArchitectureWhyView, KNOWN_NOTE, architectureHistoryLabel, originLabel } from './ArchitectureWhyPanel';
+import { ASSUMED_NOTE, ArchitectureWhyView, KNOWN_NOTE, architectureHistoryLabel, groupEvidence, originLabel } from './ArchitectureWhyPanel';
 import { EDGE_CHECKOUT_DB, INC_41, PICTURE, WHY_EDGE, WHY_ELEMENT } from './learning.fixtures';
 
 function render(el: ReactElement, seed?: (client: QueryClient) => void): string {
@@ -51,6 +51,15 @@ describe('<ArchitecturePictureGraph>', () => {
     expect(html).toMatch(/<text class="sb-arch-node-text"[^>]*>web-frontend<\/text><\/g>/);
   });
 
+  it('draws a name in full when it fits, and keeps the whole name in the tooltip', () => {
+    expect(html).toMatch(/<title>Orders Archive Database, data store\. Known\.<\/title>/);
+    expect(html).toMatch(/<text class="sb-arch-node-text"[^>]*>Orders Archive Database<\/text>/);
+    const long = { ...PICTURE.nodes[0], id: 'long', key: 'long', title: 'Checkout API Service for the European storefront' };
+    const out = render(<ArchitecturePictureGraph slug="acme" picture={{ nodes: [long], edges: [] }} />);
+    expect(out).toContain('<title>Checkout API Service for the European storefront, service. Known.</title>');
+    expect(out).toMatch(/<text class="sb-arch-node-text"[^>]*>Checkout API Service for th…<\/text>/);
+  });
+
   it('resources and dependencies are focusable buttons', () => {
     expect((html.match(/role="button" tabindex="0" aria-pressed="false"/g) ?? []).length).toBe(16);
   });
@@ -71,7 +80,7 @@ describe('<ArchitecturePictureGraph>', () => {
   });
 
   it('carries no em dash and no arrow character', () => {
-    expect(html).not.toMatch(/[—→←]/);
+    expect(html).not.toMatch(/[\u2013\u2014\u2190\u2192]/);
   });
 });
 
@@ -148,7 +157,14 @@ describe('<ArchitectureWhyView>', () => {
     expect(html).toContain('>Dependency<');
     expect(html).toContain('Assumed from incidents');
     expect(html).toContain(ASSUMED_NOTE);
-    expect((html.match(/<blockquote>/g) ?? []).length).toBe(2);
+    // Three quotes from two incidents. The server repeats the reasoning on every
+    // row; it is printed once per incident, with that incident's quotes under it.
+    expect((html.match(/<blockquote>/g) ?? []).length).toBe(3);
+    expect((html.match(/data-testid="evidence-group"/g) ?? []).length).toBe(2);
+    expect((html.match(/Order writes go straight from checkout-api to payments-db\./g) ?? []).length).toBe(1);
+    expect(html).toMatch(/Order writes go straight[^<]*<\/p><figure class="sb-quote"><blockquote>[^<]*time out against payments-db[^<]*<\/blockquote><blockquote>[^<]*no connections from checkout-api[^<]*<\/blockquote><figcaption/);
+    // Newest incident first.
+    expect(html.indexOf('Order writes go straight')).toBeLessThan(html.indexOf('checkout-api holds a connection pool'));
     expect(html).toContain('checkout-api holds a connection pool to payments-db and cannot become ready without it.');
     expect(html).toContain(`incident=${INC_41.incidentId}`);
     expect(html).toContain('ACME-41: Checkout 5xx after a config change');
@@ -202,6 +218,20 @@ describe('words', () => {
     const titles = new Map(PICTURE.nodes.map((n) => [n.id, n.title]));
     expect(edgeSentence(PICTURE.edges[0], titles)).toBe('web-frontend depends on checkout-api. Known.');
   });
+  it('groups evidence rows by incident and reasoning, newest incident first, quotes in timeline order', () => {
+    const groups = groupEvidence(WHY_EDGE.evidence);
+    expect(groups.map((g) => [g.incidentDisplayId, g.quotes.map((q) => q.seq)])).toEqual([
+      ['ACME-47', [15, 17]],
+      ['ACME-41', [18]],
+    ]);
+    expect(groups[0].at).toBe('2026-09-28T15:54:00.000Z');
+    // The same incident with a different reasoning is its own group; a repeated row is one quote.
+    const row = WHY_EDGE.evidence[0];
+    expect(groupEvidence([row, row, { ...row, seq: 30, reasoning: 'Another reading.' }])).toHaveLength(2);
+    expect(groupEvidence([row, row])[0].quotes).toHaveLength(1);
+    expect(groupEvidence([])).toEqual([]);
+  });
+
   it('origins and history kinds read as words', () => {
     expect(originLabel('aws')).toBe('Cloud account (AWS)');
     expect(originLabel('some_new-origin')).toBe('Some new origin');

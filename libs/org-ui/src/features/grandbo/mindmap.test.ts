@@ -1,7 +1,7 @@
 // mindmap.test.ts: the second brain's map is drawn entirely from what these two
 // functions return, so the tree and the layout are pinned here.
 import type { GrandboEntry } from '../../api';
-import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, layoutMindMap, linkPath, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
+import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, layoutMindMap, linkPath, listGroupLabel, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
 
 let n = 0;
 function entry(over: Partial<GrandboEntry>): GrandboEntry {
@@ -250,5 +250,41 @@ describe('maturity and real links (feature 20261002-second-brain-learning-cycle)
     expect(relatedThoughts(replaced, [replaced, shared, seedling]).map((e) => e.id)).toEqual(['seed', 'shared']);
     // And it reads the same from the other side.
     expect(relatedThoughts(seedling, [replaced, shared, seedling]).map((e) => e.id)).toEqual(['old']);
+  });
+});
+
+describe('listGroupLabel (the list names a subject the way the map does)', () => {
+  const UUID = '01a0fca6-72c8-73c3-99f5-f74fefc9bcf6';
+
+  it('a thought filed under its incident reads "From an incident" with the incident name, never the machine key', () => {
+    const named = entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [INCIDENT_A] });
+    expect(listGroupLabel(named)).toBe('From an incident: Landfall 166');
+    // The same name the map gives that subject.
+    expect(listGroupLabel(named)).toContain(subjectLabel(named));
+  });
+
+  it('an old incident with no display id is named by a short id, not the whole one', () => {
+    const old = entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [{ incidentId: UUID, incidentDisplayId: UUID }] });
+    expect(listGroupLabel(old)).toBe('From an incident: Incident 01a0fca6');
+  });
+
+  it('with no source incident on record it is just "From an incident"', () => {
+    expect(listGroupLabel(entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [] }))).toBe('From an incident');
+  });
+
+  it('no heading ever carries a raw id', () => {
+    const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+    const cases = [
+      entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [] }),
+      entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [{ incidentId: UUID, incidentDisplayId: UUID }] }),
+      entry({ subjectType: 'other', subjectKey: UUID }),
+      entry({ subjectType: 'service', subjectKey: `svc-${UUID}` }),
+    ];
+    for (const e of cases) expect(listGroupLabel(e)).not.toMatch(uuid);
+  });
+
+  it('every other subject keeps its kind and name', () => {
+    expect(listGroupLabel(entry({ subjectType: 'service', subjectKey: 'checkout-api' }))).toBe('service: checkout-api');
+    expect(listGroupLabel(entry({ subjectType: 'other', subjectKey: 'release-process' }))).toBe('Other: release-process');
   });
 });

@@ -212,8 +212,17 @@ export interface LearningReview {
  */
 export interface IncidentLearning {
   status: 'none' | 'pending' | 'complete' | 'empty';
+  /** Why there is nothing, beside `status: 'empty'`. Optional: absent reads as `nothing-admitted`. */
+  reason?: LearningEmptyReason;
   review?: LearningReview;
 }
+
+/**
+ * `demo`: the room was a demo or practice room. `disabled`: learning is off
+ * for the deployment. `before-feature`: the incident closed before the brain
+ * learned by itself. `nothing-admitted`: no finding reached the shared context.
+ */
+export type LearningEmptyReason = 'demo' | 'disabled' | 'before-feature' | 'nothing-admitted';
 
 export async function getIncidentLearningReview(slug: string, incidentId: string): Promise<IncidentLearning> {
   return fetchJson(`${incidentPath(slug, incidentId)}/learning`);

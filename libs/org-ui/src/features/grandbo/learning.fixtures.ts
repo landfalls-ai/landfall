@@ -159,7 +159,29 @@ export const OLD_CANARY: GrandboEntry = {
   lastConfirmedAt: '2026-09-12T10:40:00.000Z',
 };
 
-export const ENTRIES: GrandboEntry[] = [POOL, CANARY, ACQUIRER, DEPENDS, NAT, OLD_CANARY];
+/** Filed under the incident it came from: its subject is a machine key, which no heading may print. */
+export const FROM_INCIDENT: GrandboEntry = {
+  ...base,
+  id: '019fb74a-aaaa-7f40-92ca-d30af26ff707',
+  subjectType: 'other',
+  subjectKey: `incident-${INC_44.incidentId}`,
+  tags: ['paging'],
+  title: 'The first page went to the wrong rotation',
+  summary: 'The payments alert paged the platform rotation, and the payments on-call joined eleven minutes later.',
+  sourceIncidents: [INC_44],
+  kind: 'lesson',
+  lens: 'response',
+  maturity: 'seedling',
+  corroborations: 1,
+  uses: { total: 0, helped: 0, wrong: 0 },
+  contested: false,
+  evidenceCount: 1,
+  humanCorrected: false,
+  supersededBy: null,
+  lastConfirmedAt: '2026-09-20T09:12:00.000Z',
+};
+
+export const ENTRIES: GrandboEntry[] = [POOL, CANARY, ACQUIRER, DEPENDS, NAT, OLD_CANARY, FROM_INCIDENT];
 
 export const POOL_DETAIL: MemoryEntryDetail = {
   entry: POOL,
@@ -201,7 +223,7 @@ export const POOL_DETAIL: MemoryEntryDetail = {
   ],
   history: [
     { seq: 1, type: 'memory.entry.created', actor: 'system', at: '2026-09-12T10:40:00.000Z', summary: 'Learned from ACME-41.', ...INC_41 },
-    { seq: 2, type: 'memory.entry.corroborated', actor: 'system', at: '2026-09-20T09:30:00.000Z', summary: 'ACME-44 showed the same thing.', ...INC_44 },
+    { seq: 2, type: 'memory.entry.corroborated', actor: 'Learning pass', at: '2026-09-20T09:30:00.000Z', summary: 'ACME-44 showed the same thing.', ...INC_44 },
     {
       seq: 3,
       type: 'memory.entry.revised',
@@ -277,7 +299,7 @@ export const PICTURE: ArchitecturePictureView = {
     node('el-cache', 'data_store', 'session-cache', ['incident'], 1),
     node('el-acquirer', 'external_dependency', 'card-acquirer', ['incident'], 1),
     node('el-nat', 'component', 'nat-gateway', ['document'], 0),
-    node('el-archive', 'data_store', 'orders-archive', ['document'], 0),
+    node('el-archive', 'data_store', 'Orders Archive Database', ['document'], 0),
   ],
   edges: [
     edge('rel-web-checkout', 'el-web', 'el-checkout', ['aws'], 0),
@@ -309,6 +331,15 @@ export const WHY_EDGE: ArchitectureWhy = {
       quote: 'Order writes from checkout-api time out against payments-db while the pool is empty.',
       reasoning: 'Order writes go straight from checkout-api to payments-db.',
       at: '2026-09-28T15:52:00.000Z',
+    },
+    // The server sends one row per quote; a second quote of the same observation repeats its reasoning.
+    {
+      ...INC_47,
+      incidentTitle: 'Checkout errors after a canary deploy',
+      seq: 17,
+      quote: 'payments-db shows no connections from checkout-api between 15:44 and 15:51.',
+      reasoning: 'Order writes go straight from checkout-api to payments-db.',
+      at: '2026-09-28T15:54:00.000Z',
     },
   ],
   sources: [],

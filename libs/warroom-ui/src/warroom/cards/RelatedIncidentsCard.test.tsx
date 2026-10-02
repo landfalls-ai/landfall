@@ -85,7 +85,7 @@ describe('RelatedIncidentsCard (FR-029)', () => {
 
 // Feature 20261002-second-brain-learning-cycle (FR-025): when a room opens the
 // second brain offers up to three lessons it already holds, on this same card.
-describe('RelatedIncidentsCard — lessons the second brain offers (contracts/rest.md section 5)', () => {
+describe('RelatedIncidentsCard: lessons the second brain offers (contracts/rest.md section 5)', () => {
   const BELIEFS = [
     { entryId: 'e-pool', title: 'A connection pool of zero crash-loops checkout-api', summary: 'Readiness fails until the setting is reverted.', maturity: 'established', corroborations: 3 },
     { entryId: 'e-canary', title: 'The canary gate only checks global 5xx', summary: 'A regional failure passes.', maturity: 'seedling', corroborations: 1 },

@@ -1,4 +1,4 @@
-// MemoryProposalCard — the BODY of a `memory.proposed` row. The caller
+// MemoryProposalCard: the BODY of a `memory.proposed` row. The caller
 // (messageRenderers.tsx) wraps it in `AgentRow`, the shared agent-row anatomy
 // every card uses.
 //
@@ -32,7 +32,7 @@ export const PROPOSAL_HEADLINE = 'Proposed for the second brain';
 export const PROPOSAL_REPLACED_NOTE = 'Proposals were replaced by self-learning: the second brain now learns from a resolved incident by itself. Nothing here needs a decision.';
 
 /** The server stamps `displayName` from the profile, falling back to the
- * email — the local part reads as a name, the domain does not (#1305). A
+ * email: the local part reads as a name, the domain does not (#1305). A
  * small local copy rather than an import from `messageRenderers.tsx`, which
  * itself renders this card (avoiding a module cycle between the two). */
 function friendlyName(name: string | undefined): string {
@@ -73,7 +73,7 @@ function FactBlock({ fact, decision }: { fact: MemoryFact; decision?: MemoryDeci
 export interface MemoryProposalCardProps {
   /** 1..3, per contracts/events.md's `MemoryProposedPayload`. */
   facts: MemoryFact[];
-  /** factKey → the decision recorded for it at the time. */
+  /** By factKey: the decision recorded for it at the time. */
   decisions?: Map<string, MemoryDecisionInfo>;
 }
 

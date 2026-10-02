@@ -13,7 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { orgHost } from '../../host';
 import type { GrandboEntry } from '../../api';
 import { GrandboPage, SECOND_BRAIN_VIEWS, ThoughtRow, statusTone, viewFromQuery } from './GrandboPage';
-import { CANARY, ENTRIES, IMPROVEMENTS, NAT, OLD_CANARY, PICTURE, POOL, POOL_DETAIL } from './learning.fixtures';
+import { CANARY, ENTRIES, FROM_INCIDENT, IMPROVEMENTS, NAT, OLD_CANARY, PICTURE, POOL, POOL_DETAIL } from './learning.fixtures';
 
 jest.mock('../../api', () => ({
   listVisibleMemoryEntries: jest.fn().mockResolvedValue({ entries: [], canAdminister: false }),
@@ -110,13 +110,18 @@ describe('GrandboPage', () => {
   it('the list shows each thought with its maturity, lens, incident count and contested mark', () => {
     const html = page({ view: 'list' }, withEntries());
     expect(html).toMatch(/aria-pressed="true">List</);
-    expect((html.match(/data-testid="thought-row"/g) ?? []).length).toBe(5);
+    expect((html.match(/data-testid="thought-row"/g) ?? []).length).toBe(6);
     expect(html).toContain('>Established<');
     expect(html).toContain('>Seedling<');
     expect(html).toContain('>Stability<');
     expect(html).toContain('3 incidents');
     expect(html).toContain('added by hand');
     expect((html.match(/>contested</g) ?? []).length).toBe(1);
+    // A thought filed under its incident is headed by that incident's name, never its machine key.
+    expect(html).toContain('>From an incident: ACME-44</span>');
+    expect(html).toContain(FROM_INCIDENT.title);
+    expect(html).not.toContain(FROM_INCIDENT.subjectKey);
+    expect(html).not.toMatch(/sb-group-label">[^<]*[0-9a-f]{8}-[0-9a-f]{4}-/i);
     // Retired thoughts are hidden until asked for, and the switch says how many there are.
     expect(html).not.toContain(OLD_CANARY.title);
     expect(html).toMatch(/aria-pressed="false">Show retired<span class="sb-chip-count">1<\/span>/);
@@ -155,7 +160,7 @@ describe('GrandboPage', () => {
   });
 
   it('carries no em dash in what a person reads', () => {
-    for (const view of ['map', 'list'] as const) expect(page({ view }, withEntries(true)).replace(/alt="[^"]*"/g, '')).not.toContain('—');
+    for (const view of ['map', 'list'] as const) expect(page({ view }, withEntries(true)).replace(/alt="[^"]*"/g, '')).not.toMatch(/[\u2013\u2014]/);
   });
 });
 
