@@ -111,6 +111,16 @@ describe('PrismaConfigStore and room-scoped connections (demo sandbox)', () => {
     expect(await store.listScoped(TENANT_ID, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')).toEqual([]);
   });
 
+  // Found by the signals-multi-connection integration suite on a real Postgres:
+  // the column is a UUID, and an incident reference that is not one made Prisma
+  // throw ("Error creating UUID"), a 500 for a caller that merely named a room
+  // the wrong way. No room-scoped connection can belong to such a reference.
+  it.each(['inc-1', '', 'ACME-12', 'not a uuid; drop table'])('listScoped() answers [] for %p without asking the database', async (ref) => {
+    const { store, findMany } = scopedStore();
+    expect(await store.listScoped(TENANT_ID, ref)).toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
   it('save() writes a scope only when the entry states one, on create and on update', async () => {
     const { store, upsert } = scopedStore();
     const base: StoredIntegrationWithSecrets = { integrationId: 'aws', connectionId: 'c', configured: true, nonSecrets: {}, secretKeys: [], secrets: {}, configuredAt: '2026-10-02T10:00:00.000Z' };

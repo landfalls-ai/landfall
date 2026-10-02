@@ -27,6 +27,9 @@ import {
 } from './credential-cache-invalidator.token';
 import { errorMessage } from '../common/error-message';
 
+/** A canonical UUID, any version. What `scope_incident_id` can hold. */
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** A value that must be treated as "no secret set" (spec Edge Cases). */
 function isBlank(v: unknown): boolean {
   return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
@@ -247,6 +250,11 @@ export class PrismaConfigStore implements ConfigStore {
   /** The connections scoped to one incident room (a demo room's sandbox). Postgres
    * only, like `list()`: never touches the secrets backend. */
   async listScoped(tenantId: string, incidentId: string): Promise<StoredIntegration[]> {
+    // `scope_incident_id` is a UUID column, and an incident reference can reach
+    // here from a tool argument or a test double as arbitrary text. Asking Postgres
+    // about a value that is not a UUID is an error (a 500 for the caller); the
+    // true answer is that no room-scoped connection can belong to it.
+    if (!UUID_SHAPE.test(incidentId)) return [];
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.findMany({
         where: { tenantId, scopeIncidentId: incidentId },
