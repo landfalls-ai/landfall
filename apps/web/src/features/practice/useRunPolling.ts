@@ -1,4 +1,4 @@
-// useRunPolling — follow one demo run while it is being prepared.
+// useRunPolling: follow one demo run while it is being prepared.
 //
 // `POST runs` answers at once with the run in `preparing`; the sandbox, the
 // alert and the room are built behind it. This asks `GET runs/:id` every two

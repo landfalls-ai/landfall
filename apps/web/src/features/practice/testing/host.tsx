@@ -1,4 +1,4 @@
-// testing/host.tsx — what the practice component tests mount onto.
+// testing/host.tsx: what the practice component tests mount onto.
 //
 // No jsdom or test renderer is installed in this repo. The convention
 // (`features/auth/CliAuthHandoff.test.tsx`, `libs/org-ui/src/admin/

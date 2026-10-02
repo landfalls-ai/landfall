@@ -1,4 +1,4 @@
-// PracticeDemoButton — the Demo sandbox's one entry point, on the Incidents
+// PracticeDemoButton: the Demo sandbox's one entry point, on the Incidents
 // page (specs/20261002-124029-practice-rooms, FR-001/FR-006; operator
 // revision 4: "it should be somewhere in the incident tab, the ability to
 // click on demo"). The side menu has no Demo destination.

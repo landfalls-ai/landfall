@@ -1,4 +1,4 @@
-// PracticeCatalogDialog — the Demo sandbox, opened from the Incidents page
+// PracticeCatalogDialog: the Demo sandbox, opened from the Incidents page
 // (specs/20261002-124029-practice-rooms, operator revision 4: no destination
 // of its own in the side menu; "somewhere in the incident tab, the ability to
 // click on demo", then "a list with all the incidents that can be created",
@@ -480,7 +480,7 @@ function ScenarioDetail({
           <p className="pr-detail-premise">{scenario.premise}</p>
           {scenario.exercises.length > 0 && (
             <>
-              <h4 className="pr-h4">What you will practice</h4>
+              <h4 className="pr-h4">What you will learn</h4>
               <ul className="pr-list">
                 {scenario.exercises.map((x) => (
                   <li key={x}>{x}</li>
@@ -664,7 +664,7 @@ function RunView_({
               Paste this once. Your terminal, and any agent you start from it, can then reach this demo's sandbox and
               nothing real.
             </p>
-            <CopyField label="Sandbox access" value={run.sandbox.envBlock} block testId="practice-env" hideLabel />
+            <CopyField label="Sandbox access" value={run.sandbox.envBlock} block code testId="practice-env" hideLabel />
           </section>
         )}
       </div>

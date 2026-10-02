@@ -1,4 +1,4 @@
-// catalog.ts — the pure half of the demo catalog: levels, filters, grouping
+// catalog.ts: the pure half of the demo catalog: levels, filters, grouping
 // and the few sentences built from a card's fields. No React, no network, so
 // it is testable as plain functions.
 import type { PracticeLevel, ScenarioCard } from './api';
@@ -56,7 +56,7 @@ export function distinct(scenarios: ScenarioCard[], key: 'kind' | 'alertSource')
   return seen;
 }
 
-/** '1' reads "1 person"; '1 to 2' and '2 or more' read "… people". */
+/** '1' reads "1 person"; '1 to 2' and '2 or more' read "... people". */
 export function peopleLabel(people: string): string {
   return people.trim() === '1' ? '1 person' : `${people} people`;
 }

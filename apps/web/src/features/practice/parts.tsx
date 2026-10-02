@@ -1,4 +1,4 @@
-// parts.tsx — the small pieces the catalog dialog and the room's guide card
+// parts.tsx: the small pieces the catalog dialog and the room's guide card
 // share: the level pill, a value with a Copy button, a person's own agent
 // link, and the inline "are you sure" that ends a demo.
 import React from 'react';
@@ -46,19 +46,22 @@ export function useCopy(): { copied: boolean; copy: (text: string) => Promise<vo
 
 /**
  * One thing to copy: a label, the value, a Copy button. `block` shows several
- * lines (the sandbox access block, a prompt) and wraps long ones so nothing
- * scrolls sideways on a phone.
+ * lines (the sandbox access block, a prompt). Nothing makes the page scroll
+ * sideways on a phone: prose wraps, shell lines scroll inside their own box.
  */
 export function CopyField({
   label,
   value,
   block = false,
+  code = false,
   testId,
   hideLabel = false,
 }: {
   label: string;
   value: string;
   block?: boolean;
+  /** Shell lines: kept whole, scrolling inside their own box when too long. Prose (a prompt) wraps. */
+  code?: boolean;
   testId?: string;
   /** Keep the label for assistive technology only (a heading above already says it). */
   hideLabel?: boolean;
@@ -72,7 +75,7 @@ export function CopyField({
       </label>
       <div className="pr-copy-row">
         {block ? (
-          <pre className="pr-code" tabIndex={0} aria-labelledby={`${id}-label`}>
+          <pre className={`pr-code${code ? ' pr-code--lines' : ''}`} tabIndex={0} aria-labelledby={`${id}-label`}>
             {value}
           </pre>
         ) : (

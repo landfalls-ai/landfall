@@ -1,4 +1,4 @@
-// keys.ts — the TanStack Query keys of the Demo sandbox, in one place so the
+// keys.ts: the TanStack Query keys of the Demo sandbox, in one place so the
 // button, the dialog and the room's guide card invalidate each other's data
 // without importing each other.
 export const practiceStatusKey = (slug: string): unknown[] => ['practice-status', slug];

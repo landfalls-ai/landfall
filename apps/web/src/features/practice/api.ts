@@ -1,4 +1,4 @@
-// api.ts — the Demo sandbox client (specs/20261002-124029-practice-rooms,
+// api.ts: the Demo sandbox client (specs/20261002-124029-practice-rooms,
 // code name `practice`). Typed exactly to `contracts/rest.md` in that
 // directory, which the backend is built against too.
 //
@@ -64,7 +64,7 @@ export interface PracticeSandbox {
   region: string;
   accessKeyId: string;
   secretAccessKey: 'test';
-  /** Four `export …` lines, ready to paste. */
+  /** Four `export ...` lines, ready to paste. */
   envBlock: string;
 }
 
@@ -79,7 +79,7 @@ export interface RunView {
   endedAt: string | null;
   incidentId: string | null;
   incidentDisplayId: string | null;
-  /** `${web}/?warroom=1&slug=…&incident=…`; null while preparing. */
+  /** `${web}/?warroom=1&slug=...&incident=...`; null while preparing. */
   roomUrl: string | null;
   sandbox: PracticeSandbox | null;
   /** Paragraphs. */

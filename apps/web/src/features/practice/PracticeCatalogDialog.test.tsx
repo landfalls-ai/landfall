@@ -1,4 +1,4 @@
-// PracticeCatalogDialog.test.tsx — the demo catalog and what happens after Start.
+// PracticeCatalogDialog.test.tsx: the demo catalog and what happens after Start.
 //
 // Covers (specs/20261002-124029-practice-rooms, User Story 1 and FR-001 to
 // FR-011): the explanation, scenarios grouped by level, the three filters,
@@ -197,11 +197,11 @@ describe('PracticeCatalogDialog: the catalog', () => {
     expect(startMock).not.toHaveBeenCalled();
   });
 
-  it("opens a scenario's detail: what you will practice, what you need, guided or not", async () => {
+  it("opens a scenario's detail: what you will learn, what you need, guided or not", async () => {
     const container = await open();
     await click(byTestId(container, 'practice-card-one-bad-value'));
     const detail = byTestId(container, 'practice-scenario')!;
-    expect(detail.textContent).toContain('What you will practice');
+    expect(detail.textContent).toContain('What you will learn');
     expect(detail.textContent).toContain('Finding the change that matters among two');
     expect(detail.textContent).toContain('A browser. A terminal is optional.');
     expect(detail.textContent).toContain('Guided step by step');

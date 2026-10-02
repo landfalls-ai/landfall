@@ -1,4 +1,4 @@
-// catalog.test.ts — the pure half of the demo catalog.
+// catalog.test.ts: the pure half of the demo catalog.
 import { LEVELS, NO_FILTERS, distinct, filterScenarios, groupByLevel, guideLabel, hasFilters, peopleLabel, startedAgo } from './catalog';
 import { SCENARIOS } from './testing/host';
 

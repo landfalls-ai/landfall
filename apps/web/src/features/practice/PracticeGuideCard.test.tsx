@@ -1,4 +1,4 @@
-// PracticeGuideCard.test.tsx — the demo's guide inside the demo room.
+// PracticeGuideCard.test.tsx: the demo's guide inside the demo room.
 //
 // Covers (specs/20261002-124029-practice-rooms, User Story 4): which rooms get
 // the card at all, the briefing, guided steps a person ticks for themselves,

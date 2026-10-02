@@ -1,4 +1,4 @@
-// PracticeDemoButton.test.tsx — the Demo sandbox's entry on the Incidents page.
+// PracticeDemoButton.test.tsx: the Demo sandbox's entry on the Incidents page.
 //
 // What must hold (specs/20261002-124029-practice-rooms, FR-001/FR-030): with
 // the feature off, or `status` failing, there is no trace of it; with it on

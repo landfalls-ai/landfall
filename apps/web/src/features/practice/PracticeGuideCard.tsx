@@ -1,4 +1,4 @@
-// PracticeGuideCard — the demo's guide, inside the demo room
+// PracticeGuideCard: the demo's guide, inside the demo room
 // (specs/20261002-124029-practice-rooms, User Story 4). A card on the room's
 // canvas, where the older first-run wizard sits: the briefing, guided steps
 // for an easy scenario, hints, how to reach the sandbox, the system's vitals,
@@ -145,7 +145,6 @@ export function PracticeGuideCard({ slug, incidentId }: { slug: string; incident
                 <Hints slug={slug} run={run} onRun={setRun} headingId={`${bodyId}-hints`} />
               </div>
               <div className="pr-guide-col">
-                {run.vitals.length > 0 && <Vitals vitals={run.vitals} headingId={`${bodyId}-vitals`} />}
                 <section className="pr-gsec" aria-labelledby={`${bodyId}-sandbox`} data-testid="practice-guide-sandbox">
                   <h4 className="pr-h4" id={`${bodyId}-sandbox`}>
                     Sandbox
@@ -160,6 +159,7 @@ export function PracticeGuideCard({ slug, incidentId }: { slug: string; incident
                         label="Sandbox access"
                         value={run.sandbox.envBlock}
                         block
+                        code
                         testId="practice-guide-env"
                         hideLabel
                       />
@@ -168,6 +168,7 @@ export function PracticeGuideCard({ slug, incidentId }: { slug: string; incident
                   <h5 className="pr-h5">Your coding agent</h5>
                   <AgentLinkBox slug={slug} incidentId={incidentId} buttonLabel="Create my agent link" />
                 </section>
+                {run.vitals.length > 0 && <Vitals vitals={run.vitals} headingId={`${bodyId}-vitals`} />}
               </div>
             </div>
           )}

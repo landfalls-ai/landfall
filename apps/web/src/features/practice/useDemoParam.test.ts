@@ -1,4 +1,4 @@
-// useDemoParam.test.ts — the catalog's open state lives in the address as
+// useDemoParam.test.ts: the catalog's open state lives in the address as
 // `&demo=1`: opening pushes one history entry (so Back closes it), closing by
 // hand goes Back over that entry, and a page opened from a link that already
 // carries `&demo=1` is closed by rewriting the address in place.

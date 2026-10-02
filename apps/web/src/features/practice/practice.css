@@ -182,6 +182,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Shell lines stay whole and scroll inside the box; the page never does. */
+.pr-code--lines {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
 .pr-agent {
   display: flex;
   flex-direction: column;

@@ -1,4 +1,4 @@
-// PracticeSheet — the large sheet the demo catalog opens in. The design
+// PracticeSheet: the large sheet the demo catalog opens in. The design
 // system's `Modal` is a small centered box with no focus handling; this one
 // holds a whole catalog, so it is its own shell and does what a dialog owes
 // the keyboard: it is labelled by its title, takes focus when it opens,

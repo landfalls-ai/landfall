@@ -1,4 +1,4 @@
-// useDemoParam — whether the demo catalog is open, kept in the address as
+// useDemoParam: whether the demo catalog is open, kept in the address as
 // `&demo=1` so the view can be linked and the browser's Back closes it.
 //
 // Opening PUSHES a history entry without the app's navigate event: `App.tsx`
