@@ -273,6 +273,14 @@ export type OrgMemoryLookup = {
     summary: string;
     confidence: string;
     sourceIncidentIds: string[];
+    /** specs/20261002-second-brain-learning-cycle (FR-026): how far a belief
+     * can be leaned on. `maturity` is seedling, growing, established or
+     * retired; `corroborations` is how many distinct incidents it rests on;
+     * `contested` is true when an active belief disputes it. Absent on an
+     * architecture-derived entry, which is not a belief. */
+    maturity?: string;
+    corroborations?: number;
+    contested?: boolean;
   }>;
 };
 

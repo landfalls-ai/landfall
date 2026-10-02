@@ -756,7 +756,7 @@ export class DiagnosisService {
           orgMemory: {
             query: async (_c: unknown, topic: string) =>
               withTimeout(
-                this.orgMemory.findRelevant(tenantId, topic).then((entries) => {
+                this.orgMemory.findRelevant(tenantId, topic).then(async (entries) => {
                   // Grandbo epic (Story 4, research.md R4): record a citation
                   // for every entry this lookup matched — "cited" is
                   // operationally defined as "the diagnosis agent's
@@ -779,6 +779,17 @@ export class DiagnosisService {
                       .filter((e) => !isArchitectureEntryId(e.id))
                       .map((e) => this.orgMemoryRepo.recordCitation(tenantId, e.id, incidentId).catch(() => undefined)),
                   );
+                  // specs/20261002-second-brain-learning-cycle (FR-026): how much
+                  // each belief can be leaned on. A lesson one incident taught
+                  // (a seedling) and one three incidents support read the same
+                  // as text; Beacon is told the difference, and told when an
+                  // active belief disputes this one. Derived, never stored, by
+                  // the same function the second brain's own page uses. Best
+                  // effort like the read itself: a failure here costs the three
+                  // fields, never the entries.
+                  const stats = await Promise.resolve()
+                    .then(() => this.orgMemory.beliefStats(tenantId, entries))
+                    .catch(() => new Map<string, { maturity: string; corroborations: number; contested: boolean }>());
                   return {
                     entries: entries.map((e) => ({
                       subjectKey: e.subjectKey,
@@ -786,6 +797,10 @@ export class DiagnosisService {
                       summary: e.summary,
                       confidence: e.confidence,
                       sourceIncidentIds: e.sourceIncidentIds,
+                      // Absent for an architecture-derived entry: it is not a belief.
+                      ...(stats.has(e.id)
+                        ? { maturity: stats.get(e.id)!.maturity, corroborations: stats.get(e.id)!.corroborations, contested: stats.get(e.id)!.contested }
+                        : {}),
                       // specs/20260825-architecture-map (senior design review
                       // M5): additive fields, present only when the source
                       // MemoryEntry carries them (architecture-derived
@@ -799,7 +814,20 @@ export class DiagnosisService {
                   };
                 }),
                 this.config.orgMemoryQueryTimeoutMs,
-                { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[]; ageDays?: number; sourceDocumentTitles?: string[] }> },
+                {
+                  entries: [] as Array<{
+                    subjectKey: string;
+                    title: string;
+                    summary: string;
+                    confidence: string;
+                    sourceIncidentIds: string[];
+                    maturity?: string;
+                    corroborations?: number;
+                    contested?: boolean;
+                    ageDays?: number;
+                    sourceDocumentTitles?: string[];
+                  }>,
+                },
               ),
           },
           narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string; text?: string }) => {
