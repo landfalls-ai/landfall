@@ -215,3 +215,18 @@ CREATE POLICY "tenant_isolation" ON "architecture_evidence"
   USING ("tenant_id" = current_setting('app.tenant_id', true)::uuid)
   WITH CHECK ("tenant_id" = current_setting('app.tenant_id', true)::uuid);
 GRANT SELECT, INSERT, UPDATE, DELETE ON "architecture_evidence" TO "landfall_app";
+
+-- The event log's type check (migration 0030) listed the six event types that existed
+-- then. Learning appends five more. Widened here to a superset, so code deployed before
+-- this migration keeps working and code deployed after it can write the new types.
+-- Found by running the learning pass against a database built from the migrations:
+-- a `prisma db push` schema has no such check, so no unit test could see it.
+ALTER TABLE "org_memory_events" DROP CONSTRAINT "org_memory_events_event_type_check";
+ALTER TABLE "org_memory_events"
+  ADD CONSTRAINT "org_memory_events_event_type_check"
+  CHECK ("event_type" IN (
+    'memory.entry.created', 'memory.entry.revised', 'memory.entry.conflict_flagged',
+    'memory.entry.downgraded', 'memory.entry.corrected', 'memory.entry.deleted',
+    'memory.entry.corroborated', 'memory.entry.superseded', 'memory.entry.linked',
+    'memory.entry.evidence_withdrawn', 'memory.entry.reinstated'
+  ));
