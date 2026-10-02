@@ -95,7 +95,19 @@ export interface OrgHost {
   onView?(page: string, props?: Record<string, unknown>): void;
   /** Where the web's guided-demo affordances mount; the panel leaves it out. */
   overviewExtra?: React.ReactNode;
+  /**
+   * What the host adds to the Incidents tab (specs/20261002-124029-practice-rooms,
+   * review finding 13): the web's Demo button. The page asks twice, once for the
+   * header actions beside "Declare incident" and once for the empty state, and
+   * says which in `placement` so a host can answer each differently (the web
+   * keeps its one dialog on the header answer). A function, because the answer
+   * needs the organization. The panel leaves it out and shows nothing there,
+   * which is why the demo's client lives in `apps/web` and needs no proxy row.
+   */
+  incidentsExtra?: (p: { slug: string; placement: IncidentsExtraPlacement }) => React.ReactNode;
 }
+
+export type IncidentsExtraPlacement = 'header' | 'empty';
 
 let host: OrgHost | undefined;
 

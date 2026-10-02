@@ -12,11 +12,11 @@
 
 ## Track W (web), branch `20261002-practice-rooms-web`
 
-- [ ] W1 Host seam `incidentsExtra` in `libs/org-ui` + render on the Incidents tab; Edge leaves it unset
-- [ ] W2 `apps/web/src/features/practice/`: api client, `PracticeDemoButton`, `PracticeCatalogDialog` (explanation, cards by level, filters, start, progress, links and env block)
-- [ ] W3 `PracticeGuideCard` in the room (briefing, guided steps, hints, sandbox, agent link, vitals, debrief, End)
-- [ ] W4 Demo pill on incident rows; in-progress banner on the Incidents page
-- [ ] W5 Tests: component tests and a Playwright flow with a stubbed API
+- [x] W1 Host seam `incidentsExtra` in `libs/org-ui` + render on the Incidents tab; Edge leaves it unset
+- [x] W2 `apps/web/src/features/practice/`: api client, `PracticeDemoButton`, `PracticeCatalogDialog` (explanation, cards by level, filters, start, progress, links and env block)
+- [x] W3 `PracticeGuideCard` in the room (briefing, guided steps, hints, sandbox, agent link, vitals, debrief, End)
+- [x] W4 Demo pill on incident rows; in-progress banner on the Incidents page
+- [x] W5 Tests: component tests and a Playwright flow with a stubbed API
 
 ## Integration
 
