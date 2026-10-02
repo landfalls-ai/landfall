@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { assertNotProduction } from '@landfall/config';
 import { nextStatus } from '../state-machine';
-import { foldEvidence, markWithdrawn, supportingIncidentIds, unionEvidence } from '../evidence';
+import { foldEvidence, markWithdrawn, previousTextFor, supportingIncidentIds, unionEvidence } from '../evidence';
 import {
   MemoryNotFoundError,
   type DowngradeOptions,
@@ -115,15 +115,6 @@ export class InMemoryMemoryStore implements MemoryStore {
       const list = out.get(e.entryId) ?? [];
       if (!list.some((r) => r.incidentId === ref.incidentId && r.seq === ref.seq)) list.push({ incidentId: ref.incidentId, seq: ref.seq });
       out.set(e.entryId, list);
-    }
-    // A lesson's secondary evidence is on the entry, not on an event's ref.
-    for (const id of entryIds) {
-      const row = this.tenant(tenantId).entries.get(id);
-      const list = out.get(id) ?? [];
-      for (const ev of row?.evidence ?? []) {
-        if (!list.some((r) => r.incidentId === ev.incidentId && r.seq === ev.seq)) list.push({ incidentId: ev.incidentId, seq: ev.seq });
-      }
-      if (list.length) out.set(id, list);
     }
     return out;
   }
@@ -257,6 +248,8 @@ export class InMemoryMemoryStore implements MemoryStore {
       const current = this.mustGet(tenantId, write.entryId);
       const status = nextStatus(current.status, 'memory.entry.revised');
       if (!status) return;
+      // A learned refinement never rewrites what a person corrected (FR-013).
+      if (write.learned && current.humanCorrected) return;
       const seq = this.appendEvent(tenantId, write.entryId, 'memory.entry.revised', actor, write.sourceIncidentId, write.sourceClaimRef, {
         title: write.title,
         summary: write.summary,
@@ -294,6 +287,7 @@ export class InMemoryMemoryStore implements MemoryStore {
       if (!status) return;
       const seq = this.appendEvent(tenantId, write.entryId, 'memory.entry.corroborated', actor, write.sourceIncidentId, write.sourceClaimRef, {
         evidence: write.evidence,
+        ...(write.reason ? { reason: write.reason } : {}),
       });
       const sourceIncidentIds = Array.from(new Set([...current.sourceIncidentIds, write.sourceIncidentId]));
       this.touch(current, {
@@ -309,7 +303,8 @@ export class InMemoryMemoryStore implements MemoryStore {
     if (write.kind === 'supersede') {
       const current = this.mustGet(tenantId, write.entryId);
       const status = nextStatus(current.status, 'memory.entry.superseded');
-      if (!status) return;
+      // Nothing is recorded, event included, against an entry a person corrected.
+      if (!status || current.humanCorrected) return;
       const seq = this.appendEvent(tenantId, write.entryId, 'memory.entry.superseded', actor, write.sourceIncidentId, write.sourceClaimRef, {
         supersededBy: write.supersededBy,
         reason: write.reason,
@@ -470,23 +465,40 @@ export class InMemoryMemoryStore implements MemoryStore {
     const current = this.tenant(tenantId).entries.get(entryId);
     if (!current) return;
     if (!nextStatus(current.status, 'memory.entry.evidence_withdrawn')) return;
-    const before = foldEvidence(await this.listEvents(tenantId, entryId), current.summary);
+    const history = await this.listEvents(tenantId, entryId);
+    const before = foldEvidence(history, current.summary);
     const item = before.find((e) => e.incidentId === ref.incidentId && e.seq === ref.seq);
     // Not something the entry rests on, or already withdrawn: nothing to do.
     if (!item || item.admitted === false) return;
+    const restored = previousTextFor(history, ref, current);
     const seq = this.appendEvent(tenantId, entryId, 'memory.entry.evidence_withdrawn', opts?.actor ?? 'system:downgrade-detector', ref.incidentId, { incidentId: ref.incidentId, seq: ref.seq }, {
       incidentId: ref.incidentId,
       seq: ref.seq,
       ...(opts?.reason ? { reason: opts.reason } : {}),
+      ...(restored ? { restored } : {}),
     });
     const evidence = markWithdrawn(before, ref);
     const stillSupporting = supportingIncidentIds(evidence);
     this.touch(current, {
       revision: seq,
       evidence,
+      ...(restored ?? {}),
       // An incident with nothing admitted left no longer supports the entry.
       sourceIncidentIds: current.sourceIncidentIds.filter((id) => id !== ref.incidentId || stillSupporting.includes(id)),
     });
+  }
+
+  async reinstate(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void> {
+    const current = this.tenant(tenantId).entries.get(entryId);
+    // Only an entry that was SUPERSEDED comes back; any other retirement stands.
+    if (!current || !current.supersededBy) return;
+    const status = nextStatus(current.status, 'memory.entry.reinstated');
+    if (!status) return;
+    const seq = this.appendEvent(tenantId, entryId, 'memory.entry.reinstated', opts?.actor ?? 'system:downgrade-detector', null, null, {
+      supersededBy: current.supersededBy,
+      ...(opts?.reason ? { reason: opts.reason } : {}),
+    });
+    this.touch(current, { status, revision: seq, supersededBy: null });
   }
 
   async recordCitationOutcome(tenantId: string, entryId: string, citingIncidentId: string, outcome: MemoryUseOutcome): Promise<void> {

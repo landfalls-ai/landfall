@@ -172,8 +172,18 @@ export interface MemoryStore {
    * it remains, and leaves text and status alone. Idempotent per ref; a no-op
    * for an unknown or deleted entry. Whether to retire the entry instead is
    * the caller's decision (`downgrade`).
+   *
+   * When the withdrawn finding is the one a learned refinement was written
+   * from, and the entry still carries that refinement's wording, the wording
+   * it replaced is restored (`previousTextFor`).
    */
   withdrawEvidence(tenantId: string, entryId: string, ref: SourceClaimRef, opts?: { reason?: string; actor?: string }): Promise<void>;
+  /**
+   * Put a SUPERSEDED entry back in force, because the claim that superseded
+   * it was withdrawn. A no-op for anything else: an entry a person retired, or
+   * one retired for lost evidence, carries no `supersededBy` and stays retired.
+   */
+  reinstate(tenantId: string, entryId: string, opts?: { reason?: string; actor?: string }): Promise<void>;
   /** What a later incident showed about an entry it was offered. A no-op when
    * the entry was never cited by that incident. */
   recordCitationOutcome(tenantId: string, entryId: string, citingIncidentId: string, outcome: MemoryUseOutcome): Promise<void>;

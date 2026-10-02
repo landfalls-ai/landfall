@@ -461,6 +461,126 @@ export function runMemoryConformance(getHarness: () => Promise<MemoryConformance
       expect(after.evidence!.find((e) => e.seq === first.seq)!.quote).toBe(entry.summary);
     });
 
+    // ── review round 2026-10-02 ──────────────────────────────────────────────
+
+    it('withdrawing the finding a refinement was written from restores the wording it replaced (R1)', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const first = h.admittedRef();
+      const id = newEntryId();
+      const subject = uniqueSubject();
+      await h.store.applyWrite(tenant, lessonWrite(first, subject, id), ACTOR);
+      const before = (await h.store.getById(tenant, id))!;
+      const second = h.admittedRef();
+      await h.store.applyWrite(
+        tenant,
+        { kind: 'revise', entryId: id, subjectType: 'service', subjectKey: subject, title: 'sharper title', summary: 'sharper statement', confidence: 'unconfirmed', sourceIncidentId: second.incidentId, sourceClaimRef: second, learned: { lens: 'stability', reasoning: 'narrowed', evidence: [evidenceOf(second, 'narrower')] } },
+        ACTOR,
+      );
+      if (h.keepsHistory === false) return notDeclared('history');
+
+      await h.store.withdrawEvidence(tenant, id, second, { reason: 'quarantined' });
+
+      const after = (await h.store.getById(tenant, id))!;
+      expect(after).toMatchObject({ status: 'active', title: before.title, summary: before.summary, sourceIncidentIds: [first.incidentId] });
+      const withdrawn = (await h.store.listEvents(tenant, id)).find((e) => e.eventType === 'memory.entry.evidence_withdrawn')!;
+      expect(withdrawn.payload['restored']).toEqual({ title: before.title, summary: before.summary });
+    });
+
+    it('a person\'s correction after a refinement is never undone by a later withdrawal', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const first = h.admittedRef();
+      const id = newEntryId();
+      const subject = uniqueSubject();
+      await h.store.applyWrite(tenant, lessonWrite(first, subject, id), ACTOR);
+      const second = h.admittedRef();
+      await h.store.applyWrite(
+        tenant,
+        { kind: 'revise', entryId: id, subjectType: 'service', subjectKey: subject, title: 'sharper title', summary: 'sharper statement', confidence: 'unconfirmed', sourceIncidentId: second.incidentId, sourceClaimRef: second, learned: { lens: 'stability', reasoning: 'narrowed', evidence: [evidenceOf(second, 'narrower')] } },
+        ACTOR,
+      );
+      await h.store.correct(tenant, id, ADMIN_A, { summary: 'what a person wrote' });
+      await h.store.withdrawEvidence(tenant, id, second);
+      expect((await h.store.getById(tenant, id))!.summary).toBe('what a person wrote');
+    });
+
+    it('learning never rewrites or retires an entry a person corrected, and records nothing against it', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const ref = h.admittedRef();
+      const id = newEntryId();
+      const subject = uniqueSubject();
+      await h.store.applyWrite(tenant, lessonWrite(ref, subject, id), ACTOR);
+      await h.store.correct(tenant, id, ADMIN_A, { summary: 'what a person wrote' });
+      const revision = (await h.store.getById(tenant, id))!.revision;
+      const later = h.admittedRef();
+
+      await h.store.applyWrite(
+        tenant,
+        { kind: 'revise', entryId: id, subjectType: 'service', subjectKey: subject, title: 'a machine title', summary: 'a machine statement', confidence: 'unconfirmed', sourceIncidentId: later.incidentId, sourceClaimRef: later, learned: { lens: 'stability', reasoning: 'r', evidence: [evidenceOf(later, 'q')] } },
+        ACTOR,
+      );
+      await h.store.applyWrite(tenant, { kind: 'supersede', entryId: id, supersededBy: newEntryId(), reason: 'x', sourceIncidentId: later.incidentId, sourceClaimRef: later }, ACTOR);
+
+      expect(await h.store.getById(tenant, id)).toMatchObject({ status: 'active', summary: 'what a person wrote', revision });
+      if (h.keepsHistory === false) return notDeclared('history');
+      expect((await h.store.listEvents(tenant, id)).map((e) => e.eventType)).toEqual(['memory.entry.created', 'memory.entry.corrected']);
+    });
+
+    it('reinstate puts a superseded entry back in force, and leaves any other retirement alone', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const oldRef = h.admittedRef();
+      const superseded = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(oldRef, uniqueSubject(), superseded), ACTOR);
+      const newRef = h.admittedRef();
+      await h.store.applyWrite(tenant, { kind: 'supersede', entryId: superseded, supersededBy: newEntryId(), reason: 'replaced', sourceIncidentId: newRef.incidentId, sourceClaimRef: newRef }, ACTOR);
+      const retired = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(h.admittedRef(), uniqueSubject(), retired), ACTOR);
+      await h.store.downgrade(tenant, retired, { reason: 'retired by a person' });
+
+      await h.store.reinstate(tenant, superseded, { reason: 'the replacing finding was withdrawn' });
+      await h.store.reinstate(tenant, superseded); // already back: nothing more
+      await h.store.reinstate(tenant, retired); // a person retired it: it stays retired
+      await expect(h.store.reinstate(tenant, newEntryId())).resolves.toBeUndefined();
+
+      const back = (await h.store.getById(tenant, superseded))!;
+      expect(back.status).toBe('active');
+      expect(back.supersededBy ?? null).toBeNull();
+      expect((await h.store.listActive(tenant)).some((e) => e.id === superseded)).toBe(true);
+      expect((await h.store.getById(tenant, retired))!.status).toBe('downgraded');
+      if (h.keepsHistory === false) return notDeclared('history');
+      const events = await h.store.listEvents(tenant, superseded);
+      expect(events.map((e) => e.eventType)).toEqual(['memory.entry.created', 'memory.entry.superseded', 'memory.entry.reinstated']);
+      expect(events[2].payload).toMatchObject({ reason: 'the replacing finding was withdrawn' });
+    });
+
+    it('a corroboration keeps the reason it was read as support', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const first = h.admittedRef();
+      const id = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(first, uniqueSubject(), id), ACTOR);
+      const second = h.admittedRef();
+      await h.store.applyWrite(tenant, { kind: 'corroborate', entryId: id, evidence: [evidenceOf(second, 'again')], sourceIncidentId: second.incidentId, sourceClaimRef: second, reason: 'Matched automatically (distance 0.12).' }, ACTOR);
+      if (h.keepsHistory === false) return notDeclared('history');
+      const event = (await h.store.listEvents(tenant, id)).find((e) => e.eventType === 'memory.entry.corroborated')!;
+      expect(event.payload).toMatchObject({ reason: 'Matched automatically (distance 0.12).' });
+    });
+
+    it('listExistingForExtraction keeps the finding an entry was WRITTEN from apart from the findings it cites', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const primary = h.admittedRef();
+      const secondary = { incidentId: primary.incidentId, seq: primary.seq + 1000 };
+      const id = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(primary, uniqueSubject(), id, [evidenceOf(secondary, 'also cited')]), ACTOR);
+      const existing = (await h.store.listExistingForExtraction(tenant)).find((e) => e.id === id)!;
+      expect(existing.sourceClaimRefs).toEqual([primary]);
+      expect(existing.evidence!.map((e) => e.seq)).toEqual([primary.seq, secondary.seq]);
+    });
+
     it('citations carry how they were offered and what came of them; the first offer wins; findCitations spans entries', async () => {
       const h = await harness();
       const tenant = await h.freshTenant();

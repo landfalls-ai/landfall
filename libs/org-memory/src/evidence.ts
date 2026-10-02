@@ -60,6 +60,34 @@ export function markWithdrawn(evidence: readonly MemoryEvidenceItem[], ref: Sour
   return evidence.map((e) => (e.incidentId === ref.incidentId && e.seq === ref.seq ? { ...e, admitted: false } : { ...e }));
 }
 
+/**
+ * The wording to put back when `ref` is withdrawn (review round 2026-10-02,
+ * R1). A learned refinement keeps the text it replaced on its own event; when
+ * the finding that refinement was written from is withdrawn, and the entry
+ * still says exactly what that refinement made it say, the earlier wording
+ * returns. Null when the entry was reworded since (by a person or a later
+ * refinement): nobody's later words are undone.
+ */
+export function previousTextFor(
+  events: readonly MemoryEventRecord[],
+  ref: SourceClaimRef,
+  current: { title: string; summary: string },
+): { title: string; summary: string } | null {
+  const ordered = [...events].sort((a, b) => a.seq - b.seq);
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const e = ordered[i];
+    if (e.eventType === 'memory.entry.corrected') return null;
+    if (e.eventType !== 'memory.entry.revised') continue;
+    // Only the LATEST rewording can be undone: an earlier one is underneath it.
+    const fromThisClaim = e.sourceClaimRef?.incidentId === ref.incidentId && e.sourceClaimRef?.seq === ref.seq;
+    const previous = e.payload['previous'] as { title?: unknown; summary?: unknown } | undefined;
+    if (!fromThisClaim || !previous || typeof previous.title !== 'string' || typeof previous.summary !== 'string') return null;
+    const stillSaysIt = e.payload['title'] === current.title && e.payload['summary'] === current.summary;
+    return stillSaysIt ? { title: previous.title, summary: previous.summary } : null;
+  }
+  return null;
+}
+
 /** The incidents that still support a belief: those with at least one item not withdrawn. */
 export function supportingIncidentIds(evidence: readonly MemoryEvidenceItem[]): string[] {
   const out: string[] = [];

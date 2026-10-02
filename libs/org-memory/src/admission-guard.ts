@@ -89,6 +89,9 @@ class AdmissionGuardedStore implements MemoryStore {
   withdrawEvidence(...args: Parameters<MemoryStore['withdrawEvidence']>): ReturnType<MemoryStore['withdrawEvidence']> {
     return this.inner.withdrawEvidence(...args);
   }
+  reinstate(...args: Parameters<MemoryStore['reinstate']>): ReturnType<MemoryStore['reinstate']> {
+    return this.inner.reinstate(...args);
+  }
   recordCitationOutcome(...args: Parameters<MemoryStore['recordCitationOutcome']>): ReturnType<MemoryStore['recordCitationOutcome']> {
     return this.inner.recordCitationOutcome(...args);
   }

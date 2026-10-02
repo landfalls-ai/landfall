@@ -43,6 +43,11 @@ export function nextStatus(current: MemoryEntryStatus | null, eventType: MemoryE
     case 'memory.entry.linked':
     case 'memory.entry.evidence_withdrawn':
       return current !== null && current !== 'deleted' ? current : null;
+    // Back in force after the claim that superseded it was withdrawn. The
+    // store applies this only to an entry that carries `supersededBy`; a
+    // retirement by a person or by lost evidence has no way back.
+    case 'memory.entry.reinstated':
+      return current === 'downgraded' ? 'active' : null;
     default:
       return null;
   }

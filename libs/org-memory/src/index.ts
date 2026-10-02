@@ -21,7 +21,9 @@ export { nextStatus } from './state-machine';
 // pass (validation of a draft, the deterministic fallback, the merge rules,
 // derived maturity, stage timings).
 export * from './learning';
-export { evidenceRefKey, foldEvidence, markWithdrawn, parseEvidence, supportingIncidentIds, unionEvidence } from './evidence';
+export { evidenceRefKey, foldEvidence, markWithdrawn, parseEvidence, previousTextFor, supportingIncidentIds, unionEvidence } from './evidence';
+export { isSyntheticRoom } from './synthetic';
+export * from './similarity';
 
 // pluggable-core Phase 2 (research.md R15): the MemoryStore / MemoryRetriever
 // ports, their tokens and error taxonomy, the shared admission guard, the

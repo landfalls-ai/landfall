@@ -202,12 +202,22 @@ function obj(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
+/** Cut to `max` characters, three plain dots marking the cut. */
 function clip(s: string, max: number): string {
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+  return s.length > max ? `${s.slice(0, Math.max(0, max - 3))}...` : s;
 }
 
 function fold(s: string): string {
   return s.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/** A subject or element key as it is compared: case, spacing and separators
+ * folded, so `Checkout API`, `checkout_api` and `checkout-api` are one key. */
+export function normalizeSubjectKey(key: string): string {
+  return key
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 function seqsOf(v: unknown): number[] {
@@ -223,29 +233,43 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Single-word display names that are ordinary words in an incident's
+ * vocabulary. A team account called "ops" must not make every lesson that
+ * mentions ops unlearnable. */
+const ROLE_WORDS = new Set([
+  'ops', 'admin', 'administrator', 'sre', 'oncall', 'dev', 'devops', 'developer', 'support', 'system', 'user', 'owner', 'member',
+  'guest', 'team', 'bot', 'agent', 'service', 'security', 'platform', 'infra', 'engineering', 'engineer', 'operator', 'root', 'test',
+]);
+
 /**
- * Whether `text` names one of the people who took part. A full display name
- * matches in any case. A first name matches only as written, capitalized and
- * as a whole word, so "lee" inside "sleep" or a lower-case common word is not
- * read as a person. Erring toward a match is deliberate: the cost of a false
- * match is one dropped item, counted in the review; the cost of a miss is a
- * person's name in the organization's long-term memory.
+ * Whether `text` names one of the people who took part (FR-009).
+ *
+ * A display name of two or more words matches as the full name, in any case.
+ * A single-word display name matches as that exact word, unless it is an
+ * ordinary role word (`ops`, `admin`) or equals one of `reserved`: the keys
+ * and titles of the systems the incident is about. A participant who shares a
+ * name with a service must not make that service unlearnable; the service is
+ * what a lesson is supposed to name.
+ *
+ * First names alone are deliberately not matched: "Lee" inside a sentence is
+ * as likely the lee side of a cluster as a person, and a filter that drops
+ * honest lessons teaches people to distrust the count it reports.
  */
-export function namesAParticipant(text: string, participantNames: readonly string[]): boolean {
+export function namesAParticipant(text: string, participantNames: readonly string[], reserved: readonly string[] = []): boolean {
   if (!text) return false;
+  const reservedKeys = new Set(reserved.flatMap((r) => [fold(r), normalizeSubjectKey(r)]));
+  const boundary = (inner: string): RegExp => new RegExp(`(^|[^\\p{L}\\p{N}_])${inner}($|[^\\p{L}\\p{N}_])`, 'iu');
   for (const raw of participantNames) {
-    const name = raw.trim();
+    const name = raw.replace(/\s+/g, ' ').trim();
     if (name.length < 3) continue;
-    const boundary = (inner: string, flags: string): RegExp => new RegExp(`(^|[^\\p{L}\\p{N}_])${inner}($|[^\\p{L}\\p{N}_])`, flags);
-    if (boundary(escapeRegExp(name), 'iu').test(text)) return true;
-    const tokens = name.split(/\s+/);
-    const first = tokens[0];
-    if (tokens.length > 1 && first.length >= 3 && /^\p{Lu}/u.test(first) && boundary(escapeRegExp(first), 'u').test(text)) return true;
+    if (!name.includes(' ')) {
+      if (ROLE_WORDS.has(name.toLowerCase())) continue;
+      if (reservedKeys.has(fold(name)) || reservedKeys.has(normalizeSubjectKey(name))) continue;
+    }
+    if (boundary(escapeRegExp(name)).test(text)) return true;
   }
   return false;
 }
-
-const MEMORY_SUBJECT_TYPES: readonly MemorySubjectType[] = ['service', 'dependency', 'alert_pattern', 'vendor', 'runbook', 'other'];
 
 /**
  * An entity kind (or a model's own word for one) onto the architecture map's
@@ -294,8 +318,10 @@ function subjectTypeOfElement(type: string): MemorySubjectType {
  *   finding, or the item is dropped and counted.
  * - Every quote is the finding's own statement (or the timeline row's own
  *   text for narrative prose), copied here.
- * - A lesson's subject must be one its cited findings derive, or a resource
- *   the map already holds; anything else is replaced by the primary finding's.
+ * - A lesson's subject must be one its cited findings derive, a resource this
+ *   draft establishes, or one the map already holds; anything else is
+ *   replaced by the primary finding's.
+ * - A new resource is named by its own key, never by a title the model wrote.
  * - A `relatesTo.ref` the host did not offer is stripped.
  * - Text that names a participant is dropped.
  *
@@ -307,7 +333,15 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
   const claimBySeq = new Map<number, LearningClaim>(ctx.claims.map((c) => [c.seq, c]));
   const rowBySeq = new Map<number, LearningTimelineRow>(ctx.timeline.map((r) => [r.seq, r]));
   const beliefByRef = new Map<string, KnownBelief>(ctx.knownBeliefs.map((b) => [b.ref, b]));
-  const named = (text: string): boolean => namesAParticipant(text, ctx.participantNames);
+  // What the incident is ABOUT is never mistaken for a person: the keys and
+  // titles of known resources, the subjects and resources of the findings, and
+  // the resources this very draft names.
+  const reserved = [
+    ...ctx.knownElements.flatMap((e) => [e.key, e.title]),
+    ...ctx.claims.flatMap((c) => [c.subject.subjectKey, c.resource ?? '']),
+    ...list(obj(d['architecture'])['elements']).map((e) => str(obj(e)['key'])),
+  ].filter(Boolean);
+  const named = (text: string): boolean => namesAParticipant(text, ctx.participantNames, reserved);
   let dropped = 0;
 
   const claimEvidence = (v: unknown): EvidenceQuote[] =>
@@ -345,6 +379,41 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
   const contributingFactors = prose(d['contributingFactors'], LEARNING_CAPS.contributingFactors);
   const wentWell = prose(d['wentWell'], LEARNING_CAPS.wentWell);
 
+  // ── architecture elements ──
+  // Validated BEFORE the lessons: a lesson may be filed under a resource this
+  // same draft establishes (with its own admitted evidence), which is what
+  // lets a later incident about that resource find the lesson again.
+  const arch = obj(d['architecture']);
+  const elements: ValidatedElement[] = [];
+  for (const raw of list(arch['elements'])) {
+    if (elements.length >= LEARNING_CAPS.elements) break;
+    const item = obj(raw);
+    const rawKey = clip(str(item['key']), LEARNING_CAPS.titleChars);
+    const reasoning = str(item['reasoning']);
+    const evidence = claimEvidence(item['evidenceSeqs']);
+    // The key is text the model wrote too: a participant's name is not a resource.
+    if (!rawKey || evidence.length === 0 || namesAParticipant(rawKey, ctx.participantNames, ctx.knownElements.flatMap((e) => [e.key, e.title])) || named(reasoning)) {
+      dropped += 1;
+      continue;
+    }
+    // A resource the map already holds keeps the map's key and name. A new one
+    // is named by its own key: the model's display title ("Checkout API
+    // Service") is an invention, the key is what the findings call it.
+    const known = ctx.knownElements.find((e) => normalizeSubjectKey(e.key) === normalizeSubjectKey(rawKey) || normalizeSubjectKey(e.title) === normalizeSubjectKey(rawKey));
+    const key = known?.key ?? rawKey;
+    if (elements.some((e) => normalizeSubjectKey(e.key) === normalizeSubjectKey(key))) continue;
+    const type = known ? elementTypeOfKind(known.type) : elementTypeOfKind(str(item['type']));
+    const externalKind = str(item['externalKind']);
+    elements.push({
+      key,
+      type,
+      ...(type === 'external_dependency' && (externalKind === 'managed' || externalKind === 'saas') ? { externalKind } : {}),
+      title: known?.title ?? key,
+      reasoning: clip(reasoning, LEARNING_CAPS.reasoningChars),
+      evidence,
+    });
+  }
+
   // ── lessons ──
   const lessons: ValidatedLesson[] = [];
   /** Draft index to validated index, for `recommendations[].lessonIndex`. */
@@ -364,11 +433,11 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
     }
 
     const primary = claimBySeq.get(evidence[0].seq)!;
-    const subject = resolveSubject(obj(item['subject']), evidence.map((e) => claimBySeq.get(e.seq)!), primary, ctx.knownElements);
+    const subject = resolveSubject(obj(item['subject']), evidence.map((e) => claimBySeq.get(e.seq)!), primary, elements, ctx.knownElements);
 
     // The same finding concluded twice through the same lens about the same
     // subject is one lesson; the second is a repeat, not a refusal.
-    const key = `${evidence[0].seq}|${lens}|${subject.type}|${fold(subject.key)}`;
+    const key = `${evidence[0].seq}|${lens}|${normalizeSubjectKey(subject.key)}`;
     if (seenLessons.has(key)) return;
     seenLessons.add(key);
 
@@ -396,40 +465,14 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
     lessons.push(lesson);
   });
 
-  // ── architecture ──
-  const arch = obj(d['architecture']);
-  const elements: ValidatedElement[] = [];
-  for (const raw of list(arch['elements'])) {
-    if (elements.length >= LEARNING_CAPS.elements) break;
-    const item = obj(raw);
-    const key = str(item['key']);
-    const title = str(item['title']) || key;
-    const reasoning = str(item['reasoning']);
-    const evidence = claimEvidence(item['evidenceSeqs']);
-    if (!key || evidence.length === 0 || named(title) || named(reasoning)) {
-      dropped += 1;
-      continue;
-    }
-    if (elements.some((e) => fold(e.key) === fold(key))) continue;
-    const type = elementTypeOfKind(str(item['type']));
-    const externalKind = str(item['externalKind']);
-    elements.push({
-      key,
-      type,
-      ...(type === 'external_dependency' && (externalKind === 'managed' || externalKind === 'saas') ? { externalKind } : {}),
-      title: clip(title, LEARNING_CAPS.titleChars),
-      reasoning: clip(reasoning, LEARNING_CAPS.reasoningChars),
-      evidence,
-    });
-  }
-
+  // ── architecture relationships ──
   /** A relationship endpoint is an element of this pass or one the map holds. */
   const endpoint = (v: unknown): string | null => {
-    const wanted = fold(str(v));
+    const wanted = normalizeSubjectKey(str(v));
     if (!wanted) return null;
-    const drafted = elements.find((e) => fold(e.key) === wanted || fold(e.title) === wanted);
+    const drafted = elements.find((e) => normalizeSubjectKey(e.key) === wanted || normalizeSubjectKey(e.title) === wanted);
     if (drafted) return drafted.key;
-    const known = ctx.knownElements.find((e) => fold(e.key) === wanted || fold(e.title) === wanted);
+    const known = ctx.knownElements.find((e) => normalizeSubjectKey(e.key) === wanted || normalizeSubjectKey(e.title) === wanted);
     return known ? known.key : null;
   };
 
@@ -441,11 +484,11 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
     const to = endpoint(item['to']);
     const reasoning = str(item['reasoning']);
     const evidence = claimEvidence(item['evidenceSeqs']);
-    if (!from || !to || fold(from) === fold(to) || evidence.length === 0 || named(reasoning)) {
+    if (!from || !to || normalizeSubjectKey(from) === normalizeSubjectKey(to) || evidence.length === 0 || named(reasoning)) {
       dropped += 1;
       continue;
     }
-    if (relationships.some((r) => fold(r.from) === fold(from) && fold(r.to) === fold(to))) continue;
+    if (relationships.some((r) => normalizeSubjectKey(r.from) === normalizeSubjectKey(from) && normalizeSubjectKey(r.to) === normalizeSubjectKey(to))) continue;
     relationships.push({ from, to, reasoning: clip(reasoning, LEARNING_CAPS.reasoningChars), evidence });
   }
 
@@ -478,31 +521,41 @@ export function validateLearningDraft(draft: unknown, ctx: LearningValidationCon
 
 /**
  * The subject a lesson is filed under. The model proposes one; it is accepted
- * only when a cited finding derives it or the map already holds it. A subject
- * from nowhere would let a draft file a lesson under any service it liked.
+ * when its key matches, in this order:
+ *
+ *   1. a subject one of the lesson's cited findings derives,
+ *   2. a resource this same draft establishes with admitted evidence,
+ *   3. a resource the map already holds.
+ *
+ * Only when none match does the lesson fall back to its primary finding's
+ * subject, which for a finding that names no resource is the incident itself:
+ * a key no later incident can ever share, so a lesson filed there can never
+ * be corroborated. That is why 2 and 3 exist. A subject from nowhere is still
+ * refused: it would let a draft file a lesson under any service it liked.
+ *
+ * The type of a subject matched to a resource comes from the resource, never
+ * from the model, so two incidents file under the same subject even when the
+ * model words the type differently.
  */
 function resolveSubject(
   proposed: Record<string, unknown>,
   cited: readonly LearningClaim[],
   primary: LearningClaim,
+  draftElements: readonly ValidatedElement[],
   knownElements: readonly KnownElement[],
 ): ValidatedLesson['subject'] {
-  const wanted = fold(str(proposed['key']));
-  const labelOf = (key: string): string => knownElements.find((e) => fold(e.key) === fold(key))?.title ?? key;
+  const wanted = normalizeSubjectKey(str(proposed['key']));
+  const labelOf = (key: string): string => knownElements.find((e) => normalizeSubjectKey(e.key) === normalizeSubjectKey(key))?.title ?? key;
 
   if (wanted) {
-    const fromClaim = cited.find((c) => fold(c.subject.subjectKey) === wanted);
+    const fromClaim = cited.find((c) => normalizeSubjectKey(c.subject.subjectKey) === wanted);
     if (fromClaim) return { type: fromClaim.subject.subjectType, key: fromClaim.subject.subjectKey, label: labelOf(fromClaim.subject.subjectKey) };
 
-    const element = knownElements.find((e) => fold(e.key) === wanted || fold(e.title) === wanted);
-    if (element) {
-      const proposedType = str(proposed['type']) as MemorySubjectType;
-      return {
-        type: MEMORY_SUBJECT_TYPES.includes(proposedType) ? proposedType : subjectTypeOfElement(element.type),
-        key: element.key,
-        label: element.title,
-      };
-    }
+    const drafted = draftElements.find((e) => normalizeSubjectKey(e.key) === wanted || normalizeSubjectKey(e.title) === wanted);
+    if (drafted) return { type: subjectTypeOfElement(drafted.type), key: drafted.key, label: drafted.title };
+
+    const known = knownElements.find((e) => normalizeSubjectKey(e.key) === wanted || normalizeSubjectKey(e.title) === wanted);
+    if (known) return { type: subjectTypeOfElement(known.type), key: known.key, label: known.title };
   }
   return { type: primary.subject.subjectType, key: primary.subject.subjectKey, label: labelOf(primary.subject.subjectKey) };
 }
@@ -677,11 +730,20 @@ export interface LearningWriteContext {
   /** When a finding was stated, for the evidence it becomes. */
   evidenceAt: (seq: number) => string;
   /**
-   * The confidence a brand-new lesson starts with. A model's conclusion from
-   * one incident is `unconfirmed` until a second incident supports it; a
-   * finding stored word for word is `established`, as admission already made it.
+   * The confidence a brand-new lesson starts with. One incident's conclusion
+   * is `unconfirmed` until a second incident supports it, whether a model
+   * worded it or it is the finding as stated.
    */
   newConfidence: MemoryConfidence;
+  /**
+   * The beliefs that were offered to this incident or retrieved in it (a
+   * citation exists). Such a belief shaped the investigation, so the incident
+   * is not independent evidence for it: a belief never confirms itself
+   * (research.md G, rule 5). A lesson that agrees with one is reported as
+   * agreeing, the use is recorded as helpful by the caller, and nothing is
+   * added to the belief.
+   */
+  citedEntryIds?: ReadonlySet<string>;
 }
 
 export interface LessonPlan {
@@ -691,7 +753,7 @@ export interface LessonPlan {
   outcome: LessonOutcome | null;
   writes: MemoryWrite[];
   links: MemoryLinkInput[];
-  /** `retired`: a retired belief already rests on this exact finding, and a
+  /** `retired`: a retired belief was written from this exact finding, and a
    * retired belief is not learned again from the same evidence. */
   skipped?: 'retired';
 }
@@ -714,17 +776,26 @@ interface WorkingBelief {
   lens: MemoryLens | null;
   humanTouched: boolean;
   supersededBy: string | null;
-  incidents: Set<string>;
-  /** `incidentId#seq` of every finding the belief rests on or rested on. */
+  /** The incidents that supported it BEFORE this pass. */
+  incidentsBefore: ReadonlySet<string>;
+  /** The findings it was WRITTEN from before this pass (one per supporting
+   * event), as `incidentId#seq`. Not its secondary evidence. */
+  primaryBefore: ReadonlySet<string>;
+  /** Every finding it rests on, this pass's additions included. */
   refs: Set<string>;
+  incidents: Set<string>;
   maturity?: MemoryMaturity;
+  /** Created by an earlier lesson of THIS draft: never a merge target. */
+  createdThisPass: boolean;
+  /** Reworded by an earlier lesson of THIS draft: never reworded again. */
+  revisedThisPass: boolean;
 }
 
 const refKey = (incidentId: string, seq: number): string => `${incidentId}#${seq}`;
 
 function toWorking(e: BeliefForLearning): WorkingBelief {
-  const refs = new Set<string>();
-  for (const r of e.sourceClaimRefs ?? []) refs.add(refKey(r.incidentId, r.seq));
+  const primary = new Set<string>((e.sourceClaimRefs ?? []).map((r) => refKey(r.incidentId, r.seq)));
+  const refs = new Set<string>(primary);
   for (const ev of e.evidence ?? []) refs.add(refKey(ev.incidentId, ev.seq));
   return {
     id: e.id,
@@ -737,20 +808,26 @@ function toWorking(e: BeliefForLearning): WorkingBelief {
     lens: e.lens ?? null,
     humanTouched: e.humanTouched === true,
     supersededBy: e.supersededBy ?? null,
-    incidents: new Set(e.sourceIncidentIds ?? []),
+    incidentsBefore: new Set(e.sourceIncidentIds ?? []),
+    primaryBefore: primary,
     refs,
+    incidents: new Set(e.sourceIncidentIds ?? []),
     ...(e.maturity ? { maturity: e.maturity } : {}),
+    createdThisPass: false,
+    revisedThisPass: false,
   };
 }
 
+/** Same subject means the same KEY. The type is a label a model may word
+ * differently from one incident to the next; the key is the identity. */
 function sameSubject(b: WorkingBelief, lesson: ValidatedLesson): boolean {
-  return b.subjectType === lesson.subject.type && fold(b.subjectKey) === fold(lesson.subject.key);
+  return normalizeSubjectKey(b.subjectKey) === normalizeSubjectKey(lesson.subject.key);
 }
 
 function isSeedling(b: WorkingBelief): boolean {
   if (b.maturity) return b.maturity === 'seedling';
   return (
-    deriveMaturity({ status: b.status, supportingIncidents: b.incidents.size, helpfulUses: 0, contested: false, handAdded: b.humanTouched }) === 'seedling'
+    deriveMaturity({ status: b.status, supportingIncidents: b.incidentsBefore.size, helpfulUses: 0, contested: false, handAdded: b.humanTouched }) === 'seedling'
   );
 }
 
@@ -765,17 +842,34 @@ function isSeedling(b: WorkingBelief): boolean {
  * second run for the same close changes nothing and a retired belief is not
  * learned again.
  *
+ * TWO LESSONS OF ONE DRAFT NEVER MERGE INTO EACH OTHER. A lesson may only
+ * merge with an entry that existed before this pass (which includes its own
+ * entry from an earlier close of the same incident). An entry an earlier
+ * lesson of this draft created is invisible to the later ones, and an entry
+ * one lesson reworded is not reworded again by another. A live run filed two
+ * different lessons about one service as one entry because the second cited a
+ * finding the first had listed as secondary evidence; that is why "written
+ * from this finding" below means the entry's PRIMARY finding, never any
+ * finding it cites.
+ *
  * The rules, first match wins:
  *
- *   1. relates to a belief, `confirms`, same subject: corroborate it.
- *   2. relates to a belief, `refines`: revise it (previous text kept by the
- *      store), unless a person wrote or corrected it, which is never rewritten.
+ *   1. relates to a belief, `confirms`, same subject: support it.
+ *   2. relates to a belief, `refines`: reword it in place ONLY when it is this
+ *      incident's own lesson, or an untouched seedling about the same subject.
+ *      Anything else (another subject, a belief several incidents support, one
+ *      a person wrote) keeps its words, and the lesson becomes a linked entry
+ *      of its own.
  *   3. relates to a belief, `contradicts` or `replaces`: a new lesson plus a
  *      link; the belief is superseded only when it is an untouched seedling.
- *   4. the same finding, lens and subject seen again: nothing, or a revise
- *      when the wording changed.
- *   5. the same subject and lens saying the same thing: corroborate.
+ *   4. the entry already written from this finding, lens and subject: reword
+ *      it only when this incident is all that supports it; otherwise nothing.
+ *   5. the same subject and lens saying the same thing: support it.
  *   6. otherwise: a new lesson.
+ *
+ * "Support it" is a corroboration, unless the belief was offered to this
+ * incident (`citedEntryIds`): then nothing is added to it, because a belief
+ * never confirms itself.
  *
  * Every write names the lesson's primary finding as `sourceClaimRef`, which is
  * what the admission guard checks and what evidence withdrawal looks up.
@@ -787,6 +881,7 @@ export function buildLearningWrites(
 ): LearningWritePlan {
   const beliefs = new Map<string, WorkingBelief>(existing.map((e) => [e.id, toWorking(e)]));
   const plan: LearningWritePlan = { lessons: [], writes: [], links: [] };
+  const cited = ctx.citedEntryIds ?? new Set<string>();
 
   for (const lesson of lessons) {
     const primarySeq = lesson.evidence[0].seq;
@@ -801,29 +896,42 @@ export function buildLearningWrites(
     const primaryKey = refKey(ctx.incidentId, primarySeq);
     const out: LessonPlan = { entryId: null, outcome: null, writes: [], links: [] };
 
-    const all = [...beliefs.values()];
-    const sameClaim = (b: WorkingBelief): boolean => b.refs.has(primaryKey) && b.lens === lesson.lens && sameSubject(b, lesson);
-    const active = all.filter((b) => b.status === 'active');
+    /** Only what existed before this pass can be merged with. */
+    const before = [...beliefs.values()].filter((b) => !b.createdThisPass);
+    const active = before.filter((b) => b.status === 'active');
+    const writtenFromThis = (b: WorkingBelief): boolean => b.primaryBefore.has(primaryKey);
+    /** This incident is everything that supported it: the incident's own lesson. */
+    const ownLesson = (b: WorkingBelief): boolean => b.incidentsBefore.size > 0 && [...b.incidentsBefore].every((id) => id === ctx.incidentId);
+    /** Offered to this incident, and not already resting on it. */
+    const offeredHere = (b: WorkingBelief): boolean => cited.has(b.id) && !b.incidentsBefore.has(ctx.incidentId);
     const alreadyHeld = (b: WorkingBelief): boolean => b.incidents.has(ctx.incidentId) && evidence.every((e) => b.refs.has(refKey(e.incidentId, e.seq)));
     const unchangedText = (b: WorkingBelief): boolean => fold(b.title) === fold(lesson.title) && fold(b.summary) === fold(lesson.statement);
+    /** A retired belief written from this very finding is not learned again
+     * from it, through any lens (research.md G, rule 8). */
+    const retiredOnThisFinding = (): boolean => before.some((b) => b.status !== 'active' && writtenFromThis(b));
 
     const absorb = (b: WorkingBelief): void => {
       b.incidents.add(ctx.incidentId);
       for (const e of evidence) b.refs.add(refKey(e.incidentId, e.seq));
     };
 
-    const corroborate = (b: WorkingBelief): void => {
+    const support = (b: WorkingBelief, reason?: string): void => {
       out.entryId = b.id;
-      out.outcome = 'corroborated';
-      if (alreadyHeld(b)) return;
-      out.writes.push({ kind: 'corroborate', entryId: b.id, evidence, sourceIncidentId: ctx.incidentId, sourceClaimRef });
+      // Agreeing with the incident's own earlier lesson is not corroboration.
+      out.outcome = ownLesson(b) ? 'new' : 'corroborated';
+      if (offeredHere(b) || alreadyHeld(b)) return;
+      out.writes.push({
+        kind: 'corroborate',
+        entryId: b.id,
+        evidence,
+        sourceIncidentId: ctx.incidentId,
+        sourceClaimRef,
+        ...(reason ? { reason } : {}),
+      });
       absorb(b);
     };
 
-    const revise = (b: WorkingBelief): void => {
-      out.entryId = b.id;
-      out.outcome = 'refined';
-      if (unchangedText(b) && alreadyHeld(b)) return;
+    const reword = (b: WorkingBelief): void => {
       out.writes.push({
         kind: 'revise',
         entryId: b.id,
@@ -840,10 +948,16 @@ export function buildLearningWrites(
       });
       b.title = lesson.title;
       b.summary = lesson.statement;
+      b.revisedThisPass = true;
       absorb(b);
     };
 
-    const create = (): WorkingBelief => {
+    /** A new entry, or the skip when a retired belief stands on this finding. */
+    const create = (): WorkingBelief | null => {
+      if (retiredOnThisFinding()) {
+        out.skipped = 'retired';
+        return null;
+      }
       const id = ctx.newId();
       out.writes.push({
         kind: 'create',
@@ -858,6 +972,7 @@ export function buildLearningWrites(
         sourceClaimRef,
         learned,
       });
+      const refs = new Set(evidence.map((e) => refKey(e.incidentId, e.seq)));
       const created: WorkingBelief = {
         id,
         subjectType: lesson.subject.type,
@@ -869,8 +984,12 @@ export function buildLearningWrites(
         lens: lesson.lens,
         humanTouched: false,
         supersededBy: null,
+        incidentsBefore: new Set(),
+        primaryBefore: new Set(),
+        refs,
         incidents: new Set([ctx.incidentId]),
-        refs: new Set(evidence.map((e) => refKey(e.incidentId, e.seq))),
+        createdThisPass: true,
+        revisedThisPass: false,
       };
       beliefs.set(id, created);
       out.entryId = id;
@@ -878,8 +997,10 @@ export function buildLearningWrites(
       return created;
     };
 
-    /** The lesson's own entry from an earlier run of this same close, if any. */
-    const ownEntry = (exclude?: string): WorkingBelief | undefined => active.find((b) => b.id !== exclude && sameClaim(b));
+    /** The entry already WRITTEN from this finding through this lens about
+     * this subject, by an earlier run or an earlier close. */
+    const writtenBefore = (exclude?: string): WorkingBelief | undefined =>
+      active.find((b) => b.id !== exclude && writtenFromThis(b) && b.lens === lesson.lens && sameSubject(b, lesson));
 
     const finish = (): void => {
       plan.lessons.push(out);
@@ -889,47 +1010,70 @@ export function buildLearningWrites(
 
     const rel = lesson.relatesTo;
     const target = rel ? beliefs.get(rel.entryId) : undefined;
+    const liveTarget = target && !target.createdThisPass ? target : undefined;
 
     // 1. confirms
-    if (rel?.relation === 'confirms' && target?.status === 'active' && sameSubject(target, lesson)) {
-      corroborate(target);
+    if (rel?.relation === 'confirms' && liveTarget?.status === 'active' && sameSubject(liveTarget, lesson)) {
+      support(liveTarget, rel.reason);
       finish();
       continue;
     }
 
     // 2. refines
-    if (rel?.relation === 'refines' && target?.status === 'active' && !target.humanTouched) {
-      revise(target);
-      finish();
-      continue;
+    if (rel?.relation === 'refines' && liveTarget?.status === 'active') {
+      if (writtenFromThis(liveTarget)) {
+        // This finding already shaped the belief (an earlier run or close).
+        // It is reworded again only while this incident is all it rests on.
+        out.entryId = liveTarget.id;
+        out.outcome = 'refined';
+        if (ownLesson(liveTarget) && !liveTarget.humanTouched && !liveTarget.revisedThisPass && !(unchangedText(liveTarget) && alreadyHeld(liveTarget))) reword(liveTarget);
+        finish();
+        continue;
+      }
+      const inPlace =
+        !liveTarget.humanTouched &&
+        !liveTarget.revisedThisPass &&
+        !offeredHere(liveTarget) &&
+        (ownLesson(liveTarget) || (sameSubject(liveTarget, lesson) && isSeedling(liveTarget)));
+      if (inPlace) {
+        out.entryId = liveTarget.id;
+        out.outcome = 'refined';
+        reword(liveTarget);
+        finish();
+        continue;
+      }
+      // Otherwise the belief keeps its words; see the linked lesson below.
     }
 
     // 3. contradicts / replaces
-    if (rel && (rel.relation === 'contradicts' || rel.relation === 'replaces') && target && target.status !== 'deleted') {
-      const own = ownEntry(target.id);
-      const entry = own ?? create();
+    if (rel && (rel.relation === 'contradicts' || rel.relation === 'replaces') && liveTarget && liveTarget.status !== 'deleted') {
+      const entry = writtenBefore(liveTarget.id) ?? create();
+      if (!entry) {
+        finish();
+        continue;
+      }
       out.entryId = entry.id;
       out.links.push({
         fromEntryId: entry.id,
-        toEntryId: target.id,
+        toEntryId: liveTarget.id,
         relation: rel.relation,
         reason: rel.reason,
         incidentId: ctx.incidentId,
         sourceClaimRef,
       });
-      if (target.status === 'active' && !target.humanTouched && isSeedling(target)) {
+      if (liveTarget.status === 'active' && !liveTarget.humanTouched && isSeedling(liveTarget)) {
         out.writes.push({
           kind: 'supersede',
-          entryId: target.id,
+          entryId: liveTarget.id,
           supersededBy: entry.id,
           reason: rel.reason,
           sourceIncidentId: ctx.incidentId,
           sourceClaimRef,
         });
-        target.status = 'downgraded';
-        target.supersededBy = entry.id;
+        liveTarget.status = 'downgraded';
+        liveTarget.supersededBy = entry.id;
         out.outcome = 'superseded';
-      } else if (target.status === 'downgraded' && target.supersededBy === entry.id) {
+      } else if (liveTarget.status === 'downgraded' && liveTarget.supersededBy === entry.id) {
         // A second run for the same close: the first one already retired it.
         out.outcome = 'superseded';
       } else {
@@ -939,36 +1083,24 @@ export function buildLearningWrites(
       continue;
     }
 
-    // A relation to a belief on another subject (confirms), or to one a person
-    // wrote (refines), is recorded as a link from a lesson of its own.
+    // A relation that did not merge (a belief on another subject, one a person
+    // wrote, one several incidents support) is recorded as a link from the
+    // lesson's own entry.
     const linkToTarget = (entry: WorkingBelief): void => {
-      if (!rel || !target || target.status !== 'active' || target.id === entry.id) return;
-      out.links.push({ fromEntryId: entry.id, toEntryId: target.id, relation: rel.relation, reason: rel.reason, incidentId: ctx.incidentId, sourceClaimRef });
+      if (!rel || !liveTarget || liveTarget.status !== 'active' || liveTarget.id === entry.id) return;
+      out.links.push({ fromEntryId: entry.id, toEntryId: liveTarget.id, relation: rel.relation, reason: rel.reason, incidentId: ctx.incidentId, sourceClaimRef });
     };
 
-    // 4. the same finding, lens and subject seen again
-    const again = ownEntry();
+    // 4. the entry already written from this finding, lens and subject
+    const again = writtenBefore();
     if (again) {
+      const own = ownLesson(again);
       out.entryId = again.id;
-      out.outcome = [...again.incidents].every((id) => id === ctx.incidentId) ? 'new' : 'corroborated';
-      // A person's wording stands; so does an entry that already says this.
-      if (!again.humanTouched && !(unchangedText(again) && alreadyHeld(again))) {
-        const kept = out.outcome;
-        revise(again);
-        // A first-run lesson reworded on a second close is still that
-        // incident's own lesson, not a refinement of someone else's.
-        out.outcome = kept === 'new' ? 'new' : 'refined';
-      }
+      // A belief other incidents also support was only SUPPORTED by this one;
+      // this incident's wording is never imposed on it.
+      out.outcome = own ? 'new' : 'corroborated';
+      if (own && !again.humanTouched && !again.revisedThisPass && !(unchangedText(again) && alreadyHeld(again))) reword(again);
       linkToTarget(again);
-      finish();
-      continue;
-    }
-
-    // A retired belief that rested on this very finding is not learned again
-    // from it (research.md G, rule 8). A person retired it, or its support
-    // was withdrawn; either way the same evidence does not bring it back.
-    if (all.some((b) => b.status !== 'active' && sameClaim(b))) {
-      out.skipped = 'retired';
       finish();
       continue;
     }
@@ -976,14 +1108,15 @@ export function buildLearningWrites(
     // 5. the same subject and lens saying the same thing
     const saysTheSame = active.find((b) => b.lens === lesson.lens && sameSubject(b, lesson) && !contentDiffers(b.summary, lesson.statement));
     if (saysTheSame) {
-      corroborate(saysTheSame);
+      support(saysTheSame);
       linkToTarget(saysTheSame);
       finish();
       continue;
     }
 
-    // 6. a new lesson
-    linkToTarget(create());
+    // 6. a new lesson (unless a retired belief already stands on this finding)
+    const created = create();
+    if (created) linkToTarget(created);
     finish();
   }
 

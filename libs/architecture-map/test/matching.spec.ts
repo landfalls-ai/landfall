@@ -90,3 +90,26 @@ describe('withAttestation / withoutAttestation', () => {
     expect(withoutAttestation(['a', 'b'], 'a')).toEqual(['b']);
   });
 });
+
+// specs/20261002-second-brain-learning-cycle, review round R9.
+describe('decideDeletion ignores incident-origin sources', () => {
+  const incidents = new Set(['inc-1', 'inc-2']);
+
+  it('a resource the superseding document dropped is deleted even though an incident once saw it', () => {
+    expect(decideDeletion({ sourceIds: ['doc-1', 'inc-1'], humanCorrected: false }, 'doc-1', incidents)).toEqual({ kind: 'delete' });
+    // Without telling it which sources are incidents, the incident would read as attestation.
+    expect(decideDeletion({ sourceIds: ['doc-1', 'inc-1'], humanCorrected: false }, 'doc-1')).toEqual({ kind: 'shrink_sources' });
+  });
+
+  it('a human-corrected one is still raised as a conflict, never silently retired', () => {
+    expect(decideDeletion({ sourceIds: ['doc-1', 'inc-1', 'inc-2'], humanCorrected: true }, 'doc-1', incidents)).toEqual({ kind: 'conflict_absent' });
+  });
+
+  it('another document or the inventory still attests it: only the superseded source is taken off', () => {
+    expect(decideDeletion({ sourceIds: ['doc-1', 'aws-1', 'inc-1'], humanCorrected: false }, 'doc-1', incidents)).toEqual({ kind: 'shrink_sources' });
+  });
+
+  it('a resource known only from incidents is not touched by a document it never came from', () => {
+    expect(decideDeletion({ sourceIds: ['inc-1'], humanCorrected: false }, 'doc-1', incidents)).toEqual({ kind: 'no_op' });
+  });
+});

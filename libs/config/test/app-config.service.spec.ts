@@ -99,7 +99,7 @@ describe('AppConfigService.chatReaction — addressing policy (20260921-101054)'
 // specs/20261002-second-brain-learning-cycle (FR-027).
 describe('AppConfigService.orgLearning: the learning pass (20261002)', () => {
   it('is on, with the model, by default: only the literal "false" turns either off', () => {
-    expect(makeConfig({}).orgLearning).toEqual({ enabled: true, useModel: true, modelTimeoutMs: 120_000 });
+    expect(makeConfig({}).orgLearning).toEqual({ enabled: true, useModel: true, modelTimeoutMs: 120_000, mergeDistance: 0.25 });
     expect(makeConfig({ ORG_LEARNING_ENABLED: 'true', ORG_LEARNING_USE_MODEL: 'true' }).orgLearning).toMatchObject({ enabled: true, useModel: true });
     expect(makeConfig({ ORG_LEARNING_ENABLED: 'false' }).orgLearning).toMatchObject({ enabled: false, useModel: true });
     expect(makeConfig({ ORG_LEARNING_USE_MODEL: 'false' }).orgLearning).toMatchObject({ enabled: true, useModel: false });
@@ -108,6 +108,12 @@ describe('AppConfigService.orgLearning: the learning pass (20261002)', () => {
   it('modelTimeoutMs passes the parsed schema value through, falling back to 120000 on a missing value', () => {
     expect(makeConfig({ ORG_LEARNING_MODEL_TIMEOUT_MS: 30_000 }).orgLearning.modelTimeoutMs).toBe(30_000);
     expect(makeConfig({}).orgLearning.modelTimeoutMs).toBe(120_000);
+  });
+
+  it('mergeDistance passes the parsed schema value through, falling back to 0.25 on a missing or impossible value', () => {
+    expect(makeConfig({ ORG_LEARNING_MERGE_DISTANCE: 0.1 }).orgLearning.mergeDistance).toBe(0.1);
+    expect(makeConfig({}).orgLearning.mergeDistance).toBe(0.25);
+    expect(makeConfig({ ORG_LEARNING_MERGE_DISTANCE: 7 }).orgLearning.mergeDistance).toBe(0.25);
   });
 });
 

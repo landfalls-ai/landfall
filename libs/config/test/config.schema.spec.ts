@@ -171,6 +171,15 @@ describe('config.schema: the learning pass (20261002, FR-027)', () => {
     expect(validate({ ...BASE_ENV, ORG_LEARNING_MODEL_TIMEOUT_MS: '30000' }).ORG_LEARNING_MODEL_TIMEOUT_MS).toBe(30_000);
   });
 
+  it('ORG_LEARNING_MERGE_DISTANCE defaults to 0.25 and accepts a number in (0, 1]', () => {
+    expect(validate({ ...BASE_ENV }).ORG_LEARNING_MERGE_DISTANCE).toBe(0.25);
+    expect(validate({ ...BASE_ENV, ORG_LEARNING_MERGE_DISTANCE: '0.1' }).ORG_LEARNING_MERGE_DISTANCE).toBe(0.1);
+    expect(validate({ ...BASE_ENV, ORG_LEARNING_MERGE_DISTANCE: '1' }).ORG_LEARNING_MERGE_DISTANCE).toBe(1);
+    for (const bad of ['0', '-0.2', '1.5', 'near', '']) {
+      expect(() => validate({ ...BASE_ENV, ORG_LEARNING_MERGE_DISTANCE: bad })).toThrow(/ORG_LEARNING_MERGE_DISTANCE/);
+    }
+  });
+
   it('ORG_LEARNING_MODEL_TIMEOUT_MS rejects zero, a negative, a fractional or a non-numeric value', () => {
     for (const bad of ['0', '-1', '1.5', 'soon']) {
       expect(() => validate({ ...BASE_ENV, ORG_LEARNING_MODEL_TIMEOUT_MS: bad })).toThrow(/ORG_LEARNING_MODEL_TIMEOUT_MS/);

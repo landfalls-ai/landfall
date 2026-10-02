@@ -103,30 +103,48 @@ Write:
 - "narrative": how the incident unfolded, in order, a sentence per step.
 - "contributingFactors": the conditions that together made it possible. A set, never one root cause.
 - "wentWell": what helped.
-- "lessons": what should be remembered next time. Each lesson has one "lens":
-    "architecture" (how the system is built or connected),
-    "stability" (how it behaves under stress or failure),
-    "continuity" (how the business keeps running, recovery, fallbacks),
-    "response" (how the team detects, decides and acts).
-  "subject" names the service, dependency or resource the lesson is about, using a key that appears
-  in the claims or in knownElements. "statement" is the lesson itself, general enough to be useful
-  in a later incident. "reasoning" says in a sentence or two why the cited findings support it.
+- "lessons": what the organization now knows about its system. See "What a lesson is" below.
 - "architecture": the resources ("elements") and the "A depends on B" dependencies
-  ("relationships", "from" depends on "to") that the admitted claims reveal. Use a known element's
-  key when the resource is already known. "type" is one of: service, component, database, cache,
-  queue, table, bucket, vendor, external_dependency.
+  ("relationships", "from" depends on "to") that the admitted claims reveal. "key" is the resource's
+  own name exactly as the findings write it (for example "checkout-api"), and "title" is that same
+  name: never a description or a display name you made up. Use a known element's key when the
+  resource is already known. "type" is one of: service, component, database, cache, queue, table,
+  bucket, vendor, external_dependency.
 - "recommendations": concrete improvements. "kind" is investigate, mitigate, repair, detect or
   prevent. "endState" says how someone can tell it is done. "lessonIndex" is the position in your
   "lessons" list of the lesson it follows from, when there is one.
+
+What a lesson is:
+- A lesson is a present-tense, falsifiable statement about how THIS system behaves or fails,
+  specific enough that a later incident could confirm it or contradict it.
+  Good: "A database pool size of zero crash-loops checkout-api."
+  Bad (a topic, not a statement): "Impact of DB pool size config change."
+  Bad (advice, not a statement): "Canary gate thresholds should be reviewed."
+- Advice, next steps and anything with "should" belong in "recommendations", never in a lesson.
+- "title" is the claim itself in at most 90 characters, not a heading about it. "statement" says the
+  same claim in full, with the condition under which it holds.
+- "reasoning" says in a sentence or two why the cited findings support it.
+- "subject" names the one service, dependency or resource the lesson is about. Use a key from
+  knownElements, from your own "architecture.elements", or from the claims. Use the SAME key for
+  every lesson about the same resource.
+- "lens" is exactly one of:
+    "architecture": structure, dependencies, coupling, single points of failure.
+    "stability": failure modes, detection and alerting, change safety, capacity.
+    "continuity": recovery time, data loss, gaps in a runbook or a recovery plan.
+    "response": how people, agents and tools worked during the incident.
+  A lesson about a configuration value that breaks a service, or about a missing check on a
+  change, is "stability", not "response". Use "response" only for how the incident was handled.
+- When a known belief already says this, set "relatesTo" to that belief with "relation":
+  "confirms" instead of writing a new lesson in other words. Use "refines" when this incident
+  sharpens the belief, "contradicts" when it shows the belief is wrong, "replaces" when the system
+  changed and the belief no longer holds. Leave "relatesTo" out when no known belief is related.
+  Never invent a ref.
+- Do not write two lessons that say the same thing.
 
 Rules:
 - Every lesson, element and relationship MUST list in "evidenceSeqs" the "seq" of at least one
   CLAIM that supports it. Only use seq numbers that appear in the record. Never invent one.
   An item you cannot support with an admitted claim must be left out.
-- When a lesson says the same thing as a known belief, set "relatesTo" with that belief's "ref" and
-  "relation": "confirms". Use "refines" when it sharpens the belief, "contradicts" when this
-  incident shows the belief is wrong, "replaces" when the system changed and the belief no longer
-  holds. Leave "relatesTo" out when no known belief is related. Never invent a ref.
 - Name systems, resources and conditions. NEVER name a person, and never say who did something.
 - Do not write quotes. The findings will be quoted for you.
 - Write nothing you cannot support from the record. Fewer, well supported items are better than

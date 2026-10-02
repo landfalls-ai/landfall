@@ -9,6 +9,7 @@ import {
   LEARNING_LIMITS,
   LearningDraftSchema,
   LearningReviewSchema,
+  LearningStatusResponseSchema,
   MemoryLearnedPayloadSchema,
   PatchImprovementSchema,
   RelatedSuggestedPayloadSchema,
@@ -110,6 +111,21 @@ describe('RetireMemoryEntrySchema', () => {
     expect(RetireMemoryEntrySchema.safeParse({ reason: '   ' }).success).toBe(false);
     expect(RetireMemoryEntrySchema.safeParse({ reason: 'x'.repeat(501) }).success).toBe(false);
     expect(RetireMemoryEntrySchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('LearningStatusResponseSchema', () => {
+  it('accepts an optional reason beside an empty status, and a response without one', () => {
+    for (const reason of ['demo', 'disabled', 'before-feature', 'nothing-admitted']) {
+      expect(LearningStatusResponseSchema.safeParse({ status: 'empty', reason }).success).toBe(true);
+    }
+    expect(LearningStatusResponseSchema.safeParse({ status: 'empty' }).success).toBe(true);
+    expect(LearningStatusResponseSchema.safeParse({ status: 'pending' }).success).toBe(true);
+    expect(LearningStatusResponseSchema.safeParse({ status: 'empty', reason: 'unknown' }).success).toBe(false);
+  });
+
+  it('keeps the four statuses of the contract', () => {
+    expect(LearningStatusResponseSchema.shape.status.options).toEqual(['none', 'pending', 'complete', 'empty']);
   });
 });
 

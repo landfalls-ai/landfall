@@ -29,7 +29,11 @@ export type MemoryEventType =
   | 'memory.entry.corroborated'
   | 'memory.entry.superseded'
   | 'memory.entry.linked'
-  | 'memory.entry.evidence_withdrawn';
+  | 'memory.entry.evidence_withdrawn'
+  // The claim that superseded an entry was itself withdrawn: the entry is in
+  // force again (review round 2026-10-02). The only way out of `downgraded`,
+  // and only for an entry that was superseded, never for one a person retired.
+  | 'memory.entry.reinstated';
 
 /** The event types whose `sourceClaimRef` is a claim the entry RESTS ON. The
  * three learning types left out carry a ref for the audit trail only: the
@@ -155,6 +159,9 @@ export type MemoryWrite =
       evidence: MemoryEvidenceItem[];
       sourceIncidentId: string;
       sourceClaimRef: SourceClaimRef;
+      /** Why this incident is read as support, kept on the event: the model's
+       * own reason, or the host's when it matched the two automatically. */
+      reason?: string;
     }
   | {
       /**
@@ -255,6 +262,11 @@ export interface ExistingEntryForExtraction {
   title: string;
   summary: string;
   /**
+   * The PRIMARY claims of this entry: the one claim each supporting event was
+   * written from. A lesson's further findings are in `evidence`, not here, so
+   * a fold can tell "this entry was written from that finding" from "that
+   * finding is one of several it cites" (review round 2026-10-02, L1).
+   *
    * Every source claim this entry's content has rested on (its `created` /
    * `revised` events' `sourceClaimRef`s), feature 20260904-095747 (D6,
    * research R5). `buildMemoryWrites` matches a candidate to an existing entry

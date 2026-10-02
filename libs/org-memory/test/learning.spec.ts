@@ -98,7 +98,7 @@ describe('validateLearningDraft', () => {
         narrative: [{ text: 'Dana Ops rolled the deploy back.', evidenceSeqs: [7] }, { text: 'The deploy was rolled back.', evidenceSeqs: [7] }],
         lessons: [draftLesson({ statement: 'Lee restarted the pool and the 5xx stopped.' }), draftLesson({ lens: 'response' })],
         recommendations: [
-          { kind: 'prevent', title: 'Ask Dana to own the pool size', endState: 'done', priority: 'p1' },
+          { kind: 'prevent', title: 'Ask Dana Ops to own the pool size', endState: 'done', priority: 'p1' },
           { kind: 'prevent', title: 'Set a floor on the pool size', endState: 'a deploy cannot go below it', priority: 'p1' },
         ],
       },
@@ -110,12 +110,28 @@ describe('validateLearningDraft', () => {
     expect(out.dropped).toBe(3);
   });
 
-  it('a first name only matches as a capitalized whole word', () => {
-    expect(namesAParticipant('the service needs more sleep', ['Lee Park'])).toBe(false);
-    expect(namesAParticipant('the lee side of the cluster', ['Lee Park'])).toBe(false);
-    expect(namesAParticipant('Lee restarted it', ['Lee Park'])).toBe(true);
-    expect(namesAParticipant('restarted by LEE PARK', ['Lee Park'])).toBe(true);
+  it('a display name of two or more words matches as the full name only; a first name inside a sentence is not a person', () => {
+    expect(namesAParticipant('restarted by LEE PARK at noon', ['Lee Park'])).toBe(true);
+    expect(namesAParticipant('Lee restarted it', ['Lee Park'])).toBe(false);
+    expect(namesAParticipant('the lee side of the cluster needs more sleep', ['Lee Park'])).toBe(false);
     expect(namesAParticipant('anything', ['', 'Al'])).toBe(false);
+  });
+
+  it('a single-word display name matches as that exact word, unless it is a role word or the name of a system the incident is about', () => {
+    expect(namesAParticipant('jhonny rolled the deploy back', ['jhonny'])).toBe(true);
+    expect(namesAParticipant('the johnnycache layer evicted everything', ['jhonny'])).toBe(false);
+    // An account called "ops" or "admin" must not make every lesson about ops unlearnable.
+    expect(namesAParticipant('ops was paged late and the admin console was down', ['ops', 'Admin'])).toBe(false);
+    // A participant who shares a name with a service: the service is what a lesson names.
+    expect(namesAParticipant('checkout crash-loops on a zero pool size', ['checkout'], ['checkout'])).toBe(false);
+    expect(namesAParticipant('Checkout API crash-loops', ['checkout-api'], ['Checkout API'])).toBe(false);
+    expect(namesAParticipant('checkout crash-loops on a zero pool size', ['checkout'])).toBe(true);
+  });
+
+  it('never drops a lesson for a participant whose name is the service the findings are about', () => {
+    const out = validateLearningDraft({ lessons: [draftLesson()] }, ctx({ participantNames: ['checkout-api', 'ops'] }));
+    expect(out.lessons).toHaveLength(1);
+    expect(out.dropped).toBe(0);
   });
 
   it('replaces a subject from nowhere with the primary finding\'s, accepts one a cited finding derives, and one the map holds', () => {
@@ -134,6 +150,39 @@ describe('validateLearningDraft', () => {
       { type: 'service', key: 'orders-db', label: 'orders-db' },
       { type: 'vendor', key: 'payments-gw', label: 'Payments gateway' },
     ]);
+  });
+
+  // Review round 2026-10-02, L2: findings that name no resource derive the
+  // per-incident subject `other:incident-<id>`, which no later incident can share.
+  it('files a lesson under a resource this same draft establishes, when its findings name no resource of their own (L2)', () => {
+    const bare = [
+      claim(3, 'a database pool size of zero crash-looped checkout-api', { subject: { subjectType: 'other', subjectKey: 'incident-abc' }, resource: undefined }),
+      claim(5, 'the canary gate passed the bad config', { subject: { subjectType: 'other', subjectKey: 'incident-abc' }, resource: undefined }),
+    ];
+    const out = validateLearningDraft(
+      {
+        lessons: [
+          draftLesson({ subject: { type: 'dependency', key: 'Checkout API' }, evidenceSeqs: [3] }), // matches the draft element, by normalized key
+          draftLesson({ lens: 'response', subject: { type: 'service', key: 'billing-api' }, evidenceSeqs: [5] }), // matches nothing: the primary finding's subject
+        ],
+        architecture: { elements: [{ key: 'checkout-api', type: 'service', title: 'Checkout API Service', reasoning: 'named as the crash-looping service', evidenceSeqs: [3] }] },
+      },
+      ctx({ claims: bare, knownElements: [] }),
+    );
+    expect(out.lessons.map((l) => l.subject)).toEqual([
+      // The type comes from the resource, not from the model's word for it.
+      { type: 'service', key: 'checkout-api', label: 'checkout-api' },
+      { type: 'other', key: 'incident-abc', label: 'incident-abc' },
+    ]);
+  });
+
+  it('a draft element with no admitted evidence is not a subject a lesson can be filed under', () => {
+    const bare = [claim(3, 'something failed', { subject: { subjectType: 'other', subjectKey: 'incident-abc' }, resource: undefined })];
+    const out = validateLearningDraft(
+      { lessons: [draftLesson({ subject: { type: 'service', key: 'ghost' }, evidenceSeqs: [3] })], architecture: { elements: [{ key: 'ghost', type: 'service', title: 'Ghost', reasoning: 'r', evidenceSeqs: [4242] }] } },
+      ctx({ claims: bare, knownElements: [] }),
+    );
+    expect(out.lessons[0].subject.key).toBe('incident-abc');
   });
 
   it('strips a relation to a belief the host never offered and keeps one it did, by entry id', () => {
@@ -177,11 +226,39 @@ describe('validateLearningDraft', () => {
       },
       ctx(),
     );
+    // A NEW resource is named by its own key, never by the title the model wrote.
     expect(out.elements).toEqual([
-      { key: 'orders-db', type: 'data_store', title: 'Orders database', reasoning: 'named', evidence: [{ seq: 9, quote: CLAIMS[1].statement }] },
-      { key: 'stripe', type: 'external_dependency', externalKind: 'saas', title: 'Stripe', reasoning: 'named', evidence: [{ seq: 7, quote: CLAIMS[0].statement }] },
+      { key: 'orders-db', type: 'data_store', title: 'orders-db', reasoning: 'named', evidence: [{ seq: 9, quote: CLAIMS[1].statement }] },
+      { key: 'stripe', type: 'external_dependency', externalKind: 'saas', title: 'stripe', reasoning: 'named', evidence: [{ seq: 7, quote: CLAIMS[0].statement }] },
     ]);
     expect(out.dropped).toBe(1);
+  });
+
+  it('a resource the map already holds keeps the map\'s key, name and type; a key that is a participant\'s name is dropped; a long key is cut', () => {
+    const out = validateLearningDraft(
+      {
+        architecture: {
+          elements: [
+            { key: 'Payments Gateway', type: 'service', title: 'The Payment Thing', reasoning: 'r', evidenceSeqs: [7] }, // known, by title
+            { key: 'Dana Ops', type: 'service', title: 'x', reasoning: 'r', evidenceSeqs: [7] },
+            { key: 'k'.repeat(300), type: 'service', title: 'x', reasoning: 'r', evidenceSeqs: [7] },
+          ],
+        },
+      },
+      ctx(),
+    );
+    expect(out.elements[0]).toMatchObject({ key: 'payments-gw', title: 'Payments gateway', type: 'external_dependency' });
+    expect(out.elements).toHaveLength(2);
+    expect(out.elements[1].key).toHaveLength(120);
+    expect(out.elements[1].key.endsWith('...')).toBe(true);
+    expect(out.dropped).toBe(1);
+  });
+
+  it('cuts with three plain dots, never an ellipsis character', () => {
+    const out = validateLearningDraft({ lessons: [draftLesson({ title: 't'.repeat(200) })] }, ctx());
+    expect(out.lessons[0].title).toHaveLength(120);
+    expect(out.lessons[0].title.endsWith('...')).toBe(true);
+    expect(JSON.stringify(out)).not.toContain('\u2026');
   });
 
   it('keeps a relationship only between elements of this pass or of the map, with an admitted finding', () => {
@@ -416,8 +493,31 @@ describe('buildLearningWrites (the merge rules)', () => {
     const plan = buildLearningWrites([lesson({ relatesTo: relates('confirms') })], [belief()], writeCtx());
     expect(plan.lessons[0]).toMatchObject({ entryId: 'entry-b1', outcome: 'corroborated' });
     expect(plan.writes).toEqual([
-      { kind: 'corroborate', entryId: 'entry-b1', evidence: [{ incidentId: INCIDENT, seq: 7, quote: 'checkout-api pool exhaustion caused the 5xx', at: AT }], sourceIncidentId: INCIDENT, sourceClaimRef: { incidentId: INCIDENT, seq: 7 } },
+      { kind: 'corroborate', entryId: 'entry-b1', evidence: [{ incidentId: INCIDENT, seq: 7, quote: 'checkout-api pool exhaustion caused the 5xx', at: AT }], sourceIncidentId: INCIDENT, sourceClaimRef: { incidentId: INCIDENT, seq: 7 }, reason: 'because' },
     ]);
+  });
+
+  // Review round 2026-10-02, R7: a belief never confirms itself.
+  it('a belief that was offered to this incident gains nothing from it: no corroboration, and the lesson still reports that it agreed', () => {
+    const offered = { ...writeCtx(), citedEntryIds: new Set(['entry-b1']) };
+    const confirmed = buildLearningWrites([lesson({ relatesTo: relates('confirms') })], [belief()], offered);
+    expect(confirmed.writes).toEqual([]);
+    expect(confirmed.lessons[0]).toMatchObject({ entryId: 'entry-b1', outcome: 'corroborated' });
+
+    // The same holds when nothing named the relation and the two simply say the same thing.
+    const same = belief({ summary: 'When concurrency exceeds the pool, checkout-api returns 5xx.' });
+    expect(buildLearningWrites([lesson()], [same], offered).writes).toEqual([]);
+
+    // Offered, and refined: the belief keeps its words, the lesson is its own entry.
+    const refined = buildLearningWrites([lesson({ relatesTo: relates('refines') })], [belief()], offered);
+    expect(kinds(refined.writes)).toEqual(['create']);
+    expect(refined.links).toEqual([expect.objectContaining({ toEntryId: 'entry-b1', relation: 'refines' })]);
+  });
+
+  it('a belief the incident already supported before it was retrieved again is still supported by it', () => {
+    const supported = belief({ sourceIncidentIds: [OTHER_INCIDENT, INCIDENT], sourceClaimRefs: [{ incidentId: OTHER_INCIDENT, seq: 4 }, { incidentId: INCIDENT, seq: 2 }] });
+    const plan = buildLearningWrites([lesson({ relatesTo: relates('confirms') })], [supported], { ...writeCtx(), citedEntryIds: new Set(['entry-b1']) });
+    expect(kinds(plan.writes)).toEqual(['corroborate']);
   });
 
   it('confirms a belief about another subject: a lesson of its own, linked', () => {
@@ -437,11 +537,32 @@ describe('buildLearningWrites (the merge rules)', () => {
     expect(kinds(buildLearningWrites([lesson()], [belief()], writeCtx()).writes)).toEqual(['create']);
   });
 
-  it('refines: revise the belief in place under its own subject, the store keeps the previous text', () => {
-    const plan = buildLearningWrites([lesson({ relatesTo: relates('refines'), subject: { type: 'service', key: 'checkout', label: 'checkout' } })], [belief()], writeCtx());
+  it('refines an untouched seedling about the same subject: reworded in place, the store keeps the previous text', () => {
+    const plan = buildLearningWrites([lesson({ relatesTo: relates('refines'), subject: { type: 'dependency', key: 'Checkout API', label: 'x' } })], [belief()], writeCtx());
     expect(plan.lessons[0]).toMatchObject({ entryId: 'entry-b1', outcome: 'refined' });
     expect(plan.writes).toHaveLength(1);
+    // Same subject is the same KEY, however the type or the spelling differs; the belief keeps its own.
     expect(plan.writes[0]).toMatchObject({ kind: 'revise', entryId: 'entry-b1', subjectType: 'service', subjectKey: 'checkout-api', title: 'checkout-api exhausts its pool', learned: { lens: 'stability' } });
+  });
+
+  // Review round 2026-10-02, R1: a first incident whose model output said
+  // "refines B3" replaced the words of an established belief on another subject.
+  it.each([
+    ['is about another subject', belief({ subjectKey: 'orders-db' })],
+    ['several incidents support', belief({ sourceIncidentIds: [OTHER_INCIDENT, 'i-3', 'i-4', 'i-5'] })],
+    ['has helped before (not a seedling)', belief({ maturity: 'growing' })],
+  ])('refines a belief that %s: its words are kept, and the lesson is a linked entry of its own', (_why, target) => {
+    const plan = buildLearningWrites([lesson({ relatesTo: relates('refines') })], [target], writeCtx());
+    expect(kinds(plan.writes)).toEqual(['create']);
+    expect(plan.lessons[0]).toMatchObject({ entryId: 'new-1', outcome: 'new' });
+    expect(plan.links).toEqual([{ fromEntryId: 'new-1', toEntryId: 'entry-b1', relation: 'refines', reason: 'because', incidentId: INCIDENT, sourceClaimRef: { incidentId: INCIDENT, seq: 7 } }]);
+  });
+
+  it('refines the incident\'s own lesson from an earlier close in place, whatever its subject', () => {
+    const own = belief({ subjectKey: 'orders-db', sourceIncidentIds: [INCIDENT], sourceClaimRefs: [{ incidentId: INCIDENT, seq: 2 }], evidence: [] });
+    const plan = buildLearningWrites([lesson({ relatesTo: relates('refines') })], [own], writeCtx());
+    expect(kinds(plan.writes)).toEqual(['revise']);
+    expect(plan.lessons[0]).toMatchObject({ entryId: 'entry-b1', outcome: 'refined' });
   });
 
   it('a belief a person wrote or corrected is never rewritten: a refinement becomes a linked lesson of its own', () => {
@@ -536,17 +657,113 @@ describe('buildLearningWrites (the merge rules)', () => {
     expect(kinds(buildLearningWrites([lesson({ evidence: [{ seq: 9, quote: 'q' }] })], [retired], writeCtx()).writes)).toEqual(['create']);
   });
 
-  it('two lessons in one batch that say the same thing about the same subject fold into one entry', () => {
-    const a = lesson();
-    const b = lesson({ evidence: [{ seq: 9, quote: 'q9' }], title: 'said again from another finding' });
-    const plan = buildLearningWrites([a, b], [], writeCtx());
-    expect(kinds(plan.writes)).toEqual(['create', 'corroborate']);
-    expect(plan.lessons.map((l) => l.entryId)).toEqual(['new-1', 'new-1']);
+  // Review round 2026-10-02, L1, from a live run: two DIFFERENT lessons of one
+  // draft, same lens, same subject, primary findings 3 and 5, became one entry
+  // (the second "refined" the first).
+  describe('two lessons of one draft never merge into each other (L1)', () => {
+    const first = lesson({
+      lens: 'response',
+      title: 'The canary gate passes a config that crash-loops checkout-api',
+      statement: 'The canary gate does not exercise the database pool, so a zero pool size passes it.',
+      // It also cites the finding the second lesson is written from.
+      evidence: [{ seq: 3, quote: 'the canary gate passed the bad config' }, { seq: 5, quote: 'paging went to the wrong rotation' }],
+    });
+    const second = lesson({
+      lens: 'response',
+      title: 'Pages for checkout-api reach the wrong rotation',
+      statement: 'The checkout-api alert routes to the platform rotation, not to the owning team.',
+      evidence: [{ seq: 5, quote: 'paging went to the wrong rotation' }],
+    });
+
+    it('the exact shape of the live run: two entries, no revise, no corroborate', () => {
+      const plan = buildLearningWrites([first, second], [], writeCtx());
+      expect(kinds(plan.writes)).toEqual(['create', 'create']);
+      expect(plan.lessons.map((l) => [l.entryId, l.outcome])).toEqual([['new-1', 'new'], ['new-2', 'new']]);
+      expect(plan.writes.map((w) => (w.kind === 'create' ? w.title : ''))).toEqual([first.title, second.title]);
+    });
+
+    it('a second run for the same close maps each lesson back to its OWN entry and changes nothing', () => {
+      const run1 = buildLearningWrites([first, second], [], writeCtx());
+      const run2 = buildLearningWrites([first, second], applied([], run1.writes), writeCtx());
+      expect(run2.writes).toEqual([]);
+      expect(run2.lessons.map((l) => [l.entryId, l.outcome])).toEqual([['new-1', 'new'], ['new-2', 'new']]);
+    });
+
+    it('two lessons that say the same thing in the same draft are still two entries here (folding near-identical ones is relateDraft\'s job, before this)', () => {
+      const a = lesson();
+      const b = lesson({ evidence: [{ seq: 9, quote: 'q9' }], title: 'said again from another finding' });
+      const plan = buildLearningWrites([a, b], [], writeCtx());
+      expect(kinds(plan.writes)).toEqual(['create', 'create']);
+      expect(new Set(plan.lessons.map((l) => l.entryId)).size).toBe(2);
+    });
+
+    it('an entry one lesson reworded is not reworded again by another lesson of the same draft', () => {
+      const own = belief({ sourceIncidentIds: [INCIDENT], sourceClaimRefs: [{ incidentId: INCIDENT, seq: 2 }], evidence: [] });
+      const a = lesson({ relatesTo: relates('refines'), title: 'first rewording', statement: 'first rewording of the lesson' });
+      const b = lesson({ relatesTo: relates('refines'), lens: 'response', title: 'second rewording', statement: 'a second, different lesson', evidence: [{ seq: 9, quote: 'q9' }] });
+      const plan = buildLearningWrites([a, b], [own], writeCtx());
+      expect(kinds(plan.writes)).toEqual(['revise', 'create']);
+      expect(plan.writes[0]).toMatchObject({ kind: 'revise', title: 'first rewording' });
+      expect(plan.lessons[1]).toMatchObject({ entryId: 'new-1', outcome: 'new' });
+    });
   });
 
-  it('a fallback lesson starts established: it is the admitted finding, word for word', () => {
-    const plan = buildLearningWrites([lesson()], [], { ...writeCtx(), newConfidence: 'established' });
-    expect(plan.writes[0]).toMatchObject({ kind: 'create', confidence: 'established' });
+  // Review round 2026-10-02, R2: on a second close of incident B, a belief B
+  // had merely corroborated was revised with B's wording.
+  describe('the entry already written from this finding (rule 4)', () => {
+    it('a belief other incidents also support is never reworded by this incident: nothing is written', () => {
+      // Incident B corroborated it on its first close (its primary finding 7 is on a corroborated event).
+      const multi = belief({
+        sourceIncidentIds: [OTHER_INCIDENT, INCIDENT],
+        sourceClaimRefs: [{ incidentId: OTHER_INCIDENT, seq: 4 }, { incidentId: INCIDENT, seq: 7 }],
+        evidence: [{ incidentId: OTHER_INCIDENT, seq: 4, quote: 'pool exhausted', at: AT }, { incidentId: INCIDENT, seq: 7, quote: 'q7', at: AT }],
+      });
+      const plan = buildLearningWrites([lesson({ title: 'incident B words it differently', statement: 'A wording only incident B would use.' })], [multi], writeCtx());
+      expect(plan.writes).toEqual([]);
+      expect(plan.lessons[0]).toMatchObject({ entryId: 'entry-b1', outcome: 'corroborated' });
+    });
+
+    it('a finding that is only secondary evidence of another entry does not make that entry "the same lesson"', () => {
+      const other = belief({
+        lens: 'stability',
+        sourceIncidentIds: [INCIDENT],
+        sourceClaimRefs: [{ incidentId: INCIDENT, seq: 3 }],
+        // seq 7 is cited, but the entry was written from seq 3.
+        evidence: [{ incidentId: INCIDENT, seq: 3, quote: 'q3', at: AT }, { incidentId: INCIDENT, seq: 7, quote: 'q7', at: AT }],
+        summary: 'something else entirely about the canary gate',
+      });
+      const plan = buildLearningWrites([lesson()], [other], writeCtx());
+      expect(kinds(plan.writes)).toEqual(['create']);
+    });
+  });
+
+  describe('a retired belief is not learned again from the same finding, whatever the route', () => {
+    const retired = belief({ id: 'retired', status: 'downgraded', sourceClaimRefs: [{ incidentId: INCIDENT, seq: 7 }], sourceIncidentIds: [INCIDENT], evidence: [] });
+
+    it('through another lens', () => {
+      const plan = buildLearningWrites([lesson({ lens: 'response' })], [retired], writeCtx());
+      expect(plan.writes).toEqual([]);
+      expect(plan.lessons[0]).toMatchObject({ entryId: null, outcome: null, skipped: 'retired' });
+    });
+
+    it('when the lesson contradicts another belief (rule 3 would create)', () => {
+      const plan = buildLearningWrites([lesson({ relatesTo: relates('contradicts') })], [retired, belief()], writeCtx());
+      expect(plan.writes).toEqual([]);
+      expect(plan.links).toEqual([]);
+      expect(plan.lessons[0].skipped).toBe('retired');
+      // The belief it would have superseded is left as it is.
+    });
+
+    it('when a refinement would become a linked lesson of its own', () => {
+      const plan = buildLearningWrites([lesson({ relatesTo: relates('refines') })], [retired, belief({ humanTouched: true })], writeCtx());
+      expect(plan.writes).toEqual([]);
+      expect(plan.lessons[0].skipped).toBe('retired');
+    });
+  });
+
+  it('a new lesson starts with the confidence the caller gives it (the pass gives every new lesson unconfirmed)', () => {
+    expect(buildLearningWrites([lesson()], [], writeCtx()).writes[0]).toMatchObject({ kind: 'create', confidence: 'unconfirmed' });
+    expect(buildLearningWrites([lesson()], [], { ...writeCtx(), newConfidence: 'established' }).writes[0]).toMatchObject({ kind: 'create', confidence: 'established' });
   });
 });
 

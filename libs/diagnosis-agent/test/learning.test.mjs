@@ -53,6 +53,21 @@ test('the system prompt says the record is data, forbids naming a person and for
   assert.match(LEARNING_SYSTEM_PROMPT, /Do not write quotes/);
 });
 
+// Review round 2026-10-02 (L4): a local model wrote topic-like and advice-style
+// lessons and put a configuration lesson under "response".
+test('the system prompt defines a lesson as a falsifiable statement, sends advice to recommendations and defines the four lenses', () => {
+  assert.match(LEARNING_SYSTEM_PROMPT, /present-tense, falsifiable statement/);
+  assert.match(LEARNING_SYSTEM_PROMPT, /A database pool size of zero crash-loops checkout-api\./);
+  assert.match(LEARNING_SYSTEM_PROMPT, /belong in "recommendations", never in a lesson/);
+  assert.match(LEARNING_SYSTEM_PROMPT, /at most 90 characters/);
+  for (const lens of ['architecture', 'stability', 'continuity', 'response']) assert.match(LEARNING_SYSTEM_PROMPT, new RegExp(`"${lens}": `));
+  assert.match(LEARNING_SYSTEM_PROMPT, /single points of failure/);
+  assert.match(LEARNING_SYSTEM_PROMPT, /change safety/);
+  assert.match(LEARNING_SYSTEM_PROMPT, /instead of writing a new lesson/);
+  // A new resource is named by its own key, never by an invented display name.
+  assert.match(LEARNING_SYSTEM_PROMPT, /never a description or a display name you made up/);
+});
+
 test('synthesizeLearningReview reaches the model with the record as one untrusted-data text block and no tools', async () => {
   /** @type {{ messages?: any[], options?: any }} */
   const seen = {};

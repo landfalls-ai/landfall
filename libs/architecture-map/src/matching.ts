@@ -86,11 +86,20 @@ export type DeletionDecision =
   | { kind: 'delete' } // humanCorrected = false, no other attestation
   | { kind: 'conflict_absent' }; // humanCorrected = true — never silently retire a human's correction
 
+/**
+ * `incidentSourceIds` (review round 2026-10-02, R9): the ids of sources whose
+ * origin is an incident. They are NOT attestation. An incident saw the
+ * resource; it never said the resource still exists. Counting one as "another
+ * source still attests it" would keep a resource alive forever after the
+ * document that described it dropped it, merely because an incident once
+ * mentioned it.
+ */
 export function decideDeletion(
   row: Pick<ArchitectureElement | ArchitectureRelationship, 'sourceIds' | 'humanCorrected'>,
   supersededSourceId: string,
+  incidentSourceIds: ReadonlySet<string> = new Set(),
 ): DeletionDecision {
-  const others = row.sourceIds.filter((id) => id !== supersededSourceId);
+  const others = row.sourceIds.filter((id) => id !== supersededSourceId && !incidentSourceIds.has(id));
   if (others.length > 0) {
     return row.sourceIds.includes(supersededSourceId) ? { kind: 'shrink_sources' } : { kind: 'no_op' };
   }

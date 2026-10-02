@@ -882,12 +882,14 @@ export class AppConfigService {
    * that runs when an incident is resolved. `enabled` and `useModel` are
    * opt-OUT (only the literal 'false' turns either off), matching their
    * schema defaults. */
-  get orgLearning(): { enabled: boolean; useModel: boolean; modelTimeoutMs: number } {
+  get orgLearning(): { enabled: boolean; useModel: boolean; modelTimeoutMs: number; mergeDistance: number } {
     const timeout = Number(this.get('ORG_LEARNING_MODEL_TIMEOUT_MS'));
+    const distance = Number(this.get('ORG_LEARNING_MERGE_DISTANCE'));
     return {
       enabled: String(this.get('ORG_LEARNING_ENABLED') ?? 'true') !== 'false',
       useModel: String(this.get('ORG_LEARNING_USE_MODEL') ?? 'true') !== 'false',
       modelTimeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 120_000,
+      mergeDistance: Number.isFinite(distance) && distance > 0 && distance <= 1 ? distance : 0.25,
     };
   }
 

@@ -16,6 +16,7 @@ const ALL_EVENTS: MemoryEventType[] = [
   'memory.entry.superseded',
   'memory.entry.linked',
   'memory.entry.evidence_withdrawn',
+  'memory.entry.reinstated',
 ];
 
 describe('nextStatus — the valid transitions', () => {
@@ -85,6 +86,13 @@ describe('nextStatus — the valid transitions', () => {
     }
   });
 
+  it('reinstated: only a retired entry comes back, to active', () => {
+    expect(nextStatus('downgraded', 'memory.entry.reinstated')).toBe('active');
+    for (const s of ALL_STATUSES.filter((s) => s !== 'downgraded')) {
+      expect(nextStatus(s, 'memory.entry.reinstated')).toBeNull();
+    }
+  });
+
   it('exhaustively: every (status, event) pair either matches the diagram or is null — no undocumented transition sneaks through', () => {
     const allowed = new Set([
       'null->memory.entry.created->active',
@@ -105,6 +113,7 @@ describe('nextStatus — the valid transitions', () => {
       'active->memory.entry.evidence_withdrawn->active',
       'conflicted->memory.entry.evidence_withdrawn->conflicted',
       'downgraded->memory.entry.evidence_withdrawn->downgraded',
+      'downgraded->memory.entry.reinstated->active',
     ]);
     for (const from of ALL_STATUSES) {
       for (const ev of ALL_EVENTS) {

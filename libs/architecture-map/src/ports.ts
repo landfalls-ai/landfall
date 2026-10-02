@@ -46,6 +46,10 @@ export interface ObservationEvidence {
  * (specs/20261002-second-brain-learning-cycle, FR-017). */
 export interface IncidentObservationInput {
   incidentId: string;
+  /** The close of the incident this observation belongs to. Kept on what the
+   * observation creates, so a retried pass for the same close still reports
+   * those rows as new and a later close does not. */
+  closeSeq?: number;
   /** What a reader sees as the source, e.g. the incident's display id and title. */
   label: string;
   actor: string;
@@ -145,7 +149,8 @@ export interface ArchitectureMapStore {
    * - `architecture_evidence` is written for every target that exists and is
    *   not deleted, the human-corrected ones included.
    * - Idempotent per incident: a second call with the same input writes
-   *   nothing new and reports `isNew: false`.
+   *   nothing new. `isNew` stays true for what THIS close created, so a pass
+   *   retried after a crash still counts its own new assumptions.
    */
   observeFromIncident(tenantId: string, input: IncidentObservationInput): Promise<IncidentObservationResult>;
 
@@ -154,6 +159,10 @@ export interface ArchitectureMapStore {
 
   /** One target's history, oldest first. */
   listEvents(tenantId: string, targetType: ArchitectureTargetType, targetId: string): Promise<ArchitectureEvent[]>;
+
+  /** How much evidence, from how many incidents, stands behind each target,
+   * counted by the database: the picture needs the numbers, not the rows. */
+  evidenceCounts(tenantId: string): Promise<Array<{ targetType: ArchitectureTargetType; targetId: string; evidenceCount: number; incidentCount: number }>>;
 }
 
 export const ARCHITECTURE_MAP_STORE = Symbol('ARCHITECTURE_MAP_STORE');

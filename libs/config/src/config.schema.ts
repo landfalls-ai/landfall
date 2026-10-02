@@ -667,6 +667,22 @@ export const configSchema = z.object({
    *  loop. The deterministic path is also what a failed or timed-out model
    *  call falls back to, and what MODEL_PROVIDER=memory always uses. */
   ORG_LEARNING_USE_MODEL: z.string().default('true'),
+  /** The largest cosine distance at which the host treats a new lesson as the
+   *  same as an existing one about the same subject, when the model named no
+   *  relation between them (review round 2026-10-02, L3). A number in (0, 1];
+   *  smaller is stricter. A matched lesson corroborates the existing one
+   *  instead of becoming a second entry beside it. */
+  ORG_LEARNING_MERGE_DISTANCE: z
+    .string()
+    .default('0.25')
+    .transform((raw, ctx) => {
+      const n = Number(raw);
+      if (raw.trim() === '' || !Number.isFinite(n) || n <= 0 || n > 1) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'ORG_LEARNING_MERGE_DISTANCE must be a number greater than 0 and at most 1' });
+        return z.NEVER;
+      }
+      return n;
+    }),
   /** How long the pass waits for the model's single turn before it falls back.
    *  Milliseconds, a positive integer. */
   ORG_LEARNING_MODEL_TIMEOUT_MS: z

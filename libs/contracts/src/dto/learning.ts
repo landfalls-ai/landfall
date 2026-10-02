@@ -216,8 +216,17 @@ export const LearningReviewSchema = z.object({
 export type LearningReview = z.infer<typeof LearningReviewSchema>;
 
 export const LEARNING_STATUSES = ['none', 'pending', 'complete', 'empty'] as const;
+/** Why a close has no review, beside `status: 'empty'` (optional: absent when
+ * the pass did not say). `demo`: a demo or practice room, which is never
+ * learned from. `disabled`: learning is switched off for the deployment.
+ * `before-feature`: the incident was closed before the learning cycle
+ * existed. `nothing-admitted`: nothing was in the main context at close. */
+export const LEARNING_EMPTY_REASONS = ['demo', 'disabled', 'before-feature', 'nothing-admitted'] as const;
+export const LearningEmptyReasonSchema = z.enum(LEARNING_EMPTY_REASONS);
+export type LearningEmptyReason = z.infer<typeof LearningEmptyReasonSchema>;
 export const LearningStatusResponseSchema = z.object({
   status: z.enum(LEARNING_STATUSES),
+  reason: LearningEmptyReasonSchema.optional(),
   review: LearningReviewSchema.optional(),
 });
 export type LearningStatusResponse = z.infer<typeof LearningStatusResponseSchema>;
