@@ -89,7 +89,7 @@ pnpm nx contracts:gen-client    # regenerate the typed API client from contracts
 ```
 
 `web:test:e2e` points at its own local `vite preview` build by default. To run it against a real deployed
-environment instead, override the base URL: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`.
+environment instead, override the base URL: `E2E_BASE_URL=https://app.landfalls.ai pnpm nx run web:test:e2e`.
 
 CI (`.github/workflows/ci.yml`) has two jobs: **verify** (install → generate Prisma client → lint →
 typecheck → test → build) gates every PR and every push to either `dev` or `main` — the only automatic

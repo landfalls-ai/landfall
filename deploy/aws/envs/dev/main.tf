@@ -301,13 +301,20 @@ module "secrets" {
     AWS_ACCESS_KEY_ID     = var.sandbox_worker_aws_access_key_id
     AWS_SECRET_ACCESS_KEY = var.sandbox_worker_aws_secret_access_key
     PUBLIC_BASE_URL       = "https://api-dev.landfalls.ai"
-    WEB_BASE_URL          = "https://dev.landfalls.ai"
-    # Real production bug (2026-08-21): app.landfalls.ai is the web CloudFront
-    # distribution's OTHER alias (see `additional_aliases` below) for this SAME
-    # deployed app — a user landing there (the friendlier-looking domain) got
-    # silently CORS-rejected on login, because WEB_BASE_URL alone can only ever
-    # express one allowed web origin. Additive, never a replacement for it.
-    ADDITIONAL_CORS_ORIGINS = "https://app.landfalls.ai"
+    # 2026-10-03, operator decision: this environment IS production (there is no
+    # separate dev environment, to save money), so the address it gives people is
+    # app.landfalls.ai. Every link the API writes uses this value: invitations,
+    # password resets, room links in pages and alerts, the connector's consent
+    # screen, the links inside a second brain vault. It was dev.landfalls.ai
+    # until then, which put a "dev" address in front of every invited person.
+    WEB_BASE_URL = "https://app.landfalls.ai"
+    # dev.landfalls.ai is the web CloudFront distribution's primary name and
+    # still serves this SAME app (see `domain_name` below), so it stays an
+    # allowed origin. Real production bug (2026-08-21), the other way round: a
+    # user on the host that was NOT the web base was silently CORS-rejected on
+    # login, because WEB_BASE_URL alone can only express one allowed web origin.
+    # Additive, never a replacement for it.
+    ADDITIONAL_CORS_ORIGINS = "https://dev.landfalls.ai"
     # Backfilled 2026-08-21 — see variables.tf's own comment on these four.
     GITHUB_APP_ID             = var.github_app_id
     GITHUB_APP_PRIVATE_KEY    = var.github_app_private_key

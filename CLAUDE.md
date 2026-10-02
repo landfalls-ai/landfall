@@ -19,8 +19,10 @@ including the export opened in Obsidian and a remote client against production:
 `verification/` in each directory. Still owed by the operator: whether to remove the architecture
 the 2026-10-02 rehearsal taught the brain before the 2026-10-04 session
 (`demos/live-session/README.md`), enabling the Demo sandbox in production, the constitution note for
-the sandbox console exception, the Edge panel checks, and `WEB_BASE_URL` on production still naming
-`dev.landfalls.ai`.
+the sandbox console exception, and the Edge panel checks. Production's web address is
+`app.landfalls.ai` since 2026-10-03 (`WEB_BASE_URL`; `dev.landfalls.ai` still serves the same app and
+stays an allowed origin). The API's public address is still `api-dev.landfalls.ai`: renaming it
+breaks every connected assistant, so it waits for the operator's word.
 
 **Most recently shipped (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
 #2273):** the canvas widget review, seven features against one review

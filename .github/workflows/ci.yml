@@ -130,7 +130,7 @@
 #          `vite preview` server via `apps/web/playwright.config.ts`'s
 #          `webServer` block — no manual setup).
 #        - Against a real deployed environment instead of a local build:
-#          `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`
+#          `E2E_BASE_URL=https://app.landfalls.ai pnpm nx run web:test:e2e`
 #          (the config already reads this env var; no code change needed).
 #      The local autopilot loop (`.specify/autopilot/runbook.md`) already ran
 #      this as part of `autopilot.sh verify` before this change — that part
@@ -584,4 +584,4 @@ jobs:
 
   # e2e (Playwright) intentionally has NO job here — see header comment item 6.
   # Run it locally: `pnpm nx run web:test:e2e`, or against a real deployed
-  # environment: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`.
+  # environment: `E2E_BASE_URL=https://app.landfalls.ai pnpm nx run web:test:e2e`.
