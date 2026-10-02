@@ -305,6 +305,11 @@ model Organization {
   instructionVersions      OrgInstructionVersion[]
   relatedIncidentJudgments RelatedIncidentJudgment[]
   memoryProposalDecisions  MemoryProposalDecision[]
+  /// specs/20261002-second-brain-learning-cycle (migration 0070).
+  orgMemoryLinks          OrgMemoryLink[]
+  incidentLearningReviews IncidentLearningReview[]
+  improvements            Improvement[]
+  architectureEvidence    ArchitectureEvidence[]
 
   @@map("organizations")
 }
@@ -1391,7 +1396,8 @@ model OrgMemoryEvent {
   /// Monotonic per entryId, starting at 1.
   seq Int
 
-  /// One of memory.entry.{created,revised,conflict_flagged,downgraded,corrected,deleted}.
+  /// One of memory.entry.{created,revised,conflict_flagged,downgraded,corrected,deleted},
+  /// and since 20261002 {corroborated,superseded,linked,evidence_withdrawn}.
   eventType String @map("event_type")
 
   /// 'system:extraction' | 'system:downgrade-detector' | 'user:<userId>'.
@@ -1483,6 +1489,24 @@ model OrgMemoryEntry {
   /// never expires. `listActive`, `listVisible` and both retrievers exclude
   /// rows with `expires_at < now()`; the Grandbo explorer shows them greyed.
   expiresAt DateTime? @map("expires_at") @db.Timestamptz(6)
+
+  /// specs/20261002-second-brain-learning-cycle (migration 0070). All six are a
+  /// projection of this entry's own events, kept in step by the store.
+  /// 'fact' (written before the learning cycle, or hand-added) | 'lesson'.
+  kind String @default("fact")
+  /// 'architecture' | 'stability' | 'continuity' | 'response'. NULL for a fact.
+  lens String?
+  /// Why the brain holds this, in a sentence or two. NULL for a fact.
+  reasoning String?
+  /// `[{ incidentId, seq, quote, at, admitted? }]`: the admitted findings this
+  /// rests on, quoted by the host; `admitted: false` marks one withdrawn later.
+  evidence Json @default("[]")
+  /// True once a `memory.entry.corrected` event applied. Learning never
+  /// rewrites such an entry (FR-013).
+  humanCorrected Boolean @default(false) @map("human_corrected")
+  /// The entry that replaced this one, when a later lesson superseded it.
+  /// Soft reference.
+  supersededBy String? @map("superseded_by") @db.Uuid
 
   organization Organization @relation(fields: [tenantId], references: [id])
 
@@ -1609,6 +1633,14 @@ model OrgMemoryCitation {
   /// entry (research.md R4's operational definition of "cited").
   citedAt DateTime @default(now()) @map("cited_at") @db.Timestamptz(6)
 
+  /// specs/20261002-second-brain-learning-cycle (migration 0070, FR-025).
+  /// 'helped' | 'did_not_apply' | 'wrong', set when the citing incident is
+  /// itself learned. NULL until then.
+  outcome   String?
+  outcomeAt DateTime? @map("outcome_at") @db.Timestamptz(6)
+  /// 'query' (Beacon asked) | 'room-open' (offered when the investigation started).
+  offeredVia String @default("query") @map("offered_via")
+
   organization Organization @relation(fields: [tenantId], references: [id])
 
   /// A single incident citing the same entry more than once (e.g. two
@@ -1617,7 +1649,112 @@ model OrgMemoryCitation {
   @@unique([tenantId, entryId, citingIncidentId])
   @@index([tenantId])
   @@index([tenantId, entryId])
+  @@index([tenantId, citingIncidentId])
   @@map("org_memory_citations")
+}
+
+/// specs/20261002-second-brain-learning-cycle (migration 0070): a reasoned
+/// relation from one belief to another ('confirms' | 'refines' | 'contradicts'
+/// | 'replaces'). An active entry that contradicts or replaces another makes
+/// the other read as contested; nothing here changes either entry's status.
+/// Rebuildable from `memory.entry.linked` events. Entry and incident ids are
+/// soft references, matching `OrgMemoryCitation`.
+model OrgMemoryLink {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  fromEntryId String @map("from_entry_id") @db.Uuid
+  toEntryId   String @map("to_entry_id") @db.Uuid
+  relation    String
+  reason      String @default("")
+  /// The incident whose learning pass drew the relation.
+  incidentId String? @map("incident_id") @db.Uuid
+  actor      String
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// `map:` matches migration 0070's shortened index name (the default is over
+  /// Postgres's 63-byte identifier limit).
+  @@unique([tenantId, fromEntryId, toEntryId, relation], map: "org_memory_links_tenant_from_to_relation_key")
+  @@index([tenantId])
+  @@index([tenantId, toEntryId])
+  @@map("org_memory_links")
+}
+
+/// specs/20261002-second-brain-learning-cycle (migration 0070): the stored
+/// result of one learning pass for one close of one incident. `status` is
+/// 'drafted' while the validated draft is being applied and 'complete' after;
+/// a pass that crashed halfway is finished from `draft`, never drafted again
+/// (a second model call would word things differently and duplicate them).
+model IncidentLearningReview {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  incidentId String @map("incident_id") @db.Uuid
+  /// The seq of the closing `status.changed` this pass belongs to.
+  closeSeq Int @map("close_seq")
+  /// 'drafted' | 'complete'.
+  status String @default("drafted")
+  /// 'model' | 'fallback'.
+  generatedBy String @map("generated_by")
+  /// The draft after host validation (quotes copied, unsupported items dropped).
+  draft Json @default("{}")
+  /// The review as contracts/rest.md section 2 returns it, minus the columns above.
+  review Json @default("{}")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, incidentId, closeSeq], map: "incident_learning_reviews_tenant_incident_close_key")
+  @@index([tenantId])
+  @@map("incident_learning_reviews")
+}
+
+/// specs/20261002-second-brain-learning-cycle (migration 0070): a tracked
+/// recommendation from a learning review. Landfall tracks it; it never carries
+/// out a change (Constitution V). Written once per incident and
+/// recommendation (`dedupeKey`), so a second pass never resets what a person
+/// set on it.
+model Improvement {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  sourceIncidentId String  @map("source_incident_id") @db.Uuid
+  /// The recommendation's normalized title: one row per incident and recommendation.
+  dedupeKey        String  @map("dedupe_key")
+  /// The lesson it follows from, when there is one. Soft reference.
+  sourceEntryId    String? @map("source_entry_id") @db.Uuid
+
+  title String
+  /// 'investigate' | 'mitigate' | 'repair' | 'detect' | 'prevent'.
+  kind String
+  /// How someone can tell it is done.
+  endState String @default("") @map("end_state")
+  /// 'p1' | 'p2' | 'p3'.
+  priority String @default("p2")
+  /// 'open' | 'done' | 'dismissed'.
+  status String @default("open")
+
+  ownerName String? @map("owner_name")
+  linkUrl   String? @map("link_url")
+
+  statusChangedAt DateTime? @map("status_changed_at") @db.Timestamptz(6)
+  /// The display name of the member who last changed the status.
+  statusChangedBy String?   @map("status_changed_by")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, sourceIncidentId, dedupeKey], map: "improvements_tenant_incident_dedupe_key")
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@map("improvements")
 }
 
 /// Feature 056/story #211 (epic #191 P0-2): the audited, revocable, standing
@@ -1877,7 +2014,7 @@ model ArchitectureSource {
   id       String @id @default(uuid(7)) @db.Uuid
   tenantId String @map("tenant_id") @db.Uuid
 
-  /// 'upload' | 'derived' (M8). Exactly one of the two field groups below is
+  /// 'upload' | 'derived' (M8) | 'incident' (20261002). Exactly one of the field groups below is
   /// populated, enforced at the service layer (data-model.md §1's validation note).
   origin String
 
@@ -1902,6 +2039,11 @@ model ArchitectureSource {
   // --- origin: 'derived' only (M8) ---
   connectionId  String? @map("connection_id")
   integrationId String? @map("integration_id")
+
+  // --- origin: 'incident' only (specs/20261002-second-brain-learning-cycle, migration 0070) ---
+  /// The incident whose learning pass this source stands for. One row per
+  /// incident; `redactedSummary` carries its label.
+  incidentId String? @map("incident_id") @db.Uuid
   /// Human-readable label for a derived connection, playing redactedText's
   /// "what a reader sees" role for this origin (data-model.md §1).
   redactedSummary String? @map("redacted_summary")
@@ -1921,10 +2063,42 @@ model ArchitectureSource {
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  /// Only an origin 'incident' row sets `incidentId`; NULLs never collide.
+  @@unique([tenantId, incidentId])
   @@index([tenantId])
   @@index([tenantId, status])
   @@index([tenantId, sha256])
   @@map("architecture_sources")
+}
+
+/// specs/20261002-second-brain-learning-cycle (migration 0070): why a resource
+/// or a dependency is believed. One admitted finding of one incident, quoted
+/// by the host, with the reasoning that tied it to the target. Append-only;
+/// written for a human-corrected target too (it sits beside the row and
+/// changes nothing on it). Target and incident ids are soft references.
+model ArchitectureEvidence {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// 'element' | 'relationship'.
+  targetType String @map("target_type")
+  targetId   String @map("target_id") @db.Uuid
+  incidentId String @map("incident_id") @db.Uuid
+  /// The finding's seq on that incident's timeline.
+  seq       Int
+  quote     String
+  reasoning String  @default("")
+  sourceId  String? @map("source_id") @db.Uuid
+  /// When the finding was stated.
+  at DateTime @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, targetType, targetId, incidentId, seq], map: "architecture_evidence_tenant_target_incident_seq_key")
+  @@index([tenantId])
+  @@map("architecture_evidence")
 }
 
 /// specs/20260825-architecture-map — append-only source of truth (data-model.md §2),
