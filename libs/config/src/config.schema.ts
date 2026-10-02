@@ -389,6 +389,23 @@ export const configSchema = z.object({
   // research.md Decision 5). Default false — matches today's demo-seeding posture.
   FIRST_RUN_DEMO_ENABLED: z.string().default('false'),
 
+  // Demo sandbox (specs/20261002-124029-practice-rooms, code name `practice`): a
+  // member picks a scenario on the Incidents page and the product opens a real
+  // room on a sandbox that belongs to that one run. Ships dark.
+  //   PRACTICE_ENABLED            'off' (default) | 'all' | comma-separated organization slugs.
+  //                               While on for an organization it replaces the older
+  //                               first-run guided demo there (FIRST_RUN_DEMO_ENABLED).
+  //   PRACTICE_MAX_CONCURRENT     runs in progress across every organization; a start past
+  //                               it is refused. The hosted sandbox is one small instance.
+  //   PRACTICE_ENGINE_ENDPOINT_URL where the SERVER reaches the sandbox to build and tick a
+  //                               run (in AWS: the container's own network address, so the
+  //                               tick job stays off the public edge and its rate limit).
+  //                               Unset: DEMO_AWS_ENDPOINT_URL, the public address people and
+  //                               the room's data source use.
+  PRACTICE_ENABLED: z.string().default('off'),
+  PRACTICE_MAX_CONCURRENT: z.coerce.number().int().min(0).default(1),
+  PRACTICE_ENGINE_ENDPOINT_URL: z.string().default(''),
+
   // Feature 042 (superseding 030): the hosted MANAGER CONNECTOR — a remote MCP
   // endpoint for Claude mobile / Claude desktop / ChatGPT mobile, for which
   // Landfall is its OWN OAuth authorization server (no Keycloak on this path).

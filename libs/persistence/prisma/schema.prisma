@@ -273,6 +273,8 @@ model Organization {
   suppressedTriggers  SuppressedTrigger[]
   /// specs/066-tenant-heartbeats (epic #199).
   heartbeats          Heartbeat[]
+  /// specs/20261002-124029-practice-rooms (Demo sandbox).
+  practiceRuns        PracticeRun[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
@@ -1137,10 +1139,19 @@ model IntegrationConfig {
   lastHealthCheckAt DateTime? @map("last_health_check_at") @db.Timestamptz(6)
   lastHealthStatus  String?   @map("last_health_status") // 'connected' | 'failed'
 
+  /// Demo sandbox (specs/20261002-124029-practice-rooms, migration 0069). When set,
+  /// this connection exists for ONE incident room: it is left out of every
+  /// organization-level listing (`ConfigStore.list`), and a read that carries that
+  /// incident and names no connection resolves to it. NULL for every ordinary
+  /// connection. Holds the run id for the moment between the connection being
+  /// created and its incident existing, which is why it is not a foreign key.
+  scopeIncidentId String? @map("scope_incident_id") @db.Uuid
+
   organization Organization @relation(fields: [tenantId], references: [id])
 
   @@unique([tenantId, integrationId, connectionId])
   @@index([tenantId])
+  @@index([tenantId, scopeIncidentId])
   @@map("integration_configs")
 }
 
@@ -2342,4 +2353,54 @@ model SuppressedTrigger {
   @@index([tenantId])
   @@index([tenantId, occurredAt(sort: Desc)])
   @@map("suppressed_triggers")
+}
+
+/// specs/20261002-124029-practice-rooms (Demo sandbox, code name `practice`). Tenant-scoped,
+/// RLS. One team's play of one catalog scenario: its sandbox (a LocalStack account id and a
+/// bucket), the room it opened, the engine's whole state, and how it ended. Operational state
+/// only: what happened in the room stays on the incident's timeline. At most one row per
+/// tenant is `preparing` or `running` (a partial unique index in migration 0069, which Prisma
+/// cannot express; the service also checks before it inserts).
+model PracticeRun {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// A key from the scenario catalog (`@landfall/simulation` `practice.CATALOG`).
+  scenarioKey String @map("scenario_key")
+  /// 'preparing' | 'running' | 'ended' | 'failed'.
+  state       String @default("preparing")
+  /// A short plain reason, set only when `state` is 'failed'.
+  failure     String?
+
+  /// The room. NULL while preparing, and for a run that failed before its room opened.
+  incidentId String? @map("incident_id") @db.Uuid
+
+  /// The run's LocalStack account id: twelve digits, used as the sandbox access key.
+  sandboxAccountId String @map("sandbox_account_id")
+  /// The run's own config bucket (S3 names are global on the sandbox).
+  bucket           String
+  /// The room-scoped AWS connection (`integration_configs.connection_id`) this run created.
+  connectionId     String @map("connection_id")
+
+  /// The scenario's serializable state, handed back to it on every tick. NULL until prepared.
+  engineState Json? @map("engine_state")
+  /// How many of the scenario's hints the team has opened, in order.
+  hintsOpened Int   @default(0) @map("hints_opened")
+
+  startedBy      String    @map("started_by") @db.Uuid
+  startedAt      DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  /// The last time the sandbox changed or somebody did something in the room.
+  lastActivityAt DateTime  @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+  solvedAt       DateTime? @map("solved_at") @db.Timestamptz(6)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
+  /// 'member' | 'idle' | 'age' | 'failed'.
+  endReason      String?   @map("end_reason")
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, state])
+  @@index([tenantId, incidentId])
+  @@map("practice_runs")
 }
