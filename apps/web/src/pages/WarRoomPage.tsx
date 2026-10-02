@@ -78,6 +78,7 @@ import { useAttention } from '@landfall/warroom-ui';
 import { useComposer } from '@landfall/warroom-ui';
 import { useWarroomStore } from '@landfall/warroom-ui';
 import { DemoWizard } from '../features/demo-wizard/DemoWizard';
+import { PracticeGuideCard, isPracticeRoom } from '../features/practice/PracticeGuideCard';
 import { DocTrailingSlot } from './docTrailingSlot';
 
 export function WarRoomPage({
@@ -125,6 +126,10 @@ export function WarRoomPage({
     events.some((e) => e.type === 'demo.marked'),
     events.length > 0,
   );
+  // specs/20261002-124029-practice-rooms: `demo.marked` with a `practice`
+  // payload is what makes this a Demo sandbox room (the 036 guided demo marks
+  // its room with the same event and no such payload).
+  const practiceRoom = React.useMemo(() => isPracticeRoom(events), [events]);
   useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
   const { presence, summary } = usePresence(slug, incident);
@@ -701,6 +706,10 @@ export function WarRoomPage({
                       card scoped to the demo incident's own room — never a
                       floating overlay, never mounted on org-level pages. */}
                   <DemoWizard slug={slug} incidentId={incident} />
+                  {/* specs/20261002-124029-practice-rooms: the Demo sandbox's
+                      guide, only in a room its own timeline marks as one of
+                      this feature's demos, so an ordinary room asks nothing. */}
+                  {practiceRoom && <PracticeGuideCard slug={slug} incidentId={incident} />}
                   <OnCallPanel slug={slug} incident={incident} />
                   {/* 195-paging-sync (S3): its OWN panel, not bolted onto
                       OnCallPanel — that component is schedule/escalation-
