@@ -4,7 +4,8 @@
 // query-string link the spec calls for.
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { RelatedIncidentsCard, type RelatedCandidate } from './RelatedIncidentsCard';
+import { configureWarRoomUi, warRoomHost } from '../../host';
+import { RelatedIncidentsCard, beliefTrust, type RelatedCandidate } from './RelatedIncidentsCard';
 
 const CANDIDATES: RelatedCandidate[] = [
   { incidentId: 'inc-1', displayId: '1042', title: 'checkout 5xx spike', score: 0.82, entryIds: ['e1'] },
@@ -79,5 +80,43 @@ describe('RelatedIncidentsCard (FR-029)', () => {
     expect(html).toContain('?warroom=1');
     expect(html).not.toContain('Related</button>');
     expect(html).not.toContain('Not related');
+  });
+});
+
+// Feature 20261002-second-brain-learning-cycle (FR-025): when a room opens the
+// second brain offers up to three lessons it already holds, on this same card.
+describe('RelatedIncidentsCard — lessons the second brain offers (contracts/rest.md section 5)', () => {
+  const BELIEFS = [
+    { entryId: 'e-pool', title: 'A connection pool of zero crash-loops checkout-api', summary: 'Readiness fails until the setting is reverted.', maturity: 'established', corroborations: 3 },
+    { entryId: 'e-canary', title: 'The canary gate only checks global 5xx', summary: 'A regional failure passes.', maturity: 'seedling', corroborations: 1 },
+  ];
+
+  it('lists each offered lesson with how far the brain trusts it', () => {
+    const html = render(<RelatedIncidentsCard candidates={CANDIDATES} beliefs={BELIEFS} orgSlug="acme" />);
+    expect((html.match(/data-testid="offered-belief"/g) ?? []).length).toBe(2);
+    expect(html).toContain('What the second brain already holds that may apply. Check it against this incident.');
+    expect(html).toContain('A connection pool of zero crash-loops checkout-api');
+    expect(html).toContain('>established, 3 incidents<');
+    expect(html).toContain('>seedling, 1 incident<');
+    expect(html).toContain('Readiness fails until the setting is reverted.');
+  });
+
+  it('links a lesson to its thought when the host has a second brain', () => {
+    const host = warRoomHost();
+    configureWarRoomUi({ ...host, href: { ...host.href, grandbo: (slug) => `/?org=1&slug=${slug}&tab=grandbo` } });
+    const html = render(<RelatedIncidentsCard candidates={[]} beliefs={BELIEFS} orgSlug="acme" />);
+    configureWarRoomUi(host);
+    expect(html).toContain('href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;thought=e-pool"');
+  });
+
+  it('shows at most three, and nothing at all when none were offered', () => {
+    const four = [...BELIEFS, { ...BELIEFS[0], entryId: 'e3' }, { ...BELIEFS[0], entryId: 'e4' }];
+    expect((render(<RelatedIncidentsCard candidates={[]} beliefs={four} />).match(/data-testid="offered-belief"/g) ?? []).length).toBe(3);
+    expect(render(<RelatedIncidentsCard candidates={CANDIDATES} orgSlug="acme" />)).not.toContain('offered-beliefs');
+  });
+
+  it('beliefTrust reads as words', () => {
+    expect(beliefTrust({ maturity: 'growing', corroborations: 2 })).toBe('growing, 2 incidents');
+    expect(beliefTrust({ maturity: 'unknown', corroborations: 0 })).toBe('');
   });
 });

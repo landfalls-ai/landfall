@@ -91,6 +91,9 @@ export function installWarRoomUiHost(): void {
       // 20260921-112107: an entity chip in a widget's Info view links to the
       // organisation's page for that entity.
       resources: (slug, key) => href.resources(slug, key),
+      // 20261002-second-brain-learning-cycle: the room's "learned" card and the
+      // lessons offered at room open link into the company second brain.
+      grandbo: href.grandbo,
     },
     handleLinkClick,
     // Feature 20260921-101054 (R1, FR-002): a member with the room open in a

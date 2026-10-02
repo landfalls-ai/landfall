@@ -77,6 +77,8 @@ configureWarRoomUi({
     context: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'context' }),
     // 20260921-112107: entity chips in the war room link to the organisation's resource page.
     resources: (_slug, key) => routeFor({ page: 'resources', query: { resource: key } }),
+    // 20261002-second-brain-learning-cycle: the room's "learned" card links to the second brain.
+    grandbo: () => routeFor({ page: 'grandbo' }),
   },
   handleLinkClick: (event, href) => {
     const dest = href ? destinationFromRoute(href) : undefined;

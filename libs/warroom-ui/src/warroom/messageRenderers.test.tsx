@@ -985,34 +985,50 @@ describe('Fold and markdown (FR-008)', () => {
 // 20260921-101054 (FR-028..FR-030, T053): the three new card kinds, each
 // wrapped in Beacon's AgentRow (FR-032's shared anatomy).
 describe('renderMessage — memory.proposed / related.suggested / changes.observed (feature 20260921-101054)', () => {
-  it('renders a memory.proposed card under Beacon, wired to ctx.onDecideMemory with the event\'s own seq', () => {
-    const el = renderMessage(
-      {
-        seq: 20,
-        type: 'memory.proposed',
-        payload: {
-          origin: 'resolution',
-          facts: [{ key: 'f1', title: 'TTL must stay low', summary: 'Because X.' }],
-        },
+  // 20261002-second-brain-learning-cycle: read-only. Nothing decides a
+  // proposal any more; the card is the record of a past room.
+  it('renders a memory.proposed card under Beacon, read-only', () => {
+    const html = render({
+      seq: 20,
+      type: 'memory.proposed',
+      payload: {
+        origin: 'resolution',
+        facts: [{ key: 'f1', title: 'TTL must stay low', summary: 'Because X.' }],
       },
-      0,
-      { ...CTX, onDecideMemory: () => undefined },
-    );
-    const html = el ? renderToStaticMarkup(el) : '';
+    });
     expect(html).toContain('Beacon');
-    expect(html).toContain('Remember this?');
+    expect(html).toContain('Proposed for the second brain');
+    expect(html).toContain('Proposals were replaced by self-learning');
     expect(html).toContain('TTL must stay low');
-    expect(html).toContain('Accept');
+    expect(html).toContain('left undecided');
+    expect(html).not.toContain('Accept');
+    expect(html).not.toContain('<button');
   });
 
-  it('memory.proposed with no onDecideMemory (read-only) renders no controls', () => {
-    const html = render({
-      seq: 21,
-      type: 'memory.proposed',
-      payload: { origin: 'agent', facts: [{ key: 'f1', title: 't', summary: 's' }] },
-    });
-    expect(html).toContain('Remember this?');
-    expect(html).not.toContain('Accept');
+  it('renders a memory.learned card under Beacon, naming the second brain, with no control', () => {
+    const html = renderWithCtx(
+      {
+        seq: 30,
+        type: 'memory.learned',
+        payload: {
+          closeSeq: 29,
+          reviewId: 'rev-1',
+          generatedBy: 'fallback',
+          lessons: [{ entryId: 'e1', title: 'TTL must stay low', lens: 'stability', outcome: 'corroborated' }],
+          architecture: { elements: 0, relationships: 1 },
+          improvements: 0,
+        },
+      },
+      { orgSlug: 'acme', incidentId: 'inc-1' },
+    );
+    expect(html).toContain('second brain');
+    expect(html).toContain('The second brain learned from this incident');
+    expect(html).toContain('TTL must stay low');
+    expect(html).toContain('>corroborated<');
+    expect(html).toContain('It assumed 1 dependency in the architecture.');
+    expect(html).toContain('No model drew conclusions here; these are the findings as they were admitted.');
+    expect(html).toContain('postmortem=1&amp;slug=acme&amp;incident=inc-1');
+    expect(html).not.toContain('<button');
   });
 
   it('renders a related.suggested card under Beacon with the "something to test" framing', () => {
@@ -1065,6 +1081,7 @@ describe('renderMessage — memory.proposed / related.suggested / changes.observ
     );
     expect(html).toContain('kept by Dana');
     expect(html).not.toContain('Accept');
+    expect(html).not.toContain('left undecided');
   });
 });
 

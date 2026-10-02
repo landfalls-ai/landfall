@@ -2,7 +2,7 @@
 // (FR-009, FR-010, FR-034; T019/T020). String-render (react-dom/server), no
 // jsdom. The zustand store renders with its defaults (subTab 'all').
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ChatStream } from './ChatStream';
+import { ChatStream, filterChatEvents } from './ChatStream';
 import type { IncidentEvent } from '../api/incidents';
 
 const ev = (seq: number, type: string, payload: Record<string, unknown> = {}): IncidentEvent => ({
@@ -144,13 +144,42 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
     expect(without).not.toContain('<button type="button" class="wr-staged-review"');
   });
 
-  it('renders a memory.proposed card wired to onDecideMemory', () => {
+  // 20261002-second-brain-learning-cycle: a past room's proposal is a read-only
+  // record. The second brain learns by itself and nothing decides a proposal.
+  it('renders a memory.proposed card read-only, for a writable viewer too', () => {
+    const html = render([ev(5, 'memory.proposed', { origin: 'resolution', facts: [{ key: 'f1', title: 'TTL', summary: 's' }] })]);
+    expect(html).toContain('Proposed for the second brain');
+    expect(html).toContain('Proposals were replaced by self-learning');
+    expect(html).toContain('TTL');
+    expect(html).not.toContain('Accept');
+    expect(html).not.toContain('wr-card-fact-actions');
+  });
+
+  it('renders a memory.learned card: informational, with links and no buttons', () => {
     const html = render(
-      [ev(5, 'memory.proposed', { origin: 'resolution', facts: [{ key: 'f1', title: 'TTL', summary: 's' }] })],
-      { onDecideMemory: () => undefined },
+      [
+        ev(11, 'memory.learned', {
+          closeSeq: 10,
+          reviewId: 'rev-1',
+          generatedBy: 'model',
+          lessons: [{ entryId: 'e1', title: 'TTL must stay low', lens: 'stability', outcome: 'new' }],
+          architecture: { elements: 1, relationships: 0 },
+          improvements: 1,
+        }),
+      ],
+      { slug: 'acme', incident: 'inc-1' },
     );
-    expect(html).toContain('Remember this?');
-    expect(html).toContain('Accept');
+    expect(html).toContain('The second brain learned from this incident');
+    expect(html).toContain('TTL must stay low');
+    expect(html).toContain('It assumed 1 resource in the architecture and recommended 1 improvement.');
+    expect(html).toContain('postmortem=1&amp;slug=acme&amp;incident=inc-1');
+    expect(html).not.toContain('wr-card-btn');
+  });
+
+  it('memory.learned is the whole room\'s, not one teammate\'s sub-investigation', () => {
+    const learned = ev(11, 'memory.learned', { lessons: [{ entryId: 'e1', title: 'TTL must stay low', outcome: 'new' }] });
+    expect(filterChatEvents([learned], 'all')).toHaveLength(1);
+    expect(filterChatEvents([learned], 'user-sam')).toHaveLength(0);
   });
 
   it('memory.proposal.decided never renders its own row — it folds into the proposal card', () => {
@@ -159,7 +188,6 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
         ev(5, 'memory.proposed', { origin: 'resolution', facts: [{ key: 'f1', title: 'TTL', summary: 's' }] }),
         ev(6, 'memory.proposal.decided', { proposedSeq: 5, factKey: 'f1', decision: 'accepted', displayName: 'Dana' }),
       ],
-      { onDecideMemory: () => undefined },
     );
     expect(html).toContain('kept by Dana');
     expect(html).not.toContain('data-seq="6"');
@@ -224,12 +252,11 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
       ],
       {
         readOnly: true,
-        onDecideMemory: () => undefined,
         onJudgeRelated: () => undefined,
         onConfirmMapping: () => undefined,
       },
     );
-    expect(html).toContain('Remember this?');
+    expect(html).toContain('Proposed for the second brain');
     expect(html).toContain('TTL');
     expect(html).toContain('We have seen this before');
     expect(html).toContain('earlier outage');
