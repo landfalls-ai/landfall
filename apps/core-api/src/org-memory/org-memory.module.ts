@@ -21,6 +21,7 @@
 import { Module } from '@nestjs/common';
 import { ZepClient } from '@getzep/zep-cloud';
 import { AppConfigService } from '@landfall/config';
+import { AuditModule } from '@landfall/observability';
 import type { EmbeddingProvider } from '@landfall/org-memory';
 // specs/20260825-architecture-map (senior design review M1/M2): imported
 // HERE, never the reverse — OrgMemoryReadService's @Optional() injection of
@@ -41,6 +42,8 @@ import { OrgLearningController } from './org-learning.controller';
 import { OrgLearningRecoverySweep } from './org-learning-recovery.sweep';
 import { LearningReviewStore } from './learning-review.store';
 import { MemoryEntryPresenter } from './memory-entry-presenter';
+import { MemoryVaultController } from './memory-vault.controller';
+import { MemoryVaultService } from './memory-vault.service';
 import { MemoryProposalService } from './memory-proposal.service';
 import { RelatedIncidentsService } from './related-incidents.service';
 import { OrgMemoryDowngradeService } from './org-memory-downgrade.service';
@@ -60,8 +63,11 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
   // ImprovementsModule (specs/20261002-second-brain-learning-cycle): the
   // learning pass writes each recommendation of a review as a tracked
   // improvement. One-directional: that module imports nothing from this one.
-  imports: [IncidentsModule, VettingModule, ArchitectureMapModule, ImprovementsModule],
-  controllers: [OrgMemoryAdminController, OrgMemoryIncidentHistoryController, OrgMemorySummaryController, OrgLearningController],
+  // AuditModule (specs/20261002-second-brain-vault): the vault download writes
+  // one explicit audit record. It imports only the global PersistenceModule, so
+  // it adds no edge that could close a cycle.
+  imports: [IncidentsModule, VettingModule, ArchitectureMapModule, ImprovementsModule, AuditModule],
+  controllers: [OrgMemoryAdminController, OrgMemoryIncidentHistoryController, OrgMemorySummaryController, OrgLearningController, MemoryVaultController],
   providers: [
     // The production default (today's behaviour) — always constructed: the
     // Zep backend composes the Postgres store for its citation side table.
@@ -92,6 +98,9 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
     MemoryEntryPresenter,
     LearningReviewStore,
     OrgLearningService,
+    // specs/20261002-second-brain-vault: the brain rendered as a vault, for
+    // the Wiki view, the download and the hosted connector. Reads only.
+    MemoryVaultService,
     OrgMemoryExtractionService,
     // specs/20260921-101054-war-room-chat-context (T052b): the reactor that
     // turns a `memory.proposal.decided` (from either this service's own
@@ -128,6 +137,8 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
   // read seam deliberately never exposes); MEMORY_RETRIEVER alongside it.
   // OrgMemoryRepository stays exported only for the two integration suites
   // that still resolve it (deprecated, see its header).
-  exports: [OrgMemoryReadService, MEMORY_STORE, MEMORY_RETRIEVER, OrgMemoryRepository],
+  // MemoryVaultService is exported for the MCP gateway's IncidentReader, which
+  // serves the same rendered vault to connected clients.
+  exports: [OrgMemoryReadService, MEMORY_STORE, MEMORY_RETRIEVER, OrgMemoryRepository, MemoryVaultService],
 })
 export class OrgMemoryModule {}

@@ -88,6 +88,10 @@ function scalar(s: string): string {
   return PLAIN.test(s) && !YAML_WORDS.has(s.toLowerCase()) ? s : quoted(s);
 }
 
+/** Properties whose value is an id, an address or a link: always quoted, so
+ * the same property never reads plain on one page and quoted on the next. */
+const ALWAYS_QUOTED = new Set(['landfall_id', 'landfall_url', 'tracker', 'resource', 'lesson']);
+
 /** A well-formed lone surrogate cannot be written; drop it rather than emit a broken file. */
 function clean(s: string): string {
   return s.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
@@ -117,7 +121,7 @@ export function writeFrontmatter(properties: ReadonlyArray<readonly [string, Pro
     } else if (type === 'text') {
       if (typeof value !== 'string') throw new Error(`brain-vault: property "${name}" must be text`);
       const text = clean(value);
-      if (text !== '') lines.push(`${name}: ${scalar(text)}`);
+      if (text !== '') lines.push(`${name}: ${ALWAYS_QUOTED.has(name) ? quoted(text) : scalar(text)}`);
     } else {
       if (!Array.isArray(value)) throw new Error(`brain-vault: property "${name}" must be a list`);
       const items = value.map(clean).filter((v) => v !== '');

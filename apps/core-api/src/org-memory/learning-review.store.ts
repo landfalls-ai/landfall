@@ -68,6 +68,19 @@ export class LearningReviewStore {
   }
 
   /**
+   * Every COMPLETE review of the tenant, ordered by incident and, within one
+   * incident, newest close first (specs/20261002-second-brain-vault: the vault
+   * renders one page per incident that has a review). A drafted row is a pass
+   * still in flight and is not a review yet.
+   */
+  async listComplete(tenantId: string): Promise<StoredLearningReview[]> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incidentLearningReview.findMany({ where: { tenantId, status: 'complete' }, orderBy: [{ incidentId: 'asc' }, { closeSeq: 'desc' }] }),
+    );
+    return rows.map(toStored);
+  }
+
+  /**
    * Keep the validated draft for this close. When a row already exists (two
    * replicas, or a retry that lost a race), the EXISTING row is returned and
    * the caller continues from its draft, never from its own.
