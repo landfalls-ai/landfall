@@ -178,13 +178,18 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
     window = spec.request.window;
   }
 
-  // Demo sandbox: a room whose run has exactly one room-scoped connection for this
-  // source (a demo room's sandbox) gets it PINNED into the signed scope when the
-  // agent named none. The wall renders a widget with no incident to resolve from,
-  // and the organization-level inference that would otherwise run at build time
-  // knows only organization-level connections, so without the pin the widget
-  // would read nothing, or the organization's own account. A run with no
-  // room-scoped connection, every real incident, is untouched.
+  // Demo sandbox: a run that has room-scoped connections for this source (a demo
+  // room's sandbox) builds widgets on THOSE and nothing else. The wall renders a
+  // widget from its signed scope, with a connection id and no incident, so the
+  // scope is the only place this can be held:
+  //   - a connection the agent named that is not one of the room's is REJECTED
+  //     (it would put the organization's real account on a demo wall);
+  //   - with exactly one room connection and none named, that one is PINNED (the
+  //     organization-level inference that would otherwise run at build time knows
+  //     only organization-level connections);
+  //   - with several and none named, the request is REJECTED rather than left
+  //     unpinned for that inference to fill.
+  // A run with no room-scoped connection, every real incident, is untouched.
   const roomConnections = [
     ...new Set(
       (runScope?.capabilities ?? [])
@@ -192,7 +197,18 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
         .map((c) => c.connectionId as string),
     ),
   ];
-  const pinned = !q.connection && roomConnections.length === 1 ? roomConnections[0] : undefined;
+  let pinned: string | undefined;
+  if (roomConnections.length > 0) {
+    if (q.connection) {
+      if (!roomConnections.includes(q.connection)) {
+        return reject(`connection "${q.connection}" is not this demo room's sandbox connection; a demo room charts its own sandbox only`);
+      }
+    } else if (roomConnections.length === 1) {
+      pinned = roomConnections[0];
+    } else {
+      return reject(`this room has more than one sandbox connection for "${source}"; name one of: ${roomConnections.join(', ')}`);
+    }
+  }
 
   const type = spec.type;
   const transform = asTransform(spec.request.transform);

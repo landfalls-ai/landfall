@@ -48,8 +48,15 @@
 //       scoped connections reads through those and no other.
 //   R3  A NAMED connection id resolves a scoped row too, so a widget, whose signed
 //       scope carries the connection id and no incident, renders unchanged.
-// An incident with no scoped connection, which is every real one, resolves exactly
-// as before: same store reads, same cache keys.
+// A demo room stays a demo room after its demo ends. Its scoped row is kept as a
+// TOMBSTONE (no secrets, `configured: false`), and R2 triggers on ANY scoped row,
+// configured or not: a room that has, or ever had, a scoped connection never
+// resolves to the organization's own connections. Once only tombstones are left,
+// every read from that room fails closed with "this demo has ended". A named read
+// of a tombstone (a widget rendering after End) is refused as an unknown
+// connection, the same refusal a removed connection always got.
+// An incident with no scoped row, which is every real one, resolves exactly as
+// before: same store reads, same cache keys.
 
 import { effectiveRelayUrl } from '../buzz/relay-url';
 import { Injectable } from '@nestjs/common';
@@ -220,7 +227,13 @@ export interface ScopedConnection {
   integrationId: string;
   connectionId: string;
   label?: string;
+  /** False for a tombstone: the demo has ended and its sandbox is gone. */
+  configured: boolean;
 }
+
+/** What a read from a room whose demo has ended is told. Fails closed: never the organization's own data. */
+export const DEMO_ENDED_REASON =
+  'not-configured: this demo has ended and its sandbox is gone. A demo room never reads the organization\'s own connections';
 
 /**
  * How many incident-to-scoped-connection answers are remembered at once. Small on
@@ -387,16 +400,20 @@ export class TenantCredentialResolver {
   }
 
   /**
-   * Demo sandbox (R2): the configured connections scoped to this incident room.
-   * Empty for every incident that is not a demo room. Names only.
+   * Demo sandbox (R2): EVERY connection scoped to this incident room, live ones
+   * and tombstones alike (`configured` tells them apart). Empty for every incident
+   * that is not, and never was, a demo room. Names only.
    */
   async scopedConnections(tenantId: string, incidentId: string): Promise<ScopedConnection[]> {
     const key = `${tenantId}|${incidentId}`;
     const hit = this.scopedCache.get(key);
     if (hit && hit.expiresAt > this.now()) return hit.value;
-    const value = (await this.store.listScoped(tenantId, incidentId))
-      .filter((c) => c.configured)
-      .map((c) => ({ integrationId: c.integrationId, connectionId: c.connectionId, ...(c.label ? { label: c.label } : {}) }));
+    const value = (await this.store.listScoped(tenantId, incidentId)).map((c) => ({
+      integrationId: c.integrationId,
+      connectionId: c.connectionId,
+      ...(c.label ? { label: c.label } : {}),
+      configured: c.configured === true,
+    }));
     // Re-inserted at the end, so the first key is always the oldest entry.
     this.scopedCache.delete(key);
     while (this.scopedCache.size >= SCOPED_CONNECTION_CACHE_MAX) {
@@ -621,7 +638,8 @@ export class TenantCredentialResolver {
     incidentId?: string,
   ): Promise<Array<{ source: string; connectionId: string; label?: string; roomScoped?: boolean }>> {
     // A room with its own scoped connections lists those and nothing else: a demo
-    // room reads its sandbox only. Every other incident falls through to the
+    // room reads its sandbox only. A room whose demo has ended (tombstones only)
+    // lists nothing at all. Every other incident falls through to the
     // organization's listing below, unchanged.
     if (incidentId) {
       const scoped = await this.scopedConnections(tenantId, incidentId);
@@ -629,7 +647,7 @@ export class TenantCredentialResolver {
         const rows: Array<{ source: string; connectionId: string; label?: string; roomScoped?: boolean }> = [];
         for (const [source, integrationId] of Object.entries(this.sourceMap())) {
           for (const c of scoped) {
-            if (c.integrationId !== integrationId) continue;
+            if (!c.configured || c.integrationId !== integrationId) continue;
             rows.push({ source, connectionId: c.connectionId, ...(c.label ? { label: c.label } : {}), roomScoped: true });
           }
         }
@@ -715,12 +733,17 @@ export class TenantCredentialResolver {
     // sandbox) reads through those and no other: an unnamed read becomes a read of
     // the room's one connection for this integration, and anything the room does
     // not have is refused rather than answered from the organization's real
-    // connections. An incident with no scoped connection, every real one, skips
-    // this block entirely.
+    // connections. The rule triggers on ANY scoped row, a tombstone included, so
+    // it keeps holding after the demo ends. An incident with no scoped row, every
+    // real one, skips this block entirely.
     if (incidentId) {
       const scoped = await this.scopedConnections(tenantId, incidentId);
       if (scoped.length > 0) {
-        const mine = scoped.filter((c) => c.integrationId === integrationId).map((c) => c.connectionId);
+        // Tombstones only: the demo has ended. Named or not, nothing resolves, and
+        // above all nothing falls through to the organization's connections.
+        const live = scoped.filter((c) => c.configured);
+        if (live.length === 0) return { status: 'not-configured', source, reason: DEMO_ENDED_REASON };
+        const mine = live.filter((c) => c.integrationId === integrationId).map((c) => c.connectionId);
         if (connectionId === undefined) {
           if (mine.length === 0) {
             return {

@@ -6,7 +6,7 @@
 import { Prisma } from '@landfall/persistence';
 import { OFF_LOOK_EVERY, PRACTICE_TICK_CRON, PracticeTickJob } from './practice-tick.job';
 import { PREPARING_LIMIT_MS } from './practice-runs.service';
-import { DANA, OTHER_TENANT, SLUG, TENANT, buildKit, startAndSettle, type Kit } from './testing/practice-test-kit';
+import { DANA, OTHER_TENANT, SLUG, TENANT, buildKit, startAndSettle, tombstoneOf, type Kit } from './testing/practice-test-kit';
 
 function job(kit: Kit, opts: { tenantIds?: string[]; enabledAnywhere?: boolean; discovery?: 'function' | 'missing' | 'broken' } = {}) {
   const queryRaw = jest.fn(async () => {
@@ -74,7 +74,7 @@ describe('PracticeTickJob', () => {
     const { job: j } = job(kit);
     await j.run();
     expect(kit.row(started.id)).toMatchObject({ state: 'ended', endReason: 'disabled' });
-    expect(kit.connections).toEqual([]);
+    expect(kit.connections).toEqual([tombstoneOf(kit.row(started.id))]);
     expect(kit.engine.tick).not.toHaveBeenCalled();
   });
 

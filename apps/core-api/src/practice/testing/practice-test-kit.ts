@@ -45,8 +45,11 @@ export interface ConnectionRow {
   integrationId: string;
   connectionId: string;
   label?: string;
+  configured: boolean;
   scopeIncidentId: string | null;
+  /** The non-secret config, and the names of the secrets held (never a value). */
   config: Record<string, unknown>;
+  secretKeys: string[];
 }
 
 /** A sandbox that keeps objects in memory and accepts every metric point and log line. */
@@ -228,11 +231,21 @@ export function buildKit(opts: KitOptions = {}) {
     marker?: Record<string, unknown>,
   ) => {
     if (opts.failAt === 'ingest') throw new Error('trigger core unavailable');
-    incidentSeq += 1;
-    const incidentId = `aaaaaaaa-aaaa-4aaa-8aaa-${String(incidentSeq).padStart(12, '0')}`;
-    incidents.set(incidentId, { id: incidentId, tenantId: org.id, number: incidentSeq, status: 'open' });
-    // Inside the incident's creation transaction, as the real trigger core does it.
-    await afterCreate(incidentId, tx);
+    const number = incidentSeq + 1;
+    const incidentId = `aaaaaaaa-aaaa-4aaa-8aaa-${String(number).padStart(12, '0')}`;
+    // Inside the incident's creation transaction, as the real trigger core does it:
+    // a hook that throws rolls the incident back, so it never exists.
+    const before = { runs: runs.map((r) => ({ ...r })), connections: connections.map((c) => ({ ...c })) };
+    try {
+      await afterCreate(incidentId, tx);
+    } catch (error) {
+      runs.splice(0, runs.length, ...before.runs);
+      connections.splice(0, connections.length, ...before.connections);
+      order.push('incident-rolled-back');
+      throw error;
+    }
+    incidentSeq = number;
+    incidents.set(incidentId, { id: incidentId, tenantId: org.id, number, status: 'open' });
     order.push('incident-created');
     timelines.set(incidentId, [
       { seq: 0, type: 'incident.triggered', actorType: 'system', actorId: normalized.source, payload: { ...(marker ?? {}), source: normalized.source, title: normalized.title }, occurredAt: new Date(clock) },
@@ -243,17 +256,52 @@ export function buildKit(opts: KitOptions = {}) {
 
   const configure = jest.fn(async (_slug: string, integrationId: string, cfg: Record<string, unknown>, options: { connectionId: string; label?: string; scopeIncidentId?: string }) => {
     if (opts.failAt === 'configure') throw new Error('credentials were refused by the provider');
-    connections.push({ tenantId: TENANT, integrationId, connectionId: options.connectionId, label: options.label, scopeIncidentId: options.scopeIncidentId ?? null, config: cfg });
+    const { secretAccessKey: _secret, ...nonSecrets } = cfg;
+    void _secret;
+    connections.push({
+      tenantId: TENANT,
+      integrationId,
+      connectionId: options.connectionId,
+      label: options.label,
+      configured: true,
+      scopeIncidentId: options.scopeIncidentId ?? null,
+      config: nonSecrets,
+      secretKeys: ['secretAccessKey'],
+    });
     order.push('connection-created');
     return { integrationId, connectionId: options.connectionId, configured: true };
   });
 
+  const find = (tenantId: string, integrationId: string, connectionId: string): number =>
+    connections.findIndex((c) => c.tenantId === tenantId && c.integrationId === integrationId && c.connectionId === connectionId);
   const store = {
     remove: jest.fn(async (tenantId: string, integrationId: string, connectionId: string) => {
-      const i = connections.findIndex((c) => c.tenantId === tenantId && c.integrationId === integrationId && c.connectionId === connectionId);
+      const i = find(tenantId, integrationId, connectionId);
       if (i >= 0) connections.splice(i, 1);
       order.push('connection-removed');
     }),
+    // The store's own save: a wholesale replace of the row's config and secrets.
+    save: jest.fn(
+      async (
+        tenantId: string,
+        entry: { integrationId: string; connectionId: string; label?: string; configured: boolean; nonSecrets: Record<string, unknown>; secrets: Record<string, unknown>; scopeIncidentId?: string },
+      ) => {
+        const row: ConnectionRow = {
+          tenantId,
+          integrationId: entry.integrationId,
+          connectionId: entry.connectionId,
+          label: entry.label,
+          configured: entry.configured,
+          scopeIncidentId: entry.scopeIncidentId ?? null,
+          config: entry.nonSecrets,
+          secretKeys: Object.keys(entry.secrets),
+        };
+        const i = find(tenantId, entry.integrationId, entry.connectionId);
+        if (i >= 0) connections[i] = { ...row, scopeIncidentId: entry.scopeIncidentId ?? connections[i].scopeIncidentId };
+        else connections.push(row);
+        order.push(entry.configured ? 'connection-saved' : 'connection-tombstoned');
+      },
+    ),
   };
 
   const diagnosis = {
@@ -331,6 +379,20 @@ export function buildKit(opts: KitOptions = {}) {
 }
 
 export type Kit = ReturnType<typeof buildKit>;
+
+/** What is left of a run's connection once its demo is over: a tombstone, still scoped to the room, holding no secret. */
+export function tombstoneOf(run: PracticeRunRow) {
+  return {
+    tenantId: run.tenantId,
+    integrationId: 'aws',
+    connectionId: run.connectionId,
+    label: 'Demo sandbox (ended)',
+    configured: false,
+    scopeIncidentId: run.incidentId,
+    config: { provenance: 'demo-sandbox' },
+    secretKeys: [],
+  };
+}
 
 /** Start a scenario and wait for the room to open (or the start to fail). */
 export async function startAndSettle(kit: Kit, scenario = 'one-bad-value') {

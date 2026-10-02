@@ -20,7 +20,7 @@
 import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { webEdgeDemo } from '@landfall/simulation';
 import { IDLE_LIMIT_MS, MAX_AGE_MS, PRACTICE_ACTOR } from './practice-runs.service';
-import { DANA, OTHER_TENANT, PUBLIC_SANDBOX, SLUG, TENANT, WEB, buildKit, startAndSettle } from './testing/practice-test-kit';
+import { DANA, OTHER_TENANT, PUBLIC_SANDBOX, SLUG, TENANT, WEB, buildKit, startAndSettle, tombstoneOf } from './testing/practice-test-kit';
 
 const MIN = 60_000;
 const ENV_KEY = 'web-edge/production.env';
@@ -258,7 +258,8 @@ describe('PracticeRunsService: a start that fails', () => {
     expect(timeline.map((e) => e.type)).toEqual(['incident.triggered', 'severity.proposed', 'demo.marked', 'status.changed']);
     expect(timeline[3].payload).toEqual({ status: 'archived', reason: 'demo-failed' });
     expect(kit.incidents.get(run.incidentId!)!.status).toBe('archived');
-    expect(kit.connections).toEqual([]);
+    // The room existed, so its connection is kept as a tombstone: the room stays sandbox-only.
+    expect(kit.connections).toEqual([tombstoneOf(run)]);
     expect(kit.diagnosis.launch).not.toHaveBeenCalled();
     // The failed run still names its room, so the page can link to the record.
     expect(await kit.service.get(SLUG, TENANT, started.id)).toMatchObject({ state: 'failed', incidentId: run.incidentId, sandbox: null });
@@ -288,6 +289,78 @@ describe('PracticeRunsService: a start that fails', () => {
     // Cleaned once when it was ended (nothing built yet) and again once the build finished.
     expect(kit.engine.cleanup).toHaveBeenCalledTimes(2);
     expect(kit.engine.cleanup).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ scenario: 'one-bad-value' }));
+  });
+});
+
+describe('PracticeRunsService: a start that outlives its run', () => {
+  it('a run reaped before its room was claimed opens NO room: the incident is rolled back in its own transaction', async () => {
+    const kit = buildKit();
+    const openRoom = kit.ingestPractice.getMockImplementation()!;
+    // The reaper fails the run as stale after the connection exists and before the incident does.
+    kit.ingestPractice.mockImplementationOnce(async (...args) => {
+      await kit.service.failStalePreparing(SLUG, kit.runs[0]);
+      return openRoom(...args);
+    });
+
+    const view = await kit.service.start(SLUG, TENANT, DANA, 'one-bad-value');
+    await kit.service.settled(view.id);
+
+    expect(kit.row(view.id)).toMatchObject({ state: 'failed', incidentId: null, failure: 'Building the sandbox took too long. Try again in a minute.' });
+    // No incident exists, open or otherwise: nothing unmarked, nothing counted.
+    expect(kit.order).toContain('incident-rolled-back');
+    expect(kit.incidents.size).toBe(0);
+    expect(kit.appendSystemEvent).not.toHaveBeenCalled();
+    expect(kit.diagnosis.launch).not.toHaveBeenCalled();
+    // And nothing is left behind: no connection (it never had a room, so no tombstone), a cleaned sandbox.
+    expect(kit.connections).toEqual([]);
+    expect(kit.sandbox.deletedBuckets).toContain(kit.row(view.id).bucket);
+  });
+
+  it('a run ended by a member in that same moment opens no room either, and leaves no connection behind', async () => {
+    const kit = buildKit();
+    const openRoom = kit.ingestPractice.getMockImplementation()!;
+    kit.ingestPractice.mockImplementationOnce(async (...args) => {
+      await kit.service.end(SLUG, TENANT, kit.runs[0].id, DANA);
+      return openRoom(...args);
+    });
+    const view = await kit.service.start(SLUG, TENANT, DANA, 'one-bad-value');
+    await kit.service.settled(view.id);
+    expect(kit.row(view.id)).toMatchObject({ state: 'ended', incidentId: null });
+    expect(kit.incidents.size).toBe(0);
+    expect(kit.connections).toEqual([]);
+  });
+
+  it('a run reaped after its room was claimed has that room marked and closed, with a tombstone', async () => {
+    const kit = buildKit({ failAt: 'mark' });
+    const started = await startAndSettle(kit);
+    const run = kit.row(started.id);
+    expect(run).toMatchObject({ state: 'failed' });
+    expect(kit.timelines.get(run.incidentId!)!.map((e) => e.type)).toEqual(['incident.triggered', 'severity.proposed', 'demo.marked', 'status.changed']);
+    // Even before its marker landed, the room read as a demo: the alert carries the flag.
+    expect(kit.timelines.get(run.incidentId!)![0].payload).toMatchObject({ synthetic: true });
+    expect(kit.connections).toEqual([tombstoneOf(run)]);
+  });
+
+  it('never rejects, whatever fails on the way out: nothing holds the promise, so a rejection would take the process down', async () => {
+    const kit = buildKit();
+    let release!: () => void;
+    kit.gate.hold = new Promise<void>((resolve) => (release = resolve));
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const view = await kit.service.start(SLUG, TENANT, DANA, 'one-bad-value');
+      await kit.service.end(SLUG, TENANT, view.id, DANA);
+      // The database goes away exactly when the start finds its run ended and tries to undo itself.
+      const abandon = jest.spyOn(kit.service as unknown as { abandon: () => Promise<void> }, 'abandon');
+      abandon.mockRejectedValueOnce(new Error('database connection lost')).mockRejectedValueOnce(new Error('database connection lost'));
+      release();
+      await expect(kit.service.settled(view.id)).resolves.toBeUndefined();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(abandon).toHaveBeenCalledTimes(2);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 });
 
@@ -371,7 +444,7 @@ describe('PracticeRunsService.nextHint', () => {
 });
 
 describe('PracticeRunsService.end', () => {
-  it('ends the run, cleans the sandbox, removes the connection and archives the room', async () => {
+  it('ends the run, takes the credentials off its connection, archives the room and cleans the sandbox', async () => {
     const kit = buildKit();
     const started = await startAndSettle(kit);
     const incidentId = kit.row(started.id).incidentId!;
@@ -385,9 +458,23 @@ describe('PracticeRunsService.end', () => {
     // What people see first: the connection is gone and the room is closed. The
     // sandbox is emptied last, and the request did not have to wait for it.
     await kit.service.settled(started.id);
-    expect(kit.order).toEqual(['connection-removed', 'append:status.changed', 'sandbox-cleaned']);
-    expect(kit.store.remove).toHaveBeenCalledWith(TENANT, 'aws', run.connectionId);
-    expect(kit.connections).toEqual([]);
+    expect(kit.order).toEqual(['connection-tombstoned', 'append:status.changed', 'sandbox-cleaned']);
+    // The connection's row is KEPT, as a tombstone: no secret, not configured, still
+    // scoped to the room. That is what keeps an ended demo room from ever reading
+    // the organization's own connections. It is never deleted.
+    expect(kit.store.remove).not.toHaveBeenCalled();
+    expect(kit.store.save).toHaveBeenCalledWith(TENANT, {
+      integrationId: 'aws',
+      connectionId: run.connectionId,
+      label: 'Demo sandbox (ended)',
+      configured: false,
+      nonSecrets: { provenance: 'demo-sandbox' },
+      secretKeys: [],
+      secrets: {},
+      configuredAt: expect.any(String),
+      scopeIncidentId: incidentId,
+    });
+    expect(kit.connections).toEqual([tombstoneOf(run)]);
     expect(kit.sandbox.deletedBuckets).toContain(run.bucket);
     // Archived, not resolved: the room is kept as a record, marked as a demo.
     const last = kit.timelines.get(incidentId)!.slice(-1)[0];
@@ -439,7 +526,7 @@ describe('PracticeRunsService.end', () => {
     await kit.service.end(SLUG, TENANT, started.id, DANA);
     // Answered: ended, disconnected, archived, and free to start another, with the cleanup still running.
     expect(kit.row(started.id).state).toBe('ended');
-    expect(kit.connections).toEqual([]);
+    expect(kit.connections).toEqual([tombstoneOf(kit.row(started.id))]);
     expect(kit.incidents.get(kit.row(started.id).incidentId!)!.status).toBe('archived');
     expect(await kit.service.activeRun(TENANT)).toBeNull();
 
@@ -478,7 +565,7 @@ describe('PracticeRunsService.end', () => {
     const kit = buildKit();
     const started = await startAndSettle(kit);
     const incidentId = kit.row(started.id).incidentId!;
-    kit.store.remove.mockRejectedValueOnce(new Error('secrets backend unavailable'));
+    kit.store.save.mockRejectedValueOnce(new Error('secrets backend unavailable'));
     await expect(kit.service.end(SLUG, TENANT, started.id, DANA)).resolves.toBeUndefined();
     expect(kit.row(started.id).state).toBe('ended');
     expect(kit.incidents.get(incidentId)!.status).toBe('archived');
@@ -550,7 +637,7 @@ describe('PracticeRunsService.tickRun', () => {
     expect(await kit.service.tickRun(SLUG, kit.row(started.id), t0 + IDLE_LIMIT_MS - 1_000)).toBe('ticked');
     expect(await kit.service.tickRun(SLUG, kit.row(started.id), t0 + IDLE_LIMIT_MS)).toBe('ended');
     expect(kit.row(started.id)).toMatchObject({ state: 'ended', endReason: 'idle' });
-    expect(kit.connections).toEqual([]);
+    expect(kit.connections).toEqual([tombstoneOf(kit.row(started.id))]);
     expect(kit.incidents.get(kit.row(started.id).incidentId!)!.status).toBe('archived');
   });
 

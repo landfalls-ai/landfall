@@ -18,6 +18,7 @@ import {
 } from '@landfall/integrations';
 import {
   CREDENTIAL_CACHE_TTL_MS,
+  DEMO_ENDED_REASON,
   SCOPED_CONNECTION_CACHE_MAX,
   TenantCredentialResolver,
 } from './tenant-credential-resolver';
@@ -41,6 +42,21 @@ function aws(connectionId: string, scopeIncidentId?: string): StoredIntegrationW
     secretKeys: ['secretAccessKey'],
     secrets: { secretAccessKey: `secret-${connectionId}` },
     configuredAt: '2026-10-02T00:00:00.000Z',
+  };
+}
+
+/** What End leaves of the demo's connection: the same row, no secret, not configured, still scoped to the room. */
+function tombstone(): StoredIntegrationWithSecrets {
+  return {
+    integrationId: 'aws',
+    connectionId: DEMO_CONNECTION,
+    label: 'Demo sandbox (ended)',
+    scopeIncidentId: DEMO_ROOM,
+    configured: false,
+    nonSecrets: { provenance: 'demo-sandbox' },
+    secretKeys: [],
+    secrets: {},
+    configuredAt: '2026-10-02T01:00:00.000Z',
   };
 }
 
@@ -304,8 +320,17 @@ describe('the widget mapper pins a room-scoped connection', () => {
     expect(mapWidgetRequest(spec(), ORG).ok).toBe(true);
   });
 
-  it('a connection the agent named wins, and a room-scoped connection of another source is not used', () => {
-    const named = mapWidgetRequest(spec('chosen'), ORG, { capabilities: [{ source: 'cloudwatch', connectionId: DEMO_CONNECTION, roomScoped: true, operations: ops }] });
+  it('a connection the agent named that is not the room own is rejected: the organization account never lands on a demo wall', () => {
+    const roomScope = { capabilities: [{ source: 'cloudwatch', connectionId: DEMO_CONNECTION, roomScoped: true, operations: ops }] };
+    const named = mapWidgetRequest(spec('default'), ORG, roomScope);
+    expect(named).toMatchObject({ ok: false, stage: 'scope' });
+    expect((named as { error: string }).error).toMatch(/not this demo room's sandbox connection/);
+    // Naming the room's own connection is fine.
+    expect(mapWidgetRequest(spec(DEMO_CONNECTION), ORG, roomScope)).toMatchObject({ ok: true, scope: { connectionId: DEMO_CONNECTION, connectionEvidence: 'named by the agent' } });
+  });
+
+  it('in a real room a connection the agent named still wins, and a room-scoped connection of another source is not used', () => {
+    const named = mapWidgetRequest(spec('chosen'), ORG, { capabilities: [{ source: 'cloudwatch', connectionId: 'default', operations: ops }] });
     expect(named).toMatchObject({ ok: true, scope: { connectionId: 'chosen', connectionEvidence: 'named by the agent' } });
     const other = mapWidgetRequest(spec(), ORG, {
       capabilities: [
@@ -316,13 +341,94 @@ describe('the widget mapper pins a room-scoped connection', () => {
     expect(other.ok && other.scope.connectionId).toBeUndefined();
   });
 
-  it('two room-scoped connections for one source pin nothing', () => {
-    const mapped = mapWidgetRequest(spec(), ORG, {
+  it('two room-scoped connections for one source and none named is rejected, never left unpinned', () => {
+    const roomScope = {
       capabilities: [
         { source: 'cloudwatch', connectionId: 'demo-a', roomScoped: true, operations: ops },
         { source: 'cloudwatch', connectionId: 'demo-b', roomScoped: true, operations: ops },
       ],
-    });
-    expect(mapped.ok && mapped.scope.connectionId).toBeUndefined();
+    };
+    expect(mapWidgetRequest(spec(), ORG, roomScope)).toMatchObject({ ok: false, stage: 'scope' });
+    expect(mapWidgetRequest(spec('demo-b'), ORG, roomScope)).toMatchObject({ ok: true, scope: { connectionId: 'demo-b' } });
+  });
+
+  it('after the demo has ended the room has no capabilities, so no widget can be built there at all', async () => {
+    const { store, registry } = await withDemo();
+    await store.save(ORG, tombstone());
+    const capabilities = (await registry.listFor(ORG, DEMO_ROOM)).map((p) => ({ source: p.source, connectionId: p.connectionId, roomScoped: p.roomScoped, operations: p.operations }));
+    expect(capabilities).toEqual([]);
+    expect(mapWidgetRequest(spec(), ORG, { capabilities })).toMatchObject({ ok: false, stage: 'scope' });
+    expect(mapWidgetRequest(spec('default'), ORG, { capabilities })).toMatchObject({ ok: false, stage: 'scope' });
+  });
+});
+
+describe('after End: the connection is a tombstone and the room stays sandbox-only', () => {
+  /** The organization, with its demo ended: the scoped row is kept, with no secret and not configured. */
+  async function ended(now?: () => number) {
+    const built = await withDemo(now);
+    await built.store.save(ORG, tombstone());
+    built.resolver.clearCache();
+    return built;
+  }
+
+  it('an unnamed read from the ended room fails closed, and never reaches the organization own connection', async () => {
+    const { resolver, registry } = await ended();
+    const refused = await resolver.resolve(ORG, 'cloudwatch', undefined, undefined, DEMO_ROOM);
+    expect(refused).toMatchObject({ status: 'not-configured' });
+    expect((refused as { reason: string }).reason).toBe(DEMO_ENDED_REASON);
+    expect(DEMO_ENDED_REASON).toMatch(/this demo has ended/);
+    // Every source, not only the sandbox's: the organization's Datadog too.
+    expect(await resolver.resolve(ORG, 'datadog', undefined, undefined, DEMO_ROOM)).toMatchObject({ status: 'not-configured', reason: DEMO_ENDED_REASON });
+    // And through the registry, in the envelope every reader already handles.
+    const result = await registry.invoke('cloudwatch', 'describeLogGroups', {}, { tenantId: ORG, actorId: 'beacon', incidentId: DEMO_ROOM });
+    expect(result).toMatchObject({ partial: true, error: DEMO_ENDED_REASON });
+    expect(await registry.pluginFor({ tenantId: ORG, actorId: 'beacon', incidentId: DEMO_ROOM }, 'cloudwatch')).toEqual({ reason: DEMO_ENDED_REASON });
+  });
+
+  it('a read from the ended room that NAMES the organization connection is refused too', async () => {
+    const { resolver, registry } = await ended();
+    expect(await resolver.resolve(ORG, 'cloudwatch', 'default', undefined, DEMO_ROOM)).toMatchObject({ status: 'not-configured', reason: DEMO_ENDED_REASON });
+    const result = await registry.invoke('cloudwatch', 'describeLogGroups', {}, { tenantId: ORG, actorId: 'agent', connectionId: 'default', incidentId: DEMO_ROOM });
+    expect(result).toMatchObject({ partial: true, error: DEMO_ENDED_REASON });
+  });
+
+  it('a widget rendering after End (its connection id, no incident) is refused, never repointed', async () => {
+    const { resolver, registry } = await ended();
+    expect(await resolver.resolve(ORG, 'cloudwatch', DEMO_CONNECTION)).toMatchObject({ status: 'unknown-connection' });
+    const result = await registry.invoke('cloudwatch', 'getMetricData', {}, { tenantId: ORG, actorId: 'viewer', connectionId: DEMO_CONNECTION });
+    expect(result.partial).toBe(true);
+    expect(result.error).toContain('unknown-connection');
+    expect(result.raw).toBeUndefined();
+  });
+
+  it('the ended room is listed nothing, and offered nothing', async () => {
+    const { resolver, registry } = await ended();
+    expect(await registry.listFor(ORG, DEMO_ROOM)).toEqual([]);
+    expect(await resolver.configuredConnections(ORG, DEMO_ROOM)).toEqual([]);
+  });
+
+  it('the tombstone is invisible to every organization-level listing, and a real room is untouched', async () => {
+    const { store, resolver, registry } = await ended();
+    expect((await store.list(ORG)).map((c) => `${c.integrationId}/${c.connectionId}`).sort()).toEqual(['aws/default', 'datadog/default']);
+    expect((await resolver.connectionsFor(ORG, 'aws')).map((c) => c.connectionId)).toEqual(['default']);
+    expect((await resolver.configuredConnections(ORG)).map((c) => c.connectionId)).not.toContain(DEMO_CONNECTION);
+    expect(new Set((await registry.listFor(ORG)).map((p) => p.connectionId))).toEqual(new Set(['default']));
+    expect(await resolver.resolve(ORG, 'cloudwatch')).toMatchObject({ status: 'ok', connectionId: 'default' });
+    expect(await resolver.resolve(ORG, 'cloudwatch', undefined, undefined, REAL_ROOM)).toMatchObject({ status: 'ok', connectionId: 'default' });
+    // The tombstone holds no secret.
+    expect((await store.get(ORG, 'aws', DEMO_CONNECTION))?.secrets).toEqual({});
+  });
+
+  it('Beacon still investigating when a member clicks End: the first read after the cache expires is refused, not answered from the organization', async () => {
+    let t = 1_000_000;
+    const { store, resolver } = await withDemo(() => t);
+    // Mid-investigation, the room reads its sandbox.
+    expect(await resolver.resolve(ORG, 'cloudwatch', undefined, undefined, DEMO_ROOM)).toMatchObject({ status: 'ok', connectionId: DEMO_CONNECTION });
+    // End, in ANOTHER process: this one is not told, so it keeps its cache.
+    await store.save(ORG, tombstone());
+    expect(await resolver.resolve(ORG, 'cloudwatch', undefined, undefined, DEMO_ROOM)).toMatchObject({ status: 'ok', connectionId: DEMO_CONNECTION });
+    // A minute later the cache has expired. The room still has a scoped row.
+    t += CREDENTIAL_CACHE_TTL_MS + 1;
+    expect(await resolver.resolve(ORG, 'cloudwatch', undefined, undefined, DEMO_ROOM)).toMatchObject({ status: 'not-configured', reason: DEMO_ENDED_REASON });
   });
 });

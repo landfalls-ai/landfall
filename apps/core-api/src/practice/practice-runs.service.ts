@@ -25,7 +25,14 @@
 //      room's first event and not only from this one;
 //   5. Beacon is launched, and the run becomes `running`.
 // Any failure: the run is `failed` with a short plain reason, the sandbox is
-// cleaned, the connection removed, and a room that already exists is closed.
+// cleaned, the connection's credentials removed, and a room that already exists
+// is marked and closed.
+//
+// A DEMO ROOM STAYS A DEMO ROOM. When a run that opened a room ends or fails, its
+// connection row is kept as a tombstone (no secrets, not configured). The
+// credential resolver's sandbox-only rule triggers on any scoped row, so nothing
+// in that room (Beacon still mid-investigation, a later chat question, an agent on
+// the hosted connector) ever resolves to the organization's own connections.
 //
 // One demo per organization: a partial unique index in migration 0069 is the
 // arbiter, and this service checks first so the common case answers without an
@@ -251,8 +258,12 @@ export class PracticeRunsService {
 
     await this.record(tenantId, userId, 'practice.run.started', run.id, { scenario: scenarioKey });
 
-    // Not awaited: see the header. `open()` never rejects.
-    const opening = this.open(slug, run, scenario).finally(() => this.opening.delete(run.id));
+    // Not awaited: see the header. `open()` catches everything itself; the `.catch`
+    // here is the second line of defence, because nothing else holds this promise
+    // and an unhandled rejection would take the process down.
+    const opening = this.open(slug, run, scenario)
+      .catch((error) => this.logger.error(`demo ${run.id}: its start ended unexpectedly: ${errorMessage(error)}`))
+      .finally(() => this.opening.delete(run.id));
     this.opening.set(run.id, opening);
 
     return this.view(slug, run);
@@ -295,7 +306,7 @@ export class PracticeRunsService {
       // 1. The sandbox.
       const engineState = await this.engine.prepare(scenario, run, Date.now(), randomInt(1, 2 ** 31 - 1));
       if (!(await this.advance(run, { engineState: engineState as unknown as Prisma.InputJsonValue }))) {
-        return this.abandon(slug, { ...run, engineState }, 'the run was ended while its sandbox was being built');
+        return await this.abandon(slug, { ...run, engineState }, 'the run was ended while its sandbox was being built');
       }
 
       // 2. The connection, before the incident, scoped to a placeholder.
@@ -325,11 +336,17 @@ export class PracticeRunsService {
         normalized,
         { id: tenantId, slug },
         async (incidentId, tx) => {
+          // The run learns its room ONLY while it is still preparing, and this is
+          // the incident's own creation transaction: a run that was ended or
+          // reaped in the meantime throws here, the transaction rolls back, and no
+          // incident exists. A start can therefore never leave an open room behind
+          // a run that is already over.
+          const claimed = await tx.practiceRun.updateMany({ where: { id: run.id, tenantId, state: 'preparing' }, data: { incidentId } });
+          if (claimed.count !== 1) throw new RunNoLongerPreparing(run.id);
           await tx.integrationConfig.updateMany({
             where: { tenantId, integrationId: PRACTICE_INTEGRATION, connectionId: run.connectionId },
             data: { scopeIncidentId: incidentId },
           });
-          await tx.practiceRun.updateMany({ where: { id: run.id, tenantId }, data: { incidentId } });
         },
         // On the seq-0 alert too: the room is a demo from its first event, so
         // nothing woken by that event can send outside the product before step 4.
@@ -344,7 +361,7 @@ export class PracticeRunsService {
       // 5. Running, then Beacon. A demo whose investigation could not be launched is
       // still a demo: people can start one from the room.
       if (!(await this.advance(run, { state: 'running', lastActivityAt: new Date() }))) {
-        return this.abandon(slug, withRoom, 'the run was ended while its room was being opened');
+        return await this.abandon(slug, withRoom, 'the run was ended while its room was being opened');
       }
       void this.diagnosis
         .launch(slug, incidentId, run.startedBy, tenantId)
@@ -352,9 +369,17 @@ export class PracticeRunsService {
       this.logger.log(`demo ${run.id} (${run.scenarioKey}) is running in incident ${incidentId}`);
     } catch (error) {
       this.logger.warn(`demo ${run.id} (${run.scenarioKey}) failed while opening (${step}): ${errorMessage(error)}`);
-      await this.fail(slug, run.tenantId, run.id, FAILURES[step]).catch((e) =>
-        this.logger.warn(`demo ${run.id}: could not record the failure: ${errorMessage(e)}`),
-      );
+      // Nothing may escape from here: this promise is not awaited by any request,
+      // and an unhandled rejection would take the process down.
+      try {
+        const failed = await this.fail(slug, run.tenantId, run.id, FAILURES[step]);
+        // Already over (ended by a member, or reaped as stale) when this start
+        // failed: whoever ended it tore down what existed THEN. Undo what this
+        // start built since, such as a connection configured after the reaper ran.
+        if (!failed) await this.abandon(slug, run, 'the run was already over when its start failed');
+      } catch (e) {
+        this.logger.warn(`demo ${run.id}: could not clean up after the failed start: ${errorMessage(e)}`);
+      }
     }
   }
 
@@ -370,7 +395,17 @@ export class PracticeRunsService {
   private async abandon(slug: string, run: PracticeRunRow, why: string): Promise<void> {
     this.logger.log(`demo ${run.id}: ${why}`);
     const current = await withTenant(this.prisma, run.tenantId, (tx) => tx.practiceRun.findFirst({ where: { id: run.id, tenantId: run.tenantId } }));
-    await this.teardown(slug, { ...run, ...(current ?? {}), engineState: run.engineState, incidentId: run.incidentId ?? current?.incidentId ?? null }, 'ended');
+    await this.teardown(
+      slug,
+      {
+        ...run,
+        ...(current ?? {}),
+        // What this start knows that the row may not: the state it prepared, the room it opened.
+        engineState: run.engineState ?? current?.engineState ?? null,
+        incidentId: run.incidentId ?? current?.incidentId ?? null,
+      },
+      current?.state === 'failed' ? 'failed' : 'ended',
+    );
   }
 
   // ── Hints ──────────────────────────────────────────────────────────────────
@@ -420,33 +455,46 @@ export class PracticeRunsService {
       }),
     );
     if (count !== 1) return false;
-    await this.teardown(slug, run, 'ended', opts);
+    // Read AFTER the state change, for the same reason `fail` does: a start that
+    // claimed its room a moment before this run was ended is seen here, so the
+    // room is closed and its connection kept as a tombstone. The caller's copy
+    // of the engine state wins when it is newer (the tick passes the state it
+    // just computed).
+    const stored = await withTenant(this.prisma, run.tenantId, (tx) => tx.practiceRun.findFirst({ where: { id: run.id, tenantId: run.tenantId } }));
+    await this.teardown(slug, { ...run, incidentId: run.incidentId ?? stored?.incidentId ?? null, engineState: run.engineState ?? stored?.engineState ?? null }, 'ended', opts);
     this.logger.log(`demo ${run.id} ended (${reason})`);
     return true;
   }
 
-  /** Fail a run that is still in progress, with a reason a person can read. */
-  async fail(slug: string, tenantId: string, runId: string, failure: string): Promise<void> {
-    const run = await withTenant(this.prisma, tenantId, (tx) => tx.practiceRun.findFirst({ where: { id: runId, tenantId } }));
-    if (!run) return;
+  /**
+   * Fail a run that is still in progress, with a reason a person can read, and
+   * release what it holds (a room it had already opened is marked and closed).
+   * False when the run was already over, in which case nothing is touched.
+   */
+  async fail(slug: string, tenantId: string, runId: string, failure: string): Promise<boolean> {
     const { count } = await withTenant(this.prisma, tenantId, (tx) =>
       tx.practiceRun.updateMany({
         where: { id: runId, tenantId, state: { in: ACTIVE_STATES } },
         data: { state: 'failed', failure, endedAt: new Date(), endReason: 'failed' },
       }),
     );
-    if (count !== 1) return;
-    await this.teardown(slug, run, 'failed');
+    if (count !== 1) return false;
+    // Read AFTER the state change: the row can no longer gain a room (the room is
+    // claimed only while preparing), so what is read here is everything there is.
+    const run = await withTenant(this.prisma, tenantId, (tx) => tx.practiceRun.findFirst({ where: { id: runId, tenantId } }));
+    if (run) await this.teardown(slug, run, 'failed');
+    return true;
   }
 
   /** A run stuck in `preparing` (a slow sandbox, or a process that restarted mid-start). */
-  failStalePreparing(slug: string, run: PracticeRunRow): Promise<void> {
-    return this.fail(slug, run.tenantId, run.id, FAILURES.slow);
+  async failStalePreparing(slug: string, run: PracticeRunRow): Promise<void> {
+    await this.fail(slug, run.tenantId, run.id, FAILURES.slow);
   }
 
   /**
-   * Release everything a run holds: its connection (so nothing reads the sandbox
-   * through the product any more), its room (closed, kept as a record), and the
+   * Release everything a run holds: its connection's credentials (the row stays as
+   * a tombstone when the run had a room, see `releaseConnection`), its room
+   * (closed, kept as a record), and the
    * sandbox itself. Each step is best effort and independent, so one that fails
    * does not strand the others; all three are safe to repeat. The sandbox is last
    * because it is the slow one and the only one nobody is waiting to see; a
@@ -454,10 +502,9 @@ export class PracticeRunsService {
    */
   private async teardown(slug: string, run: PracticeRunRow, outcome: 'ended' | 'failed', opts: { waitForSandbox: boolean } = { waitForSandbox: true }): Promise<void> {
     try {
-      // Through the store, so this process forgets the connection at once.
-      await this.store.remove(run.tenantId, PRACTICE_INTEGRATION, run.connectionId);
+      await this.releaseConnection(run);
     } catch (error) {
-      this.logger.warn(`demo ${run.id}: its sandbox connection could not be removed: ${errorMessage(error)}`);
+      this.logger.warn(`demo ${run.id}: its sandbox connection could not be released: ${errorMessage(error)}`);
     }
     if (run.incidentId) {
       await this.closeRoom(slug, run, outcome).catch((error) =>
@@ -474,6 +521,38 @@ export class PracticeRunsService {
       if (this.cleaning.get(run.id) === tracked) this.cleaning.delete(run.id);
     });
     this.cleaning.set(run.id, tracked);
+  }
+
+  /**
+   * Take the credentials away from the run's connection.
+   *
+   * A run that opened a room keeps its row as a TOMBSTONE: no secrets, not
+   * configured, still scoped to the incident. The resolver's sandbox-only rule
+   * triggers on any scoped row, so the room keeps reading nothing but its (now
+   * gone) sandbox: Beacon still investigating when a member clicks End, a chat
+   * reaction, an agent on the hosted connector, none of them falls through to the
+   * organization's own account. Deleting the row is what would let them.
+   *
+   * A run that never opened a room has nothing to protect, and its row (scoped to
+   * the placeholder) is simply removed. Both go through the store, so the secret
+   * is deleted with it and this process forgets the connection at once.
+   */
+  private async releaseConnection(run: PracticeRunRow): Promise<void> {
+    if (!run.incidentId) {
+      await this.store.remove(run.tenantId, PRACTICE_INTEGRATION, run.connectionId);
+      return;
+    }
+    await this.store.save(run.tenantId, {
+      integrationId: PRACTICE_INTEGRATION,
+      connectionId: run.connectionId,
+      label: 'Demo sandbox (ended)',
+      configured: false,
+      nonSecrets: { provenance: 'demo-sandbox' },
+      secretKeys: [],
+      secrets: {},
+      configuredAt: new Date().toISOString(),
+      scopeIncidentId: run.incidentId,
+    });
   }
 
   /**
@@ -617,6 +696,13 @@ export class PracticeRunsService {
     } catch (error) {
       this.logger.warn(`Failed to audit ${action}: ${errorMessage(error)}`);
     }
+  }
+}
+
+/** Thrown inside the incident's creation transaction to roll it back: the run it was for is already over. */
+class RunNoLongerPreparing extends Error {
+  constructor(runId: string) {
+    super(`demo ${runId} is no longer preparing`);
   }
 }
 
