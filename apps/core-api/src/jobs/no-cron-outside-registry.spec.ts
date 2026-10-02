@@ -20,6 +20,7 @@ import { McpSweepService } from '../mcp-gateway/mcp-sweep.service';
 import { BuzzDeliverySweepService } from '../buzz/buzz-delivery-sweep.service';
 import { EscalationSweepService } from '../oncall/escalation-sweep.service';
 import { OnCallHandoffSweepService } from '../oncall/oncall-handoff-sweep.service';
+import { PracticeTickJob } from '../practice/practice-tick.job';
 import { OrgLearningRecoverySweep } from '../org-memory/org-learning-recovery.sweep';
 
 const ROOT = join(__dirname, '..');
@@ -53,6 +54,7 @@ const JOB_CLASSES = [
   BuzzDeliverySweepService,
   EscalationSweepService,
   OnCallHandoffSweepService,
+  PracticeTickJob,
   OrgLearningRecoverySweep,
 ];
 
@@ -67,6 +69,7 @@ const EXPECTED_JOB_NAMES = [
   'buzz-delivery-sweep',
   'oncall-escalation-sweep',
   'oncall-handoff-sweep',
+  'practice-tick',
   'org-learning-recovery-sweep',
 ];
 
@@ -83,7 +86,7 @@ describe('scheduled jobs are owned by ScheduledJobsModule only', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('the eleven sweeps are discoverable ScheduledJob providers with stable names', () => {
+  it('the sweeps are discoverable ScheduledJob providers with stable names', () => {
     const names = JOB_CLASSES.map((cls) => {
       // @ScheduledJobProvider() is a DiscoveryService.createDecorator() decorator:
       // its metadata lives under the decorator's own KEY on the class.
@@ -116,6 +119,7 @@ function sourceOf(cls: (typeof JOB_CLASSES)[number]): string {
     BuzzDeliverySweepService: 'buzz/buzz-delivery-sweep.service.ts',
     EscalationSweepService: 'oncall/escalation-sweep.service.ts',
     OnCallHandoffSweepService: 'oncall/oncall-handoff-sweep.service.ts',
+    PracticeTickJob: 'practice/practice-tick.job.ts',
     OrgLearningRecoverySweep: 'org-memory/org-learning-recovery.sweep.ts',
   };
   return map[cls.name];

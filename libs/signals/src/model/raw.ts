@@ -136,4 +136,13 @@ export interface TenantContext {
    * `connectionId` above, and it rides the context for the same reason.
    */
   accountId?: string;
+  /**
+   * Demo sandbox (specs/20261002-124029-practice-rooms): the incident room this
+   * read is made FOR, when the caller knows it. Only resolution reads it: a room
+   * that has its own scoped connection (a demo room's sandbox) reads through that
+   * connection and no other. For every other incident, which is every real one, a
+   * read resolves exactly as it does without this field. Like the two fields above
+   * it rides the context, never `params`.
+   */
+  incidentId?: string;
 }

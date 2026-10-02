@@ -20,6 +20,7 @@ function assertingStore(): { store: ConfigStore; removeCalls: Array<{ tenantId: 
     save: (tenantId, entry) => inner.save(tenantId, entry),
     get: (tenantId, integrationId, connectionId) => inner.get(tenantId, integrationId, connectionId),
     list: (tenantId) => inner.list(tenantId),
+    listScoped: (tenantId, incidentId) => inner.listScoped(tenantId, incidentId),
     remove: (tenantId, integrationId, connectionId) => {
       removeCalls.push({ tenantId, integrationId, connectionId });
       if (integrationId === 'aws' && connectionId === AWS_ROLE_DRAFT_CONNECTION_ID) {

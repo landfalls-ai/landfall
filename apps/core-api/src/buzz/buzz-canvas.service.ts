@@ -22,9 +22,14 @@ import { BuzzDeliveryRepository } from './buzz-delivery.repository';
 import { BuzzPostPipeline, payloadHashOf } from './buzz-post.pipeline';
 import { warRoomUrl } from './war-room-url';
 import { BUZZ_ACTOR } from './buzz.audit';
+import { syntheticIncidentIds } from '../incidents/incident-events';
 
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
 export const CANVAS_DEBOUNCE_MS = 30_000;
+/** How many open incidents the canvas block carries. */
+const CANVAS_INCIDENTS = 5;
+/** Extra rows read so that demo rooms, which are dropped, do not use up the block. */
+const CANVAS_DEMO_HEADROOM = 5;
 const CANVAS_TRIGGERS: ReadonlySet<string> = new Set(['dashboard.version.created', 'widget.pinned', 'widget.unpinned']);
 
 @Injectable()
@@ -91,7 +96,13 @@ export class BuzzCanvasService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async sections(slug: string, tenantId: string, changedAt: Date): Promise<CanvasIncidentSection[]> {
-    const open = await this.openIncidents(tenantId);
+    // REAL incidents only. The block goes to the organization's real Buzz channel,
+    // and a widget pinned in a real incident must not carry a running demo's title
+    // and widgets there (specs/20261002-124029-practice-rooms, FR-026). A demo room
+    // is the first-run guided demo or a Demo sandbox run.
+    const candidates = await this.openIncidents(tenantId);
+    const demo = await this.demoRooms(tenantId, candidates.map((i) => i.id));
+    const open = candidates.filter((i) => !demo.has(i.id)).slice(0, CANVAS_INCIDENTS);
     const out: CanvasIncidentSection[] = [];
     for (const inc of open) {
       const dash = await this.dashboards.getDashboard(slug, inc.id).catch(() => undefined);
@@ -135,10 +146,16 @@ export class BuzzCanvasService implements OnModuleInit, OnModuleDestroy {
       tx.incident.findMany({
         where: { tenantId, OR: [{ status: null }, { status: { notIn: ['resolved', 'closed', 'archived'] } }] },
         orderBy: { createdAt: 'desc' },
-        take: 5,
+        // A few more than are shown, so demo rooms do not crowd real incidents out.
+        take: CANVAS_INCIDENTS + CANVAS_DEMO_HEADROOM,
         select: { id: true, title: true, severity: true, status: true, createdAt: true },
       }),
     );
+  }
+
+  /** Which of these incidents are demo rooms (the one shared predicate, one bounded read). */
+  private async demoRooms(tenantId: string, incidentIds: string[]): Promise<Set<string>> {
+    return withTenant(this.prisma, tenantId, (tx) => syntheticIncidentIds(tx, tenantId, incidentIds));
   }
 }
 

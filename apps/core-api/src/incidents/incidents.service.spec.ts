@@ -198,6 +198,15 @@ describe('IncidentsService.create — the declaration event (FR-021)', () => {
     expect(findUnique).not.toHaveBeenCalled();
   });
 
+  // specs/20261002-124029-practice-rooms: a Demo sandbox room is opened by the
+  // trigger core, and analytics still has to know it never really happened.
+  it('a Demo sandbox room created through the trigger path reports is_demo: true, with no invented person', async () => {
+    const { service, analytics, appendEventInTx } = build();
+    await service.create(SLUG, 'cloudwatch', undefined, 'trigger', undefined, true);
+    expect(analytics.capture).toHaveBeenCalledWith(null, 'incident.created', { source: 'trigger', is_demo: true });
+    expect(appendEventInTx).not.toHaveBeenCalled();
+  });
+
   it('a failed declaration fails the create — the row never commits without its declaration', async () => {
     const { service, appendEventInTx, openfga, realtime } = build();
     appendEventInTx.mockRejectedValueOnce(new Error('unique violation'));

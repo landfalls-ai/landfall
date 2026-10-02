@@ -37,6 +37,27 @@
 // very next `resolve()` call even while a still-cached `ok` value for another source
 // keeps serving (spec US5 scenario 2).
 
+//
+// specs/20261002-124029-practice-rooms (Demo sandbox), three rules and nothing else:
+//   R1  `ConfigStore.list()` returns organization-level connections only, so a
+//       connection scoped to one incident room (`scopeIncidentId`) is invisible to
+//       `configuredSources`, `configuredConnections`, `connectionsFor` and every
+//       unnamed read. Nothing in this file had to change for that.
+//   R2  A read that carries an incident id and names no connection resolves to that
+//       incident's scoped connection, when the incident has one. A room that has
+//       scoped connections reads through those and no other.
+//   R3  A NAMED connection id resolves a scoped row too, so a widget, whose signed
+//       scope carries the connection id and no incident, renders unchanged.
+// A demo room stays a demo room after its demo ends. Its scoped row is kept as a
+// TOMBSTONE (no secrets, `configured: false`), and R2 triggers on ANY scoped row,
+// configured or not: a room that has, or ever had, a scoped connection never
+// resolves to the organization's own connections. Once only tombstones are left,
+// every read from that room fails closed with "this demo has ended". A named read
+// of a tombstone (a widget rendering after End) is refused as an unknown
+// connection, the same refusal a removed connection always got.
+// An incident with no scoped row, which is every real one, resolves exactly as
+// before: same store reads, same cache keys.
+
 import { effectiveRelayUrl } from '../buzz/relay-url';
 import { Injectable } from '@nestjs/common';
 import {
@@ -50,6 +71,7 @@ import {
   describeResolution,
   type ConnectionResolution,
   type ConfigStore,
+  type StoredIntegrationWithSecrets,
 } from '@landfall/integrations';
 import {
   createDefaultSourceFactoryRegistry,
@@ -200,6 +222,26 @@ interface CacheEntry {
   expiresAt: number;
 }
 
+/** One connection scoped to an incident room. Names only, never a credential. */
+export interface ScopedConnection {
+  integrationId: string;
+  connectionId: string;
+  label?: string;
+  /** False for a tombstone: the demo has ended and its sandbox is gone. */
+  configured: boolean;
+}
+
+/** What a read from a room whose demo has ended is told. Fails closed: never the organization's own data. */
+export const DEMO_ENDED_REASON =
+  'not-configured: this demo has ended and its sandbox is gone. A demo room never reads the organization\'s own connections';
+
+/**
+ * How many incident-to-scoped-connection answers are remembered at once. Small on
+ * purpose: only incidents being read right now need an entry, an entry is two short
+ * strings, and the oldest is dropped when the map is full.
+ */
+export const SCOPED_CONNECTION_CACHE_MAX = 256;
+
 @Injectable()
 export class TenantCredentialResolver {
   /**
@@ -222,6 +264,18 @@ export class TenantCredentialResolver {
     string,
     { value: Array<{ source: string; connectionId: string; label?: string }>; expiresAt: number }
   >();
+
+  /**
+   * Demo sandbox (R2): which connections are scoped to an incident room, keyed
+   * `tenantId|incidentId`. Bounded ({@link SCOPED_CONNECTION_CACHE_MAX}, oldest
+   * dropped first) and under the same TTL as everything else here. "This incident
+   * has none" is remembered too, because that is the answer for every real
+   * incident and it must not cost a Postgres read per signal call. That is safe
+   * only because a scoped connection exists from the instant its incident does
+   * (it is re-pointed inside the incident's creation transaction), so an incident
+   * never gains one later.
+   */
+  private readonly scopedCache = new Map<string, { value: ScopedConnection[]; expiresAt: number }>();
 
   constructor(
     private readonly store: ConfigStore,
@@ -299,6 +353,7 @@ export class TenantCredentialResolver {
     this.cache.clear();
     this.sourceCache.clear();
     this.connectionsCache.clear();
+    this.scopedCache.clear();
   }
 
   /**
@@ -336,6 +391,38 @@ export class TenantCredentialResolver {
     // source/connection), so there is nothing to enumerate here.
     this.sourceCache.delete(TenantCredentialResolver.key(tenantId, '*sources*', ''));
     this.connectionsCache.delete(TenantCredentialResolver.key(tenantId, '*connections*', ''));
+    // A room-scoped connection was saved or removed: forget which incidents of this
+    // organization have one. (At most SCOPED_CONNECTION_CACHE_MAX keys to scan.)
+    const scopedPrefix = `${tenantId}|`;
+    for (const key of this.scopedCache.keys()) {
+      if (key.startsWith(scopedPrefix)) this.scopedCache.delete(key);
+    }
+  }
+
+  /**
+   * Demo sandbox (R2): EVERY connection scoped to this incident room, live ones
+   * and tombstones alike (`configured` tells them apart). Empty for every incident
+   * that is not, and never was, a demo room. Names only.
+   */
+  async scopedConnections(tenantId: string, incidentId: string): Promise<ScopedConnection[]> {
+    const key = `${tenantId}|${incidentId}`;
+    const hit = this.scopedCache.get(key);
+    if (hit && hit.expiresAt > this.now()) return hit.value;
+    const value = (await this.store.listScoped(tenantId, incidentId)).map((c) => ({
+      integrationId: c.integrationId,
+      connectionId: c.connectionId,
+      ...(c.label ? { label: c.label } : {}),
+      configured: c.configured === true,
+    }));
+    // Re-inserted at the end, so the first key is always the oldest entry.
+    this.scopedCache.delete(key);
+    while (this.scopedCache.size >= SCOPED_CONNECTION_CACHE_MAX) {
+      const oldest = this.scopedCache.keys().next();
+      if (oldest.done) break;
+      this.scopedCache.delete(oldest.value);
+    }
+    this.scopedCache.set(key, { value, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
+    return value;
   }
 
   /** Source id → integration id, over the factories THIS resolver was given. */
@@ -547,7 +634,26 @@ export class TenantCredentialResolver {
    */
   async configuredConnections(
     tenantId: string,
-  ): Promise<Array<{ source: string; connectionId: string; label?: string }>> {
+    /** Demo sandbox: the incident room the listing is for, when there is one. */
+    incidentId?: string,
+  ): Promise<Array<{ source: string; connectionId: string; label?: string; roomScoped?: boolean }>> {
+    // A room with its own scoped connections lists those and nothing else: a demo
+    // room reads its sandbox only. A room whose demo has ended (tombstones only)
+    // lists nothing at all. Every other incident falls through to the
+    // organization's listing below, unchanged.
+    if (incidentId) {
+      const scoped = await this.scopedConnections(tenantId, incidentId);
+      if (scoped.length > 0) {
+        const rows: Array<{ source: string; connectionId: string; label?: string; roomScoped?: boolean }> = [];
+        for (const [source, integrationId] of Object.entries(this.sourceMap())) {
+          for (const c of scoped) {
+            if (!c.configured || c.integrationId !== integrationId) continue;
+            rows.push({ source, connectionId: c.connectionId, ...(c.label ? { label: c.label } : {}), roomScoped: true });
+          }
+        }
+        return rows;
+      }
+    }
     const key = TenantCredentialResolver.key(tenantId, '*connections*', '');
     const hit = this.connectionsCache.get(key);
     let rows: Array<{ source: string; connectionId: string; label?: string }>;
@@ -588,6 +694,8 @@ export class TenantCredentialResolver {
     source: string,
     connectionId?: string,
     accountId?: string,
+    /** Demo sandbox (R2): the incident room this read is made for, when the caller knows it. */
+    incidentId?: string,
   ): Promise<SourceResolution> {
     const factory = this.factories.get(source);
     if (!factory) {
@@ -621,6 +729,41 @@ export class TenantCredentialResolver {
       };
     }
 
+    // Demo sandbox (R2). A room that has its own scoped connections (a demo room's
+    // sandbox) reads through those and no other: an unnamed read becomes a read of
+    // the room's one connection for this integration, and anything the room does
+    // not have is refused rather than answered from the organization's real
+    // connections. The rule triggers on ANY scoped row, a tombstone included, so
+    // it keeps holding after the demo ends. An incident with no scoped row, every
+    // real one, skips this block entirely.
+    if (incidentId) {
+      const scoped = await this.scopedConnections(tenantId, incidentId);
+      if (scoped.length > 0) {
+        // Tombstones only: the demo has ended. Named or not, nothing resolves, and
+        // above all nothing falls through to the organization's connections.
+        const live = scoped.filter((c) => c.configured);
+        if (live.length === 0) return { status: 'not-configured', source, reason: DEMO_ENDED_REASON };
+        const mine = live.filter((c) => c.integrationId === integrationId).map((c) => c.connectionId);
+        if (connectionId === undefined) {
+          if (mine.length === 0) {
+            return {
+              status: 'not-configured',
+              source,
+              reason: `not-configured: this room reads its own demo sandbox only, and that has no "${integrationId}" connection`,
+            };
+          }
+          if (mine.length > 1) {
+            const r: ConnectionResolution = { status: 'ambiguous', integrationId, candidates: [...mine].sort() };
+            return { status: 'ambiguous', source, reason: describeResolution(r) };
+          }
+          connectionId = mine[0];
+        } else if (!mine.includes(connectionId)) {
+          const r: ConnectionResolution = { status: 'unknown-connection', integrationId, requested: connectionId };
+          return { status: 'unknown-connection', source, reason: describeResolution(r) };
+        }
+      }
+    }
+
     // The cache key must include the REQUESTED connection (and, 079, the
     // requested member account), not the resolved one: a request naming a
     // deleted connection and a request naming none are different questions
@@ -644,15 +787,30 @@ export class TenantCredentialResolver {
   ): Promise<SourceResolution> {
     const stored = await this.store.list(tenantId);
     const resolution: ConnectionResolution = resolveConnection(integrationId, stored, connectionId);
-    if (resolution.status !== 'ok') {
-      return { status: resolution.status, source, reason: describeResolution(resolution) };
-    }
 
     // `get()` fails closed twice over (041): a secrets-backend error propagates,
     // and a successful read missing any key the row says is set is REFUSED rather
     // than handed on as a partial credential set — which would have produced an
     // unauthenticated external call. Deliberately not caught here (FR-005).
-    const entry = await this.store.get(tenantId, integrationId, resolution.connectionId);
+    let entry: StoredIntegrationWithSecrets | undefined;
+    let resolvedConnectionId: string;
+    if (resolution.status === 'ok') {
+      resolvedConnectionId = resolution.connectionId;
+      entry = await this.store.get(tenantId, integrationId, resolvedConnectionId);
+    } else if (resolution.status === 'unknown-connection' && connectionId !== undefined) {
+      // Demo sandbox (R3). `list()` holds organization-level connections only, so a
+      // NAMED id it does not know may be a connection scoped to one incident room.
+      // Only a row that really is scoped is accepted here: anything else keeps the
+      // refusal it always got, and nothing is ever picked that was not named.
+      const scoped = await this.store.get(tenantId, integrationId, connectionId);
+      if (!scoped?.configured || !scoped.scopeIncidentId) {
+        return { status: resolution.status, source, reason: describeResolution(resolution) };
+      }
+      resolvedConnectionId = connectionId;
+      entry = scoped;
+    } else {
+      return { status: resolution.status, source, reason: describeResolution(resolution) };
+    }
     if (!entry?.configured) {
       // Raced with a removal between list() and get(). Fail closed.
       return {
@@ -691,7 +849,7 @@ export class TenantCredentialResolver {
       status: 'ok',
       source,
       integrationId,
-      connectionId: resolution.connectionId,
+      connectionId: resolvedConnectionId,
       registry,
       ...(memberAccounts ? { memberAccounts } : {}),
     };

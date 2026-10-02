@@ -221,6 +221,16 @@ export function logTarget(which: CascadeLogStream): { group: string; stream: str
 export const ENV_S3_URI = `s3://${CTF_BUCKET}/${CTF_ENV_KEY}`;
 export const ROUTES_S3_URI = `s3://${CTF_BUCKET}/${NETWORK.routesKey}`;
 
+/** The config bucket a run uses: its own when it has one, the shared demo bucket otherwise. */
+export function configBucketOf(infra: { bucket?: string }): string {
+  return infra.bucket ?? CTF_BUCKET;
+}
+
+/** `s3://<bucket>/web-edge/production.env` for a run. */
+export function envUriOf(infra: { bucket?: string }): string {
+  return `s3://${configBucketOf(infra)}/${CTF_ENV_KEY}`;
+}
+
 export function regionDimensions(region: EdgeRegion | 'Global'): MetricDimension[] {
   return [
     { Name: 'DistributionId', Value: CASCADE.distributionId },
@@ -259,7 +269,7 @@ export const REGION_PROFILE: Record<EdgeRegion, { share: number; pop: string; ti
 };
 
 /** Ground truth, stated once, for anyone checking an investigation of this demo. */
-export function rootCause(zone: number, zoneId: string): string {
+export function rootCause(zone: number, zoneId: string, envUri: string = ENV_S3_URI): string {
   return (
     `Three layered causes. (1) Latent: ${CHANGES.network.change} (NAT consolidation, three days before) pointed the default route of ` +
     `every private route table at ${NETWORK.natNames[zone]} in ${ZONES[zone]}, leaving the other two NAT gateways idle. ` +
@@ -269,6 +279,6 @@ export function rootCause(zone: number, zoneId: string): string {
     'and retries from 1 to 3 with load shedding off; checkout holds a database connection while it waits on payments, so the pools ' +
     `and ${DB.id} fill, inventory and the orders worker are starved, and the deep health check fails hosts that are only waiting. ` +
     'The overload sustains itself: restoring the routes alone leaves checkout saturated. Fix A: give each private route table a healthy ' +
-    `NAT gateway (aws ec2 replace-route). Fix B: upload a ${ENV_S3_URI} that enables load shedding or restores the short timeout and single retry.`
+    `NAT gateway (aws ec2 replace-route). Fix B: upload a ${envUri} that enables load shedding or restores the short timeout and single retry.`
   );
 }

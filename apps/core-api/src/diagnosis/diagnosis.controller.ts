@@ -4,6 +4,7 @@ import { DiagnoseBodySchema, type DiagnoseBody } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { presenceFromTimeline } from '../oncall/oncall-presence';
+import { isGuidedDemoMarker } from '../incidents/incident-events';
 import { DiagnosisLauncher } from './diagnosis-launcher';
 import { IncidentsService } from '../incidents/incidents.service';
 
@@ -76,7 +77,11 @@ export class DiagnosisController {
    */
   private async guardDemoGate(slug: string, incidentId: string): Promise<void> {
     const timeline = await this.incidents.getTimeline(slug, incidentId);
-    if (!timeline.some((e) => e.type === 'demo.marked')) return;
+    // The GUIDED demo only (specs/20261002-124029-practice-rooms). A Demo sandbox
+    // room carries the same `demo.marked` type with a `practice` run on it; it has
+    // no wizard and no dual-connection gate, and its "Start investigation" button
+    // works like any room's.
+    if (!timeline.some(isGuidedDemoMarker)) return;
 
     const { state } = await this.incidents.getState(slug, incidentId);
     if (state?.status === 'archived') return;

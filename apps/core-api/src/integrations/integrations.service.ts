@@ -97,7 +97,7 @@ import { integrationStaleEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CONFIG_STORE } from './config-store.token';
-import { DEFAULT_CONNECTION_ID, AWS_ROLE_DRAFT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
+import { DEFAULT_CONNECTION_ID, AWS_ROLE_DRAFT_CONNECTION_ID, assertConnectionId, isRoomScopedConnectionId } from './secrets-backend.port';
 // 20260906-204144-data-source-sdk (US5, T066): per-organization install state from the
 // marketplace. A leaf module (no cycle back through this one); see its header.
 import { SourceInstallService } from '../marketplace/source-install.service';
@@ -647,6 +647,14 @@ export class IntegrationsService {
        * an auto-seeded sandbox is not a customer connecting telemetry, and
        * counting it would credit every signup with activation. */
       seededByPlatform?: boolean;
+      /**
+       * Demo sandbox (specs/20261002-124029-practice-rooms): store this connection
+       * as one that exists for a single incident room. It is left out of every
+       * organization-level listing and is not "the organization connecting
+       * telemetry": no activation event, and no `integration.connected` on the
+       * bus, which would start an architecture mapping pass over a sandbox.
+       */
+      scopeIncidentId?: string;
     } = {},
   ) {
     const tenantId = await this.tenantId(slug);
@@ -671,6 +679,7 @@ export class IntegrationsService {
       label?: string;
       actorUserId?: string | null;
       seededByPlatform?: boolean;
+      scopeIncidentId?: string;
     } = {},
   ) {
     const adapter = this.registry.get(id);
@@ -715,6 +724,15 @@ export class IntegrationsService {
       throw new BadRequestException(
         `connection id "${AWS_ROLE_DRAFT_CONNECTION_ID}" is reserved for in-progress AWS role setup and cannot be used directly`,
       );
+    }
+
+    // Demo sandbox: a demo run's connection id is reserved for the product (see
+    // `isRoomScopedConnectionId`). Only a write that states the room it is for may
+    // use one; an administrator route naming it could otherwise re-arm, with
+    // credentials of its own choosing, the tombstone that keeps an ended demo room
+    // from reading anything.
+    if (isRoomScopedConnectionId(connectionId) && !options.scopeIncidentId) {
+      throw new BadRequestException(`connection id "${connectionId}" is reserved for a demo sandbox and cannot be used directly`);
     }
 
     // FR-009: the Datadog cap. A scoping choice, so the refusal says so — an
@@ -762,7 +780,15 @@ export class IntegrationsService {
       secretKeys: Object.keys(secrets),
       secrets,
       configuredAt: new Date().toISOString(),
+      ...(options.scopeIncidentId ? { scopeIncidentId: options.scopeIncidentId } : {}),
     });
+
+    // Demo sandbox: a room-scoped connection is the product's own write for one
+    // demo room. It is not an organization connecting telemetry, so neither the
+    // activation event nor the bus event below fires for it.
+    if (options.scopeIncidentId) {
+      return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };
+    }
 
     // 2026-08-17 activation instrumentation. Fired only AFTER the save, and,
     // for the telemetry/cloud providers, after the provider itself verified the
@@ -868,7 +894,9 @@ export class IntegrationsService {
   ): Promise<ConnectionView> {
     const tenantId = await this.tenantId(slug);
     const existing = await this.store.get(tenantId, id, connectionId);
-    if (!existing?.configured) {
+    // A room-scoped connection (a demo sandbox, live or ended) is not one of the
+    // organization's connections: to every administrator route it does not exist.
+    if (!existing?.configured || existing.scopeIncidentId || isRoomScopedConnectionId(connectionId)) {
       throw new NotFoundException(`no configured "${id}" connection "${connectionId}" for this organization`);
     }
     const merged = { ...existing.nonSecrets, ...partial };
@@ -913,6 +941,12 @@ export class IntegrationsService {
    */
   async removeConnection(slug: string, id: string, connectionId: string): Promise<{ removed: true }> {
     const tenantId = await this.tenantId(slug);
+    // A demo run's connection is the product's own (see `isRoomScopedConnectionId`).
+    // After the demo ends its row stays as a tombstone, and removing it would let
+    // the ended room read the organization's own connections. To this route it does
+    // not exist: the answer is the same idempotent one a missing connection gets,
+    // and nothing is removed.
+    if (isRoomScopedConnectionId(connectionId)) return { removed: true };
     await this.store.remove(tenantId, id, connectionId);
     return { removed: true };
   }

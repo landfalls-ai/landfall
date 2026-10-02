@@ -351,7 +351,11 @@ describe('Org Memory (feature 054)', () => {
       const read = stack.app.get(OrgMemoryReadService);
       const relevant = await read.findRelevant(tenantId, 'auth-service token refresh storm identity provider');
       expect(relevant.length).toBeGreaterThan(0);
-      expect(relevant[0].sourceIncidentIds).toContain(id);
+      // Not `relevant[0]`: since the brain learns architecture from incidents, a
+      // resource the same incident revealed can be in this list too, and when the
+      // learning pass finishes before this read it may rank first. What FR-007 asks
+      // is that a result cites the incident, not that it is the top one.
+      expect(relevant.flatMap((r) => r.sourceIncidentIds)).toContain(id);
     }, 60_000);
 
     it('returns an honest empty result for an organization with no relevant memory (FR-008, SC-005)', async () => {

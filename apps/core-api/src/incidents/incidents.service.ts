@@ -43,6 +43,7 @@ import { MailerService } from '../onboarding/mailer.service';
 import { buildDemoIncidents } from '@landfall/simulation';
 import {
   foldTileFields,
+  isSyntheticTimeline,
   projectState,
   TILE_MARKER_EVENT_TYPES,
   type IncidentTileFields,
@@ -133,6 +134,11 @@ export interface IncidentView {
   alertSource?: string | null;
   alertContext?: string | null;
   alertEntity?: { kind: string; id: string } | null;
+  /**
+   * True for a demo room (a `demo.marked { synthetic: true }` fold): the first-run
+   * guided demo or a Demo sandbox run. The web shows it as a Demo pill.
+   */
+  synthetic?: boolean;
 }
 
 /**
@@ -204,6 +210,12 @@ export class IncidentsService {
     tx?: Prisma.TransactionClient,
     source: 'manual' | 'trigger' | 'demo' = 'manual',
     declared?: CreateIncident,
+    /**
+     * A Demo sandbox room (specs/20261002-124029-practice-rooms): opened by the
+     * trigger core, so its `source` is `'trigger'`, yet it never really happened.
+     * For analytics only, like `source`: `incident.created` reports `is_demo: true`.
+     */
+    synthetic = false,
   ): Promise<IncidentView> {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
@@ -324,7 +336,7 @@ export class IncidentsService {
     // analytics fix, roughly seven of ten organizations are demo-seeded).
     this.analytics.capture(source === 'trigger' ? null : actor, 'incident.created', {
       source,
-      is_demo: source === 'demo',
+      is_demo: source === 'demo' || synthetic,
     });
     return this.toIncidentView(incident, org.name);
   }
@@ -535,11 +547,16 @@ export class IncidentsService {
     // TRANSITION only. `existing.status` is the fold as of BEFORE this
     // event (the previous refresh wrote it), so a repeat resolved append
     // is not a transition and sends nothing.
+    //
+    // Never for a demo room (specs/20261002-124029-practice-rooms, FR-026): an
+    // incident that never happened sends nothing outside the product. `rows` is
+    // the full stream this append just refolded, so the marker is at hand.
     let resolvedNotice: ResolvedNotice | null = null;
     if (
       dto.type === 'status.changed' &&
       !isResolvedStatus(existing.status) &&
-      isResolvedStatus(state.status)
+      isResolvedStatus(state.status) &&
+      !isSyntheticTimeline(rows)
     ) {
       const participants = new Set<string>();
       const humanActorIds = new Set<string>();

@@ -29,6 +29,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
+import { syntheticIncidentIds } from '../incidents/incident-events';
 import {
   projectActivitySummary,
   projectPresence,
@@ -176,15 +177,25 @@ export class McpIncidentReader implements IncidentReader {
   // Listing and resolution
   // -------------------------------------------------------------------------
 
+  /**
+   * The organization's ongoing incidents. A demo room (the first-run guided demo,
+   * or a Demo sandbox run) is NOT one of them: someone asking "what is on fire?"
+   * from a phone must never be told a simulated outage is. The one exception is a
+   * connection scoped to that very room (a member's agent that joined the demo),
+   * which sees its own room, titled as a demo.
+   */
   async listOngoing(scope: SessionScope): Promise<OngoingIncidentView[]> {
-    const rows = await this.query(scope, { status: { not: null } }, LOOKUP_LIMIT);
+    const rows = (await this.query(scope, { status: { not: null } }, LOOKUP_LIMIT))
+      .filter((r) => lifecycleOf(r.status) === 'ongoing')
+      .filter((r) => this.visible(scope, r.id));
+    const demo = await this.demoRooms(scope, rows.map((r) => r.id));
+    const ownRoom = typeof scope.incidentScope === 'string' ? undefined : scope.incidentScope.incidentId;
     const now = new Date().toISOString();
     return rows
-      .filter((r) => lifecycleOf(r.status) === 'ongoing')
-      .filter((r) => this.visible(scope, r.id))
+      .filter((r) => !demo.has(r.id) || r.id === ownRoom)
       .map((r) => ({
         incident: formatIncidentDisplayId(scope.orgName, r.number),
-        title: r.title ?? 'Untitled incident',
+        title: demo.has(r.id) ? `Demo (simulated, not a real incident): ${r.title ?? 'Untitled'}` : (r.title ?? 'Untitled incident'),
         lifecycle: 'ongoing' as const,
         ...(r.severity ? { severity: r.severity } : {}),
         startedAt: r.createdAt.toISOString(),
@@ -329,6 +340,12 @@ export class McpIncidentReader implements IncidentReader {
   }
 
   /** An incident-scoped connection sees exactly one incident (FR-033). */
+  /** Which of these incidents are demo rooms: the one shared predicate, one bounded read. Fails closed to "none are" only on an empty list. */
+  private async demoRooms(scope: SessionScope, incidentIds: string[]): Promise<Set<string>> {
+    if (incidentIds.length === 0) return new Set();
+    return withTenant(this.prisma, scope.tenantId, (tx) => syntheticIncidentIds(tx, scope.tenantId, incidentIds));
+  }
+
   private visible(scope: SessionScope, incidentId: string): boolean {
     return typeof scope.incidentScope === 'string' || scope.incidentScope.incidentId === incidentId;
   }
@@ -764,7 +781,9 @@ export class McpIncidentReader implements IncidentReader {
       await this.signals.recordDenied(ctx, args.source, args.operation, params, reason, incident.incidentId, attribution);
       return { refused: true, reason, ...(detail ? { detail } : {}) };
     };
-    const catalog = await this.signals.listPlugins(scope.tenantId);
+    // The room's own listing: a demo room's agent can query its sandbox connection
+    // and nothing else; every other incident gets the organization's listing.
+    const catalog = await this.signals.listPlugins(scope.tenantId, incident.incidentId);
     // Not connected at all: say so before talking about the room's scope,
     // which would otherwise suggest attaching a source nobody can attach. The
     // invoke route asks the same `catalogServes` and lets such a read reach

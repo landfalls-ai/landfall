@@ -57,7 +57,14 @@ export interface RunScopeForWidgets {
   resources?: string[];
   /** The run's capability catalog (source ↔ operations). When present, the pairing
    * is checked exactly like `query_metric`'s `inScope` guard (review finding 6). */
-  capabilities?: Array<{ source: string; operations: Array<{ operation: string }> }>;
+  capabilities?: Array<{
+    source: string;
+    operations: Array<{ operation: string }>;
+    /** Which connection this capability is, when the catalog says. */
+    connectionId?: string;
+    /** Demo sandbox: this connection exists for this incident room only. */
+    roomScoped?: boolean;
+  }>;
 }
 
 export interface MappedWidget {
@@ -171,6 +178,38 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
     window = spec.request.window;
   }
 
+  // Demo sandbox: a run that has room-scoped connections for this source (a demo
+  // room's sandbox) builds widgets on THOSE and nothing else. The wall renders a
+  // widget from its signed scope, with a connection id and no incident, so the
+  // scope is the only place this can be held:
+  //   - a connection the agent named that is not one of the room's is REJECTED
+  //     (it would put the organization's real account on a demo wall);
+  //   - with exactly one room connection and none named, that one is PINNED (the
+  //     organization-level inference that would otherwise run at build time knows
+  //     only organization-level connections);
+  //   - with several and none named, the request is REJECTED rather than left
+  //     unpinned for that inference to fill.
+  // A run with no room-scoped connection, every real incident, is untouched.
+  const roomConnections = [
+    ...new Set(
+      (runScope?.capabilities ?? [])
+        .filter((c) => c.source === source && c.roomScoped === true && typeof c.connectionId === 'string' && c.connectionId.length > 0)
+        .map((c) => c.connectionId as string),
+    ),
+  ];
+  let pinned: string | undefined;
+  if (roomConnections.length > 0) {
+    if (q.connection) {
+      if (!roomConnections.includes(q.connection)) {
+        return reject(`connection "${q.connection}" is not this demo room's sandbox connection; a demo room charts its own sandbox only`);
+      }
+    } else if (roomConnections.length === 1) {
+      pinned = roomConnections[0];
+    } else {
+      return reject(`this room has more than one sandbox connection for "${source}"; name one of: ${roomConnections.join(', ')}`);
+    }
+  }
+
   const type = spec.type;
   const transform = asTransform(spec.request.transform);
   const query = {
@@ -193,7 +232,11 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
       sources: [source],
       operations: [operation],
       resources: [resource],
-      ...(q.connection ? { connectionId: q.connection, connectionEvidence: 'named by the agent' } : {}),
+      ...(q.connection
+        ? { connectionId: q.connection, connectionEvidence: 'named by the agent' }
+        : pinned
+          ? { connectionId: pinned, connectionEvidence: "the room's own sandbox connection" }
+          : {}),
       ...(Object.keys(query).length ? { query } : {}),
     },
     // descriptor indexes into the single-element scope arrays above (all 0).

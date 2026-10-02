@@ -146,8 +146,12 @@ export class IncidentsController {
     // (`appendSystemEvent`), never through this route. Refused for every
     // principal, so the header can truthfully word a proposal by the source
     // of that alert and nobody can post an alert of their own into a room.
+    // specs/20261002-124029-practice-rooms (FR-029): the same refusal covers the
+    // two markers, `demo.marked` and `selfmon.marked`. A member or an agent that
+    // could post `demo.marked` could silence a real incident's resolved notice
+    // and stakeholder updates and drop it from the organization's numbers.
     if (isServerOnlyEventType(body.type)) {
-      throw new ForbiddenException(`${body.type} is written by Landfall when an alert opens an incident`);
+      throw new ForbiddenException(`${body.type} is written by Landfall itself and cannot be posted to a room`);
     }
     // PR review: `context.attached`/`context.detached` posted through this
     // generic route only get their payload SHAPE validated below — they skip

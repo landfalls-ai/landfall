@@ -350,17 +350,16 @@ describe('RelatedIncidentsService: a synthetic room (R10)', () => {
   it.each([
     ['a demo.marked marker', (h: Harness) => { h.append('incident.opened', { title: 'demo' }); h.append('demo.marked', { synthetic: true, practice: true }); }],
     ['a seq-0 incident.triggered that says synthetic, before any marker lands', (h: Harness) => { h.append('incident.triggered', { title: 'sandbox', synthetic: true }); }],
-  ])('with %s: still suggests related incidents, offers no beliefs and records no citation', async (_name, mark) => {
+  ])('with %s: appends no card, suggests no real incident, offers no beliefs and records no citation', async (_name, mark) => {
+    // Joined with the Demo sandbox (specs/20261002-124029-practice-rooms): nothing
+    // real is shown inside a simulated incident, and with no card nobody can file
+    // a `related.judged` verdict from one that would move a real memory's ranking.
     const h = harness({ entries, incidentRows: [{ id: PAST_A, number: 7, title: 'a' }] });
     mark(h);
 
     await h.deliver({ type: 'agent.run.started' });
 
-    const suggested = h.timeline.filter((e) => e.type === 'related.suggested');
-    expect(suggested).toHaveLength(1);
-    const payload = suggested[0].payload as { candidates: unknown[]; beliefs?: unknown[] };
-    expect(payload.candidates).toHaveLength(1);
-    expect(payload).not.toHaveProperty('beliefs');
+    expect(h.timeline.filter((e) => e.type === 'related.suggested')).toEqual([]);
     expect(h.recordCitation).not.toHaveBeenCalled();
     expect(h.beliefStats).not.toHaveBeenCalled();
   });

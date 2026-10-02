@@ -981,6 +981,40 @@ export class TriggersService {
     return rows.length > 0 ? rows[0].incident_id : null;
   }
 
+  /**
+   * Open a Demo sandbox room (specs/20261002-124029-practice-rooms) from the alert
+   * its scenario raises. A thin wrapper over {@link ingest}, the same core every
+   * other entry point ends in, so a demo room is a real incident with a real
+   * `incident.triggered` at seq 0. It is its own entry point for three reasons:
+   *
+   *   - NOT `ingestAutomated`: that one is suppressible, so a maintenance window
+   *     could swallow a demo a person just asked for (`suppressible: false` here),
+   *     and it runs the dedup decision, which a demo has no use for (the alarm ARN
+   *     carries the run's own account id, so it could never match a real alarm).
+   *   - Beacon is not started here. The caller marks the room as a demo first and
+   *     launches the investigation itself, whatever `DIAGNOSIS_AUTOSTART` says.
+   *   - `afterCreate` runs INSIDE the incident's creation transaction, which is
+   *     where the caller points its room-scoped connection at the new incident, so
+   *     that connection exists from the instant the incident does.
+   *
+   * `marker` is merged onto the seq-0 `incident.triggered` payload (additive only,
+   * like Buzz's provenance: it can never override a field the schema names). The
+   * caller passes `{ synthetic: true, practice: { runId } }`, so the room reads as
+   * a demo from its first event and no reactor woken by that event can send
+   * anything outside the product before `demo.marked` lands.
+   *
+   * The actor is the alert's source and the credential path is `internal`: no
+   * token or session admitted this trigger, the product raised it itself.
+   */
+  async ingestPractice(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    afterCreate: (incidentId: string, tx: Prisma.TransactionClient) => Promise<unknown>,
+    marker?: Record<string, unknown>,
+  ): Promise<TriggerResult> {
+    return this.ingest(normalized, org, normalized.source, 'internal', false, normalized.externalRef, afterCreate, marker, false);
+  }
+
   /** Ingest a manual (session) trigger and seed an incident. */
   async ingestManual(
     body: Parameters<typeof normalizeManual>[0],
@@ -1064,9 +1098,15 @@ export class TriggersService {
     // so a caller's own row commits with the incident or not at all. Without it
     // the call is exactly what it has always been — one `incidents.create()`,
     // owning its own transaction — so no existing trigger path changes.
+    // A Demo sandbox room says so on its seq-0 alert (`ingestPractice`); the create
+    // is told too, so `incident.created` reports `is_demo: true`. Every other caller
+    // reaches `create` with exactly the arguments it always did.
+    const synthetic = extraTriggeredPayload?.['synthetic'] === true;
     const incident = afterCreate
       ? await withTenant(this.prisma, org.id, async (tx) => {
-          const created = await this.incidents.create(org.slug, actorId, tx, 'trigger');
+          const created = synthetic
+            ? await this.incidents.create(org.slug, actorId, tx, 'trigger', undefined, true)
+            : await this.incidents.create(org.slug, actorId, tx, 'trigger');
           await afterCreate(created.id, tx);
           return created;
         })

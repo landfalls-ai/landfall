@@ -148,6 +148,24 @@ describe('ChangeCardService — changes.observed on agent.run.started / context.
     expect(h.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'github.changes.observed', tenantId: TENANT, targetId: INCIDENT }));
   });
 
+  // specs/20261002-124029-practice-rooms: a demo room's system is simulated. The
+  // organization's real commits have nothing to do with it and are never read into it.
+  it.each([
+    ['a Demo sandbox room, from its seq-0 alert', { source: 'cloudwatch', title: 'checkout 5xx', entity: { kind: 'service', id: 'checkout-api' }, synthetic: true, practice: { runId: 'run-1' } }, undefined],
+    ['a room carrying the demo marker', { source: 'cloudwatch', title: 'checkout 5xx', entity: { kind: 'service', id: 'checkout-api' } }, { synthetic: true, scenario: 'one-bad-value', practice: { runId: 'run-1' } }],
+  ])('reads nothing from GitHub and appends nothing in %s', async (_name, triggered, marker) => {
+    const h = harness({ repoMappings: [{ service: 'checkout-api', owner: 'acme', repo: 'checkout', status: 'confirmed' }], commits: [ghCommit('sha1', at(1))] });
+    h.append('incident.triggered', triggered);
+    if (marker) h.append('demo.marked', marker);
+
+    await h.deliver({ type: 'agent.run.started' });
+    await h.deliver({ type: 'context.attached', payload: { kind: 'repo' } });
+
+    expect(h.timeline.filter((e) => e.type === 'changes.observed')).toHaveLength(0);
+    expect(h.fetchMock).not.toHaveBeenCalled();
+    expect(h.storeGet).not.toHaveBeenCalled();
+  });
+
   it('a repository explicitly attached (context.attached kind: repo) but not otherwise mapped gets mappingStatus "attached"', async () => {
     const h = harness({ repoMappings: [], commits: [], pulls: [] });
     h.append('context.attached', { kind: 'repo', ref: { owner: 'acme', repo: 'edge-cli' }, label: 'acme/edge-cli' });

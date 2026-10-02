@@ -208,6 +208,49 @@ export class AppConfigService {
   }
 
   /**
+   * Demo sandbox (specs/20261002-124029-practice-rooms): whether the feature is on
+   * for one organization. `PRACTICE_ENABLED` is `off` (the default, and what any
+   * blank value reads as), `all`, or a comma-separated list of organization slugs.
+   * A slug matches exactly, ignoring case and surrounding spaces.
+   */
+  practiceEnabledFor(slug: string): boolean {
+    const wanted = (slug ?? '').trim().toLowerCase();
+    if (!wanted) return false;
+    const entries = this.practiceEnabledEntries();
+    if (entries.length === 1 && entries[0] === 'all') return true;
+    return entries.includes(wanted);
+  }
+
+  /** Whether the Demo sandbox is on for anybody at all in this deployment. */
+  get practiceEnabledAnywhere(): boolean {
+    return this.practiceEnabledEntries().length > 0;
+  }
+
+  /** `PRACTICE_ENABLED` as its entries; empty when the feature is off. */
+  private practiceEnabledEntries(): string[] {
+    const entries = (this.get('PRACTICE_ENABLED') ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    return entries.length === 1 && entries[0] === 'off' ? [] : entries;
+  }
+
+  /** How many demo runs may be in progress across every organization at once. */
+  get practiceMaxConcurrent(): number {
+    return this.get('PRACTICE_MAX_CONCURRENT') ?? 1;
+  }
+
+  /**
+   * Where the SERVER reaches the demo sandbox to build and tick a run. Falls back
+   * to the public sandbox address ({@link demoSandbox}) when unset. People, and the
+   * room's own data source, always use the public address: this one is deployment
+   * configuration, never stored on a connection.
+   */
+  get practiceEngineEndpoint(): string {
+    return (this.get('PRACTICE_ENGINE_ENDPOINT_URL') ?? '').trim() || this.get('DEMO_AWS_ENDPOINT_URL');
+  }
+
+  /**
    * Feature 036's hosted, publicly-reachable LocalStack demo sandbox — where it
    * IS, plus the dummy credentials LocalStack accepts from anyone.
    *

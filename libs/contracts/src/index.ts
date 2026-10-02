@@ -58,6 +58,8 @@ export * from './incident-category';
 // specs/20260910-222116-maintenance-suppression-windows (epic #201).
 export * from './maintenance-windows';
 export * from './heartbeats';
+// Demo sandbox (specs/20261002-124029-practice-rooms): the `/o/:slug/practice` shapes.
+export * from './dto/practice';
 
 // Generated, typed API client + the raw OpenAPI types it wraps (T092).
 export * from './client';
