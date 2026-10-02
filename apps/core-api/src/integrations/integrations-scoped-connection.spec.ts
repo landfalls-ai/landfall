@@ -1,4 +1,4 @@
-// integrations-scoped-connection.spec.ts — specs/20261002-124029-practice-rooms.
+// integrations-scoped-connection.spec.ts: specs/20261002-124029-practice-rooms.
 //
 // `configure(..., { scopeIncidentId })` stores a connection that exists for one
 // incident room (a demo room's sandbox). It is the product's own write for one demo:
@@ -11,13 +11,19 @@ function build() {
   const captured: Array<{ event: string }> = [];
   const analytics = { enabled: true, capture: (_userId: string | null, event: string) => captured.push({ event }) };
   const saved: Array<{ tenantId: string; row: Record<string, unknown> }> = [];
+  const removed: string[] = [];
+  const stored = new Map<string, Record<string, unknown>>();
   const store = {
     list: () => Promise.resolve([]),
+    get: (_tenantId: string, _id: string, connectionId: string) => Promise.resolve(stored.get(connectionId)),
     save: (tenantId: string, row: Record<string, unknown>) => {
       saved.push({ tenantId, row });
       return Promise.resolve(undefined);
     },
-    remove: () => Promise.resolve(undefined),
+    remove: (_tenantId: string, _id: string, connectionId: string) => {
+      removed.push(connectionId);
+      return Promise.resolve(undefined);
+    },
   };
   const prisma = { $queryRaw: () => Promise.resolve([{ id: 'tenant-1' }]) };
   const published: Array<{ subject: string; type: string }> = [];
@@ -43,7 +49,7 @@ function build() {
     undefined,
     bus as never,
   );
-  return { service, captured, saved, bus, published, awsAdapter };
+  return { service, captured, saved, bus, published, awsAdapter, removed, stored };
 }
 
 const SCOPE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -79,5 +85,44 @@ describe('IntegrationsService.configure with a room scope (demo sandbox)', () =>
     await service.configure('acme', 'aws', { region: 'us-east-1', secretAccessKey: 'test' }, { seededByPlatform: true });
     expect(published.map((p) => p.type)).toEqual(['integration.connected']);
     expect(captured).toEqual([]);
+  });
+});
+
+// After a demo ends its connection row stays as a tombstone, and that tombstone is
+// what keeps the ended room from reading the organization's own connections. The id
+// shape is reserved: no administrator route can re-arm, patch or remove one.
+describe('IntegrationsService and a demo run reserved connection id', () => {
+  const RESERVED = 'demo-418204776193';
+
+  it('configure without a room scope refuses the reserved id, and saves nothing', async () => {
+    const { service, saved, awsAdapter } = build();
+    await expect(service.configure('acme', 'aws', { region: 'us-east-1', secretAccessKey: 'real' }, { connectionId: RESERVED })).rejects.toThrow(/reserved for a demo sandbox/);
+    expect(saved).toEqual([]);
+    expect(awsAdapter.verify).not.toHaveBeenCalled();
+  });
+
+  it('removeConnection leaves the tombstone in place and answers as for a connection that is not there', async () => {
+    const { service, removed } = build();
+    await expect(service.removeConnection('acme', 'aws', RESERVED)).resolves.toEqual({ removed: true });
+    expect(removed).toEqual([]);
+    // An ordinary connection is still removed.
+    await service.removeConnection('acme', 'aws', 'production');
+    expect(removed).toEqual(['production']);
+  });
+
+  it('patchConfig treats a room-scoped connection, live or ended, as not found', async () => {
+    const { service, saved, stored } = build();
+    stored.set(RESERVED, { integrationId: 'aws', connectionId: RESERVED, configured: true, nonSecrets: {}, secrets: {}, secretKeys: [], scopeIncidentId: SCOPE });
+    await expect(service.patchConfig('acme', 'aws', RESERVED, { region: 'eu-west-1' })).rejects.toThrow(/no configured "aws" connection/);
+    // Whatever its id looks like, a row that is scoped to a room is not the organization's to patch.
+    stored.set('odd-name', { integrationId: 'aws', connectionId: 'odd-name', configured: true, nonSecrets: {}, secrets: {}, secretKeys: [], scopeIncidentId: SCOPE });
+    await expect(service.patchConfig('acme', 'aws', 'odd-name', { region: 'eu-west-1' })).rejects.toThrow(/no configured "aws" connection/);
+    expect(saved).toEqual([]);
+  });
+
+  it('an ordinary connection whose name merely starts with demo is untouched', async () => {
+    const { service, saved } = build();
+    await service.configure('acme', 'aws', { region: 'us-east-1', secretAccessKey: 'test' }, { connectionId: 'demo-environment' });
+    expect(saved).toHaveLength(1);
   });
 });

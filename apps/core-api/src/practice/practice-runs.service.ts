@@ -1,4 +1,4 @@
-// practice-runs.service.ts — Demo sandbox (specs/20261002-124029-practice-rooms).
+// practice-runs.service.ts: Demo sandbox (specs/20261002-124029-practice-rooms).
 //
 // The lifecycle of one demo run: a member starts a scenario, the product builds a
 // sandbox for that run, opens a real incident room marked as a demo, starts Beacon,
@@ -57,6 +57,7 @@ import type { ConfigStore } from '@landfall/integrations';
 import { practice } from '@landfall/simulation';
 import type { PracticeCatalogView, PracticeRunView, PracticeStatusView } from '@landfall/contracts';
 import { CONFIG_STORE } from '../integrations/config-store.token';
+import { roomScopedConnectionId } from '../integrations/secrets-backend.port';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { IncidentsService } from '../incidents/incidents.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
@@ -233,7 +234,7 @@ export class PracticeRunsService {
       sandboxAccountId: accountId,
       // Unguessable, and unique to the run: bucket names are global on the sandbox.
       bucket: `demo-${randomBytes(6).toString('hex')}-config`,
-      connectionId: `demo-${accountId}`,
+      connectionId: roomScopedConnectionId(accountId),
       startedBy: userId,
     };
     let run: PracticeRunRow;
