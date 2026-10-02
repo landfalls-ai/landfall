@@ -67,6 +67,11 @@ export interface DemoTimeline {
   /** C: web-edge v2.3.1 canary wave 1/2 starts (18 minutes before the seed anchor). */
   readonly canaryAt: number;
   readonly transitions: readonly DemoTransition[];
+  /**
+   * Where this run's production.env lives, when it is not the shared demo bucket
+   * (S3 bucket names are global on LocalStack, so concurrent runs need their own).
+   */
+  readonly envUri?: string;
 }
 
 export const TIMING = {
@@ -639,7 +644,7 @@ export function storyLines(tl: DemoTimeline): LogEvent[] {
   const S = TIMING.story;
   const v = RELEASE.toVersion;
   const out: LogEvent[] = [
-    ev('webEdgeDeploys', C, `deploy web-edge ${v} started (${RELEASE.change}, by deploy-bot): wave 1/2 canary to eu-west-1, hosts ${hostList(CANARY_HOSTS)}, config ${ENV_S3_URI}`),
+    ev('webEdgeDeploys', C, `deploy web-edge ${v} started (${RELEASE.change}, by deploy-bot): wave 1/2 canary to eu-west-1, hosts ${hostList(CANARY_HOSTS)}, config ${tl.envUri ?? ENV_S3_URI}`),
     ev('webEdgeDeploys', C + S.wave1RolledOut, `wave 1/2 rolled out: ${hostList(CANARY_HOSTS)} now on ${v}, eu-west-1 edge traffic routed to them; canary bake 5m`),
     ev('webEdgeDeploys', C + S.gatePassed, `canary gate PASSED: Global 5xxErrorRate ${canaryGateGlobal5xx(tl).toFixed(1)}% over the bake window (threshold 5%); promoting ${v} to all regions`),
     ev('webEdgeDeploys', C + S.wave2Start, `deploy web-edge ${v} wave 2/2 started: all regions, hosts ${hostList(MAIN_HOSTS)}`),
@@ -699,7 +704,7 @@ export function storyLines(tl: DemoTimeline): LogEvent[] {
       }
       prevHealthy = c.healthy;
       if (c.cause === 'fix' || c.cause === 'forced') {
-        out.push(ev('checkout', c.at, `INFO checkout restarted with DB_POOL_MAX=${c.poolMax} host=${h.name} (${c.version}, config ${ENV_S3_URI})`));
+        out.push(ev('checkout', c.at, `INFO checkout restarted with DB_POOL_MAX=${c.poolMax} host=${h.name} (${c.version}, config ${tl.envUri ?? ENV_S3_URI})`));
         out.push(ev('checkout', c.at + 1200, `INFO db pool ready: size=${c.poolMax} in_use=0 host=${h.name}`));
       }
     }
@@ -720,7 +725,7 @@ export function storyLines(tl: DemoTimeline): LogEvent[] {
         ev(
           'webEdgeDeploys',
           tr.at,
-          tr.source === 's3' ? `config change detected: ${ENV_S3_URI} now sets DB_POOL_MAX=${pool}; ${restart}` : `${restart} (requested by on-call)`,
+          tr.source === 's3' ? `config change detected: ${tl.envUri ?? ENV_S3_URI} now sets DB_POOL_MAX=${pool}; ${restart}` : `${restart} (requested by on-call)`,
         ),
       );
       const doneAt = tr.at + TIMING.fixDurationMs;
@@ -739,7 +744,7 @@ export function storyLines(tl: DemoTimeline): LogEvent[] {
         plan[i].some((c) => c.cause === 'rebreak' && c.at >= tr.at && c.at <= tr.at + 10 * SEC),
       );
       if (restarted.length > 0) {
-        out.push(ev('webEdgeDeploys', tr.at, `config change detected: ${ENV_S3_URI} now sets DB_POOL_MAX=0; restarting ${v} hosts ${hostList(restarted)}`));
+        out.push(ev('webEdgeDeploys', tr.at, `config change detected: ${tl.envUri ?? ENV_S3_URI} now sets DB_POOL_MAX=0; restarting ${v} hosts ${hostList(restarted)}`));
       }
     }
   });
@@ -761,7 +766,7 @@ function crashLines(tl: DemoTimeline, to: number): LogEvent[] {
     for (const c of crashCycles(tl, h, to)) {
       const proc = hostProcess(tl, h, c.boot);
       const pid = 4000 + Math.floor(unitHash(tl.seed, 'pid', h, c.boot) * 5000);
-      out.push(ev('checkout', c.boot, `INFO checkout ${proc.version} starting host=${host} pid=${pid} config=${ENV_S3_URI}`));
+      out.push(ev('checkout', c.boot, `INFO checkout ${proc.version} starting host=${host} pid=${pid} config=${tl.envUri ?? ENV_S3_URI}`));
       out.push(
         ev(
           'checkout',

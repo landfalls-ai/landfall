@@ -15,7 +15,7 @@
 // this runs, and a real endpoint would reject the placeholder signature anyway.
 
 import type { DemoAws, DemoAwsConfig } from '../web-edge-demo/aws';
-import { CASCADE, DEFAULT_ZONE_IDS, NETWORK, ZONES, ZONE_COUNT } from './refs';
+import { DEFAULT_ZONE_IDS, NETWORK, ZONES, ZONE_COUNT, configBucketOf } from './refs';
 import type { Infra } from './model';
 
 // ── A small XML reader (EC2 answers in XML) ──────────────────────────────────
@@ -76,9 +76,18 @@ const EC2_VERSION = '2016-11-15';
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
-export class Ec2Api {
+/** The one thing the EC2 client needs from the paced AWS client. */
+export type PacedCaller = Pick<DemoAws, 'call'>;
+/** What the S3 route store needs. */
+export type RouteObjectStore = Pick<DemoAws, 'getObjectText' | 'putObject'>;
+/** Anything that can run an EC2 Query action and hand back the parsed answer. */
+export interface Ec2Querier {
+  query(action: string, params?: Record<string, string>, tolerate?: (error: unknown) => boolean): Promise<XmlNode | undefined>;
+}
+
+export class Ec2Api implements Ec2Querier {
   constructor(
-    private readonly aws: DemoAws,
+    private readonly aws: PacedCaller,
     private readonly cfg: DemoAwsConfig,
     private readonly fetchImpl: FetchLike = (url, init) => fetch(url, init),
   ) {}
@@ -168,26 +177,64 @@ export function routesFromTargets(infra: Infra, impairedZone: number, targets: A
 }
 
 export class NetworkActuator {
-  private readonly ec2: Ec2Api;
+  private readonly ec2: Ec2Querier;
 
   constructor(
-    private readonly aws: DemoAws,
+    private readonly aws: RouteObjectStore & Partial<PacedCaller>,
     cfg: DemoAwsConfig,
     readonly mode: NetworkMode,
-    ec2?: Ec2Api,
+    ec2?: Ec2Querier,
+    /** The config bucket the S3 route store lives in; the shared demo bucket when absent. */
+    private readonly bucket?: string,
   ) {
-    this.ec2 = ec2 ?? new Ec2Api(aws, cfg);
+    this.ec2 = ec2 ?? new Ec2Api(aws as PacedCaller, cfg);
   }
 
   /** Find or create the network, then point every private table at `routes`. */
   async ensure(routes: number[]): Promise<Infra> {
-    const infra = this.mode === 'ec2' ? await this.ensureEc2() : this.s3Infra();
+    const base = this.mode === 'ec2' ? await this.ensureEc2() : this.s3Infra();
+    const infra: Infra = this.bucket ? { ...base, bucket: this.bucket } : base;
     await this.setRoutes(infra, routes, true);
     return infra;
   }
 
   private s3Infra(): Infra {
     return { mode: 's3', natIds: [...NETWORK.natNames], rtbIds: [...NETWORK.rtbNames], zoneIds: [...DEFAULT_ZONE_IDS] };
+  }
+
+  /**
+   * Remove everything `ensure` created in EC2 for this run (a run that owns its own
+   * account leaves nothing behind). Best effort: every step tolerates "already gone".
+   */
+  async destroy(infra: Infra): Promise<void> {
+    if (infra.mode !== 'ec2' || !infra.vpcId) return;
+    const gone = (): boolean => true;
+    const vpcFilter = { 'Filter.1.Name': 'vpc-id', 'Filter.1.Value.1': infra.vpcId };
+    for (const natId of infra.natIds) await this.ec2.query('DeleteNatGateway', { NatGatewayId: natId }, gone);
+    const tables = await this.ec2.query('DescribeRouteTables', vpcFilter, gone);
+    for (const table of xmlItems(tables, 'routeTableSet')) {
+      const id = xmlText(table, 'routeTableId');
+      const associations = xmlItems(table, 'associationSet');
+      if (!id || associations.some((a) => xmlText(a, 'main') === 'true')) continue;
+      for (const a of associations) {
+        const assoc = xmlText(a, 'routeTableAssociationId');
+        if (assoc) await this.ec2.query('DisassociateRouteTable', { AssociationId: assoc }, gone);
+      }
+      await this.ec2.query('DeleteRouteTable', { RouteTableId: id }, gone);
+    }
+    const subnets = await this.ec2.query('DescribeSubnets', vpcFilter, gone);
+    for (const subnet of xmlItems(subnets, 'subnetSet')) {
+      const id = xmlText(subnet, 'subnetId');
+      if (id) await this.ec2.query('DeleteSubnet', { SubnetId: id }, gone);
+    }
+    const gateways = await this.ec2.query('DescribeInternetGateways', { 'Filter.1.Name': 'attachment.vpc-id', 'Filter.1.Value.1': infra.vpcId }, gone);
+    for (const gateway of xmlItems(gateways, 'internetGatewaySet')) {
+      const id = xmlText(gateway, 'internetGatewayId');
+      if (!id) continue;
+      await this.ec2.query('DetachInternetGateway', { InternetGatewayId: id, VpcId: infra.vpcId }, gone);
+      await this.ec2.query('DeleteInternetGateway', { InternetGatewayId: id }, gone);
+    }
+    await this.ec2.query('DeleteVpc', { VpcId: infra.vpcId }, gone);
   }
 
   private async ensureEc2(): Promise<Infra> {
@@ -273,7 +320,7 @@ export class NetworkActuator {
         infra.rtbIds.map((id) => targets.get(id)),
       );
     }
-    const obj = await this.aws.getObjectText(CASCADE.s3.configBucket, NETWORK.routesKey);
+    const obj = await this.aws.getObjectText(configBucketOf(infra), NETWORK.routesKey);
     let parsed: Record<string, Record<string, string> | undefined> = {};
     try {
       parsed = obj ? (JSON.parse(obj.text) as typeof parsed) : {};
@@ -317,6 +364,6 @@ export class NetworkActuator {
     NETWORK.rtbNames.forEach((name, z) => {
       body[name] = routes[z] >= 0 ? { '0.0.0.0/0': NETWORK.natNames[routes[z]] } : {};
     });
-    await this.aws.putObject(CASCADE.s3.configBucket, NETWORK.routesKey, `${JSON.stringify(body, null, 2)}\n`, 'application/json');
+    await this.aws.putObject(configBucketOf(infra), NETWORK.routesKey, `${JSON.stringify(body, null, 2)}\n`, 'application/json');
   }
 }

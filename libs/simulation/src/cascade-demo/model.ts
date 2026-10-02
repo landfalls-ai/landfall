@@ -52,6 +52,12 @@ export interface Infra {
   rtbIds: string[];
   /** Per zone: the AZ ID AWS Health would name (use1-az6 ...). */
   zoneIds: string[];
+  /**
+   * The config bucket this run owns. Absent means the shared demo bucket. S3 bucket
+   * names are global on LocalStack even across accounts, so two runs on one sandbox
+   * need two buckets.
+   */
+  bucket?: string;
 }
 
 export type EventSource = 'seed' | 'command' | 'timer' | 'ec2' | 's3' | 'drift' | 'reset';
