@@ -13,7 +13,7 @@
 import { withAdmissionGuard } from '../src/admission-guard';
 import { computeTags } from '../src/relevance';
 import type { MemoryRetriever, MemoryStore } from '../src/ports';
-import type { MemoryEntry, MemoryWrite, SourceClaimRef } from '../src/types';
+import type { MemoryEntry, MemoryEvidenceItem, MemoryWrite, SourceClaimRef } from '../src/types';
 
 export interface MemoryConformanceHarness {
   readonly store: MemoryStore;
@@ -32,6 +32,12 @@ export interface MemoryConformanceHarness {
    * degraded-retrieval behaviour is not asserted.
    */
   retrieverWithFailingEmbedder?(): Promise<MemoryRetriever> | MemoryRetriever;
+  /**
+   * Whether the backend keeps a per-entry event log (`listEvents`). Defaults
+   * to true; a backend that stores entry states rather than events (Zep) says
+   * false, and the history assertions are skipped for it.
+   */
+  keepsHistory?: boolean;
 }
 
 const ACTOR = 'system:conformance';
@@ -66,6 +72,27 @@ function createWrite(ref: SourceClaimRef, subjectKey: string, over: Partial<Extr
     sourceClaimRef: ref,
     ...over,
   };
+}
+
+/** One finding as evidence, quoted. */
+function evidenceOf(ref: SourceClaimRef, quote: string): MemoryEvidenceItem {
+  return { incidentId: ref.incidentId, seq: ref.seq, quote, at: '2026-10-02T10:00:00.000Z' };
+}
+
+/** A learned lesson (specs/20261002-second-brain-learning-cycle): a create
+ * with a lens, a reasoning and quoted evidence. */
+function lessonWrite(ref: SourceClaimRef, subjectKey: string, entryId: string, extra: MemoryEvidenceItem[] = []): MemoryWrite {
+  return createWrite(ref, subjectKey, {
+    entryId,
+    confidence: 'unconfirmed',
+    learned: { lens: 'stability', reasoning: 'two findings tie the errors to the pool', evidence: [evidenceOf(ref, 'pool exhausted under load'), ...extra] },
+  });
+}
+
+/** A fresh uuid without node:crypto, so this file stays importable anywhere Jest runs it. */
+function newEntryId(): string {
+  const hex = (n: number): string => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  return `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`;
 }
 
 async function findBySubject(store: MemoryStore, tenantId: string, subjectKey: string): Promise<MemoryEntry> {
@@ -261,6 +288,212 @@ export function runMemoryConformance(getHarness: () => Promise<MemoryConformance
       expect(refs.some((r) => r.entryId === downgraded.id)).toBe(false);
     });
 
+    // ── specs/20261002-second-brain-learning-cycle ───────────────────────────
+
+    it('applyWrite(create) with learned content: a lesson with its lens, reasoning and evidence, under the id the caller chose', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const ref = h.admittedRef();
+      const id = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(ref, uniqueSubject(), id), ACTOR);
+      const got = await h.store.getById(tenant, id);
+      expect(got).toMatchObject({ id, kind: 'lesson', lens: 'stability', reasoning: 'two findings tie the errors to the pool', confidence: 'unconfirmed', status: 'active' });
+      expect(got!.evidence).toEqual([evidenceOf(ref, 'pool exhausted under load')]);
+      const existing = (await h.store.listExistingForExtraction(tenant)).find((e) => e.id === id);
+      expect(existing).toMatchObject({ kind: 'lesson', lens: 'stability', humanTouched: false, sourceClaimRefs: [ref] });
+    });
+
+    it('applyWrite(corroborate): the text is untouched, the incident and the evidence are unioned, and a second incident establishes it', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const first = h.admittedRef();
+      const id = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(first, uniqueSubject(), id), ACTOR);
+      const before = (await h.store.getById(tenant, id))!;
+
+      const second = h.admittedRef();
+      const write: MemoryWrite = { kind: 'corroborate', entryId: id, evidence: [evidenceOf(second, 'the same exhaustion, a month later')], sourceIncidentId: second.incidentId, sourceClaimRef: second };
+      await h.store.applyWrite(tenant, write, ACTOR);
+      const after = (await h.store.getById(tenant, id))!;
+      expect(after.title).toBe(before.title);
+      expect(after.summary).toBe(before.summary);
+      expect(after.sourceIncidentIds).toEqual([first.incidentId, second.incidentId]);
+      expect(after.evidence!.map((e) => e.seq)).toEqual([first.seq, second.seq]);
+      expect(after.confidence).toBe('established');
+      expect(after.revision).toBeGreaterThan(before.revision);
+
+      // The same corroboration again adds no second copy of the evidence.
+      await h.store.applyWrite(tenant, write, ACTOR);
+      const again = (await h.store.getById(tenant, id))!;
+      expect(again.sourceIncidentIds).toEqual([first.incidentId, second.incidentId]);
+      expect(again.evidence).toHaveLength(2);
+    });
+
+    it('applyWrite(revise) with learned content keeps the previous text in the history', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const first = h.admittedRef();
+      const id = newEntryId();
+      const subject = uniqueSubject();
+      await h.store.applyWrite(tenant, lessonWrite(first, subject, id), ACTOR);
+      const before = (await h.store.getById(tenant, id))!;
+      const second = h.admittedRef();
+      await h.store.applyWrite(
+        tenant,
+        {
+          kind: 'revise',
+          entryId: id,
+          subjectType: 'service',
+          subjectKey: subject,
+          title: 'sharper title',
+          summary: 'sharper statement',
+          confidence: 'unconfirmed',
+          sourceIncidentId: second.incidentId,
+          sourceClaimRef: second,
+          learned: { lens: 'stability', reasoning: 'the second incident narrowed the condition', evidence: [evidenceOf(second, 'narrower')] },
+        },
+        ACTOR,
+      );
+      const after = (await h.store.getById(tenant, id))!;
+      expect(after).toMatchObject({ title: 'sharper title', summary: 'sharper statement', reasoning: 'the second incident narrowed the condition' });
+      expect(after.evidence!.map((e) => e.seq)).toEqual([first.seq, second.seq]);
+      if (h.keepsHistory === false) return notDeclared('history');
+      const revised = (await h.store.listEvents(tenant, id)).find((e) => e.eventType === 'memory.entry.revised');
+      expect(revised!.payload['previous']).toEqual({ title: before.title, summary: before.summary });
+    });
+
+    it('applyWrite(supersede): the entry is retired, names its replacement, stays readable and leaves the active set', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const oldRef = h.admittedRef();
+      const oldId = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(oldRef, uniqueSubject(), oldId), ACTOR);
+      const newRef = h.admittedRef();
+      const newId = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(newRef, uniqueSubject(), newId), ACTOR);
+      await h.store.applyWrite(tenant, { kind: 'supersede', entryId: oldId, supersededBy: newId, reason: 'the pool was never the limit', sourceIncidentId: newRef.incidentId, sourceClaimRef: newRef }, ACTOR);
+
+      expect(await h.store.getById(tenant, oldId)).toMatchObject({ status: 'downgraded', supersededBy: newId });
+      expect((await h.store.listActive(tenant)).some((e) => e.id === oldId)).toBe(false);
+      expect((await h.store.listVisible(tenant)).some((e) => e.id === oldId)).toBe(true);
+      // The contradicting claim is not something the retired entry rests on.
+      const refs = await h.store.listActiveSourceClaimRefs(tenant);
+      expect(refs.find((r) => r.entryId === newId)!.refs).toEqual([newRef]);
+      // Superseding an entry that is no longer active is a no-op.
+      await expect(h.store.applyWrite(tenant, { kind: 'supersede', entryId: oldId, supersededBy: newId, reason: 'again', sourceIncidentId: newRef.incidentId, sourceClaimRef: newRef }, ACTOR)).resolves.toBeUndefined();
+    });
+
+    it('link is idempotent per (from, to, relation), is listed for either end, and never counts as support for the target', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const aRef = h.admittedRef();
+      const a = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(aRef, uniqueSubject(), a), ACTOR);
+      const bRef = h.admittedRef();
+      const b = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(bRef, uniqueSubject(), b), ACTOR);
+
+      const input = { fromEntryId: b, toEntryId: a, relation: 'contradicts' as const, reason: 'the second incident showed the opposite', incidentId: bRef.incidentId, sourceClaimRef: bRef };
+      await h.store.link(tenant, input, ACTOR);
+      await h.store.link(tenant, input, ACTOR);
+
+      const forA = await h.store.listLinks(tenant, [a]);
+      expect(forA).toHaveLength(1);
+      expect(forA[0]).toMatchObject({ fromEntryId: b, toEntryId: a, relation: 'contradicts', reason: 'the second incident showed the opposite', incidentId: bRef.incidentId });
+      expect(await h.store.listLinks(tenant, [b])).toHaveLength(1);
+      expect((await h.store.listLinks(tenant)).filter((l) => l.fromEntryId === b)).toHaveLength(1);
+      expect(await h.store.listLinks(tenant, [newEntryId()])).toEqual([]);
+      // The contested entry stays active and still rests only on its own claim.
+      expect(await h.store.getById(tenant, a)).toMatchObject({ status: 'active' });
+      expect((await h.store.listActiveSourceClaimRefs(tenant)).find((r) => r.entryId === a)!.refs).toEqual([aRef]);
+      if (h.keepsHistory === false) return notDeclared('history');
+      expect((await h.store.listEvents(tenant, a)).filter((e) => e.eventType === 'memory.entry.linked')).toHaveLength(1);
+      expect((await h.store.listEvents(tenant, b)).filter((e) => e.eventType === 'memory.entry.linked')).toHaveLength(1);
+    });
+
+    it('withdrawEvidence: the finding is marked withdrawn, its incident stops supporting the entry, and the entry stays active', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const first = h.admittedRef();
+      const id = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(first, uniqueSubject(), id), ACTOR);
+      const second = h.admittedRef();
+      await h.store.applyWrite(tenant, { kind: 'corroborate', entryId: id, evidence: [evidenceOf(second, 'seen again')], sourceIncidentId: second.incidentId, sourceClaimRef: second }, ACTOR);
+
+      await h.store.withdrawEvidence(tenant, id, second, { reason: 'the finding was quarantined' });
+      const after = (await h.store.getById(tenant, id))!;
+      expect(after.status).toBe('active');
+      expect(after.sourceIncidentIds).toEqual([first.incidentId]);
+      expect(after.evidence!.find((e) => e.seq === second.seq)).toMatchObject({ admitted: false, quote: 'seen again' });
+      expect(after.evidence!.find((e) => e.seq === first.seq)!.admitted).not.toBe(false);
+
+      // Idempotent, and a ref the entry never rested on changes nothing.
+      const revision = after.revision;
+      await h.store.withdrawEvidence(tenant, id, second);
+      await h.store.withdrawEvidence(tenant, id, h.admittedRef());
+      await expect(h.store.withdrawEvidence(tenant, newEntryId(), second)).resolves.toBeUndefined();
+      expect((await h.store.getById(tenant, id))!.revision).toBe(revision);
+      if (h.keepsHistory === false) return notDeclared('history');
+      const events = await h.store.listEvents(tenant, id);
+      expect(events.map((e) => e.eventType)).toEqual(['memory.entry.created', 'memory.entry.corroborated', 'memory.entry.evidence_withdrawn']);
+      expect(events.map((e) => e.seq)).toEqual([1, 2, 3]);
+      expect(events[2].payload).toMatchObject({ incidentId: second.incidentId, seq: second.seq, reason: 'the finding was quarantined' });
+    });
+
+    it('withdrawEvidence on an entry written before the learning cycle (a claim ref, no stored evidence) quotes the entry itself', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const first = h.admittedRef();
+      const subject = uniqueSubject();
+      await h.store.applyWrite(tenant, createWrite(first, subject), ACTOR);
+      const entry = await findBySubject(h.store, tenant, subject);
+      const second = h.admittedRef();
+      await h.store.applyWrite(tenant, { kind: 'revise', entryId: entry.id, subjectType: 'service', subjectKey: subject, title: entry.title, summary: `${entry.summary} again`, confidence: 'established', sourceIncidentId: second.incidentId, sourceClaimRef: second }, ACTOR);
+
+      await h.store.withdrawEvidence(tenant, entry.id, first);
+      const after = (await h.store.getById(tenant, entry.id))!;
+      expect(after.status).toBe('active');
+      expect(after.sourceIncidentIds).toEqual([second.incidentId]);
+      expect(after.evidence!.find((e) => e.seq === first.seq)).toMatchObject({ admitted: false, quote: entry.summary });
+    });
+
+    it('citations carry how they were offered and what came of them; the first offer wins; findCitations spans entries', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const one = await h.store.createManual(tenant, { subjectType: 'service', subjectKey: uniqueSubject(), title: 't1', summary: 's1', tags: [] }, ADMIN_A, 'Ada');
+      const two = await h.store.createManual(tenant, { subjectType: 'service', subjectKey: uniqueSubject(), title: 't2', summary: 's2', tags: [] }, ADMIN_A, 'Ada');
+      const citing = h.admittedRef().incidentId;
+      await h.store.recordCitation(tenant, one.id, citing, 'room-open');
+      await h.store.recordCitation(tenant, one.id, citing); // Beacon asks later: still room-open
+      await h.store.recordCitation(tenant, two.id, citing);
+      await h.store.recordCitation(tenant, two.id, h.admittedRef().incidentId);
+
+      await h.store.recordCitationOutcome(tenant, one.id, citing, 'helped');
+      // An outcome for an entry the incident was never offered writes nothing.
+      await expect(h.store.recordCitationOutcome(tenant, newEntryId(), citing, 'wrong')).resolves.toBeUndefined();
+
+      const forOne = await h.store.listCitations(tenant, one.id);
+      expect(forOne).toHaveLength(1);
+      expect(forOne[0]).toMatchObject({ citingIncidentId: citing, offeredVia: 'room-open', outcome: 'helped' });
+      expect(forOne[0].outcomeAt).toBeInstanceOf(Date);
+
+      const offered = await h.store.findCitations(tenant, { citingIncidentId: citing });
+      expect(new Set(offered.map((c) => c.entryId))).toEqual(new Set([one.id, two.id]));
+      expect(offered.find((c) => c.entryId === two.id)).toMatchObject({ offeredVia: 'query', outcome: null });
+      expect(await h.store.findCitations(tenant)).toHaveLength(3);
+    });
+
+    it('correct marks the entry as touched by a person', async () => {
+      const h = await harness();
+      const tenant = await h.freshTenant();
+      const ref = h.admittedRef();
+      const id = newEntryId();
+      await h.store.applyWrite(tenant, lessonWrite(ref, uniqueSubject(), id), ACTOR);
+      await h.store.correct(tenant, id, ADMIN_A, { summary: 'a person rewrote this' });
+      expect(await h.store.getById(tenant, id)).toMatchObject({ humanCorrected: true, summary: 'a person rewrote this' });
+      expect((await h.store.listExistingForExtraction(tenant)).find((e) => e.id === id)).toMatchObject({ humanTouched: true });
+    });
+
     it('tenant A never sees tenant B: lists, getById, citations and retrieval are all scoped by the tenantId argument', async () => {
       const h = await harness();
       const a = await h.freshTenant();
@@ -275,6 +508,9 @@ export function runMemoryConformance(getHarness: () => Promise<MemoryConformance
       expect((await h.store.listActive(b)).some((e) => e.id === entry.id)).toBe(false);
       expect(await h.store.getById(b, entry.id)).toBeNull();
       expect(await h.store.listCitations(b, entry.id)).toEqual([]);
+      expect(await h.store.findCitations(b)).toEqual([]);
+      expect(await h.store.listEvents(b, entry.id)).toEqual([]);
+      expect(await h.store.listLinks(b)).toEqual([]);
       expect((await h.store.listExistingForExtraction(b)).some((e) => e.id === entry.id)).toBe(false);
       await expect(h.store.correct(b, entry.id, ADMIN_B, { title: 'x' })).rejects.toMatchObject({ name: 'MemoryNotFoundError' });
       const found = await h.retriever.findRelevant(b, entry.title, { limit: 10 });

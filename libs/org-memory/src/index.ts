@@ -17,6 +17,11 @@ export { isSourceClaimStillAdmitted } from './downgrade';
 export { deriveSubject, type DerivedSubject, type SubjectSourceEvent } from './subject';
 export { computeOrgMemorySummary } from './summary';
 export { nextStatus } from './state-machine';
+// specs/20261002-second-brain-learning-cycle: the pure core of the learning
+// pass (validation of a draft, the deterministic fallback, the merge rules,
+// derived maturity, stage timings).
+export * from './learning';
+export { evidenceRefKey, foldEvidence, markWithdrawn, parseEvidence, supportingIncidentIds, unionEvidence } from './evidence';
 
 // pluggable-core Phase 2 (research.md R15): the MemoryStore / MemoryRetriever
 // ports, their tokens and error taxonomy, the shared admission guard, the
