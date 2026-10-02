@@ -132,6 +132,11 @@ export class RelatedIncidentsService implements OnModuleInit {
   private async suggestRelated(slug: string, incidentId: string, tenantId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     if (tl.some((e) => e.type === RELATED_SUGGESTED_EVENT)) return; // once per incident (R12)
+    // A demo room (the guided demo or a Demo sandbox room) gets no card at all:
+    // nothing real is shown inside a simulated incident, no belief is offered to
+    // it, and with no card nobody can file a judgment from it that would move a
+    // real memory's ranking. The same predicate the learning pass skips by.
+    if (isSyntheticRoom(tl)) return;
 
     const state = await this.incidents.getState(slug, incidentId).catch(() => null);
     const title = typeof (state?.state as Record<string, unknown> | undefined)?.['title'] === 'string' ? String((state!.state as Record<string, unknown>)['title']) : '';
@@ -146,11 +151,7 @@ export class RelatedIncidentsService implements OnModuleInit {
     if (!entries.length) return;
 
     const candidates = await this.buildCandidates(tenantId, incidentId, entries);
-    // A demo or practice room is offered no belief and records no use: its
-    // investigation is scripted, and "helped" from one would mature a belief
-    // on an incident that never happened. The same predicate the learning
-    // pass skips such a room by.
-    const beliefs = isSyntheticRoom(tl) ? [] : await this.buildBeliefs(tenantId, incidentId, entries);
+    const beliefs = await this.buildBeliefs(tenantId, incidentId, entries);
     if (!candidates.length && !beliefs.length) return;
 
     const appended = await this.appendOnce(slug, incidentId, RELATED_SUGGESTED_EVENT, { candidates, ...(beliefs.length ? { beliefs } : {}) });
