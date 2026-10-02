@@ -266,6 +266,10 @@ export const oneBadValue: PracticeScenario<OneBadValueState> = {
     };
   },
 
+  changes(state: OneBadValueState): number {
+    return state.transitions.length;
+  },
+
   incident(state: OneBadValueState): IncidentSeed {
     return incidentOf(state);
   },

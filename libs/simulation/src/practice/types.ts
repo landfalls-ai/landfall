@@ -170,6 +170,12 @@ export interface PracticeScenario<S extends PracticeState = PracticeState> {
   /** Read what people changed, then write what happened since the last tick. */
   tick(io: PracticeIo, state: S, now: number): Promise<S>;
   snapshot(state: S, now: number): RunSnapshot;
+  /**
+   * How many times the simulated system has reacted to something people changed in
+   * the sandbox. Only ever grows. The caller compares it across ticks to know the
+   * team is still working on the sandbox (a demo nobody touches ends by itself).
+   */
+  changes(state: S): number;
   /** The incident the room opens with: what the alert said. */
   incident(state: S): IncidentSeed;
   /**

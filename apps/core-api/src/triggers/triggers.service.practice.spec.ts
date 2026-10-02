@@ -104,7 +104,8 @@ describe('TriggersService.ingestPractice', () => {
       order.push(`afterCreate:${incidentId}`);
     });
 
-    const result = await service.ingestPractice(await normalized(), ORG, afterCreate);
+    const marker = { synthetic: true, scenario: 'one-bad-value', practice: { runId: 'run-1' }, source: 'forged', ingest: 'forged' };
+    const result = await service.ingestPractice(await normalized(), ORG, afterCreate, marker);
 
     expect(result).toMatchObject({ outcome: 'opened', incidentId: 'inc-demo', tenantId: ORG.id, proposedSeverity: 'sev2' });
     expect(result.entity).toEqual({ kind: 'cloudfront_distribution', id: 'E123ABC' });
@@ -117,7 +118,14 @@ describe('TriggersService.ingestPractice', () => {
 
     const triggered = incidents.appendSystemEvent.mock.calls[0] as unknown as [string, string, { type: string; expectedSeq: number; payload: Record<string, unknown> }, string];
     expect(triggered[2]).toMatchObject({ type: 'incident.triggered', expectedSeq: 0 });
-    expect(triggered[2].payload).toMatchObject({ source: 'cloudwatch', ingest: 'internal', externalRef: { system: 'cloudwatch' } });
+    // The marker rides the seq-0 alert, and can never override a field the schema names.
+    expect(triggered[2].payload).toMatchObject({
+      synthetic: true,
+      practice: { runId: 'run-1' },
+      source: 'cloudwatch',
+      ingest: 'internal',
+      externalRef: { system: 'cloudwatch' },
+    });
     expect(triggered[3]).toBe('cloudwatch');
     expect(incidents.appendSystemEvent.mock.calls[1][2]).toMatchObject({ type: 'severity.proposed', expectedSeq: 1 });
   });

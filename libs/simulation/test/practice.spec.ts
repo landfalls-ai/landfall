@@ -152,6 +152,7 @@ describe('one-bad-value (the web-edge engine, driven from stored state)', () => 
     const before = io.points.length;
     const after = await run(scenario, io, state, T0, T0 + 5 * MIN);
     expect(after.transitions).toEqual([]);
+    expect(scenario.changes(after)).toBe(0);
     expect(after.solvedAt).toBeUndefined();
     expect(scenario.snapshot(after, T0 + 5 * MIN).stage).toBe('incident');
     expect(io.points.length).toBeGreaterThan(before);
@@ -239,6 +240,7 @@ describe('one-bad-value (the web-edge engine, driven from stored state)', () => 
     await upload(io, webEdgeEnv(20));
     s = await run(scenario, io, s, T0 + 7 * MIN, T0 + 12 * MIN);
     expect(s.transitions.map((t) => t.to)).toEqual(['fixing', 'fault', 'fixing']);
+    expect(scenario.changes(s)).toBe(3);
     expect(scenario.snapshot(s, T0 + 12 * MIN).stage).toBe('recovered');
   });
 
@@ -361,6 +363,7 @@ describe('everything-is-red (the cascade engine, on a sandbox without EC2)', () 
     const { io, state } = await prepare();
     const s = await run(scenario, io, state, T0, T0 + 10 * MIN);
     expect(s.events.filter((e) => e.kind === 'routes' || e.kind === 'config')).toEqual([]);
+    expect(scenario.changes(s)).toBe(0);
     expect(s.solvedAt).toBeUndefined();
     expect(scenario.snapshot(s, T0 + 10 * MIN).stage).toBe('incident');
   });
@@ -415,6 +418,7 @@ describe('everything-is-red (the cascade engine, on a sandbox without EC2)', () 
     expect(global5xx(snap)).toBeLessThan(1);
     expect(snap.milestones.every((m) => m.doneAt !== undefined)).toBe(true);
     expect(s.events.filter((e) => e.kind === 'routes' || e.kind === 'config').map((e) => e.kind)).toEqual(order);
+    expect(scenario.changes(s)).toBe(2);
     expect(scenario.debrief(s, T0 + 25 * MIN).headline).toMatch(/^Solved in \d+ minutes/);
   });
 

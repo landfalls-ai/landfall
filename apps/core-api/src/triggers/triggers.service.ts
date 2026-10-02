@@ -997,6 +997,12 @@ export class TriggersService {
    *     where the caller points its room-scoped connection at the new incident, so
    *     that connection exists from the instant the incident does.
    *
+   * `marker` is merged onto the seq-0 `incident.triggered` payload (additive only,
+   * like Buzz's provenance: it can never override a field the schema names). The
+   * caller passes `{ synthetic: true, practice: { runId } }`, so the room reads as
+   * a demo from its first event and no reactor woken by that event can send
+   * anything outside the product before `demo.marked` lands.
+   *
    * The actor is the alert's source and the credential path is `internal`: no
    * token or session admitted this trigger, the product raised it itself.
    */
@@ -1004,8 +1010,9 @@ export class TriggersService {
     normalized: NormalizedTrigger,
     org: TriggerOrg,
     afterCreate: (incidentId: string, tx: Prisma.TransactionClient) => Promise<unknown>,
+    marker?: Record<string, unknown>,
   ): Promise<TriggerResult> {
-    return this.ingest(normalized, org, normalized.source, 'internal', false, normalized.externalRef, afterCreate, undefined, false);
+    return this.ingest(normalized, org, normalized.source, 'internal', false, normalized.externalRef, afterCreate, marker, false);
   }
 
   /** Ingest a manual (session) trigger and seed an incident. */

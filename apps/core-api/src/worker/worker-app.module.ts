@@ -41,6 +41,7 @@ import { VoiceModule } from '../voice/voice.module';
 import { ArchitectureMapModule } from '../architecture-map/architecture-map.module';
 import { VendorStatusModule } from '../vendor-status/vendor-status.module';
 import { HeartbeatSweepModule } from '../heartbeat-sweep/heartbeat-sweep.module';
+import { PracticeModule } from '../practice/practice.module';
 import { BuzzModule } from '../buzz/buzz.module';
 import { PostmortemsModule } from '../postmortems/postmortems.module';
 // specs/20260825-vendor-status-watch: @Global, but a global module still needs to be loaded
@@ -121,6 +122,11 @@ import { MappingPassConsumerService } from './mapping-pass.consumer';
     // needs to exist here for the `sweeps` role to run it — same dual-import pattern as
     // VendorStatusModule immediately above.
     HeartbeatSweepModule,
+    // Demo sandbox (specs/20261002-124029-practice-rooms): `PracticeTickJob`
+    // (`ownedBy: 'sweeps'`) advances every demo run's simulation and ends abandoned
+    // ones. It needs to exist here for the `sweeps` role to run it: same dual-import
+    // pattern as HeartbeatSweepModule immediately above.
+    PracticeModule,
     // The Buzz delivery sweep (`ownedBy: 'sweeps'`), reactor and canvas mirror
     // ('reactors'), and the postmortem backfill ('reactors') only act in the
     // process holding those roles. Before these were imported here they ran

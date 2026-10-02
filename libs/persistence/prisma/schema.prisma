@@ -2393,7 +2393,7 @@ model PracticeRun {
   lastActivityAt DateTime  @default(now()) @map("last_activity_at") @db.Timestamptz(6)
   solvedAt       DateTime? @map("solved_at") @db.Timestamptz(6)
   endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
-  /// 'member' | 'idle' | 'age' | 'failed'.
+  /// 'member' | 'idle' | 'age' | 'disabled' | 'failed'.
   endReason      String?   @map("end_reason")
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 

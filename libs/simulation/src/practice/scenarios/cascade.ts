@@ -280,6 +280,10 @@ export const egressCascade: PracticeScenario<CascadeState> = {
     };
   },
 
+  changes(state: CascadeState): number {
+    return state.events.filter((e) => e.kind === 'routes' || e.kind === 'config').length;
+  },
+
   incident(state: CascadeState): IncidentSeed {
     return incidentOf(state);
   },

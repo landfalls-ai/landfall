@@ -66,6 +66,7 @@ import { ArchitectureMapModule } from './architecture-map/architecture-map.modul
 import { VendorStatusModule } from './vendor-status/vendor-status.module';
 import { HeartbeatsModule } from './heartbeats/heartbeats.module';
 import { HeartbeatSweepModule } from './heartbeat-sweep/heartbeat-sweep.module';
+import { PracticeModule } from './practice/practice.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { MailModule } from './mail/mail.module';
 import { FlagsModule } from './flags/flags.module';
@@ -230,6 +231,13 @@ import { InstructionsModule } from './instructions/instructions.module';
     // Also imported by OrganizationsModule (the actual seed trigger point);
     // listed here too for discoverability alongside every other feature module.
     DemoModule,
+    // Demo sandbox (specs/20261002-124029-practice-rooms, code name `practice`): a member
+    // picks a scenario on the Incidents page and the product opens a real room on a
+    // sandbox built for that run. Dark by default (`PRACTICE_ENABLED=off`): its routes
+    // answer "not enabled" and nothing else happens. Dual-imported here AND in
+    // worker-app.module.ts (the HeartbeatSweepModule precedent): the routes act here,
+    // `PracticeTickJob` only where BACKGROUND_ROLES includes 'sweeps'.
+    PracticeModule,
     // Feature 040 — Landfall monitors its own infrastructure. Config-gated and
     // DEFAULT-OFF: adds a public, incident-creating endpoint, so when
     // SELFMON_ENABLED is not 'true' the route does not exist at all.
