@@ -374,3 +374,36 @@ describe('<PostmortemPage> names one person one way', () => {
     expect(visible).toContain('dana · pinned by dana');
   });
 });
+
+// Feature 20261002-second-brain-learning-cycle (FR-024): an incident's learning
+// review is readable from its postmortem. The section has its own read, so the
+// record renders whether or not the review has arrived.
+describe('<PostmortemPage> carries the learning review', () => {
+  const FIXTURE = resolve(__dirname, '../../../scribe/test/fixtures/one-name-record.json');
+  const record = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Postmortem;
+
+  function renderPage(learning?: unknown): string {
+    const qc = new QueryClient();
+    qc.setQueryData(['postmortem', 'acme', 'inc-1'], record);
+    if (learning) qc.setQueryData(['learning-review', 'acme', 'inc-1'], learning);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <PostmortemPage slug="acme" incident="inc-1" />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('mounts the section after the established findings and before the participants', () => {
+    const html = renderPage({ status: 'pending' });
+    const section = html.indexOf('data-testid="learning-review"');
+    expect(section).toBeGreaterThan(html.indexOf('>Established findings'));
+    expect(section).toBeLessThan(html.indexOf('<div class="doc-section-title">Participants</div>'));
+    expect(html).toContain('The second brain is still learning from this incident.');
+  });
+
+  it('the record still renders while the review is loading', () => {
+    const html = renderPage();
+    expect(html).toContain('data-status="loading"');
+    expect(html).toContain('Established findings');
+  });
+});

@@ -21,6 +21,7 @@ import { BuzzDeliverySweepService } from '../buzz/buzz-delivery-sweep.service';
 import { EscalationSweepService } from '../oncall/escalation-sweep.service';
 import { OnCallHandoffSweepService } from '../oncall/oncall-handoff-sweep.service';
 import { PracticeTickJob } from '../practice/practice-tick.job';
+import { OrgLearningRecoverySweep } from '../org-memory/org-learning-recovery.sweep';
 
 const ROOT = join(__dirname, '..');
 
@@ -54,6 +55,7 @@ const JOB_CLASSES = [
   EscalationSweepService,
   OnCallHandoffSweepService,
   PracticeTickJob,
+  OrgLearningRecoverySweep,
 ];
 
 const EXPECTED_JOB_NAMES = [
@@ -68,6 +70,7 @@ const EXPECTED_JOB_NAMES = [
   'oncall-escalation-sweep',
   'oncall-handoff-sweep',
   'practice-tick',
+  'org-learning-recovery-sweep',
 ];
 
 describe('scheduled jobs are owned by ScheduledJobsModule only', () => {
@@ -117,6 +120,7 @@ function sourceOf(cls: (typeof JOB_CLASSES)[number]): string {
     EscalationSweepService: 'oncall/escalation-sweep.service.ts',
     OnCallHandoffSweepService: 'oncall/oncall-handoff-sweep.service.ts',
     PracticeTickJob: 'practice/practice-tick.job.ts',
+    OrgLearningRecoverySweep: 'org-memory/org-learning-recovery.sweep.ts',
   };
   return map[cls.name];
 }

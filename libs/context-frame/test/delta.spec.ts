@@ -141,7 +141,8 @@ import { KNOWN_ROUTINE_TYPES, SUBSTANTIVE_EVENT_TYPES } from '../src/delta';
 
 describe('classifyEvent — the war-room-chat-context vocabulary is listed, never left to fall through (contracts/events.md)', () => {
   const SUBSTANTIVE = ['context.attached', 'context.detached', 'steer.recorded', 'memory.proposed', 'related.suggested', 'memory.proposal.decided'];
-  const ROUTINE = ['agent.step', 'chat.reaction', 'beacon.listening.changed', 'changes.observed', 'related.judged', 'repo.mapping.confirmed'];
+  // `memory.learned` (20261002): one informational row after the incident is resolved.
+  const ROUTINE = ['agent.step', 'chat.reaction', 'beacon.listening.changed', 'changes.observed', 'related.judged', 'repo.mapping.confirmed', 'memory.learned'];
 
   it.each([...SUBSTANTIVE, ...ROUTINE])('%s is in exactly one of SUBSTANTIVE_EVENT_TYPES / KNOWN_ROUTINE_TYPES', (type) => {
     expect(Number(SUBSTANTIVE_EVENT_TYPES.has(type)) + Number(KNOWN_ROUTINE_TYPES.has(type))).toBe(1);

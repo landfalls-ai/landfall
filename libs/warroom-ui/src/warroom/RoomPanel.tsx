@@ -35,7 +35,6 @@ import { warRoomHost } from '../host';
 import { projectAttachments } from '../lib/projections/attachments';
 import type { ConfirmMappingInput } from './cards/ChangeCard';
 import type { MarkAppliedHandler } from './hooks/useMarkApplied';
-import type { MemoryDecideInput } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput } from './cards/RelatedIncidentsCard';
 import { ChatStream, actorNames, authorNameOf } from './ChatStream';
 import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
@@ -300,18 +299,14 @@ export function RoomPanel({
 
   // 20260921-101054 (BLOCKING 1, 2026-09-21 review): the four card controls
   // ChatStream already renders for (FR-028..FR-031) — this panel never wired
-  // any of them, so every card rendered read-only for every viewer. Memory
-  // decisions and related-incident judgments are cheap human events, same
-  // append instance the reactions use (`reaction.append`); confirming a
-  // repository mapping is its own org-scoped endpoint, invalidated the same
-  // way an attach/detach is.
+  // any of them, so every card rendered read-only for every viewer. A
+  // related-incident judgment is a cheap human event, same append instance the
+  // reactions use (`reaction.append`); confirming a repository mapping is its
+  // own org-scoped endpoint, invalidated the same way an attach/detach is.
+  // 20261002-second-brain-learning-cycle: memory decisions left this list.
+  // The second brain learns by itself; a proposal card is a read-only record
+  // and nothing appends `memory.proposal.decided` any more.
   const reactionAppend = reaction.append;
-  const onDecideMemory = React.useCallback(
-    (input: { proposedSeq: number } & MemoryDecideInput): void => {
-      void reactionAppend('memory.proposal.decided', input as unknown as Record<string, unknown>);
-    },
-    [reactionAppend],
-  );
   const onJudgeRelated = React.useCallback(
     (input: { suggestedSeq: number } & RelatedJudgeInput): void => {
       void reactionAppend('related.judged', input as unknown as Record<string, unknown>);
@@ -452,7 +447,6 @@ export function RoomPanel({
         hasOlder={history.hasOlder}
         onLoadOlder={() => void history.loadOlder()}
         slug={slug}
-        onDecideMemory={isReadOnly ? undefined : onDecideMemory}
         onJudgeRelated={isReadOnly ? undefined : onJudgeRelated}
         onConfirmMapping={isReadOnly ? undefined : onConfirmMapping}
         onReviewStaged={isReadOnly ? undefined : onReviewStaged}

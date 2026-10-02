@@ -1,0 +1,47 @@
+{
+  "narrative": [
+    { "text": "A deploy shrank the checkout-api connection pool and requests began to queue.", "evidenceSeqs": [4, 7] },
+    { "text": "Retries from the storefront multiplied the load on the orders database.", "evidenceSeqs": [9] }
+  ],
+  "contributingFactors": [
+    { "text": "The pool size was set per instance with no floor.", "evidenceSeqs": [7] },
+    { "text": "Client retries had no backoff.", "evidenceSeqs": [9] }
+  ],
+  "wentWell": [{ "text": "The rollback was identified within minutes of the first finding.", "evidenceSeqs": [7] }],
+  "lessons": [
+    {
+      "lens": "stability",
+      "subject": { "type": "service", "key": "checkout-api" },
+      "title": "checkout-api exhausts its connection pool when the pool is sized below peak concurrency",
+      "statement": "When the checkout-api pool is smaller than peak request concurrency, requests queue and the service returns 5xx until the pool is raised.",
+      "reasoning": "Two admitted findings tie the 5xx burst to pool exhaustion after the pool size change.",
+      "evidenceSeqs": [7, 9],
+      "relatesTo": { "ref": "B1", "relation": "confirms", "reason": "The same exhaustion pattern was seen before." }
+    },
+    {
+      "lens": "architecture",
+      "subject": { "type": "service", "key": "checkout-api" },
+      "title": "checkout-api depends on the orders database for every request",
+      "statement": "Every checkout request opens a connection to the orders database, so the database is on the critical path.",
+      "reasoning": "The finding shows request failures track database connection availability.",
+      "evidenceSeqs": [7]
+    }
+  ],
+  "architecture": {
+    "elements": [
+      { "key": "checkout-api", "type": "service", "title": "checkout-api", "reasoning": "Named as the failing service.", "evidenceSeqs": [7] },
+      { "key": "orders-db", "type": "database", "externalKind": "managed", "title": "Orders database", "reasoning": "Named as the saturated dependency.", "evidenceSeqs": [9] }
+    ],
+    "relationships": [{ "from": "checkout-api", "to": "orders-db", "reasoning": "Requests failed when connections ran out.", "evidenceSeqs": [7, 9] }]
+  },
+  "recommendations": [
+    {
+      "kind": "prevent",
+      "title": "Set a floor on the checkout-api pool size",
+      "endState": "A deploy cannot set the pool below the documented floor.",
+      "priority": "p1",
+      "lessonIndex": 0,
+      "evidenceSeqs": [7]
+    }
+  ]
+}

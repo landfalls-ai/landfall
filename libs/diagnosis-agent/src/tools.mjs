@@ -732,7 +732,13 @@ export function buildTools(ctx, ports) {
     description:
       "Look up this organization's own institutional memory (prior incidents' corroborated findings) for a " +
       'topic. Best-effort — absence or failure means nothing is on record, never an error. If you incorporate ' +
-      'a returned entry into your findings or hypothesis, you are citing it: that is recorded automatically.',
+      'a returned entry into your findings or hypothesis, you are citing it: that is recorded automatically. ' +
+      // specs/20261002-second-brain-learning-cycle (FR-026): the memory now
+      // learns without a person accepting each entry, so how far an entry can
+      // be leaned on travels with it.
+      'An entry may carry `maturity` (seedling: one incident; growing; established: several incidents agree), ' +
+      '`corroborations` (how many incidents it rests on) and `contested` (another belief disagrees with it). Treat a ' +
+      'seedling or a contested entry as a lead to check against live data, not as a fact.',
     inputSchema: z.object({ topic: z.string() }),
     callback: async (i) => {
       step('query_org_memory', i);

@@ -161,6 +161,12 @@ export const SERVER_ONLY_EVENT_TYPES = [
   // itself may mark a room.
   'demo.marked',
   'selfmon.marked',
+  // specs/20261002-second-brain-learning-cycle: what the organization memory
+  // learned from one close of the incident. The learning pass appends it
+  // in-process, once per close; the room renders it as an informational card
+  // that links to beliefs. A client that could post one could point that card
+  // at lessons nobody learned, so it is refused on the public route.
+  'memory.learned',
 ] as const;
 export type ServerOnlyEventType = (typeof SERVER_ONLY_EVENT_TYPES)[number];
 export function isServerOnlyEventType(type: string): type is ServerOnlyEventType {

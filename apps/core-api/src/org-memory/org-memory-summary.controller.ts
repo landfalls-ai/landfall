@@ -4,7 +4,7 @@
 // every other Edge-Bridge-reachable route already uses. Two controllers in one
 // file, same pattern as `declared-intent.controller.ts`'s member/admin split,
 // here it's incident-scoped vs. org-scoped instead (contracts/edge-bridge-tool.md).
-import { Controller, Get, Inject, Logger, Param, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Inject, Logger, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
 import { AUTHORIZER, OrgTenantId, PoliciesGuard, RequirePermission, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
@@ -13,6 +13,8 @@ import { OrgMemoryReadService } from './org-memory-read.service';
 import { MemoryProposalService } from './memory-proposal.service';
 import { toIncidentDisplayIds } from './display-ids';
 import { errorMessage } from '../common/error-message';
+import { isUuid } from '../common/is-uuid';
+import { MemoryEntryPresenter, type MemoryEntryDetail, type MemoryEntryListItem } from './memory-entry-presenter';
 
 /** The org name `toIncidentDisplayIds` needs, for the tenant PoliciesGuard resolved. */
 async function orgNameOf(prisma: PrismaService, tenantId: string): Promise<string> {
@@ -61,7 +63,9 @@ export class OrgMemoryIncidentHistoryController {
     const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
     const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
     return {
-      entries: entries.map((e) => ({ ...e, sourceIncidentIds: e.sourceIncidentIds.map((id) => displayIdOf.get(id) ?? id) })),
+      // `evidence` (migration 0070) carries raw incident ids, so it is taken
+      // out before the spread: this surface hands back display ids only.
+      entries: entries.map(({ evidence: _evidence, ...e }) => ({ ...e, sourceIncidentIds: e.sourceIncidentIds.map((id) => displayIdOf.get(id) ?? id) })),
     };
   }
 }
@@ -76,6 +80,7 @@ export class OrgMemorySummaryController {
     private readonly prisma: PrismaService,
     private readonly read: OrgMemoryReadService,
     @Inject(AUTHORIZER) private readonly authz: Authorizer,
+    private readonly presenter: MemoryEntryPresenter,
   ) {}
 
   @Get('summary')
@@ -95,38 +100,27 @@ export class OrgMemorySummaryController {
    * `{incidentId, incidentDisplayId}` pairs (research.md R16/S9), the same
    * conversion the Edge-Bridge history route below already applies. */
   @Get('entries')
-  async entries(@OrgTenantId() tenantId: string, @Req() req: SessionRequest) {
-    const orgName = await orgNameOf(this.prisma, tenantId);
+  async entries(@OrgTenantId() tenantId: string, @Req() req: SessionRequest): Promise<{ entries: MemoryEntryListItem[]; canAdminister: boolean }> {
     const rows = await this.read.listVisibleForMember(tenantId);
-    const rawIds = [...new Set(rows.flatMap((e) => e.sourceIncidentIds))];
-    const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
-    const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
-    // Explicit field list, NOT `...e` — `sourceIncidentIds` (raw) is
-    // deliberately replaced by `sourceIncidents` (paired), never sent
-    // alongside it (research.md R16/S9's whole point is one consistent,
-    // linkable shape, not a redundant raw id sitting next to it).
-    const entries = rows.map((e) => ({
-      id: e.id,
-      subjectType: e.subjectType,
-      subjectKey: e.subjectKey,
-      tags: e.tags,
-      title: e.title,
-      summary: e.summary,
-      confidence: e.confidence,
-      status: e.status,
-      revision: e.revision,
-      sourceIncidents: e.sourceIncidentIds.map((id) => ({ incidentId: id, incidentDisplayId: displayIdOf.get(id) ?? id })),
-      ...(e.createdByName ? { createdByName: e.createdByName } : {}),
-      createdAt: e.createdAt,
-      updatedAt: e.updatedAt,
-      // T057: an accepted memory-proposal expiry (`org_memory_entries.
-      // expires_at`, migration 0068) — `null` for every entry without one
-      // (extraction, an admin's own hand-written entry, or a proposal
-      // accepted with no expiry).
-      expiresAt: e.expiresAt ?? null,
-    }));
+    // specs/20261002-second-brain-learning-cycle (contracts/rest.md section
+    // 1): each entry also says what kind of belief it is and how mature it is
+    // (derived here, never stored). The presenter builds the item for this
+    // list, for the detail below and for the retire route, from one place.
+    const entries = await this.presenter.toListItems(tenantId, rows);
     const canAdminister = await this.authz.check(userSubject(req.user!.sub), 'admin', orgObject(tenantId));
     return { entries, canAdminister };
+  }
+
+  /** GET /o/:slug/memory/entries/:entryId: why the brain holds one belief
+   * (specs/20261002-second-brain-learning-cycle, FR-019): its reasoning, the
+   * findings it rests on (quoted, each with its incident, withdrawn ones
+   * marked), its history, its links and where it was used later. Member
+   * readable, like the list. 404 when the entry does not exist in the tenant. */
+  @Get('entries/:entryId')
+  async entry(@OrgTenantId() tenantId: string, @Param('entryId') entryId: string): Promise<MemoryEntryDetail> {
+    const detail = isUuid(entryId) ? await this.presenter.detail(tenantId, entryId) : null;
+    if (!detail) throw new NotFoundException();
+    return detail;
   }
 
   /** GET /o/:slug/memory/:entryId/citations — Grandbo epic (Story 4).

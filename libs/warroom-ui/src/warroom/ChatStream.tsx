@@ -9,7 +9,7 @@ import { projectThreads } from '../lib/projections/threads';
 import { projectReactions, REACTION_KINDS, type ReactionKind, type ReactionsByKind } from '../lib/projections/reactions';
 import { firstUnreadSeq, readLastSeen, writeLastSeen } from '../lib/projections/unread';
 import { isDeclarationRow, renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
-import type { MemoryDecisionInfo, MemoryDecideInput } from './cards/MemoryProposalCard';
+import type { MemoryDecisionInfo } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput, RelatedJudgmentInfo } from './cards/RelatedIncidentsCard';
 import type { ConfirmMappingInput, RepoMappingConfirmedInfo } from './cards/ChangeCard';
 import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
@@ -45,8 +45,13 @@ export const VOICE_ROWS = ['voice.recording_started', 'voice.recording_stopped',
 
 // 20260921-101054 (FR-028..FR-030): the three card-proposing types — see
 // `filterChatEvents`'s `isCard`.
+// 20261002-second-brain-learning-cycle: plus `memory.learned`, the one
+// informational card the second brain posts after a close. `memory.proposed`
+// is no longer emitted; it stays here so a past room's card still renders,
+// read-only.
 const CARD_TYPES: ReadonlySet<string> = new Set([
   'memory.proposed',
+  'memory.learned',
   'related.suggested',
   'changes.observed',
 ]);
@@ -676,9 +681,6 @@ interface ChatStreamProps {
   /** 20260921-101054 (T053/T054, research R8): the current org's slug, so a
    * `RelatedIncidentsCard` row can link to a candidate's own room. */
   slug?: string;
-  /** 20260921-101054 (FR-028): accept/edit/reject a `memory.proposed` fact.
-   * Absent (or `readOnly`) drops the card's controls, per FR-034. */
-  onDecideMemory?: (input: { proposedSeq: number } & MemoryDecideInput) => void;
   /** 20260921-101054 (FR-029): judge a `related.suggested` candidate. */
   onJudgeRelated?: (input: { suggestedSeq: number } & RelatedJudgeInput) => void;
   /** 20260921-101054 (FR-030): confirm a pending repository mapping from a
@@ -714,7 +716,6 @@ export function ChatStream({
   hasOlder = false,
   onLoadOlder,
   slug,
-  onDecideMemory,
   onJudgeRelated,
   onConfirmMapping,
   onReviewStaged,
@@ -903,8 +904,10 @@ export function ChatStream({
     // undefined for a read-only viewer, so `renderMessage` drops the buttons
     // without each card needing its own readOnly plumbing beyond that.
     orgSlug: slug,
+    incidentId: incident,
+    // 20261002-second-brain-learning-cycle: a proposal card is read-only, so
+    // only the decisions recorded at the time travel; there is no write path.
     memoryDecisions,
-    onDecideMemory: !readOnly && onDecideMemory ? onDecideMemory : undefined,
     relatedJudgments,
     onJudgeRelated: !readOnly && onJudgeRelated ? onJudgeRelated : undefined,
     mappingConfirmations,

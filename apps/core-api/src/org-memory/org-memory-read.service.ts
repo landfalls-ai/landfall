@@ -10,8 +10,23 @@
 // lexical-only in memory); this method keeps its `MemoryEntry[]` contract so
 // none of its four callers change.
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { CANDIDATE_POOL, MEMORY_RETRIEVER, MEMORY_STORE, type MemoryEntry, type MemoryRetriever, type MemoryStore, type OrgMemorySummary } from '@landfall/org-memory';
-import { ARCHITECTURE_RELEVANCE_PORT, type ArchitectureRelevancePort } from '@landfall/architecture-map';
+import {
+  CANDIDATE_POOL,
+  MEMORY_RETRIEVER,
+  MEMORY_STORE,
+  type MemoryCitation,
+  type MemoryCitationRow,
+  type MemoryEntry,
+  type MemoryRetriever,
+  type MemoryStore,
+  type OrgMemorySummary,
+} from '@landfall/org-memory';
+import { ARCHITECTURE_RELEVANCE_PORT, isArchitectureEntryId, type ArchitectureRelevancePort } from '@landfall/architecture-map';
+import { beliefStatsOf, contestedIds, type BeliefStats } from './belief-stats';
+
+/** Above this many entries one tenant-wide citation read is cheaper than one
+ * read per entry. */
+const PER_ENTRY_CITATION_READS = 12;
 
 @Injectable()
 export class OrgMemoryReadService {
@@ -82,7 +97,44 @@ export class OrgMemoryReadService {
   }
 
   /** Grandbo epic (Story 4) — every incident that has cited this entry. */
-  async getCitations(tenantId: string, entryId: string): Promise<Array<{ citingIncidentId: string; citedAt: Date }>> {
+  async getCitations(tenantId: string, entryId: string): Promise<MemoryCitation[]> {
     return this.store.listCitations(tenantId, entryId);
+  }
+
+  /**
+   * specs/20261002-second-brain-learning-cycle (FR-014, FR-026): what is
+   * derived about each belief at read time (maturity, corroborations, uses,
+   * contested, evidence count, last confirmed). One place, so the list, the
+   * detail, the room's offer and what Beacon receives can never disagree
+   * about how mature a belief is.
+   *
+   * An architecture-derived entry (`arch:` id) is not a belief and gets no
+   * stats. Absent from the map means "not a belief", never "seedling".
+   */
+  async beliefStats(tenantId: string, entries: readonly MemoryEntry[]): Promise<Map<string, BeliefStats>> {
+    const beliefs = entries.filter((e) => !isArchitectureEntryId(e.id));
+    const out = new Map<string, BeliefStats>();
+    if (beliefs.length === 0) return out;
+    const ids = beliefs.map((e) => e.id);
+
+    const citationsByEntry = new Map<string, MemoryCitation[]>();
+    if (beliefs.length <= PER_ENTRY_CITATION_READS) {
+      const lists = await Promise.all(ids.map((id) => this.store.listCitations(tenantId, id)));
+      ids.forEach((id, i) => citationsByEntry.set(id, lists[i]));
+    } else {
+      const rows: MemoryCitationRow[] = await this.store.findCitations(tenantId);
+      for (const row of rows) citationsByEntry.set(row.entryId, [...(citationsByEntry.get(row.entryId) ?? []), row]);
+    }
+
+    const links = await this.store.listLinks(tenantId, ids);
+    // The disputing side's status: known for entries in hand, read for the rest.
+    const status = new Map<string, string | undefined>(beliefs.map((e) => [e.id, e.status]));
+    const unknown = [...new Set(links.map((l) => l.fromEntryId))].filter((id) => !status.has(id));
+    const fetched = await Promise.all(unknown.map((id) => this.store.getById(tenantId, id)));
+    unknown.forEach((id, i) => status.set(id, fetched[i]?.status));
+    const contested = contestedIds(links, (id) => status.get(id));
+
+    for (const entry of beliefs) out.set(entry.id, beliefStatsOf(entry, citationsByEntry.get(entry.id) ?? [], contested.has(entry.id)));
+    return out;
   }
 }

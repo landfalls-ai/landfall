@@ -56,8 +56,8 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
 // 2026-09-28 (room copy and declare), PR review: the alert that opened a room
 // and the severity it proposed are Landfall's own record, never a client's.
 describe('SERVER_ONLY_EVENT_TYPES', () => {
-  it("names the trigger's alert, its severity proposal and the two room markers, and nothing else", () => {
-    expect([...SERVER_ONLY_EVENT_TYPES].sort()).toEqual(['demo.marked', 'incident.triggered', 'selfmon.marked', 'severity.proposed']);
+  it("names the trigger's alert, its severity proposal, the two room markers and what the memory learned, and nothing else", () => {
+    expect([...SERVER_ONLY_EVENT_TYPES].sort()).toEqual(['demo.marked', 'incident.triggered', 'memory.learned', 'selfmon.marked', 'severity.proposed']);
   });
   // specs/20261002-124029-practice-rooms (FR-029): only the product marks a room as
   // a demo (or as self-monitoring); a member or an agent posting one is refused.

@@ -68,6 +68,7 @@ export const EVENT_OWNER: Record<EventName | ServerEventName, EventOwner> = {
   'related.judged': 'server',
   'changes.observed': 'server',
   'repo.mapping_confirmed': 'server',
+  'memory.learned': 'server',
 };
 
 /** Names the browser is allowed to emit. */

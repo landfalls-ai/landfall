@@ -1,7 +1,7 @@
 // mindmap.test.ts: the second brain's map is drawn entirely from what these two
 // functions return, so the tree and the layout are pinned here.
 import type { GrandboEntry } from '../../api';
-import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, layoutMindMap, linkPath, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
+import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, layoutMindMap, linkPath, listGroupLabel, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
 
 let n = 0;
 function entry(over: Partial<GrandboEntry>): GrandboEntry {
@@ -210,5 +210,81 @@ describe('layoutMindMap', () => {
     expect(shorten('a'.repeat(40))).toHaveLength(LAYOUT.maxChars[1]);
     expect(shorten('short')).toBe('short');
     expect(linkPath({ x: 0, y: 0 }, { x: 100, y: 50 })).toMatch(/^M0\.0 0\.0 Q41\.0 20\.5 100\.0 50\.0$/);
+  });
+});
+
+describe('maturity and real links (feature 20261002-second-brain-learning-cycle)', () => {
+  const lesson = entry({ id: 'lesson', title: 'A lesson', kind: 'lesson', maturity: 'established', contested: true });
+  const seedling = entry({ id: 'seed', title: 'A seedling', subjectKey: 'payments', tags: [] });
+  const retired = entry({ id: 'old', title: 'A retired thought', maturity: 'retired', supersededBy: 'seed', subjectKey: 'legacy' });
+  const downgraded = entry({ id: 'down', title: 'Downgraded before self-learning', status: 'downgraded', subjectKey: 'legacy' });
+
+  it('a thought node carries its maturity and whether it is contested', () => {
+    const root = buildMindMap([lesson, seedling], 'Second brain');
+    expect(findNode(root, thoughtId('lesson'))).toMatchObject({ maturity: 'established', contested: true });
+    // A server that sends no maturity: the thought reads as a seedling.
+    expect(findNode(root, thoughtId('seed'))).toMatchObject({ maturity: 'seedling', contested: false });
+  });
+
+  it('retired thoughts are left off the map by default, by maturity or by an old downgraded status', () => {
+    const root = buildMindMap([lesson, seedling, retired, downgraded], 'Second brain');
+    expect(root.count).toBe(2);
+    expect(findNode(root, thoughtId('old'))).toBeUndefined();
+    expect(findNode(root, thoughtId('down'))).toBeUndefined();
+    // A subject whose only thoughts are retired is not a branch at all.
+    expect(findNode(root, 'subject:service:legacy')).toBeUndefined();
+  });
+
+  it('includeRetired puts them back, marked retired', () => {
+    const root = buildMindMap([lesson, retired, downgraded], 'Second brain', { includeRetired: true });
+    expect(root.count).toBe(3);
+    expect(findNode(root, thoughtId('old'))?.maturity).toBe('retired');
+    expect(findNode(root, thoughtId('down'))?.maturity).toBe('retired');
+  });
+
+  it('a real link leads the related ring: the thought that replaced this one comes first', () => {
+    // `shared` has more in common with `retired` by the heuristic (same subject, same incident)...
+    const shared = entry({ id: 'shared', subjectKey: 'legacy', sourceIncidents: [INCIDENT_A] });
+    const replaced = { ...retired, sourceIncidents: [INCIDENT_A] };
+    // ...but the list says `seed` replaced it, and that is a fact, not a guess.
+    expect(relatedThoughts(replaced, [replaced, shared, seedling]).map((e) => e.id)).toEqual(['seed', 'shared']);
+    // And it reads the same from the other side.
+    expect(relatedThoughts(seedling, [replaced, shared, seedling]).map((e) => e.id)).toEqual(['old']);
+  });
+});
+
+describe('listGroupLabel (the list names a subject the way the map does)', () => {
+  const UUID = '01a0fca6-72c8-73c3-99f5-f74fefc9bcf6';
+
+  it('a thought filed under its incident reads "From an incident" with the incident name, never the machine key', () => {
+    const named = entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [INCIDENT_A] });
+    expect(listGroupLabel(named)).toBe('From an incident: Landfall 166');
+    // The same name the map gives that subject.
+    expect(listGroupLabel(named)).toContain(subjectLabel(named));
+  });
+
+  it('an old incident with no display id is named by a short id, not the whole one', () => {
+    const old = entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [{ incidentId: UUID, incidentDisplayId: UUID }] });
+    expect(listGroupLabel(old)).toBe('From an incident: Incident 01a0fca6');
+  });
+
+  it('with no source incident on record it is just "From an incident"', () => {
+    expect(listGroupLabel(entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [] }))).toBe('From an incident');
+  });
+
+  it('no heading ever carries a raw id', () => {
+    const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+    const cases = [
+      entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [] }),
+      entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [{ incidentId: UUID, incidentDisplayId: UUID }] }),
+      entry({ subjectType: 'other', subjectKey: UUID }),
+      entry({ subjectType: 'service', subjectKey: `svc-${UUID}` }),
+    ];
+    for (const e of cases) expect(listGroupLabel(e)).not.toMatch(uuid);
+  });
+
+  it('every other subject keeps its kind and name', () => {
+    expect(listGroupLabel(entry({ subjectType: 'service', subjectKey: 'checkout-api' }))).toBe('service: checkout-api');
+    expect(listGroupLabel(entry({ subjectType: 'other', subjectKey: 'release-process' }))).toBe('Other: release-process');
   });
 });
