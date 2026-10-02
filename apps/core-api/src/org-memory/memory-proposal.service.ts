@@ -2,8 +2,15 @@
 // (T052b, FR-028, research.md R11): the ONE place that turns an accepted or
 // edited in-room memory proposal into an actual `org_memory_entries` write.
 //
-// `org-memory-extraction.service.ts` no longer writes memory itself (T052a)
-// — it appends `memory.proposed` (up to 3 candidate facts) to the incident's
+// HISTORY ONLY SINCE 20261002 (specs/20261002-second-brain-learning-cycle).
+// The product no longer emits `memory.proposed`: the learning pass writes what
+// an incident taught without an accept step. This service stays for the
+// proposals already on past timelines (a decision on one still has to be
+// honoured, and `foldDecisions` still replays them), with one guard against a
+// double write, in `applyDecision`.
+//
+// What it was built for: `org-memory-extraction.service.ts` used to append
+// `memory.proposed` (up to 3 candidate facts) to the incident's
 // own timeline on resolution. A member decides each fact via the human-only
 // `memory.proposal.decided {proposedSeq, factKey, decision, edited?,
 // expiresAt?}` (schema: `libs/contracts/src/dto/room-events.ts`). THIS
@@ -178,6 +185,19 @@ export class MemoryProposalService implements OnModuleInit {
 
     if (decision === 'rejected') return;
 
+    // specs/20261002-second-brain-learning-cycle: since the learning pass
+    // writes what an incident taught without an accept step, a finding on an
+    // old proposal card may ALREADY be in memory by the time someone accepts
+    // it (or by the time `foldDecisions` replays a decision made before that
+    // feature). Writing it again would file a twin beside the learned lesson.
+    // When an active entry already rests on one of the fact's findings, that
+    // entry is the answer: the guard row is pointed at it and nothing is written.
+    const already = await this.entryRestingOn(tenantId, incidentId, fact);
+    if (already) {
+      await this.backfillEntry(tenantId, incidentId, proposedSeq, factKey, already);
+      return;
+    }
+
     const title = edited?.title?.trim() || fact.title;
     const summary = edited?.summary?.trim() || fact.summary;
     const tags = computeTags([title, summary, fact.subjectKey].join(' '));
@@ -196,10 +216,25 @@ export class MemoryProposalService implements OnModuleInit {
       displayName || actorId,
     );
 
+    await this.backfillEntry(tenantId, incidentId, proposedSeq, factKey, entry.id);
+  }
+
+  /** The active entry that already rests on one of this fact's findings
+   * (`{ incidentId, seq }`), if there is one. */
+  private async entryRestingOn(tenantId: string, incidentId: string, fact: MemoryProposedFact): Promise<string | null> {
+    const seqs = new Set((fact.sourceClaimRefs ?? []).map((r) => r.seq));
+    if (seqs.size === 0) return null;
+    const existing = await this.store.listExistingForExtraction(tenantId);
+    const holder = existing.find((e) => (e.sourceClaimRefs ?? []).some((r) => r.incidentId === incidentId && seqs.has(r.seq)));
+    return holder?.id ?? null;
+  }
+
+  /** Record which entry a decided proposal ended up as. */
+  private async backfillEntry(tenantId: string, incidentId: string, proposedSeq: number, factKey: string, entryId: string): Promise<void> {
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.memoryProposalDecision.update({
         where: { tenantId_incidentId_proposedSeq_factKey: { tenantId, incidentId, proposedSeq, factKey } },
-        data: { entryId: entry.id },
+        data: { entryId },
       }),
     );
   }

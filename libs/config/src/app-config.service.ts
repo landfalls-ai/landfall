@@ -878,6 +878,19 @@ export class AppConfigService {
     return { backend: this.get('ORG_MEMORY_BACKEND'), zepApiKey: this.get('ZEP_API_KEY') };
   }
 
+  /** specs/20261002-second-brain-learning-cycle (FR-027): the learning pass
+   * that runs when an incident is resolved. `enabled` and `useModel` are
+   * opt-OUT (only the literal 'false' turns either off), matching their
+   * schema defaults. */
+  get orgLearning(): { enabled: boolean; useModel: boolean; modelTimeoutMs: number } {
+    const timeout = Number(this.get('ORG_LEARNING_MODEL_TIMEOUT_MS'));
+    return {
+      enabled: String(this.get('ORG_LEARNING_ENABLED') ?? 'true') !== 'false',
+      useModel: String(this.get('ORG_LEARNING_USE_MODEL') ?? 'true') !== 'false',
+      modelTimeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 120_000,
+    };
+  }
+
   /** Phase 2: process-level default on-call provider (per-tenant override wins). */
   get oncallProvider(): 'pagerduty' | 'memory' {
     return this.get('ONCALL_PROVIDER');

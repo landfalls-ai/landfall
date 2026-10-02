@@ -21,50 +21,35 @@
 // is only re-checked when a future event arrives on that same incident, which
 // is a real, accepted, bounded limitation, not a claimed guarantee.
 //
-// Admission reuses the platform's existing chokepoint verbatim (R1): the same
-// `projectVetting`/`projectClaims`/`classifyClaims` composition
-// `incident-reader.ts`'s `managerBrief()` already uses to build `ClaimLike[]`
-// and `ConfidenceInputs` — no second, competing admission judgment.
+// Admission (R1) is decided where the findings are read, in
+// `org-learning.service.ts`, through the platform's one chokepoint: no second,
+// competing admission judgment lives here.
 //
-// PROPOSE, NEVER WRITE (specs/20260921-101054-war-room-chat-context, T052a,
-// FR-028, research.md R11): this service used to call `buildMemoryWrites` +
-// `MemoryStore.applyWrite` directly from the same candidates this file still
-// computes below. It no longer writes org memory at all — it appends
-// `memory.proposed` (up to 3 facts, `origin: 'resolution'`) to the incident's
-// OWN timeline instead, and a member decides via `memory.proposal.decided`.
-// `MemoryProposalService` (`memory-proposal.service.ts`) is the one place
-// that now calls `MemoryStore.createManual`. The OCC claim-marker pattern
-// below (`claimStart`/`markCompleted`) is unchanged — it still guarantees
-// AT MOST ONE `memory.proposed` per incident close, same as it guaranteed at
-// most one set of writes before.
+// LEARN, DO NOT PROPOSE (specs/20261002-second-brain-learning-cycle, operator
+// decision 2026-10-02, which reverses T052a of 2026-09-21). Between those two
+// dates this service appended `memory.proposed` (up to three findings, word
+// for word) and waited for a member to accept each one. It now hands the
+// close to `OrgLearningService.run`, which writes what the incident taught
+// straight into memory, with no accept step: a person corrects or retires a
+// belief afterwards. `memory.proposed` is no longer emitted by the product;
+// `MemoryProposalService` stays for the proposals already on past timelines.
+// What this file still owns is the TRIGGER and "at most once per close": the
+// OCC claim-marker pattern below (`claimStart`/`markCompleted`) is unchanged.
 //
-// ADMITTED ONLY, REAL SUBJECTS, PER-CLOSE (feature 20260904-095747, D6,
-// FR-017/FR-018; research R5). Three corrections to the above, each caught by
-// verification D6 on a real incident:
-//   • Only claims IN THE MAIN CONTEXT at close are extracted. `classifyClaims`
-//     drops quarantined claims but keeps staged ones as `working-theory`, and
-//     those used to be stored as `unconfirmed` entries — a claim the room never
-//     accepted was being offered to the next incident as a lead. Now a
-//     candidate must be in `admittedSeqs` (which, under the real gate, is the
-//     Context tab's "in context" set in every gate mode).
-//   • The subject comes from the claim's structured origin (`deriveSubject`
-//     over its provenance), never from statement words.
-//   • The completion marker is PER CLOSE: it carries the closing
-//     `status.changed` seq, so a reopen-and-close re-runs extraction (a claim
-//     admitted between the two closes is added; `buildMemoryWrites` revises by
-//     `sourceClaimRef`, so nothing duplicates and an unchanged entry is not
-//     touched).
+// PER CLOSE (feature 20260904-095747, D6; research R5). The completion marker
+// carries the closing `status.changed` seq, so a reopen-and-close runs the
+// pass again for the new close. The learning pass adds what is new and
+// duplicates nothing (it matches a lesson to what is already held by its
+// finding, lens and subject). The other two corrections of that feature,
+// admitted-only and subjects derived from provenance, moved with the fold
+// into `org-learning.service.ts`.
 import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
-import { classifyClaims, type ConfidenceInputs } from '@landfall/mcp-gateway';
-import { projectClaims, projectVetting, type Claim, type VettingEvent } from '@landfall/vetting';
-import { computeTags, deriveSubject, type CandidateMemoryFact } from '@landfall/org-memory';
-import type { MemoryProposedFact, TimelineEvent } from '@landfall/contracts';
+import type { TimelineEvent } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
-import { AdmissionService } from '../vetting/admission.service';
-import { toClaimLikes, verifiedSeqsOf } from './claim-mapping';
+import { OrgLearningService } from './org-learning.service';
 
 const AGENT_ACTOR = 'system:extraction';
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
@@ -91,13 +76,13 @@ export class OrgMemoryExtractionService implements OnModuleInit {
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
-    private readonly admission: AdmissionService,
+    private readonly learning: OrgLearningService,
   ) {}
 
   async onModuleInit(): Promise<void> {
     // 20260825-service-extraction-roadmap (design-review F14): ephemeral
-    // deliver-new subscriber — a second subscribing process would EXTRACT
-    // ORG MEMORY TWICE per incident close. Role-gated like the sweeps:
+    // deliver-new subscriber — a second subscribing process would run the
+    // learning pass TWICE per incident close. Role-gated like the sweeps:
     // unset = legacy (run here), 'none' = the worker owns reactors.
     if (!this.config.runsBackgroundRole('reactors')) {
       this.logger.log('org-memory extraction left to the background-worker (BACKGROUND_ROLES)');
@@ -127,7 +112,7 @@ export class OrgMemoryExtractionService implements OnModuleInit {
       try {
         const claimed = await this.claimStart(slug, incidentId);
         if (!claimed) return; // already completed, or another replica is actively on it
-        await this.extract(slug, incidentId);
+        await this.extract(slug, event.tenantId, incidentId);
         await this.markCompleted(slug, incidentId);
       } finally {
         this.inFlight.delete(incidentId);
@@ -233,94 +218,20 @@ export class OrgMemoryExtractionService implements OnModuleInit {
     this.logger.warn(`org-memory: could not append completion marker for incident ${incidentId} after retries`);
   }
 
-  private async extract(slug: string, incidentId: string): Promise<void> {
-    const events = await this.incidents.getTimeline(slug, incidentId);
-
-    const vetting = projectVetting(events as unknown as VettingEvent[]);
-    const quarantinedSeqs = new Set(vetting.quarantinedSeqs);
-
-    const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean; policy?: unknown; gateEnabledAt?: string });
-    const claimsProjection = projectClaims(events as unknown as VettingEvent[], {
-      ...('policy' in gate && gate.policy ? { policy: gate.policy as never } : {}),
-      gateEnabled: gate.gateEnabled,
-      ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
-      now: new Date().toISOString(),
-    });
-    const admittedSeqs = new Set(claimsProjection.admittedSeqs);
-    const verifiedSeqs = verifiedSeqsOf(events);
-
-    const claims = toClaimLikes(claimsProjection.claims as never);
-    if (claims.length === 0) return; // nothing was ever staged for this incident — nothing to remember (edge case)
-
-    const inputs: ConfidenceInputs = { gateEnabled: gate.gateEnabled, admittedSeqs, quarantinedSeqs, verifiedSeqs };
-    const classified = classifyClaims(claims, inputs); // quarantined claims are already dropped (return null) inside this call — FR-003
-
-    // FR-017: only what was IN THE MAIN CONTEXT at close. `classifyClaims`
-    // keeps computing the established confidence; the projection's own `Claim`
-    // (which carries provenance, unlike `ClaimLike`) is looked up by seq for
-    // the subject.
-    const claimBySeq = new Map<number, Claim>(claimsProjection.claims.map((c) => [c.seq, c]));
-    const candidates: CandidateMemoryFact[] = classified
-      .filter((c) => admittedSeqs.has(c.seq))
-      .map((c) => {
-        const claim = claimBySeq.get(c.seq);
-        // FR-018: the subject is what the claim is ABOUT, read from its
-        // structured origin; the fallback is the incident, never the words.
-        const subject = claim ? deriveSubject(claim, events, incidentId) : { subjectType: 'other' as const, subjectKey: `incident-${incidentId}` };
-        return {
-          ...subject,
-          // tags stay text-derived: they are the LEXICAL retrieval signal,
-          // not the subject (research R5).
-          tags: computeTags(c.statement),
-          title: c.statement.length > 80 ? `${c.statement.slice(0, 79)}…` : c.statement,
-          summary: c.statement,
-          confidence: c.confidence,
-          sourceIncidentId: incidentId,
-          sourceClaimRef: { incidentId, seq: c.seq },
-        };
-      });
-    if (candidates.length === 0) return; // nothing was in the main context at close — nothing to remember
-
-    // T052a/FR-028: propose, never write. Up to 3 facts — the same cap
-    // `MemoryProposedPayloadSchema` enforces (`libs/contracts/src/dto/
-    // room-events.ts`) — keyed `f1`.. so `memory.proposal.decided` can refer
-    // to one by `factKey`. `sourceClaimRefs` carries only `seq`: the ref lives
-    // on THIS incident's own timeline, so `incidentId` is implicit (unlike
-    // `CandidateMemoryFact.sourceClaimRef`, which is cross-incident-safe for
-    // the old direct-write path this replaces).
-    const facts: MemoryProposedFact[] = candidates.slice(0, 3).map((c, i) => ({
-      key: `f${i + 1}`,
-      title: c.title,
-      summary: c.summary,
-      subjectType: c.subjectType,
-      subjectKey: c.subjectKey,
-      sourceClaimRefs: [{ seq: c.sourceClaimRef.seq }],
-    }));
-    await this.appendProposal(slug, incidentId, facts);
-  }
-
-  /** Appends `memory.proposed` — best-effort OCC retry, same shape as
-   * {@link markCompleted}'s. Called at most once per close: `extract()` runs
-   * only after `claimStart()` has won this incident's close, so no separate
-   * idempotency check is needed here (T052a). */
-  private async appendProposal(slug: string, incidentId: string, facts: MemoryProposedFact[]): Promise<void> {
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const tl = await this.incidents.getTimeline(slug, incidentId);
-      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
-      try {
-        await this.incidents.appendSystemEvent(
-          slug,
-          incidentId,
-          { type: 'memory.proposed', expectedSeq, payload: { facts, origin: 'resolution' } },
-          AGENT_ACTOR,
-        );
-        return;
-      } catch (e) {
-        if (e instanceof ConflictException) continue;
-        throw e;
-      }
-    }
-    this.logger.warn(`org-memory: could not append memory.proposed for incident ${incidentId} after retries`);
+  /**
+   * Hand this close to the learning pass. The close it belongs to is read
+   * from the timeline here, AFTER the claim, so the pass and the completion
+   * marker name the same `closeSeq`. A throw leaves `started` without
+   * `completed`, which a later delivery recognizes as abandoned and retries;
+   * the pass keeps its validated draft, so the retry finishes the same work
+   * rather than drafting it again.
+   */
+  private async extract(slug: string, tenantId: string, incidentId: string): Promise<void> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    const closeSeq = this.closingSeq(tl);
+    if (closeSeq < 0) return; // reopened between the event and the claim: nothing is closed
+    const result = await this.learning.run(slug, tenantId, incidentId, closeSeq);
+    this.logger.log(`org-memory learning for incident ${incidentId} close ${closeSeq}: ${result.status}`);
   }
 
   private async slugForTenant(tenantId: string): Promise<string | null> {
