@@ -203,7 +203,7 @@ describe('PracticeCatalogDialog: the catalog', () => {
     const detail = byTestId(container, 'practice-scenario')!;
     expect(detail.textContent).toContain('What you will learn');
     expect(detail.textContent).toContain('Finding the change that matters among two');
-    expect(detail.textContent).toContain('A browser. A terminal is optional.');
+    expect(detail.textContent).toContain('A terminal with the AWS CLI, or a coding agent that has one.');
     expect(detail.textContent).toContain('Guided step by step');
     expect(byTestId(container, 'practice-start')!.textContent).toBe('Start this scenario');
     await click(byTestId(container, 'practice-back'));
@@ -390,6 +390,72 @@ describe('PracticeCatalogDialog: starting a scenario', () => {
     expect(AT_CAPACITY_MESSAGE).toBe('All demo sandboxes are in use. Try again in a few minutes.');
     expect(byTestId(container, 'practice-scenario')).not.toBeNull();
     expect(onRunChange).not.toHaveBeenCalled();
+  });
+});
+
+// React's StrictMode mounts every component, runs its effect cleanups and mounts it
+// again, in development only. A "still mounted" flag that the cleanup clears and
+// nothing sets back is then false for the life of the component, and every async
+// result guarded by it is dropped: the dialog stayed on "Starting" after the server
+// had opened the room (found by running the feature locally, fixed in eb71fd25).
+// The app renders under StrictMode, so this is the mode the flow has to work in.
+describe('PracticeCatalogDialog under React.StrictMode', () => {
+  async function openStrict(): Promise<HostNode> {
+    mounted = await mount(<React.StrictMode>{dialog()}</React.StrictMode>);
+    await advance(0);
+    return mounted.container;
+  }
+
+  it('takes a start through preparing to the run view, with the room link, the agent link and the sandbox block', async () => {
+    startMock.mockResolvedValue(preparing());
+    runMock.mockResolvedValueOnce(preparing({ incidentId: 'inc-172' })).mockResolvedValue(run());
+    linkMock.mockResolvedValue({
+      shareUrl: 'https://app.landfalls.test/j/abc123',
+      instructions: '',
+      expiresAt: '2026-10-02T10:51:00.000Z',
+    });
+    const container = await openStrict();
+    // The catalog itself arrived, through the double mount.
+    expect(byTestId(container, 'practice-card-one-bad-value')).not.toBeNull();
+
+    await startEasy(container);
+    // The answer to Start was not dropped: the dialog moved on to the progress view.
+    expect(startMock).toHaveBeenCalledTimes(1);
+    expect(byTestId(container, 'practice-preparing')).not.toBeNull();
+    expect(onRunChange).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'run-1', state: 'preparing' }));
+
+    await advance(POLL_MS);
+    expect(runMock).toHaveBeenCalledTimes(1);
+    expect(byTestId(container, 'practice-ready')).toBeNull();
+
+    await advance(POLL_MS);
+    const ready = byTestId(container, 'practice-ready')!;
+    expect(ready).not.toBeNull();
+    expect(ready.textContent).toContain('Your demo is ready');
+    expect(byTestId(container, 'practice-preparing')).toBeNull();
+    expect(onRunChange).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'run-1', state: 'running' }));
+    const roomInput = byTestId(container, 'practice-room-link')!.find((n) => n.tagName === 'INPUT')!;
+    expect(roomInput.reactProps()['value']).toBe('https://app.landfalls.test/?warroom=1&slug=acme&incident=inc-172');
+    expect(byTestId(container, 'practice-env')!.find((n) => n.tagName === 'PRE')!.textContent).toBe(ENV_BLOCK);
+
+    // The agent link is a second async result behind its own mounted flag.
+    await click(byTestId(container, 'practice-agent-link-create'));
+    await advance(0);
+    const agentInput = byTestId(container, 'practice-agent-link-value')!.find((n) => n.tagName === 'INPUT')!;
+    expect(agentInput.reactProps()['value']).toBe('https://app.landfalls.test/j/abc123');
+
+    // Ready means the polling is over, under StrictMode too.
+    const polls = runMock.mock.calls.length;
+    await advance(POLL_MS * 5);
+    expect(runMock).toHaveBeenCalledTimes(polls);
+  });
+
+  it('shows why a start failed, instead of staying on Starting', async () => {
+    startMock.mockRejectedValue(new PracticeStartError('at-capacity', 'at capacity'));
+    const container = await openStrict();
+    await startEasy(container);
+    expect(container.textContent).toContain(AT_CAPACITY_MESSAGE);
+    expect(byTestId(container, 'practice-preparing')).toBeNull();
   });
 });
 

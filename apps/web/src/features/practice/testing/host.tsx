@@ -240,7 +240,7 @@ export function scenario(over: Partial<ScenarioCard> = {}): ScenarioCard {
     alertSource: 'CloudWatch alarm',
     minutes: 15,
     people: '1 to 2',
-    needs: 'A browser. A terminal is optional.',
+    needs: 'A terminal with the AWS CLI, or a coding agent that has one.',
     exercises: ['Finding the change that matters among two', 'Reading the first error after a deploy'],
     guided: true,
     available: true,
