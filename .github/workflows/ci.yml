@@ -1,26 +1,19 @@
 # CI workflow for the Landfall pnpm + Nx monorepo.
 #
-# ── THREE-TIER VERIFICATION PIPELINE ──────────────────────────────────────────
-# This repo uses a three-tier GitHub Actions pipeline to minimize minutes spent
-# on feature branches while maintaining quality gates on merges:
+# ── WHAT RUNS WHEN (redesigned 2026-10-02) ────────────────────────────────────
+# Measured over sixty days, most of this repository's Actions minutes were spent
+# after a merge, not on pull requests. See .github/PIPELINE_OPTIMIZATION.md.
 #
-#   1. FEATURE BRANCH (verify-feature.yml):
-#      - Trigger: push to any `NNN-*` branch
-#      - Cost: ~3-5 min (lint + typecheck only)
-#      - Purpose: fail-fast feedback while developing
-#      - Does NOT block merge (only to dev/main gated by this file)
-#
-#   2. PR TO dev/main (this file, ci.yml):
-#      - Trigger: pull_request to dev or main
-#      - Cost: ~10-15 min (lint + typecheck + unit tests)
-#      - Purpose: gate merge approval
-#      - NOTE: no build, no integration tests (see items below)
-#
-#   3. INTEGRATION TESTS (this file, workflow_dispatch only):
-#      - Trigger: manual via `gh workflow run ci.yml -f full=true`
-#      - Cost: ~20-30 min (Testcontainers suite)
-#      - Purpose: comprehensive validation before a release
-#      - Does NOT auto-run on any branch (see item 5 below)
+#   - A push to a feature branch runs nothing. The workflow that used to
+#     (verify-feature.yml) checked the commit this file was already checking on
+#     the pull request, and was removed.
+#   - A pull request to dev or main runs `verify` over the projects it affects.
+#     Drafts are skipped. Docs-only changes run nothing.
+#   - A push to dev or main runs the same job over what the push changed
+#     (compared with the commit the branch pointed at before), not everything.
+#     Docs-only pushes run nothing.
+#   - Integration tests (Testcontainers) run on a manual dispatch only:
+#     `gh workflow run ci.yml -f full=true`.
 #
 # GIT-FLOW BRANCH MODEL (2026-08-05, repo owner instruction — supersedes the
 # tag-based model item 5 originally described): `dev` is a real branch now,
@@ -32,8 +25,8 @@
 #
 # The two branches get DIFFERENT gates, by design:
 #   - `verify` (lint/typecheck/test, plus the Helm/chart check) gates EVERY
-#     PR and EVERY push, to either branch. Cheap, `nx affected`-scoped on
-#     PRs. `build` deliberately does NOT run here — see item 7 below; it
+#     PR and EVERY push, to either branch. `nx affected`-scoped on both.
+#     `build` deliberately does NOT run here — see item 7 below; it
 #     runs only at actual deploy time, in deploy-aws-dev.yml.
 #   - `integration` (Testcontainers, the single most expensive job) does NOT
 #     auto-run on ANY branch as of 2026-08-07 (repo owner instruction —
