@@ -20,6 +20,6 @@
 
 ## Integration
 
-- [ ] I1 Merge track W into track B; typecheck
-- [ ] I2 Local run against LocalStack: start both scenarios, fix one, end
+- [x] I1 Merge track W into track B; typecheck
+- [x] I2 Local run against LocalStack: start, fix, recover, debrief, end (see verification/README.md; the hard scenario ran through the engine smoke, not the product path)
 - [ ] I3 PRs; deploy after 2026-10-04 with `PRACTICE_ENABLED=landfall`

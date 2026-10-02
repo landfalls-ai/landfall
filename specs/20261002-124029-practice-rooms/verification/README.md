@@ -37,3 +37,34 @@ start result and stayed on "Starting" (`eb71fd25`).
   against LocalStack in the backend track's smoke test (prepare, both fixes, recovery, cleanup).
 - The Testcontainers integration suites were not run.
 - The desktop app shows no Demo button by design; its panel was not opened.
+
+## Joined with the self-learning second brain, and the integration suites (2026-10-02, evening)
+
+The branch was merged with `dev` after #2314 (the second brain learns by itself). Three textual
+conflicts, all lists both features extend. Behaviour where the two meet:
+
+- A demo room is never learned from, is offered no belief and records no use (the second brain's
+  `isSyntheticRoom`); it now also gets no related-incidents card at all.
+- `synthetic-predicates-agree.spec.ts` feeds the same timelines to `isSyntheticIncident`
+  (org-metrics), `isSyntheticRoom` (org-memory) and `isSyntheticTimeline` and requires one answer.
+
+Lint, typecheck and unit tests over the 22 affected projects pass (core-api: 325 suites, 3,499 tests).
+
+**Integration (Testcontainers), all 152 core-api suites, one at a time**, compared by failing test
+name against `dev`, because a teardown error fails otherwise-passing suites on `dev` too:
+
+| | |
+|---|---|
+| Suites with no failing test | 121 |
+| Suites whose failing tests are identical on `dev` | 30 |
+| `org-memory.integration-spec` | 2 failing (the two chat tests that cannot load the ESM engine under local Jest), as on the second brain branch; `dev` before #2314 had 21 |
+| New failing tests on this branch | 0, after the fix below |
+
+Found by this run and fixed: a scoped-connection lookup for an incident reference that is not a
+UUID threw inside Prisma (a 500 for the caller). The store now answers "none" without asking the
+database (`prisma-config-store.ts`, with tests). Also made one memory test independent of rank
+order.
+
+Run notes, so nobody repeats them: four parallel streams of this suite starve Docker; killed runs
+leak test containers until the bridge network has no addresses left ("no available IPv4
+addresses"); and a worktree without the local `.env` refuses the plain-http test endpoints.
