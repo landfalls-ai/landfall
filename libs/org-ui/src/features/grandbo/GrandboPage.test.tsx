@@ -40,6 +40,6 @@ describe('GrandboPage', () => {
     // confirms the page defers to the loading state rather than rendering
     // stale/empty content before the first fetch completes.
     expect(html).toContain('aria-hidden="true"');
-    expect(html).not.toContain('Grandbo');
+    expect(html).not.toContain('Company second brain');
   });
 });

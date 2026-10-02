@@ -99,19 +99,32 @@ async function signIn(page: Page): Promise<void> {
   });
 }
 
+// The map moves nodes with a transition when a person drills. With reduced motion
+// the page turns that off, so a click never races a node that is still travelling.
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
 test.describe('feature 054 — org memory admin panel', () => {
   test('an admin browses, edits, and deletes an entry', async ({ page }) => {
     const { patchBodies, deletedIds } = await stubApi(page);
     await signIn(page);
 
-    // Organization memory moved from a Settings tab to its own top-level
-    // Grandbo destination (the rail's "Grandbo" entry, `tab=grandbo`).
+    // Organization memory is its own top-level destination, the company second
+    // brain (`tab=grandbo`), and it opens as a mind map a person drills into.
     await page.goto(`/?org=1&slug=${SLUG}&tab=grandbo`);
-    await expect(page.getByRole('heading', { name: 'Grandbo' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Company second brain' }).first()).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Mind map centred on Second brain' })).toBeVisible();
 
-    await expect(page.getByText('checkout-api intermittent 5xx under load')).toBeVisible();
-    await expect(page.getByText('established', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('active', { exact: true }).first()).toBeVisible();
+    // Drill: kinds of things, then the thing, then the thought. Selecting the
+    // thought opens it in the panel beside the map, with its admin controls.
+    await page.getByRole('button', { name: /^Services: 1 thought/ }).click();
+    await expect(page.getByRole('group', { name: 'Mind map centred on Services' })).toBeVisible();
+    await page.getByRole('button', { name: /^checkout-api intermittent 5xx under load\./ }).click();
+    const thought = page.getByRole('complementary', { name: 'The selected thought' });
+    await expect(thought).toBeVisible();
+
+    await expect(thought.getByText('checkout-api intermittent 5xx under load', { exact: true })).toBeVisible();
+    await expect(thought.getByText('established', { exact: true })).toBeVisible();
+    await expect(thought.getByText('active', { exact: true })).toBeVisible();
 
     // Edit
     await page.getByRole('button', { name: 'Edit' }).click();
@@ -127,6 +140,17 @@ test.describe('feature 054 — org memory admin panel', () => {
     await page.getByRole('button', { name: 'Delete' }).click();
     await page.getByRole('button', { name: 'Confirm delete' }).click();
     await expect.poll(() => deletedIds.length).toBeGreaterThan(0);
+  });
+
+  test('the list is one click away and still lists every thought', async ({ page }) => {
+    await stubApi(page);
+    await signIn(page);
+    await page.goto(`/?org=1&slug=${SLUG}&tab=grandbo`);
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    await expect(page.getByText('checkout-api intermittent 5xx under load', { exact: true })).toBeVisible();
+    await expect(page.getByRole('group', { name: /Mind map/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Map', exact: true }).click();
+    await expect(page.getByRole('group', { name: /Mind map/ })).toBeVisible();
   });
 
   test('a non-admin sees a friendly message, not a raw error code', async ({ page }) => {
@@ -147,7 +171,7 @@ test.describe('feature 054 — org memory admin panel', () => {
     });
 
     await page.goto(`/?org=1&slug=${SLUG}&tab=grandbo`);
-    await expect(page.getByRole('heading', { name: 'Grandbo' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Company second brain' }).first()).toBeVisible();
 
     await expect(page.getByText('You do not have access to this.')).toBeVisible();
     await expect(page.getByText('forbidden', { exact: true })).not.toBeVisible();

@@ -16,6 +16,13 @@
 // The placement mirrors the one the marketing site already uses and that
 // already passed review there: Grandbo as the personification of institutional
 // memory (figures-catalogue/README.md:18-20, App.tsx:462-489).
+//
+// Second brain pass (operator, 2026-10-02): the destination is now called the
+// company second brain, and it opens as a MIND MAP a person drills into
+// (`SecondBrainMap`, laid out by `mindmap.ts`): kinds of things, then the thing,
+// then the thoughts about it, then what each thought connects to. The list is
+// still here, one click away, with everything it could do before. Search and the
+// filters apply to both views.
 import React, { useMemo, useState } from 'react';
 import { Badge, Button, SectionLabel } from '@landfall/warroom-ui';
 import grandboFigure from '../../assets/figures-catalogue/grandbo.svg';
@@ -23,7 +30,10 @@ import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { useGrandbo } from './useGrandbo';
 import { AddMemoryEntryForm } from './AddMemoryEntryForm';
 import { GrandboEntryDetail } from './GrandboEntryDetail';
+import { SecondBrainMap } from './SecondBrainMap';
+import { CATEGORY_LABEL, CATEGORY_ORDER, ROOT_ID, buildMindMap, subjectLabel as mapSubjectLabel, thoughtId } from './mindmap';
 import type { GrandboEntry, MemoryConfidence, MemoryEntryStatus } from '../../api';
+import './second-brain.css';
 
 export function statusTone(status: MemoryEntryStatus): 'neutral' | 'danger' | 'warning' | 'success' {
   if (status === 'conflicted') return 'danger';
@@ -49,6 +59,7 @@ function EntryRow({
   onDelete,
   canAdminister,
   busy,
+  defaultExpanded = false,
 }: {
   slug: string;
   entry: GrandboEntry;
@@ -56,12 +67,14 @@ function EntryRow({
   onDelete: () => Promise<void>;
   canAdminister: boolean;
   busy: boolean;
+  /** Open with the source and "used in" detail showing (the map's thought panel). */
+  defaultExpanded?: boolean;
 }): React.ReactElement {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(entry.title);
   const [summary, setSummary] = useState(entry.summary);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   if (editing) {
     return (
@@ -149,17 +162,47 @@ function EntryRow({
   );
 }
 
+/** What the panel beside the map says when no thought is selected: how to read the map, and what is in it. */
+function MapGuide({ entries }: { entries: GrandboEntry[] }): React.ReactElement {
+  return (
+    <>
+      <h2>How to read this</h2>
+      <p className="sb-guide-text">
+        The centre is where you are. Each branch is something this organization has learned about. Click a branch to go
+        deeper, click a thought to read it here, and click the centre to go back up.
+      </p>
+      <p className="sb-guide-text">
+        Each thought is filed under what its finding was about: a service, a dependency, an alert, a vendor, a runbook,
+        or the incident it came from. A dashed outline marks a thought that was later downgraded, a red one a thought
+        in conflict. Both stay on the map: knowing a wrong conclusion was corrected is worth keeping.
+      </p>
+      <ul className="sb-legend">
+        {CATEGORY_ORDER.filter((c) => entries.some((e) => e.subjectType === c)).map((c) => (
+          <li key={c}>
+            <span className={`sb-legend-dot sb-legend-dot--${c}`} aria-hidden="true" />
+            {CATEGORY_LABEL[c]}
+            <span className="sb-legend-count">{entries.filter((e) => e.subjectType === c).length}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
   const { entries, canAdminister, isLoading, error, correct, remove, create, saving } = useGrandbo(slug);
   const [query, setQuery] = useState('');
   const [confidenceFilter, setConfidenceFilter] = useState<Set<MemoryConfidence>>(new Set());
   const [statusFilter, setStatusFilter] = useState<Set<MemoryEntryStatus>>(new Set());
   const [addingEntry, setAddingEntry] = useState(false);
+  const [view, setView] = useState<'map' | 'list'>('map');
+  const [focusId, setFocusId] = useState<string>(ROOT_ID);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return entries.filter((e) => {
-      if (q && !`${e.title} ${e.summary} ${e.subjectKey}`.toLowerCase().includes(q)) return false;
+      if (q && !`${e.title} ${e.summary} ${e.subjectKey} ${e.tags.join(' ')}`.toLowerCase().includes(q)) return false;
       if (confidenceFilter.size > 0 && !confidenceFilter.has(e.confidence)) return false;
       if (statusFilter.size > 0 && !statusFilter.has(e.status)) return false;
       return true;
@@ -177,6 +220,9 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [filtered]);
 
+  const root = useMemo(() => buildMindMap(filtered, 'Second brain'), [filtered]);
+  const selected = selectedId ? (filtered.find((e) => e.id === selectedId) ?? null) : null;
+
   function toggleFilter<T>(set: Set<T>, setSet: (s: Set<T>) => void, value: T): void {
     const next = new Set(set);
     if (next.has(value)) next.delete(value);
@@ -185,7 +231,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
   }
 
   if (isLoading) return <SkeletonLines count={3} />;
-  if (error) return <ApiErrorNotice error={error} fallback="Could not load organization memory." what="org memory" />;
+  if (error) return <ApiErrorNotice error={error} fallback="Could not load the company second brain." what="org memory" />;
 
   return (
     <div className="card" style={{ maxWidth: 'none' }}>
@@ -196,13 +242,10 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
           <SectionLabel className="ds-label--eyebrow" style={{ display: 'block' }}>
             Institutional memory
           </SectionLabel>
-          <h1 style={{ marginTop: 6 }}>Grandbo</h1>
+          <h1 style={{ marginTop: 6 }}>Company second brain</h1>
           <p className="muted" style={{ marginBottom: 0 }}>
-            What this organization has learned across past incidents — extracted only from corroborated findings,
-            never raw chatter, plus whatever an admin has added by hand. Each entry is filed under what its
-            finding was about (a service, an alert, a vendor, or the incident it came from), and an entry whose
-            finding never entered its incident's shared context is marked downgraded with that reason. A downgraded
-            entry stays visible: knowing a wrong conclusion was later corrected is itself worth keeping.
+            What this organization has learned across past incidents, as a map you can walk. Thoughts come only from
+            corroborated findings, never raw chatter, plus whatever an admin has added by hand.
           </p>
         </div>
         <img
@@ -220,14 +263,21 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
         <p className="muted small">Nothing recorded yet — this fills in as incidents close.</p>
       ) : (
         <>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          <div className="sb-toolbar">
+            <div className="sb-view" role="group" aria-label="How to show the second brain">
+              <button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}>
+                Map
+              </button>
+              <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>
+                List
+              </button>
+            </div>
             <input
               type="search"
-              placeholder="Search title, summary, or subject…"
+              placeholder="Search title, summary, subject or tag…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              style={{ flex: 1, minWidth: 220 }}
-              aria-label="Search Grandbo"
+              aria-label="Search the second brain"
             />
             {CONFIDENCE_OPTIONS.map((c) => (
               <label key={c} className="muted small" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -245,6 +295,51 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
 
           {grouped.length === 0 ? (
             <p className="muted small">Nothing matches your search or filters.</p>
+          ) : view === 'map' ? (
+            <div className="sb-layout">
+              <SecondBrainMap
+                slug={slug}
+                root={root}
+                focusId={focusId}
+                onFocus={setFocusId}
+                selectedEntryId={selectedId}
+                onSelect={(entry) => setSelectedId(entry ? entry.id : null)}
+              />
+              <aside className="sb-panel" aria-label={selected ? 'The selected thought' : 'How to read the map'}>
+                {selected ? (
+                  <>
+                    <span className="ds-label sb-thought-subject">
+                      {CATEGORY_LABEL[selected.subjectType]} · {mapSubjectLabel(selected)}
+                    </span>
+                    <EntryRow
+                      key={selected.id}
+                      slug={slug}
+                      entry={selected}
+                      canAdminister={canAdminister}
+                      busy={saving}
+                      defaultExpanded
+                      onSave={(patch) => correct(selected.id, patch).then(() => undefined)}
+                      onDelete={async () => {
+                        await remove(selected.id);
+                        setSelectedId(null);
+                        if (focusId === thoughtId(selected.id)) setFocusId(ROOT_ID);
+                      }}
+                    />
+                    {selected.tags.length > 0 && (
+                      <div className="sb-thought-tags" aria-label="Tags">
+                        {selected.tags.map((tag) => (
+                          <span key={tag} className="sb-thought-tag">
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <MapGuide entries={filtered} />
+                )}
+              </aside>
+            </div>
           ) : (
             grouped.map(([subject, groupEntries]) => (
               <div key={subject} style={{ marginBottom: 16 }}>

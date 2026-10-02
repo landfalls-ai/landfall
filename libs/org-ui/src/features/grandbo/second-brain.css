@@ -1,0 +1,308 @@
+/* Company second brain: the mind map (operator, 2026-10-02). Colors come from the
+ * design tokens only, so the map follows the theme. Category hues use the
+ * data-visualization palette, the one place the product uses color for meaning. */
+
+.sb-toolbar {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.sb-toolbar input[type='search'] {
+  flex: 1;
+  min-width: 220px;
+}
+.sb-view {
+  display: inline-flex;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.sb-view button {
+  background: transparent;
+  border: 0;
+  padding: 5px 14px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--t2);
+  cursor: pointer;
+}
+.sb-view button[aria-pressed='true'] {
+  background: var(--ac2);
+  color: var(--on-ac);
+}
+.sb-view button:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: -2px;
+}
+
+.sb-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .sb-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sb-map-wrap {
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--sf2);
+  min-width: 0;
+}
+.sb-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hair);
+  font-size: 13px;
+  min-height: 42px;
+}
+.sb-trail-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--t2);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sb-trail-link:hover,
+.sb-trail-link:focus-visible {
+  color: var(--t1);
+}
+.sb-trail-sep {
+  color: var(--t3);
+}
+.sb-trail-here {
+  font-weight: 600;
+  color: var(--t1);
+}
+.sb-trail-page {
+  margin-left: auto;
+  color: var(--t3);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/* The map keeps a readable size on a narrow screen and scrolls inside its own box. */
+.sb-map-scroll {
+  overflow-x: auto;
+}
+.sb-map {
+  display: block;
+  width: 100%;
+  min-width: 700px;
+  height: auto;
+}
+.sb-map-hint {
+  margin: 0;
+  padding: 8px 14px 12px;
+  font-size: 12.5px;
+  color: var(--t3);
+}
+
+.sb-link {
+  fill: none;
+  stroke: var(--bd);
+  stroke-linecap: round;
+}
+.sb-link--ring1 {
+  stroke-width: 2;
+}
+.sb-link--ring2 {
+  stroke-width: 1.2;
+}
+
+.sb-node {
+  cursor: pointer;
+  transition: transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-node {
+    transition: none;
+  }
+}
+.sb-node:focus {
+  outline: none;
+}
+.sb-node-box {
+  fill: var(--sf);
+  stroke: var(--bd);
+  stroke-width: 1;
+}
+.sb-node:hover .sb-node-box {
+  stroke: var(--t1);
+}
+.sb-node:focus-visible .sb-node-box {
+  stroke: var(--t1);
+  stroke-width: 2.5;
+}
+.sb-node-text {
+  fill: var(--t1);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+}
+.sb-node-count {
+  fill: var(--t3);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.sb-node-dot {
+  fill: var(--viz-other);
+}
+
+/* The centre: the accent fill, so the eye always knows where "here" is. */
+.sb-node--ring0 .sb-node-box {
+  fill: var(--ac2);
+  stroke: var(--ac2);
+}
+.sb-node--ring0 .sb-node-text {
+  fill: var(--on-ac);
+  font-size: 14px;
+  font-weight: 600;
+}
+.sb-node--ring0 .sb-node-count {
+  fill: var(--on-ac);
+  opacity: 0.7;
+}
+.sb-node--ring1 .sb-node-text {
+  font-weight: 500;
+}
+.sb-node--ring2 .sb-node-text {
+  font-size: 11.5px;
+  fill: var(--t2);
+}
+.sb-node--ring2 .sb-node-box {
+  fill: var(--wl);
+  stroke: var(--hair);
+}
+
+.sb-node--incident .sb-node-box,
+.sb-node--more .sb-node-box {
+  fill: transparent;
+  stroke-dasharray: 4 3;
+}
+.sb-node--incident .sb-node-text {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.sb-node--more .sb-node-text {
+  fill: var(--t3);
+}
+
+.sb-node--selected .sb-node-box {
+  stroke: var(--t1);
+  stroke-width: 2;
+}
+.sb-node--conflicted .sb-node-box {
+  stroke: var(--rd);
+}
+.sb-node--downgraded .sb-node-box {
+  stroke-dasharray: 5 3;
+}
+
+.sb-node--cat-service .sb-node-dot {
+  fill: var(--viz-1);
+}
+.sb-node--cat-dependency .sb-node-dot {
+  fill: var(--viz-7);
+}
+.sb-node--cat-alert_pattern .sb-node-dot {
+  fill: var(--viz-2);
+}
+.sb-node--cat-vendor .sb-node-dot {
+  fill: var(--viz-4);
+}
+.sb-node--cat-runbook .sb-node-dot {
+  fill: var(--viz-3);
+}
+
+/* The panel beside the map: one thought in full, or how to read the map. */
+.sb-panel {
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--sf);
+  padding: 14px 16px;
+  min-width: 0;
+}
+.sb-panel h2 {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+/* Its own class, not `.muted.small`: that one breaks words anywhere, which in a narrow column splits ordinary words. */
+.sb-guide-text {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--t2);
+}
+.sb-legend {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.sb-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sb-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--viz-other);
+  flex: none;
+}
+.sb-legend-dot--service {
+  background: var(--viz-1);
+}
+.sb-legend-dot--dependency {
+  background: var(--viz-7);
+}
+.sb-legend-dot--alert_pattern {
+  background: var(--viz-2);
+}
+.sb-legend-dot--vendor {
+  background: var(--viz-4);
+}
+.sb-legend-dot--runbook {
+  background: var(--viz-3);
+}
+.sb-legend-count {
+  margin-left: auto;
+  color: var(--t3);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.sb-thought-subject {
+  display: block;
+  margin-bottom: 8px;
+}
+.sb-thought-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 10px;
+}
+.sb-thought-tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--t2);
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
