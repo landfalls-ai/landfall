@@ -62,7 +62,7 @@ const INCIDENT_LESS = new Set([
 ]);
 
 describe('the advertised catalog', () => {
-  it('contains exactly the seventeen reads — no more, ever (invariant 1)', () => {
+  it('contains exactly the seventeen reads, no more, ever (invariant 1)', () => {
     expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES);
     expect(READ_TOOLS).toHaveLength(17);
   });

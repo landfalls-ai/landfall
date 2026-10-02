@@ -21,8 +21,8 @@
 //   6. SERIALIZATION → every result passes through `serializeToolResult`, which
 //      redacts and then ASSERTS that no raw identifier or credential escaped.
 //
-//   3c. ORGANIZATION-WIDE ONLY (feature 081, specs/20261002-second-brain-vault)
-//      → the two memory reads and the four second brain reads span every
+//   3c. ORGANIZATION-WIDE ONLY (feature 081, specs/20261002-second-brain-vault):
+//      the two memory reads and the four second brain reads span every
 //      incident of the organization, so a session pinned to one incident is
 //      refused, before the reader is touched.
 //
