@@ -5,13 +5,13 @@
 // adapters call their real API in verify(), ONLY with the user's config — never
 // autonomously.
 import { effectiveRelayUrl } from '../buzz/relay-url';
+import { isAgentIntegrationId } from '@landfall/contracts';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
   // specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent.
   KubernetesIntegrationAdapter,
   MysqlIntegrationAdapter,
-  KUBERNETES_INTEGRATION_ID,
   describeResolution,
   healthFreshness,
   resolveConnection,
@@ -969,9 +969,11 @@ export class IntegrationsService {
     // and nothing is removed.
     if (isRoomScopedConnectionId(connectionId)) return { removed: true };
     await this.store.remove(tenantId, id, connectionId);
-    // specs/20261003-020000-k8s-cluster-agent (FR-002a): removing a cluster connection revokes
-    // its agent token, so an agent still running there is refused at its next call.
-    if (id === KUBERNETES_INTEGRATION_ID) {
+    // specs/20261003-020000-k8s-cluster-agent (FR-002a): removing an agent connection (a cluster,
+    // a MySQL agent) revokes its agent token, so an agent still running there is refused at its
+    // next call. Every agent integration, not one: found on production 2026-10-04, when a removed
+    // MySQL connection's token was still accepted.
+    if (isAgentIntegrationId(id)) {
       await withTenant(this.prisma, tenantId, (tx) =>
         tx.integrationAgentToken.updateMany({
           where: { tenantId, integrationId: id, connectionId, revokedAt: null },

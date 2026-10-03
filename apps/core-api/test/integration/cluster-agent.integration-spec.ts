@@ -262,4 +262,23 @@ describe('Landfall cluster agent, server side (specs/20261003-020000-k8s-cluster
     // And the app, now going through the SECURITY DEFINER function, still authenticates it.
     await request(server).post('/agents/v1/register').set(agent(live)).send(registerBody()).expect(200);
   });
+
+  // Found on production 2026-10-04: removing a MySQL connection left its agent token live, because
+  // removal revoked only for the kubernetes integration. Removing any agent connection revokes it.
+  it.each([
+    ['kubernetes', { clusterName: 'gone-eu' }],
+    ['mysql', { name: 'gone-eu' }],
+  ])('removing a %s connection refuses its agent token at the next call', async (integration, config) => {
+    await request(server)
+      .post(`/o/${slug}/integrations/${integration}/connections`)
+      .set(auth(owner))
+      .send({ connectionId: 'gone-eu', label: 'gone-eu', config })
+      .expect(201);
+    const minted = await request(server).post(`/o/${slug}/integrations/${integration}/connections/gone-eu/agent-token`).set(auth(owner)).expect(201);
+    const live = minted.body.token as string;
+    await request(server).delete(`/o/${slug}/integrations/${integration}/connections/gone-eu`).set(auth(owner)).expect(200);
+    const res = await request(server).post('/agents/v1/heartbeat').set(agent(live, 'gone-eu')).send({ health: { status: 'ok' } });
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'unauthorized' });
+  });
 });
