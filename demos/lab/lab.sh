@@ -10,6 +10,7 @@
 #   lab.sh alert [title]      open a room in Landfall, add the cluster and the database, start Beacon
 #   lab.sh fix schema|config
 #   lab.sh reset              the shop back to its starting point
+#   lab.sh archive <id>       archive a rehearsal room (archived rooms teach the second brain nothing)
 #   lab.sh invite <name>      a guest's 4-hour kubeconfig and read-only MySQL login, in ~/.landfall-lab/
 #   lab.sh revoke <name>
 #   lab.sh tokens             mint both agent tokens again and reinstall the agents
@@ -122,9 +123,10 @@ case "$cmd" in
     title=${1:-"checkout-api: order error rate above 20% for 2 minutes"}
     node "$HERE/landfall.mjs" alert "$title" sev2 ;;
   reset) box reset ;;
+  archive) node "$HERE/landfall.mjs" archive "${1:?archive <incident-id>}" ;;
   invite) cmd_invite "$@" ;;
   revoke) box revoke "${1:?revoke <name>}"; rm -rf "$STATE/invites/${1}" ;;
   tokens) cmd_tokens ;;
   box) box "$@" ;;
-  *) sed -n 2,20p "$0"; exit 2 ;;
+  *) sed -n 2,21p "$0"; exit 2 ;;
 esac

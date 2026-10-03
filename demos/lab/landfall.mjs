@@ -6,6 +6,7 @@
 //   node landfall.mjs mint <kubernetes|mysql>  a fresh agent token on stdout
 //   node landfall.mjs agents                   both agents' states
 //   node landfall.mjs alert <title> [sev]      open a room, add the cluster and the database, start Beacon
+//   node landfall.mjs archive <incident-id>    archive a rehearsal room, so the Company second brain does not learn from it
 import fs from 'node:fs';
 import os from 'node:os';
 
@@ -81,6 +82,16 @@ if (cmd === 'connect') {
   }
   const d = await call('POST', `/o/${SLUG}/incidents/${id}/diagnose`, {});
   console.log(`Beacon: ${d.status < 300 ? 'started' : `${d.status} ${d.text.slice(0, 160)}`}`);
+} else if (cmd === 'archive') {
+  const id = args[0] ?? die('archive <incident-id>');
+  const ev = await call('GET', `/o/${SLUG}/incidents/${id}/events`);
+  const seq = Math.max(...(ev.json ?? []).map((e) => e.seq));
+  const r = await call('POST', `/o/${SLUG}/incidents/${id}/events`, {
+    type: 'status.changed',
+    expectedSeq: seq + 1,
+    payload: { status: 'archived', reason: 'lab rehearsal' },
+  });
+  console.log(r.status === 201 ? 'archived' : `${r.status} ${r.text.slice(0, 160)}`);
 } else {
-  die('connect | mint <kind> | agents | alert <title> [sev]');
+  die('connect | mint <kind> | agents | alert <title> [sev] | archive <incident-id>');
 }

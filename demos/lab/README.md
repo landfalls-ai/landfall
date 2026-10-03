@@ -67,8 +67,8 @@ then run `kubectl` and read the database directly, next to what Landfall's agent
 ./lab.sh down
 ```
 
-Archive the rehearsal rooms rather than resolving them, so the Company second brain does not learn from
-them.
+Archive rehearsal rooms rather than resolving them, so the Company second brain does not learn from
+them: `./lab.sh archive <incident-id>`.
 
 ## Known limits
 
