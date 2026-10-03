@@ -36,7 +36,7 @@ describe('shapeRawBySource', () => {
   it('covers every bundled source whose shaping needs no credential', () => {
     expect(Object.keys(STATIC_SHAPE_BY_SOURCE).sort()).toEqual(
       // specs/20261003-020000-k8s-cluster-agent: kubernetes shapes are pure functions of the agent's raw payload.
-      ['azure-monitor', 'cloudwatch', 'coralogix', 'datadog', 'fake', 'gcp-monitoring', 'kubernetes', 'loki', 'prometheus'].sort(),
+      ['azure-monitor', 'cloudwatch', 'coralogix', 'datadog', 'fake', 'gcp-monitoring', 'kubernetes', 'loki', 'mysql', 'prometheus'].sort(),
     );
   });
 });

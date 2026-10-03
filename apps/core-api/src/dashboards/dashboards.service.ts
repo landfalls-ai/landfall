@@ -235,7 +235,7 @@ export class DashboardsService {
     const worker = async (): Promise<void> => {
       while (cursor < unique.length) {
         const id = unique[cursor++];
-        out[id] = await this.resolveOne(id, tenantId, actor, perWidget.get(id) ?? resolved, dash, validatedById, failedIds);
+        out[id] = await this.resolveOne(id, tenantId, actor, perWidget.get(id) ?? resolved, dash, validatedById, failedIds, incidentId);
       }
     };
     await Promise.all(Array.from({ length: Math.min(BATCH_CONCURRENCY, unique.length) }, worker));
@@ -258,6 +258,7 @@ export class DashboardsService {
     dash: DashboardVersionView | undefined,
     validatedById: Map<string, ValidatedRecord>,
     failedIds: Set<string>,
+    incidentId?: string,
   ): Promise<WidgetDataResult> {
     const fetchedAt = new Date().toISOString();
     const bounds = { fromMs: window.fromMs, toMs: window.toMs };
@@ -271,7 +272,7 @@ export class DashboardsService {
       if (!ensured.ok) return { widgetId, type: versioned.type, status: 'failed', error: { kind: 'module-unavailable', message: ensured.error }, fetchedAt };
       const descriptor = { sourceId: 0, operationId: 0, resourceId: 0, tenantId: 0 };
       const key = WidgetDataCache.key({ tenantId, moduleId: versioned.moduleId, descriptor, fromMs: bounds.fromMs, toMs: bounds.toMs });
-      const rendered = await this.cache.getOrCompute(key, () => this.engine.renderWidgetWith(tenantId, actor, versioned.moduleId as string, versioned.type, descriptor, bounds));
+      const rendered = await this.cache.getOrCompute(key, () => this.engine.renderWidgetWith(tenantId, actor, versioned.moduleId as string, versioned.type, descriptor, bounds, incidentId ?? dash.incidentId));
       return this.toResult(widgetId, versioned.type, rendered, fetchedAt);
     }
     // feature 005: agent-built widgets live on the timeline (agent.widget.*), not in
@@ -287,7 +288,7 @@ export class DashboardsService {
     if (!ensured.ok) return { widgetId, type, status: 'failed', error: { kind: 'module-unavailable', message: ensured.error }, fetchedAt };
 
     const key = WidgetDataCache.key({ tenantId, moduleId: v.moduleId, descriptor: v.descriptor, connectionId: v.build?.scope.connectionId, fromMs: bounds.fromMs, toMs: bounds.toMs });
-    const rendered = await this.cache.getOrCompute(key, () => this.engine.renderWidgetWith(tenantId, actor, v.moduleId, type, v.descriptor, bounds));
+    const rendered = await this.cache.getOrCompute(key, () => this.engine.renderWidgetWith(tenantId, actor, v.moduleId, type, v.descriptor, bounds, incidentId));
     return this.toResult(widgetId, type, rendered, fetchedAt);
   }
 

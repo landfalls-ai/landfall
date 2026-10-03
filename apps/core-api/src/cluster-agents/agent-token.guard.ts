@@ -10,10 +10,13 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService, resolveAgentTokenByHash } from '@landfall/persistence';
 import { hashAgentToken, isAgentTokenShape } from './agent-token';
+import { isAgentIntegrationId, type AgentIntegrationId } from './agent-integrations';
 
 /** What the guard attaches to the request. */
 export interface AgentPrincipal {
   tenantId: string;
+  /** Which agent product: `kubernetes` (a cluster agent) or `mysql`. */
+  integrationId: AgentIntegrationId;
   connectionId: string;
   tokenId: string;
 }
@@ -43,12 +46,15 @@ export class AgentTokenGuard implements CanActivate {
     const connectionId = (header(req, 'x-landfall-connection') ?? '').trim();
     if (!isAgentTokenShape(token) || !connectionId) throw new UnauthorizedException(UNAUTHORIZED_BODY);
     const resolved = await resolveAgentTokenByHash(this.prisma, hashAgentToken(token));
-    if (!resolved || resolved.integrationId !== 'kubernetes' || resolved.connectionId !== connectionId) {
+    if (!resolved || !isAgentIntegrationId(resolved.integrationId) || resolved.connectionId !== connectionId) {
       throw new UnauthorizedException(UNAUTHORIZED_BODY);
     }
-    req.agent = { tenantId: resolved.tenantId, connectionId: resolved.connectionId, tokenId: resolved.tokenId };
+    req.agent = { tenantId: resolved.tenantId, integrationId: resolved.integrationId, connectionId: resolved.connectionId, tokenId: resolved.tokenId };
     req.tenantId = resolved.tenantId;
-    req.user = { sub: `cluster-agent:${resolved.connectionId}`, tenantId: resolved.tenantId };
+    req.user = {
+      sub: resolved.integrationId === 'kubernetes' ? `cluster-agent:${resolved.connectionId}` : `${resolved.integrationId}-agent:${resolved.connectionId}`,
+      tenantId: resolved.tenantId,
+    };
     return true;
   }
 }

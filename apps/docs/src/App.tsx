@@ -7,6 +7,8 @@ import { ClaudeCode } from './pages/ClaudeCode';
 import { EdgeDoc } from './pages/Edge';
 import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
+import { KubernetesDoc } from './pages/integrations/Kubernetes';
+import { MysqlDoc } from './pages/integrations/Mysql';
 import { DatadogDoc } from './pages/integrations/Datadog';
 import { PagerDutyDoc } from './pages/integrations/PagerDuty';
 import { AwsDoc } from './pages/integrations/Aws';
@@ -79,6 +81,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/cli': () => <CliReference />,
   '/deploy/edge': () => <EdgeManagedDeploymentDoc />,
   '/integrations/coralogix': () => <CoralogixDoc />,
+  '/integrations/kubernetes': () => <KubernetesDoc />,
+  '/integrations/mysql': () => <MysqlDoc />,
   '/integrations/datadog': () => <DatadogDoc />,
   '/integrations/pagerduty': () => <PagerDutyDoc />,
   '/integrations/aws': () => <AwsDoc />,

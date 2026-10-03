@@ -35,6 +35,9 @@ import { VendorStatusSourceFactory } from '../plugins/vendor-status/factory';
 // specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent, read
 // through the agent relay and only for incidents the cluster is involved in.
 import { KubernetesSourceFactory } from '../plugins/kubernetes/factory';
+// specs/20261003-030000-mysql-signals: databases read through the standalone Landfall MySQL
+// agent, over the same relay and involvement gate as a cluster.
+import { MysqlSourceFactory } from '../plugins/mysql/factory';
 import { SourcePluginFactoryRegistry } from './factory-registry';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -61,6 +64,7 @@ export function defaultSourceFactories(): Array<SourcePluginFactory<any>> {
     new VendorStatusSourceFactory(),
     new CortexXdrSourceFactory(),
     new KubernetesSourceFactory(),
+    new MysqlSourceFactory(),
   ];
 }
 

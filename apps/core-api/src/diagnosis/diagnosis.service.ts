@@ -1024,7 +1024,7 @@ export class DiagnosisService {
     runScope: RunScopeForWidgets | undefined,
     spec: AgentWidgetSpec,
   ): Promise<WidgetBuildOutcome> {
-    return this.widgetBuild.buildAndRender(tenantId, runScope, spec, (type, payload) => this.append(slug, incidentId, type, payload), AGENT_ACTOR);
+    return this.widgetBuild.buildAndRender(tenantId, runScope, spec, (type, payload) => this.append(slug, incidentId, type, payload), AGENT_ACTOR, incidentId);
   }
 
   /**

@@ -65,6 +65,9 @@ export class WidgetBuildService {
     spec: AgentWidgetSpec,
     append: AppendFn,
     actor: string,
+    /** The room the widget is built in: an involvement-gated source (a cluster, a MySQL
+     * agent's databases) is read only for it. */
+    incidentId?: string,
   ): Promise<WidgetBuildOutcome> {
     const q = spec.request?.query ?? { source: '', operation: '', resource: '' };
     await append('agent.widget.requested', {
@@ -137,7 +140,7 @@ export class WidgetBuildService {
     };
     const parsedWindow = mapping.window ? parseWindow(mapping.window) : undefined;
     const window = parsedWindow && !('error' in parsedWindow) ? { fromMs: parsedWindow.fromMs, toMs: parsedWindow.toMs } : undefined;
-    const rendered = await this.engine.renderWidgetWith(tenantId, actor, built.moduleId, mapping.type, mapping.descriptor, window);
+    const rendered = await this.engine.renderWidgetWith(tenantId, actor, built.moduleId, mapping.type, mapping.descriptor, window, incidentId);
     const fetchedAt = new Date().toISOString();
     if (rendered.error) {
       // source unavailable / empty window → honest "no-data"; anything else → failed

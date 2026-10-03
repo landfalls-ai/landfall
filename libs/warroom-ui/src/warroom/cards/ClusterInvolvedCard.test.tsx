@@ -48,4 +48,13 @@ describe('projectClusterRemovals', () => {
     ]);
     expect([...removals.entries()]).toEqual([[1, { by: 'Sam' }]]);
   });
+
+  it('names a MySQL agent, and Remove carries its integration', () => {
+    let removed: unknown[] = [];
+    const payload = { connectionId: 'orders', integrationId: 'mysql', cluster: 'orders prod', reason: 'person' as const };
+    const html = renderToStaticMarkup(<ClusterInvolvedCard payload={payload} onRemove={(...args) => void (removed = args)} />);
+    expect(html).toContain('MySQL orders prod is part of this investigation');
+    expect(html).toContain('its databases');
+    expect(removed).toEqual([]);
+  });
 });

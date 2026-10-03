@@ -29,7 +29,7 @@ describe('AgentTokenGuard', () => {
     const { context, req } = ctx({ authorization: `Bearer ${TOKEN}`, 'x-landfall-connection': 'prod-eu' });
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(mockResolve).toHaveBeenCalledWith(expect.anything(), hashAgentToken(TOKEN));
-    expect(req.agent).toEqual({ tenantId: T, connectionId: 'prod-eu', tokenId: 't1' });
+    expect(req.agent).toEqual({ tenantId: T, integrationId: 'kubernetes', connectionId: 'prod-eu', tokenId: 't1' });
     expect(req.tenantId).toBe(T);
   });
 

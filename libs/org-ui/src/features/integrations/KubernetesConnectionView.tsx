@@ -8,11 +8,13 @@
 // under react-dom/server in the unit test; `KubernetesConnection.tsx` wires the data.
 import React, { useState } from 'react';
 import { AgentMark, Button, SectionLabel, StatusDot } from '@landfall/warroom-ui';
-import type { ClusterAgentState, ClusterConnection, MintedAgentToken } from '../../api/kubernetes';
+import type { AgentKind, ClusterAgentState, ClusterConnection, MintedAgentToken } from '../../api/kubernetes';
 import { CopyField } from './CopyField';
 import { ProviderLogo } from './ProviderLogo';
 
 export interface KubernetesConnectionViewProps {
+  /** Which agent product this pane is for; `kubernetes` when absent. */
+  kind?: AgentKind;
   clusters: ClusterConnection[] | null;
   busy: boolean;
   error?: string | null;
@@ -54,6 +56,61 @@ const STATE_HELP: Record<ClusterAgentState, string> = {
   revoked: 'The token was revoked, so the agent is refused. Mint a new one to reconnect.',
 };
 
+/** The MySQL agent's published read-only user (its repository's docs/mysql-user.sql). */
+export const MYSQL_USER_SQL = `CREATE USER 'landfall'@'%' IDENTIFIED BY '<password>' REQUIRE SSL WITH MAX_USER_CONNECTIONS 10;
+GRANT PROCESS, REPLICATION CLIENT, REFERENCES ON *.* TO 'landfall'@'%';
+GRANT SELECT ON performance_schema.* TO 'landfall'@'%';
+GRANT SELECT, EXECUTE ON sys.* TO 'landfall'@'%';`;
+
+const MYSQL_STATE_HELP: Record<ClusterAgentState, string> = {
+  never: 'Mint a token and run the agent next to your databases. It reports in within a minute.',
+  connected: 'The agent heartbeats every 30 seconds. Nothing about your databases leaves your network unless an investigation involves them.',
+  degraded: 'The agent is heard from but reports a problem.',
+  unreachable: 'No heartbeat for over 90 seconds. Check that the agent is running and can reach Landfall.',
+  uninstalled: 'The agent deregistered when it was uninstalled.',
+  revoked: 'The token was revoked, so the agent is refused. Mint a new one to reconnect.',
+};
+
+const DATABASE_STATE: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }> = {
+  connected: { label: 'Connected', tone: 'success' },
+  degraded: { label: 'Degraded', tone: 'warning' },
+  'auth-failed': { label: 'Sign-in refused', tone: 'danger' },
+  unreachable: { label: 'Unreachable', tone: 'danger' },
+};
+
+const COPY: Record<AgentKind, { title: string; sub: string; logo: string; logoName: string; intro: string; list: string; add: string; field: string; placeholder: string; fieldHelp: string; note: string; bound: string }> = {
+  kubernetes: {
+    title: 'Kubernetes clusters',
+    sub: 'Telemetry · in-cluster agent',
+    logo: 'kubernetes',
+    logoName: 'Kubernetes cluster',
+    intro:
+      'A small read-only agent runs inside each cluster and dials out to Landfall; nothing in the cluster has to be reachable from outside. It answers questions only for an investigation the cluster is part of, from a fixed list of reads, and strips and redacts what it sends.',
+    list: 'Clusters',
+    add: 'Add a cluster',
+    field: 'Cluster name',
+    placeholder: 'prod-eu',
+    fieldHelp: 'How the room names this cluster. You get the install command next.',
+    note: 'Agents in a room reach a cluster only after someone adds it to that incident, and only through the fixed list of read-only queries.',
+    bound: 'cluster',
+  },
+  mysql: {
+    title: 'MySQL agents',
+    sub: 'Telemetry · standalone agent',
+    logo: 'mysql',
+    logoName: 'MySQL',
+    intro:
+      'A small read-only agent you run next to your databases dials out to Landfall; no database has to be reachable from outside, and its password never leaves your network. It answers questions only for an investigation the databases are part of: schema changes, errors, statement digests, sessions, locks and server metrics. Never a table row.',
+    list: 'Agents',
+    add: 'Add a MySQL agent',
+    field: 'Agent name',
+    placeholder: 'orders-prod',
+    fieldHelp: 'How the room names this agent and its databases. You get the run command next.',
+    note: 'Agents in a room reach a database only after someone adds it to that incident, and only through the fixed list of read-only queries.',
+    bound: 'agent',
+  },
+};
+
 /** "20 s ago", "4 min ago", "3 h ago". */
 export function heardAgo(lastSeenAt: string | undefined, nowMs: number): string {
   if (!lastSeenAt) return 'never';
@@ -65,6 +122,7 @@ export function heardAgo(lastSeenAt: string | undefined, nowMs: number): string 
 }
 
 function ClusterRow({ c, p }: { c: ClusterConnection; p: KubernetesConnectionViewProps }): React.ReactElement {
+  const kind = p.kind ?? 'kubernetes';
   const name = c.label ?? c.clusterName ?? c.connectionId;
   const facts = [
     c.agentVersion ? `agent ${c.agentVersion}` : '',
@@ -83,8 +141,25 @@ function ClusterRow({ c, p }: { c: ClusterConnection; p: KubernetesConnectionVie
       </div>
       {c.state !== 'never' && <div className="k8s-cluster-meta">Last heard from {heardAgo(c.lastSeenAt, p.nowMs)}</div>}
       {facts.length > 0 && <div className="k8s-cluster-facts">{facts.join(' · ')}</div>}
+      {c.databases && c.databases.length > 0 && (
+        <ul className="k8s-databases" data-testid={`cluster-databases-${c.connectionId}`}>
+          {c.databases.map((d) => {
+            const st = DATABASE_STATE[d.state] ?? { label: d.state, tone: 'neutral' as const };
+            return (
+              <li key={d.id}>
+                <span className="k8s-db-name">{d.id}</span>
+                <span className="integ-status">
+                  <StatusDot tone={st.tone} />
+                  {st.label}
+                </span>
+                {d.reason && <span className="k8s-db-reason">{d.reason}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <p className="k8s-cluster-help">
-        {STATE_HELP[c.state]}
+        {(kind === 'mysql' ? MYSQL_STATE_HELP : STATE_HELP)[c.state]}
         {c.state === 'degraded' && c.reason ? ` ${c.reason}` : ''}
       </p>
       {c.token.live && (
@@ -92,7 +167,7 @@ function ClusterRow({ c, p }: { c: ClusterConnection; p: KubernetesConnectionVie
           Token ending <span className="mono">{c.token.lastFour}</span>
           {c.token.boundTo ? (
             <>
-              , bound to cluster <span className="mono">{c.token.boundTo}</span>
+              , bound to {COPY[kind].bound} <span className="mono">{c.token.boundTo}</span>
             </>
           ) : (
             ', not used yet'
@@ -111,7 +186,7 @@ function ClusterRow({ c, p }: { c: ClusterConnection; p: KubernetesConnectionVie
         )}
         {c.token.live && c.token.boundTo && (
           <Button variant="ghost" small onClick={() => p.onRebind(c.connectionId)} disabled={p.busy}>
-            Re-bind to a rebuilt cluster
+            {kind === 'mysql' ? 'Re-bind to a new agent' : 'Re-bind to a rebuilt cluster'}
           </Button>
         )}
         <Button variant="ghost" small onClick={() => p.onRemove(c.connectionId)} disabled={p.busy}>
@@ -124,15 +199,17 @@ function ClusterRow({ c, p }: { c: ClusterConnection; p: KubernetesConnectionVie
 
 export function KubernetesConnectionView(p: KubernetesConnectionViewProps): React.ReactElement {
   const [name, setName] = useState('');
+  const kind = p.kind ?? 'kubernetes';
+  const copy = COPY[kind];
   const connected = (p.clusters ?? []).filter((c) => c.state === 'connected').length;
   const total = p.clusters?.length ?? 0;
   return (
-    <aside className="integ-detail" data-testid="kubernetes-connection">
+    <aside className="integ-detail" data-testid={kind === 'mysql' ? 'mysql-connection' : 'kubernetes-connection'}>
       <div className="integ-detail-head">
-        <ProviderLogo id="kubernetes" name="Kubernetes cluster" large />
+        <ProviderLogo id={copy.logo} name={copy.logoName} large />
         <div>
-          <div className="integ-detail-name">Kubernetes clusters</div>
-          <div className="integ-detail-sub">Telemetry · in-cluster agent</div>
+          <div className="integ-detail-name">{copy.title}</div>
+          <div className="integ-detail-sub">{copy.sub}</div>
         </div>
         <span className={`integ-status${connected > 0 ? ' integ-status--on' : ''}`} style={{ marginLeft: 'auto', fontSize: 11.5 }}>
           <StatusDot tone={connected > 0 ? 'success' : 'neutral'} />
@@ -140,9 +217,7 @@ export function KubernetesConnectionView(p: KubernetesConnectionViewProps): Reac
         </span>
       </div>
       <p className="integ-note" style={{ marginTop: 10 }}>
-        A small read-only agent runs inside each cluster and dials out to Landfall; nothing in the cluster has to be
-        reachable from outside. It answers questions only for an investigation the cluster is part of, from a fixed list of
-        reads, and strips and redacts what it sends.
+        {copy.intro}
       </p>
       {p.error && (
         <div className="integ-health integ-health--bad" role="alert" style={{ marginTop: 8, fontWeight: 400 }}>
@@ -152,12 +227,26 @@ export function KubernetesConnectionView(p: KubernetesConnectionViewProps): Reac
 
       {p.minted && (
         <div className="integ-section k8s-minted" data-testid="kubernetes-minted">
-          <SectionLabel>Install the agent</SectionLabel>
+          <SectionLabel>{kind === 'mysql' ? 'Run the agent' : 'Install the agent'}</SectionLabel>
           <p className="k8s-cluster-help">
             <b>Copy this now.</b> The token is shown once.
-            {p.minted.rotated ? ' The previous token keeps working for 24 hours, so you can update the cluster without a gap.' : ''}
+            {p.minted.rotated ? ` The previous token keeps working for 24 hours, so you can update the ${copy.bound} without a gap.` : ''}
           </p>
-          <CopyField label="Install command" value={p.minted.helmInstall} />
+          {kind === 'mysql' ? (
+            <>
+              <p className="k8s-cluster-help">
+                1. On each database, create the agent&apos;s read-only user (pick a password; it stays with you):
+              </p>
+              <CopyField label="Database user" value={MYSQL_USER_SQL} />
+              <p className="k8s-cluster-help">
+                2. Run the agent where it can reach the database, with the endpoint and that password filled in:
+              </p>
+              {p.minted.dockerRun && <CopyField label="Docker" value={p.minted.dockerRun} />}
+              <CopyField label="Or Kubernetes" value={p.minted.helmInstall} />
+            </>
+          ) : (
+            <CopyField label="Install command" value={p.minted.helmInstall} />
+          )}
           <div className="integ-actions" style={{ marginTop: 8 }}>
             <Button variant="outline" small onClick={p.onDismissMinted}>
               I have copied it
@@ -167,12 +256,12 @@ export function KubernetesConnectionView(p: KubernetesConnectionViewProps): Reac
       )}
 
       <div className="integ-section">
-        <SectionLabel>Clusters</SectionLabel>
+        <SectionLabel>{copy.list}</SectionLabel>
         {p.clusters === null ? (
           <p className="k8s-cluster-help">Loading…</p>
         ) : p.clusters.length === 0 ? (
           <p className="k8s-cluster-help" data-testid="kubernetes-empty">
-            No clusters yet.
+            {kind === 'mysql' ? 'No MySQL agents yet.' : 'No clusters yet.'}
           </p>
         ) : (
           <ul className="k8s-clusters">
@@ -191,31 +280,30 @@ export function KubernetesConnectionView(p: KubernetesConnectionViewProps): Reac
           setName('');
         }}
       >
-        <SectionLabel>Add a cluster</SectionLabel>
+        <SectionLabel>{copy.add}</SectionLabel>
         <div className="integ-form">
           <label htmlFor="k8s-cluster-name">
-            <span className="ds-field-label">Cluster name</span>
+            <span className="ds-field-label">{copy.field}</span>
             <input
               id="k8s-cluster-name"
               className="ds-input"
               value={name}
-              placeholder="prod-eu"
+              placeholder={copy.placeholder}
               maxLength={63}
               onChange={(e) => setName(e.target.value)}
             />
           </label>
-          <span className="integ-check-help">How the room names this cluster. You get the install command next.</span>
+          <span className="integ-check-help">{copy.fieldHelp}</span>
         </div>
         <div className="integ-actions">
           <Button type="submit" variant="primary" disabled={p.busy || !name.trim()}>
-            Add cluster
+            {kind === 'mysql' ? 'Add agent' : 'Add cluster'}
           </Button>
         </div>
       </form>
 
       <div className="integ-note">
-        <AgentMark /> Agents in a room reach a cluster only after someone adds it to that incident, and only through the
-        fixed list of read-only queries.
+        <AgentMark /> {copy.note}
       </div>
     </aside>
   );

@@ -388,7 +388,9 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
           return { error: kindNotDeclared(i.source, 'metrics', kindsOf(plugin.operations())) };
         }
         const filter = { ...(i.namespace ? { namespace: i.namespace } : {}), ...(i.match ? { match: i.match } : {}) };
-        return signals.invokeCanonical(i.source, 'metrics.list', ctx, () => plugin.metrics.list(filter, ctx), incidentId);
+        // An involvement-gated source (a cluster, a MySQL agent's databases) is read only for its
+        // incident, so the capability call carries it the way a raw invoke does.
+        return signals.invokeCanonical(i.source, 'metrics.list', ctx, () => plugin.metrics.list(filter, { ...ctx, incidentId }), incidentId);
       },
     },
     logs: {
@@ -408,7 +410,7 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
           return { error: kindNotDeclared(i.source, 'logs', kindsOf(plugin.operations())) };
         }
         const filter = { ...(i.prefix ? { prefix: i.prefix } : {}), ...(i.label ? { label: i.label } : {}) };
-        return signals.invokeCanonical(i.source, 'logs.streams', ctx, () => plugin.logs.streams(filter, ctx), incidentId);
+        return signals.invokeCanonical(i.source, 'logs.streams', ctx, () => plugin.logs.streams(filter, { ...ctx, incidentId }), incidentId);
       },
     },
   };

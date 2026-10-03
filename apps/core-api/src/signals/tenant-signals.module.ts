@@ -34,6 +34,7 @@ import {
   DatadogSourceFactory,
   // specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent.
   KubernetesSourceFactory,
+  MysqlSourceFactory,
   type AgentRelay,
   FakeSourceFactory,
   GithubSourceFactory,
@@ -117,7 +118,8 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     .register(new CortexXdrSourceFactory())
     // specs/20261003-020000-k8s-cluster-agent: read through the agent relay, only for incidents
     // the cluster is involved in (same position/order as default-factories.ts).
-    .register(new KubernetesSourceFactory());
+    .register(new KubernetesSourceFactory())
+    .register(new MysqlSourceFactory());
 }
 
 @Module({

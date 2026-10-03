@@ -23,7 +23,7 @@ function build(opts: { involved?: string[]; state?: AgentView['state'] } = {}) {
   } as unknown as AgentLivenessStore;
   const involvement: ClusterInvolvementPort = {
     involved: async () =>
-      new Map((opts.involved ?? ['prod-eu']).map((c): [string, LiveClusterInvolvement] => [c, { connectionId: c, cluster: c, reason: 'person', seq: 1 }])),
+      new Map((opts.involved ?? ['prod-eu']).map((c): [string, LiveClusterInvolvement] => [`kubernetes/${c}`, { connectionId: c, integrationId: 'kubernetes', cluster: c, reason: 'person', seq: 1 }])),
   };
   return { relay: new AgentRelayService(queue, liveness, involvement), queue };
 }
@@ -44,7 +44,7 @@ describe('AgentRelayService', () => {
     expect(await relay.invoke(req({ incidentId: undefined }))).toMatchObject({ ok: false, code: 'cluster-not-involved' });
     expect(await relay.invoke(req())).toMatchObject({ ok: false, code: 'cluster-not-involved' });
     expect(await build({ state: 'unreachable' }).relay.invoke(req())).toMatchObject({ ok: false, code: 'agent-not-connected' });
-    expect(await queue.take(T, 'prod-eu')).toEqual([]);
+    expect(await queue.take(T, 'kubernetes/prod-eu')).toEqual([]);
   });
 
   it('queues a job with an opaque incident ref and returns the agent answer', async () => {
@@ -53,10 +53,10 @@ describe('AgentRelayService', () => {
     let jobs: Awaited<ReturnType<typeof queue.take>> = [];
     for (let i = 0; i < 50 && jobs.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 5));
-      jobs = await queue.take(T, 'prod-eu');
+      jobs = await queue.take(T, 'kubernetes/prod-eu');
     }
     expect(jobs).toHaveLength(1);
-    expect(jobs[0]).toMatchObject({ operation: 'k8s.events', params: { namespace: 'shop' }, incidentRef: incidentRefFor(T, 'prod-eu', INC) });
+    expect(jobs[0]).toMatchObject({ operation: 'k8s.events', params: { namespace: 'shop' }, incidentRef: incidentRefFor(T, 'kubernetes/prod-eu', INC) });
     expect(jobs[0].incidentRef).not.toContain(INC);
     expect(jobs[0].incidentRef).toMatch(/^[0-9a-f]{16}$/);
     await queue.storeResult(jobs[0].jobId, JSON.stringify({ raw: { events: [] }, fetchedAt: '2026-10-03T12:00:00Z' }));

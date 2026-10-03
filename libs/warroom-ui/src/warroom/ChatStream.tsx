@@ -577,11 +577,13 @@ export function projectClusterRemovals(events: readonly IncidentEvent[]): Map<nu
     const p = (e.payload ?? {}) as Record<string, unknown>;
     const connectionId = typeof p.connectionId === 'string' ? p.connectionId : undefined;
     if (!connectionId) continue;
-    if (e.type === 'cluster.involved' && !live.has(connectionId)) live.set(connectionId, e.seq as number);
+    // A MySQL agent and a cluster may share a connection id; absent means a cluster.
+    const key = `${typeof p.integrationId === 'string' ? p.integrationId : 'kubernetes'}/${connectionId}`;
+    if (e.type === 'cluster.involved' && !live.has(key)) live.set(key, e.seq as number);
     if (e.type === 'cluster.uninvolved') {
-      const seq = live.get(connectionId);
+      const seq = live.get(key);
       if (seq === undefined) continue;
-      live.delete(connectionId);
+      live.delete(key);
       out.set(seq, typeof p.displayName === 'string' ? { by: p.displayName } : {});
     }
   }
@@ -956,7 +958,7 @@ export function ChatStream({
     clusterRemovals,
     onRemoveCluster:
       !readOnly && slug && incident && incidentOpen !== false
-        ? (connectionId: string) => uninvolveCluster(slug, incident, connectionId)
+        ? (connectionId: string, integrationId?: string) => uninvolveCluster(slug, incident, connectionId, integrationId)
         : undefined,
   };
 

@@ -176,6 +176,22 @@ export function DocsIndex(): React.ReactElement {
             Create a scoped API key in Coralogix and connect it to your Landfall organization.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/kubernetes">
+          <div className="dc-cap">Integrations · Agent</div>
+          <div className="dc-title">Kubernetes</div>
+          <div className="dc-desc">
+            Install the Landfall agent in a cluster with one Helm command. It dials out, never needs
+            to be reachable, and answers only for incidents the cluster is part of.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/mysql">
+          <div className="dc-cap">Integrations · Agent</div>
+          <div className="dc-title">MySQL</div>
+          <div className="dc-desc">
+            Run the Landfall MySQL agent next to your databases. Schema changes, errors and locks,
+            with a read-only user whose password stays with you.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/datadog">
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">Datadog</div>

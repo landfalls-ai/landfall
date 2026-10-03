@@ -664,7 +664,7 @@ export class ChatReactionService implements OnModuleInit {
       // real outcome threads back to add_widget/check_widget_status.
       widget: (w: AgentWidgetSpec) =>
         this.widgetBuild
-          .buildAndRender(tenantId, ctx.scope, w, (type, payload) => this.appendOcc(slug, incidentId, type, payload), AGENT_ACTOR)
+          .buildAndRender(tenantId, ctx.scope, w, (type, payload) => this.appendOcc(slug, incidentId, type, payload), AGENT_ACTOR, incidentId)
           .catch((err: Error) => {
             this.logger.warn(`chat widget build failed: ${err.message}`);
             return { ok: false, stage: 'build' as const, error: err.message };

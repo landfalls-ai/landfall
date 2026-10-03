@@ -41,8 +41,8 @@ describe('cluster events', () => {
 
   it('folds involvement per connection, in seq order', () => {
     const live = foldClusterInvolvement([uninvolved(5, 'a'), involved(1, 'a'), involved(2, 'b'), involved(3, 'b', 'match')]);
-    expect([...live.keys()]).toEqual(['b']);
-    expect(live.get('b')).toEqual({ connectionId: 'b', cluster: 'b', reason: 'person', seq: 2 });
+    expect([...live.keys()]).toEqual(['kubernetes/b']);
+    expect(live.get('kubernetes/b')).toEqual({ connectionId: 'b', integrationId: 'kubernetes', cluster: 'b', reason: 'person', seq: 2 });
   });
 
   it('a cluster added again after a removal is live again; malformed rows are skipped', () => {
@@ -52,7 +52,20 @@ describe('cluster events', () => {
       { seq: 3, type: 'cluster.involved', payload: { cluster: 'no connection' } },
       { seq: BigInt(4), type: 'cluster.involved', payload: { connectionId: 'a', cluster: 'a', reason: 'person' } },
     ]);
-    expect(live.get('a')?.seq).toBe(4);
+    expect(live.get('kubernetes/a')?.seq).toBe(4);
     expect(live.size).toBe(1);
+  });
+
+  // specs/20261003-030000-mysql-signals: a MySQL agent and a cluster may share a connection id;
+  // they are folded apart, and an event without integrationId is a cluster's.
+  it('folds per integration and connection', () => {
+    const live = foldClusterInvolvement([
+      { seq: 1, type: 'cluster.involved', payload: { connectionId: 'orders', cluster: 'orders', reason: 'person' } },
+      { seq: 2, type: 'cluster.involved', payload: { connectionId: 'orders', integrationId: 'mysql', cluster: 'orders prod', reason: 'person' } },
+      { seq: 3, type: 'cluster.uninvolved', payload: { connectionId: 'orders' } },
+    ]);
+    expect([...live.keys()]).toEqual(['mysql/orders']);
+    expect(live.get('mysql/orders')).toMatchObject({ integrationId: 'mysql', cluster: 'orders prod' });
+    expect(ClusterInvolvedPayloadSchema.safeParse({ connectionId: 'p', integrationId: 'postgres', cluster: 'x', reason: 'person' }).success).toBe(false);
   });
 });

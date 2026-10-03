@@ -49,6 +49,7 @@ describe('pluggable-core US4 — telemetry sources are factories, not per-source
       'cortex-xdr',
       // specs/20261003-020000-k8s-cluster-agent: a cluster read through its agent, involvement-gated.
       'kubernetes',
+      'mysql',
     ]);
   });
 

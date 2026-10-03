@@ -15,6 +15,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { PrismaService, isUndefinedFunction, withTenant } from '@landfall/persistence';
 import { IntegrationStaleNotifier } from '../integrations/integration-stale-notifier';
+import { AGENT_INTEGRATION_IDS, AGENT_PRODUCT, isAgentIntegrationId } from './agent-integrations';
 import { AgentLivenessStore } from './agent-liveness';
 import { errorMessage } from '../common/error-message';
 
@@ -54,7 +55,7 @@ export class ClusterAgentSweepJob implements ScheduledJob {
       if (!isUndefinedFunction(error)) throw error;
       // A `db push` schema (local, CI): superuser, so the direct read is correct there.
       const rows = await this.prisma.integrationConfig.findMany({
-        where: { integrationId: 'kubernetes', agentState: { in: ['connected', 'degraded'] } },
+        where: { integrationId: { in: [...AGENT_INTEGRATION_IDS] }, agentState: { in: ['connected', 'degraded'] } },
         select: { tenantId: true },
         distinct: ['tenantId'],
       });
@@ -67,25 +68,27 @@ export class ClusterAgentSweepJob implements ScheduledJob {
     const { org, rows } = await withTenant(this.prisma, tenantId, async (tx) => ({
       org: await tx.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }),
       rows: await tx.integrationConfig.findMany({
-        where: { tenantId, integrationId: 'kubernetes', agentState: { in: ['connected', 'degraded'] } },
-        select: { connectionId: true, label: true },
+        where: { tenantId, integrationId: { in: [...AGENT_INTEGRATION_IDS] }, agentState: { in: ['connected', 'degraded'] } },
+        select: { integrationId: true, connectionId: true, label: true },
       }),
     }));
     const moved: string[] = [];
     for (const row of rows) {
-      const view = await this.liveness.view(tenantId, row.connectionId, nowMs);
+      if (!isAgentIntegrationId(row.integrationId)) continue;
+      const integrationId = row.integrationId;
+      const view = await this.liveness.view(tenantId, integrationId, row.connectionId, nowMs);
       if (view?.state !== 'unreachable') continue;
-      if (!(await this.liveness.markUnreachable(tenantId, row.connectionId))) continue;
+      if (!(await this.liveness.markUnreachable(tenantId, integrationId, row.connectionId))) continue;
       moved.push(row.connectionId);
       if (org) {
         await this.notifier.notify({
           slug: org.slug,
           tenantId,
-          integrationId: 'kubernetes',
+          integrationId,
           connectionId: row.connectionId,
-          providerName: 'Kubernetes cluster',
+          providerName: integrationId === 'mysql' ? 'MySQL' : 'Kubernetes cluster',
           connectionName: row.label ?? row.connectionId,
-          detail: `no heartbeat from the cluster agent since ${view.lastSeenAt ?? 'it registered'}. Check that its pod is running and can reach Landfall.`,
+          detail: `no heartbeat from the ${AGENT_PRODUCT[integrationId]} since ${view.lastSeenAt ?? 'it registered'}. Check that it is running and can reach Landfall.`,
         });
       }
     }

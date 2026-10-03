@@ -18,9 +18,9 @@
 import { ConflictException, GoneException, HttpException, Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { AGENT_JOB_QUEUE, type AgentJob, type AgentJobQueue } from '../kv/agent-job-queue';
-import { AGENT_HEARTBEAT_SECONDS, AGENT_POLL_SECONDS, AgentLivenessStore, type AgentMeta } from './agent-liveness';
+import { AGENT_HEARTBEAT_SECONDS, AGENT_POLL_SECONDS, AgentLivenessStore, type AgentMeta, type AgentTarget } from './agent-liveness';
 import type { AgentPrincipal } from './agent-token.guard';
-import { KUBERNETES_OPERATION_IDS } from '@landfall/signals';
+import { AGENT_MODULE, AGENT_OPERATION_IDS, AGENT_PRODUCT, agentScopeKey } from './agent-integrations';
 import {
   MIN_AGENT_VERSION,
   versionBelow,
@@ -112,17 +112,20 @@ export class AgentProtocolService {
         ...(body.kubernetes?.version ? { version: body.kubernetes.version } : {}),
         ...(body.kubernetes?.nodeCount !== undefined ? { nodeCount: body.kubernetes.nodeCount } : {}),
       },
-      // Only operation ids from the server's own closed list are kept: a registration cannot
-      // widen what the catalog will advertise.
-      modules: body.modules.map((m) => ({
-        name: m.name,
-        operations: m.capabilities.operations.map((o) => o.id).filter((id) => m.name !== 'kubernetes' || KUBERNETES_OPERATION_IDS.has(id)),
-        logs: m.capabilities.logs === true,
-        nodeComponent: m.capabilities.nodeComponent === true,
-      })),
+      // Only the integration's own module, and only operation ids from the server's own closed
+      // list for it, are kept: a registration cannot widen what the catalog will advertise,
+      // and a MySQL agent's token cannot register a Kubernetes module (or the reverse).
+      modules: body.modules
+        .filter((m) => m.name === AGENT_MODULE[agent.integrationId])
+        .map((m) => ({
+          name: m.name,
+          operations: m.capabilities.operations.map((o) => o.id).filter((id) => AGENT_OPERATION_IDS[agent.integrationId].has(id)),
+          logs: m.capabilities.logs === true,
+          nodeComponent: m.capabilities.nodeComponent === true,
+        })),
       registeredAt: now.toISOString(),
     };
-    await this.liveness.registered(agent.tenantId, agent.connectionId, meta, now);
+    await this.liveness.registered(agent.tenantId, agent.integrationId, agent.connectionId, meta, now);
     return {
       connectionId: agent.connectionId,
       heartbeatSeconds: AGENT_HEARTBEAT_SECONDS,
@@ -134,12 +137,18 @@ export class AgentProtocolService {
 
   async heartbeat(agent: AgentPrincipal, body: HeartbeatBody, now = new Date()): Promise<{ configVersion: number }> {
     await this.assertRegistered(agent);
+    const module = AGENT_MODULE[agent.integrationId];
+    const targets: AgentTarget[] = (body.modules ?? [])
+      .filter((m) => m.name === module)
+      .flatMap((m) => m.targets.map((t) => ({ module: m.name, id: t.id, state: t.state, ...(t.reason ? { reason: t.reason } : {}) })));
     await this.liveness.heartbeat(
       agent.tenantId,
+      agent.integrationId,
       agent.connectionId,
       { status: body.health.status, ...(body.health.reason ? { reason: body.health.reason } : {}) },
       body.kubernetes?.nodeCount,
       now,
+      body.modules ? targets : undefined,
     );
     return { configVersion: AGENT_CONFIG_VERSION };
   }
@@ -163,7 +172,7 @@ export class AgentProtocolService {
 
     let wake: () => void = () => undefined;
     let woken = false;
-    const unsubscribe = await this.queue.onWake(agent.tenantId, agent.connectionId, () => {
+    const unsubscribe = await this.queue.onWake(agent.tenantId, agentScopeKey(agent.integrationId, agent.connectionId), () => {
       woken = true;
       wake();
     });
@@ -172,7 +181,7 @@ export class AgentProtocolService {
       for (;;) {
         if (abort.aborted) return answer([]);
         woken = false;
-        const jobs = await this.queue.take(agent.tenantId, agent.connectionId);
+        const jobs = await this.queue.take(agent.tenantId, agentScopeKey(agent.integrationId, agent.connectionId));
         if (jobs.length > 0) return answer(jobs);
         const remaining = deadline - Date.now();
         if (remaining <= 0) return answer([]);
@@ -195,7 +204,7 @@ export class AgentProtocolService {
   matches(agent: AgentPrincipal, body: MatchesBody): { accepted: number[]; refused: Array<{ index: number; reason: string }> } {
     // Offers arrive in milestone 2. Until then nothing was offered, so nothing can match.
     if (body.matches.length > 0) {
-      this.logger.log(`cluster agent ${agent.connectionId} reported ${body.matches.length} match(es) for an offer never made; refused`);
+      this.logger.log(`${AGENT_PRODUCT[agent.integrationId]} ${agent.connectionId} reported ${body.matches.length} match(es) for an offer never made; refused`);
     }
     return { accepted: [], refused: body.matches.map((_, index) => ({ index, reason: 'not-offered' })) };
   }
@@ -203,7 +212,7 @@ export class AgentProtocolService {
   async result(agent: AgentPrincipal, jobId: string, body: ResultBody, now = Date.now()): Promise<{ ok: true }> {
     const job = await this.queue.job(jobId);
     // An unknown job, another connection's job and a late answer are the same answer: gone.
-    if (!job || job.tenantId !== agent.tenantId || job.connectionId !== agent.connectionId || Date.parse(job.deadlineAt) <= now) {
+    if (!job || job.tenantId !== agent.tenantId || job.connectionId !== agentScopeKey(agent.integrationId, agent.connectionId) || Date.parse(job.deadlineAt) <= now) {
       throw new GoneException({ error: 'gone' });
     }
     if (await this.queue.hasResult(jobId)) return { ok: true };
@@ -212,8 +221,8 @@ export class AgentProtocolService {
   }
 
   async deregister(agent: AgentPrincipal, body: DeregisterBody): Promise<{ ok: true }> {
-    this.logger.log(`cluster agent ${agent.connectionId} deregistered (${body.reason ?? 'no reason'})`);
-    await this.liveness.deregistered(agent.tenantId, agent.connectionId);
+    this.logger.log(`${AGENT_PRODUCT[agent.integrationId]} ${agent.connectionId} deregistered (${body.reason ?? 'no reason'})`);
+    await this.liveness.deregistered(agent.tenantId, agent.integrationId, agent.connectionId);
     return { ok: true };
   }
 
@@ -229,7 +238,7 @@ export class AgentProtocolService {
       tx.integrationAgentToken.findFirst({ where: { id: agent.tokenId, tenantId: agent.tenantId }, select: { boundIdentity: true } }),
     );
     if (!row?.boundIdentity) throw new ConflictException({ error: 'not-registered' });
-    const live = await this.liveness.record(agent.tenantId, agent.connectionId);
+    const live = await this.liveness.record(agent.tenantId, agent.integrationId, agent.connectionId);
     if (live?.state === 'uninstalled') throw new ConflictException({ error: 'not-registered' });
   }
 }

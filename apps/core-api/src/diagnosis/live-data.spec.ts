@@ -632,6 +632,22 @@ describe('kind-based discovery ports (20260906-204144-data-source-sdk, T034)', (
     expect((result.raw as { streams: Array<{ name: string }> }).streams.map((s) => s.name)).toEqual(['edge-proxy']);
   });
 
+  // specs/20261003-030000-mysql-signals: an involvement-gated source (a cluster, a MySQL agent's
+  // databases) is read only for its incident, so the plugin's own canonical call must carry it.
+  // Found live: Beacon's metrics.list on an involved cluster was refused as "names no incident".
+  it('hands the incident to the plugin on a canonical call, not only to the audit', async () => {
+    const seen: TenantContext[] = [];
+    const recording = new FakeKindSource({ seed: 'ctx' });
+    const original = recording.metrics.list.bind(recording.metrics);
+    recording.metrics.list = async (filter, ctx) => {
+      seen.push(ctx);
+      return original(filter, ctx);
+    };
+    const signals = kindSignalsDouble([FAKE], recording);
+    await buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID).metrics.list(null, { source: 'fake' });
+    expect(seen[0]?.incidentId).toBe(INCIDENT_ID);
+  });
+
   it('refuses with kind-not-declared, naming the catalog kinds, when the plugin has no capability for the kind', async () => {
     const changesOnly: SourcePlugin = {
       source: 'github',

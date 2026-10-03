@@ -69,12 +69,19 @@ export async function detachContext(slug: string, incident: string, attachedSeq:
 // room says so (`cluster.involved`); a person can add one or take it out. Both append to
 // the timeline as the member, server-side.
 
-export async function involveCluster(slug: string, incident: string, connectionId: string): Promise<TimelineEvent> {
-  return fetchJson<TimelineEvent>(`${incidentPath(slug, incident)}/clusters/${encodeURIComponent(connectionId)}/involve`, { method: 'POST' });
+/** `integrationId` names the agent product: absent or `kubernetes` for a cluster, `mysql` for a MySQL agent. */
+function agentPath(slug: string, incident: string, connectionId: string, integrationId?: string): string {
+  return integrationId && integrationId !== 'kubernetes'
+    ? `${incidentPath(slug, incident)}/agents/${encodeURIComponent(integrationId)}/${encodeURIComponent(connectionId)}`
+    : `${incidentPath(slug, incident)}/clusters/${encodeURIComponent(connectionId)}`;
 }
 
-export async function uninvolveCluster(slug: string, incident: string, connectionId: string): Promise<TimelineEvent> {
-  return fetchJson<TimelineEvent>(`${incidentPath(slug, incident)}/clusters/${encodeURIComponent(connectionId)}/uninvolve`, { method: 'POST' });
+export async function involveCluster(slug: string, incident: string, connectionId: string, integrationId?: string): Promise<TimelineEvent> {
+  return fetchJson<TimelineEvent>(`${agentPath(slug, incident, connectionId, integrationId)}/involve`, { method: 'POST' });
+}
+
+export async function uninvolveCluster(slug: string, incident: string, connectionId: string, integrationId?: string): Promise<TimelineEvent> {
+  return fetchJson<TimelineEvent>(`${agentPath(slug, incident, connectionId, integrationId)}/uninvolve`, { method: 'POST' });
 }
 
 /** One element of the organization's architecture map, as the `+` menu and
