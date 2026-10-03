@@ -34,6 +34,11 @@ import { AwsRoleDraftService } from './aws-role-draft.service';
 // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state, a leaf
 // module (PrismaService only) so this import cannot close a cycle.
 import { SourceInstallModule } from '../marketplace/source-install.module';
+// specs/20261003-020000-k8s-cluster-agent: the cluster agents' liveness (the kubernetes
+// adapter's verify reads it) and the shared stale-integration mail. The core module is a
+// leaf, so this import cannot close a cycle.
+import { ClusterAgentCoreModule } from '../cluster-agents/cluster-agent-core.module';
+import { IntegrationStaleNotifier } from './integration-stale-notifier';
 
 @Module({
   // Feature 20260818-202035 (US5, T032): IncidentsModule is a safe, direct
@@ -53,7 +58,7 @@ import { SourceInstallModule } from '../marketplace/source-install.module';
   // module) instead of going through SignalsService/TenantPluginRegistry.
   // Pluggable-core T029: SecretsBackend comes from the ONE SecretsModule
   // binding (shared with TenantIdpModule) instead of a module-local factory.
-  imports: [IncidentsModule, SecretsModule, SourceInstallModule, AuditModule],
+  imports: [IncidentsModule, SecretsModule, SourceInstallModule, AuditModule, ClusterAgentCoreModule],
   // Feature 20260818 (T013): GithubInstallationController is a SEPARATE
   // controller from IntegrationsController — it is deliberately NOT under
   // `@Controller('o/:slug/integrations')` because its callback route
@@ -78,6 +83,7 @@ import { SourceInstallModule } from '../marketplace/source-install.module';
     // existing chain, so that import would close a cycle. The service is a
     // stateless transport over the global AppConfigService.
     MailerService,
+    IntegrationStaleNotifier,
     { provide: CONFIG_STORE, useClass: PrismaConfigStore },
     // Feature 046: AWS is now a configurable provider like any other. The adapter
     // is a provider (not a `new` in the service) because the signals path also
@@ -123,6 +129,6 @@ import { SourceInstallModule } from '../marketplace/source-install.module';
   // resolve a tenant's own credentials. This is the import that replaces
   // `createPluginRegistry({ aws: config.aws })` — configuration comes from the
   // organization's stored connections, never from process env (FR-028).
-  exports: [IntegrationsService, CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter],
+  exports: [IntegrationsService, CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter, IntegrationStaleNotifier],
 })
 export class IntegrationsModule {}

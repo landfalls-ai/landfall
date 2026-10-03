@@ -79,6 +79,7 @@ import {
   SourceConfigError,
   SourcePluginFactoryRegistry,
   type FactoryDeps,
+  type AgentRelay,
 } from '@landfall/signals';
 import { SourceInstallService } from '../marketplace/source-install.service';
 import { VendorStatusEntitlementService } from '../vendor-status/vendor-status-entitlement.service';
@@ -321,6 +322,9 @@ export class TenantCredentialResolver {
     // tenant: on a multi-tenant cloud a private address is the platform's own
     // network, so only listed organizations, to listed ranges, may use it.
     private readonly privateHttpPolicy?: PrivateHttpDeploymentPolicy,
+    // specs/20261003-020000-k8s-cluster-agent (S6): the hand-off to a cluster's agent, for the
+    // `kubernetes` factory. Optional like everything above: absent, that factory refuses.
+    private readonly agentRelay?: AgentRelay,
   ) {}
 
   private static key(
@@ -569,6 +573,7 @@ export class TenantCredentialResolver {
       remoteInsecureAllowed:
         this.nodeEnv !== 'production' || this.plainHttpPrivateOptIn(tenantId, source, nonSecrets),
       ...(this.vendorStatusStore ? { vendorStatusStore: this.vendorStatusStore } : {}),
+      ...(this.agentRelay ? { agentRelay: this.agentRelay } : {}),
       ...(() => {
         const fetchImpl = this.guardedFetchFor(source, nonSecrets, tenantId);
         return fetchImpl ? { fetchImpl } : {};
@@ -829,7 +834,13 @@ export class TenantCredentialResolver {
     const secrets = entry.secrets as Record<string, string>;
     let registry: PluginRegistry;
     try {
-      const plugin = await factory.buildFrom(nonSecrets, secrets, deps, { accountId });
+      // The resolved connection rides along for a plugin that must name its own connection
+      // at read time (kubernetes: which cluster's agent); every other factory ignores it.
+      const plugin = await factory.buildFrom(nonSecrets, secrets, deps, {
+        accountId,
+        tenantId,
+        connectionId: resolvedConnectionId,
+      });
       registry = new PluginRegistry();
       registry.register(plugin);
     } catch (e) {

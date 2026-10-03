@@ -41,6 +41,8 @@ import { VoiceModule } from '../voice/voice.module';
 import { ArchitectureMapModule } from '../architecture-map/architecture-map.module';
 import { VendorStatusModule } from '../vendor-status/vendor-status.module';
 import { HeartbeatSweepModule } from '../heartbeat-sweep/heartbeat-sweep.module';
+// specs/20261003-020000-k8s-cluster-agent (S5): the cluster agent liveness sweep (`sweeps`).
+import { ClusterAgentsModule } from '../cluster-agents/cluster-agents.module';
 import { PracticeModule } from '../practice/practice.module';
 import { BuzzModule } from '../buzz/buzz.module';
 import { PostmortemsModule } from '../postmortems/postmortems.module';
@@ -122,6 +124,9 @@ import { MappingPassConsumerService } from './mapping-pass.consumer';
     // needs to exist here for the `sweeps` role to run it — same dual-import pattern as
     // VendorStatusModule immediately above.
     HeartbeatSweepModule,
+    // specs/20261003-020000-k8s-cluster-agent (S5): marks a silent cluster agent Unreachable
+    // and tells admins once. Its routes mount here too (the recorded controllers deviation).
+    ClusterAgentsModule,
     // Demo sandbox (specs/20261002-124029-practice-rooms): `PracticeTickJob`
     // (`ownedBy: 'sweeps'`) advances every demo run's simulation and ends abandoned
     // ones. It needs to exist here for the `sweeps` role to run it: same dual-import

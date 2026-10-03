@@ -97,6 +97,10 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   // pattern like every other row: the allow-list routes, the controller
   // validates (a non-integer seq is a 400 there, not a silent proxy miss).
   row('DELETE', `${I}/context/attachments/${ID}`, 'ok', 'warroom.ts'),
+  // specs/20261003-020000-k8s-cluster-agent (S9): a person adds a Kubernetes cluster to the
+  // investigation or takes it out. Server-side the route refuses an edge or guest principal
+  // (a person's call), so a panel viewer reaches it only as the member they are.
+  row('POST', `${I}/clusters/${ID}/(?:involve|uninvolve)`, 'ok', 'warroom.ts'),
   // A paste becomes an incident artifact (FR-014); the GET rows are above.
   row('POST', `${I}/artifacts`, 'ok', 'artifacts.ts'),
   row('GET', `${I}/artifacts`, 'ok', 'warroom.ts'),
@@ -219,6 +223,12 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `/o/${SLUG}/integrations/${ID}/(?:configure|health-check)`, '401', 'integrations.ts'),
   row('PATCH', `/o/${SLUG}/integrations/${ID}/connections/${ID}/config`, '401', 'integrations.ts'),
   row('DELETE', `/o/${SLUG}/integrations/${ID}/connections/${ID}`, '401', 'integrations.ts'),
+  // specs/20261003-020000-k8s-cluster-agent (S2/S3): cluster connections and their agent
+  // tokens. Admin-only server-side; the mint answer carries the token once, to the admin.
+  row('GET', `/o/${SLUG}/integrations/kubernetes/clusters`, '401', 'kubernetes.ts'),
+  row('POST', `/o/${SLUG}/integrations/kubernetes/connections`, '401', 'kubernetes.ts'),
+  row('POST', `/o/${SLUG}/integrations/kubernetes/connections/${ID}/agent-token(?:/rebind)?`, '401', 'kubernetes.ts'),
+  row('DELETE', `/o/${SLUG}/integrations/kubernetes/connections/${ID}/agent-token`, '401', 'kubernetes.ts'),
   row('GET', `/o/${SLUG}/invitations`, '401', 'invitations.ts'),
   row('POST', `/o/${SLUG}/invitations`, '401', 'invitations.ts'),
   row('DELETE', `/o/${SLUG}/invitations/${ID}`, '401', 'invitations.ts'),

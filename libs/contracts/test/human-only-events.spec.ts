@@ -35,6 +35,8 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
         // re-declare, and the declarer's name is the server's to stamp)
         'severity.changed',
         'incident.opened',
+        // specs/20261003-020000-k8s-cluster-agent: taking a cluster out of the investigation
+        'cluster.uninvolved',
       ].sort(),
     );
   });
@@ -57,7 +59,15 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
 // and the severity it proposed are Landfall's own record, never a client's.
 describe('SERVER_ONLY_EVENT_TYPES', () => {
   it("names the trigger's alert, its severity proposal, the two room markers and what the memory learned, and nothing else", () => {
-    expect([...SERVER_ONLY_EVENT_TYPES].sort()).toEqual(['demo.marked', 'incident.triggered', 'memory.learned', 'selfmon.marked', 'severity.proposed']);
+    expect([...SERVER_ONLY_EVENT_TYPES].sort()).toEqual([
+      // specs/20261003-020000-k8s-cluster-agent: only Landfall says a cluster is part of a room
+      'cluster.involved',
+      'demo.marked',
+      'incident.triggered',
+      'memory.learned',
+      'selfmon.marked',
+      'severity.proposed',
+    ]);
   });
   // specs/20261002-124029-practice-rooms (FR-029): only the product marks a room as
   // a demo (or as self-monitoring); a member or an agent posting one is refused.

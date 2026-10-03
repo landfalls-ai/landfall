@@ -124,6 +124,12 @@ export const HUMAN_ONLY_EVENT_TYPES = [
   // the client sent. The server's own declaration at create time is written
   // in-process (`IncidentsService.create`), not through this route.
   'incident.opened',
+  // specs/20261003-020000-k8s-cluster-agent (S9): taking a Kubernetes cluster out
+  // of the investigation is the people's call. Appended only through
+  // POST .../clusters/:connectionId/uninvolve (the generic route refuses it, like
+  // context.attached), with the member's display name stamped. Payload schema:
+  // `./cluster-events.ts`.
+  'cluster.uninvolved',
 ] as const;
 export type HumanOnlyEventType = (typeof HUMAN_ONLY_EVENT_TYPES)[number];
 export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
@@ -167,6 +173,13 @@ export const SERVER_ONLY_EVENT_TYPES = [
   // that links to beliefs. A client that could post one could point that card
   // at lessons nobody learned, so it is refused on the public route.
   'memory.learned',
+  // specs/20261003-020000-k8s-cluster-agent (S9): a Kubernetes cluster is part of
+  // this investigation, and from then on (until `cluster.uninvolved` or the
+  // incident resolving) its agent can be queried for this incident. Landfall
+  // appends it in-process: a person adding the cluster, and in milestone 2 an
+  // offered hint the server matched. A client that could post one could make any
+  // cluster queryable in any room, so it is refused on the public route.
+  'cluster.involved',
 ] as const;
 export type ServerOnlyEventType = (typeof SERVER_ONLY_EVENT_TYPES)[number];
 export function isServerOnlyEventType(type: string): type is ServerOnlyEventType {

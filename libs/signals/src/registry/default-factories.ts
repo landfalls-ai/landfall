@@ -32,6 +32,9 @@ import { FakeSourceFactory } from '../plugins/fake/factory';
 // specs/20260825-vendor-status-watch: registered unconditionally, same as Remote/Fake above —
 // harmless when no tenant has a connection (research.md R3).
 import { VendorStatusSourceFactory } from '../plugins/vendor-status/factory';
+// specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent, read
+// through the agent relay and only for incidents the cluster is involved in.
+import { KubernetesSourceFactory } from '../plugins/kubernetes/factory';
 import { SourcePluginFactoryRegistry } from './factory-registry';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,6 +60,7 @@ export function defaultSourceFactories(): Array<SourcePluginFactory<any>> {
     new FakeSourceFactory(),
     new VendorStatusSourceFactory(),
     new CortexXdrSourceFactory(),
+    new KubernetesSourceFactory(),
   ];
 }
 

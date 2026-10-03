@@ -35,6 +35,8 @@ export * from './demo';
 export * from './governanceSettings';
 export * from './guestJoin';
 export * from './integrations';
+// specs/20261003-020000-k8s-cluster-agent: cluster connections and their agent tokens.
+export * from './kubernetes';
 export * from './invitations';
 export * from './learning';
 export * from './maintenance-windows';

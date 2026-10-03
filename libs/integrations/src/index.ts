@@ -63,6 +63,9 @@ export * from './vendor-status-adapter';
 // 20260906-204144-data-source-sdk (research R6): the generic remote source, any service that
 // implements the Landfall Source Protocol over HTTP or gRPC, connected by URL.
 export * from './remote-source-adapter';
+// specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent. No
+// credential in the wizard; verify reads the agent's liveness, never probes.
+export * from './kubernetes-adapter';
 // The per-connection "plain http to a private address" opt-in the self-hosted telemetry
 // providers (Prometheus/Loki/Grafana/remote source) share.
 export * from './plain-http-private';

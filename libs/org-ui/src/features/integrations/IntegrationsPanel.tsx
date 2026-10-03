@@ -16,6 +16,7 @@ import { useIntegrations } from './useIntegrations';
 import { ProviderDetail, capabilityLabel } from './ProviderDetail';
 import { GitHubConnection } from './GitHubConnection';
 import { BuzzConnection } from './BuzzConnection';
+import { KubernetesConnection } from './KubernetesConnection';
 import { AwsProviderDetail } from './AwsProviderDetail';
 import { groupIntegrations } from './integrationGroups';
 import { ProviderLogo } from './ProviderLogo';
@@ -124,6 +125,11 @@ export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElemen
           // typed in — the bot identity is generated server-side — so the pane shows
           // the public key, the Buzz-side admission commands and the standing approval.
           <BuzzConnection slug={slug} />
+        ) : selected && selected.id === 'kubernetes' ? (
+          // Kubernetes (specs/20261003-020000-k8s-cluster-agent): no credential is typed in.
+          // The pane names clusters, mints the agent token and shows the install command once,
+          // and lists each cluster's agent state.
+          <KubernetesConnection slug={slug} />
         ) : selected && selected.id === 'aws' ? (
           // AWS (604-aws-iam-onboarding): owns its own keys/role auth-mode
           // picker and the guided IAM-role wizard — ProviderDetail itself

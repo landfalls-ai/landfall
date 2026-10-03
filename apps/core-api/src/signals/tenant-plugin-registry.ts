@@ -144,6 +144,12 @@ export class TenantPluginRegistry extends PluginRegistry {
     return this.resolver.factories.sourceToIntegration();
   }
 
+  /** specs/20261003-020000-k8s-cluster-agent (S8): the sources gated by incident involvement,
+   * from the factories' own `requiresInvolvement` flag (never a source id written here). */
+  involvementGated(): Set<string> {
+    return this.resolver.factories.involvementGated();
+  }
+
   /**
    * Feature 20260818-202035 (US5, T035): the per-connection hint. pluggable-core US4
    * moved the per-source text into each source factory's optional `contextHint`
