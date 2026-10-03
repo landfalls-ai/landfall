@@ -637,12 +637,12 @@ describe('kind-based discovery ports (20260906-204144-data-source-sdk, T034)', (
   // Found live: Beacon's metrics.list on an involved cluster was refused as "names no incident".
   it('hands the incident to the plugin on a canonical call, not only to the audit', async () => {
     const seen: TenantContext[] = [];
-    const recording: SourcePlugin & { metrics: { list: jest.Mock } } = Object.assign(new FakeKindSource({ seed: 'ctx' }), {});
+    const recording = new FakeKindSource({ seed: 'ctx' });
     const original = recording.metrics.list.bind(recording.metrics);
-    (recording.metrics as { list: unknown }).list = jest.fn(async (filter: never, ctx: TenantContext) => {
+    recording.metrics.list = async (filter, ctx) => {
       seen.push(ctx);
       return original(filter, ctx);
-    });
+    };
     const signals = kindSignalsDouble([FAKE], recording);
     await buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID).metrics.list(null, { source: 'fake' });
     expect(seen[0]?.incidentId).toBe(INCIDENT_ID);
