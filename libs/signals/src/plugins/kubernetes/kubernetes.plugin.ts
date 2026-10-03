@@ -46,10 +46,14 @@ const MAX_PARAMS_BYTES = 4 * 1024;
  * is "now" or "the last N seconds", so the canonical calls translate a window into `sinceSeconds`. */
 const KUBERNETES_WINDOW: WindowSpec = { start: 'since', end: 'until', format: 'iso' };
 
-function errorText(error: AgentResultWire['error']): string | undefined {
+/** The error codes the agent reports (contracts/agent-protocol.md); anything else reads as `internal`. */
+export const AGENT_ERROR_CODES: ReadonlySet<string> = new Set(['forbidden', 'not-found', 'timeout', 'internal', 'invalid-params']);
+
+/** The agent's `{ code, message }` as the Source Protocol's error string, `"<code>: <message>"`. */
+export function agentErrorText(error: AgentResultWire['error']): string | undefined {
   if (error === undefined || error === null) return undefined;
   if (typeof error === 'string') return error;
-  const code = typeof error.code === 'string' ? error.code : 'internal';
+  const code = typeof error.code === 'string' && AGENT_ERROR_CODES.has(error.code) ? error.code : 'internal';
   return error.message ? `${code}: ${error.message}` : code;
 }
 
@@ -142,7 +146,7 @@ export class KubernetesSourcePlugin implements SourcePlugin, MetricsSource, Logs
     });
     if (!outcome.ok) throw new Error(`${outcome.code}: ${outcome.message}`);
     const wire = outcome.result;
-    const error = errorText(wire.error);
+    const error = agentErrorText(wire.error);
     return {
       source: this.source,
       operation,

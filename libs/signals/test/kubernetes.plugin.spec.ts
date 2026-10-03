@@ -73,6 +73,18 @@ describe('KubernetesSourcePlugin', () => {
     expect(result.raw).toBeUndefined();
   });
 
+  it('maps the agent error codes to the Source Protocol string; an unknown code reads as internal', async () => {
+    for (const [code, expected] of [
+      ['forbidden', 'forbidden: logs are off'],
+      ['invalid-params', 'invalid-params: logs are off'],
+      ['made-up', 'internal: logs are off'],
+    ] as const) {
+      const { relay } = fakeRelay({ ok: true, result: { raw: null, partial: true, error: { code, message: 'logs are off' } } });
+      const result = await plugin(relay).invoke('k8s.events', {}, { tenantId: TENANT, actorId: 'u', incidentId: 'i' });
+      expect(result).toMatchObject({ partial: true, error: expected });
+    }
+  });
+
   it('refuses an operation outside the list, another tenant, and a relay refusal, all as a registry partial', async () => {
     const { relay, calls } = fakeRelay({ ok: false, code: 'cluster-not-involved', message: 'not part of this investigation' });
     const registry = new PluginRegistry();

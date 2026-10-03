@@ -11,7 +11,7 @@ import type { PrismaService } from '@landfall/persistence';
 import { AgentJobQueue, InMemoryAgentJobListStore } from '../kv/agent-job-queue';
 import { AgentLivenessStore } from './agent-liveness';
 import { AgentProtocolService, type PollAbort } from './agent-protocol.service';
-import { RegisterBodySchema, versionBelow, type RegisterBody } from './agent-protocol.schemas';
+import { HeartbeatBodySchema, RegisterBodySchema, versionBelow, type RegisterBody } from './agent-protocol.schemas';
 import { FakeTable, fakePrisma, tokenRow } from './test-fixtures/fakes';
 
 const T = '11111111-1111-4111-8111-111111111111';
@@ -39,7 +39,14 @@ const register = (over: Partial<Record<string, unknown>> = {}): RegisterBody =>
     modules: [
       {
         name: 'kubernetes',
-        capabilities: { operations: [{ id: 'k8s.events', kind: 'changes' }, { id: 'k8s.exec' }], logs: false, nodeComponent: false },
+        capabilities: {
+          operations: [
+            { id: 'k8s.events', kind: 'changes', description: 'Kubernetes events', params: { namespace: 'optional namespace', sinceSeconds: 'default 3600' } },
+            { id: 'k8s.exec' },
+          ],
+          logs: false,
+          nodeComponent: false,
+        },
       },
     ],
     ...over,
@@ -167,10 +174,40 @@ describe('AgentProtocolService', () => {
     }
   });
 
-  it('deregister shows uninstalled', async () => {
+  it('deregister is final: a straggling heartbeat or poll is 409 not-registered, and a register after it is a fresh install', async () => {
     const { service, agent, configs } = build();
+    // helm uninstall: the pre-delete hook rolls the Deployment, so a register lands just before the deregister.
+    await service.register(agent, register());
     await service.register(agent, register());
     await service.deregister(agent, { reason: 'uninstall' });
     expect(configs.rows[0]).toMatchObject({ agentState: 'uninstalled' });
+    const late = await service.heartbeat(agent, { health: { status: 'ok' } }).catch((e: unknown) => e);
+    expect((late as ConflictException).getResponse()).toEqual({ error: 'not-registered' });
+    await expect(service.poll(agent, { offerVersion: 0, inFlight: [] }, never)).rejects.toBeInstanceOf(ConflictException);
+    expect(configs.rows[0]).toMatchObject({ agentState: 'uninstalled' });
+    await service.register(agent, register());
+    await expect(service.heartbeat(agent, { health: { status: 'ok' } })).resolves.toEqual({ configVersion: 1 });
+    expect(configs.rows[0]).toMatchObject({ agentState: 'connected' });
+  });
+
+  it('an administrator re-bind makes the next heartbeat 409, so the agent registers again', async () => {
+    const { service, agent, tokens } = build();
+    await service.register(agent, register());
+    tokens.rows[0].boundIdentity = null;
+    await expect(service.heartbeat(agent, { health: { status: 'ok' } })).rejects.toBeInstanceOf(ConflictException);
+    await service.register(agent, register({ identity: { kind: 'cluster', clusterUid: 'ffffffff-0000-4000-8000-000000000009' } }));
+    expect(tokens.rows[0]).toMatchObject({ boundIdentity: 'cluster:ffffffff-0000-4000-8000-000000000009' });
+  });
+
+  it('accepts the agent\'s heartbeat as sent: module targets, null reasons', async () => {
+    const { service, agent } = build();
+    await service.register(agent, register());
+    const body = HeartbeatBodySchema.parse({
+      health: { status: 'ok', reason: null },
+      kubernetes: { nodeCount: 3 },
+      resources: { memoryBytes: 52428800, cpuMillicores: 12, bufferFillRatio: 0.1 },
+      modules: [{ name: 'kubernetes', targets: [{ id: 'cluster', state: 'unreachable', reason: null }] }],
+    });
+    await expect(service.heartbeat(agent, body)).resolves.toEqual({ configVersion: 1 });
   });
 });

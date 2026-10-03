@@ -144,7 +144,7 @@ export type {
   VendorAdvisoryRow,
 } from './vendor-status/store-port';
 // specs/20261003-020000-k8s-cluster-agent: the `kubernetes` source over the agent relay port.
-export { KubernetesSourcePlugin, type KubernetesPluginConfig } from './kubernetes/kubernetes.plugin';
+export { KubernetesSourcePlugin, AGENT_ERROR_CODES, agentErrorText, type KubernetesPluginConfig } from './kubernetes/kubernetes.plugin';
 export { KubernetesSourceFactory, kubernetesCredentialSchema } from './kubernetes/factory';
 export {
   KUBERNETES_SOURCE,

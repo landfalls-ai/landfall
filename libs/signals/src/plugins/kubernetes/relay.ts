@@ -27,7 +27,8 @@ export interface AgentRelayRequest {
   timeoutMs: number;
 }
 
-/** The error the agent reports for a failed operation (contracts/agent-protocol.md). */
+/** The error the agent reports for a failed operation (contracts/agent-protocol.md): `code` is one of
+ * forbidden, not-found, timeout, internal, invalid-params (an unknown one is read as internal). */
 export interface AgentErrorWire {
   code: string;
   message?: string;

@@ -7,7 +7,7 @@
 // Every route is behind `AgentTokenGuard` (uniform 401). Status codes are the contract's:
 // 200 for every success (a POST here is not a resource creation), 409 bound-elsewhere /
 // not-registered, 410 gone, 426 agent-too-old, 400 for a body that is not the protocol.
-import { Body, Controller, GoneException, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, GoneException, HttpCode, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AgentTokenGuard, type AgentRequest } from './agent-token.guard';
 import { AgentProtocolService, type PollAbort, type PollResponse, type RegisterResponse } from './agent-protocol.service';
@@ -26,11 +26,16 @@ import {
   type ResultBody,
 } from './agent-protocol.schemas';
 
-/** A held poll stops waiting when the agent's connection goes away. */
-function abortOf(req: AgentRequest & { on?: (event: string, handler: () => void) => void }): PollAbort {
+/**
+ * A held poll stops waiting when the agent's connection goes away. Read from the RESPONSE:
+ * since Node 16 the request's own 'close' fires as soon as its body has been read, which
+ * would end every poll at once; the response's 'close' before it finished is the disconnect.
+ */
+export function abortOf(res: { writableFinished?: boolean; on?: (event: string, handler: () => void) => unknown }): PollAbort {
   let aborted = false;
   const handlers: Array<() => void> = [];
-  req.on?.('close', () => {
+  res.on?.('close', () => {
+    if (res.writableFinished) return;
     aborted = true;
     for (const h of handlers.splice(0)) h();
   });
@@ -66,8 +71,12 @@ export class AgentProtocolController {
 
   @Post('poll')
   @HttpCode(200)
-  poll(@Req() req: AgentRequest, @Body(new ZodValidationPipe(PollBodySchema)) body: PollBody): Promise<PollResponse> {
-    return this.protocol.poll(req.agent!, body, abortOf(req));
+  poll(
+    @Req() req: AgentRequest,
+    @Res({ passthrough: true }) res: { writableFinished?: boolean; on?: (event: string, handler: () => void) => unknown },
+    @Body(new ZodValidationPipe(PollBodySchema)) body: PollBody,
+  ): Promise<PollResponse> {
+    return this.protocol.poll(req.agent!, body, abortOf(res));
   }
 
   @Post('matches')

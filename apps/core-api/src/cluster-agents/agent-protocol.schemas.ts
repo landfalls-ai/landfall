@@ -7,8 +7,10 @@ import { z } from 'zod';
 const ShortText = z.string().max(200);
 const Version = z.string().min(1).max(64);
 
+// `{ id, kind, description, params }`, params a map of name to hint. Only `id` is read: the
+// catalog advertises the server's own descriptor for each id it knows (operations.ts).
 const OperationAdvert = z
-  .object({ id: z.string().min(1).max(64), kind: z.string().max(20).optional(), description: z.string().max(500).optional() })
+  .object({ id: z.string().min(1).max(64), kind: z.string().max(20).optional(), description: z.string().max(2000).optional() })
   .passthrough();
 
 const ModuleRegistration = z

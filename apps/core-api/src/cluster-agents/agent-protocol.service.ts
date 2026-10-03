@@ -217,11 +217,19 @@ export class AgentProtocolService {
     return { ok: true };
   }
 
-  /** A heartbeat or poll from a token that is not bound yet (or was re-bound) must register first. */
+  /**
+   * A heartbeat or poll must follow a register: from a token that is not bound yet (or was
+   * re-bound by an administrator), or after the agent deregistered, it is 409 not-registered,
+   * and the agent registers again. A deregister is therefore final (a straggling heartbeat
+   * from the pod being deleted cannot flip the card back to Connected), and a register after
+   * it is a fresh install. 401 stays reserved for a bad token.
+   */
   private async assertRegistered(agent: AgentPrincipal): Promise<void> {
     const row = await withTenant(this.prisma, agent.tenantId, (tx) =>
       tx.integrationAgentToken.findFirst({ where: { id: agent.tokenId, tenantId: agent.tenantId }, select: { boundIdentity: true } }),
     );
     if (!row?.boundIdentity) throw new ConflictException({ error: 'not-registered' });
+    const live = await this.liveness.record(agent.tenantId, agent.connectionId);
+    if (live?.state === 'uninstalled') throw new ConflictException({ error: 'not-registered' });
   }
 }
