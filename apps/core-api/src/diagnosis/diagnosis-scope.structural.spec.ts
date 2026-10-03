@@ -286,7 +286,9 @@ describe('SC-004 — the routing surface has no per-source branch either (T012)'
   it('gates on the platform’s own per-organization listing, not on a name it knows', () => {
     // The same derivation `buildLiveScope` uses (FR-009). A source is reachable
     // because the ORGANIZATION configured it, never because this file heard of it.
-    expect(body).toMatch(/signals\.listPlugins\(/);
+    // In a room that is the room's catalog: the organization's listing narrowed by what
+    // the room attached (2026-10-04).
+    expect(body).toMatch(/signals\.incidentCatalog\(/);
     expect(body).toMatch(/\.source === source/);
   });
 

@@ -7,7 +7,7 @@
 #   lab.sh down               stop the instance (the disk stays; about $3 a month)
 #   lab.sh status             instance, containers, cluster, shop, and both agents as Landfall sees them
 #   lab.sh break schema|config
-#   lab.sh alert [title]      open a room in Landfall, add the cluster and the database, start Beacon
+#   lab.sh alert [title]      open a room in Landfall scoped to the lab, add the cluster and the database, start Beacon
 #   lab.sh fix schema|config
 #   lab.sh reset              the shop back to its starting point
 #   lab.sh archive <id>       archive a rehearsal room (archived rooms teach the second brain nothing)
@@ -35,7 +35,7 @@ box() { # run box/box.sh on the instance with these arguments
   id=$(instance | cut -f1)
   payload=$(COPYFILE_DISABLE=1 tar --no-xattrs -C "$HERE/box" -czf - . | base64 | tr -d '\n')
   cmd_id=$(aws ssm send-command --region $REGION --instance-ids "$id" --document-name AWS-RunShellScript \
-    --timeout-seconds 600 --comment "lab: $*" \
+    --timeout-seconds 600 --comment "lab" \
     --parameters "$(jq -n --arg p "$payload" --arg a "$*" '{executionTimeout:["1800"],commands:["set -e","rm -rf /opt/lab/box && mkdir -p /opt/lab/box","echo \($p) | base64 -d | tar -xz -C /opt/lab/box","/opt/lab/box/box.sh \($a) 2>&1"]}')" \
     --query Command.CommandId --output text)
   while :; do
