@@ -132,7 +132,7 @@ GRANT SELECT ON shop.flyway_schema_history TO 'landfall'@'%';`}</pre>
   -e LANDFALL_MYSQL_ENDPOINT=orders.abc123.eu-west-1.rds.amazonaws.com:3306 \\
   -e LANDFALL_MYSQL_PASSWORD=<the landfall user's password> \\
   -e LANDFALL_MYSQL_TLS=required \\
-  ghcr.io/landfalls-ai/landfall-mysql-agent:0.1.0`}</pre>
+  public.ecr.aws/r9i3z7v6/landfall-mysql-agent:0.1.0`}</pre>
       <p>
         The volume keeps the agent id the token binds to, so a replaced container reconnects as the same
         agent. For several databases (a primary and its replica, say), set{' '}
@@ -141,7 +141,7 @@ GRANT SELECT ON shop.flyway_schema_history TO 'landfall'@'%';`}</pre>
         <span className="mono">LANDFALL_MYSQL_PASSWORD_&lt;NAME&gt;</span>.
       </p>
       <h3>With Kubernetes</h3>
-      <pre className="mono">{`helm install landfall-mysql-agent oci://ghcr.io/landfalls-ai/charts/landfall-mysql-agent \\
+      <pre className="mono">{`helm install landfall-mysql-agent oci://public.ecr.aws/r9i3z7v6/charts/landfall-mysql-agent \\
   --namespace landfall --create-namespace \\
   --set landfall.apiUrl=https://api.landfalls.ai \\
   --set landfall.connectionId=orders-prod \\

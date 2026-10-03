@@ -25,7 +25,7 @@ describe('agent token', () => {
     const https = installInstructions('https://api.landfalls.ai', 'prod-eu', 'lfa_x');
     expect(https.helmInstall).toBe(
       [
-        'helm install landfall-agent oci://ghcr.io/landfalls-ai/charts/landfall-agent',
+        'helm install landfall-agent oci://public.ecr.aws/r9i3z7v6/charts/landfall-agent',
         '  --namespace landfall --create-namespace',
         '  --set landfall.apiUrl=https://api.landfalls.ai',
         '  --set landfall.connectionId=prod-eu',
