@@ -80,7 +80,14 @@ Collector component.
 | `POST /agents/v1/trigger` (opt-in) | condition, object, `dedupKey` | ack |
 | `POST /agents/v1/deregister` | reason | ack; the page shows Uninstalled |
 
-Heartbeat and poll are separate, so a long poll never hides a dead agent. A poll dropped by a Landfall restart
+Heartbeat and poll are separate, so a long poll never hides a dead agent.
+
+**Modules (added 2026-10-03 with the MySQL plan, part of v1):** `register` carries `modules[]` (for now
+`kubernetes` and `mysql`), each with its own capabilities, and the heartbeat carries
+`modules[].targets[].{state, reason}`. The token, the bound identity and the four liveness states stay with
+the agent connection; database targets are child records of it. An agent run as a plain container (no
+cluster) binds to an agent id it generates once and keeps in its volume or Secret. See
+`specs/20261003-030000-mysql-signals/plan.md`. A poll dropped by a Landfall restart
 is a reconnect, not an error.
 
 ### Server side (this monorepo)
