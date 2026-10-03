@@ -162,7 +162,11 @@ the cluster and answers with restart counts, recent events and the rollout histo
 
 ### Monitoring from within
 
-- **FR-017**: The agent is an OpenTelemetry Collector distribution: it collects cluster metrics and events
+- **FR-016a**: The agent discovers the cluster's Services and databases with upstream OpenTelemetry discovery
+  (`receiver_creator` and the Kubernetes observer) and checks discovered Services' health endpoints with the
+  upstream HTTP check receiver; results stay in the buffer like everything else.
+- **FR-017**: The agent is an OpenTelemetry Collector distribution built only from upstream components plus
+  one Landfall exporter and one Landfall extension: it collects cluster metrics and events
   with standard Collector receivers and keeps them in a bounded local buffer, exporting nothing by default.
 - **FR-018**: An optional per-node component collects node and pod resource metrics from the kubelet.
 - **FR-019**: An administrator may additionally point the agent's standard OTLP exporter at their own
