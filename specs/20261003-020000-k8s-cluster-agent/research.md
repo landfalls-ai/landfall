@@ -27,6 +27,11 @@ A Collector distribution is neither as written. This plan proposes a MINOR amend
 that project's language", with the same distribution rationale as the CLI (its own public repository,
 :433-443). **Operator decision required before Phase 1.**
 
+**Revision (operator, 2026-10-03): upstream first.** Collection is done only by upstream components:
+`receiver_creator` with `k8s_observer` for discovery, `httpcheckreceiver` for services' health checks,
+`prometheusreceiver`, `mysqlreceiver`, `sqlqueryreceiver`, `k8sclusterreceiver`, `k8sobjectsreceiver`,
+`kubeletstatsreceiver`. The Landfall exporter and the Landfall extension are the only custom code.
+
 ## R2. Where the code lives
 
 **Decision**: a new public repository `landfalls-ai/landfall-cluster-agent` (Go: OCB manifest, the three

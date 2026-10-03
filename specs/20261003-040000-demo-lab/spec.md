@@ -80,6 +80,9 @@ Landfall room, and leave with the feeling that this is their production on a bad
   from AWS's Free plan, which it needs before 2027-01-30 anyway), created and governed from the existing account, with
   guardrails: one region, no IAM users or access keys, an instance-type allow-list, a monthly budget with an
   action that stops the lab.
+- **FR-002a**: In the MiniStack lab, the MySQL and Kubernetes endpoints are publicly reachable over TLS with
+  per-participant credentials; the emulator's own API is reachable only from Landfall and participants'
+  addresses.
 - **FR-002**: A small Kubernetes cluster and a MySQL 8.4 database (db.t4g.medium, the smallest class with
   Database Insights) run in that account, with real AWS
   monitoring (CloudWatch metrics and logs, RDS events, Database Insights).

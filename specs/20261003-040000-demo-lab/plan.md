@@ -40,6 +40,16 @@ control on (`AUTH=true`) and tested against what the lab needs.
 | An AWS console for participants | No. A third-party web UI (StackPort) exists |
 | Cost | Free; one EC2 instance in the existing account, about $0.30 per two-hour demo and about $6 a month stopped; no Organization and no paid upgrade needed now |
 
+**Public endpoints (operator direction, 2026-10-03)**: the lab runs on a dedicated EC2 instance, and the
+**MySQL and Kubernetes endpoints are publicly reachable over TLS**; MiniStack's own API is not.
+
+| Endpoint | Exposure | How |
+|---|---|---|
+| `mysql.lab.landfalls.ai:3306` | public, TLS required | the RDS container's port published on the host; `require_secure_transport=ON`; a Let's Encrypt certificate for the name loaded into MySQL (TLS is negotiated inside the MySQL protocol, so a proxy cannot terminate it); per-participant read-only users with `MAX_USER_CONNECTIONS`; the root and shop users not usable from outside |
+| `k8s.lab.landfalls.ai:6443` | public, TLS | the k3s API with its own CA in each kubeconfig, a TLS name for the host, ServiceAccount tokens of 4 hours |
+| MiniStack API (4566) | **not public** | behind Caddy with TLS, reachable only from Landfall's production address and participants' addresses that `lab invite` adds; it ignores secrets and holds the Docker socket |
+| Shop web, if wanted | public, TLS | Caddy with Let's Encrypt |
+
 **What it would take to use it with outside participants**
 
 - A dedicated, disposable instance with nothing else on it, an instance role with no AWS permissions beyond

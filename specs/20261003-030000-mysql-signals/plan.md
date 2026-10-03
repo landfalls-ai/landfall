@@ -89,8 +89,20 @@ GRANT SELECT ON performance_schema.*; GRANT SELECT, EXECUTE ON sys.*;` plus `SEL
 flattened and compared with the published set, on connect and hourly. Anything extra: the target is
 `degraded: over-privileged` with the extra grant named, and the module refuses to run.
 
-**What the module collects** (in the extension's bounded buffer, window 2 hours by default), through
-`database/sql` in the extension, with `mysqlreceiver` for metrics only:
+**Upstream components, configured, not written** (operator direction, 2026-10-03):
+
+- **Discovery**: `receiver_creator` with `k8s_observer` starts a MySQL pipeline for every endpoint matching
+  `type == "port" && port == 3306` or an image matching `mysql`, or annotated with the
+  `io.opentelemetry.discovery.metrics/*` hints; an RDS or other external database is a static target.
+  Credentials come from the Secret by target name.
+- **Metrics and statements**: `mysqlreceiver` (metrics; its `db.server.top_query` events for statements).
+- **Snapshots and summaries**: `sqlqueryreceiver` running the published queries: the schema hash per table,
+  migration tables, the error summary and the digest table. Its row-tracking logs path is at development
+  stability; that is the accepted trade for not writing a collector.
+- **Landfall's code**: only the exporter that writes into the buffer and computes deltas and schema diffs on
+  the way in, and the extension that answers the operations. The grant check below runs in the extension.
+
+**What the module collects** (in the bounded buffer, window 2 hours by default):
 
 - schema hash per table over `COLUMNS` and `STATISTICS`, full description on change, at most 500 tables per
   60-second cycle (the "as of" time is shown per table);
