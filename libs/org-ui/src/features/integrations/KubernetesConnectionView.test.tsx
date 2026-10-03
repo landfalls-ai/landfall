@@ -54,7 +54,7 @@ describe('KubernetesConnectionView', () => {
       rotated: true,
       apiUrl: 'https://api.landfalls.ai',
       connectionId: 'prod-eu',
-      helmInstall: 'helm install landfall-agent oci://ghcr.io/landfalls-ai/charts/landfall-agent --set token=lfa_secret',
+      helmInstall: 'helm install landfall-agent oci://public.ecr.aws/r9i3z7v6/charts/landfall-agent --set token=lfa_secret',
     };
     const html = render([cluster()], minted);
     expect(html).toContain('The token is shown once.');
@@ -93,8 +93,8 @@ describe('KubernetesConnectionView', () => {
       rotated: false,
       apiUrl: 'https://api.landfalls.ai',
       connectionId: 'orders',
-      helmInstall: 'helm install landfall-mysql-agent oci://ghcr.io/landfalls-ai/charts/landfall-mysql-agent',
-      dockerRun: 'docker run -d --name landfall-mysql-agent ghcr.io/landfalls-ai/landfall-mysql-agent:0.1.0',
+      helmInstall: 'helm install landfall-mysql-agent oci://public.ecr.aws/r9i3z7v6/charts/landfall-mysql-agent',
+      dockerRun: 'docker run -d --name landfall-mysql-agent public.ecr.aws/r9i3z7v6/landfall-mysql-agent:0.1.0',
     };
     const html = renderToStaticMarkup(
       <KubernetesConnectionView kind="mysql" clusters={[agent]} busy={false} nowMs={NOW} minted={minted} {...handlers} />,

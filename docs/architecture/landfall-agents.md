@@ -31,6 +31,11 @@ document and the code disagree, the code is right and this document gets correct
 All three agent repositories are private for now. The kit is a private Go module, fetched with
 `GOPRIVATE=github.com/landfalls-ai/*`; image builds receive a throwaway `.netrc` as a build secret.
 
+Images and charts are public on ECR Public (`deploy/aws/envs/agent-registry`), for `linux/amd64` and
+`linux/arm64`: `public.ecr.aws/r9i3z7v6/landfall-cluster-agent`, `.../landfall-mysql-agent`, and the
+charts under `.../charts/`. Each agent repository's `make publish` builds both architectures and pushes the
+image and the chart.
+
 ## 2. One read, end to end
 
 ```mermaid
@@ -140,5 +145,3 @@ error 3554 internally on MySQL 8; the error snapshot leaves out the agent's own 
 - **Triggering.** No agent opens an incident yet.
 - **Discovery of in-cluster MySQL** (`receiver_creator` with `k8s_observer`): the MySQL agent reads
   databases it is told about.
-- **Published images and charts.** Nothing is pushed to `ghcr.io` yet, so the printed install
-  commands cannot pull until a release is cut.

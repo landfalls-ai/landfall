@@ -42,14 +42,16 @@ export function lastFourOf(token: string): string {
   return token.slice(-4);
 }
 
+// The agents' public registry is ECR Public (deploy/aws/envs/agent-registry), so a customer's cluster pulls
+// the chart and image with no registry credentials.
 /** The Helm chart an administrator installs (repository landfalls-ai/landfall-cluster-agent). */
-export const AGENT_HELM_CHART = 'oci://ghcr.io/landfalls-ai/charts/landfall-agent';
+export const AGENT_HELM_CHART = 'oci://public.ecr.aws/r9i3z7v6/charts/landfall-agent';
 export const AGENT_HELM_RELEASE = 'landfall-agent';
 export const AGENT_HELM_NAMESPACE = 'landfall';
 
 /** The MySQL agent (repository landfalls-ai/landfall-mysql-agent): its image and its chart. */
-export const MYSQL_AGENT_IMAGE = 'ghcr.io/landfalls-ai/landfall-mysql-agent:0.1.0';
-export const MYSQL_AGENT_HELM_CHART = 'oci://ghcr.io/landfalls-ai/charts/landfall-mysql-agent';
+export const MYSQL_AGENT_IMAGE = 'public.ecr.aws/r9i3z7v6/landfall-mysql-agent:0.1.0';
+export const MYSQL_AGENT_HELM_CHART = 'oci://public.ecr.aws/r9i3z7v6/charts/landfall-mysql-agent';
 export const MYSQL_AGENT_HELM_RELEASE = 'landfall-mysql-agent';
 
 /** What the token route returns besides the token itself. */

@@ -104,7 +104,7 @@ export function KubernetesDoc(): React.ReactElement {
         </li>
         <li>
           <h3>Install the agent</h3>
-          <pre className="mono">{`helm install landfall-agent oci://ghcr.io/landfalls-ai/charts/landfall-agent \\
+          <pre className="mono">{`helm install landfall-agent oci://public.ecr.aws/r9i3z7v6/charts/landfall-agent \\
   --namespace landfall --create-namespace \\
   --set landfall.apiUrl=https://api.landfalls.ai \\
   --set landfall.connectionId=prod-eu \\
