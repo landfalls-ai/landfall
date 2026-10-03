@@ -20,6 +20,8 @@ export {
   resolveOrgByBuzzSecretHash,
   type ResolvedIngestOrg,
 } from './tenant/resolve-ingest-secret';
+// specs/20261003-020000-k8s-cluster-agent: the cluster agent token resolver (migration 0071).
+export { resolveAgentTokenByHash, type ResolvedAgentToken } from './tenant/resolve-agent-token';
 export {
   resolveMcpGrantByHash,
   resolveMcpGrantTenant,

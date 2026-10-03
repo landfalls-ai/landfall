@@ -118,6 +118,11 @@ export class AppConfigService {
     return this.get('WEB_BASE_URL');
   }
 
+  /** specs/20261003-020000-k8s-cluster-agent: the API URL a cluster agent dials; '' = derive from the request. */
+  get clusterAgentApiUrl(): string {
+    return this.get('CLUSTER_AGENT_API_URL').trim().replace(/\/+$/, '');
+  }
+
   /** Extra web origins CORS must also allow, beyond `webBaseUrl`/`publicBaseUrl`
    *  (e.g. a second CloudFront alias for the same deployed SPA) — see
    *  `ADDITIONAL_CORS_ORIGINS`'s own schema comment. Comma-separated; blank
