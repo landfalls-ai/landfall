@@ -40,12 +40,26 @@ The 1064 parse errors in the screenshots come from the test's own `mysql` client
 ## Screenshots
 
 `screenshots/06` the MySQL pane, `07` the room with the MySQL agent and the cluster, `08` the raw
-answers, `09` the docs page, `11` the architecture section.
+answers, `09` the docs page, `11` the architecture section, `12` Beacon's live MySQL chart.
+
+## Beacon and a live widget (local Ollama, `qwen3-coder:30b`)
+
+Beacon, focused on the checkout 500s, read the MySQL agent five ways (`error_spikes`,
+`schema_changes`, `top_statements`, `status`, and the logs capability) and the cluster's `k8s.pods`,
+all through the agent queues. It raised a finding and a hypothesis naming the 1054 and 1064 error
+spikes, and built a chart widget from `mysql.error_spikes`. The chart renders on the canvas and
+refreshes live every 15 s through the agent's queue (`screenshots/12`). The run then hit its
+10-minute limit without concluding, which is the local model's speed.
+
+**A bug the run found, fixed:** Beacon's canonical capability calls (`metrics.list`,
+`logs.streams`) handed the plugin a context without the incident, so an involved cluster refused
+them as "this read names no incident". `apps/core-api/src/diagnosis/live-data.ts` now passes the
+incident; a regression test fails on the old code.
+
+Noted, not fixed here: the chart's y-axis showed the unit where the numbers should be, which looks
+like the existing renderer clipping a long unit label.
 
 ## Not covered here
 
-- A Beacon-built widget over the `mysql` source: no model was reachable (the LAN Ollama box did not
-  answer). Every hop of the widget path is unit-tested (the build, the engine, the data proxy, the
-  widget token and `/widget-data` all carry the room's incident).
 - RDS specifics (the CA bundle, Performance Insights, the audit log of Layer 2): the demo lab.
 - Offers and automatic matching, a room control to add a database, triggering: later milestones.

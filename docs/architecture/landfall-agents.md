@@ -113,6 +113,11 @@ Widgets needed one change: a widget render did not carry its room's incident, so
 database widget was refused. The incident now travels the whole render path, always set
 server-side, never from module input:
 
+Beacon's canonical capability calls (`metrics.list`, `logs.streams` in
+`apps/core-api/src/diagnosis/live-data.ts`) hand the plugin the incident too; a live run found they
+did not. A Beacon-built chart over `mysql.error_spikes` was verified live, refreshing through the
+agent's queue.
+
 `buildAndRender(..., incidentId)` → `DashboardsEngine.renderWidgetWith(..., incidentId)` →
 `CallerContext.incidentId` → `SignalsDataProxy` → `registry.invoke(ctx.incidentId)`; and for the
 sandbox worker, the widget capability token's `incidentId` claim → `/widget-data` → the same read.
@@ -137,5 +142,3 @@ error 3554 internally on MySQL 8; the error snapshot leaves out the agent's own 
   databases it is told about.
 - **Published images and charts.** Nothing is pushed to `ghcr.io` yet, so the printed install
   commands cannot pull until a release is cut.
-- **A live Beacon-built widget** over an agent source: every hop is unit-tested; the end-to-end run
-  needs a reachable model.
