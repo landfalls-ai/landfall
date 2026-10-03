@@ -4,7 +4,16 @@
 // these bodies come from software running in somebody else's cluster.
 import { z } from 'zod';
 
-const ShortText = z.string().max(200);
+// Free text an agent reports (a health or target reason, a display name). It is cut to 200
+// characters, never refused: a heartbeat refused over a long reason is a live agent shown as
+// Unreachable (found on production, 2026-10-04: a MySQL agent over its connection limit wrote a
+// 239-character reason and every heartbeat answered 400). The 4000 bound still refuses a body
+// that is not a reason at all.
+const SHORT_TEXT_MAX = 200;
+const ShortText = z
+  .string()
+  .max(4000)
+  .transform((s) => (s.length > SHORT_TEXT_MAX ? s.slice(0, SHORT_TEXT_MAX) : s));
 const Version = z.string().min(1).max(64);
 
 // `{ id, kind, description, params }`, params a map of name to hint. Only `id` is read: the

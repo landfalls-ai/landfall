@@ -210,4 +210,15 @@ describe('AgentProtocolService', () => {
     });
     await expect(service.heartbeat(agent, body)).resolves.toEqual({ configVersion: 1 });
   });
+
+  it('accepts a heartbeat whose reasons are long, cut to 200 characters, rather than refusing it', () => {
+    const long = 'x'.repeat(239);
+    const parsed = HeartbeatBodySchema.parse({
+      health: { status: 'degraded', reason: long },
+      modules: [{ name: 'mysql', targets: [{ id: 'orders-db', state: 'degraded', reason: long }] }],
+    });
+    expect(parsed.health.reason).toHaveLength(200);
+    expect((parsed.modules?.[0] as { targets: Array<{ reason?: string }> }).targets[0]?.reason).toHaveLength(200);
+    expect(() => HeartbeatBodySchema.parse({ health: { status: 'ok', reason: 'y'.repeat(5000) } })).toThrow();
+  });
 });
