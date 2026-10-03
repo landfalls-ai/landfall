@@ -5,7 +5,7 @@
 //   node landfall.mjs connect                  the lab's two connections, if missing
 //   node landfall.mjs mint <kubernetes|mysql>  a fresh agent token on stdout
 //   node landfall.mjs agents                   both agents' states
-//   node landfall.mjs alert <title> [sev]      open a room, add the cluster and the database, start Beacon
+//   node landfall.mjs alert <title> [sev]      open a room scoped to the lab, add the cluster and the database, start Beacon
 //   node landfall.mjs archive <incident-id>    archive a rehearsal room, so the Company second brain does not learn from it
 import fs from 'node:fs';
 import os from 'node:os';
@@ -76,9 +76,17 @@ if (cmd === 'connect') {
   const t = await call('POST', `/o/${SLUG}/triggers`, { title, severity, entityHint: 'checkout-api' });
   const id = t.json?.incidentId || die(`trigger: ${t.status} ${t.text.slice(0, 200)}`);
   console.log(`room: ${t.json.outcome} ${t.json.workspaceUrl ?? id}`);
+  // Scope the room to the lab's two connections, so Beacon reads the lab and nothing else the organization
+  // has connected (in the operator's organization that includes the production AWS account's CloudTrail,
+  // which would show the lab's own plumbing), then add both to the investigation.
   for (const [kind, c] of Object.entries(CONNECTIONS)) {
+    const a = await call('POST', `/o/${SLUG}/incidents/${id}/context/attachments`, {
+      kind: 'source',
+      ref: { source: kind, connection: c.id },
+      label: `${kind === 'mysql' ? 'MySQL' : 'Cluster'} ${c.id}`,
+    });
     const r = await call('POST', `/o/${SLUG}/incidents/${id}/agents/${kind}/${c.id}/involve`);
-    console.log(`added ${kind}/${c.id}: ${r.status}`);
+    console.log(`${kind}/${c.id}: scoped ${a.status}, added ${r.status}`);
   }
   const d = await call('POST', `/o/${SLUG}/incidents/${id}/diagnose`, {});
   console.log(`Beacon: ${d.status < 300 ? 'started' : `${d.status} ${d.text.slice(0, 160)}`}`);
