@@ -1,0 +1,130 @@
+#!/bin/bash
+# The demo lab, from the host's Mac (specs/20261003-040000-demo-lab, Build v1). See README.md.
+#
+#   lab.sh up [hours]         start the instance (kept up for <hours>, 4 by default), bring MiniStack back
+#   lab.sh setup              first time, or after a rebuild: up, the Landfall connections and tokens,
+#                             the shop, both agents
+#   lab.sh down               stop the instance (the disk stays; about $3 a month)
+#   lab.sh status             instance, containers, cluster, shop, and both agents as Landfall sees them
+#   lab.sh break schema|config
+#   lab.sh alert [title]      open a room in Landfall, add the cluster and the database, start Beacon
+#   lab.sh fix schema|config
+#   lab.sh reset              the shop back to its starting point
+#   lab.sh invite <name>      a guest's 4-hour kubeconfig and read-only MySQL login, in ~/.landfall-lab/
+#   lab.sh revoke <name>
+#   lab.sh tokens             mint both agent tokens again and reinstall the agents
+#   lab.sh box <args>         run box/box.sh on the instance directly (shop, agents, ...)
+#
+# Uses the host's AWS profile (AWS_PROFILE, default profile otherwise) and the Landfall CLI's login.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+REGION=us-east-1
+STATE=$HOME/.landfall-lab
+mkdir -p "$STATE" && chmod 700 "$STATE"
+
+say() { echo "[lab] $*"; }
+instance() {
+  aws ec2 describe-instances --region $REGION --filters Name=tag:landfall:demo-lab,Values=true \
+    Name=instance-state-name,Values=pending,running,stopping,stopped \
+    --query 'Reservations[0].Instances[0].[InstanceId,State.Name]' --output text
+}
+
+box() { # run box/box.sh on the instance with these arguments
+  local id payload cmd_id status
+  id=$(instance | cut -f1)
+  payload=$(COPYFILE_DISABLE=1 tar --no-xattrs -C "$HERE/box" -czf - . | base64 | tr -d '\n')
+  cmd_id=$(aws ssm send-command --region $REGION --instance-ids "$id" --document-name AWS-RunShellScript \
+    --timeout-seconds 600 --comment "lab: $*" \
+    --parameters "$(jq -n --arg p "$payload" --arg a "$*" '{executionTimeout:["1800"],commands:["set -e","rm -rf /opt/lab/box && mkdir -p /opt/lab/box","echo \($p) | base64 -d | tar -xz -C /opt/lab/box","/opt/lab/box/box.sh \($a) 2>&1"]}')" \
+    --query Command.CommandId --output text)
+  while :; do
+    sleep 4
+    status=$(aws ssm get-command-invocation --region $REGION --command-id "$cmd_id" --instance-id "$id" --query Status --output text 2>/dev/null || echo Pending)
+    case $status in Pending|InProgress|Delayed) continue ;; esac
+    aws ssm get-command-invocation --region $REGION --command-id "$cmd_id" --instance-id "$id" \
+      --query '[StandardOutputContent,StandardErrorContent]' --output text | sed '/^None$/d'
+    [ "$status" = Success ] || { say "box.sh $* ended $status"; return 1; }
+    return 0
+  done
+}
+
+wait_ssm() {
+  local id=$1
+  for _ in $(seq 90); do
+    [ "$(aws ssm describe-instance-information --region $REGION --filters Key=InstanceIds,Values="$id" \
+      --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null)" = Online ] && return 0
+    sleep 5
+  done
+  say "the instance did not come online in SSM"; return 1
+}
+
+cmd_up() {
+  local hours=${1:-4} id state until
+  read -r id state < <(instance)
+  [ "$id" != None ] || { say "no lab instance; apply deploy/aws/envs/demo-lab first"; exit 1; }
+  until=$(date -u -v+"${hours}"H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "+$hours hours" +%Y-%m-%dT%H:%M:%SZ)
+  aws ec2 create-tags --region $REGION --resources "$id" --tags Key=landfall:keep-until,Value="$until"
+  if [ "$state" != running ]; then
+    say "starting $id"
+    aws ec2 start-instances --region $REGION --instance-ids "$id" >/dev/null
+    aws ec2 wait instance-running --region $REGION --instance-ids "$id"
+  fi
+  wait_ssm "$id"
+  say "kept up until $until (the stale-lab stopper stops it after that)"
+  box up
+}
+
+put_token() { # kind
+  local f
+  f=$(mktemp); chmod 600 "$f"
+  node "$HERE/landfall.mjs" mint "$1" > "$f"
+  aws ssm put-parameter --region $REGION --name "/landfall-lab/agent-token/$1" --type SecureString \
+    --overwrite --value "file://$f" >/dev/null
+  rm -f "$f"
+  say "minted the $1 agent token into SSM"
+}
+
+cmd_tokens() {
+  node "$HERE/landfall.mjs" connect
+  put_token kubernetes
+  put_token mysql
+  box agents
+}
+
+cmd_invite() {
+  local name=${1:?invite <name>} dir
+  box invite "$name"
+  dir=$STATE/invites/$name; mkdir -p "$dir"; chmod 700 "$dir"
+  aws ssm get-parameter --region $REGION --name "/landfall-lab/invites/$name" --with-decryption \
+    --query Parameter.Value --output text > "$dir/invite.json"
+  chmod 600 "$dir/invite.json"
+  jq -r '"apiVersion: v1\nkind: Config\nclusters:\n- name: lab\n  cluster:\n    server: \(.kubernetes.server)\n    tls-server-name: \(.kubernetes.tlsServerName)\n    certificate-authority-data: \(.kubernetes.ca)\nusers:\n- name: guest\n  user:\n    token: \(.kubernetes.token)\ncontexts:\n- name: lab\n  context:\n    cluster: lab\n    user: guest\n    namespace: \(.kubernetes.namespace)\ncurrent-context: lab"' \
+    "$dir/invite.json" > "$dir/kubeconfig"
+  jq -r '"# Landfall demo lab\n\nKubernetes (read-only, namespace shop, valid 4 hours):\n\n    export KUBECONFIG=$PWD/kubeconfig\n    kubectl get pods\n\nMySQL (read-only, TLS required):\n\n    mysql -h \(.mysql.host) -P \(.mysql.port) -u \(.mysql.user) -p --ssl-mode=REQUIRED \(.mysql.database)\n    password: \(.mysql.password)\n"' \
+    "$dir/invite.json" > "$dir/README.md"
+  rm -f "$dir/invite.json"
+  chmod 600 "$dir"/*
+  say "guest bundle for $name in $dir (kubeconfig and README.md); send it privately, never by email"
+}
+
+cmd=${1:-}; shift || true
+case "$cmd" in
+  up) cmd_up "$@" ;;
+  setup) cmd_up "${1:-4}"; node "$HERE/landfall.mjs" connect; put_token kubernetes; put_token mysql; box shop; box agents; box status ;;
+  down)
+    id=$(instance | cut -f1)
+    aws ec2 delete-tags --region $REGION --resources "$id" --tags Key=landfall:keep-until
+    aws ec2 stop-instances --region $REGION --instance-ids "$id" >/dev/null
+    say "stopping $id" ;;
+  status) instance; box status; node "$HERE/landfall.mjs" agents ;;
+  break|fix) box "$cmd" "${1:?$cmd schema|config}" ;;
+  alert)
+    title=${1:-"checkout-api: order error rate above 20% for 2 minutes"}
+    node "$HERE/landfall.mjs" alert "$title" sev2 ;;
+  reset) box reset ;;
+  invite) cmd_invite "$@" ;;
+  revoke) box revoke "${1:?revoke <name>}"; rm -rf "$STATE/invites/${1}" ;;
+  tokens) cmd_tokens ;;
+  box) box "$@" ;;
+  *) sed -n 2,20p "$0"; exit 2 ;;
+esac
