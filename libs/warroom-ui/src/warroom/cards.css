@@ -400,3 +400,6 @@
   align-items: center;
   gap: 8px;
 }
+.wr-card--cluster .wr-card-cluster-actions {
+  margin-top: 6px;
+}

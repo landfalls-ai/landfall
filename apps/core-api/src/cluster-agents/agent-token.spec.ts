@@ -29,7 +29,7 @@ describe('agent token', () => {
         '  --namespace landfall --create-namespace',
         '  --set landfall.apiUrl=https://api.landfalls.ai',
         '  --set landfall.connectionId=prod-eu',
-        '  --set landfall.token=lfa_x',
+        '  --set token=lfa_x',
       ].join(' \\\n'),
     );
     expect(installInstructions('http://host.docker.internal:3002', 'prod-eu', 'lfa_x').helmInstall).toMatch(/--set landfall\.insecure=true$/);

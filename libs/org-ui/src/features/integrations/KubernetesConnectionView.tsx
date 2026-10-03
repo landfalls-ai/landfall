@@ -7,9 +7,10 @@
 // revoke, and re-bind for a rebuilt cluster. Pure props in, callbacks out, so it renders
 // under react-dom/server in the unit test; `KubernetesConnection.tsx` wires the data.
 import React, { useState } from 'react';
-import { StatusDot } from '@landfall/warroom-ui';
+import { AgentMark, Button, SectionLabel, StatusDot } from '@landfall/warroom-ui';
 import type { ClusterAgentState, ClusterConnection, MintedAgentToken } from '../../api/kubernetes';
 import { CopyField } from './CopyField';
+import { ProviderLogo } from './ProviderLogo';
 
 export interface KubernetesConnectionViewProps {
   clusters: ClusterConnection[] | null;
@@ -72,41 +73,50 @@ function ClusterRow({ c, p }: { c: ClusterConnection; p: KubernetesConnectionVie
     c.logs ? 'container logs on' : '',
   ].filter(Boolean);
   return (
-    <li className="integ-field" data-testid={`cluster-${c.connectionId}`}>
-      <div className="integ-status-line">
-        <StatusDot tone={STATE_TONE[c.state]} />
-        <b>{name}</b> <span data-testid={`cluster-state-${c.connectionId}`}>{STATE_LABEL[c.state]}</span>
-        {c.state !== 'never' && <span className="muted small"> · last heard from {heardAgo(c.lastSeenAt, p.nowMs)}</span>}
+    <li className="k8s-cluster" data-testid={`cluster-${c.connectionId}`}>
+      <div className="k8s-cluster-head">
+        <span className="k8s-cluster-name">{name}</span>
+        <span className={`integ-status${c.state === 'connected' ? ' integ-status--on' : ''}`}>
+          <StatusDot tone={STATE_TONE[c.state]} />
+          <span data-testid={`cluster-state-${c.connectionId}`}>{STATE_LABEL[c.state]}</span>
+        </span>
       </div>
-      {facts.length > 0 && <p className="muted small">{facts.join(' · ')}</p>}
-      <p className="muted small">
+      {c.state !== 'never' && <div className="k8s-cluster-meta">Last heard from {heardAgo(c.lastSeenAt, p.nowMs)}</div>}
+      {facts.length > 0 && <div className="k8s-cluster-facts">{facts.join(' · ')}</div>}
+      <p className="k8s-cluster-help">
         {STATE_HELP[c.state]}
         {c.state === 'degraded' && c.reason ? ` ${c.reason}` : ''}
       </p>
       {c.token.live && (
-        <p className="muted small" data-testid={`cluster-token-${c.connectionId}`}>
-          Token ending {c.token.lastFour}
-          {c.token.boundTo ? `, bound to cluster ${c.token.boundTo}` : ', not used yet'}
+        <p className="k8s-cluster-help" data-testid={`cluster-token-${c.connectionId}`}>
+          Token ending <span className="mono">{c.token.lastFour}</span>
+          {c.token.boundTo ? (
+            <>
+              , bound to cluster <span className="mono">{c.token.boundTo}</span>
+            </>
+          ) : (
+            ', not used yet'
+          )}
           {c.token.previousValidUntil ? `. The previous token works until ${new Date(c.token.previousValidUntil).toLocaleString()}.` : '.'}
         </p>
       )}
-      <div className="integ-actions">
-        <button type="button" className="btn btn-sm" onClick={() => p.onMint(c.connectionId)} disabled={p.busy}>
+      <div className="integ-actions k8s-cluster-actions">
+        <Button variant="outline" small onClick={() => p.onMint(c.connectionId)} disabled={p.busy}>
           {c.token.live ? 'Rotate token' : 'Mint token'}
-        </button>
+        </Button>
         {c.token.live && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => p.onRevoke(c.connectionId)} disabled={p.busy}>
+          <Button variant="ghost" small onClick={() => p.onRevoke(c.connectionId)} disabled={p.busy}>
             Revoke token
-          </button>
+          </Button>
         )}
         {c.token.live && c.token.boundTo && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => p.onRebind(c.connectionId)} disabled={p.busy}>
+          <Button variant="ghost" small onClick={() => p.onRebind(c.connectionId)} disabled={p.busy}>
             Re-bind to a rebuilt cluster
-          </button>
+          </Button>
         )}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => p.onRemove(c.connectionId)} disabled={p.busy}>
+        <Button variant="ghost" small onClick={() => p.onRemove(c.connectionId)} disabled={p.busy}>
           Remove
-        </button>
+        </Button>
       </div>
     </li>
   );
@@ -114,70 +124,99 @@ function ClusterRow({ c, p }: { c: ClusterConnection; p: KubernetesConnectionVie
 
 export function KubernetesConnectionView(p: KubernetesConnectionViewProps): React.ReactElement {
   const [name, setName] = useState('');
+  const connected = (p.clusters ?? []).filter((c) => c.state === 'connected').length;
+  const total = p.clusters?.length ?? 0;
   return (
-    <section className="integ-detail" data-testid="kubernetes-connection">
-      <h2>Kubernetes clusters</h2>
-      <p className="muted">
+    <aside className="integ-detail" data-testid="kubernetes-connection">
+      <div className="integ-detail-head">
+        <ProviderLogo id="kubernetes" name="Kubernetes cluster" large />
+        <div>
+          <div className="integ-detail-name">Kubernetes clusters</div>
+          <div className="integ-detail-sub">Telemetry · in-cluster agent</div>
+        </div>
+        <span className={`integ-status${connected > 0 ? ' integ-status--on' : ''}`} style={{ marginLeft: 'auto', fontSize: 11.5 }}>
+          <StatusDot tone={connected > 0 ? 'success' : 'neutral'} />
+          {total === 0 ? 'Not configured' : `${connected} of ${total} connected`}
+        </span>
+      </div>
+      <p className="integ-note" style={{ marginTop: 10 }}>
         A small read-only agent runs inside each cluster and dials out to Landfall; nothing in the cluster has to be
         reachable from outside. It answers questions only for an investigation the cluster is part of, from a fixed list of
         reads, and strips and redacts what it sends.
       </p>
       {p.error && (
-        <p className="error" role="alert">
+        <div className="integ-health integ-health--bad" role="alert" style={{ marginTop: 8, fontWeight: 400 }}>
           {p.error}
-        </p>
+        </div>
       )}
 
       {p.minted && (
-        <div className="integ-field" data-testid="kubernetes-minted">
-          <p className="small">
+        <div className="integ-section k8s-minted" data-testid="kubernetes-minted">
+          <SectionLabel>Install the agent</SectionLabel>
+          <p className="k8s-cluster-help">
             <b>Copy this now.</b> The token is shown once.
             {p.minted.rotated ? ' The previous token keeps working for 24 hours, so you can update the cluster without a gap.' : ''}
           </p>
           <CopyField label="Install command" value={p.minted.helmInstall} />
-          <button type="button" className="btn btn-ghost btn-sm" onClick={p.onDismissMinted}>
-            I have copied it
-          </button>
+          <div className="integ-actions" style={{ marginTop: 8 }}>
+            <Button variant="outline" small onClick={p.onDismissMinted}>
+              I have copied it
+            </Button>
+          </div>
         </div>
       )}
 
-      {p.clusters === null ? (
-        <p className="muted">Loading…</p>
-      ) : p.clusters.length === 0 ? (
-        <p className="muted" data-testid="kubernetes-empty">
-          No clusters yet.
-        </p>
-      ) : (
-        <ul className="integ-list" style={{ listStyle: 'none', padding: 0 }}>
-          {p.clusters.map((c) => (
-            <ClusterRow key={c.connectionId} c={c} p={p} />
-          ))}
-        </ul>
-      )}
+      <div className="integ-section">
+        <SectionLabel>Clusters</SectionLabel>
+        {p.clusters === null ? (
+          <p className="k8s-cluster-help">Loading…</p>
+        ) : p.clusters.length === 0 ? (
+          <p className="k8s-cluster-help" data-testid="kubernetes-empty">
+            No clusters yet.
+          </p>
+        ) : (
+          <ul className="k8s-clusters">
+            {p.clusters.map((c) => (
+              <ClusterRow key={c.connectionId} c={c} p={p} />
+            ))}
+          </ul>
+        )}
+      </div>
 
       <form
-        className="integ-form"
+        className="integ-section"
         onSubmit={(e) => {
           e.preventDefault();
           if (name.trim()) p.onAdd(name.trim());
           setName('');
         }}
       >
-        <div className="integ-field">
-          <label htmlFor="k8s-cluster-name">Add a cluster</label>
-          <input
-            id="k8s-cluster-name"
-            value={name}
-            placeholder="prod-eu"
-            maxLength={63}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <p className="muted small">How the room names this cluster. You get the install command next.</p>
+        <SectionLabel>Add a cluster</SectionLabel>
+        <div className="integ-form">
+          <label htmlFor="k8s-cluster-name">
+            <span className="ds-field-label">Cluster name</span>
+            <input
+              id="k8s-cluster-name"
+              className="ds-input"
+              value={name}
+              placeholder="prod-eu"
+              maxLength={63}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <span className="integ-check-help">How the room names this cluster. You get the install command next.</span>
         </div>
-        <button type="submit" className="btn btn-primary" disabled={p.busy || !name.trim()}>
-          Add cluster
-        </button>
+        <div className="integ-actions">
+          <Button type="submit" variant="primary" disabled={p.busy || !name.trim()}>
+            Add cluster
+          </Button>
+        </div>
       </form>
-    </section>
+
+      <div className="integ-note">
+        <AgentMark /> Agents in a room reach a cluster only after someone adds it to that incident, and only through the
+        fixed list of read-only queries.
+      </div>
+    </aside>
   );
 }

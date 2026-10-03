@@ -98,7 +98,7 @@ describe('Landfall cluster agent, server side (specs/20261003-020000-k8s-cluster
     token = minted.body.token as string;
     expect(token).toMatch(/^lfa_[0-9A-Za-z]{40}$/);
     expect(minted.body).toMatchObject({ rotated: false, connectionId: 'prod-eu' });
-    expect(minted.body.helmInstall).toContain(`--set landfall.token=${token}`);
+    expect(minted.body.helmInstall).toContain(`--set token=${token}`);
     expect(minted.body.helmInstall).toContain('--set landfall.connectionId=prod-eu');
     // The list never carries the token, only its last four.
     const listed = JSON.stringify(await clusters());

@@ -1361,14 +1361,27 @@ export function renderMessage(
     // investigation. Its `cluster.uninvolved` folds in via `ctx.clusterRemovals`.
     case 'cluster.involved': {
       const removal = e.seq != null ? ctx.clusterRemovals?.get(e.seq) : undefined;
+      const clusterPayload = e.payload as ClusterInvolvedPayload;
+      const card = (
+        <ClusterInvolvedCard
+          payload={clusterPayload}
+          removed={!!removal}
+          removedBy={removal?.by ?? null}
+          onRemove={ctx.onRemoveCluster}
+        />
+      );
+      // A person adding the cluster is that person's row, not Beacon's: the card is credited
+      // to whoever made the call. An agent's match or the triggering alert stays on Beacon's row.
+      if (clusterPayload.reason === 'person' && clusterPayload.displayName) {
+        return (
+          <HumanRow key={key} who={friendlyName(clusterPayload.displayName)} actorId={e.actorId} time={time}>
+            {React.cloneElement(card, { attributed: true })}
+          </HumanRow>
+        );
+      }
       return (
         <AgentRow key={key} time={time} qualifier="cluster">
-          <ClusterInvolvedCard
-            payload={e.payload as ClusterInvolvedPayload}
-            removed={!!removal}
-            removedBy={removal?.by ?? null}
-            onRemove={ctx.onRemoveCluster}
-          />
+          {card}
         </AgentRow>
       );
     }

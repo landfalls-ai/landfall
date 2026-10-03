@@ -14,7 +14,7 @@ describe('ClusterInvolvedCard', () => {
     );
     expect(html).toContain('Cluster prod-eu is part of this investigation');
     expect(html).toContain('Added by Dana.');
-    expect(html).toContain('>Remove</button>');
+    expect(html).toContain('>Remove from investigation</button>');
   });
 
   it('an agent match reads "may be involved" with the matched objects', () => {
@@ -30,10 +30,10 @@ describe('ClusterInvolvedCard', () => {
 
   it('offers no Remove to a read-only viewer, and none once removed', () => {
     const payload = { connectionId: 'prod-eu', cluster: 'prod-eu', reason: 'person' };
-    expect(renderToStaticMarkup(<ClusterInvolvedCard payload={payload} />)).not.toContain('Remove</button>');
+    expect(renderToStaticMarkup(<ClusterInvolvedCard payload={payload} />)).not.toContain('Remove from investigation</button>');
     const removed = renderToStaticMarkup(<ClusterInvolvedCard payload={payload} removed removedBy="Sam" onRemove={() => undefined} />);
     expect(removed).toContain('Removed by Sam. Agents can no longer read it here.');
-    expect(removed).not.toContain('Remove</button>');
+    expect(removed).not.toContain('Remove from investigation</button>');
   });
 });
 

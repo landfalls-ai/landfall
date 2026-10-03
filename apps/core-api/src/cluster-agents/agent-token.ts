@@ -58,7 +58,7 @@ export interface InstallInstructions {
 
 /**
  * The `helm install` command for one connection. Values: `landfall.apiUrl`,
- * `landfall.connectionId`, `landfall.token` (the chart puts it in a Secret), and
+ * `landfall.connectionId`, `token` (the chart puts it in a Secret), and
  * `landfall.insecure=true` only for a plain-http API (a dev build of the agent accepts it,
  * a release build refuses it).
  */
@@ -69,7 +69,7 @@ export function installInstructions(apiUrl: string, connectionId: string, token:
     `  --namespace ${AGENT_HELM_NAMESPACE} --create-namespace`,
     `  --set landfall.apiUrl=${apiUrl}`,
     `  --set landfall.connectionId=${connectionId}`,
-    `  --set landfall.token=${token}`,
+    `  --set token=${token}`,
     ...(insecure ? ['  --set landfall.insecure=true'] : []),
   ];
   return { apiUrl, connectionId, helmInstall: lines.join(' \\\n') };

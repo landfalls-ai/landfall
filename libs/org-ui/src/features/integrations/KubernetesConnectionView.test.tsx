@@ -30,9 +30,9 @@ describe('KubernetesConnectionView', () => {
   it('shows a connected cluster with when it was heard from, versions and node count', () => {
     const html = render([cluster()]);
     expect(html).toContain('Connected');
-    expect(html).toContain('last heard from 20 s ago');
+    expect(html).toContain('Last heard from 20 s ago');
     expect(html).toContain('agent 0.1.0 · Kubernetes v1.31.4+k3s1 · 3 nodes');
-    expect(html).toContain('Token ending wxyz, bound to cluster a1b2c3d4.');
+    expect(html).toContain('Token ending <span class="mono">wxyz</span>, bound to cluster <span class="mono">a1b2c3d4</span>.');
     expect(html).toContain('Rotate token');
     expect(html).toContain('Re-bind to a rebuilt cluster');
   });
@@ -54,7 +54,7 @@ describe('KubernetesConnectionView', () => {
       rotated: true,
       apiUrl: 'https://api.landfalls.ai',
       connectionId: 'prod-eu',
-      helmInstall: 'helm install landfall-agent oci://ghcr.io/landfalls-ai/charts/landfall-agent --set landfall.token=lfa_secret',
+      helmInstall: 'helm install landfall-agent oci://ghcr.io/landfalls-ai/charts/landfall-agent --set token=lfa_secret',
     };
     const html = render([cluster()], minted);
     expect(html).toContain('The token is shown once.');

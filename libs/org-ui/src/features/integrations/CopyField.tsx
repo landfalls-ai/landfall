@@ -7,24 +7,25 @@
 // add-member command) already had it right. Behavior is byte-for-byte
 // unchanged from the original private version; only its location moved.
 import React from 'react';
+import { Button } from '@landfall/warroom-ui';
 
 export function CopyField({ label, value }: { label: string; value: string }): React.ReactElement {
   return (
     <div className="integ-field">
-      <label>{label}</label>
+      <span className="ds-field-label">{label}</span>
       <div className="integ-copy-row">
         <code className="integ-copy-value" data-testid={`copy-${label.toLowerCase().replace(/\s+/g, '-')}`}>
           {value}
         </code>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
+        <Button
+          variant="outline"
+          small
           onClick={() => {
             void navigator.clipboard?.writeText(value);
           }}
         >
           Copy
-        </button>
+        </Button>
       </div>
     </div>
   );

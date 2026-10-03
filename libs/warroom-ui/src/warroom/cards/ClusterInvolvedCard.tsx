@@ -8,6 +8,7 @@
 // a later `cluster.uninvolved` for the same connection exists, the card says it was removed
 // and offers nothing. Read-only rooms (no `onRemove`) show the text alone.
 import React, { useState } from 'react';
+import { Button } from '../../ds/Button';
 
 export interface ClusterInvolvedPayload {
   connectionId?: string;
@@ -22,6 +23,8 @@ export interface ClusterInvolvedCardProps {
   /** Who took it out, when a later `cluster.uninvolved` did. */
   removedBy?: string | null;
   removed?: boolean;
+  /** The row around the card already names who added it, so the card does not repeat it. */
+  attributed?: boolean;
   /** Absent for a read-only viewer or a closed incident. */
   onRemove?: (connectionId: string) => Promise<unknown> | void;
 }
@@ -37,13 +40,15 @@ function matchLine(m: NonNullable<ClusterInvolvedPayload['matches']>[number]): s
   return m.hint?.value ? `${object} matches ${m.hint.value}` : object;
 }
 
-export function ClusterInvolvedCard({ payload, removed, removedBy, onRemove }: ClusterInvolvedCardProps): React.ReactElement {
+export function ClusterInvolvedCard({ payload, removed, removedBy, attributed, onRemove }: ClusterInvolvedCardProps): React.ReactElement {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const matches = (Array.isArray(payload.matches) ? payload.matches : []).slice(0, 5);
   const why =
     payload.reason === 'person'
-      ? payload.displayName
+      ? attributed
+        ? null
+        : payload.displayName
         ? `Added by ${payload.displayName}.`
         : 'Added by a person in the room.'
       : payload.reason === 'trigger'
@@ -70,9 +75,9 @@ export function ClusterInvolvedCard({ payload, removed, removedBy, onRemove }: C
         onRemove &&
         connectionId && (
           <div className="wr-card-cluster-actions">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
+            <Button
+              variant="outline"
+              small
               disabled={pending}
               onClick={() => {
                 setPending(true);
@@ -82,8 +87,8 @@ export function ClusterInvolvedCard({ payload, removed, removedBy, onRemove }: C
                   .finally(() => setPending(false));
               }}
             >
-              Remove
-            </button>
+              {pending ? 'Removing…' : 'Remove from investigation'}
+            </Button>
             {error && (
               <span className="wr-card-cluster-meta" role="alert">
                 {error}
