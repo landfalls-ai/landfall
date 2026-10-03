@@ -1,9 +1,10 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { AuditService } from '@landfall/observability';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { TRIGGER_EVENT_TYPES } from '@landfall/contracts';
 import {
   PluginRegistry,
+  createDefaultSourceFactoryRegistry,
   type ConnectedPlugin,
   type EntityRef,
   type RawResult,
@@ -15,6 +16,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 import type { TenantPluginRegistry } from './tenant-plugin-registry';
 import { SOURCE_TO_INTEGRATION } from './tenant-credential-resolver';
 import { errorMessage } from '../common/error-message';
+import { CLUSTER_INVOLVEMENT, type ClusterInvolvementPort } from '../cluster-agents/cluster-involvement.reader';
 
 /**
  * One live `source` attachment, as the room recorded it.
@@ -106,7 +108,54 @@ export function catalogServes(
  * credential resolver's own refusals use. */
 export type ScopedRead =
   | { allowed: true; connectionId?: string }
-  | { allowed: false; code: 'outside-room-scope' | 'ambiguous'; reason: string };
+  | { allowed: false; code: 'outside-room-scope' | 'ambiguous' | 'cluster-not-involved'; reason: string };
+
+/** The shipped factories' involvement-gated sources, for a plain registry (some specs bind one). */
+const DEFAULT_INVOLVEMENT_GATED: ReadonlySet<string> = createDefaultSourceFactoryRegistry().involvementGated();
+
+/**
+ * specs/20261003-020000-k8s-cluster-agent (task S8, senior design review M1): the
+ * involvement rule, SEPARATE from the attached-sources scope. An involvement-gated source
+ * (a Kubernetes cluster) is listed for an incident only on the connections the incident
+ * involves, and never outside an incident. Every other entry passes through untouched:
+ * folding involvement into `applyCatalogScope` would narrow a room to the cluster alone and
+ * hide everything else it can read. Pure; exported for the specs.
+ */
+export function applyInvolvement(
+  plugins: ConnectedPlugin[],
+  gated: ReadonlySet<string>,
+  involved: ReadonlySet<string> | null,
+): ConnectedPlugin[] {
+  return plugins.filter((p) => !gated.has(p.source) || (involved !== null && !!p.connectionId && involved.has(p.connectionId)));
+}
+
+/** The read-side twin of {@link applyInvolvement} for one gated read. Pure. */
+export function checkInvolvedRead(source: string, connectionId: string | undefined, involved: ReadonlySet<string>): ScopedRead {
+  const live = [...involved];
+  if (connectionId) {
+    if (involved.has(connectionId)) return { allowed: true, connectionId };
+    return {
+      allowed: false,
+      code: 'cluster-not-involved',
+      reason:
+        `cluster-not-involved: the ${connectionId} cluster is not part of this investigation, so it cannot be read here. ` +
+        `A person in the room can add it${live.length ? `; involved now: ${plainList(live)}` : ''}.`,
+    };
+  }
+  if (live.length === 1) return { allowed: true, connectionId: live[0] };
+  if (live.length === 0) {
+    return {
+      allowed: false,
+      code: 'cluster-not-involved',
+      reason: `cluster-not-involved: no ${source} cluster is part of this investigation. A person in the room can add one.`,
+    };
+  }
+  return {
+    allowed: false,
+    code: 'ambiguous',
+    reason: `ambiguous: more than one cluster is part of this investigation (${plainList(live)}). Name one as the connection.`,
+  };
+}
 
 /** The read-side twin of {@link applyCatalogScope}: a read is in scope exactly
  * when the catalog entry it would reach survives the filter. Pure. */
@@ -191,7 +240,48 @@ export class SignalsService {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    // specs/20261003-020000-k8s-cluster-agent (S8): which clusters an incident involves.
+    // Optional so every spec constructing this class positionally is untouched; absent, an
+    // involvement-gated source is involved in nothing (fails closed).
+    @Optional() @Inject(CLUSTER_INVOLVEMENT) private readonly involvement?: ClusterInvolvementPort,
   ) {}
+
+  /** specs/20261003-020000-k8s-cluster-agent (S8): whether reads of `source` need involvement. */
+  requiresInvolvement(source: string): boolean {
+    return this.involvementGated().has(source);
+  }
+
+  private involvementGated(): ReadonlySet<string> {
+    const registry = this.registry as Partial<TenantPluginRegistry>;
+    return typeof registry.involvementGated === 'function' ? registry.involvementGated() : DEFAULT_INVOLVEMENT_GATED;
+  }
+
+  /** The connection ids of the gated sources this incident involves now; empty without a reader. */
+  async involvedConnections(tenantId: string, incidentId: string): Promise<Set<string>> {
+    if (!this.involvement) return new Set();
+    return new Set((await this.involvement.involved(tenantId, incidentId)).keys());
+  }
+
+  /**
+   * The involvement decision for one read of a gated source (S8). `null` when `source` is not
+   * gated. A gated read with no incident is refused: a cluster is read only for an incident.
+   */
+  async checkInvolvement(
+    tenantId: string,
+    incidentId: string | undefined,
+    source: string,
+    connectionId?: string,
+  ): Promise<ScopedRead | null> {
+    if (!this.requiresInvolvement(source)) return null;
+    if (!incidentId) {
+      return {
+        allowed: false,
+        code: 'cluster-not-involved',
+        reason: `cluster-not-involved: ${source} is read only for an incident the cluster is involved in`,
+      };
+    }
+    return checkInvolvedRead(source, connectionId, await this.involvedConnections(tenantId, incidentId));
+  }
 
   /** The per-organization capability listing (feature 046). The injected
    * `PluginRegistry` is always the tenant-resolving binding in production; this
@@ -221,11 +311,18 @@ export class SignalsService {
    * AWS". Withholding the capability is cheaper and more truthful than letting
    * the call fail well.
    */
-  listPlugins(tenantId: string, incidentId?: string): Promise<ConnectedPlugin[]> {
+  async listPlugins(tenantId: string, incidentId?: string): Promise<ConnectedPlugin[]> {
     // Demo sandbox: with an incident, a room that has its own scoped connection (a
     // demo room's sandbox) is listed that connection only. Every other incident,
     // and every call without one, gets the organization's listing as before.
-    return incidentId ? this.tenantRegistry.listFor(tenantId, incidentId) : this.tenantRegistry.listFor(tenantId);
+    const plugins = incidentId ? await this.tenantRegistry.listFor(tenantId, incidentId) : await this.tenantRegistry.listFor(tenantId);
+    // specs/20261003-020000-k8s-cluster-agent (S8): an involvement-gated source (a cluster)
+    // is listed only on the connections THIS incident involves, and never without one. Read
+    // only when the listing holds such a source, so every other organization pays nothing.
+    const gated = this.involvementGated();
+    if (!plugins.some((p) => gated.has(p.source))) return plugins;
+    const involved = incidentId ? await this.involvedConnections(tenantId, incidentId) : null;
+    return applyInvolvement(plugins, gated, involved);
   }
 
   /**
@@ -287,7 +384,14 @@ export class SignalsService {
    */
   async incidentCatalog(tenantId: string, incidentId: string): Promise<ConnectedPlugin[]> {
     const [plugins, scope] = await Promise.all([this.listPlugins(tenantId, incidentId), this.scopeFor(tenantId, incidentId)]);
-    return applyCatalogScope(plugins, scope, this.integrationOf());
+    // specs/20261003-020000-k8s-cluster-agent (S8): `listPlugins` has already applied the
+    // involvement rule, so a gated entry still here is a cluster this incident involves. That
+    // is its own explicit scoping act, so the attachment scope neither hides it nor is widened
+    // by it: the attachment rule runs over the other entries exactly as before.
+    const gated = this.involvementGated();
+    const involvedClusters = plugins.filter((p) => gated.has(p.source));
+    if (involvedClusters.length === 0) return applyCatalogScope(plugins, scope, this.integrationOf());
+    return [...applyCatalogScope(plugins.filter((p) => !gated.has(p.source)), scope, this.integrationOf()), ...involvedClusters];
   }
 
   /**
@@ -314,6 +418,10 @@ export class SignalsService {
     connectionId?: string,
     catalog?: readonly ConnectedPlugin[],
   ): Promise<ScopedRead> {
+    // specs/20261003-020000-k8s-cluster-agent (S8): a gated source answers to the involvement
+    // rule alone (the attachment scope neither hides an involved cluster nor admits another).
+    const involvement = await this.checkInvolvement(ctx.tenantId, incidentId, source, connectionId);
+    if (involvement) return involvement;
     const scoped = checkScopedRead(await this.scopeFor(ctx.tenantId, incidentId), source, connectionId, this.integrationOf());
     if (scoped.allowed || (await this.isConnected(ctx, incidentId, source, connectionId, catalog))) return scoped;
     return { allowed: true, ...(connectionId ? { connectionId } : {}) };
@@ -416,7 +524,19 @@ export class SignalsService {
     // Demo sandbox (R2): the incident this read is for rides the context, so a room
     // with its own scoped connection reads through it. A context that already
     // names one, and a read with no incident, are passed through untouched.
-    const readCtx: TenantContext = incidentId && !ctx.incidentId ? { ...ctx, incidentId } : ctx;
+    let readCtx: TenantContext = incidentId && !ctx.incidentId ? { ...ctx, incidentId } : ctx;
+    // specs/20261003-020000-k8s-cluster-agent (S8): every direct caller (Beacon's live-data
+    // ports, the connector, the invoke route) passes here, so the involvement rule is applied
+    // here too, before the relay (which applies it once more). A refusal is the same
+    // `partial` + `error` envelope an unconfigured source gets, audited as a denial.
+    const involvement = await this.checkInvolvement(ctx.tenantId, readCtx.incidentId, source, readCtx.connectionId);
+    if (involvement && !involvement.allowed) {
+      if (incidentId) await this.recordDenied(ctx, source, operation, params, involvement.code, incidentId, attribution);
+      return { source, operation, params, fetchedAt: new Date().toISOString(), raw: undefined, partial: true, error: involvement.reason };
+    }
+    if (involvement?.allowed && involvement.connectionId && !readCtx.connectionId) {
+      readCtx = { ...readCtx, connectionId: involvement.connectionId };
+    }
     const result = await this.registry.invoke(source, operation, params, readCtx);
     await this.recordInvoke(ctx, source, operation, params, result, incidentId, attribution);
     return result;

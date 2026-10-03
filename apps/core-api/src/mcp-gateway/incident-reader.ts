@@ -984,6 +984,13 @@ export class McpIncidentReader implements IncidentReader {
     };
     // The room's own listing: a demo room's agent can query its sandbox connection
     // and nothing else; every other incident gets the organization's listing.
+    // specs/20261003-020000-k8s-cluster-agent (S8): a cluster that is not part of this
+    // investigation is absent from the catalog below, which would read as "unknown source".
+    // Say what is actually true first: it is connected, and not involved here.
+    if (this.signals.requiresInvolvement(args.source)) {
+      const involved = await this.signals.checkIncidentRead(ctx, incident.incidentId, args.source, args.connection);
+      if (!involved.allowed) return refuse(involved.code, involved.reason);
+    }
     const catalog = await this.signals.listPlugins(scope.tenantId, incident.incidentId);
     // Not connected at all: say so before talking about the room's scope,
     // which would otherwise suggest attaching a source nobody can attach. The

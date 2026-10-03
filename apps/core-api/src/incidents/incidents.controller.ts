@@ -166,6 +166,14 @@ export class IncidentsController {
         `${body.type} must be appended through POST/DELETE /o/:slug/incidents/:id/context/attachments, not this generic route`,
       );
     }
+    // specs/20261003-020000-k8s-cluster-agent (S9): the same for taking a cluster
+    // out of the investigation. The dedicated route checks that the room has that
+    // cluster at all, so a member cannot post a removal of something never added.
+    if (body.type === 'cluster.uninvolved') {
+      throw new BadRequestException(
+        'cluster.uninvolved must be appended through POST /o/:slug/incidents/:id/clusters/:connectionId/uninvolve, not this generic route',
+      );
+    }
     // specs/20260921-101054-war-room-chat-context (T012): the event types that
     // feature adds carry a published payload schema (`ROOM_EVENT_PAYLOAD_SCHEMAS`),
     // so a malformed reaction / attachment / decision is a 400 here rather than
