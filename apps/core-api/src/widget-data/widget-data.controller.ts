@@ -95,7 +95,12 @@ export class WidgetDataController {
       operation,
       body.params ?? {},
       // Every scoping value comes from the token. Nothing from the body.
-      { tenantId: claims.tenantId, actorId: claims.viewerActorId, connectionId: resolved.connectionId },
+      {
+        tenantId: claims.tenantId,
+        actorId: claims.viewerActorId,
+        connectionId: resolved.connectionId,
+        ...(claims.incidentId ? { incidentId: claims.incidentId } : {}),
+      },
     );
 
     await this.record(claims, source, operation, resolved.connectionId, result);

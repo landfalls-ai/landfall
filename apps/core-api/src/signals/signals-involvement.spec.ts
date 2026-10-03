@@ -26,7 +26,7 @@ const key = (p: ConnectedPlugin) => `${p.source}/${p.connectionId}`;
 
 function involvementOf(...connections: string[]): ClusterInvolvementPort {
   return {
-    involved: jest.fn(async () => new Map(connections.map((c): [string, LiveClusterInvolvement] => [c, { connectionId: c, cluster: c, reason: 'person', seq: 1 }]))),
+    involved: jest.fn(async () => new Map(connections.map((c): [string, LiveClusterInvolvement] => [`kubernetes/${c}`, { connectionId: c, integrationId: 'kubernetes', cluster: c, reason: 'person', seq: 1 }]))),
   };
 }
 
@@ -61,7 +61,7 @@ const attachAws = {
 
 describe('applyInvolvement / checkInvolvedRead (pure)', () => {
   it('keeps every other source and only the involved clusters', () => {
-    expect(applyInvolvement(CATALOG, new Set(['kubernetes']), new Set(['prod-eu'])).map(key)).toEqual([
+    expect(applyInvolvement(CATALOG, new Set(['kubernetes']), new Set(['kubernetes/prod-eu'])).map(key)).toEqual([
       'cloudwatch/web-edge',
       'datadog/default',
       'kubernetes/prod-eu',
@@ -71,11 +71,16 @@ describe('applyInvolvement / checkInvolvedRead (pure)', () => {
   });
 
   it('a read names an involved cluster, or the only one, else is refused in words', () => {
-    expect(checkInvolvedRead('kubernetes', 'prod-eu', new Set(['prod-eu']))).toEqual({ allowed: true, connectionId: 'prod-eu' });
-    expect(checkInvolvedRead('kubernetes', undefined, new Set(['prod-eu']))).toEqual({ allowed: true, connectionId: 'prod-eu' });
-    expect(checkInvolvedRead('kubernetes', 'staging', new Set(['prod-eu']))).toMatchObject({ allowed: false, code: 'cluster-not-involved' });
+    expect(checkInvolvedRead('kubernetes', 'prod-eu', new Set(['kubernetes/prod-eu']))).toEqual({ allowed: true, connectionId: 'prod-eu' });
+    expect(checkInvolvedRead('kubernetes', undefined, new Set(['kubernetes/prod-eu']))).toEqual({ allowed: true, connectionId: 'prod-eu' });
+    expect(checkInvolvedRead('kubernetes', 'staging', new Set(['kubernetes/prod-eu']))).toMatchObject({ allowed: false, code: 'cluster-not-involved' });
     expect(checkInvolvedRead('kubernetes', undefined, new Set())).toMatchObject({ allowed: false, code: 'cluster-not-involved' });
-    expect(checkInvolvedRead('kubernetes', undefined, new Set(['a', 'b']))).toMatchObject({ allowed: false, code: 'ambiguous' });
+    expect(checkInvolvedRead('kubernetes', undefined, new Set(['kubernetes/a', 'kubernetes/b']))).toMatchObject({ allowed: false, code: 'ambiguous' });
+    // specs/20261003-030000-mysql-signals: involvement is per integration; a cluster and a MySQL
+    // agent with the same connection id are two different things.
+    expect(checkInvolvedRead('mysql', 'orders', new Set(['kubernetes/orders']), 'mysql')).toMatchObject({ allowed: false, code: 'cluster-not-involved' });
+    expect(checkInvolvedRead('mysql', undefined, new Set(['kubernetes/orders', 'mysql/orders']), 'mysql')).toEqual({ allowed: true, connectionId: 'orders' });
+    expect(checkInvolvedRead('mysql', 'x', new Set(), 'mysql')).toMatchObject({ reason: expect.stringContaining('database') });
   });
 });
 

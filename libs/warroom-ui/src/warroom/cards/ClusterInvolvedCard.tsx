@@ -12,6 +12,8 @@ import { Button } from '../../ds/Button';
 
 export interface ClusterInvolvedPayload {
   connectionId?: string;
+  /** `mysql` for a MySQL agent's databases; absent for a Kubernetes cluster. */
+  integrationId?: string;
   cluster?: string;
   reason?: 'person' | 'match' | 'trigger' | string;
   matches?: Array<{ hint?: { kind?: string; value?: string }; kind?: string; namespace?: string; name?: string }>;
@@ -26,13 +28,15 @@ export interface ClusterInvolvedCardProps {
   /** The row around the card already names who added it, so the card does not repeat it. */
   attributed?: boolean;
   /** Absent for a read-only viewer or a closed incident. */
-  onRemove?: (connectionId: string) => Promise<unknown> | void;
+  onRemove?: (connectionId: string, integrationId?: string) => Promise<unknown> | void;
 }
 
 /** The card's headline. Exported for the tests. */
 export function clusterHeadline(payload: ClusterInvolvedPayload): string {
-  const name = payload.cluster || payload.connectionId || 'A cluster';
-  return payload.reason === 'match' ? `Cluster ${name} may be involved` : `Cluster ${name} is part of this investigation`;
+  const mysql = payload.integrationId === 'mysql';
+  const name = payload.cluster || payload.connectionId || (mysql ? 'A MySQL agent' : 'A cluster');
+  const what = mysql ? `MySQL ${name}` : `Cluster ${name}`;
+  return payload.reason === 'match' ? `${what} may be involved` : `${what} is part of this investigation`;
 }
 
 function matchLine(m: NonNullable<ClusterInvolvedPayload['matches']>[number]): string {
@@ -66,10 +70,14 @@ export function ClusterInvolvedCard({ payload, removed, removedBy, attributed, o
         </ul>
       )}
       {why && <div className="wr-card-cluster-meta">{why}</div>}
-      <div className="wr-card-cluster-meta">Agents in this room can read it for this incident only, through a fixed list of read-only queries.</div>
+      <div className="wr-card-cluster-meta">
+        {payload.integrationId === 'mysql'
+          ? 'Agents in this room can read its databases for this incident only, through a fixed list of read-only queries. Never a table row.'
+          : 'Agents in this room can read it for this incident only, through a fixed list of read-only queries.'}
+      </div>
       {removed ? (
         <div className="wr-card-cluster-meta" data-testid="cluster-involved-removed">
-          Removed{removedBy ? ` by ${removedBy}` : ''}. Agents can no longer read it here.
+          Removed{removedBy ? ` by ${removedBy}` : ''}. Agents can no longer read {payload.integrationId === 'mysql' ? 'its databases' : 'it'} here.
         </div>
       ) : (
         onRemove &&
@@ -82,7 +90,7 @@ export function ClusterInvolvedCard({ payload, removed, removedBy, attributed, o
               onClick={() => {
                 setPending(true);
                 setError(null);
-                Promise.resolve(onRemove(connectionId))
+                Promise.resolve(onRemove(connectionId, payload.integrationId))
                   .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not remove the cluster'))
                   .finally(() => setPending(false));
               }}

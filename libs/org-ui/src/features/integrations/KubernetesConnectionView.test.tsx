@@ -73,4 +73,42 @@ describe('KubernetesConnectionView', () => {
     expect(heardAgo(undefined, NOW)).toBe('never');
     expect(heardAgo('2026-10-03T11:55:00.000Z', NOW)).toBe('5 min ago');
   });
+
+  // specs/20261003-030000-mysql-signals: the same pane for the standalone MySQL agent.
+  it('a MySQL agent shows each database with its state, and its run commands with the user SQL once', () => {
+    const agent = cluster({
+      connectionId: 'orders',
+      label: 'orders prod',
+      clusterName: 'orders prod',
+      kubernetesVersion: undefined,
+      nodeCount: undefined,
+      databases: [
+        { id: 'orders-db', state: 'connected' },
+        { id: 'orders-replica', state: 'auth-failed', reason: 'the server refused the user (1045)' },
+      ],
+    });
+    const minted: MintedAgentToken = {
+      token: 'lfa_x',
+      lastFour: 'abcd',
+      rotated: false,
+      apiUrl: 'https://api.landfalls.ai',
+      connectionId: 'orders',
+      helmInstall: 'helm install landfall-mysql-agent oci://ghcr.io/landfalls-ai/charts/landfall-mysql-agent',
+      dockerRun: 'docker run -d --name landfall-mysql-agent ghcr.io/landfalls-ai/landfall-mysql-agent:0.1.0',
+    };
+    const html = renderToStaticMarkup(
+      <KubernetesConnectionView kind="mysql" clusters={[agent]} busy={false} nowMs={NOW} minted={minted} {...handlers} />,
+    );
+    expect(html).toContain('MySQL agents');
+    expect(html).toContain('orders-db');
+    expect(html).toContain('Sign-in refused');
+    expect(html).toContain('the server refused the user (1045)');
+    expect(html).toContain('docker run -d --name landfall-mysql-agent');
+    expect(html).toContain('GRANT PROCESS, REPLICATION CLIENT, REFERENCES ON *.*');
+    expect(html).toContain('bound to agent');
+    expect(html).not.toContain('Kubernetes v');
+    expect(renderToStaticMarkup(<KubernetesConnectionView kind="mysql" clusters={[]} busy={false} nowMs={NOW} {...handlers} />)).toContain(
+      'No MySQL agents yet.',
+    );
+  });
 });

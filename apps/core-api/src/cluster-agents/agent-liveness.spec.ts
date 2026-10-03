@@ -49,35 +49,35 @@ describe('AgentLivenessStore', () => {
   it('writes Postgres on register and on a state change, not on every heartbeat', async () => {
     const { store, configs } = build();
     const writes = jest.spyOn(configs, 'updateMany');
-    await store.registered(TENANT, 'prod-eu', { agent: { version: '0.1.0' } }, new Date(NOW));
+    await store.registered(TENANT, 'kubernetes', 'prod-eu', { agent: { version: '0.1.0' } }, new Date(NOW));
     expect(configs.rows[0]).toMatchObject({ agentState: 'connected' });
     expect(writes).toHaveBeenCalledTimes(1);
-    await store.heartbeat(TENANT, 'prod-eu', { status: 'ok' }, 3, new Date(NOW + 30_000));
-    await store.heartbeat(TENANT, 'prod-eu', { status: 'ok' }, 3, new Date(NOW + 60_000));
+    await store.heartbeat(TENANT, 'kubernetes', 'prod-eu', { status: 'ok' }, 3, new Date(NOW + 30_000));
+    await store.heartbeat(TENANT, 'kubernetes', 'prod-eu', { status: 'ok' }, 3, new Date(NOW + 60_000));
     expect(writes).toHaveBeenCalledTimes(1);
-    await store.heartbeat(TENANT, 'prod-eu', { status: 'degraded', reason: 'buffer full' }, 3, new Date(NOW + 90_000));
+    await store.heartbeat(TENANT, 'kubernetes', 'prod-eu', { status: 'degraded', reason: 'buffer full' }, 3, new Date(NOW + 90_000));
     expect(writes).toHaveBeenCalledTimes(2);
     expect(configs.rows[0]).toMatchObject({ agentState: 'degraded', agentMeta: { agent: { version: '0.1.0' }, kubernetes: { nodeCount: 3 } } });
-    const view = await store.view(TENANT, 'prod-eu', NOW + 95_000);
+    const view = await store.view(TENANT, 'kubernetes', 'prod-eu', NOW + 95_000);
     expect(view).toMatchObject({ state: 'degraded', reason: 'buffer full' });
   });
 
   it('moves a silent agent to unreachable exactly once', async () => {
     const { store } = build();
-    await store.registered(TENANT, 'prod-eu', {}, new Date(NOW));
-    expect((await store.view(TENANT, 'prod-eu', NOW + 91_000))?.state).toBe('unreachable');
-    expect(await store.markUnreachable(TENANT, 'prod-eu')).toBe(true);
-    expect(await store.markUnreachable(TENANT, 'prod-eu')).toBe(false);
+    await store.registered(TENANT, 'kubernetes', 'prod-eu', {}, new Date(NOW));
+    expect((await store.view(TENANT, 'kubernetes', 'prod-eu', NOW + 91_000))?.state).toBe('unreachable');
+    expect(await store.markUnreachable(TENANT, 'kubernetes', 'prod-eu')).toBe(true);
+    expect(await store.markUnreachable(TENANT, 'kubernetes', 'prod-eu')).toBe(false);
   });
 
   it('deregister shows uninstalled; revoke shows revoked and a fresh token resets to never', async () => {
     const { store } = build();
-    await store.registered(TENANT, 'prod-eu', {}, new Date(NOW));
-    await store.deregistered(TENANT, 'prod-eu', new Date(NOW + 1000));
-    expect((await store.view(TENANT, 'prod-eu', NOW + 2000))?.state).toBe('uninstalled');
-    await store.revoked(TENANT, 'prod-eu');
-    expect((await store.view(TENANT, 'prod-eu', NOW + 3000))?.state).toBe('revoked');
-    await store.reset(TENANT, 'prod-eu');
-    expect((await store.view(TENANT, 'prod-eu', NOW + 4000))?.state).toBe('never');
+    await store.registered(TENANT, 'kubernetes', 'prod-eu', {}, new Date(NOW));
+    await store.deregistered(TENANT, 'kubernetes', 'prod-eu', new Date(NOW + 1000));
+    expect((await store.view(TENANT, 'kubernetes', 'prod-eu', NOW + 2000))?.state).toBe('uninstalled');
+    await store.revoked(TENANT, 'kubernetes', 'prod-eu');
+    expect((await store.view(TENANT, 'kubernetes', 'prod-eu', NOW + 3000))?.state).toBe('revoked');
+    await store.reset(TENANT, 'kubernetes', 'prod-eu');
+    expect((await store.view(TENANT, 'kubernetes', 'prod-eu', NOW + 4000))?.state).toBe('never');
   });
 });

@@ -945,7 +945,7 @@ export interface RenderContext {
   /** specs/20261003-020000-k8s-cluster-agent: `cluster.involved` seq to who removed it. */
   clusterRemovals?: Map<number, { by?: string }>;
   /** Take a cluster out of the investigation. Undefined for a read-only viewer. */
-  onRemoveCluster?: (connectionId: string) => Promise<unknown>;
+  onRemoveCluster?: (connectionId: string, integrationId?: string) => Promise<unknown>;
 }
 
 /**

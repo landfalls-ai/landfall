@@ -147,7 +147,7 @@ describe('KubernetesSourceFactory', () => {
     expect(factory.requiresInvolvement).toBe(true);
     const registry = createDefaultSourceFactoryRegistry();
     expect(registry.get('kubernetes')?.integrationId).toBe('kubernetes');
-    expect([...registry.involvementGated()]).toEqual(['kubernetes']);
+    expect([...registry.involvementGated()]).toEqual(expect.arrayContaining(['kubernetes', 'mysql']));
   });
 
   it('builds from what the agent registered', async () => {

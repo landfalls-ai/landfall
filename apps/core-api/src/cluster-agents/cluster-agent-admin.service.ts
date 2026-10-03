@@ -15,6 +15,7 @@ import { AppConfigService } from '@landfall/config';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import type { ClusterAgentState } from '@landfall/integrations';
 import { AgentLivenessStore, deriveAgentState, type AgentMeta } from './agent-liveness';
+import { AGENT_MODULE, AGENT_PRODUCT, type AgentIntegrationId } from './agent-integrations';
 import {
   AGENT_TOKEN_ROTATION_OVERLAP_MS,
   hashAgentToken,
@@ -24,7 +25,6 @@ import {
   type InstallInstructions,
 } from './agent-token';
 
-const KUBERNETES = 'kubernetes';
 
 export interface MintedAgentToken extends InstallInstructions {
   /** The token itself. Returned once, never again. */
@@ -47,6 +47,8 @@ export interface ClusterConnectionView {
   kubernetesVersion?: string;
   nodeCount?: number;
   logs?: boolean;
+  /** For a MySQL agent: each database it reads, as its last heartbeat reported it. */
+  databases?: Array<{ id: string; state: string; reason?: string }>;
   token: {
     live: boolean;
     lastFour?: string;
@@ -65,6 +67,11 @@ export function agentApiUrlFor(configured: string, headers: Record<string, strin
   const proto = first(headers['x-forwarded-proto']) || 'http';
   const host = first(headers['x-forwarded-host']) || first(headers['host']) || 'localhost:3001';
   return `${proto}://${host}`.replace(/\/+$/, '');
+}
+
+function nameOf(integrationId: AgentIntegrationId, nonSecrets: unknown): string | undefined {
+  const v = (nonSecrets as Record<string, unknown> | null)?.[integrationId === 'mysql' ? 'name' : 'clusterName'];
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 }
 
 function shortBound(bound: string | null): string | undefined {
@@ -88,14 +95,14 @@ export class ClusterAgentAdminService {
   }
 
   /** The connection must be a configured, organization-level cluster connection. */
-  private async connection(tenantId: string, connectionId: string) {
+  private async connection(tenantId: string, integrationId: AgentIntegrationId, connectionId: string) {
     const row = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.findFirst({
-        where: { tenantId, integrationId: KUBERNETES, connectionId, configured: true, scopeIncidentId: null },
+        where: { tenantId, integrationId, connectionId, configured: true, scopeIncidentId: null },
         select: { connectionId: true, label: true, nonSecrets: true },
       }),
     );
-    if (!row) throw new NotFoundException(`no Kubernetes connection "${connectionId}" for this organization`);
+    if (!row) throw new NotFoundException(`no ${integrationId === 'mysql' ? 'MySQL' : 'Kubernetes'} connection "${connectionId}" for this organization`);
     return row;
   }
 
@@ -105,15 +112,16 @@ export class ClusterAgentAdminService {
     actor: string,
     headers: Record<string, string | string[] | undefined>,
     now = new Date(),
+    integrationId: AgentIntegrationId = 'kubernetes',
   ): Promise<MintedAgentToken> {
     const tenantId = await this.tenantOf(slug);
-    await this.connection(tenantId, connectionId);
+    const row = await this.connection(tenantId, integrationId, connectionId);
     const token = mintAgentToken();
     const tokenHash = hashAgentToken(token);
     const lastFour = lastFourOf(token);
     const outcome = await withTenant(this.prisma, tenantId, async (tx) => {
       const live = await tx.integrationAgentToken.findFirst({
-        where: { tenantId, integrationId: KUBERNETES, connectionId, revokedAt: null },
+        where: { tenantId, integrationId, connectionId, revokedAt: null },
         select: { id: true, tokenHash: true },
       });
       if (live) {
@@ -125,77 +133,85 @@ export class ClusterAgentAdminService {
         return { rotated: true as const, previousValidUntil };
       }
       await tx.integrationAgentToken.create({
-        data: { tenantId, integrationId: KUBERNETES, connectionId, tokenHash, lastFour, createdBy: actor, createdAt: now },
+        data: { tenantId, integrationId, connectionId, tokenHash, lastFour, createdBy: actor, createdAt: now },
       });
       return { rotated: false as const };
     });
-    if (!outcome.rotated) await this.liveness.reset(tenantId, connectionId);
+    if (!outcome.rotated) await this.liveness.reset(tenantId, integrationId, connectionId);
     const apiUrl = agentApiUrlFor(this.config.clusterAgentApiUrl, headers);
     return {
       token,
       lastFour,
       rotated: outcome.rotated,
       ...(outcome.rotated ? { previousValidUntil: outcome.previousValidUntil.toISOString() } : {}),
-      ...installInstructions(apiUrl, connectionId, token),
+      ...installInstructions(apiUrl, connectionId, token, integrationId, nameOf(integrationId, row.nonSecrets)),
     };
   }
 
-  async revoke(slug: string, connectionId: string, now = new Date()): Promise<{ revoked: boolean }> {
+  async revoke(slug: string, connectionId: string, now = new Date(), integrationId: AgentIntegrationId = 'kubernetes'): Promise<{ revoked: boolean }> {
     const tenantId = await this.tenantOf(slug);
-    await this.connection(tenantId, connectionId);
+    await this.connection(tenantId, integrationId, connectionId);
     const { count } = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationAgentToken.updateMany({
-        where: { tenantId, integrationId: KUBERNETES, connectionId, revokedAt: null },
+        where: { tenantId, integrationId, connectionId, revokedAt: null },
         data: { revokedAt: now },
       }),
     );
-    if (count > 0) await this.liveness.revoked(tenantId, connectionId);
+    if (count > 0) await this.liveness.revoked(tenantId, integrationId, connectionId);
     return { revoked: count > 0 };
   }
 
-  async rebind(slug: string, connectionId: string): Promise<{ rebound: true }> {
+  async rebind(slug: string, connectionId: string, integrationId: AgentIntegrationId = 'kubernetes'): Promise<{ rebound: true }> {
     const tenantId = await this.tenantOf(slug);
-    await this.connection(tenantId, connectionId);
+    await this.connection(tenantId, integrationId, connectionId);
     const { count } = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationAgentToken.updateMany({
-        where: { tenantId, integrationId: KUBERNETES, connectionId, revokedAt: null },
+        where: { tenantId, integrationId, connectionId, revokedAt: null },
         data: { boundIdentity: null },
       }),
     );
-    if (count === 0) throw new NotFoundException(`the Kubernetes connection "${connectionId}" has no live agent token`);
+    if (count === 0) throw new NotFoundException(`the ${AGENT_PRODUCT[integrationId]} connection "${connectionId}" has no live agent token`);
     return { rebound: true };
   }
 
-  async list(slug: string, nowMs = Date.now()): Promise<{ clusters: ClusterConnectionView[] }> {
+  async list(slug: string, nowMs = Date.now(), integrationId: AgentIntegrationId = 'kubernetes'): Promise<{ clusters: ClusterConnectionView[] }> {
     const tenantId = await this.tenantOf(slug);
     const { configs, tokens } = await withTenant(this.prisma, tenantId, async (tx) => ({
       configs: await tx.integrationConfig.findMany({
-        where: { tenantId, integrationId: KUBERNETES, configured: true, scopeIncidentId: null },
+        where: { tenantId, integrationId, configured: true, scopeIncidentId: null },
         select: { connectionId: true, label: true, nonSecrets: true, agentState: true, lastSeenAt: true, agentMeta: true },
         orderBy: { connectionId: 'asc' },
       }),
       tokens: await tx.integrationAgentToken.findMany({
-        where: { tenantId, integrationId: KUBERNETES, revokedAt: null },
+        where: { tenantId, integrationId, revokedAt: null },
         select: { connectionId: true, lastFour: true, createdAt: true, lastUsedAt: true, boundIdentity: true, previousValidUntil: true },
       }),
     }));
     const clusters: ClusterConnectionView[] = [];
     for (const c of configs) {
-      const live = deriveAgentState(c, await this.liveness.record(tenantId, c.connectionId), nowMs);
+      const record = await this.liveness.record(tenantId, integrationId, c.connectionId);
+      const live = deriveAgentState(c, record, nowMs);
       const meta = (c.agentMeta && typeof c.agentMeta === 'object' && !Array.isArray(c.agentMeta) ? c.agentMeta : {}) as AgentMeta;
       const token = tokens.find((t) => t.connectionId === c.connectionId);
       const nonSecrets = (c.nonSecrets ?? {}) as Record<string, unknown>;
-      const kubernetesModule = meta.modules?.find((m) => m.name === 'kubernetes');
+      const kubernetesModule = meta.modules?.find((m) => m.name === AGENT_MODULE[integrationId]);
+      const fresh = live.state === 'connected' || live.state === 'degraded';
+      const databases =
+        integrationId === 'mysql' && fresh && record?.targets
+          ? record.targets.filter((t) => t.module === 'mysql').map((t) => ({ id: t.id, state: t.state, ...(t.reason ? { reason: t.reason } : {}) }))
+          : undefined;
       clusters.push({
         connectionId: c.connectionId,
         ...(c.label ? { label: c.label } : {}),
         ...(typeof nonSecrets['clusterName'] === 'string' ? { clusterName: nonSecrets['clusterName'] } : {}),
+        ...(typeof nonSecrets['name'] === 'string' ? { clusterName: nonSecrets['name'] } : {}),
+        ...(databases ? { databases } : {}),
         // A connection that never had a token is waiting for one: "never".
         ...live,
         ...(meta.agent?.version ? { agentVersion: meta.agent.version } : {}),
         ...(meta.kubernetes?.version ? { kubernetesVersion: meta.kubernetes.version } : {}),
         ...(typeof meta.kubernetes?.nodeCount === 'number' ? { nodeCount: meta.kubernetes.nodeCount } : {}),
-        ...(kubernetesModule ? { logs: kubernetesModule.logs } : {}),
+        ...(kubernetesModule && integrationId === 'kubernetes' ? { logs: kubernetesModule.logs } : {}),
         token: token
           ? {
               live: true,

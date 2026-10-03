@@ -9,7 +9,7 @@ import { IncidentsModule } from '../incidents/incidents.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { ClusterAgentCoreModule } from './cluster-agent-core.module';
-import { ClusterAgentAdminController } from './cluster-agent-admin.controller';
+import { ClusterAgentAdminController, MysqlAgentAdminController } from './cluster-agent-admin.controller';
 import { ClusterAgentAdminService } from './cluster-agent-admin.service';
 import { ClusterAgentSweepJob } from './cluster-agent-sweep.job';
 import { ClusterInvolvementController } from './cluster-involvement.controller';
@@ -17,7 +17,7 @@ import { ClusterInvolvementService } from './cluster-involvement.service';
 
 @Module({
   imports: [ClusterAgentCoreModule, IntegrationsModule, IncidentsModule],
-  controllers: [ClusterAgentAdminController, ClusterInvolvementController],
+  controllers: [ClusterAgentAdminController, MysqlAgentAdminController, ClusterInvolvementController],
   providers: [ClusterAgentAdminService, ClusterInvolvementService, ClusterAgentSweepJob, SessionAuthGuard],
 })
 export class ClusterAgentsModule {}

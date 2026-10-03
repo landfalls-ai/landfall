@@ -52,7 +52,29 @@ export const HeartbeatBodySchema = z
       })
       .passthrough()
       .optional(),
-    modules: z.array(z.unknown()).max(10).optional(),
+    // One entry per module, each with its targets (the cluster; each MySQL database).
+    modules: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(40),
+            targets: z
+              .array(
+                z
+                  .object({
+                    id: z.string().min(1).max(64),
+                    state: z.enum(['connected', 'auth-failed', 'unreachable', 'degraded']),
+                    reason: ShortText.nullish(),
+                  })
+                  .passthrough(),
+              )
+              .max(20)
+              .default([]),
+          })
+          .passthrough(),
+      )
+      .max(10)
+      .optional(),
   })
   .passthrough();
 export type HeartbeatBody = z.infer<typeof HeartbeatBodySchema>;

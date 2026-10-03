@@ -18,6 +18,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { KV_STORE, type KeyValueStore } from '@landfall/kv';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import type { ClusterAgentLiveness, ClusterAgentState } from '@landfall/integrations';
+import { agentScopeKey } from './agent-integrations';
 
 export const AGENT_HEARTBEAT_SECONDS = 30;
 export const AGENT_POLL_SECONDS = 25;
@@ -32,9 +33,21 @@ export interface LivenessRecord {
   state: 'connected' | 'degraded' | 'uninstalled';
   lastSeenAt: string;
   reason?: string;
+  /** What each module reported on the last heartbeat: one target per thing it reads (the
+   * cluster; each MySQL database). Hot only: it is as fresh as the heartbeat. */
+  targets?: AgentTarget[];
   /** When this record was last written to Postgres, and as what. */
   persistedAt?: string;
   persistedState?: ClusterAgentState;
+}
+
+/** One target a module heartbeats. */
+export interface AgentTarget {
+  module: string;
+  id: string;
+  /** connected | auth-failed | unreachable | degraded */
+  state: string;
+  reason?: string;
 }
 
 /** What `register` stores in `agent_meta` and what the card and the catalog read back. */
@@ -46,7 +59,8 @@ export interface AgentMeta {
   registeredAt?: string;
 }
 
-export const livenessKey = (tenantId: string, connectionId: string): string => `cluster-agent:live:${tenantId}:${connectionId}`;
+export const livenessKey = (tenantId: string, integrationId: string, connectionId: string): string =>
+  `agent:live:${tenantId}:${agentScopeKey(integrationId, connectionId)}`;
 
 /** The state the card shows, from the persisted row and the hot record. Pure. */
 export function deriveAgentState(
@@ -87,6 +101,8 @@ export function persistDue(record: LivenessRecord | undefined, next: ClusterAgen
 export interface AgentView extends ClusterAgentLiveness {
   connectionId: string;
   meta?: AgentMeta;
+  /** From the hot record: absent once the record expired or before the first heartbeat. */
+  targets?: AgentTarget[];
 }
 
 function asMeta(value: Prisma.JsonValue | null): AgentMeta | undefined {
@@ -100,8 +116,8 @@ export class AgentLivenessStore {
     @Inject(KV_STORE) private readonly kv: KeyValueStore,
   ) {}
 
-  async record(tenantId: string, connectionId: string): Promise<LivenessRecord | undefined> {
-    const raw = await this.kv.get(livenessKey(tenantId, connectionId));
+  async record(tenantId: string, integrationId: string, connectionId: string): Promise<LivenessRecord | undefined> {
+    const raw = await this.kv.get(livenessKey(tenantId, integrationId, connectionId));
     if (!raw) return undefined;
     try {
       return JSON.parse(raw) as LivenessRecord;
@@ -110,19 +126,19 @@ export class AgentLivenessStore {
     }
   }
 
-  private async write(tenantId: string, connectionId: string, record: LivenessRecord): Promise<void> {
-    await this.kv.set(livenessKey(tenantId, connectionId), JSON.stringify(record), RECORD_TTL_MS);
+  private async write(tenantId: string, integrationId: string, connectionId: string, record: LivenessRecord): Promise<void> {
+    await this.kv.set(livenessKey(tenantId, integrationId, connectionId), JSON.stringify(record), RECORD_TTL_MS);
   }
 
   /** `register`: the agent is connected now, and what it registered is persisted at once. */
-  async registered(tenantId: string, connectionId: string, meta: AgentMeta, now = new Date()): Promise<void> {
+  async registered(tenantId: string, integrationId: string, connectionId: string, meta: AgentMeta, now = new Date()): Promise<void> {
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.updateMany({
-        where: { tenantId, integrationId: 'kubernetes', connectionId },
+        where: { tenantId, integrationId, connectionId },
         data: { agentState: 'connected', lastSeenAt: now, agentMeta: meta as Prisma.InputJsonValue },
       }),
     );
-    await this.write(tenantId, connectionId, {
+    await this.write(tenantId, integrationId, connectionId, {
       state: 'connected',
       lastSeenAt: now.toISOString(),
       persistedAt: now.toISOString(),
@@ -136,50 +152,53 @@ export class AgentLivenessStore {
    */
   async heartbeat(
     tenantId: string,
+    integrationId: string,
     connectionId: string,
     health: { status: 'ok' | 'degraded'; reason?: string },
     nodeCount: number | undefined,
     now = new Date(),
+    targets?: AgentTarget[],
   ): Promise<ClusterAgentState> {
-    const prior = await this.record(tenantId, connectionId);
+    const prior = await this.record(tenantId, integrationId, connectionId);
     const state: 'connected' | 'degraded' = health.status === 'degraded' ? 'degraded' : 'connected';
     const next: LivenessRecord = {
       state,
       lastSeenAt: now.toISOString(),
       ...(state === 'degraded' && health.reason ? { reason: health.reason } : {}),
+      ...(targets ? { targets } : prior?.targets ? { targets: prior.targets } : {}),
       ...(prior?.persistedAt ? { persistedAt: prior.persistedAt } : {}),
       ...(prior?.persistedState ? { persistedState: prior.persistedState } : {}),
     };
     if (persistDue(prior, state, now.getTime())) {
       await withTenant(this.prisma, tenantId, async (tx) => {
         const row = await tx.integrationConfig.findFirst({
-          where: { tenantId, integrationId: 'kubernetes', connectionId },
+          where: { tenantId, integrationId, connectionId },
           select: { agentMeta: true },
         });
         const meta = asMeta(row?.agentMeta ?? null) ?? {};
         const merged: AgentMeta =
           nodeCount === undefined ? meta : { ...meta, kubernetes: { ...(meta.kubernetes ?? {}), nodeCount } };
         await tx.integrationConfig.updateMany({
-          where: { tenantId, integrationId: 'kubernetes', connectionId },
+          where: { tenantId, integrationId, connectionId },
           data: { agentState: state, lastSeenAt: now, agentMeta: merged as Prisma.InputJsonValue },
         });
       });
       next.persistedAt = now.toISOString();
       next.persistedState = state;
     }
-    await this.write(tenantId, connectionId, next);
+    await this.write(tenantId, integrationId, connectionId, next);
     return state;
   }
 
   /** `deregister`: the Helm release was deleted. Persisted at once. */
-  async deregistered(tenantId: string, connectionId: string, now = new Date()): Promise<void> {
+  async deregistered(tenantId: string, integrationId: string, connectionId: string, now = new Date()): Promise<void> {
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.updateMany({
-        where: { tenantId, integrationId: 'kubernetes', connectionId },
+        where: { tenantId, integrationId, connectionId },
         data: { agentState: 'uninstalled', lastSeenAt: now },
       }),
     );
-    await this.write(tenantId, connectionId, {
+    await this.write(tenantId, integrationId, connectionId, {
       state: 'uninstalled',
       lastSeenAt: now.toISOString(),
       persistedAt: now.toISOString(),
@@ -188,21 +207,21 @@ export class AgentLivenessStore {
   }
 
   /** The token was revoked (or the connection removed): the card says so, and the hot record goes. */
-  async revoked(tenantId: string, connectionId: string): Promise<void> {
+  async revoked(tenantId: string, integrationId: string, connectionId: string): Promise<void> {
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.updateMany({
-        where: { tenantId, integrationId: 'kubernetes', connectionId },
+        where: { tenantId, integrationId, connectionId },
         data: { agentState: 'revoked' },
       }),
     );
-    await this.kv.del(livenessKey(tenantId, connectionId));
+    await this.kv.del(livenessKey(tenantId, integrationId, connectionId));
   }
 
   /** A fresh token after a revoke: nothing has registered with it yet. */
-  async reset(tenantId: string, connectionId: string): Promise<void> {
+  async reset(tenantId: string, integrationId: string, connectionId: string): Promise<void> {
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.updateMany({
-        where: { tenantId, integrationId: 'kubernetes', connectionId, agentState: 'revoked' },
+        where: { tenantId, integrationId, connectionId, agentState: 'revoked' },
         data: { agentState: 'never' },
       }),
     );
@@ -212,31 +231,33 @@ export class AgentLivenessStore {
    * The sweep's transition: connected/degraded to unreachable, conditional so two sweeps (or
    * a sweep racing a heartbeat that already persisted) move it once. True when this call did.
    */
-  async markUnreachable(tenantId: string, connectionId: string): Promise<boolean> {
+  async markUnreachable(tenantId: string, integrationId: string, connectionId: string): Promise<boolean> {
     const { count } = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.updateMany({
-        where: { tenantId, integrationId: 'kubernetes', connectionId, agentState: { in: ['connected', 'degraded'] } },
+        where: { tenantId, integrationId, connectionId, agentState: { in: ['connected', 'degraded'] } },
         data: { agentState: 'unreachable' },
       }),
     );
     if (count > 0) {
-      const prior = await this.record(tenantId, connectionId);
-      if (prior) await this.write(tenantId, connectionId, { ...prior, persistedState: 'unreachable', persistedAt: new Date().toISOString() });
+      const prior = await this.record(tenantId, integrationId, connectionId);
+      if (prior) await this.write(tenantId, integrationId, connectionId, { ...prior, persistedState: 'unreachable', persistedAt: new Date().toISOString() });
     }
     return count > 0;
   }
 
   /** One connection's derived state. */
-  async view(tenantId: string, connectionId: string, nowMs = Date.now()): Promise<AgentView | undefined> {
+  async view(tenantId: string, integrationId: string, connectionId: string, nowMs = Date.now()): Promise<AgentView | undefined> {
     const row = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.findFirst({
-        where: { tenantId, integrationId: 'kubernetes', connectionId },
+        where: { tenantId, integrationId, connectionId },
         select: { agentState: true, lastSeenAt: true, agentMeta: true },
       }),
     );
     if (!row) return undefined;
-    const derived = deriveAgentState(row, await this.record(tenantId, connectionId), nowMs);
+    const record = await this.record(tenantId, integrationId, connectionId);
+    const derived = deriveAgentState(row, record, nowMs);
     const meta = asMeta(row.agentMeta);
-    return { connectionId, ...derived, ...(meta ? { meta } : {}) };
+    const targets = derived.state === 'connected' || derived.state === 'degraded' ? record?.targets : undefined;
+    return { connectionId, ...derived, ...(meta ? { meta } : {}), ...(targets ? { targets } : {}) };
   }
 }

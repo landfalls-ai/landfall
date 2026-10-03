@@ -27,7 +27,7 @@ function build() {
   const kv = new InMemoryKeyValueStore({ nodeEnv: 'test' });
   const queue = new AgentJobQueue(new InMemoryAgentJobListStore(), kv, new InMemoryPubSub({ nodeEnv: 'test' }));
   const service = new AgentProtocolService(prisma, new AgentLivenessStore(prisma, kv), queue);
-  const agent = { tenantId: T, connectionId: 'prod-eu', tokenId: token.id as string };
+  const agent = { tenantId: T, integrationId: 'kubernetes' as const, connectionId: 'prod-eu', tokenId: token.id as string };
   return { service, queue, agent, configs, tokens };
 }
 
@@ -96,7 +96,7 @@ describe('AgentProtocolService', () => {
     const { service, agent, queue } = build();
     await service.register(agent, register());
     const deadlineAt = new Date(Date.now() + 15_000).toISOString();
-    await queue.enqueue({ jobId: 'j1', tenantId: T, connectionId: 'prod-eu', incidentRef: 'abcd', operation: 'k8s.events', params: {}, deadlineAt });
+    await queue.enqueue({ jobId: 'j1', tenantId: T, connectionId: 'kubernetes/prod-eu', incidentRef: 'abcd', operation: 'k8s.events', params: {}, deadlineAt });
     await expect(service.poll(agent, { offerVersion: 0, inFlight: [] }, never)).resolves.toEqual({
       offerVersion: 0,
       offersFull: false,
@@ -112,7 +112,7 @@ describe('AgentProtocolService', () => {
     service.pollHoldMs = 2_000;
     const held = service.poll(agent, { offerVersion: 3, inFlight: [] }, never);
     await new Promise((r) => setTimeout(r, 30));
-    await queue.enqueue({ jobId: 'j2', tenantId: T, connectionId: 'prod-eu', operation: 'k8s.pods', params: {}, deadlineAt: new Date(Date.now() + 15_000).toISOString() });
+    await queue.enqueue({ jobId: 'j2', tenantId: T, connectionId: 'kubernetes/prod-eu', operation: 'k8s.pods', params: {}, deadlineAt: new Date(Date.now() + 15_000).toISOString() });
     const answer = await held;
     expect(answer.jobs.map((j) => j.jobId)).toEqual(['j2']);
     expect(answer.offersFull).toBe(true);
@@ -160,7 +160,7 @@ describe('AgentProtocolService', () => {
   it('accepts a result once for its own job, and answers 410 for late, unknown and foreign jobs', async () => {
     const { service, agent, queue } = build();
     const soon = new Date(Date.now() + 15_000).toISOString();
-    await queue.enqueue({ jobId: 'mine', tenantId: T, connectionId: 'prod-eu', operation: 'k8s.events', params: {}, deadlineAt: soon });
+    await queue.enqueue({ jobId: 'mine', tenantId: T, connectionId: 'kubernetes/prod-eu', operation: 'k8s.events', params: {}, deadlineAt: soon });
     await queue.enqueue({ jobId: 'theirs', tenantId: T, connectionId: 'staging', operation: 'k8s.events', params: {}, deadlineAt: soon });
     await queue.enqueue({ jobId: 'late', tenantId: T, connectionId: 'prod-eu', operation: 'k8s.events', params: {}, deadlineAt: new Date(Date.now() + 5).toISOString() });
     await new Promise((r) => setTimeout(r, 20));

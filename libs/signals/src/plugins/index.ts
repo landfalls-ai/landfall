@@ -162,7 +162,20 @@ export type {
   AgentResultWire,
   AgentErrorWire,
   AgentDescription,
+  AgentTargetWire,
 } from './kubernetes/relay';
+// specs/20261003-030000-mysql-signals: the `mysql` source, read through the standalone Landfall MySQL agent.
+export { MysqlSourcePlugin, type MysqlPluginConfig } from './mysql/mysql.plugin';
+export { MysqlSourceFactory, mysqlCredentialSchema } from './mysql/factory';
+export {
+  MYSQL_SOURCE,
+  MYSQL_MODULE,
+  MYSQL_OPERATIONS,
+  MYSQL_OPERATION_IDS,
+  MYSQL_READ_TIMEOUT_MS,
+  advertisedMysqlOperations,
+} from './mysql/operations';
+export { mysqlToSeries } from './mysql/shapes';
 // 20260906-204144-data-source-sdk: the credential-free shape registry the dashboard
 // engine's WidgetExecutor wires in (see the file header for why it is separate from
 // `shape-adapters.ts`'s per-tenant, credentialed lookup).

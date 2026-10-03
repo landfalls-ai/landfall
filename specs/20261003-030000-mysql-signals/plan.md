@@ -5,6 +5,17 @@
 applied). Next: `tasks.md`.
 **Depends on**: the cluster agent (`specs/20261003-020000-k8s-cluster-agent`) for Layer 1 only.
 
+**Revision, 2026-10-03 (operator directive): the agents are dedicated projects, installable on their
+own.** Layer 1 is no longer a module inside the cluster agent. It is the **Landfall MySQL agent**,
+its own repository (`landfalls-ai/landfall-mysql-agent`), its own Landfall integration (`mysql`),
+connection and token, installed with `docker run` or its own Helm chart next to the databases. The
+code both agents share moved to `landfalls-ai/landfall-agent-kit`. Where the Layer 1 text below says
+"the agent's MySQL module", read "the MySQL agent"; container identity, targets as child records of
+the connection, the grant check and the operations are as planned. A second directive the same day:
+agents only ever answer jobs from Landfall's queue (outbound only), and widgets must refresh through
+it too. Built and verified locally: `verification-local.md`. Architecture:
+`docs/architecture/landfall-agents.md`.
+
 ## Summary
 
 Three layers, ordered so the flagship scenario ships first and without any agent:

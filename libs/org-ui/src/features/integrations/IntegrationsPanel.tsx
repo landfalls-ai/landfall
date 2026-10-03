@@ -130,6 +130,11 @@ export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElemen
           // The pane names clusters, mints the agent token and shows the install command once,
           // and lists each cluster's agent state.
           <KubernetesConnection slug={slug} />
+        ) : selected && selected.id === 'mysql' ? (
+          // MySQL (specs/20261003-030000-mysql-signals): the standalone MySQL agent, the same
+          // pane shape as a cluster: name it, mint its token, copy the run command; each
+          // database's state comes from the agent's heartbeat.
+          <KubernetesConnection slug={slug} kind="mysql" />
         ) : selected && selected.id === 'aws' ? (
           // AWS (604-aws-iam-onboarding): owns its own keys/role auth-mode
           // picker and the guided IAM-role wizard — ProviderDetail itself

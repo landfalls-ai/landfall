@@ -287,6 +287,24 @@ export const PAGES: DocPage[] = [
       'Connect your own Grafana as a source Beacon, the room’s AI agent, can query during an investigation, reaching every datasource Grafana already has configured, not just Grafana itself.',
   },
   {
+    // specs/20261003-020000-k8s-cluster-agent: the in-cluster agent.
+    path: '/integrations/kubernetes',
+    label: 'Kubernetes',
+    section: 'Integrations',
+    title: 'Connect a Kubernetes cluster to Landfall · Landfall Docs',
+    description:
+      'Install the Landfall Kubernetes agent with one Helm command. It dials out to Landfall, never needs to be reachable, and answers read-only questions only for incidents the cluster is part of.',
+  },
+  {
+    // specs/20261003-030000-mysql-signals: the standalone MySQL agent.
+    path: '/integrations/mysql',
+    label: 'MySQL',
+    section: 'Integrations',
+    title: 'Connect MySQL to Landfall · Landfall Docs',
+    description:
+      'Run the Landfall MySQL agent next to your databases with docker run or Helm. It reads with a read-only user whose password stays with you: schema changes, error spikes, statement digests, sessions and locks, never a table row.',
+  },
+  {
     // 20260906-204144-data-source-sdk (FR-014): a developer-hosted service speaking the Landfall
     // Source Protocol, connected by base URL. Triggering has its own page below.
     path: '/integrations/remote-source',

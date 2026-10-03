@@ -47,6 +47,11 @@ export const AGENT_HELM_CHART = 'oci://ghcr.io/landfalls-ai/charts/landfall-agen
 export const AGENT_HELM_RELEASE = 'landfall-agent';
 export const AGENT_HELM_NAMESPACE = 'landfall';
 
+/** The MySQL agent (repository landfalls-ai/landfall-mysql-agent): its image and its chart. */
+export const MYSQL_AGENT_IMAGE = 'ghcr.io/landfalls-ai/landfall-mysql-agent:0.1.0';
+export const MYSQL_AGENT_HELM_CHART = 'oci://ghcr.io/landfalls-ai/charts/landfall-mysql-agent';
+export const MYSQL_AGENT_HELM_RELEASE = 'landfall-mysql-agent';
+
 /** What the token route returns besides the token itself. */
 export interface InstallInstructions {
   /** The API base the agent dials (`{apiUrl}/agents/v1/...`). */
@@ -54,6 +59,8 @@ export interface InstallInstructions {
   connectionId: string;
   /** One copyable command. Holds the token: shown once, like the token. */
   helmInstall: string;
+  /** The MySQL agent also runs as a plain container: the same, as `docker run`. */
+  dockerRun?: string;
 }
 
 /**
@@ -62,8 +69,15 @@ export interface InstallInstructions {
  * `landfall.insecure=true` only for a plain-http API (a dev build of the agent accepts it,
  * a release build refuses it).
  */
-export function installInstructions(apiUrl: string, connectionId: string, token: string): InstallInstructions {
+export function installInstructions(
+  apiUrl: string,
+  connectionId: string,
+  token: string,
+  integrationId: 'kubernetes' | 'mysql' = 'kubernetes',
+  name?: string,
+): InstallInstructions {
   const insecure = apiUrl.startsWith('http://');
+  if (integrationId === 'mysql') return mysqlInstallInstructions(apiUrl, connectionId, token, insecure, name);
   const lines = [
     `helm install ${AGENT_HELM_RELEASE} ${AGENT_HELM_CHART}`,
     `  --namespace ${AGENT_HELM_NAMESPACE} --create-namespace`,
@@ -73,4 +87,46 @@ export function installInstructions(apiUrl: string, connectionId: string, token:
     ...(insecure ? ['  --set landfall.insecure=true'] : []),
   ];
   return { apiUrl, connectionId, helmInstall: lines.join(' \\\n') };
+}
+
+/** A name safe in a shell command and as a MySQL agent target name. */
+function shellSafeName(name: string | undefined): string {
+  const n = (name ?? '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63);
+  return n || 'mysql';
+}
+
+/**
+ * The MySQL agent's two install commands. The database itself (its endpoint and the
+ * published read-only user's password) is filled in by the administrator: Landfall never
+ * sees the password, so the commands carry placeholders for it.
+ */
+function mysqlInstallInstructions(apiUrl: string, connectionId: string, token: string, insecure: boolean, name?: string): InstallInstructions {
+  const db = shellSafeName(name);
+  const docker = [
+    `docker run -d --name landfall-mysql-agent --restart unless-stopped`,
+    `  -v landfall-mysql-agent:/var/lib/landfall`,
+    `  -e LANDFALL_API_URL=${apiUrl}`,
+    `  -e LANDFALL_CONNECTION_ID=${connectionId}`,
+    `  -e LANDFALL_TOKEN=${token}`,
+    ...(name ? [`  -e LANDFALL_AGENT_NAME='${name.replace(/'/g, '')}'`] : []),
+    `  -e LANDFALL_MYSQL_NAME=${db}`,
+    `  -e LANDFALL_MYSQL_ENDPOINT=<host:3306>`,
+    `  -e LANDFALL_MYSQL_PASSWORD=<the landfall user's password>`,
+    `  -e LANDFALL_MYSQL_TLS=required`,
+    ...(insecure ? ['  -e LANDFALL_ALLOW_INSECURE=true'] : []),
+    `  ${MYSQL_AGENT_IMAGE}`,
+  ];
+  const helm = [
+    `helm install ${MYSQL_AGENT_HELM_RELEASE} ${MYSQL_AGENT_HELM_CHART}`,
+    `  --namespace ${AGENT_HELM_NAMESPACE} --create-namespace`,
+    `  --set landfall.apiUrl=${apiUrl}`,
+    `  --set landfall.connectionId=${connectionId}`,
+    `  --set token=${token}`,
+    `  --set mysql.name=${db}`,
+    `  --set mysql.endpoint=<host:3306>`,
+    `  --set mysql.password=<the landfall user's password>`,
+    `  --set mysql.tls=required`,
+    ...(insecure ? ['  --set landfall.insecure=true'] : []),
+  ];
+  return { apiUrl, connectionId, helmInstall: helm.join(' \\\n'), dockerRun: docker.join(' \\\n') };
 }

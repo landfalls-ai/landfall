@@ -18,6 +18,8 @@
 /** One read for one cluster agent. */
 export interface AgentRelayRequest {
   tenantId: string;
+  /** Which agent product the connection is; absent means `kubernetes`. */
+  integrationId?: string;
   connectionId: string;
   /** The incident the read is for. Absent is refused: a cluster is read only for an incident it is involved in. */
   incidentId?: string;
@@ -70,10 +72,21 @@ export interface AgentDescription {
   logs: boolean;
   agentVersion?: string;
   kubernetesVersion?: string;
+  /** The module's targets from the latest heartbeat (a MySQL module's databases). */
+  targets?: AgentTargetWire[];
+}
+
+/** One target a module heartbeats: a database, for the MySQL module. */
+export interface AgentTargetWire {
+  id: string;
+  /** connected | auth-failed | unreachable | degraded */
+  state: string;
+  reason?: string;
 }
 
 export interface AgentRelay {
   invoke(request: AgentRelayRequest): Promise<AgentRelayOutcome>;
-  /** `undefined` when no agent has ever registered for the connection. */
-  describe(tenantId: string, connectionId: string): Promise<AgentDescription | undefined>;
+  /** `undefined` when no agent has ever registered for the connection. `module` defaults to
+   * `kubernetes`; the MySQL source asks for `mysql`, whose description carries its databases. */
+  describe(tenantId: string, connectionId: string, module?: string): Promise<AgentDescription | undefined>;
 }

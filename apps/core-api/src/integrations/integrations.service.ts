@@ -10,6 +10,7 @@ import {
   AwsIntegrationAdapter,
   // specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent.
   KubernetesIntegrationAdapter,
+  MysqlIntegrationAdapter,
   KUBERNETES_INTEGRATION_ID,
   describeResolution,
   healthFreshness,
@@ -345,7 +346,13 @@ export class IntegrationsService {
     this.staleNotifier = new IntegrationStaleNotifier(this.prisma, this.mailer, this.config);
     this.registry.register(
       new KubernetesIntegrationAdapter(
-        this.clusterLiveness ? (tenantId, connectionId) => this.clusterLiveness!.view(tenantId, connectionId) : undefined,
+        this.clusterLiveness ? (tenantId, connectionId) => this.clusterLiveness!.view(tenantId, 'kubernetes', connectionId) : undefined,
+      ),
+    );
+    // specs/20261003-030000-mysql-signals: the standalone MySQL agent, same liveness path.
+    this.registry.register(
+      new MysqlIntegrationAdapter(
+        this.clusterLiveness ? (tenantId, connectionId) => this.clusterLiveness!.view(tenantId, 'mysql', connectionId) : undefined,
       ),
     );
     // 20260905-104436-buzz-acp-integration: registered here rather than in the field initializer

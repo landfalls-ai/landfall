@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { AuditService } from '@landfall/observability';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
-import { TRIGGER_EVENT_TYPES } from '@landfall/contracts';
+import { TRIGGER_EVENT_TYPES, agentScopeKey } from '@landfall/contracts';
 import {
   PluginRegistry,
   createDefaultSourceFactoryRegistry,
@@ -125,20 +125,39 @@ export function applyInvolvement(
   plugins: ConnectedPlugin[],
   gated: ReadonlySet<string>,
   involved: ReadonlySet<string> | null,
+  integrationOf: IntegrationOf = () => 'kubernetes',
 ): ConnectedPlugin[] {
-  return plugins.filter((p) => !gated.has(p.source) || (involved !== null && !!p.connectionId && involved.has(p.connectionId)));
+  return plugins.filter(
+    (p) => !gated.has(p.source) || (involved !== null && !!p.connectionId && involved.has(agentScopeKey(integrationOf(p.source), p.connectionId))),
+  );
 }
 
-/** The read-side twin of {@link applyInvolvement} for one gated read. Pure. */
-export function checkInvolvedRead(source: string, connectionId: string | undefined, involved: ReadonlySet<string>): ScopedRead {
-  const live = [...involved];
+/** How copy names what one gated connection reads. */
+function gatedNoun(integrationId: string): string {
+  return integrationId === 'mysql' ? 'database' : 'cluster';
+}
+
+/**
+ * The read-side twin of {@link applyInvolvement} for one gated read. `involved` holds
+ * `agentScopeKey(integration, connection)` keys; only those of this source's integration
+ * count. Pure.
+ */
+export function checkInvolvedRead(
+  source: string,
+  connectionId: string | undefined,
+  involved: ReadonlySet<string>,
+  integrationId = 'kubernetes',
+): ScopedRead {
+  const prefix = agentScopeKey(integrationId, '');
+  const live = [...involved].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+  const noun = gatedNoun(integrationId);
   if (connectionId) {
-    if (involved.has(connectionId)) return { allowed: true, connectionId };
+    if (live.includes(connectionId)) return { allowed: true, connectionId };
     return {
       allowed: false,
       code: 'cluster-not-involved',
       reason:
-        `cluster-not-involved: the ${connectionId} cluster is not part of this investigation, so it cannot be read here. ` +
+        `cluster-not-involved: the ${connectionId} ${noun} is not part of this investigation, so it cannot be read here. ` +
         `A person in the room can add it${live.length ? `; involved now: ${plainList(live)}` : ''}.`,
     };
   }
@@ -147,13 +166,13 @@ export function checkInvolvedRead(source: string, connectionId: string | undefin
     return {
       allowed: false,
       code: 'cluster-not-involved',
-      reason: `cluster-not-involved: no ${source} cluster is part of this investigation. A person in the room can add one.`,
+      reason: `cluster-not-involved: no ${source} ${noun} is part of this investigation. A person in the room can add one.`,
     };
   }
   return {
     allowed: false,
     code: 'ambiguous',
-    reason: `ambiguous: more than one cluster is part of this investigation (${plainList(live)}). Name one as the connection.`,
+    reason: `ambiguous: more than one ${noun} is part of this investigation (${plainList(live)}). Name one as the connection.`,
   };
 }
 
@@ -256,7 +275,8 @@ export class SignalsService {
     return typeof registry.involvementGated === 'function' ? registry.involvementGated() : DEFAULT_INVOLVEMENT_GATED;
   }
 
-  /** The connection ids of the gated sources this incident involves now; empty without a reader. */
+  /** The gated connections this incident involves now, as `agentScopeKey(integration, connection)`
+   * keys; empty without a reader. */
   async involvedConnections(tenantId: string, incidentId: string): Promise<Set<string>> {
     if (!this.involvement) return new Set();
     return new Set((await this.involvement.involved(tenantId, incidentId)).keys());
@@ -277,10 +297,11 @@ export class SignalsService {
       return {
         allowed: false,
         code: 'cluster-not-involved',
-        reason: `cluster-not-involved: ${source} is read only for an incident the cluster is involved in`,
+        reason: `cluster-not-involved: ${source} is read only for an incident it is involved in`,
       };
     }
-    return checkInvolvedRead(source, connectionId, await this.involvedConnections(tenantId, incidentId));
+    const integrationId = this.integrationOf()(source);
+    return checkInvolvedRead(source, connectionId, await this.involvedConnections(tenantId, incidentId), integrationId);
   }
 
   /** The per-organization capability listing (feature 046). The injected
@@ -322,7 +343,7 @@ export class SignalsService {
     const gated = this.involvementGated();
     if (!plugins.some((p) => gated.has(p.source))) return plugins;
     const involved = incidentId ? await this.involvedConnections(tenantId, incidentId) : null;
-    return applyInvolvement(plugins, gated, involved);
+    return applyInvolvement(plugins, gated, involved, this.integrationOf());
   }
 
   /**

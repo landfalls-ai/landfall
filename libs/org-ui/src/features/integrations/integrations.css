@@ -372,6 +372,39 @@
   border: 1px solid var(--hair);
   border-radius: 6px;
   padding: 6px 8px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  /* Commands keep their own line breaks; a long line scrolls rather than breaking a flag. */
+  white-space: pre;
+  overflow-x: auto;
+}
+.k8s-databases {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.k8s-databases li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+.k8s-db-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 0;
+}
+.k8s-databases .integ-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.k8s-db-reason {
+  flex-basis: 100%;
+  color: var(--t3);
+  font-size: 11.5px;
+  line-height: 1.4;
 }
