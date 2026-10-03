@@ -21,10 +21,16 @@
 // recommend (`ImprovementsList`). The view and the open thought are page state
 // kept through the host's query seam, like a settings section, so a view can be
 // linked to: the learning review links a lesson to its thought this way.
+//
+// Vault pass (feature 20261002-second-brain-vault): a fifth view, the Wiki, reads
+// the brain as interlinked pages (`WikiView`), and the toolbar carries the two
+// ways the brain leaves Landfall: Download for Obsidian and Connect
+// (`VaultActions`). A thought links to its wiki page and a lesson's wiki page
+// links back to its why panel.
 import React, { useMemo, useState } from 'react';
 import { Badge, Button, SectionLabel } from '@landfall/warroom-ui';
 import grandboFigure from '../../assets/figures-catalogue/grandbo.svg';
-import { orgHost } from '../../host';
+import { href, orgHost } from '../../host';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { useGrandbo } from './useGrandbo';
 import { AddMemoryEntryForm } from './AddMemoryEntryForm';
@@ -32,8 +38,10 @@ import { BeliefWhyPanel, ContestedPill, MaturityPill } from './BeliefWhyPanel';
 import { ArchitecturePicture } from './ArchitecturePicture';
 import { ImprovementsList } from './ImprovementsList';
 import { SecondBrainMap } from './SecondBrainMap';
+import { ConnectBrainDialog, DownloadNote, openLandfallInBrowser, useVaultDownload } from './VaultActions';
+import { WikiView } from './wiki/WikiView';
 import { CATEGORY_LABEL, CATEGORY_ORDER, ROOT_ID, buildMindMap, listGroupLabel, subjectLabel as mapSubjectLabel, thoughtId } from './mindmap';
-import { LENS_LABEL, MATURITY_LABEL, incidentsLabel, isRetired, learned } from './belief';
+import { LENS_LABEL, MATURITY_LABEL, incidentsLabel, isRetired, learned, withQuery } from './belief';
 import type { GrandboEntry, Maturity, MemoryEntryStatus } from '../../api';
 import './second-brain.css';
 
@@ -44,11 +52,12 @@ export function statusTone(status: MemoryEntryStatus): 'neutral' | 'danger' | 'w
   return 'neutral';
 }
 
-export type SecondBrainView = 'map' | 'list' | 'architecture' | 'improvements';
+export type SecondBrainView = 'map' | 'list' | 'wiki' | 'architecture' | 'improvements';
 
 export const SECOND_BRAIN_VIEWS: ReadonlyArray<{ id: SecondBrainView; label: string }> = [
   { id: 'map', label: 'Map' },
   { id: 'list', label: 'List' },
+  { id: 'wiki', label: 'Wiki' },
   { id: 'architecture', label: 'Architecture' },
   { id: 'improvements', label: 'Improvements' },
 ];
@@ -61,8 +70,31 @@ export function viewFromQuery(value: string | undefined): SecondBrainView {
 /** The maturities a person can filter to. Retired has its own switch, in the list. */
 const MATURITY_FILTERS: readonly Maturity[] = ['seedling', 'growing', 'established'];
 
+/**
+ * Where "Open wiki page" points for a thought: the Wiki view, asked for the
+ * lesson by its entry id (`entry=`). Never by its title: two lessons can
+ * share one (a retired lesson and the one learned again later), and a title
+ * would open whichever came first.
+ */
+export function wikiHrefForThought(slug: string, entry: Pick<GrandboEntry, 'id'>): string {
+  return withQuery(href.grandbo(slug), { view: 'wiki', entry: entry.id });
+}
+
+/** A plain click is handled in the page; a click with a modifier is left to the browser (a new tab). */
+const plainClick = (e: React.MouseEvent): boolean => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0;
+
+export interface ThoughtRowProps {
+  entry: GrandboEntry;
+  expanded: boolean;
+  onToggle: () => void;
+  /** The address of the thought's wiki page; with it the row offers "Open wiki page". */
+  wikiHref?: string;
+  onOpenWiki?: () => void;
+  children?: React.ReactNode;
+}
+
 /** One thought in the list: what it says and how far to trust it. Opening it shows why. */
-export function ThoughtRow({ entry, expanded, onToggle, children }: { entry: GrandboEntry; expanded: boolean; onToggle: () => void; children?: React.ReactNode }): React.ReactElement {
+export function ThoughtRow({ entry, expanded, onToggle, wikiHref, onOpenWiki, children }: ThoughtRowProps): React.ReactElement {
   const l = learned(entry);
   return (
     <div className={`sb-row${expanded ? ' sb-row--open' : ''}`} data-testid="thought-row">
@@ -81,6 +113,20 @@ export function ThoughtRow({ entry, expanded, onToggle, children }: { entry: Gra
             </Badge>
           )}
           <span className="sb-row-count">{incidentsLabel(entry)}</span>
+          {wikiHref && (
+            <a
+              className="sb-link sb-row-wiki"
+              href={wikiHref}
+              aria-label={`Open wiki page: ${entry.title}`}
+              onClick={(e) => {
+                if (!onOpenWiki || !plainClick(e)) return;
+                e.preventDefault();
+                onOpenWiki();
+              }}
+            >
+              Open wiki page
+            </a>
+          )}
         </span>
       </div>
       {expanded && <div className="sb-row-detail">{children}</div>}
@@ -121,6 +167,8 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
   const [maturityFilter, setMaturityFilter] = useState<Set<Maturity>>(new Set());
   const [showRetired, setShowRetired] = useState(false);
   const [addingEntry, setAddingEntry] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const download = useVaultDownload(slug);
   const [view, setViewState] = useState<SecondBrainView>(() => viewFromQuery(orgHost().readQuery('view')));
   const [selectedId, setSelectedState] = useState<string | null>(() => orgHost().readQuery('thought') ?? null);
   const [focusId, setFocusId] = useState<string>(() => {
@@ -130,7 +178,8 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
 
   const setView = (next: SecondBrainView): void => {
     setViewState(next);
-    orgHost().writeQuery({ view: next === 'map' ? undefined : next });
+    // The wiki's own address (its page, a lesson or an incident it was asked to find) leaves with it.
+    orgHost().writeQuery(next === 'wiki' ? { view: next } : { view: next === 'map' ? undefined : next, page: undefined, entry: undefined, incident: undefined });
   };
   const setSelectedId = (id: string | null): void => {
     setSelectedState(id);
@@ -176,6 +225,25 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
     if (view !== 'map' && view !== 'list') setView('map');
   };
 
+  /** From a thought to its wiki page: the Wiki view finds the lesson page of this entry. */
+  const openWiki = (entry: GrandboEntry): void => {
+    orgHost().writeQuery({ view: 'wiki', entry: entry.id, incident: undefined, page: undefined, thought: undefined });
+    setSelectedState(null);
+    setViewState('wiki');
+  };
+
+  /** From a lesson's wiki page to its why panel: the list, with that thought open. */
+  const openWhy = (entryId: string): void => {
+    const target = entries.find((e) => e.id === entryId);
+    if (target && isRetired(target)) setShowRetired(true);
+    setQuery('');
+    setMaturityFilter(new Set());
+    setViewState('list');
+    setSelectedState(entryId);
+    setFocusId(thoughtId(entryId));
+    orgHost().writeQuery({ view: 'list', thought: entryId, page: undefined, entry: undefined, incident: undefined });
+  };
+
   const toggleMaturity = (m: Maturity): void => {
     const next = new Set(maturityFilter);
     if (next.has(m)) next.delete(m);
@@ -191,6 +259,9 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
       canAdminister={canAdminister}
       busy={saving}
       hideClaim={hideClaim}
+      // In the list the row above carries the link; beside the map the panel does.
+      wikiHref={hideClaim ? undefined : wikiHrefForThought(slug, entry)}
+      onOpenWiki={() => openWiki(entry)}
       onCorrect={(patch) => correct(entry.id, patch).then(() => undefined)}
       onRetire={(reason) => retire(entry.id, reason).then(() => undefined)}
       onDelete={async () => {
@@ -262,9 +333,21 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
             </div>
           </>
         )}
+        <div className="sb-vault-actions">
+          <Button small disabled={download.state.status === 'working'} onClick={() => void download.start()} title="Save the whole second brain as one archive you can open in Obsidian">
+            {download.state.status === 'working' ? 'Preparing the download' : 'Download for Obsidian'}
+          </Button>
+          <Button small aria-haspopup="dialog" onClick={() => setConnecting(true)} title="Let an assistant or a coding agent read the second brain">
+            Connect
+          </Button>
+        </div>
       </div>
+      <DownloadNote state={download.state} onDismiss={download.dismiss} onRetry={() => void download.start()} onOpenInBrowser={openLandfallInBrowser} />
+      {connecting && <ConnectBrainDialog slug={slug} onClose={() => setConnecting(false)} />}
 
-      {view === 'architecture' ? (
+      {view === 'wiki' ? (
+        <WikiView slug={slug} onOpenWhy={openWhy} onOpenArchitecture={() => setView('architecture')} />
+      ) : view === 'architecture' ? (
         <ArchitecturePicture slug={slug} />
       ) : view === 'improvements' ? (
         <ImprovementsList slug={slug} onOpenThought={openThought} />
@@ -324,7 +407,14 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
             <span className="ds-label sb-group-label">{subject}</span>
             <div className="sb-rows-box">
               {groupEntries.map((entry) => (
-                <ThoughtRow key={entry.id} entry={entry} expanded={selectedId === entry.id} onToggle={() => setSelectedId(selectedId === entry.id ? null : entry.id)}>
+                <ThoughtRow
+                  key={entry.id}
+                  entry={entry}
+                  expanded={selectedId === entry.id}
+                  onToggle={() => setSelectedId(selectedId === entry.id ? null : entry.id)}
+                  wikiHref={wikiHrefForThought(slug, entry)}
+                  onOpenWiki={() => openWiki(entry)}
+                >
                   {why(entry, true)}
                 </ThoughtRow>
               ))}

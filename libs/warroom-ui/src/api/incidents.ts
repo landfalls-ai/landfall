@@ -41,6 +41,9 @@ export interface Incident {
   alertSource?: string | null;
   alertContext?: string | null;
   alertEntity?: { kind: string; id: string } | null;
+  /** specs/20261002-124029-practice-rooms: `true` for a demo room (folded from
+   * `demo.marked`). Absent on servers that predate the fold. */
+  synthetic?: boolean;
 }
 
 /** A single appended timeline event. */

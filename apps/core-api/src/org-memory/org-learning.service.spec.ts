@@ -553,6 +553,65 @@ describe('OrgLearningService.run: with a model, the host still decides', () => {
     await expect(h.service.getLearning('acme', TENANT, INCIDENT_A)).resolves.toMatchObject({ status: 'complete' });
   });
 
+  // Production, 2026-10-02 (Claude Haiku on Bedrock): the model answered in nine
+  // seconds with the architecture filled in and no narrative, no lesson and no
+  // recommendation for four admitted findings. Asked again with the same record
+  // it writes all of it.
+  const architectureOnly = (c1: number, c2: number): Record<string, unknown> =>
+    modelDraft([], {
+      architecture: {
+        elements: [
+          { key: 'checkout-api', type: 'service', title: 'checkout-api', reasoning: 'the failing service', evidenceSeqs: [c1] },
+          { key: 'orders-db', type: 'database', title: 'orders-db', reasoning: 'the saturated dependency', evidenceSeqs: [c2] },
+        ],
+        relationships: [{ from: 'checkout-api', to: 'orders-db', reasoning: 'requests failed when connections ran out', evidenceSeqs: [c1, c2] }],
+      },
+    });
+
+  it('a draft with neither a narrative nor a lesson is asked for once more, and the full second answer is used', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const c2 = a.admitted('orders-db ran out of connections', 'orders-db');
+    a.close();
+    synthesizeLearningReview
+      .mockResolvedValueOnce(architectureOnly(c1, c2))
+      .mockResolvedValueOnce(modelDraft([draftLesson([c1])], { narrative: [{ text: 'The pool ran out and requests queued.', evidenceSeqs: [c1] }] }));
+
+    const result = await run(h, INCIDENT_A);
+
+    expect(synthesizeLearningReview).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ status: 'learned', generatedBy: 'model', lessons: 1 });
+    expect((await h.entries()).map((e) => e.title)).toEqual(['checkout-api exhausts its pool under load']);
+  });
+
+  it('a draft that stays thin after the second ask: the findings as stated become the lessons, and the architecture the model drew is kept', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    const c1 = a.admitted('checkout-api pool exhaustion caused the 5xx');
+    const c2 = a.admitted('orders-db ran out of connections', 'orders-db');
+    const closeSeq = a.close();
+    synthesizeLearningReview.mockResolvedValue(architectureOnly(c1, c2));
+
+    const result = await run(h, INCIDENT_A);
+
+    expect(synthesizeLearningReview).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ status: 'learned', generatedBy: 'fallback', lessons: 2 });
+    const stored = h.reviews.get(`${INCIDENT_A}#${closeSeq}`)!;
+    expect(stored.generatedBy).toBe('fallback');
+    expect(stored.review!.architecture.relationships.map((r) => `${r.fromTitle} depends on ${r.toTitle}`)).toEqual(['checkout-api depends on orders-db']);
+    expect(stored.review!.lessons).toHaveLength(2);
+  });
+
+  it('a thin draft for an incident with nothing admitted is not asked for again', async () => {
+    const h = modelHarness();
+    const a = h.room(INCIDENT_A);
+    a.close();
+    synthesizeLearningReview.mockResolvedValue(modelDraft([]));
+    await run(h, INCIDENT_A);
+    expect(synthesizeLearningReview.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
   it('falls back, and tells the model to stop, when the single turn takes longer than the timeout', async () => {
     const h = modelHarness();
     h.config.orgLearning.modelTimeoutMs = 20;

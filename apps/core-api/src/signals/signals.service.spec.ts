@@ -361,7 +361,8 @@ describe('SignalsService.checkIncidentRead refuses on scope grounds only what is
     const registry = fakeRegistry({ pluginFor: jest.fn(async () => ({ plugin: { source: 'sentry' } })) });
     const { service } = buildService(WEB_EDGE_ROOM, registry);
     await expect(service.checkIncidentRead(CTX, 'inc-1', 'sentry')).resolves.toMatchObject({ allowed: false, code: 'outside-room-scope' });
-    expect(registry.pluginFor).toHaveBeenCalledWith({ tenantId: TENANT_ID, actorId: 'h1' }, 'sentry');
+    // The incident rides the context (demo sandbox, R2): a room with its own scoped connection resolves through it.
+    expect(registry.pluginFor).toHaveBeenCalledWith({ tenantId: TENANT_ID, actorId: 'h1', incidentId: 'inc-1' }, 'sentry');
   });
 
   it('when it cannot be told whether the source is connected, the scope refusal stands', async () => {
@@ -425,7 +426,7 @@ describe('SignalsController catalog and invoke routes under a room scope (202609
     const { controller, registry, req } = build(WEB_EDGE_ROOM);
     const result = await controller.invoke('acme', 'inc-1', 'guardduty', { operation: 'listFindings' }, req);
     expect(result.partial).toBeUndefined();
-    expect(registry.invoke).toHaveBeenCalledWith('guardduty', 'listFindings', {}, { tenantId: TENANT_ID, actorId: 'h1', connectionId: 'web-edge' });
+    expect(registry.invoke).toHaveBeenCalledWith('guardduty', 'listFindings', {}, { tenantId: TENANT_ID, actorId: 'h1', connectionId: 'web-edge', incidentId: 'inc-1' });
   });
 
   it('a read outside the room\'s scope is refused before the provider, in words, and audited as a denial', async () => {
@@ -476,7 +477,7 @@ describe('SignalsController catalog and invoke routes under a room scope (202609
       expect(result).toEqual(await unscoped.controller.invoke('acme', 'inc-1', source, body, unscoped.req));
     }
     // The read reached the resolver on the caller's own connection, as it does unscoped.
-    expect(scoped.registry.invoke).toHaveBeenCalledWith('cloudwatch', 'getMetricData', {}, { tenantId: TENANT_ID, actorId: 'h1', connectionId: 'prod' });
+    expect(scoped.registry.invoke).toHaveBeenCalledWith('cloudwatch', 'getMetricData', {}, { tenantId: TENANT_ID, actorId: 'h1', connectionId: 'prod', incidentId: 'inc-1' });
     expect((scoped.registry.invoke as jest.Mock).mock.calls).toEqual((unscoped.registry.invoke as jest.Mock).mock.calls);
     // Audited as the ordinary degraded read it is in any room, never as a scope denial.
     expect(scoped.audit.record).toHaveBeenCalledTimes(3);
@@ -496,6 +497,7 @@ describe('SignalsController catalog and invoke routes under a room scope (202609
       actorId: 'h1',
       connectionId: 'staging',
       accountId: '222233334444',
+      incidentId: 'inc-1',
     });
   });
 });
@@ -504,7 +506,7 @@ describe('the Edge/CLI invoke route and the hosted connector answer the same rea
   it('both say "not connected" for a source the organization never connected, and refuse a connected one outside the scope in the same words', async () => {
     const room = [attachSource(1, { source: 'aws', connection: 'web-edge' }, 'AWS web-edge')];
     const { controller, req, service, registry } = buildController(room);
-    const reader = new McpIncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, service);
+    const reader = new McpIncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, service, {} as never);
     const scope = { sub: 'h1', displayName: 'Dana', kind: 'member', tenantId: TENANT_ID, slug: 'acme', orgName: 'Acme', scopes: ['mcp:read'], grantId: 'g1', incidentScope: { incidentId: 'inc-1' } };
     const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
 
@@ -522,6 +524,6 @@ describe('the Edge/CLI invoke route and the hosted connector answer the same rea
 
     // Neither refused read reached a provider; only the Edge route's unconnected read reached the resolver.
     expect(registry.invoke).toHaveBeenCalledTimes(1);
-    expect(registry.invoke).toHaveBeenCalledWith('sentry', 'read', {}, { tenantId: TENANT_ID, actorId: 'h1' });
+    expect(registry.invoke).toHaveBeenCalledWith('sentry', 'read', {}, { tenantId: TENANT_ID, actorId: 'h1', incidentId: 'inc-1' });
   });
 });

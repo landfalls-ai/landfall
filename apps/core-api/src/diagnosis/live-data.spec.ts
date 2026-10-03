@@ -613,7 +613,8 @@ describe('kind-based discovery ports (20260906-204144-data-source-sdk, T034)', (
 
     const result = (await ports.metrics.list(null, { source: 'fake', match: 'latency', connection: 'c1' })) as RawResult;
 
-    expect(signals.pluginFor).toHaveBeenCalledWith({ ...TENANT, connectionId: 'c1' }, 'fake');
+    // The plugin is resolved FOR THIS ROOM (demo sandbox, R2); the capability call and its audit keep the caller's context.
+    expect(signals.pluginFor).toHaveBeenCalledWith({ ...TENANT, connectionId: 'c1', incidentId: INCIDENT_ID }, 'fake');
     expect(signals.invokeCanonical).toHaveBeenCalledWith('fake', 'metrics.list', { ...TENANT, connectionId: 'c1' }, expect.any(Function), INCIDENT_ID);
     // The plugin picked its own native operation and the filter reached it in its vocabulary.
     expect(result.operation).toBe('listMetrics');
@@ -626,7 +627,7 @@ describe('kind-based discovery ports (20260906-204144-data-source-sdk, T034)', (
 
     const result = (await ports.logs.streams(null, { source: 'fake', prefix: 'edge' })) as RawResult;
 
-    expect(signals.pluginFor).toHaveBeenCalledWith(TENANT, 'fake');
+    expect(signals.pluginFor).toHaveBeenCalledWith({ ...TENANT, incidentId: INCIDENT_ID }, 'fake');
     expect(result.operation).toBe('listStreams');
     expect((result.raw as { streams: Array<{ name: string }> }).streams.map((s) => s.name)).toEqual(['edge-proxy']);
   });

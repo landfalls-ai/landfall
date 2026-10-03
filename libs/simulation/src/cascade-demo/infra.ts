@@ -15,7 +15,7 @@
 // this runs, and a real endpoint would reject the placeholder signature anyway.
 
 import type { DemoAws, DemoAwsConfig } from '../web-edge-demo/aws';
-import { CASCADE, DEFAULT_ZONE_IDS, NETWORK, ZONES, ZONE_COUNT } from './refs';
+import { DEFAULT_ZONE_IDS, NETWORK, ZONES, ZONE_COUNT, configBucketOf } from './refs';
 import type { Infra } from './model';
 
 // ── A small XML reader (EC2 answers in XML) ──────────────────────────────────
@@ -76,9 +76,18 @@ const EC2_VERSION = '2016-11-15';
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
-export class Ec2Api {
+/** The one thing the EC2 client needs from the paced AWS client. */
+export type PacedCaller = Pick<DemoAws, 'call'>;
+/** What the S3 route store needs. */
+export type RouteObjectStore = Pick<DemoAws, 'getObjectText' | 'putObject'>;
+/** Anything that can run an EC2 Query action and hand back the parsed answer. */
+export interface Ec2Querier {
+  query(action: string, params?: Record<string, string>, tolerate?: (error: unknown) => boolean): Promise<XmlNode | undefined>;
+}
+
+export class Ec2Api implements Ec2Querier {
   constructor(
-    private readonly aws: DemoAws,
+    private readonly aws: PacedCaller,
     private readonly cfg: DemoAwsConfig,
     private readonly fetchImpl: FetchLike = (url, init) => fetch(url, init),
   ) {}
@@ -168,26 +177,109 @@ export function routesFromTargets(infra: Infra, impairedZone: number, targets: A
 }
 
 export class NetworkActuator {
-  private readonly ec2: Ec2Api;
+  private readonly ec2: Ec2Querier;
 
   constructor(
-    private readonly aws: DemoAws,
+    private readonly aws: RouteObjectStore & Partial<PacedCaller>,
     cfg: DemoAwsConfig,
     readonly mode: NetworkMode,
-    ec2?: Ec2Api,
+    ec2?: Ec2Querier,
+    /** The config bucket the S3 route store lives in; the shared demo bucket when absent. */
+    private readonly bucket?: string,
   ) {
-    this.ec2 = ec2 ?? new Ec2Api(aws, cfg);
+    this.ec2 = ec2 ?? new Ec2Api(aws as PacedCaller, cfg);
   }
 
   /** Find or create the network, then point every private table at `routes`. */
   async ensure(routes: number[]): Promise<Infra> {
-    const infra = this.mode === 'ec2' ? await this.ensureEc2() : this.s3Infra();
+    const base = this.mode === 'ec2' ? await this.ensureEc2() : this.s3Infra();
+    const infra: Infra = this.bucket ? { ...base, bucket: this.bucket } : base;
     await this.setRoutes(infra, routes, true);
     return infra;
   }
 
   private s3Infra(): Infra {
     return { mode: 's3', natIds: [...NETWORK.natNames], rtbIds: [...NETWORK.rtbNames], zoneIds: [...DEFAULT_ZONE_IDS] };
+  }
+
+  /**
+   * Remove everything `ensure` created in EC2 for this run (a run that owns its own
+   * account leaves nothing behind). Best effort: every step tolerates "already gone".
+   */
+  async destroy(infra: Infra): Promise<void> {
+    if (infra.mode !== 'ec2' || !infra.vpcId) return;
+    const gone = (): boolean => true;
+    const vpcFilter = { 'Filter.1.Name': 'vpc-id', 'Filter.1.Value.1': infra.vpcId };
+    // The elastic IPs `ensure` allocated for the NAT gateways: the ones recorded at
+    // creation, plus whatever the gateways themselves still name (a network found by
+    // tag carries no record). Read before the gateways go, released after.
+    const allocations = new Set(infra.allocationIds ?? []);
+    const nats = await this.ec2.query('DescribeNatGateways', vpcFilter, gone);
+    for (const nat of xmlItems(nats, 'natGatewaySet')) {
+      const id = xmlText(nat, 'natGatewayId');
+      if (!id || !infra.natIds.includes(id)) continue;
+      for (const address of xmlItems(nat, 'natGatewayAddressSet')) {
+        const allocationId = xmlText(address, 'allocationId');
+        if (allocationId) allocations.add(allocationId);
+      }
+    }
+    for (const natId of infra.natIds) await this.ec2.query('DeleteNatGateway', { NatGatewayId: natId }, gone);
+    for (const allocationId of allocations) await this.ec2.query('ReleaseAddress', { AllocationId: allocationId }, gone);
+    const tables = await this.ec2.query('DescribeRouteTables', vpcFilter, gone);
+    for (const table of xmlItems(tables, 'routeTableSet')) {
+      const id = xmlText(table, 'routeTableId');
+      const associations = xmlItems(table, 'associationSet');
+      if (!id || associations.some((a) => xmlText(a, 'main') === 'true')) continue;
+      for (const a of associations) {
+        const assoc = xmlText(a, 'routeTableAssociationId');
+        if (assoc) await this.ec2.query('DisassociateRouteTable', { AssociationId: assoc }, gone);
+      }
+      await this.ec2.query('DeleteRouteTable', { RouteTableId: id }, gone);
+    }
+    const subnets = await this.ec2.query('DescribeSubnets', vpcFilter, gone);
+    for (const subnet of xmlItems(subnets, 'subnetSet')) {
+      const id = xmlText(subnet, 'subnetId');
+      if (id) await this.ec2.query('DeleteSubnet', { SubnetId: id }, gone);
+    }
+    const gateways = await this.ec2.query('DescribeInternetGateways', { 'Filter.1.Name': 'attachment.vpc-id', 'Filter.1.Value.1': infra.vpcId }, gone);
+    for (const gateway of xmlItems(gateways, 'internetGatewaySet')) {
+      const id = xmlText(gateway, 'internetGatewayId');
+      if (!id) continue;
+      await this.ec2.query('DetachInternetGateway', { InternetGatewayId: id, VpcId: infra.vpcId }, gone);
+      await this.ec2.query('DeleteInternetGateway', { InternetGatewayId: id }, gone);
+    }
+    await this.ec2.query('DeleteVpc', { VpcId: infra.vpcId }, gone);
+  }
+
+  /**
+   * Remove a network that `ensure` may have left half built, for a caller that has
+   * no `Infra` to hand to `destroy` (the build threw before returning one). The
+   * network is found by its Name tag, its NAT gateways by the VPC they are in.
+   *
+   * ONLY for an account the caller owns outright (a demo run's own sandbox
+   * account): after the gateways are gone it releases every elastic IP in the
+   * account that is attached to nothing, which is where an address allocated for
+   * a gateway that was never created ends up. Best effort, like `destroy`.
+   */
+  async destroyDiscovered(): Promise<void> {
+    if (this.mode !== 'ec2') return;
+    const gone = (): boolean => true;
+    const vpcs = await this.ec2.query('DescribeVpcs', { 'Filter.1.Name': 'tag:Name', 'Filter.1.Value.1': NETWORK.vpcName }, gone);
+    for (const vpc of xmlItems(vpcs, 'vpcSet')) {
+      const vpcId = xmlText(vpc, 'vpcId');
+      if (!vpcId) continue;
+      const nats = await this.ec2.query('DescribeNatGateways', { 'Filter.1.Name': 'vpc-id', 'Filter.1.Value.1': vpcId }, gone);
+      const natIds = xmlItems(nats, 'natGatewaySet')
+        .filter((n) => !/delet/.test(xmlText(n, 'state') ?? ''))
+        .map((n) => xmlText(n, 'natGatewayId'))
+        .filter((id): id is string => !!id);
+      await this.destroy({ mode: 'ec2', vpcId, natIds, rtbIds: [], zoneIds: [] });
+    }
+    const addresses = await this.ec2.query('DescribeAddresses', {}, gone);
+    for (const address of xmlItems(addresses, 'addressesSet')) {
+      const allocationId = xmlText(address, 'allocationId');
+      if (allocationId && !xmlText(address, 'associationId')) await this.ec2.query('ReleaseAddress', { AllocationId: allocationId }, gone);
+    }
   }
 
   private async ensureEc2(): Promise<Infra> {
@@ -218,6 +310,7 @@ export class NetworkActuator {
 
     const natIds: string[] = [];
     const rtbIds: string[] = [];
+    const allocationIds: string[] = [];
     for (let z = 0; z < ZONE_COUNT; z += 1) {
       const pub = await this.ec2.query('CreateSubnet', { VpcId: vpcId, CidrBlock: NETWORK.publicCidrs[z], AvailabilityZone: ZONES[z], ...tagSpec('subnet', NETWORK.publicSubnetNames[z]) });
       const pubId = xmlText(xmlChild(pub, 'subnet'), 'subnetId') ?? '';
@@ -225,7 +318,9 @@ export class NetworkActuator {
       const priv = await this.ec2.query('CreateSubnet', { VpcId: vpcId, CidrBlock: NETWORK.privateCidrs[z], AvailabilityZone: ZONES[z], ...tagSpec('subnet', NETWORK.privateSubnetNames[z]) });
       const privId = xmlText(xmlChild(priv, 'subnet'), 'subnetId') ?? '';
       const eip = await this.ec2.query('AllocateAddress', { Domain: 'vpc' });
-      const nat = await this.ec2.query('CreateNatGateway', { SubnetId: pubId, AllocationId: xmlText(eip, 'allocationId') ?? '', ...tagSpec('natgateway', NETWORK.natNames[z]) });
+      const allocationId = xmlText(eip, 'allocationId') ?? '';
+      if (allocationId) allocationIds.push(allocationId);
+      const nat = await this.ec2.query('CreateNatGateway', { SubnetId: pubId, AllocationId: allocationId, ...tagSpec('natgateway', NETWORK.natNames[z]) });
       const natId = xmlText(xmlChild(nat, 'natGateway'), 'natGatewayId');
       const rtb = await this.ec2.query('CreateRouteTable', { VpcId: vpcId, ...tagSpec('route-table', NETWORK.rtbNames[z]) });
       const rtbId = xmlText(xmlChild(rtb, 'routeTable'), 'routeTableId');
@@ -234,7 +329,7 @@ export class NetworkActuator {
       natIds.push(natId);
       rtbIds.push(rtbId);
     }
-    return { mode: 'ec2', vpcId, zoneIds, natIds, rtbIds };
+    return { mode: 'ec2', vpcId, zoneIds, natIds, rtbIds, allocationIds };
   }
 
   /** The three NAT gateways and private route tables of an existing demo VPC, by Name tag. */
@@ -273,7 +368,7 @@ export class NetworkActuator {
         infra.rtbIds.map((id) => targets.get(id)),
       );
     }
-    const obj = await this.aws.getObjectText(CASCADE.s3.configBucket, NETWORK.routesKey);
+    const obj = await this.aws.getObjectText(configBucketOf(infra), NETWORK.routesKey);
     let parsed: Record<string, Record<string, string> | undefined> = {};
     try {
       parsed = obj ? (JSON.parse(obj.text) as typeof parsed) : {};
@@ -317,6 +412,6 @@ export class NetworkActuator {
     NETWORK.rtbNames.forEach((name, z) => {
       body[name] = routes[z] >= 0 ? { '0.0.0.0/0': NETWORK.natNames[routes[z]] } : {};
     });
-    await this.aws.putObject(CASCADE.s3.configBucket, NETWORK.routesKey, `${JSON.stringify(body, null, 2)}\n`, 'application/json');
+    await this.aws.putObject(configBucketOf(infra), NETWORK.routesKey, `${JSON.stringify(body, null, 2)}\n`, 'application/json');
   }
 }

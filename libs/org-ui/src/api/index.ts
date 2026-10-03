@@ -48,5 +48,6 @@ export * from './selfMonitoring';
 export * from './slo';
 export * from './sso';
 export * from './tenant-idp';
+export * from './vault';
 export * from './vendorStatus';
 export * from './workflows';

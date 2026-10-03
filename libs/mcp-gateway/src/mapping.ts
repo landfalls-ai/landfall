@@ -21,11 +21,17 @@
 //   6. SERIALIZATION → every result passes through `serializeToolResult`, which
 //      redacts and then ASSERTS that no raw identifier or credential escaped.
 //
+//   3c. ORGANIZATION-WIDE ONLY (feature 081, specs/20261002-second-brain-vault):
+//      the two memory reads and the four second brain reads span every
+//      incident of the organization, so a session pinned to one incident is
+//      refused, before the reader is touched.
+//
 //   3b. INCIDENT-SCOPED ONLY (20260906-204144-data-source-sdk) → a capability
 //      flagged `incidentScopedOnly` is refused on an organization-scoped
 //      session, between the write gate and reference resolution, before the
 //      reader is touched.
 
+import { parseBrainChangesArgs, parseBrainIndexArgs, parseBrainReadArgs, parseBrainSearchArgs } from './brain';
 import {
   INCIDENT_SCOPED_MEMORY_REFUSAL,
   NO_CLOSED_MESSAGE,
@@ -264,6 +270,38 @@ export async function dispatchTool(
     const topic = parseTopicArg(args);
     if (!topic.ok) return err(topic.error);
     return ok(await reader.queryMemory(scope, topic.topic));
+  }
+
+  // specs/20261002-second-brain-vault: the second brain's pages. Org-wide
+  // reads, so an incident-scoped grant is refused BEFORE the reader is
+  // touched, with the same fixed text as the two memory reads above and for
+  // the same reason: the brain spans every incident of the organization, and
+  // a grant pinned to one incident was given no view of the others. Arguments
+  // are validated purely, also before the reader. What comes back was
+  // rendered with internal ids omitted; it goes through `ok()` like every
+  // other result, which asserts that and repairs nothing.
+  if (name === 'brain_index' || name === 'brain_search' || name === 'brain_read' || name === 'brain_recent_changes') {
+    if (typeof scope.incidentScope === 'object') return err(INCIDENT_SCOPED_MEMORY_REFUSAL);
+    if (name === 'brain_index') {
+      const parsed = parseBrainIndexArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      return ok(await reader.brainIndex(scope, { folder: parsed.folder, limit: parsed.limit, offset: parsed.offset }));
+    }
+    if (name === 'brain_search') {
+      const parsed = parseBrainSearchArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      return ok(await reader.brainSearch(scope, parsed.query, parsed.limit));
+    }
+    if (name === 'brain_read') {
+      const parsed = parseBrainReadArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      // A path that names no page is an ANSWER (`found: false` with the
+      // nearest pages), not an error: the client's next step is to pick one.
+      return ok(await reader.brainRead(scope, parsed.path, { offset: parsed.offset, maxChars: parsed.maxChars }));
+    }
+    const parsed = parseBrainChangesArgs(args);
+    if (!parsed.ok) return err(parsed.error);
+    return ok(await reader.brainRecentChanges(scope, parsed.limit));
   }
 
   if (name === 'search') {

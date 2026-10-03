@@ -1,0 +1,46 @@
+filters:
+  and:
+    - file.inFolder("resources")
+    - 'note.type == "resource"'
+properties:
+  file.name:
+    displayName: Key
+  note.title:
+    displayName: Resource
+  note.resource_type:
+    displayName: Type
+  note.assumed:
+    displayName: Assumed
+  note.incident_count:
+    displayName: Incidents
+  note.evidence_count:
+    displayName: Findings
+  note.depends_on:
+    displayName: Depends on
+  note.used_by:
+    displayName: Used by
+  note.updated:
+    displayName: Last seen
+views:
+  - type: table
+    name: All resources
+    order:
+      - note.title
+      - note.resource_type
+      - note.assumed
+      - note.incident_count
+      - note.evidence_count
+      - note.depends_on
+      - note.used_by
+      - note.updated
+  - type: table
+    name: Assumed
+    filters:
+      and:
+        - note.assumed == true
+    order:
+      - note.title
+      - note.resource_type
+      - note.incident_count
+      - note.evidence_count
+      - note.updated

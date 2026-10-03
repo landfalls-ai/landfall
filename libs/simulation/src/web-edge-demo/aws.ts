@@ -24,7 +24,10 @@ import {
 } from '@aws-sdk/client-cloudwatch-logs';
 import {
   CreateBucketCommand,
+  DeleteBucketCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
+  ListObjectVersionsCommand,
   PutBucketPolicyCommand,
   PutBucketVersioningCommand,
   PutObjectCommand,
@@ -338,6 +341,20 @@ export class DemoAws {
       },
       missing,
     );
+  }
+
+  /** Remove a bucket and every version of every object in it. A missing bucket is not an error. */
+  async deleteBucket(bucket: string): Promise<void> {
+    const missing = (e: unknown): boolean => /NoSuchBucket|NotFound/.test((e as AwsErrorLike)?.name ?? '');
+    for (let page = 0; page < 20; page += 1) {
+      const listed = await this.call('ListObjectVersions', () => this.s3.send(new ListObjectVersionsCommand({ Bucket: bucket })), missing);
+      const objects = [...(listed?.Versions ?? []), ...(listed?.DeleteMarkers ?? [])]
+        .filter((o) => o.Key !== undefined)
+        .map((o) => ({ Key: o.Key as string, VersionId: o.VersionId }));
+      if (objects.length === 0) break;
+      await this.call('DeleteObjects', () => this.s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: objects, Quiet: true } })), missing);
+    }
+    await this.call('DeleteBucket', () => this.s3.send(new DeleteBucketCommand({ Bucket: bucket })), missing);
   }
 
   destroy(): void {

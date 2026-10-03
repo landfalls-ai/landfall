@@ -52,6 +52,7 @@ function leavePresenceOnUnload(slug: string, incident: string, tabId: string): v
 import { handleLinkClick, navigate } from './navigate';
 import { track } from '../analytics/client';
 import { WarRoomDocFrame } from '../pages/WarRoomDocFrame';
+import { PracticeDemoButton } from '../features/practice/PracticeDemoButton';
 import { href } from './routes';
 
 /** Install this app as the war-room surface's host. Idempotent. */
@@ -163,6 +164,12 @@ export function installOrgUiHost(): void {
       window.location.href = href.signIn(destination);
     },
     docFrame: (props: DocFrameProps) => React.createElement(WarRoomDocFrame, props),
+    // specs/20261002-124029-practice-rooms: the Demo sandbox is reached from the
+    // Incidents tab and from nowhere else (no side-menu entry). The header
+    // answer is the "Demo" button and its catalog; the empty-state answer is a
+    // sentence pointing at the same catalog. Both render nothing when the
+    // feature is off for the organization.
+    incidentsExtra: ({ slug, placement }) => React.createElement(PracticeDemoButton, { slug, placement }),
     track,
     onView: (page, props) => {
       const key = `${page}:${String(props?.incidentId ?? '')}`;

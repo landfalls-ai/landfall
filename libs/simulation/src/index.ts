@@ -27,3 +27,5 @@ export * from './demo-incidents';
 export * from './ctf';
 // Namespaced: the demo's generic names (MIN, LogEvent, MetricPoint...) stay out of the root.
 export * as webEdgeDemo from './web-edge-demo';
+// The Demo sandbox's scenario catalog and kit (feature 20261002-124029-practice-rooms).
+export * as practice from './practice';

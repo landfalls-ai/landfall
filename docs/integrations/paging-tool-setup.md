@@ -57,7 +57,7 @@ https://<your-landfall-api-host>/triggers/pagerduty/<your-org-slug>
 ```
 
 Your organization slug is the `slug` in the address bar while you are signed in to Landfall — for
-example, in `https://dev.landfalls.ai/?integrations=1&slug=acme` the slug is `acme`.
+example, in `https://app.landfalls.ai/?integrations=1&slug=acme` the slug is `acme`.
 
 On Landfall's own `dev` environment the API host is `api-dev.landfalls.ai`, so an organization
 with the slug `acme` would use:
@@ -212,7 +212,7 @@ curl -s -X POST \
 ```
 
 Your **organization slug** is the `slug` in the address bar while you are signed in to Landfall —
-for example, in `https://dev.landfalls.ai/?integrations=1&slug=acme` the slug is `acme`.
+for example, in `https://app.landfalls.ai/?integrations=1&slug=acme` the slug is `acme`.
 
 Your **session token** is the token the web app is already using on your behalf. To read it: sign
 in to Landfall, open your browser's developer tools, and in the Console run

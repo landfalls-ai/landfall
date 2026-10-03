@@ -7,6 +7,8 @@
 // both the read endpoint (`GET .../state`) and the read-model updater that keeps
 // the denormalized `Incident` columns in sync on every append.
 
+import { isSyntheticIncident, SYNTHETIC_MARKER_EVENT_TYPES } from '@landfall/org-metrics';
+
 /** The dotted event types the incident projection folds over. */
 export const INCIDENT_EVENT_TYPES = [
   'incident.opened',
@@ -378,6 +380,11 @@ export function applyEvent(
         alertSource: readString(event.payload, 'source') ?? state.alertSource,
         alertContext: readString(event.payload, 'rawSummary') ?? state.alertContext,
         alertEntity: readEntity(event.payload, 'entity') ?? state.alertEntity,
+        // specs/20261002-124029-practice-rooms: a Demo sandbox room's alert carries
+        // `synthetic: true`, so the projection (and the list fold) says "demo" from
+        // the room's first event, in step with `isSyntheticIncident`. A real alert
+        // carries no such field and changes nothing.
+        synthetic: readBoolean(event.payload, 'synthetic') === true ? true : state.synthetic,
       };
     case 'status.changed':
       return {
@@ -479,19 +486,23 @@ export function projectState(events: ProjectableEvent[]): IncidentState {
  */
 export type IncidentTileFields = Pick<
   IncidentState,
-  'selfMonitoring' | 'alertSource' | 'alertContext' | 'alertEntity'
+  'selfMonitoring' | 'alertSource' | 'alertContext' | 'alertEntity' | 'synthetic'
 >;
 
 /**
- * The only event types that can set an {@link IncidentTileFields} field — both
+ * The only event types that can set an {@link IncidentTileFields} field, each
  * appended at most once, at creation time (`incident.triggered` by the trigger
  * gateway at seq 0; `selfmon.marked` right after the verified SNS ingest path
- * creates the incident). Restricting the list read to these types keeps the
+ * creates the incident; `demo.marked` right after a demo path does). Restricting the list read to these types keeps the
  * batch query a few rows per incident instead of a timeline replay.
  */
 export const TILE_MARKER_EVENT_TYPES: readonly string[] = [
   'incident.triggered',
   'selfmon.marked',
+  // specs/20261002-124029-practice-rooms: a demo room's list item carries
+  // `synthetic: true`, which the web shows as a Demo pill. Appended once, right
+  // after the incident is created, like the two above.
+  'demo.marked',
 ];
 
 /**
@@ -500,8 +511,93 @@ export const TILE_MARKER_EVENT_TYPES: readonly string[] = [
  * can never disagree with `GET .../state` about these fields.
  */
 export function foldTileFields(events: ProjectableEvent[]): IncidentTileFields {
-  const { selfMonitoring, alertSource, alertContext, alertEntity } = projectState(events);
-  return { selfMonitoring, alertSource, alertContext, alertEntity };
+  const { selfMonitoring, alertSource, alertContext, alertEntity, synthetic } = projectState(events);
+  return { selfMonitoring, alertSource, alertContext, alertEntity, synthetic };
+}
+
+// ── Demo markers ─────────────────────────────────────────────────────────────
+//
+// Two features mark an incident with `demo.marked { synthetic: true }`, and every
+// reader that only wants to know "is this a real incident?" treats them alike
+// (metrics, analytics, the resolved email, comms egress, similar incidents):
+//
+//   - feature 036's first-run GUIDED demo: `{ synthetic, scenario }`. One per
+//     organization, gated behind a dual-connection wizard, archived when its
+//     suggested fix is recorded as applied.
+//   - the Demo sandbox (specs/20261002-124029-practice-rooms): `{ synthetic,
+//     scenario, practice: { runId } }`. A room a team plays a catalog scenario in.
+//
+// The three readers that implement the GUIDED demo's own behaviour (the manual
+// investigation gate, the auto-archive, the wizard's `GET /demo`) must not treat a
+// Demo sandbox room as one, which is what the two narrower predicates are for.
+// `demo.marked` is server-only (`SERVER_ONLY_EVENT_TYPES`): no client can post one.
+
+/** The minimum of a timeline event these predicates read. */
+export interface MarkerEvent {
+  type?: string | null;
+  payload?: unknown;
+}
+
+function markerPayload(event: MarkerEvent): Record<string, unknown> | null {
+  if (event.type !== 'demo.marked') return null;
+  const payload = event.payload;
+  return payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+}
+
+/** The Demo sandbox run a `demo.marked` event names, or `null` when it names none. */
+export function practiceRunIdOf(event: MarkerEvent): string | null {
+  const practice = markerPayload(event)?.['practice'];
+  if (!practice || typeof practice !== 'object' || Array.isArray(practice)) return null;
+  const runId = (practice as Record<string, unknown>)['runId'];
+  return typeof runId === 'string' && runId.length > 0 ? runId : null;
+}
+
+/** A `demo.marked` event written by the Demo sandbox (it names its run). */
+export function isPracticeMarker(event: MarkerEvent): boolean {
+  return practiceRunIdOf(event) !== null;
+}
+
+/** A `demo.marked` event written by the first-run guided demo: any that names no Demo sandbox run. */
+export function isGuidedDemoMarker(event: MarkerEvent): boolean {
+  return markerPayload(event) !== null && practiceRunIdOf(event) === null;
+}
+
+/**
+ * Whether a timeline belongs to an incident that never really happened: either
+ * kind of demo. The ONE predicate, shared with the metrics library
+ * (`isSyntheticIncident` in `@landfall/org-metrics`), so the egress gates, the
+ * list fold, metrics, analytics and every reactor agree. It accepts
+ * `demo.marked { synthetic: true }` (the marker of record) and `synthetic: true`
+ * on the seq-0 `incident.triggered` (a Demo sandbox room is a demo from its first
+ * event). Both types are server-only, so neither can be forged.
+ */
+export function isSyntheticTimeline(events: readonly MarkerEvent[]): boolean {
+  return isSyntheticIncident(events);
+}
+
+/**
+ * Which of these incidents are synthetic, from ONE bounded read of their marker
+ * events. For a reader that holds incident ids and no timelines (a list, a
+ * reactor). `tx` must be a tenant-set transaction (`withTenant`).
+ */
+export async function syntheticIncidentIds(
+  tx: {
+    timelineEvent: {
+      findMany(args: {
+        where: { tenantId: string; incidentId: { in: string[] }; type: { in: string[] } };
+        select: { incidentId: true; type: true; payload: true };
+      }): Promise<Array<{ incidentId: string; type: string; payload: unknown }>>;
+    };
+  },
+  tenantId: string,
+  incidentIds: readonly string[],
+): Promise<Set<string>> {
+  if (incidentIds.length === 0) return new Set();
+  const markers = await tx.timelineEvent.findMany({
+    where: { tenantId, incidentId: { in: [...incidentIds] }, type: { in: [...SYNTHETIC_MARKER_EVENT_TYPES] } },
+    select: { incidentId: true, type: true, payload: true },
+  });
+  return new Set(markers.filter((m) => isSyntheticIncident([m])).map((m) => m.incidentId));
 }
 
 /**

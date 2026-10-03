@@ -13,6 +13,7 @@ import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@ne
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isGuidedDemoMarker } from '../incidents/incident-events';
 import { ScribeService } from '../scribe/scribe.service';
 
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
@@ -49,8 +50,12 @@ export class DemoAutoArchiveService implements OnModuleInit {
       if (!slug) return;
 
       const timeline = await this.incidents.getTimeline(slug, incidentId);
+      // The GUIDED demo only (specs/20261002-124029-practice-rooms). A Demo sandbox
+      // room is marked with the same type and names its run; recording a fix as
+      // applied there is a step in the demo, not its end, so it is never archived
+      // from here. Its own run decides when it ends.
       const isDemo = timeline.some(
-        (e) => e.type === 'demo.marked' && (e.payload as Record<string, unknown> | undefined)?.['synthetic'] === true,
+        (e) => isGuidedDemoMarker(e) && (e.payload as Record<string, unknown> | undefined)?.['synthetic'] === true,
       );
       if (!isDemo) return;
       if (timeline.some((e) => e.type === 'status.changed' && (e.payload as Record<string, unknown> | undefined)?.['status'] === 'archived')) {

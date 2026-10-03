@@ -88,7 +88,9 @@ export function createEdgeTransport(call: BridgeCall): EdgeTransport {
 
     async request(url, init) {
       const path = url.startsWith(EDGE_SENTINEL_ORIGIN) ? url.slice(EDGE_SENTINEL_ORIGIN.length) : url;
-      const accept = init.headers.Accept === '*/*' || /artifacts\/[^/]+\/open/.test(path) ? 'blob' : 'json';
+      // Bytes, not text: an artifact's file, and the second brain's archive (a
+      // zip would not survive the text path).
+      const accept = init.headers.Accept === '*/*' || /artifacts\/[^/]+\/open/.test(path) || /\/memory\/vault\/archive(?:\?|$)/.test(path) ? 'blob' : 'json';
       let parsedBody: unknown;
       if (init.body !== undefined) {
         try {

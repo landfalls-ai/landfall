@@ -649,7 +649,7 @@ export class DiagnosisService {
         // verbatim (research.md R1) — it never contacts a real provider, so there
         // is no organization-connection question to answer there, and the
         // recorded demo/eval cassette stays byte-reproducible.
-        const liveScope = live ? await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR }) : null;
+        const liveScope = live ? await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR }, incidentId) : null;
         const scope = liveScope
           ? {
               // 079 (FR-001/FR-002): the per-source, per-connection capability

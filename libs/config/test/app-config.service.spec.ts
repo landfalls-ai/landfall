@@ -154,3 +154,44 @@ describe('AppConfigService.voiceProviders.media.apiUrl — Egress bypasses the p
     expect(media.apiUrl).toBe('ws://localhost:7880');
   });
 });
+
+// specs/20261002-124029-practice-rooms (Demo sandbox): the one switch that decides
+// whether the feature exists for an organization.
+describe('AppConfigService Demo sandbox switch (PRACTICE_ENABLED)', () => {
+  it('is off by default, for a blank value and for the literal off', () => {
+    for (const value of [undefined, '', '  ', 'off', ' OFF ']) {
+      const config = makeConfig({ PRACTICE_ENABLED: value as string });
+      expect(config.practiceEnabledFor('acme')).toBe(false);
+      expect(config.practiceEnabledAnywhere).toBe(false);
+    }
+  });
+
+  it('all turns it on for every organization', () => {
+    const config = makeConfig({ PRACTICE_ENABLED: 'all' });
+    expect(config.practiceEnabledFor('acme')).toBe(true);
+    expect(config.practiceEnabledFor('landfall')).toBe(true);
+    expect(config.practiceEnabledAnywhere).toBe(true);
+  });
+
+  it('a list turns it on for the named organizations only, matched exactly', () => {
+    const config = makeConfig({ PRACTICE_ENABLED: 'landfall, Acme ,' });
+    expect(config.practiceEnabledFor('landfall')).toBe(true);
+    expect(config.practiceEnabledFor('acme')).toBe(true);
+    expect(config.practiceEnabledFor('ACME')).toBe(true);
+    expect(config.practiceEnabledFor('acme-two')).toBe(false);
+    expect(config.practiceEnabledFor('land')).toBe(false);
+    expect(config.practiceEnabledFor('')).toBe(false);
+    expect(config.practiceEnabledAnywhere).toBe(true);
+  });
+
+  it('the engine endpoint falls back to the public sandbox address', () => {
+    expect(makeConfig({ DEMO_AWS_ENDPOINT_URL: 'https://sandbox.example' }).practiceEngineEndpoint).toBe('https://sandbox.example');
+    expect(makeConfig({ DEMO_AWS_ENDPOINT_URL: 'https://sandbox.example', PRACTICE_ENGINE_ENDPOINT_URL: '  ' }).practiceEngineEndpoint).toBe('https://sandbox.example');
+    expect(makeConfig({ DEMO_AWS_ENDPOINT_URL: 'https://sandbox.example', PRACTICE_ENGINE_ENDPOINT_URL: 'http://localstack:4566' }).practiceEngineEndpoint).toBe('http://localstack:4566');
+  });
+
+  it('the cap defaults to one run at a time', () => {
+    expect(makeConfig({}).practiceMaxConcurrent).toBe(1);
+    expect(makeConfig({ PRACTICE_MAX_CONCURRENT: 3 }).practiceMaxConcurrent).toBe(3);
+  });
+});

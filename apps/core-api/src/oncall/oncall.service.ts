@@ -49,6 +49,7 @@ import { ProviderNotConfiguredError, type PdScheduleResult, type PdScheduleShift
 import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isSyntheticTimeline } from '../incidents/incident-events';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
 import { EdgeShareService } from '../edge/edge-share.service';
@@ -925,12 +926,17 @@ export class OnCallService {
    * simulated channel ref. Idempotent — returns the existing binding if present.
    */
   async ensureChannel(slug: string, incidentId: string): Promise<{ channelRef: string; created: boolean }> {
-    const existing = projectChannelMirror(await this.timeline(slug, incidentId), await this.isOpen(slug, incidentId));
+    const timeline = await this.timeline(slug, incidentId);
+    const existing = projectChannelMirror(timeline, await this.isOpen(slug, incidentId));
     if (existing) return { channelRef: existing.channelRef, created: existing.created };
 
     let channelRef: string;
     let created: boolean;
-    const real = await this.integrations.isRealEgress(slug).catch(() => false);
+    // A demo room (specs/20261002-124029-practice-rooms, FR-026) never creates a
+    // real channel in the organization's workspace: it binds the same simulated
+    // ref an organization without real egress gets, so the flow can still be
+    // walked through and nothing leaves the product.
+    const real = isSyntheticTimeline(timeline) ? false : await this.integrations.isRealEgress(slug).catch(() => false);
     if (real) {
       // pluggable-core US4: the tenant's Slack chat port. "Not configured" binds a
       // simulated ref as before; any other failure (a real Slack API error) still

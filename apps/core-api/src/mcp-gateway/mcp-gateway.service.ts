@@ -51,10 +51,13 @@ import {
   CallToolRequestSchema,
   ListResourcesRequestSchema,
   ReadResourceRequestSchema,
+  ListPromptsRequestSchema,
+  GetPromptRequestSchema,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_APP_CANVAS_HTML } from './mcp-app-canvas.generated';
 import { McpIncidentReader } from './incident-reader';
+import { getBrainPrompt, listBrainPrompts } from './brain-prompts';
 import { buildResourceUrl, normalizeResource } from './oauth-provider';
 
 /**
@@ -281,6 +284,11 @@ export class McpGatewayService {
           // capabilities is what cannot work (a `tools/call` POST carries no
           // `initialize`), and this connector never does.
           resources: {},
+          // specs/20261002-second-brain-vault: the second brain's skills as
+          // prompts. Declared for the same reason `resources` is: the two
+          // prompt handlers below are registered on every request, and the
+          // SDK throws for a handler whose capability was not declared.
+          prompts: {},
           extensions: { [UI_EXTENSION_KEY]: { mimeTypes: [MCP_APP_MIME] } },
         },
         instructions: CONNECTOR_INSTRUCTIONS,
@@ -330,6 +338,19 @@ export class McpGatewayService {
         throw new Error(`resource not found: ${uri}`);
       }
       return { contents: [{ uri: descriptor.uri, mimeType: descriptor.mimeType, text: MCP_APP_CANVAS_HTML }] };
+    });
+
+    // specs/20261002-second-brain-vault (FR-014): three of the brain's skills
+    // as prompts, for clients that support prompts. Static text, gated like
+    // the brain's tools (read scope, organization-wide grant): see
+    // `brain-prompts.ts`. "Not offered to this session" and "no such prompt"
+    // are the same answer.
+    server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: listBrainPrompts(scope) }));
+    server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+      const name = String(request.params?.name ?? '');
+      const prompt = getBrainPrompt(scope, name);
+      if (!prompt) throw new Error('prompt not found');
+      return prompt;
     });
 
     server.setRequestHandler(CallToolRequestSchema, async (request) => {

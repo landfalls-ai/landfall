@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { __resetWarRoomHostForTests, configureWarRoomUi } from '../../../libs/warroom-ui/src/host';
 import { matchProxyRow, PROXY_ALLOWLIST } from '../src/daemon/ipc/proxy-allowlist';
 import { parseProxyPath } from '../src/daemon/ipc/proxy-verbs';
+import { encodePagePath } from '../../../libs/org-ui/src/api/vault';
 
 const API_DIRS = [
   join(__dirname, '..', '..', '..', 'libs', 'warroom-ui', 'src', 'api'),
@@ -170,6 +171,30 @@ describe('proxy allow-list — generated from libs/warroom-ui/src/api (transport
       // Nothing else may carry the word.
       if (/approve/.test(src)) expect(src).toContain('/comms/messages/');
     }
+  });
+
+  it('the second brain vault is three reads and no write (contracts/vault.md section 3)', () => {
+    for (const tail of ['tree', 'page', 'archive']) {
+      const pathname = `/o/acme/memory/vault/${tail}`;
+      const row = matchProxyRow('GET', pathname);
+      expect(row?.source).toBe('vault.ts');
+      // The brain belongs to the organization: a guest joined by link is refused locally.
+      expect(row?.guest).toBe('401');
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) expect(matchProxyRow(method, pathname)).toBeUndefined();
+    }
+    // A page's path is a query parameter, never a path segment.
+    expect(matchProxyRow('GET', '/o/acme/memory/vault/page/lessons/x.md')).toBeUndefined();
+    // A title may hold dots in a row; the client writes them so the path-shape rule (no `..`) still lets the page through.
+    const dotted = `/o/acme/memory/vault/page?path=${encodePagePath('lessons/Retries... then nothing.md')}`;
+    expect(parseProxyPath(dotted)?.query.get('path')).toBe('lessons/Retries... then nothing.md');
+    expect(parseProxyPath('/o/acme/memory/vault/page?path=lessons/Retries...%20then.md')).toBeUndefined();
+    // The fourth call asks the existing assistants route whether the connector is on; it has its own row.
+    expect(recorded.filter((c) => c.fn.startsWith('src/api/vault.ts:')).map((c) => `${c.method} ${c.path}`).sort()).toEqual([
+      'GET /me/assistants',
+      'GET /o/acme/memory/vault/archive',
+      'GET /o/acme/memory/vault/page?path=inc-1',
+      'GET /o/acme/memory/vault/tree',
+    ]);
   });
 
   it('the guest column is closed: every org-only row is marked, every incident row is guest-ok', () => {

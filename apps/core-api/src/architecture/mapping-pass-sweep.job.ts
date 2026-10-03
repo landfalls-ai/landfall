@@ -59,7 +59,9 @@ export class MappingPassSweepJob implements ScheduledJob {
       // differs there (superuser), so a bare cross-tenant query is safe ONLY in that path —
       // never assumed safe against a real deployment (VoiceRetentionService's own convention).
       const rows = await this.prisma.integrationConfig.findMany({
-        where: { integrationId: { in: ['aws', 'github'] }, configured: true },
+        // Organization-level connections only, as the function does since migration
+        // 0069: one scoped to a demo room does not make an organization mappable.
+        where: { integrationId: { in: ['aws', 'github'] }, configured: true, scopeIncidentId: null },
         select: { tenantId: true },
         distinct: ['tenantId'],
       });

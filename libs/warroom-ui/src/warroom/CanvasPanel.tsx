@@ -25,6 +25,16 @@ import { useHiddenWidgets } from './hooks/useHiddenWidgets';
 import { useWidgetDetail } from './hooks/useWidgetDetail';
 
 /**
+ * A Demo sandbox room marks itself with the same `demo.marked` event as the older
+ * guided demo, plus a `practice` object (specs/20261002-124029-practice-rooms).
+ */
+function isPracticeMarkerPayload(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null) return false;
+  const practice = (payload as Record<string, unknown>)['practice'];
+  return typeof practice === 'object' && practice !== null;
+}
+
+/**
  * Feature 20260921-092354 (FR-008, research R2): the info panel docks beside
  * the wall only when the CANVAS is at least this wide; narrower, it is an
  * overlay. Measured on `.wr-canvas` itself, never the viewport — the chat
@@ -777,9 +787,11 @@ export function CanvasPanel({
                     // #1132: a skipped guided demo lands here — say what happened
                     // and what to do next instead of offering a CTA on a closed room.
                     <small>
-                      {events.some((e) => e.type === 'demo.marked')
-                        ? `The guided demo was skipped or finished. Replay it from Home to watch ${AGENT_NAME} investigate.`
-                        : 'Declare a new incident to start an investigation.'}
+                      {events.some((e) => e.type === 'demo.marked' && isPracticeMarkerPayload(e.payload))
+                        ? 'This demo has ended. Start another from Demo on the Incidents page.'
+                        : events.some((e) => e.type === 'demo.marked')
+                          ? `The guided demo was skipped or finished. Replay it from Home to watch ${AGENT_NAME} investigate.`
+                          : 'Declare a new incident to start an investigation.'}
                     </small>
                   ) : (
                     <small>Start the investigation and {AGENT_NAME} adds widgets here as it works.</small>

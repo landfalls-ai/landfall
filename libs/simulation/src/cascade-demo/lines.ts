@@ -17,7 +17,7 @@ import {
   ACQUIRER,
   CHANGES,
   DB,
-  ENV_S3_URI,
+  envUriOf,
   HOSTS,
   HOST_COUNT,
   MIN,
@@ -99,13 +99,13 @@ function oldLines(tl: CascadeTimeline): LogEvent[] {
     ev(
       'webEdgeDeploys',
       release + 4 * SEC,
-      `config ${ENV_S3_URI} updated by ${W.change}: PAYMENTS_TIMEOUT_MS ${PREVIOUS_CONFIG.timeoutMs} -> ${BAD_CONFIG.timeoutMs}, PAYMENTS_MAX_RETRIES ${PREVIOUS_CONFIG.retries} -> ${BAD_CONFIG.retries}`,
+      `config ${envUriOf(tl.infra)} updated by ${W.change}: PAYMENTS_TIMEOUT_MS ${PREVIOUS_CONFIG.timeoutMs} -> ${BAD_CONFIG.timeoutMs}, PAYMENTS_MAX_RETRIES ${PREVIOUS_CONFIG.retries} -> ${BAD_CONFIG.retries}`,
     ),
   );
   HOSTS.forEach((h, i) => {
     const at = release + 30 * SEC + i * 40 * SEC;
     out.push(
-      ev('checkout', at, `INFO checkout ${W.version} starting host=${h.name} az=${ZONES[h.zone]} pid=${4000 + Math.floor(unitHash(tl.seed, 'pid', i) * 5000)} config=${ENV_S3_URI} ${describeConfig(BAD_CONFIG)}`),
+      ev('checkout', at, `INFO checkout ${W.version} starting host=${h.name} az=${ZONES[h.zone]} pid=${4000 + Math.floor(unitHash(tl.seed, 'pid', i) * 5000)} config=${envUriOf(tl.infra)} ${describeConfig(BAD_CONFIG)}`),
     );
   });
   out.push(ev('webEdgeDeploys', release + 5 * MIN, `deploy complete service=web-edge version=${W.version} change=${W.change} hosts=${HOST_COUNT}/${HOST_COUNT} healthy`));
@@ -197,7 +197,7 @@ function configLines(tl: CascadeTimeline, at: number, from: AppConfig, to: AppCo
   if (from.shed !== to.shed) changes.push(`LOAD_SHED_MAX_INFLIGHT ${from.shed} -> ${to.shed}`);
   if (from.poolMax !== to.poolMax) changes.push(`DB_POOL_MAX ${from.poolMax} -> ${to.poolMax}`);
   return [
-    ev('webEdgeDeploys', at + 2 * SEC, `config watcher: ${ENV_S3_URI} changed (${changes.join(', ') || 'no tracked key changed'}) etag=${hex(tl.seed, 'etag', at)}`),
+    ev('webEdgeDeploys', at + 2 * SEC, `config watcher: ${envUriOf(tl.infra)} changed (${changes.join(', ') || 'no tracked key changed'}) etag=${hex(tl.seed, 'etag', at)}`),
     ev('webEdgeDeploys', at + 5 * SEC, `rolling restart started service=web-edge version=${CHANGES.webEdge.version} reason=config-change hosts=${HOST_COUNT} one host every ${TIMING.restartGapMs / SEC}s`),
   ];
 }
@@ -255,7 +255,7 @@ function derivedLines(tl: CascadeTimeline, to: number): LogEvent[] {
       ev(
         'checkout',
         r.at + 8 * SEC,
-        `INFO checkout ${CHANGES.webEdge.version} starting host=${h.name} az=${ZONES[h.zone]} pid=${4000 + Math.floor(unitHash(tl.seed, 'pid', r.host, r.at) * 5000)} config=${ENV_S3_URI} ${describeConfig(r.config)}`,
+        `INFO checkout ${CHANGES.webEdge.version} starting host=${h.name} az=${ZONES[h.zone]} pid=${4000 + Math.floor(unitHash(tl.seed, 'pid', r.host, r.at) * 5000)} config=${envUriOf(tl.infra)} ${describeConfig(r.config)}`,
       ),
     );
     out.push(ev('webEdgeDeploys', r.at + 14 * SEC, `rolling restart host=${h.name} restarted with ${describeConfig(r.config)}`));

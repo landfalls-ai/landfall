@@ -150,6 +150,13 @@ export interface ScopeCapability {
    * live run. Typing the scope against `AgentContext` is what surfaced it.
    */
   contextHint?: string;
+  /**
+   * Demo sandbox: true when this capability is a connection that exists for this
+   * incident room only (a demo room's sandbox). The widget mapper pins such a
+   * connection into a widget's signed scope, because the wall renders a widget
+   * with no incident to resolve it from (`dashboards/widget-request.ts`).
+   */
+  roomScoped?: boolean;
   operations: OperationDescriptor[];
 }
 
@@ -185,8 +192,11 @@ export function capabilitySources(capabilities: readonly ScopeCapability[]): str
 export async function buildLiveScope(
   signals: SignalsService,
   tenant: TenantContext,
+  /** The incident the run is for. A room with its own scoped connection (a demo
+   * room's sandbox) gets that connection as its whole catalog. */
+  incidentId?: string,
 ): Promise<{ capabilities: ScopeCapability[] }> {
-  const plugins = await signals.listPlugins(tenant.tenantId);
+  const plugins = incidentId ? await signals.listPlugins(tenant.tenantId, incidentId) : await signals.listPlugins(tenant.tenantId);
 
   const capabilities: ScopeCapability[] = plugins.map((plugin) => ({
     source: plugin.source,
@@ -194,6 +204,7 @@ export async function buildLiveScope(
     ...(plugin.label ? { label: plugin.label } : {}),
     ...(plugin.accountId ? { accountId: plugin.accountId } : {}),
     ...(plugin.contextHint ? { contextHint: plugin.contextHint } : {}),
+    ...(plugin.roomScoped ? { roomScoped: true } : {}),
     operations: [...(plugin.operations ?? [])],
   }));
 
@@ -281,8 +292,10 @@ export interface LiveDataPorts {
  * configuration within that bound and no restart is needed (FR-034).
  */
 export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContext, incidentId: string): LiveDataPorts {
+  // The listing is the room's own: a demo room is offered its sandbox connection
+  // only, every other incident the organization's sources as before.
   const offers = async (source: string): Promise<boolean> =>
-    (await signals.listPlugins(tenant.tenantId)).some((p) => p.source === source);
+    (await signals.listPlugins(tenant.tenantId, incidentId)).some((p) => p.source === source);
 
   // 079 (FR-011): the agent may address a read to a specific connection (and,
   // under a management connection, a member account). Both ride the CONTEXT —
@@ -367,7 +380,8 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
           return { error: `not-configured: this organization has no "${i.source}" connection` };
         }
         const ctx = contextFor(i);
-        const resolved = await signals.pluginFor(ctx, i.source);
+        // The plugin instance is resolved for this room (demo sandbox, R2).
+        const resolved = await signals.pluginFor({ ...ctx, incidentId }, i.source);
         if ('reason' in resolved) return { error: resolved.reason };
         const plugin = resolved.plugin;
         if (!isMetricsSource(plugin)) {
@@ -386,7 +400,8 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
           return { error: `not-configured: this organization has no "${i.source}" connection` };
         }
         const ctx = contextFor(i);
-        const resolved = await signals.pluginFor(ctx, i.source);
+        // The plugin instance is resolved for this room (demo sandbox, R2).
+        const resolved = await signals.pluginFor({ ...ctx, incidentId }, i.source);
         if ('reason' in resolved) return { error: resolved.reason };
         const plugin = resolved.plugin;
         if (!isLogsSource(plugin)) {

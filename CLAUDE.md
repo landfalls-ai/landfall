@@ -4,6 +4,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 <!-- SPECKIT START -->
 
+**Shipped 2026-10-02 (PRs #2314, #2315, #2316, #2317, #2319, #2320), all deployed:** the Company
+second brain became a learning organism, and three things around it. (1) **It learns by itself**
+(`specs/20261002-second-brain-learning-cycle/`): after every resolved room a learning pass reads the
+admitted findings and writes lessons, assumed architecture, improvements and a learning review, with
+nobody accepting anything; each belief shows why it is held; migration 0070. (2) **Demo sandbox**
+(`specs/20261002-124029-practice-rooms/`, code name `practice`): a Demo button on the Incidents tab,
+a catalog of simulated incidents, per-run LocalStack resources; migration 0069; dark in production
+behind `PRACTICE_ENABLED`. (3) **The brain as a vault** (`specs/20261002-second-brain-vault/`):
+Download for Obsidian, four `brain_*` tools and three prompts on the hosted connector, a Wiki view;
+the vault is a projection (`libs/brain-vault`), never the store. (4) **The CI pipeline was
+redesigned** after measuring it (see the pipeline section below). Records of what was run live,
+including the export opened in Obsidian and a remote client against production:
+`verification/` in each directory. Still owed by the operator: whether to remove the architecture
+the 2026-10-02 rehearsal taught the brain before the 2026-10-04 session
+(`demos/live-session/README.md`), enabling the Demo sandbox in production, the constitution note for
+the sandbox console exception, and the Edge panel checks. Production's web address is
+`app.landfalls.ai` since 2026-10-03 (`WEB_BASE_URL`; `dev.landfalls.ai` still serves the same app and
+stays an allowed origin). The API's public address is still `api-dev.landfalls.ai`: renaming it
+breaks every connected assistant, so it waits for the operator's word.
+
 **Most recently shipped (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
 #2273):** the canvas widget review, seven features against one review
 (`specs/20260921-widget-review/review.md`), each with its own spec directory and record. The
@@ -255,38 +275,56 @@ and slides under `cuts/`, and whether its cut is released or held. Recorders mak
 - Before running any `terraform apply` in `deploy/aws/envs/{dev,prod}`, `git fetch && git log --oneline HEAD..origin/dev` — if the local checkout is behind, `app_source_revision` will show stale and an untargeted apply will trigger the local build regardless of what you actually changed.
 - Also note: `render-env.sh.tftpl`/`user_data.sh.tftpl` hardcode `NODE_ENV=production` on **every** AWS environment including `dev` — that's Node's own runtime mode, unrelated to the Terraform `environment` var (`dev`/`prod`), and it means any gate written as `NODE_ENV !== 'production'` (e.g. `DevServiceLoginModule`) can never open on live AWS `dev` either. **Correction (2026-08-12, feature 20260812-010632):** the app now does have such a variable — `DEPLOY_ENV=${environment}`, threaded by the same two `.tftpl` files (`render-env.sh.tftpl:58`), unset outside AWS. First read in `DevServiceLoginModule` (issue #306); `SelfMonReconcileService` now reads it too, to scope its CloudWatch sweep to its own environment's alarms instead of querying every environment's. An unset `DEPLOY_ENV` (local dev, CI, integration tests) must never be read as a claim about which environment you're in — both existing call sites fall back safely rather than guessing.
 
-## GitHub Actions Pipeline (Three-Tier Optimization)
+## GitHub Actions Pipeline
 
-**Status:** Live as of 2026-08-11 (PR #1635, merged to `dev`)
+**Status:** redesigned 2026-10-02 after measuring 60 days of runs. The repository is private: 2,000
+included minutes a month and a $25 budget that stops Actions when it is spent. September 2026 used
+6,293 minutes and Actions stopped on the 29th. Most of that was spent AFTER a merge, not on pull
+requests (deploy 39%, a full cold re-verify on the push to `dev` 28%, pull request checks 20%, a
+duplicate feature-branch check 9%).
 
-CI runs a **three-tier pipeline** to minimize minutes while maintaining quality gates:
+**A merge to `dev` deploys to production whenever Actions has minutes.** Check `gh run list` for
+`deploy-aws-dev` before saying anything is or is not deployed.
 
-### Tier 1: Feature Branches (Minimal) ⚡
+### What runs when
 
-- **Trigger:** Push to `NNN-*` branches (e.g., `102-cli-api-key-auth`)
-- **Cost:** ~3-5 minutes (lint + typecheck only)
-- **File:** `.github/workflows/verify-feature.yml`
-- **Purpose:** Fail-fast feedback while developing; no approval needed
-- **Skip:** docs, specs, `*.md` files (path-ignore)
+- **Push to a feature branch:** nothing. Verify locally before pushing (see below). The old
+  `verify-feature.yml` ran lint and typecheck on the same commit the PR workflow was already
+  checking, on 78% of pushes; it was removed.
+- **Pull request to `dev`/`main`** (`ci.yml`, job `verify`): lint, typecheck and unit tests of the
+  projects the PR affects. Drafts are skipped; docs-only changes run nothing. A new push cancels the
+  run before it.
+- **Push to `dev`** (`ci.yml`): the same job, over what the merge changed
+  (`nx affected --base=<the commit dev pointed at before>`), not every project. Docs-only merges run
+  nothing.
+- **Deploy** (`deploy-aws-dev.yml`): a `changes` job asks Nx which deployable apps the merge
+  reaches, and only those parts are built and deployed: the two images plus the staged rollout for
+  `core-api`/`sandbox-worker`, and each of `web`, `docs`, `marketing` on its own. A shared input
+  (lockfile, root config, a Dockerfile, a deploy script), or no previous commit, deploys everything.
+  The API health check is a step of the rollout job.
+- **Integration (Testcontainers):** `workflow_dispatch` only (`gh workflow run ci.yml -f full=true`).
+  Locally: one suite at a time, see the integration notes in the session memory and
+  `.github/PIPELINE_OPTIMIZATION.md`.
 
-### Tier 2: PR to `dev`/`main` (Full Verify) ✅
+### Where jobs run (since 2026-10-03)
 
-- **Trigger:** `pull_request` to `dev` or `main`
-- **Cost:** ~10-15 minutes (lint + typecheck + unit tests)
-- **File:** `.github/workflows/ci.yml`
-- **Purpose:** Quality gate before merge approval
-- **Note:** No build (done by deploy workflow independently), no integration tests (manual only)
+`verify` and every deploy job run on **three self-hosted runners on the operator's Mac** (label
+`landfall-mac`, in `~/actions-runner`), chosen by the repository variable `CI_RUNNER`, and bill no
+minutes. Delete that variable and every job is back on a GitHub-hosted runner with no other change:
+do that when the Mac is away. A job for an offline runner waits, it does not fail, so check
+`gh api repos/landfalls-ai/landfall/actions/runners` before concluding a run is stuck. Jobs see a
+separate `HOME` with none of the operator's credentials. Operating notes, how to stop or remove a
+runner, and what the isolation does not cover: `.github/PIPELINE_OPTIMIZATION.md`.
 
-### Tier 3: Integration Tests (On-Demand) 🧪
+### Rules for whoever opens PRs (people and agents)
 
-- **Trigger:** `workflow_dispatch` only (manual)
-- **Cost:** ~20-30 minutes (Testcontainers: Postgres + Redis + NATS + OpenFGA + MailHog)
-- **File:** `.github/workflows/ci.yml` (integration job)
-- **Purpose:** Comprehensive validation before release
-- **Run:** `gh workflow run ci.yml -f full=true` or Actions tab → "Run workflow"
-- **Local:** `pnpm nx run-many -t test:integration`
-
-**Minutes Saved:** ~67% reduction (1,800 min/month → 600 min/month)
+- Run `pnpm nx affected -t lint typecheck test --base=origin/dev` locally before the first push.
+- Open the PR when the work is ready, not as a stream of fix-up pushes: every push to a ready PR is
+  a run.
+- Keep docs and specs in the feature's own PR, or in a docs-only PR (free). Do not split one
+  feature into many small code PRs: each merge costs a verify and a deploy.
+- A workflow change is validated by `actionlint` locally; the deploy workflow is only exercised by
+  the next code merge, so check that merge's run.
 
 See **`.github/PIPELINE_OPTIMIZATION.md`** for complete guide, FAQ, trade-offs, and monitoring.
 

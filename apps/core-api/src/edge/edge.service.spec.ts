@@ -106,12 +106,15 @@ describe('EdgeService web viewer presence (feature 20260921-101054, research.md 
 
   it('markWebAway rewrites the entry with lastActiveAt older than DEFAULT_STALE_MS so the next read says away, and publishes', async () => {
     const { svc, roomState, realtime } = makeService();
-    const before = Date.now();
     await svc.markWebAway(TENANT_ID, 'inc-1', { sub: 'h1', displayName: 'Ada' }, 'tab-A');
+    const after = Date.now();
     const [, , actor, lastActiveMs] = roomState.setPresence.mock.calls[0];
     expect(actor).toMatchObject({ agentInstanceId: 'web:h1:tab-A', kind: 'member' });
-    // `active` is `nowMs - lastActiveMs < DEFAULT_STALE_MS` (45 s) — must be false at any later read.
-    expect(before - lastActiveMs).toBeGreaterThanOrEqual(45_000);
+    // `active` is `nowMs - lastActiveMs < DEFAULT_STALE_MS` (45 s): it must be false at
+    // any LATER read, so the clock is read after the call. Read before it, this
+    // assertion held only when both reads fell in the same millisecond, and it
+    // failed CI by one millisecond (44999) on 2026-10-02.
+    expect(after - lastActiveMs).toBeGreaterThanOrEqual(45_000);
     expect(realtime.publishPresenceUpdated).toHaveBeenCalledTimes(1);
   });
 

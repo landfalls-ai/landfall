@@ -1,26 +1,19 @@
 # CI workflow for the Landfall pnpm + Nx monorepo.
 #
-# ── THREE-TIER VERIFICATION PIPELINE ──────────────────────────────────────────
-# This repo uses a three-tier GitHub Actions pipeline to minimize minutes spent
-# on feature branches while maintaining quality gates on merges:
+# ── WHAT RUNS WHEN (redesigned 2026-10-02) ────────────────────────────────────
+# Measured over sixty days, most of this repository's Actions minutes were spent
+# after a merge, not on pull requests. See .github/PIPELINE_OPTIMIZATION.md.
 #
-#   1. FEATURE BRANCH (verify-feature.yml):
-#      - Trigger: push to any `NNN-*` branch
-#      - Cost: ~3-5 min (lint + typecheck only)
-#      - Purpose: fail-fast feedback while developing
-#      - Does NOT block merge (only to dev/main gated by this file)
-#
-#   2. PR TO dev/main (this file, ci.yml):
-#      - Trigger: pull_request to dev or main
-#      - Cost: ~10-15 min (lint + typecheck + unit tests)
-#      - Purpose: gate merge approval
-#      - NOTE: no build, no integration tests (see items below)
-#
-#   3. INTEGRATION TESTS (this file, workflow_dispatch only):
-#      - Trigger: manual via `gh workflow run ci.yml -f full=true`
-#      - Cost: ~20-30 min (Testcontainers suite)
-#      - Purpose: comprehensive validation before a release
-#      - Does NOT auto-run on any branch (see item 5 below)
+#   - A push to a feature branch runs nothing. The workflow that used to
+#     (verify-feature.yml) checked the commit this file was already checking on
+#     the pull request, and was removed.
+#   - A pull request to dev or main runs `verify` over the projects it affects.
+#     Drafts are skipped. Docs-only changes run nothing.
+#   - A push to dev or main runs the same job over what the push changed
+#     (compared with the commit the branch pointed at before), not everything.
+#     Docs-only pushes run nothing.
+#   - Integration tests (Testcontainers) run on a manual dispatch only:
+#     `gh workflow run ci.yml -f full=true`.
 #
 # GIT-FLOW BRANCH MODEL (2026-08-05, repo owner instruction — supersedes the
 # tag-based model item 5 originally described): `dev` is a real branch now,
@@ -32,8 +25,8 @@
 #
 # The two branches get DIFFERENT gates, by design:
 #   - `verify` (lint/typecheck/test, plus the Helm/chart check) gates EVERY
-#     PR and EVERY push, to either branch. Cheap, `nx affected`-scoped on
-#     PRs. `build` deliberately does NOT run here — see item 7 below; it
+#     PR and EVERY push, to either branch. `nx affected`-scoped on both.
+#     `build` deliberately does NOT run here — see item 7 below; it
 #     runs only at actual deploy time, in deploy-aws-dev.yml.
 #   - `integration` (Testcontainers, the single most expensive job) does NOT
 #     auto-run on ANY branch as of 2026-08-07 (repo owner instruction —
@@ -137,7 +130,7 @@
 #          `vite preview` server via `apps/web/playwright.config.ts`'s
 #          `webServer` block — no manual setup).
 #        - Against a real deployed environment instead of a local build:
-#          `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`
+#          `E2E_BASE_URL=https://app.landfalls.ai pnpm nx run web:test:e2e`
 #          (the config already reads this env var; no code change needed).
 #      The local autopilot loop (`.specify/autopilot/runbook.md`) already ran
 #      this as part of `autopilot.sh verify` before this change — that part
@@ -170,9 +163,12 @@
 # ASSERTS the targets exist rather than trusting this comment. It checks the
 # two libs conditionally, so they cannot land unwired either.
 #
-# WHAT MUST NEVER BE ADDED HERE: signing, notarization or packaging. Every
-# `runs-on:` in this repo is `ubuntu-*`, and macOS bills 10x against a
-# hard-capped Actions budget (see the MINUTE BUDGET section above). Edge's
+# WHAT MUST NEVER BE ADDED HERE: signing, notarization or packaging. A
+# GitHub-hosted macOS runner bills 10x against a hard-capped Actions budget
+# (see the MINUTE BUDGET section above), so no job here names one: a job is
+# either on `ubuntu-*` or on whatever the CI_RUNNER variable names, which is
+# the operator's own Mac and bills nothing. That Mac running `verify` does not
+# make this the place for packaging: verify runs lint, typecheck and test. Edge's
 # `package:mac` target is tag-triggered on a macOS runner only, in its own
 # workflow; `apps/edge/build/assert-macos-runner.mjs` makes it fail loudly if
 # it is ever run anywhere else, and the same spec asserts this file names no
@@ -214,10 +210,19 @@ on:
       - .gitignore
   push:
     branches: [dev, main]
-    # No `paths-ignore` here (unlike the `pull_request` trigger above):
-    # push/workflow_dispatch always run the FULL suite regardless of diff
-    # (see the `filter` step below), so a paths-ignore filter would just be a
-    # confusing second gate on top of that, not a cost saving.
+    # The same list as `pull_request` above (2026-10-02). A docs-only PR runs no
+    # check, and its merge then ran every project cold: 42 such merges cost 381
+    # billed minutes in 60 days. A push that does touch code is compared with
+    # the commit it replaced (see the `filter` step), not run in full.
+    paths-ignore:
+      - '**/*.md'
+      - 'specs/**'
+      - 'docs/**'
+      - 'demos/**'
+      - 'pitch/**'
+      - 'Landfall demo build and fixes/**'
+      - LICENSE
+      - .gitignore
   workflow_dispatch:
     inputs:
       full:
@@ -248,7 +253,14 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # WHICH MACHINE (2026-10-03). The repository variable CI_RUNNER names a
+    # runner label. It is set to `landfall-mac`: three self-hosted runners on the
+    # operator's Mac, which cost no Actions minutes. Unset it (or set it to
+    # `ubuntu-latest`) and this job is back on a GitHub-hosted runner with no
+    # other change, which is what to do when that Mac is away or asleep. A job
+    # for an offline self-hosted runner does not fail, it waits.
+    # See .github/PIPELINE_OPTIMIZATION.md, "The self-hosted runner".
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Draft PRs cost nothing. Push as often as you like while the work is in
     # progress; CI fires when you mark it ready for review. Runs on a PR/push
     # to EITHER `dev` or `main` — this is the one gate both branches share.
@@ -256,7 +268,24 @@ jobs:
     # (header item 5) and runs standalone when someone triggers it, not on
     # this job's result. `e2e` has no job in this workflow at all — item 6.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    timeout-minutes: 20
+    # A cold run of every project took 14 to 20 minutes by October 2026 and the
+    # push to dev after #2316 was cancelled at the old 20 minute limit. A run of
+    # everything is now the exception (a root configuration change, a manual
+    # dispatch), and it has to be able to finish so that it can save the cache.
+    timeout-minutes: 35
+    env:
+      # Nx 20 keeps its cache index in a database named after the machine, and a
+      # hosted runner is a new machine every time. Every run here logged
+      # "Unrecognized Cache Artifacts" and ran cold: the `actions/cache` step
+      # below restored a cache nothing could read. The file cache Nx used before
+      # has no such database, and with the second variable it accepts an
+      # artifact another runner wrote (checked locally: an artifact marked as
+      # written elsewhere is replayed with both set and refused without). This
+      # repository is private and every branch in it is ours, so a restored
+      # artifact is trusted. Nx 21 removes the file cache: when the workspace
+      # moves to it, this needs a remote cache instead.
+      NX_DB_CACHE: 'false'
+      NX_REJECT_UNKNOWN_LOCAL_CACHE: '0'
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -287,14 +316,37 @@ jobs:
         id: filter
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "push or manual dispatch — running everything"
+          # What this run is compared against. A pull request: its base. A push to
+          # dev: the commit dev pointed at before (`github.event.before`), so the
+          # merge re-checks exactly what it changed. Until 2026-10-02 that push
+          # ran every project cold after the PR had already checked them, which
+          # was 28% of the repository's Actions minutes in September 2026. A
+          # manual dispatch, a first push, or a `before` that is not in this
+          # clone still runs everything.
+          BASE=""
+          RANGE=""
+          case "${{ github.event_name }}" in
+            pull_request)
+              BASE="${{ github.event.pull_request.base.sha }}"
+              RANGE="$BASE...HEAD"
+              ;;
+            push)
+              BEFORE="${{ github.event.before }}"
+              if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                BASE="$BEFORE"
+                RANGE="$BASE HEAD"
+              fi
+              ;;
+          esac
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          if [ -z "$BASE" ]; then
+            echo "no base to compare with (manual dispatch or first push): running everything"
             printf 'backend=true\nfrontend=true\ncharts=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          BASE="${{ github.event.pull_request.base.sha }}"
-          CHANGED="$(git diff --name-only "$BASE"...HEAD)"
+          # shellcheck disable=SC2086
+          CHANGED="$(git diff --name-only $RANGE)"
           echo "Changed files:"; echo "$CHANGED" | sed 's/^/  /'
 
           match() { echo "$CHANGED" | grep -qE "$1"; }
@@ -327,11 +379,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          # A hosted runner starts empty, so the pnpm store comes from GitHub's
+          # cache. A self-hosted runner keeps its store on disk: downloading a
+          # copy of it on every job would only cost time and bandwidth.
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
 
       # Nx's computation cache, persisted across runs. Unchanged projects then
-      # replay from cache instead of re-running tsc / jest / webpack.
+      # replay from cache instead of re-running tsc / jest / webpack. On a
+      # self-hosted runner the cache is a folder on that machine, shared by its
+      # runners, and nothing is uploaded or downloaded.
+      - name: Use the runner's own Nx cache
+        if: runner.environment == 'self-hosted'
+        run: echo "NX_CACHE_DIRECTORY=${RUNNER_TOOL_CACHE}/nx-cache" >> "$GITHUB_ENV"
+
       - name: Restore Nx cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
           path: .nx/cache
@@ -373,9 +435,9 @@ jobs:
       - name: Lint, typecheck, test
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            pnpm nx affected -t lint typecheck test \
-              --base="${{ github.event.pull_request.base.sha }}" --head=HEAD
+          BASE="${{ steps.filter.outputs.base }}"
+          if [ -n "$BASE" ]; then
+            pnpm nx affected -t lint typecheck test --base="$BASE" --head=HEAD
           else
             pnpm nx run-many -t lint typecheck test
           fi
@@ -394,8 +456,8 @@ jobs:
         if: steps.filter.outputs.charts == 'true'
         run: |
           helm lint deploy/helm/landfall
-          helm template landfall deploy/helm/landfall > /tmp/rendered.yaml
-          test -s /tmp/rendered.yaml
+          helm template landfall deploy/helm/landfall > "$RUNNER_TEMP/rendered.yaml"
+          test -s "$RUNNER_TEMP/rendered.yaml"
 
       # apps/gateway and apps/billing no longer exist (#179) — both were
       # Phase-1 scaffolds that were never anything but a dead health check.
@@ -542,4 +604,4 @@ jobs:
 
   # e2e (Playwright) intentionally has NO job here — see header comment item 6.
   # Run it locally: `pnpm nx run web:test:e2e`, or against a real deployed
-  # environment: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`.
+  # environment: `E2E_BASE_URL=https://app.landfalls.ai pnpm nx run web:test:e2e`.
