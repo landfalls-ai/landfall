@@ -6,6 +6,9 @@
 //   toSeries   k8s.resources `{ items: [{ kind, namespace?, name, cpuMillicores, memoryBytes }] }`:
 //              a snapshot, so each series is one point stamped with the read's time. The
 //              ten busiest items by CPU, CPU and memory as separate series (separate units).
+//              And k8s.workloads.status `{ workloads: [{ kind, namespace, name, available, ready, restarts }] }`,
+//              also a snapshot: each workload's available replicas, then each one's restarts, so a stat
+//              over one named workload reads its available replicas and follows a fix.
 //   toEntries  k8s.logs `{ lines: [{ at, line }] }` and k8s.events
 //              `{ events: [{ at, type, reason, message, object: { kind, namespace, name }, count }] }`,
 //              both as time-ordered entries.
@@ -36,6 +39,7 @@ function str(value: unknown): string | undefined {
 
 export function kubernetesToSeries(input: unknown): RawSeries[] | undefined {
   const payload = payloadOf(input);
+  if (payload && Array.isArray(payload.raw['workloads'])) return workloadSeries(payload.raw['workloads'], payload.at);
   if (!payload || !Array.isArray(payload.raw['items'])) return undefined;
   const t = payload.at ? new Date(payload.at).toISOString() : new Date().toISOString();
   const items = asArray(payload.raw['items'])
@@ -55,6 +59,25 @@ export function kubernetesToSeries(input: unknown): RawSeries[] | undefined {
     if (item.cpu !== undefined) series.push({ label: `${label} cpu`, unit: 'millicores', points: [{ t, v: item.cpu }] });
     if (item.memory !== undefined) series.push({ label: `${label} memory`, unit: 'bytes', points: [{ t, v: item.memory }] });
   }
+  return series.length > 0 ? series : undefined;
+}
+
+// Found on production 2026-10-04: a stat Beacon built over `k8s.workloads.status` had no numbers to
+// read and showed 0 replicas while the deployment was down and after it recovered alike.
+function workloadSeries(workloads: unknown, at: string | undefined): RawSeries[] | undefined {
+  const t = at ? new Date(at).toISOString() : new Date().toISOString();
+  const items = asArray(workloads)
+    .filter(isRecord)
+    .map((w) => ({
+      label: str(w['namespace']) ? `${str(w['namespace'])}/${str(w['name'])}` : str(w['name']),
+      available: finiteNumber(w['available']),
+      restarts: finiteNumber(w['restarts']),
+    }))
+    .filter((w): w is { label: string; available: number | undefined; restarts: number | undefined } => !!w.label)
+    .slice(0, MAX_RESOURCE_ITEMS);
+  const series: RawSeries[] = [];
+  for (const w of items) if (w.available !== undefined) series.push({ label: `${w.label} available`, unit: 'replicas', points: [{ t, v: w.available }] });
+  for (const w of items) if (w.restarts !== undefined) series.push({ label: `${w.label} restarts`, unit: 'restarts', points: [{ t, v: w.restarts }] });
   return series.length > 0 ? series : undefined;
 }
 

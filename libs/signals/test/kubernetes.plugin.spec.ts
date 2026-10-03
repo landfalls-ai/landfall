@@ -120,6 +120,20 @@ describe('kubernetes shape adapters', () => {
     expect(kubernetesToSeries({ events: [] })).toBeUndefined();
   });
 
+  it('toSeries: workload status as available replicas, then restarts, one point each', () => {
+    const series = kubernetesToSeries({
+      source: 'kubernetes',
+      operation: 'k8s.workloads.status',
+      fetchedAt: '2026-10-03T12:00:00.000Z',
+      raw: { workloads: [{ kind: 'Deployment', namespace: 'shop', name: 'checkout-api', replicas: 2, ready: 2, available: 2, restarts: 9 }] },
+    });
+    expect(series).toEqual([
+      { label: 'shop/checkout-api available', unit: 'replicas', points: [{ t: '2026-10-03T12:00:00.000Z', v: 2 }] },
+      { label: 'shop/checkout-api restarts', unit: 'restarts', points: [{ t: '2026-10-03T12:00:00.000Z', v: 9 }] },
+    ]);
+    expect(kubernetesToSeries({ workloads: [] })).toBeUndefined();
+  });
+
   it('toEntries: events and log lines, time-ordered', () => {
     const entries = kubernetesToEntries({
       events: [
