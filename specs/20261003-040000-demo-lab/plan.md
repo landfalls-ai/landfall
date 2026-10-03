@@ -2,7 +2,8 @@
 
 **Spec**: `spec.md`. **Review**: `review.md`.
 **Status**: plan, revised after the senior design review of 2026-10-03 (7 must-fix, 12 should-fix, all
-applied). Waiting on the operator's decisions below. Next: `tasks.md`.
+applied). Section 1a (MiniStack) was added the same day from a hands-on test and is not yet reviewed. Waiting
+on the operator's decisions below. Next: `tasks.md`.
 
 ## Decisions for the operator
 
@@ -20,6 +21,51 @@ applied). Waiting on the operator's decisions below. Next: `tasks.md`.
 
 LocalStack stays where it is for the first-run demo and the Demo sandbox. The production sandbox is pinned to
 `localstack/localstack:4.9`, from before the licence change: it runs without a token and gets no patches.
+
+### 1a. MiniStack, tested on 2026-10-03 (operator's question)
+
+[MiniStack](https://github.com/ministackorg/ministack) is an MIT-licensed, free AWS emulator (Python, 4.8k stars,
+version 1.5.21 released on 2026-10-03, releases every few days). It was run on the operator's Mac with access
+control on (`AUTH=true`) and tested against what the lab needs.
+
+| Check | Result |
+|---|---|
+| A real MySQL 8.4 database through `CreateDBInstance` | **Yes.** `mysql:8.4` container, available in 39 s, about 650 MB of memory |
+| Inside that database: `performance_schema`, the error and statement summaries | **Yes.** A dropped column produced error 1054 in `events_errors_summary_global_by_error` and the failing statement's digest with its first-seen time, exactly what the MySQL plan's agent module reads. The master user only gets rights on one schema, so the lab provisions its own users as root |
+| RDS events, log files, Performance Insights, `AWS/RDS` metrics | **No.** `DescribeEvents` and `DescribeDBLogFiles` are unknown actions, Performance Insights is not served, no RDS metrics are emitted |
+| A real Kubernetes cluster through `CreateCluster` | **Yes.** A k3s container, active in 30 s, a Ready node, pods running, about 630 MB of memory. Its EKS-style login (`aws eks get-token` through MiniStack's webhook) failed in the test setup, probably because of the port mapping (unconfirmed); the cluster's own credentials worked |
+| Read-only policies per participant | **Yes.** A participant user with a read-only policy was refused `iam:CreateUser` and `rds:CreateDBInstance` |
+| Credentials | **Not a security boundary.** Unknown key IDs are refused, but **any secret is accepted for a known key ID**; the root key ID defaults to `test` |
+| Exposure | MiniStack's `SECURITY.md`: "Do not expose MiniStack to the internet or any untrusted network." It holds the Docker socket and starts k3s privileged, so anyone who can reach it can run containers on the host |
+| An AWS console for participants | No. A third-party web UI (StackPort) exists |
+| Cost | Free; one EC2 instance in the existing account, about $0.30 per two-hour demo and about $6 a month stopped; no Organization and no paid upgrade needed now |
+
+**What it would take to use it with outside participants**
+
+- A dedicated, disposable instance with nothing else on it, an instance role with no AWS permissions beyond
+  SSM, and no production secrets, because the Docker socket makes the instance itself reachable.
+- The endpoint never on the open internet: reachable only from participants' addresses (a security group
+  `lab invite` updates) or over a private network such as Tailscale.
+- A random root key ID, and each participant's key ID treated as a secret, since secrets are not checked.
+- Kubernetes access through ServiceAccount tokens on the k3s API, as in the real-AWS design.
+- A small shim that reads the real MySQL and writes `AWS/RDS`-shaped metrics and the error, slow and DDL logs
+  into MiniStack's CloudWatch, so Beacon has RDS-like signals. These are real numbers shipped by the lab, not
+  AWS's own.
+
+**What it cannot show**: the AWS console, RDS events, Performance Insights and AWS's own RDS log export, so the
+MySQL plan's Layer 0 and its audit-log Layer 2 cannot be proven on it. Its Layer 1 (the agent module) can.
+
+**Revised recommendation**: a two-step path.
+
+1. **Now: a MiniStack lab** for the team and friendly design partners, behind an address allow-list or a private
+   network, on one disposable instance in the existing account. It needs no account change, costs almost
+   nothing, and runs real MySQL and real Kubernetes, which is what the cluster agent and the MySQL module need.
+2. **Before prospect demos, and before 2027-01-30 anyway: the real AWS lab** above, for participants we do not
+   know, the AWS console experience, and the RDS-native signals.
+
+LocalStack is not needed for either: MiniStack covers the same ground for free, including the EKS and RDS
+emulation LocalStack charges for. Moving the production sandbox (pinned to an unpatched LocalStack 4.9) to
+MiniStack is a separate follow-up.
 
 ### 2. Where the lab account lives
 
