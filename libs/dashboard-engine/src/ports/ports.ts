@@ -17,6 +17,11 @@ export interface CallerContext {
   /** Feature 20260904-130050: the member account under a management connection,
    * from the SIGNED `scope.query.account` — never from module input. */
   accountId?: string;
+  /** specs/20261003-030000-mysql-signals: the incident whose room the widget is rendered in,
+   * set server-side from the route (never from module input). A source that is read only for
+   * an incident it is involved in (a Kubernetes cluster, a MySQL agent's databases) needs it;
+   * every other source ignores it. */
+  incidentId?: string;
 }
 
 /**

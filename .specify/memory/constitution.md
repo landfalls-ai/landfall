@@ -1,4 +1,26 @@
 <!--
+SYNC IMPACT REPORT (v2.3.0, 2026-10-03)
+Version change: 2.2.1 to 2.3.0
+Bump rationale: MINOR. Materially expanded guidance under Platform Constraints (a third permitted Go
+case) and under Principle VI's distribution exception; no principle added, removed or redefined.
+Raised by specs/20261003-020000-k8s-cluster-agent (operator direction, 2026-10-03: build the Kubernetes
+and MySQL agents first, from public tools).
+
+1. Platform Constraints, Stack: Go gains a third permitted case, (c) an agent a customer installs into
+   their own infrastructure, built as a distribution of a CNCF project in that project's language. The
+   Landfall agent is an OpenTelemetry Collector distribution (OCB): the Collector, its receivers and its
+   extension model are Go, and the operator directed that collection reuse upstream components rather
+   than new code. The server side stays TypeScript, and the agent speaks a published protocol
+   (specs/20261003-020000-k8s-cluster-agent/contracts/agent-protocol.md).
+2. Principle VI, the distribution exception: the agent is the third standing case
+   (`landfalls-ai/landfall-cluster-agent`). It may start private and becomes public when it is
+   distributed.
+
+Templates checked: plan-template.md (Constitution Check rows unchanged), spec-template.md,
+tasks-template.md: no change needed. Runtime guidance: CLAUDE.md is updated when the agent ships.
+-->
+
+<!--
 SYNC IMPACT REPORT (v2.2.1, 2026-09-19)
 Version change: 2.2.0 → 2.2.1
 Bump rationale: PATCH — records an accepted deviation, no principle added, removed or
@@ -435,7 +457,9 @@ directly* — an end-user CLI binary, a package published to a third-party regis
 marketplace — MAY live in its own public repository when the monorepo's visibility genuinely
 prevents distribution. `landfalls-ai/landfall-cli` is the standing case (feature 050: a
 `brew install`-able artifact needs an unauthenticated-readable repo, which a private monorepo
-cannot be); the Buzz persona pack is the second. This is deliberately narrow. It is **not** a
+cannot be); the Buzz persona pack is the second. The Landfall agent (`landfalls-ai/landfall-cluster-agent`, v2.3.0),
+which customers install into their own clusters with Helm, is the third; it may start private and is made
+public when it is distributed. This is deliberately narrow. It is **not** a
 licence to extract a service, a library the monorepo itself imports, or anything whose only
 consumer is Landfall — those stay in the monorepo, and a plan proposing otherwise still owes a
 Complexity Tracking justification. Any such repository MUST carry the identity rules in
@@ -467,10 +491,14 @@ specs, authoritative contracts, and continuous evals.
 
 - **Stack**: TypeScript/NestJS services; React frontend; PostgreSQL (event store + projections,
   tenant-isolated via row-level security) + Redis/Valkey + pgvector; containerised services. Go is
-  permitted for two, and only two, cases: (a) a narrow, profiled hot-path service, or (b) a
+  permitted for three, and only three, cases: (a) a narrow, profiled hot-path service, or (b) a
   distributed single-binary CLI tool an end user installs and runs directly (v1.5.0) — e.g.
-  `landfall-cli`, where a static binary with no runtime dependency is itself the point. Neither
-  case is a license for general-purpose backend or infrastructure code in Go.
+  `landfall-cli`, where a static binary with no runtime dependency is itself the point, or (c) an
+  agent a customer installs into their own infrastructure, built as a distribution of a CNCF
+  project in that project's language (v2.3.0), for example the Landfall agent, an OpenTelemetry
+  Collector distribution whose collection is done by upstream components; Landfall's server side
+  stays TypeScript and the agent speaks a published protocol. None of these cases is a license
+  for general-purpose backend or infrastructure code in Go.
 - **Deployment targets, and the live one** (v2.1.0): the same images MUST run unchanged on every
   supported target. Three exist — Kubernetes (`deploy/helm/landfall` + `deploy/argocd/`, feature
   010), Vercel + Fly.io (`deploy/fly/`), and AWS EC2 under Docker Compose (`deploy/aws/`). Only
@@ -606,4 +634,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.2.1 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-09-19
+**Version**: 2.3.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-03

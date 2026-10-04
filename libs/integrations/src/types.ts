@@ -59,6 +59,12 @@ export interface VerifyContext {
   fetchImpl?: typeof fetch;
   /** Injected clock (ms) for adapters that sign time-bound assertions; tests pass a fixed value. */
   nowMs?: number;
+  /**
+   * specs/20261003-020000-k8s-cluster-agent: which stored connection a health check is
+   * about, when it is about a stored one. Only the `kubernetes` adapter reads it (its
+   * verify reads the agent's last-seen for that connection rather than probing).
+   */
+  connectionId?: string;
 }
 
 /** The provider adapter port. `verify` calls the REAL provider API with the user's config. */

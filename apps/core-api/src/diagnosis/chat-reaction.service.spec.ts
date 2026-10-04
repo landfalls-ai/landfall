@@ -81,6 +81,7 @@ function makeDeps(chatReaction: Partial<{ alwaysReply: boolean; questionGraceMs:
   } as unknown as AppConfigService;
   const signals = {
     listPlugins: jest.fn(async () => []),
+    incidentCatalog: jest.fn(async () => []),
     resolveTenant: jest.fn(async () => ({ tenantId: 'tenant-1', actorId: 'diagnosis-agent' })),
   } as unknown as SignalsService;
   const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: false })) } as unknown as AdmissionService;

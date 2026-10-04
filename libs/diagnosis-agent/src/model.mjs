@@ -14,6 +14,9 @@ import { AnthropicModel } from '@strands-agents/sdk/models/anthropic';
 import { MemoryModel } from './providers/memory-model.mjs';
 import { scrubLocalStackAwsEnv } from './providers/bedrock-env-scrub.mjs';
 
+/** The Bedrock runtime client's retry policy (see the bedrock branch below). */
+export const BEDROCK_CLIENT_RETRY = Object.freeze({ retryMode: 'adaptive', maxAttempts: 10 });
+
 export const MODEL_PROVIDER_NAMES = Object.freeze(['ollama', 'bedrock', 'anthropic', 'openai-compatible', 'memory']);
 
 /**
@@ -51,6 +54,12 @@ export function buildModel(config) {
         region: config.region ?? 'us-east-1',
         modelId: config.modelId,
         maxTokens: config.maxTokens,
+        // A request Bedrock refuses outright (HTTP 429, ThrottlingException) reaches the Strands
+        // agent as a plain error, not its ModelThrottledError, so the agent's own retry never runs
+        // and the investigation gives up on the first busy minute. Production's per-minute request
+        // quota is small (10 for Haiku 4.5 on 2026-10-04), so the SDK client waits it out instead:
+        // adaptive mode slows the client down on throttling, with enough attempts to span a minute.
+        clientConfig: BEDROCK_CLIENT_RETRY,
       });
     case 'anthropic':
       if (!config.apiKey) throw new Error('model provider "anthropic" needs apiKey (ANTHROPIC_API_KEY)');

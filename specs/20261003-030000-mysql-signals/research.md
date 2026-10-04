@@ -41,8 +41,9 @@ optional in Layer 2; binlog reading not in this feature.
   re-enabling performance_schema consumers after restart; schema collection off by default, every 600 s.
 - `mysqld_exporter` (Apache-2.0, v0.20.0): an alternative metrics source through the Prometheus receiver.
 
-**Decision**: the agent's MySQL module uses `mysqlreceiver` for metrics and `sqlqueryreceiver` patterns (or the
-Landfall extension directly, through `database/sql`) for snapshots; nothing AGPL.
+**Decision (revised 2026-10-03, upstream first)**: `mysqlreceiver` for metrics and statements, `sqlqueryreceiver`
+for snapshots, migration tables and summaries, `receiver_creator` for discovery; Landfall writes only the
+exporter and the extension; nothing AGPL.
 
 ## AWS-native, no database credentials
 

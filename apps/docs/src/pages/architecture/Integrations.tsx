@@ -122,6 +122,52 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         for the setup and the <a href="/reference/source-sdk">Source SDK</a> for the protocol.
       </p>
 
+      <h2 id="agents">Agents: for what Landfall must not reach</h2>
+      <p>
+        {/* specs/20261003-020000-k8s-cluster-agent, specs/20261003-030000-mysql-signals: the two
+            agent products are recorded here, in the shared page. */}
+        Every integration above is Landfall calling a provider's API. Some systems should not be
+        reachable from a SaaS at all: a cluster's API server, a database inside a private network.
+        For those Landfall ships <strong>agents</strong>, separate products you install next to the
+        system, each with its own integration, connection and token:
+      </p>
+      <ul>
+        <li>
+          <a href="/integrations/kubernetes">The Kubernetes agent</a> runs inside a cluster and reads
+          it with a get-and-list-only role.
+        </li>
+        <li>
+          <a href="/integrations/mysql">The MySQL agent</a> runs beside one or more databases
+          (<span className="mono">docker run</span> or its own Helm chart) and reads them with a
+          published read-only user whose password stays with you.
+        </li>
+      </ul>
+      <p>
+        Both speak one protocol, and the direction never reverses: the agent dials out. It registers
+        what it can answer, heartbeats every 30 seconds (that is how a connection reads Connected,
+        Degraded, Unreachable or Uninstalled, with each MySQL database's own state), and holds a long
+        poll on a job queue Landfall keeps for that connection. When something in an incident reads the
+        cluster or the database (Beacon, an agent in the room through{' '}
+        <span className="mono">query_signals</span>, or a widget refreshing on the canvas), the read
+        becomes a job on that queue. The agent runs it from its own closed list of read-only operations,
+        caps and redacts the answer, and posts it back; Landfall hands the answer to whoever asked.
+        Nothing is pushed unasked.
+      </p>
+      <p>
+        Agent sources are <strong>involvement-gated</strong>: a cluster or a MySQL agent is listed in an
+        incident's catalog, and readable, only while a person has added it to that incident. A read with
+        no incident (a dashboard outside a room) is refused, and the relay that queues jobs refuses again,
+        so no path reaches an agent around the rule. Each agent's token binds to the identity it first
+        registers with (the cluster's <span className="mono">kube-system</span> UID, or an agent id the
+        MySQL agent generates once and keeps), so a copied token is refused elsewhere.
+      </p>
+      <p>
+        Both agents are OpenTelemetry Collector distributions built from upstream receivers (the
+        Kubernetes cluster and objects receivers; the MySQL and SQL query receivers). Landfall's own code
+        is a shared core (the protocol, the job runner, redaction, the bounded buffer) and, per agent, the
+        module that answers reads.
+      </p>
+
       <h2 id="comms-channels">The comms-channel tier: Slack, Microsoft Teams, Telegram, and Email</h2>
       <p>
         {/* Epic #197, notification channel breadth (2026-09-11): this whole tier previously went
@@ -731,6 +777,18 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Per-tenant endpoint URL + optional bearer token + label; several may be connected</td>
               <td>Yes: the server's tools annotated readOnlyHint, through the same signal catalog</td>
               <td>Not applicable: a read-only tool source has no outbound signal (see above)</td>
+            </tr>
+                      <tr>
+              <td>Kubernetes (agent)</td>
+              <td>A per-cluster agent token; the agent dials out, Landfall holds no cluster credential</td>
+              <td>Yes, only for incidents the cluster is added to</td>
+              <td>No, not yet</td>
+            </tr>
+            <tr>
+              <td>MySQL (agent)</td>
+              <td>A per-agent token; the database password stays in your network</td>
+              <td>Yes, only for incidents the databases are added to</td>
+              <td>No, not yet</td>
             </tr>
           </tbody>
         </table>

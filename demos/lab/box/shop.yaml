@@ -1,0 +1,78 @@
+# The demo shop in namespace `shop`. __DB_HOST__, __DB_PORT__ and __SHOP_IMAGE__ are filled by box.sh;
+# the password comes from the shop-db Secret only.
+apiVersion: v1
+kind: Service
+metadata: { name: catalog, namespace: shop, labels: { app: catalog } }
+spec:
+  selector: { app: catalog }
+  ports: [{ name: http, port: 8080, targetPort: 8080 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: checkout-api, namespace: shop, labels: { app: checkout-api } }
+spec:
+  selector: { app: checkout-api }
+  ports: [{ name: http, port: 8080, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: catalog, namespace: shop, labels: { app: catalog } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: catalog } }
+  template:
+    metadata: { labels: { app: catalog } }
+    spec:
+      containers:
+        - name: catalog
+          image: __SHOP_IMAGE__
+          args: [catalog]
+          envFrom: [{ secretRef: { name: shop-db } }]
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10 }
+          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 96Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-api
+  namespace: shop
+  labels: { app: checkout-api }
+  annotations: { kubernetes.io/change-cause: "checkout 1.4.2" }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: checkout-api } }
+  template:
+    metadata: { labels: { app: checkout-api } }
+    spec:
+      containers:
+        - name: checkout-api
+          image: __SHOP_IMAGE__
+          args: [checkout]
+          envFrom: [{ secretRef: { name: shop-db } }]
+          env:
+            - { name: CATALOG_URL, value: "http://catalog:8080" }
+            - { name: TOTAL_COLUMN, value: total_cents }
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10, failureThreshold: 3 }
+          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 96Mi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: loadgen, namespace: shop, labels: { app: loadgen } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: loadgen } }
+  template:
+    metadata: { labels: { app: loadgen } }
+    spec:
+      containers:
+        - name: loadgen
+          image: __SHOP_IMAGE__
+          args: [loadgen]
+          env:
+            - { name: CHECKOUT_URL, value: "http://checkout-api:8080" }
+            - { name: RATE, value: "4" }
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 64Mi } }

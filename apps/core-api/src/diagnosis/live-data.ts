@@ -196,7 +196,11 @@ export async function buildLiveScope(
    * room's sandbox) gets that connection as its whole catalog. */
   incidentId?: string,
 ): Promise<{ capabilities: ScopeCapability[] }> {
-  const plugins = incidentId ? await signals.listPlugins(tenant.tenantId, incidentId) : await signals.listPlugins(tenant.tenantId);
+  // The room's own catalog: what the room attached narrows it, as it does for every agent that joins
+  // (`incidentCatalog`), so Beacon reads only the sources the people in the room scoped it to. Found
+  // 2026-10-04: a room scoped to one cluster and one database still sent Beacon to every connection
+  // the organization had, and a GitHub code search overflowed the model's context.
+  const plugins = incidentId ? await signals.incidentCatalog(tenant.tenantId, incidentId) : await signals.listPlugins(tenant.tenantId);
 
   const capabilities: ScopeCapability[] = plugins.map((plugin) => ({
     source: plugin.source,
@@ -293,9 +297,9 @@ export interface LiveDataPorts {
  */
 export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContext, incidentId: string): LiveDataPorts {
   // The listing is the room's own: a demo room is offered its sandbox connection
-  // only, every other incident the organization's sources as before.
+  // only, a room with attached sources those, every other incident the organization's sources.
   const offers = async (source: string): Promise<boolean> =>
-    (await signals.listPlugins(tenant.tenantId, incidentId)).some((p) => p.source === source);
+    (await signals.incidentCatalog(tenant.tenantId, incidentId)).some((p) => p.source === source);
 
   // 079 (FR-011): the agent may address a read to a specific connection (and,
   // under a management connection, a member account). Both ride the CONTEXT —
@@ -388,7 +392,9 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
           return { error: kindNotDeclared(i.source, 'metrics', kindsOf(plugin.operations())) };
         }
         const filter = { ...(i.namespace ? { namespace: i.namespace } : {}), ...(i.match ? { match: i.match } : {}) };
-        return signals.invokeCanonical(i.source, 'metrics.list', ctx, () => plugin.metrics.list(filter, ctx), incidentId);
+        // An involvement-gated source (a cluster, a MySQL agent's databases) is read only for its
+        // incident, so the capability call carries it the way a raw invoke does.
+        return signals.invokeCanonical(i.source, 'metrics.list', ctx, () => plugin.metrics.list(filter, { ...ctx, incidentId }), incidentId);
       },
     },
     logs: {
@@ -408,7 +414,7 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
           return { error: kindNotDeclared(i.source, 'logs', kindsOf(plugin.operations())) };
         }
         const filter = { ...(i.prefix ? { prefix: i.prefix } : {}), ...(i.label ? { label: i.label } : {}) };
-        return signals.invokeCanonical(i.source, 'logs.streams', ctx, () => plugin.logs.streams(filter, ctx), incidentId);
+        return signals.invokeCanonical(i.source, 'logs.streams', ctx, () => plugin.logs.streams(filter, { ...ctx, incidentId }), incidentId);
       },
     },
   };

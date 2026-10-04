@@ -69,7 +69,7 @@ describe('POST events: human-only event types', () => {
   // (specs/20260921-101054-war-room-chat-context) refuses BOTH of them on
   // this generic route for every principal — see the dedicated describe
   // block below — so they never "pass through" even for a member.
-  it.each(HUMAN_ONLY_EVENT_TYPES.filter((t) => t !== 'context.attached' && t !== 'context.detached'))(
+  it.each(HUMAN_ONLY_EVENT_TYPES.filter((t) => t !== 'context.attached' && t !== 'context.detached' && t !== 'cluster.uninvolved'))(
     '%s from a member session passes through',
     async (type) => {
       const { controller, incidents } = build();
@@ -188,6 +188,36 @@ describe('POST events: context.attached / context.detached are refused on the ge
     const { controller, incidents } = build();
     await expect(
       controller.appendEvent(SLUG, INCIDENT, { type, expectedSeq: 1, payload: validPayload(type) }, reqAs(edgeSession)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+});
+
+// specs/20261003-020000-k8s-cluster-agent (S9): taking a cluster out of the
+// investigation goes through its own route, which checks the room has it.
+describe('POST events: cluster.uninvolved is refused on the generic route', () => {
+  it('from a member session is a 400 naming the dedicated route', async () => {
+    const { controller, incidents } = build();
+    let caught: unknown;
+    try {
+      await controller.appendEvent(
+        SLUG,
+        INCIDENT,
+        { type: 'cluster.uninvolved', expectedSeq: 1, payload: { connectionId: 'prod-eu' } },
+        reqAs(webSession),
+      );
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(BadRequestException);
+    expect(((caught as BadRequestException).getResponse() as { message: string }).message).toMatch(/clusters\/:connectionId\/uninvolve/);
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+  });
+
+  it('from an edge principal is the human-only 403', async () => {
+    const { controller, incidents } = build();
+    await expect(
+      controller.appendEvent(SLUG, INCIDENT, { type: 'cluster.uninvolved', expectedSeq: 1, payload: { connectionId: 'prod-eu' } }, reqAs(edgeSession)),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(incidents.appendEvent).not.toHaveBeenCalled();
   });

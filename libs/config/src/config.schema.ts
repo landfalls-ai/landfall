@@ -115,6 +115,14 @@ export const configSchema = z.object({
   // additive to WEB_BASE_URL/PUBLIC_BASE_URL — never a replacement for either.
   ADDITIONAL_CORS_ORIGINS: z.string().default(''),
 
+  // specs/20261003-020000-k8s-cluster-agent: the API base URL an installed cluster agent
+  // dials (`{this}/agents/v1/...`), written into the `helm install` command an
+  // administrator copies. Empty means "derive it from the administrator's own request to
+  // this API" (its Host and X-Forwarded-Proto), which is right behind Caddy in every
+  // environment. Set it locally to http://host.docker.internal:3002 so a chart running in
+  // OrbStack or kind reaches a core-api on the Mac.
+  CLUSTER_AGENT_API_URL: z.string().default(''),
+
   // Native onboarding session JWT (app-level magic-link path). Signs the
   // short-lived Landfall session token; distinct from Keycloak enterprise SSO.
   AUTH_SESSION_SECRET: z.string().default(DEV_AUTH_SESSION_SECRET),

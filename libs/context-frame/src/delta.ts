@@ -75,6 +75,12 @@ const SUBSTANTIVE_TYPES: ReadonlySet<string> = new Set([
   // Landfall changes what every agent should check next (did it work?) and
   // what it should stop suggesting. It fell through to routine.
   'remediation.applied-externally',
+  // specs/20261003-020000-k8s-cluster-agent: a Kubernetes cluster joining or
+  // leaving the investigation changes what every agent can query for it
+  // (`get_signal_catalog` gains or loses that cluster). News, like a source
+  // being attached or detached.
+  'cluster.involved',
+  'cluster.uninvolved',
 ]);
 
 /**

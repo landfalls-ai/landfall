@@ -13,6 +13,7 @@ import { AppConfigService } from '@landfall/config';
 import { DISTRIBUTED_LOCK, KV_STORE, PUB_SUB, REDIS_CLIENT } from '@landfall/kv';
 import { closeRedisClient, createRedisClient } from './redis-client.provider';
 import { type ResolvedKv, resolveKv } from './resolve-kv';
+import { AGENT_JOB_QUEUE, AgentJobQueue, InMemoryAgentJobListStore, RedisAgentJobListStore } from './agent-job-queue';
 
 /** Module-internal: the resolver's whole result, so the three ports share one resolution. */
 const RESOLVED_KV = Symbol('RESOLVED_KV');
@@ -36,12 +37,21 @@ const providers: Provider[] = [
   { provide: KV_STORE, useFactory: (r: ResolvedKv) => r.kv, inject: [RESOLVED_KV] },
   { provide: DISTRIBUTED_LOCK, useFactory: (r: ResolvedKv) => r.lock, inject: [RESOLVED_KV] },
   { provide: PUB_SUB, useFactory: (r: ResolvedKv) => r.pubsub, inject: [RESOLVED_KV] },
+  // specs/20261003-020000-k8s-cluster-agent (S6): the cluster agent work queue. Its lists are
+  // the one raw-client operation it needs, which is why it is built here; records, results
+  // and wake-ups go through the ports above.
+  {
+    provide: AGENT_JOB_QUEUE,
+    useFactory: (client: Redis | null, r: ResolvedKv) =>
+      new AgentJobQueue(client ? new RedisAgentJobListStore(client) : new InMemoryAgentJobListStore(), r.kv, r.pubsub),
+    inject: [REDIS_CLIENT, RESOLVED_KV],
+  },
 ];
 
 @Global()
 @Module({
   providers,
-  exports: [REDIS_CLIENT, KV_STORE, DISTRIBUTED_LOCK, PUB_SUB],
+  exports: [REDIS_CLIENT, KV_STORE, DISTRIBUTED_LOCK, PUB_SUB, AGENT_JOB_QUEUE],
 })
 export class KvModule implements OnModuleDestroy {
   constructor(

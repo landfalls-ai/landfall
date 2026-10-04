@@ -74,6 +74,10 @@ import { FlagsModule } from './flags/flags.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { BuzzModule } from './buzz/buzz.module';
 import { InstructionsModule } from './instructions/instructions.module';
+// specs/20261003-020000-k8s-cluster-agent: the cluster agent's protocol (also mounted in
+// trigger-ingest, where Caddy routes /agents/*) and its session-facing routes and sweep.
+import { ClusterAgentProtocolModule } from './cluster-agents/cluster-agent-protocol.module';
+import { ClusterAgentsModule } from './cluster-agents/cluster-agents.module';
 
 @Module({
   imports: [
@@ -157,6 +161,11 @@ import { InstructionsModule } from './instructions/instructions.module';
     // (DiagnosisModule, EdgeModule) purely for reading order; it imports
     // neither and depends on Audit/Prisma/Config only.
     InstructionsModule,
+    // specs/20261003-020000-k8s-cluster-agent: /agents/v1/* (served by trigger-ingest in
+    // production, mounted here so one local process speaks the protocol), the cluster token
+    // and involvement routes, and the liveness sweep (owned by the background-worker).
+    ClusterAgentProtocolModule,
+    ClusterAgentsModule,
     DiagnosisModule,
     LiveMetricsModule,
     EdgeModule,

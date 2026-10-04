@@ -33,6 +33,7 @@ import { CONFIDENCE_LABELS, confidenceLevel, type ConfidenceLevel } from '../lib
 import { estimateLines, renderMarkdown, splitHeadline } from './markdownNodes';
 import { MemoryProposalCard, type MemoryDecisionInfo, type MemoryFact } from './cards/MemoryProposalCard';
 import { LearnedCard, type MemoryLearnedPayload } from './cards/LearnedCard';
+import { ClusterInvolvedCard, type ClusterInvolvedPayload } from './cards/ClusterInvolvedCard';
 import {
   RelatedIncidentsCard,
   type OfferedBelief,
@@ -941,6 +942,10 @@ export interface RenderContext {
   /** 2026-09-28 (room copy and declare): an `edge.widget` event's seq → its
    * title, so a pin line names the widget instead of a timeline number. */
   widgetTitles?: ReadonlyMap<number, string>;
+  /** specs/20261003-020000-k8s-cluster-agent: `cluster.involved` seq to who removed it. */
+  clusterRemovals?: Map<number, { by?: string }>;
+  /** Take a cluster out of the investigation. Undefined for a read-only viewer. */
+  onRemoveCluster?: (connectionId: string, integrationId?: string) => Promise<unknown>;
 }
 
 /**
@@ -1351,6 +1356,35 @@ export function renderMessage(
           <LearnedCard payload={e.payload as MemoryLearnedPayload} orgSlug={ctx.orgSlug} incidentId={ctx.incidentId} />
         </AgentRow>
       );
+
+    // specs/20261003-020000-k8s-cluster-agent (S9): a Kubernetes cluster is part of this
+    // investigation. Its `cluster.uninvolved` folds in via `ctx.clusterRemovals`.
+    case 'cluster.involved': {
+      const removal = e.seq != null ? ctx.clusterRemovals?.get(e.seq) : undefined;
+      const clusterPayload = e.payload as ClusterInvolvedPayload;
+      const card = (
+        <ClusterInvolvedCard
+          payload={clusterPayload}
+          removed={!!removal}
+          removedBy={removal?.by ?? null}
+          onRemove={ctx.onRemoveCluster}
+        />
+      );
+      // A person adding the cluster is that person's row, not Beacon's: the card is credited
+      // to whoever made the call. An agent's match or the triggering alert stays on Beacon's row.
+      if (clusterPayload.reason === 'person' && clusterPayload.displayName) {
+        return (
+          <HumanRow key={key} who={friendlyName(clusterPayload.displayName)} actorId={e.actorId} time={time}>
+            {React.cloneElement(card, { attributed: true })}
+          </HumanRow>
+        );
+      }
+      return (
+        <AgentRow key={key} time={time} qualifier="cluster">
+          {card}
+        </AgentRow>
+      );
+    }
 
     // 20260921-101054 (FR-029, T053/T054): "We have seen this before". Its
     // judgments (`related.judged`) fold in via `ctx.relatedJudgments`, never a

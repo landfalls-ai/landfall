@@ -32,6 +32,10 @@ import {
   // 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR, its own dedicated connection.
   CortexXdrSourceFactory,
   DatadogSourceFactory,
+  // specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent.
+  KubernetesSourceFactory,
+  MysqlSourceFactory,
+  type AgentRelay,
   FakeSourceFactory,
   GithubSourceFactory,
   GrafanaSourceFactory,
@@ -72,6 +76,12 @@ import { SourceInstallService } from '../marketplace/source-install.service';
 // and the shared entitlement gate.
 import { VendorStatusReadStoreService } from '../vendor-status/vendor-status-read-store.service';
 import { VendorStatusEntitlementService } from '../vendor-status/vendor-status-entitlement.service';
+// specs/20261003-020000-k8s-cluster-agent (S6/S8): the agent relay the kubernetes factory reads
+// through, and the involvement reader SignalsService gates kubernetes sources with. A leaf
+// module (Prisma and the KV ports are global), so it adds no edge to the cycle-prone graph,
+// and binding it HERE is what binds it in core-api, the background-worker and trigger-ingest.
+import { ClusterAgentCoreModule } from '../cluster-agents/cluster-agent-core.module';
+import { AGENT_RELAY } from '../cluster-agents/agent-relay.service';
 
 /** The telemetry sources this deployment offers. A duplicate source id throws at
  * boot (`SourcePluginFactoryRegistry.register`), never silently replaces. */
@@ -105,11 +115,15 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     .register(new VendorStatusSourceFactory())
     // 641-cortex-xdr-integration: appended last, matching every other new source's
     // own precedent (same position/order as libs/signals/src/registry/default-factories.ts).
-    .register(new CortexXdrSourceFactory());
+    .register(new CortexXdrSourceFactory())
+    // specs/20261003-020000-k8s-cluster-agent: read through the agent relay, only for incidents
+    // the cluster is involved in (same position/order as default-factories.ts).
+    .register(new KubernetesSourceFactory())
+    .register(new MysqlSourceFactory());
 }
 
 @Module({
-  imports: [IntegrationsModule, SourceInstallModule],
+  imports: [IntegrationsModule, SourceInstallModule, ClusterAgentCoreModule],
   providers: [
     { provide: SourcePluginFactoryRegistry, useFactory: buildSourceFactoryRegistry },
     VendorStatusReadStoreService,
@@ -126,6 +140,7 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
         vendorStatusEntitlement: VendorStatusEntitlementService,
         vendorStatusStore: VendorStatusReadStoreService,
         invalidator?: CredentialCacheInvalidator,
+        agentRelay?: AgentRelay,
       ) => {
         const resolver = new TenantCredentialResolver(
           store,
@@ -138,6 +153,7 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
           vendorStatusEntitlement,
           vendorStatusStore,
           config.integrationsPrivateHttp,
+          agentRelay,
         );
         // feature 091: register with the hub AFTER the resolver is fully
         // built — a plain method call on an already-constructed object, not a
@@ -166,6 +182,7 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
         VendorStatusEntitlementService,
         VendorStatusReadStoreService,
         { token: CREDENTIAL_CACHE_INVALIDATOR, optional: true },
+        { token: AGENT_RELAY, optional: true },
       ],
     },
     TenantPluginRegistry,
@@ -175,6 +192,6 @@ export function buildSourceFactoryRegistry(): SourcePluginFactoryRegistry {
     // both tokens name the SAME instance — one credential cache, not two.
     { provide: PluginRegistry, useExisting: TenantPluginRegistry },
   ],
-  exports: [PluginRegistry, TenantPluginRegistry, TenantCredentialResolver, SourcePluginFactoryRegistry],
+  exports: [PluginRegistry, TenantPluginRegistry, TenantCredentialResolver, SourcePluginFactoryRegistry, ClusterAgentCoreModule],
 })
 export class TenantSignalsModule {}

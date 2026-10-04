@@ -820,8 +820,10 @@ export interface SignalQueryArgs {
 export interface SignalQueryRefusal {
   refused: true;
   /** `outside-room-scope`: the source is connected, but the people in the
-   * room attached other sources, so the incident's catalog does not list it. */
-  reason: 'unknown-source' | 'unknown-operation' | 'ambiguous' | 'unknown-account' | 'outside-room-scope';
+   * room attached other sources, so the incident's catalog does not list it.
+   * `cluster-not-involved` (specs/20261003-020000-k8s-cluster-agent): the source is a
+   * Kubernetes cluster that is not part of this investigation; a person can add it. */
+  reason: 'unknown-source' | 'unknown-operation' | 'ambiguous' | 'unknown-account' | 'outside-room-scope' | 'cluster-not-involved';
   /** Plain words for the agent, when the reason alone does not say what to do
    * next (which sources ARE attached, which connection to name). */
   detail?: string;

@@ -24,6 +24,7 @@ import { sharedThrottlerModule } from '../rate-limit/throttler-options';
 import { SelfMonitoringModule } from '../selfmon/selfmon.module';
 import { TriggersModule } from '../triggers/triggers.module';
 import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
+import { ClusterAgentProtocolModule } from '../cluster-agents/cluster-agent-protocol.module';
 
 @Module({
   imports: [
@@ -64,6 +65,10 @@ import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
     // The selfmon SNS intake (POST /triggers/aws-sns) rides along, tracking
     // SELFMON_ENABLED exactly as it does in core-api.
     SelfMonitoringModule.register(),
+    // specs/20261003-020000-k8s-cluster-agent (S4): the cluster agent protocol, `/agents/v1/*`.
+    // Caddy routes `/agents/*` here. A leaf over Persistence + Kv: it pulls in no
+    // IntegrationsModule of its own.
+    ClusterAgentProtocolModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

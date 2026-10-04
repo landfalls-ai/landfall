@@ -148,6 +148,12 @@ describe('classifyEvent — the war-room-chat-context vocabulary is listed, neve
     expect(Number(SUBSTANTIVE_EVENT_TYPES.has(type)) + Number(KNOWN_ROUTINE_TYPES.has(type))).toBe(1);
   });
 
+  // specs/20261003-020000-k8s-cluster-agent: a cluster joining or leaving the investigation.
+  it.each(['cluster.involved', 'cluster.uninvolved'])('%s is substantive and not routine', (type) => {
+    expect(SUBSTANTIVE_EVENT_TYPES.has(type)).toBe(true);
+    expect(KNOWN_ROUTINE_TYPES.has(type)).toBe(false);
+  });
+
   it('the two sets never overlap', () => {
     expect([...KNOWN_ROUTINE_TYPES].filter((t) => SUBSTANTIVE_EVENT_TYPES.has(t))).toEqual([]);
   });

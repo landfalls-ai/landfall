@@ -24,6 +24,7 @@ import { deriveWidgetBuild } from './widgetBuild';
 import { RunProgressRow } from './RunProgressRow';
 import { CLAIM_SOURCE_ROW_TYPES, claimsBySourceSeq, sourcedClaims, type SourceClaim } from './stagedBadge';
 import { friendlyName } from './messageRenderers';
+import { uninvolveCluster } from '../api/warroom';
 import './stream.css';
 import './cards.css';
 
@@ -54,6 +55,9 @@ const CARD_TYPES: ReadonlySet<string> = new Set([
   'memory.learned',
   'related.suggested',
   'changes.observed',
+  // specs/20261003-020000-k8s-cluster-agent (S9): a Kubernetes cluster is part of this
+  // investigation. Its removal (`cluster.uninvolved`) folds into the card, never a row.
+  'cluster.involved',
 ]);
 
 /**
@@ -559,6 +563,33 @@ export function projectRelatedJudgments(
   return out;
 }
 
+/**
+ * specs/20261003-020000-k8s-cluster-agent (S9): `cluster.involved` seq to who took that
+ * cluster out of the investigation, for the card's "Removed" line. A `cluster.uninvolved`
+ * closes the live involvement of its connection; an involvement added again later is a new
+ * card with its own seq.
+ */
+export function projectClusterRemovals(events: readonly IncidentEvent[]): Map<number, { by?: string }> {
+  const out = new Map<number, { by?: string }>();
+  const live = new Map<string, number>();
+  const rows = [...events].filter((e) => typeof e.seq === 'number').sort((a, b) => (a.seq as number) - (b.seq as number));
+  for (const e of rows) {
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    const connectionId = typeof p.connectionId === 'string' ? p.connectionId : undefined;
+    if (!connectionId) continue;
+    // A MySQL agent and a cluster may share a connection id; absent means a cluster.
+    const key = `${typeof p.integrationId === 'string' ? p.integrationId : 'kubernetes'}/${connectionId}`;
+    if (e.type === 'cluster.involved' && !live.has(key)) live.set(key, e.seq as number);
+    if (e.type === 'cluster.uninvolved') {
+      const seq = live.get(key);
+      if (seq === undefined) continue;
+      live.delete(key);
+      out.set(seq, typeof p.displayName === 'string' ? { by: p.displayName } : {});
+    }
+  }
+  return out;
+}
+
 /** Every `repo.mapping.confirmed` seen so far (FR-030). */
 export function projectMappingConfirmations(
   events: readonly IncidentEvent[],
@@ -758,6 +789,7 @@ export function ChatStream({
   // judgment, confirmation or admission may sit outside the current sub-tab
   // or well after the row it updates.
   const memoryDecisions = useMemo(() => projectMemoryDecisions(events), [events]);
+  const clusterRemovals = useMemo(() => projectClusterRemovals(events), [events]);
   const relatedJudgments = useMemo(() => projectRelatedJudgments(events), [events]);
   const mappingConfirmations = useMemo(() => projectMappingConfirmations(events), [events]);
   const admittedBy = useMemo(() => admittedByFrom(events), [events]);
@@ -921,6 +953,13 @@ export function ChatStream({
     suggestionText,
     suggestionStates,
     widgetTitles,
+    // specs/20261003-020000-k8s-cluster-agent (S9): taking a cluster out of the investigation
+    // is a person's call; a read-only viewer or a closed room gets the card without the control.
+    clusterRemovals,
+    onRemoveCluster:
+      !readOnly && slug && incident && incidentOpen !== false
+        ? (connectionId: string, integrationId?: string) => uninvolveCluster(slug, incident, connectionId, integrationId)
+        : undefined,
   };
 
   /** One row's controls (FR-016 reactions, FR-015 reply, 029 flag) — never

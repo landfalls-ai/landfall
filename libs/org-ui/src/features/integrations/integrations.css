@@ -302,3 +302,109 @@
   border: 1px solid var(--hair);
   margin-left: 16px;
 }
+
+/* Kubernetes clusters pane (specs/20261003-020000-k8s-cluster-agent) */
+.k8s-clusters {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.k8s-cluster {
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--bg, transparent);
+}
+.k8s-cluster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.k8s-cluster-name {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 13px;
+}
+.k8s-cluster-head .integ-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.k8s-cluster-meta,
+.k8s-cluster-facts {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--t3);
+}
+.k8s-cluster-facts {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--t2);
+}
+.k8s-cluster-help {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--t2);
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.k8s-cluster-actions {
+  margin-top: 10px;
+}
+.integ-copy-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+}
+.integ-copy-value {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  padding: 6px 8px;
+  /* Commands keep their own line breaks; a long line scrolls rather than breaking a flag. */
+  white-space: pre;
+  overflow-x: auto;
+}
+.k8s-databases {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.k8s-databases li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+.k8s-db-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 0;
+}
+.k8s-databases .integ-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.k8s-db-reason {
+  flex-basis: 100%;
+  color: var(--t3);
+  font-size: 11.5px;
+  line-height: 1.4;
+}

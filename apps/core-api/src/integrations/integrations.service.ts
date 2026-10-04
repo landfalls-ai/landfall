@@ -5,9 +5,13 @@
 // adapters call their real API in verify(), ONLY with the user's config — never
 // autonomously.
 import { effectiveRelayUrl } from '../buzz/relay-url';
+import { isAgentIntegrationId } from '@landfall/contracts';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
+  // specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent.
+  KubernetesIntegrationAdapter,
+  MysqlIntegrationAdapter,
   describeResolution,
   healthFreshness,
   resolveConnection,
@@ -93,7 +97,8 @@ import { resolveOnCallProvider, tenantOnCallProviderId } from '../oncall/resolve
 import { AppConfigService } from '@landfall/config';
 // 20260906-204144-data-source-sdk: the transport-aware verify probe for the remote source.
 import { probeRemoteSource } from '@landfall/signals';
-import { integrationStaleEmail } from '@landfall/email-templates';
+import { IntegrationStaleNotifier } from './integration-stale-notifier';
+import { AgentLivenessStore } from '../cluster-agents/agent-liveness';
 import { MailerService } from '../onboarding/mailer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CONFIG_STORE } from './config-store.token';
@@ -101,7 +106,6 @@ import { DEFAULT_CONNECTION_ID, AWS_ROLE_DRAFT_CONNECTION_ID, assertConnectionId
 // 20260906-204144-data-source-sdk (US5, T066): per-organization install state from the
 // marketplace. A leaf module (no cycle back through this one); see its header.
 import { SourceInstallService } from '../marketplace/source-install.service';
-import { errorMessage } from '../common/error-message';
 
 /** A failing connection re-notifies at most once per 24h (feature 048
  * follow-up): flapping or frequent re-checks must not spam the admins. */
@@ -261,6 +265,7 @@ function toConnectionView(c: StoredIntegration): ConnectionView {
 @Injectable()
 export class IntegrationsService {
   private readonly logger = new Logger(IntegrationsService.name);
+  private readonly staleNotifier: IntegrationStaleNotifier;
 
   // Concrete adapter instances kept so feature-028 can call the real operations
   // (readOnCall / sendMessage / ensureIncidentChannel) — the same instances are
@@ -333,7 +338,23 @@ export class IntegrationsService {
     // daily scheduled pass is an unconditional backstop, research R16) rather than a hard
     // failure of the connection flow itself.
     @Optional() @Inject(EVENT_BUS) private readonly bus?: EventBus,
+    // specs/20261003-020000-k8s-cluster-agent (S2): the cluster agents' liveness, which the
+    // `kubernetes` adapter's verify READS (it never probes a cluster). Optional for the same
+    // reason as the two above; absent, a cluster connection's health check says so.
+    @Optional() private readonly clusterLiveness?: AgentLivenessStore,
   ) {
+    this.staleNotifier = new IntegrationStaleNotifier(this.prisma, this.mailer, this.config);
+    this.registry.register(
+      new KubernetesIntegrationAdapter(
+        this.clusterLiveness ? (tenantId, connectionId) => this.clusterLiveness!.view(tenantId, 'kubernetes', connectionId) : undefined,
+      ),
+    );
+    // specs/20261003-030000-mysql-signals: the standalone MySQL agent, same liveness path.
+    this.registry.register(
+      new MysqlIntegrationAdapter(
+        this.clusterLiveness ? (tenantId, connectionId) => this.clusterLiveness!.view(tenantId, 'mysql', connectionId) : undefined,
+      ),
+    );
     // 20260905-104436-buzz-acp-integration: registered here rather than in the field initializer
     // because the adapter reads the runtime mode (an http relay is only acceptable outside
     // production, for the MockServer relay).
@@ -948,6 +969,18 @@ export class IntegrationsService {
     // and nothing is removed.
     if (isRoomScopedConnectionId(connectionId)) return { removed: true };
     await this.store.remove(tenantId, id, connectionId);
+    // specs/20261003-020000-k8s-cluster-agent (FR-002a): removing an agent connection (a cluster,
+    // a MySQL agent) revokes its agent token, so an agent still running there is refused at its
+    // next call. Every agent integration, not one: found on production 2026-10-04, when a removed
+    // MySQL connection's token was still accepted.
+    if (isAgentIntegrationId(id)) {
+      await withTenant(this.prisma, tenantId, (tx) =>
+        tx.integrationAgentToken.updateMany({
+          where: { tenantId, integrationId: id, connectionId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        }),
+      );
+    }
     return { removed: true };
   }
 
@@ -981,6 +1014,9 @@ export class IntegrationsService {
     if (urlRefusal) throw new BadRequestException(urlRefusal);
     const result = await this.registry.runHealthCheck(id, effective, {
       tenantId,
+      // specs/20261003-020000-k8s-cluster-agent: a check of a STORED connection says which one
+      // (the kubernetes adapter reads that connection's agent liveness); a pre-save check does not.
+      ...(stored?.configured ? { connectionId } : {}),
       ...this.verifyFetchFor(id, effective, tenantId),
     });
     const failed = result.status !== 'connected';
@@ -1037,45 +1073,23 @@ export class IntegrationsService {
     prior: StoredIntegration,
     detail: string | null,
   ): Promise<void> {
-    try {
-      const stillFailingWithinCooldown =
-        prior.lastHealthStatus === 'failed' &&
-        prior.lastHealthCheckAt !== undefined &&
-        Date.now() - Date.parse(prior.lastHealthCheckAt) < STALE_NOTIFY_COOLDOWN_MS;
-      if (stillFailingWithinCooldown) return;
-
-      const admins = await withTenant(this.prisma, tenantId, (tx) =>
-        tx.membership.findMany({
-          where: {
-            tenantId,
-            status: 'active',
-            role: { key: { in: ['owner', 'admin'] } },
-          },
-          select: { user: { select: { email: true } } },
-        }),
-      );
-      const emails = [...new Set(admins.map((m) => m.user.email).filter(Boolean))];
-      if (emails.length === 0) return;
-
-      const base = this.config.publicBaseUrl.replace(/\/$/, '');
-      const email = integrationStaleEmail({
-        integrationsUrl: `${base}/?org=1&slug=${encodeURIComponent(slug)}&tab=integrations`,
-        providerName: this.registry.get(integrationId)?.name ?? integrationId,
-        // Name the connection only when it is a named one — "default" is noise.
-        connectionName:
-          prior.label ?? (connectionId !== DEFAULT_CONNECTION_ID ? connectionId : null),
-        detail,
-      });
-      for (const to of emails) {
-        await this.mailer.send(to, email);
-      }
-    } catch (error) {
-      this.logger.warn(
-        `Could not send integration-stale email for ${integrationId}/${connectionId}: ${
-          errorMessage(error)
-        }`,
-      );
-    }
+    const stillFailingWithinCooldown =
+      prior.lastHealthStatus === 'failed' &&
+      prior.lastHealthCheckAt !== undefined &&
+      Date.now() - Date.parse(prior.lastHealthCheckAt) < STALE_NOTIFY_COOLDOWN_MS;
+    if (stillFailingWithinCooldown) return;
+    // specs/20261003-020000-k8s-cluster-agent (S5): the sending half is shared with the
+    // cluster agent liveness sweep (`IntegrationStaleNotifier`); the cooldown above stays here.
+    await this.staleNotifier.notify({
+      slug,
+      tenantId,
+      integrationId,
+      connectionId,
+      providerName: this.registry.get(integrationId)?.name ?? integrationId,
+      // Name the connection only when it is a named one — "default" is noise.
+      connectionName: prior.label ?? (connectionId !== DEFAULT_CONNECTION_ID ? connectionId : null),
+      detail,
+    });
   }
 
   // ---- feature 028: egress posture + real provider operations (all server-side;

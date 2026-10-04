@@ -5,6 +5,17 @@
 applied). Next: `tasks.md`.
 **Depends on**: the cluster agent (`specs/20261003-020000-k8s-cluster-agent`) for Layer 1 only.
 
+**Revision, 2026-10-03 (operator directive): the agents are dedicated projects, installable on their
+own.** Layer 1 is no longer a module inside the cluster agent. It is the **Landfall MySQL agent**,
+its own repository (`landfalls-ai/landfall-mysql-agent`), its own Landfall integration (`mysql`),
+connection and token, installed with `docker run` or its own Helm chart next to the databases. The
+code both agents share moved to `landfalls-ai/landfall-agent-kit`. Where the Layer 1 text below says
+"the agent's MySQL module", read "the MySQL agent"; container identity, targets as child records of
+the connection, the grant check and the operations are as planned. A second directive the same day:
+agents only ever answer jobs from Landfall's queue (outbound only), and widgets must refresh through
+it too. Built and verified locally: `verification-local.md`. Architecture:
+`docs/architecture/landfall-agents.md`.
+
 ## Summary
 
 Three layers, ordered so the flagship scenario ships first and without any agent:
@@ -89,8 +100,20 @@ GRANT SELECT ON performance_schema.*; GRANT SELECT, EXECUTE ON sys.*;` plus `SEL
 flattened and compared with the published set, on connect and hourly. Anything extra: the target is
 `degraded: over-privileged` with the extra grant named, and the module refuses to run.
 
-**What the module collects** (in the extension's bounded buffer, window 2 hours by default), through
-`database/sql` in the extension, with `mysqlreceiver` for metrics only:
+**Upstream components, configured, not written** (operator direction, 2026-10-03):
+
+- **Discovery**: `receiver_creator` with `k8s_observer` starts a MySQL pipeline for every endpoint matching
+  `type == "port" && port == 3306` or an image matching `mysql`, or annotated with the
+  `io.opentelemetry.discovery.metrics/*` hints; an RDS or other external database is a static target.
+  Credentials come from the Secret by target name.
+- **Metrics and statements**: `mysqlreceiver` (metrics; its `db.server.top_query` events for statements).
+- **Snapshots and summaries**: `sqlqueryreceiver` running the published queries: the schema hash per table,
+  migration tables, the error summary and the digest table. Its row-tracking logs path is at development
+  stability; that is the accepted trade for not writing a collector.
+- **Landfall's code**: only the exporter that writes into the buffer and computes deltas and schema diffs on
+  the way in, and the extension that answers the operations. The grant check below runs in the extension.
+
+**What the module collects** (in the bounded buffer, window 2 hours by default):
 
 - schema hash per table over `COLUMNS` and `STATISTICS`, full description on change, at most 500 tables per
   60-second cycle (the "as of" time is shown per table);

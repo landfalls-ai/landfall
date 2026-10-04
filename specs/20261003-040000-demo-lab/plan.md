@@ -2,8 +2,45 @@
 
 **Spec**: `spec.md`. **Review**: `review.md`.
 **Status**: plan, revised after the senior design review of 2026-10-03 (7 must-fix, 12 should-fix, all
-applied). Section 1a (MiniStack) was added the same day from a hands-on test and is not yet reviewed. Waiting
+applied). Section 1a (MiniStack) and "Build v1" were added the same day; Build v1 is under senior review while it is built. Waiting
 on the operator's decisions below. Next: `tasks.md`.
+
+## Build v1 (operator decision, 2026-10-03): a MiniStack lab that is stopped between demos
+
+The operator chose MiniStack on a dedicated EC2 instance, relaxed security for demos, and asked for a
+function that cleans the lab up if it stays up. This section is what is built; the sections after it are the
+reviewed analysis it came from.
+
+| Piece | Choice |
+|---|---|
+| Where | the existing AWS account, its own small VPC (one public subnet, no NAT), never the production VPC |
+| Machine | one `t4g.xlarge`, AL2023 arm64, 40 GB gp3, an instance role with SSM only and no other AWS permission, no production secret on it |
+| Software | Docker; MiniStack (`AUTH=false`, state persisted on disk); Caddy with Let's Encrypt in front of MiniStack's API on 443; through MiniStack: RDS for MySQL 8.4 `shop-db` and an EKS cluster `lab` (k3s); the demo shop in namespace `shop` |
+| Public endpoints | `lab.landfalls.ai:443` (MiniStack's AWS API, HTTPS), the MySQL port (TLS required, MySQL's own certificate), the Kubernetes API (TLS, its own CA) |
+| Lifecycle | built once with Terraform (`deploy/aws/envs/demo-lab`); `lab up` starts the stopped instance, points the DNS name at its new address, re-runs the idempotent bootstrap, resets the scenario, sets Landfall up; `lab down` stops it; idle cost is the disk, about $3 a month |
+| Stale cleanup | a Lambda on a 15-minute schedule stops the instance when it has run more than `max_hours` (4 by default) since its last start, or more than 45 minutes with CPU under 3% for the last 45 minutes; only the instance tagged `landfall:demo-lab` |
+| Signals | a small shim on the box reads the real MySQL and the cluster and writes metrics (`AWS/RDS`-shaped for `shop-db`, `Lab/Shop` for the services) and logs (shop logs, MySQL error log, DDL lines) into MiniStack's CloudWatch, and sends CloudWatch-alarm-shaped triggers to Landfall's `POST /triggers` with the demo organization's ingest token |
+| Landfall | `lab up` creates or reuses a demo organization through the API, adds the AWS connection with `endpoint: https://lab.landfalls.ai`, issues the ingest token, turns on guest join |
+| Participants | one page per session: AWS CLI settings for MiniStack, a kubeconfig with a 4-hour read-only token, a read-only MySQL user, the room's guest link |
+| Security | relaxed for demos by the operator's decision: endpoints public, credentials random per session; kept: no AWS permissions or production secrets on the box, its own VPC, the 4-hour stop |
+
+### Built, 2026-10-04 (for a live demo the next day)
+
+Built as above, with these differences, all recorded in `demos/lab/README.md`:
+
+- **Instance type**: `m7i-flex.large` (2 vCPU, 8 GiB, x86_64). The account's Free plan refuses every type
+  outside its eligible list, and that is its largest. Enough for MiniStack, the database, k3s, the shop and
+  both agents (about 2 GiB in use).
+- **No Caddy, no public MiniStack API.** Nothing in v1 needs MiniStack reachable from outside: Landfall reads
+  the lab through its agents, not an AWS connection, so the CloudWatch shim and the trigger forwarder wait.
+  The alert is the host's `lab.sh alert` (a manual trigger as the operator), which also adds the cluster and
+  the database to the room and starts Beacon.
+- **The agents are in**: plan phase 5 came first. The Kubernetes agent (Helm, in the lab cluster) and the
+  MySQL agent (Docker, on the instance), both from ECR Public (`deploy/aws/envs/agent-registry`).
+- **Scenarios**: `schema` (a Flyway migration renames the column checkout writes) and `config` (catalog
+  rolled onto a port that is not there). The other database scenarios wait.
+- **Found on the way**: production Beacon's Bedrock quota is 10 requests a minute on this account, and a
+  request Bedrock refused ended the investigation; the Bedrock client now retries adaptively.
 
 ## Decisions for the operator
 
@@ -39,6 +76,16 @@ control on (`AUTH=true`) and tested against what the lab needs.
 | Exposure | MiniStack's `SECURITY.md`: "Do not expose MiniStack to the internet or any untrusted network." It holds the Docker socket and starts k3s privileged, so anyone who can reach it can run containers on the host |
 | An AWS console for participants | No. A third-party web UI (StackPort) exists |
 | Cost | Free; one EC2 instance in the existing account, about $0.30 per two-hour demo and about $6 a month stopped; no Organization and no paid upgrade needed now |
+
+**Public endpoints (operator direction, 2026-10-03)**: the lab runs on a dedicated EC2 instance, and the
+**MySQL and Kubernetes endpoints are publicly reachable over TLS**; MiniStack's own API is not.
+
+| Endpoint | Exposure | How |
+|---|---|---|
+| `mysql.lab.landfalls.ai:3306` | public, TLS required | the RDS container's port published on the host; `require_secure_transport=ON`; a Let's Encrypt certificate for the name loaded into MySQL (TLS is negotiated inside the MySQL protocol, so a proxy cannot terminate it); per-participant read-only users with `MAX_USER_CONNECTIONS`; the root and shop users not usable from outside |
+| `k8s.lab.landfalls.ai:6443` | public, TLS | the k3s API with its own CA in each kubeconfig, a TLS name for the host, ServiceAccount tokens of 4 hours |
+| MiniStack API (4566) | **not public** | behind Caddy with TLS, reachable only from Landfall's production address and participants' addresses that `lab invite` adds; it ignores secrets and holds the Docker socket |
+| Shop web, if wanted | public, TLS | Caddy with Let's Encrypt |
 
 **What it would take to use it with outside participants**
 

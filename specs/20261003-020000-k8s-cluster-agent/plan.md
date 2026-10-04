@@ -202,6 +202,33 @@ agent token is not a generic trigger auth mode, so `/triggers/kubernetes` does n
 **Snapshot feature**: the snapshot feature's `coverageFor` answers covered for a cluster with a registered
 agent, and the bus publishes `integration.connected` for `kubernetes`.
 
+### Upstream first (operator direction, 2026-10-03)
+
+"When building the agent for Kubernetes or SQL we should be using publicly available tools ... if there is a
+known OpenTelemetry plugin, use it ... just extend it to also discover services, and write an exporter with an
+agent that calls their heartbeat health check." So every collection job is an upstream OpenTelemetry Collector
+component, configured, not written. Landfall's own code is limited to two components: the **Landfall
+exporter**, which writes pipeline data into the bounded buffer, and the **Landfall extension**, which speaks
+Landfall's protocol (register, heartbeat, poll, results) and answers queries from the buffer.
+
+| Need | Upstream component (collector-contrib) | Stability |
+|---|---|---|
+| Cluster state, events, objects | `k8sclusterreceiver`, `k8sobjectsreceiver` | metrics beta |
+| Node and pod resources | `kubeletstatsreceiver` (node component) | beta |
+| Metadata on everything | `k8sattributesprocessor` | beta |
+| **Discovering services** | `k8s_observer` with `receiver_creator`: rules on port, image, labels, and the `io.opentelemetry.discovery.*` annotations start a receiver per discovered endpoint | receiver_creator metrics beta |
+| **Calling services' health checks** | `httpcheckreceiver` started per discovered Service by `receiver_creator` (endpoint templated from the observed endpoint and the readiness probe path); status, latency and TLS expiry | alpha; per-endpoint start through `receiver_creator` is not documented and is verified in Phase 1 |
+| Services' own metrics | `prometheusreceiver` for pods annotated `prometheus.io/scrape` | beta |
+| MySQL (the MySQL plan) | `mysqlreceiver`, `sqlqueryreceiver`, discovered by `receiver_creator` | beta, alpha |
+| Agent self-health | `healthcheckv2extension` component status, reported in Landfall's heartbeat | alpha |
+| Fleet management, optional | `opampextension` for a customer's own OpAMP server | alpha |
+
+The heartbeat to Landfall stays Landfall's own, because OpAMP has no maintained Node.js server and the server
+side stays TypeScript (research R3).
+
+Discovered endpoints also feed involvement: a discovered Service or database is matched against offered hints
+like any other object.
+
 ### The agent (repository `landfall-cluster-agent`)
 
 **Build**

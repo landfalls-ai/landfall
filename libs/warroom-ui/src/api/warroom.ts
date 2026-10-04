@@ -63,6 +63,27 @@ export async function detachContext(slug: string, incident: string, attachedSeq:
   });
 }
 
+// --- Kubernetes clusters in the investigation (specs/20261003-020000-k8s-cluster-agent, S9) ---
+//
+// A cluster running the Landfall cluster agent is part of an investigation only while the
+// room says so (`cluster.involved`); a person can add one or take it out. Both append to
+// the timeline as the member, server-side.
+
+/** `integrationId` names the agent product: absent or `kubernetes` for a cluster, `mysql` for a MySQL agent. */
+function agentPath(slug: string, incident: string, connectionId: string, integrationId?: string): string {
+  return integrationId && integrationId !== 'kubernetes'
+    ? `${incidentPath(slug, incident)}/agents/${encodeURIComponent(integrationId)}/${encodeURIComponent(connectionId)}`
+    : `${incidentPath(slug, incident)}/clusters/${encodeURIComponent(connectionId)}`;
+}
+
+export async function involveCluster(slug: string, incident: string, connectionId: string, integrationId?: string): Promise<TimelineEvent> {
+  return fetchJson<TimelineEvent>(`${agentPath(slug, incident, connectionId, integrationId)}/involve`, { method: 'POST' });
+}
+
+export async function uninvolveCluster(slug: string, incident: string, connectionId: string, integrationId?: string): Promise<TimelineEvent> {
+  return fetchJson<TimelineEvent>(`${agentPath(slug, incident, connectionId, integrationId)}/uninvolve`, { method: 'POST' });
+}
+
 /** One element of the organization's architecture map, as the `+` menu and
  * the `@` picker offer it (the map route is `libs/org-ui`'s; this lib reads
  * only the fields the room needs and never the conflicts or sources). */

@@ -57,6 +57,9 @@ export interface WidgetTokenClaims {
   viewerActorId: string;
   /** Allow-list of `source:operation` pairs from the durable descriptor. */
   resources: string[];
+  /** The incident whose room minted the token, when it was one: a source read only for an
+   * incident it is involved in needs it (specs/20261003-030000-mysql-signals). */
+  incidentId?: string;
 }
 
 export type WidgetTokenVerification =
@@ -70,6 +73,7 @@ export interface MintInput {
   moduleId: string;
   viewerActorId: string;
   resources: string[];
+  incidentId?: string;
 }
 
 function b64url(buf: Buffer | string): string {
@@ -106,6 +110,7 @@ export class WidgetTokenService {
       moduleId: input.moduleId,
       viewerActorId: input.viewerActorId,
       resources: [...input.resources],
+      ...(input.incidentId ? { incidentId: input.incidentId } : {}),
     };
     const payload = b64url(JSON.stringify(claims));
     return `${PREFIX}.${payload}.${this.sign(payload)}`;

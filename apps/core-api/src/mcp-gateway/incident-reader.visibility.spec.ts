@@ -79,7 +79,7 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
       allowed: true as const,
       ...(connectionId ? { connectionId } : {}),
     }));
-    const signals = { listPlugins, incidentCatalog, checkIncidentRead, invoke, recordDenied };
+    const signals = { listPlugins, incidentCatalog, checkIncidentRead, invoke, recordDenied, requiresInvolvement: () => false };
     const reader = new IncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, signals as never, {} as never);
     const scope = { sub: 'h-lee', displayName: 'Lee', kind: 'member', tenantId: 't', slug: 'acme', orgName: 'Acme', scopes: ['mcp:read'], grantId: 'g1', incidentScope: { incidentId: 'inc-1' } };
     const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
@@ -149,7 +149,7 @@ describe('IncidentReader.sharedContext goes through agentVisible', () => {
       raw: {},
     }));
     const recordDenied = jest.fn(async () => undefined);
-    const signals = { listPlugins, incidentCatalog, checkIncidentRead, invoke, recordDenied };
+    const signals = { listPlugins, incidentCatalog, checkIncidentRead, invoke, recordDenied, requiresInvolvement: () => false };
     const reader = new IncidentReader({} as never, {} as never, {} as never, {} as never, {} as never, signals as never, {} as never);
     const scope = { sub: 'h-maya', displayName: 'Maya', kind: 'member', tenantId: 't', slug: 'acme', orgName: 'Acme', scopes: ['mcp:read'], grantId: 'g2', incidentScope: { incidentId: 'inc-1' } };
     const incident = { incidentId: 'inc-1', ref: { displayId: 'Acme 1' } };
