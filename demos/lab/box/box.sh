@@ -97,6 +97,14 @@ cmd_up() {
   # The image's network root and MiniStack's master user are not for anyone outside the box.
   mysql_root -e "ALTER USER IF EXISTS 'root'@'%' ACCOUNT LOCK; ALTER USER IF EXISTS 'admin'@'%' ACCOUNT LOCK;"
 
+  # MiniStack keeps a cluster's record across its own restart but not its k3s container, so after the
+  # instance has been stopped the cluster has to be created again. lab.sh then redeploys the shop and
+  # re-binds the agent, whose token is bound to the old cluster's identity.
+  if ms eks describe-cluster --name lab >/dev/null 2>&1 && [ -z "$(k3s_container)" ]; then
+    say "cluster recreated: its k3s container did not survive the restart"
+    ms eks delete-cluster --name lab >/dev/null
+    for _ in $(seq 30); do ms eks describe-cluster --name lab >/dev/null 2>&1 || break; sleep 2; done
+  fi
   if ! ms eks describe-cluster --name lab >/dev/null 2>&1; then
     say "creating the cluster lab (k3s)"
     ms eks create-cluster --name lab --role-arn arn:aws:iam::000000000000:role/eks \
@@ -154,6 +162,8 @@ SQL
   kubectl -n shop create secret generic shop-db --from-literal=DB_HOST="$ip" --from-literal=DB_PORT="$(db_port)" \
     --from-literal=DB_USER=shop --from-literal=DB_PASSWORD="$shop_pw" --from-literal=DB_NAME=shop \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  # The shop always starts from its starting point (V2), whatever state the database was left in.
+  mysql_root -e "DROP DATABASE IF EXISTS shop; CREATE DATABASE shop;"
   migrations_configmap
   migrate
   mysql_root -e "GRANT SELECT ON shop.flyway_schema_history TO 'landfall'@'%';"
