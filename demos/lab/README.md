@@ -35,12 +35,17 @@ cd demos/lab
 
 The Landfall CLI login must be fresh (`landfall login`), since `lab.sh` calls Landfall as you.
 
+`up` takes about four minutes after the instance was stopped: MiniStack keeps the cluster's record across
+a restart but not its k3s container, so `up` creates the cluster again, redeploys the shop at its starting
+point, clears the cluster agent's binding (the new cluster has a new identity) and reinstalls both agents.
+A guest kubeconfig made before a stop does not work after it; invite again.
+
 ## The demo
 
 | Step | Command | What the room sees |
 |---|---|---|
 | 1. Break | `./lab.sh break schema` | Flyway V3 renames `orders.total_cents` to `amount_minor` ahead of the checkout change; checkout crash-loops, every order fails |
-| 2. Alert | `./lab.sh alert` | a SEV2 room opens with the cluster and the database already added, and Beacon starts |
+| 2. Alert | `./lab.sh alert` | a SEV2 room opens, scoped to the lab's cluster and database (both chips above the composer) and with both added to the investigation, and Beacon starts |
 | 3. Investigate | (in the room) | Beacon reads the pods, events and rollout through the Kubernetes agent, and the schema change, the Flyway row, the 1054 errors and the failing statement through the MySQL agent |
 | 4. Fix | `./lab.sh fix schema` | checkout 1.5.0 writes `amount_minor`; pods ready, errors stop (suggest only: a person runs the fix outside Landfall) |
 | 5. Reset | `./lab.sh reset` | back to V2, ready for the next run |
@@ -48,8 +53,15 @@ The Landfall CLI login must be fresh (`landfall login`), since `lab.sh` calls La
 A second scenario, `config`, rolls `catalog` onto a database port that is not there; `fix config` is a
 `rollout undo`.
 
-Rehearsed on 2026-10-04: Beacon found the renamed column, the 1054 errors from the old statement and
-the crash-looping deployment within 48 seconds, each from its agent.
+Rehearsed four times on 2026-10-04 (rooms 172 to 175, archived). In the last one Beacon read only the
+cluster and the database, built five widgets from them and concluded in 48 seconds: the renamed column
+with its migration time, the 1054 errors from the old statement, checkout crash-looping, with a fast fix
+(restore the column) and a durable one (ship the checkout that writes the new column). After
+`fix schema`, the room's live widgets followed the recovery.
+
+During the demo, do not run `lab.sh status` or other box commands: each is an SSM command in the
+production account's CloudTrail. The room is scoped to the lab, so Beacon does not read CloudTrail, but an
+unscoped room in the same organization would.
 
 ## A guest's own access
 

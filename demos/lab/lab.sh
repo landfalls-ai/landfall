@@ -72,7 +72,14 @@ cmd_up() {
   fi
   wait_ssm "$id"
   say "kept up until $until (the stale-lab stopper stops it after that)"
-  box up
+  local out
+  out=$(box up) || { echo "$out"; return 1; }
+  echo "$out" | grep '^\[lab\]' || true
+  if echo "$out" | grep -q 'cluster recreated'; then
+    node "$HERE/landfall.mjs" rebind kubernetes
+    box shop
+    box agents
+  fi
 }
 
 put_token() { # kind

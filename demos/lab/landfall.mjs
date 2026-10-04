@@ -5,6 +5,7 @@
 //   node landfall.mjs connect                  the lab's two connections, if missing
 //   node landfall.mjs mint <kubernetes|mysql>  a fresh agent token on stdout
 //   node landfall.mjs agents                   both agents' states
+//   node landfall.mjs rebind kubernetes        let the cluster agent bind to a rebuilt cluster
 //   node landfall.mjs alert <title> [sev]      open a room scoped to the lab, add the cluster and the database, start Beacon
 //   node landfall.mjs archive <incident-id>    archive a rehearsal room, so the Company second brain does not learn from it
 import fs from 'node:fs';
@@ -62,6 +63,10 @@ if (cmd === 'connect') {
   const r = await call('POST', `/o/${SLUG}/integrations/${args[0]}/connections/${c.id}/agent-token`);
   if (!r.json?.token) die(`mint ${args[0]}: ${r.status} ${r.text.slice(0, 160)}`);
   process.stdout.write(r.json.token);
+} else if (cmd === 'rebind') {
+  const c = CONNECTIONS[args[0]] ?? die('rebind kubernetes|mysql');
+  const r = await call('POST', `/o/${SLUG}/integrations/${args[0]}/connections/${c.id}/agent-token/rebind`);
+  console.log(`${args[0]}/${c.id}: ${r.status < 300 ? 'binding cleared' : `${r.status} ${r.text.slice(0, 160)}`}`);
 } else if (cmd === 'agents') {
   for (const kind of Object.keys(CONNECTIONS)) {
     const r = await call('GET', `/o/${SLUG}/integrations/${kind}/agents`);
@@ -101,5 +106,5 @@ if (cmd === 'connect') {
   });
   console.log(r.status === 201 ? 'archived' : `${r.status} ${r.text.slice(0, 160)}`);
 } else {
-  die('connect | mint <kind> | agents | alert <title> [sev] | archive <incident-id>');
+  die('connect | mint <kind> | rebind <kind> | agents | alert <title> [sev] | archive <incident-id>');
 }
