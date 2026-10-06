@@ -24,8 +24,8 @@ export function ManagerConnectorDoc(): React.ReactElement {
         <p className="lead">
           Point Claude at your Landfall organization and ask, in plain language, what is burning
           now, what happened before and what is waiting on a
-          decision. It is a <strong>read-only lens</strong>: nothing you ask can approve, run,
-          page or change anything in an incident.
+          decision. It is a <strong>read-only lens</strong>: nothing you ask can approve, run or
+          page anything, and its one optional write changes no incident state.
         </p>
         <ul>
           <li>

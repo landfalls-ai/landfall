@@ -32,10 +32,10 @@ checking first.
 | The CLI holds any share that names the working directory (tracked file paths, recent commit hashes, directory and package names) until the person runs `landfall allow-cwd`. No agent tool can release it. | landfall-cli README, "The working-directory hold"; `internal/cli/held.go` |
 | A finding or hypothesis a responder's harness shares is staged until the room admits it. In an incident room a plain observation is admitted automatically once Landfall re-checks it against the source; a cause, a correlation or a directive needs a person. | `apps/core-api/src/edge/edge.service.ts:298`; `libs/vetting/src/kinds.ts:50`; `libs/vetting/src/admission.ts:232` |
 | Beacon's own findings and hypotheses are posted to the room directly; they are not staged. | `apps/core-api/src/diagnosis/diagnosis.service.ts:893`, `:931` |
-| On a default install a harness casts no vote. Posting counts as the author's vote, which never admits alone. A human override always wins. Context the room finds wrong is hidden from agents, not deleted. | landfall-cli `internal/tools/tools.go:445` and `internal/bridge/vetting.go`; `libs/vetting/src/governance.ts:570`; `apps/core-api/src/vetting/context-filter.ts:8` |
+| On a default install a harness casts no vote. Posting counts as the author's vote, which never admits alone. A human override always wins. Context the room finds wrong is hidden from agents, not deleted. | landfall-cli `internal/tools/tools.go:445` and `internal/bridge/vetting.go`; `libs/vetting/src/governance.ts:570`; `apps/core-api/src/vetting/admission.service.ts:258` (override; a direct admit is admin-only); `apps/core-api/src/vetting/context-filter.ts:8` |
 | No Slack message enters the room today, and there is no Zoom or Meet integration. Updates go out to Slack or Teams once an admin turns sending on, and a person approves each one. | `apps/docs/src/pages/Concepts.tsx`; `apps/core-api/src/comms/comms.service.ts:122` (real egress off by default per organization) |
-| Landfall writes only where you switch writing on: a Slack incident channel and the updates a person approved, Teams and email updates, and, if enabled, PagerDuty or Opsgenie acknowledge, resolve and notes, each through the approval gate. | `libs/integrations/src/opsgenie-adapter.ts:5`, `pagerduty-adapter.ts:8`; docs Slack and Teams pages |
-| Integration credentials are stored in AWS Secrets Manager and used only inside the credential proxy; no agent or widget is ever handed a key. | `libs/config/src/config.schema.ts:520`; `libs/signals/src/proxy/proxy.ts:1` |
+| Landfall writes only where your organization switches writing on: a Slack incident channel, the updates a person approved to Slack, Teams or email, and, if enabled, PagerDuty or Opsgenie acknowledge, resolve and notes, which also go through the comms approval gate. Real sending is off by default, and turning it on is an admin action. | `libs/integrations/src/opsgenie-adapter.ts:5`, `pagerduty-adapter.ts:8`; `apps/core-api/src/integrations/integrations.service.ts:1232` (`setRealEgress`, admin-only); docs Slack and Teams pages |
+| Integration credentials are stored in AWS Secrets Manager. Telemetry credentials are used only inside the credential proxy, which never returns them to a caller, so no agent or widget is ever handed a key. | `libs/config/src/config.schema.ts:520` (no override in `deploy/aws`); `libs/signals/src/proxy/proxy.ts:1-9` |
 | Production runs on AWS. Incident data is in a managed Postgres (Amazon RDS), encrypted at rest with AWS-managed keys. Each organization's rows are isolated by Postgres row-level security. | `deploy/aws/envs/dev/main.tf:163` (`use_managed_db = true`); `deploy/aws/modules/database/main.tf:29`; row-level security since `libs/persistence/prisma/migrations/0001_init/migration.sql` |
 | The Terraform default region is us-east-1. | `deploy/aws/envs/dev/variables.tf:1` |
 | Beacon's model in production is configured as Anthropic's Claude Haiku 4.5 through Amazon Bedrock. | `deploy/aws/modules/app_instance/variables.tf:151` (default `bedrock_model_id`) |
@@ -137,8 +137,9 @@ checking first.
 
 > People in the room vote on it. Posting counts as the author's vote, and that vote never admits it
 > alone. In an incident room a plain observation is admitted once Landfall re-checks it against the
-> source; a cause or a correlation needs a person. A person can always override, and something the
-> room finds wrong is hidden from the agents, with the reason kept.
+> source; a cause or a correlation needs a person. A human override always wins (admitting something
+> directly takes an admin, with a reason on the record), and something the room finds wrong is
+> hidden from the agents, with the reason kept.
 
 ### "Do Beacon's findings go through that gate too?"
 

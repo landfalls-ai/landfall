@@ -141,9 +141,9 @@ export function ConceptsDoc(): React.ReactElement {
           Beacon casts none; a stated confidence is shown but never counted. A cause, a correlation
           or a directive needs a person in the chain (the author or a voter), and a claim that contradicts
           admitted context needs an organization member. Posting a finding counts as its
-          author&apos;s vote, but that vote never admits it alone: it needs a vote from someone
-          other than its author, and not from the author&apos;s own agent. A human override always
-          wins, and context the room later finds wrong is hidden from every agent, not deleted.
+          author&apos;s vote, but that vote never admits it alone, and neither does a vote from the
+          author&apos;s own agent. A human override always wins, and context the room later finds
+          wrong is hidden from every agent, not deleted.
         </p>
         <p>
           An organization admin can admit a staged item directly, with a reason, and the reason stays

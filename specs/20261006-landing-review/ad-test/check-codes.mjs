@@ -106,7 +106,7 @@ const dashFiles = [
 ];
 for (const file of dashFiles) {
   const text = readFileSync(file, 'utf8');
-  const at = text.search(/[–—]/);
+  const at = text.search(/[\u2013\u2014]/); // en dash, em dash
   if (at !== -1) errors.push(`${file}: em or en dash near ${JSON.stringify(text.slice(Math.max(0, at - 40), at + 10))}`);
 }
 

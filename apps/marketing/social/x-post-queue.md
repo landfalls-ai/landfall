@@ -132,7 +132,7 @@ Replaces the retired "Meet Grandbo" post (see Retired, below).
 
 > Connect AWS to Landfall with zero keys handed over.
 >
-> Your own AWS CLI creates a read-only role, so Landfall never sees an AWS credential on that path. Delete the role and Landfall's access ends.
+> Your own AWS CLI creates a read-only role. Landfall assumes it at read time, so no long-lived key leaves your account. Delete the role and Landfall's access ends.
 >
 > https://docs.landfalls.ai/integrations/aws
 

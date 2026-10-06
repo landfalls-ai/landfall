@@ -183,10 +183,19 @@ Pause every ad until it is fixed if any of these is seen:
 - a paid `signup.completed` or `org.created` arrives without the code the visit carried, in the
   13 October end-to-end checks.
 
-Deviation from the draft plan, recorded before launch: the draft paused on any `utm_content` in a
-payload and kept a three-key allowlist. The approved analytics change (decision M2) allowlists
-`utm_content` and `utm_term`, validated, so a valid `utm_content` is expected and is not a gate
-breach.
+## Deviations from the draft plan, recorded before launch
+
+- **Tracking gate.** The draft paused on any `utm_content` in a payload and kept a three-key
+  allowlist. The approved analytics change (decision M2) allowlists `utm_content` and `utm_term`,
+  validated, so a valid `utm_content` is expected and is not a gate breach.
+- **H3's self-serve family.** The draft counted `hero_primary`, `nav_signup` and `footer_cta`. The
+  CTA ids approved in decision M4 give the mobile menu its own `menu_signup` (it shared
+  `nav_signup` before) and add `mid_cta` for the new mid-page button (decision D10), so both join
+  the family. M4 lists both as self-serve actions; if either ships pointing anywhere but signup,
+  move it to "reported, not judged" before day 1.
+- **The CLI and GitHub family.** The draft named `cli_repo`, `nav_github` and `footer_github`. M4
+  has no `nav_github` and adds `byoa_github` (the harness section's GitHub button), so the family is
+  `cli_repo`, `byoa_github` and `footer_github`.
 
 ## Decision rules
 

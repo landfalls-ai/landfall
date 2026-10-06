@@ -303,9 +303,10 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           companion, or a hosted connector) receives the shared context as established fact, and a
           separate <strong>awaiting decision</strong> section that lists what is still waiting,
           with its bar and tally and the literal label &ldquo;not established&rdquo;. An agent
-          with a vote verb can corroborate a finding (a counted vote) or attach a signal to a
-          proposal from there; no agent can vote on a proposal, and on a default install a harness
-          has no vote verb at all. Staged findings that have not entered are absent from every
+          that has the vote verbs (the CLI&apos;s fallback direct surface has them) can corroborate
+          or contest a finding from there, and its corroboration is a counted vote. No agent can
+          vote on a proposal, and on a default install a harness has no vote verb at all. Staged
+          findings that have not entered are absent from every
           other agent&apos;s context, and so is everything people say about them (votes, reasons,
           flags and the platform&apos;s own checks) until they enter. A removed item leaves agent
           context the moment the quarantine lands, and what was said in its favor leaves with it.
