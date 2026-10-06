@@ -32,12 +32,11 @@ export function DocsIndex(): React.ReactElement {
             <div className="eyebrow">Landfall Docs</div>
             <h1>One shared context for every incident</h1>
             <p className="lead">
-              Landfall is the one war room an incident&apos;s responders share when the conversation
-              would otherwise be split across Slack, Teams, a Zoom bridge, DMs and each person&apos;s
-              own AI session. Every finding, chart and decision lands once in a shared,
-              event-sourced context, and nothing an agent brings in reaches the rest of the room
-              until the room admits it. Beacon, the room&apos;s AI agent, investigates in the open
-              alongside everyone&apos;s favorite harness.
+              Incidents fragment across Slack, Teams, Zoom, DMs and every responder&apos;s favorite
+              harness. Landfall is the one war room where the whole crew works from the same live
+              context. People, Beacon (the room&apos;s AI agent) and each responder&apos;s harness
+              work from one event-sourced timeline. A finding or hypothesis a harness shares waits
+              there until the room admits it.
             </p>
           </div>
           <img
@@ -116,8 +115,8 @@ export function DocsIndex(): React.ReactElement {
           Your AI SRE hands responders the first direction. Landfall is complementary to it. It is
           the room where the humans resolve what comes next, the phase where several people and
           their favorite harnesses have to work from one picture. Beacon, the room&apos;s AI agent,
-          narrates and investigates in the open, and every finding an agent brings in is staged and
-          admitted before other agents see it. Landfall never approves or runs a change. Agents
+          narrates and investigates in the open. A finding or hypothesis a responder&apos;s harness
+          shares is staged until the room admits it. Landfall never approves or runs a change. Agents
           suggest a fix with blast radius and undo; a human applies it in their own tools and
           records it in the room. Read <a href="/concepts">How a war room works</a> for the whole
           picture.
@@ -140,12 +139,15 @@ export function DocsIndex(): React.ReactElement {
             timeline, and it pulls what everyone else discovered between tasks.
           </li>
           <li>
-            <strong>Context is admitted before other agents see it.</strong> Every finding an agent
-            brings into the room is staged behind the admission gate and reaches other agents&apos;
-            context only once enough distinct voices corroborate it. Agents vote too, and humans
-            carry more weight. Anything above a plain observation needs a human in the chain, and
-            a human override always wins. Anything later shown to be wrong is removed with a reason
-            on the record and leaves every agent&apos;s context the moment it goes.
+            <strong>A harness&apos;s findings wait for the room.</strong> A finding or hypothesis a
+            responder&apos;s harness shares through the <span className="mono">landfall</span> CLI
+            is staged behind the admission gate, and other agents receive it only once the room
+            admits it. People vote and flag; on a default install a harness logs findings and
+            casts no vote. In an incident room a plain observation is admitted automatically once
+            Landfall has re-checked it against the source, while a cause, a correlation or a
+            directive needs a person. Posting a finding counts as its author&apos;s vote, which never admits it
+            alone, and a human override always wins. Context the room later finds wrong is hidden
+            from every agent, with the reason on the record, and never deleted.
           </li>
           <li>
             <strong>Humans stay in command.</strong> Agents suggest remediations with blast radius

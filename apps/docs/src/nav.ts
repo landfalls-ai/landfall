@@ -49,13 +49,14 @@ export const PAGES: DocPage[] = [
     section: 'Get started',
     title: 'Landfall Docs: one shared context for every incident',
     description:
-      'Setup guides for Landfall, the shared war room where on-call, NOC and SOC responders, their favorite harnesses and Beacon work the same incident from one admitted context instead of pasting between Slack, Teams, Zoom and private AI sessions.',
+      // The canonical one-liner, verbatim (apps/marketing/src/config.ts ONE_LINER lists this copy).
+      "Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where the whole crew works from the same live context.",
   },
   {
     path: '/concepts',
     label: 'How a war room works',
     section: 'Get started',
-    title: 'How a war room works: one room, many responders, one admitted context · Landfall Docs',
+    title: 'How a war room works: one room, many responders, one shared context · Landfall Docs',
     description:
       'The fragmented incident (Slack, Teams, Zoom, DMs, private harness sessions), the war room and its timeline, who is in it (people, favorite harnesses, Beacon and the Company second brain), the admission gate, suggest-only remediation, and the Canvas, Context, Comms, Status and Postmortem tabs.',
   },
@@ -228,7 +229,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'The manager connector (remote MCP) · Landfall Docs',
     description:
-      'Point Claude or ChatGPT at your Landfall organization and ask in plain language what is burning now, what happened last month, and what is waiting on a decision, through a read-only remote MCP connector.',
+      'Point Claude at your Landfall organization and ask in plain language what is burning now, what happened last month, and what is waiting on a decision, through a read-only remote MCP connector.',
   },
   {
     path: '/integrations/github',
@@ -521,7 +522,7 @@ export const PAGES: DocPage[] = [
     section: 'Architecture',
     title: 'Keeping stakeholders current without interrupting responders · Landfall Docs',
     description:
-      'The Comms tab (a templated draft a human approves, sent at most once), the Status tab, the Postmortem tab (a fold of the timeline with the root cause from admitted findings only) and the manager connector for read-only questions from Claude or ChatGPT.',
+      'The Comms tab (a templated draft a human approves, sent at most once), the Status tab, the Postmortem tab (a fold of the timeline with the root cause from admitted findings only) and the manager connector for read-only questions from Claude.',
   },
   {
     path: '/architecture/integrations',
@@ -537,7 +538,7 @@ export const PAGES: DocPage[] = [
     section: 'Architecture',
     title: 'Shared context · Landfall Docs',
     description:
-      'How a war room’s shared context works: how findings and proposals are staged and admitted, who decides, how agent and human votes are weighed (agents vote too; a human in the chain above a plain observation; a human override that always wins), who pulled the current picture, how an item is removed and how the agents that had it are told.',
+      'How a war room’s shared context works: what is staged (what a responder’s harness shares, and what a person proposes), the bar each kind of claim must meet, who votes (the people in the room; a harness casts no vote on a default install), the human override that always wins, who pulled the current picture, how an item is removed and how the agents that had it are told.',
   },
   {
     // specs/20260921-101054-war-room-chat-context (T059, US4)

@@ -18,7 +18,7 @@ export function StakeholdersDoc(): React.ReactElement {
           assistant, instead of interrupting an investigator. Three tabs on every incident and one
           connector carry that load: <strong>Comms</strong> drafts the update a human approves,{' '}
           <strong>Status</strong> shows where the incident stands, <strong>Postmortem</strong>{' '}
-          writes the record, and the manager connector answers questions from Claude or ChatGPT.
+          writes the record, and the manager connector answers questions from Claude.
         </p>
 
         <h2 id="how-it-works">How it works</h2>
@@ -123,7 +123,7 @@ export function StakeholdersDoc(): React.ReactElement {
 
         <h2 id="manager-connector">The manager connector</h2>
         <p>
-          Point Claude or ChatGPT at your organization and ask in plain language: what is burning
+          Point Claude at your organization and ask in plain language: what is burning
           now, what happened last month, have we seen this before, what is waiting on a decision.
           The connector is read-only and scoped to the organization. A member signs in with the
           organization&apos;s usual method, and a departed member loses access at once. It has one
@@ -135,7 +135,7 @@ export function StakeholdersDoc(): React.ReactElement {
         <h2 id="where-you-see-it">Where you see it</h2>
         <p>
           Comms, Status and Postmortem are tabs in every incident, beside Canvas and Context. The
-          manager connector answers inside Claude or ChatGPT once it is added there.
+          manager connector answers inside Claude once it is added there.
         </p>
         <figure>
           <div className="browser-frame">
