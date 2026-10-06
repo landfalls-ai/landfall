@@ -83,6 +83,13 @@ export function ClaudeCode(): React.ReactElement {
               and needs no sign-in. Without <span className="mono">--only</span> it configures
               every hook host it detects (Claude Code, Codex CLI, Cursor).
             </p>
+            <p>
+              On Claude Code 2.1.287 or later it also installs the <strong>Landfall mod</strong>{' '}
+              (<span className="mono">landfall@landfall</span>), which shows the room above your
+              prompt while you are not typing. Its report line reads{' '}
+              <span className="mono">Claude Code mod: configured</span>. See{' '}
+              <a href="#room-above-prompt">The room above your prompt</a>.
+            </p>
           </li>
           <li>
             <h3>Decide whether the Stop hook may hold a turn</h3>
@@ -190,6 +197,46 @@ export function ClaudeCode(): React.ReactElement {
           agent and for you, so nothing one of them reads is marked seen for the other. The full
           picture, with the measurements behind each rule, is on{' '}
           <a href="/architecture/investigator-terminal">Your terminal and the CLI</a>.
+        </p>
+
+        <h3 id="room-above-prompt">The room above your prompt (Claude Code 2.1.287 and later)</h3>
+        <p>
+          With the Landfall mod installed, room news shows up the moment it happens, even while
+          you are not typing, and Landfall still never starts a turn for you:
+        </p>
+        <ul>
+          <li>
+            A <strong>band above the prompt</strong> names the room, counts what you have not
+            seen, shows the newest item in words, and offers three keys: <strong>1</strong> catch
+            up drafts a prompt for you to send, <strong>2</strong> shows every item beside the
+            conversation, <strong>3</strong> sets the news aside until something new arrives.
+          </li>
+          <li>A <strong>toast</strong> appears when someone in the room names a person.</li>
+          <li>
+            The room&apos;s status line is pinned under the prompt, and{' '}
+            <span className="mono">/room</span> lists everything new without a model call.
+          </li>
+        </ul>
+        <figure>
+          <img
+            src="/images/claude-code/mod-band.png"
+            alt="Claude Code with the Landfall band above the prompt: the room name, 1 new, the incident commander's message to alice, and the keys 1 catch up, 2 show the room, 3 later, with the same message as a toast in the top right"
+            width="1010"
+            height="764"
+            loading="lazy"
+          />
+          <figcaption>
+            Alice is not typing. The incident commander&apos;s message reaches her screen as a band
+            and a toast, with the keys to act on it; her agent hears it with her next message.
+          </figcaption>
+        </figure>
+        <p>
+          Your agent still gets the room&apos;s news with your next message, exactly as with the
+          hooks, and while the mod is loaded Landfall&apos;s own hooks stay quiet so nothing reaches
+          you twice. To skip the mod, run{' '}
+          <span className="mono">LANDFALL_CLAUDE_MOD=0 landfall hooks install</span>; to remove it,
+          use <span className="mono">/plugin</span> or{' '}
+          <span className="mono">landfall hooks uninstall</span>.
         </p>
 
         <h2 id="dashboard">Your sub-investigation dashboard</h2>

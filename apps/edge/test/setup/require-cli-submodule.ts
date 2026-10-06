@@ -152,8 +152,22 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * line names the room. Instruction and description wording only; no tool is added,
  * removed or renamed and no verb moves between modes, so the Minimum-tier counts are
  * unchanged and were re-verified against this pin, not assumed.
+ *
+ * Re-pinned 2026-10-06 to 5ca4db5 (landfall-cli v0.9.0: #38, the CLI half of
+ * specs/20261006-claude-code-mods): the Claude Code mod (plugins/claude-code), the
+ * hidden `landfall watch` stream it reads, settings hooks that stand down under
+ * LANDFALL_MOD, and `landfall hooks install` installing the mod on Claude Code
+ * 2.1.287+. Nothing under internal/tools or internal/mcp changed (`git diff --stat
+ * 8f112bc 5ca4db5 -- internal/tools internal/mcp` is empty), so the Minimum-tier
+ * counts are unchanged and were re-verified against this pin, not assumed.
+ *
+ * Re-pinned 2026-10-06 to e5ebd63 (landfall-cli v0.9.1: #39), found by recording a
+ * two-person incident on v0.9.0: the mod's band shows the newest room item, the room
+ * pane closes when the person sends a message, and `hooks install` moves an installed
+ * mod to its latest version. Again nothing under internal/tools or internal/mcp
+ * changed, so the Minimum-tier counts are unchanged and were re-verified, not assumed.
  */
-export const CLI_PINNED_COMMIT = '8f112bc5e38355bd431e35826d87634e23e21118';
+export const CLI_PINNED_COMMIT = 'e5ebd63692057376f36ff91eb6fb0f2f451cb382';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

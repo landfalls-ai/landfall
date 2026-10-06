@@ -2,17 +2,26 @@
 import { readFileSync } from 'node:fs';
 import type { InjectionDelivery, Ledger, PermissionMode, TurnRecord } from './types';
 
+const LANDFALL_MARKERS = ['landfall hooks', 'Do not conclude yet', 'reached this Landfall war room', 'Stop hook error', 'Called landfall', 'vote requested'];
+
+/** Lines a person would read as Landfall talking, in the session's final
+ * scrollback: what they could actually scroll back through. Counting frames
+ * of the cast instead counted every repaint of an unchanged row, and Claude
+ * Code repaints the whole screen whenever something above the prompt changes
+ * (the Claude Code mod's band, for one), so it rose with redraws, not words. */
+export function countLandfallRows(scrollback: string): number {
+  return scrollback.split('\n').filter((row) => LANDFALL_MARKERS.some((m) => row.includes(m))).length;
+}
+
+/** The old frame count, for a run with no scrollback captured. */
 export function countLandfallLines(castPath: string): number {
-  // Every "o" event in the cast is bytes painted to the screen. Count lines
-  // that a person would read as Landfall talking: hook output and its markers.
   let n = 0;
-  const markers = ['landfall hooks', 'Do not conclude yet', 'reached this Landfall war room', 'Stop hook error', 'Called landfall', 'vote requested'];
   for (const line of readFileSync(castPath, 'utf8').split('\n')) {
     if (!line.startsWith('[')) continue;
     try {
       const evt = JSON.parse(line) as [number, string, string];
       if (evt[1] !== 'o') continue;
-      if (markers.some((m) => evt[2].includes(m))) n += 1;
+      if (LANDFALL_MARKERS.some((m) => evt[2].includes(m))) n += 1;
     } catch {
       /* header or partial line */
     }
@@ -109,7 +118,7 @@ export function renderMarkdown(ledger: Ledger, leaks: Array<{ seq: number; type:
   lines.push(`| prompt digests | ${t.digests} (${t.digestsPlumbingOnly} plumbing only; ${t.digestSubstantiveRows} substantive rows vs ${t.digestPlumbingRows} plumbing rows) |`);
   lines.push(`| turns ending in a question to the human | ${t.questionsToHuman} |`);
   lines.push(`| Landfall tool calls from the main session | ${t.landfallCalls} |`);
-  lines.push(`| Landfall lines painted on screen | ${t.landfallLinesOnScreen} |`);
+  lines.push(`| Landfall lines on screen (final scrollback) | ${t.landfallLinesOnScreen} |`);
   lines.push(`| link → background investigator | ${t.handoffToSubagent ? sec(t.handoffMs) : 'no handoff: the main session took the room'} |`);
   lines.push('');
   lines.push('## Staleness: injected room items');

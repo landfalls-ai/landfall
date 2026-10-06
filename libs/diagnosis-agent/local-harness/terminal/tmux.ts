@@ -22,7 +22,20 @@ export interface TerminalOptions {
   rows?: number;
   runDir: string;
   log: (line: string) => void;
+  /** How often the background snapshot is taken; 5 s when absent. The
+   * passive-channel timings in the ledger are only as fine as this. */
+  snapMs?: number;
+  /** How long a permission prompt stays on screen before the typist accepts
+   * it, as a person reading it would; 0 when absent. */
+  approveDelayMs?: number;
 }
+
+/** A line Landfall painted without being asked: the status line ("🔴 Landfall
+ * 166 · 2 new", "🔴 landfall: <title>"), the Claude Code mod's band above the
+ * prompt ("Landfall · Landfall 166 · 2 new"), or the line the mod pins under
+ * it ("⚠ landfall: 🔴 <title> · 2 new"). The status line has named rooms by
+ * display id since CLI v0.8.13, which the old lowercase-only match missed. */
+const PASSIVE_LINE = /🔴 (landfall|Landfall)|^\s*Landfall · |landfall: 🔴/;
 
 export function which(bin: string): string | null {
   const r = spawnSync('which', [bin], { stdio: 'pipe' });
@@ -35,7 +48,17 @@ export function which(bin: string): string | null {
  * with a background agent running can type — that session is idle for them.
  * Claude Code's busy indicators are the only host-specific strings in this file. */
 const BUSY_MARKERS = ['esc to interrupt', 'to interrupt)'];
-const TAIL_LINES = 8;
+/** Claude Code 2.1.29x dropped "esc to interrupt" from its spinner: a working
+ * turn shows a spinner word with an ellipsis (`✢ Mulling…`, `✶ Flowing… (4s ·
+ * ↓ 197 tokens)`) or a tool in flight (`Calling landfall…`, `Running 1 shell
+ * command…`). A finished turn's line has no ellipsis (`✻ Worked for 9s · done`). */
+const BUSY_LINE = /^\s*(\S\s+[A-Z][a-z]+…|(Calling|Running|Reading|Searching|Writing|Fetching|Listing)\b.*…)/;
+function isBusy(bottom: string): boolean {
+  return BUSY_MARKERS.some((m) => bottom.includes(m)) || bottom.split('\n').some((l) => BUSY_LINE.test(l));
+}
+// 14, not 8: the Claude Code mod's band adds four rows above the prompt and
+// would push the spinner line out of an 8-line tail.
+const TAIL_LINES = 14;
 
 function tail(pane: string): string {
   return pane
@@ -46,7 +69,16 @@ function tail(pane: string): string {
 }
 const TRUST_MARKER = 'Yes, I trust this folder';
 /** A classic permission prompt (default mode). */
-const PERMISSION_MARKERS = ['Do you want to proceed', 'Do you want to allow', 'Allow this tool', 'Yes, and don\'t ask again'];
+// A permission prompt asks "Do you want to <verb> ...?" with "1. Yes" selected:
+// proceed, allow, make this edit to <file>, create <file>. Missing "make this
+// edit" once made the typist press Escape on a file edit, which declines it; a
+// person approving their own agent's edit presses Enter.
+const PERMISSION_MARKERS = ['Do you want to proceed', 'Do you want to allow', 'Do you want to make this edit', 'Do you want to create', 'Do you want to overwrite', 'Allow this tool', 'Yes, and don\'t ask again'];
+/** Any "Do you want to ...?" question with "1. Yes" offered is a permission
+ * prompt, whatever the verb; the list above only names the ones seen so far. */
+function isPermissionPrompt(pane: string): boolean {
+  return PERMISSION_MARKERS.some((m) => pane.includes(m)) || (/Do you want to /.test(pane) && /1\. Yes/.test(pane));
+}
 /** Host onboarding dialogs that swallow keystrokes until dismissed. These are
  * Claude Code's, not Landfall's; a person dismisses them once, so does the
  * typist, and the ledger notes it without counting it against the room. */
@@ -63,7 +95,10 @@ export class Terminal {
   permissionPromptsSeen = 0;
   /** A prompt still on screen at the next poll is the same prompt, not a new one. */
   private permissionPromptOnScreen = false;
+  private permissionSignature = '';
+  private permissionAnsweredAt = 0;
   private lastTypedAt = 0;
+  private lastKeysAt = 0;
 
   constructor(private readonly opts: TerminalOptions) {
     this.eventsPath = join(opts.runDir, 'typist.events.jsonl');
@@ -96,14 +131,14 @@ export class Terminal {
     const inner = `asciinema rec --overwrite -c ${shellQuote(command)} ${shellQuote(castPath)}; echo RECORDING_ENDED; sleep 600`;
     this.tmux('new-session', '-d', '-s', session, '-x', String(this.opts.cols ?? 150), '-y', String(this.opts.rows ?? 45), '-c', cwd, inner);
     this.record('note', `started: ${argv.join(' ')}`);
-    // Background snapshots every 5s: the cast is the record, these are the index into it.
+    // Background snapshots: the cast is the record, these are the index into it.
     this.watcher = setInterval(() => {
       try {
         writeFileSync(join(this.snapsDir, `${Date.now()}.txt`), this.capture());
       } catch {
         /* pane gone */
       }
-    }, 5_000);
+    }, this.opts.snapMs ?? 5_000);
   }
 
   capture(scrollback = 0): string {
@@ -116,6 +151,25 @@ export class Terminal {
     return spawnSync('tmux', ['has-session', '-t', this.opts.session], { stdio: 'ignore' }).status === 0;
   }
 
+  /** Types the way a person does, a few characters at a time, then Enter.
+   * Async, so a second terminal keeps being watched while this one types. */
+  async typeLikeAPerson(text: string, msPerChunk = 40): Promise<void> {
+    for (let i = 0; i < 3 && this.dismissHostDialog(this.capture()); i += 1) await sleep(800);
+    // A terminal reads Escape followed at once by a letter as Alt+letter, and
+    // the letter is lost ("pply that..."). A person never types that fast after
+    // a key; nor does the typist.
+    const sinceKeys = Date.now() - this.lastKeysAt;
+    if (sinceKeys < 700) await sleep(700 - sinceKeys);
+    this.record('typed', text);
+    for (let i = 0; i < text.length; i += 3) {
+      this.tmux('send-keys', '-t', this.opts.session, '-l', '--', text.slice(i, i + 3));
+      await sleep(msPerChunk);
+    }
+    await sleep(700);
+    this.tmux('send-keys', '-t', this.opts.session, 'Enter');
+    this.lastTypedAt = Date.now();
+  }
+
   type(text: string): void {
     // A dialog on screen would take these keystrokes as its own answer.
     for (let i = 0; i < 3 && this.dismissHostDialog(this.capture()); i += 1) sleepSync(800);
@@ -126,8 +180,9 @@ export class Terminal {
     this.lastTypedAt = Date.now();
   }
 
-  /** The Landfall status line as painted in each 5-second snapshot, in time
-   * order, collapsed to changes. The one passive channel an idle terminal has. */
+  /** What Landfall painted on its own in each background snapshot (the status
+   * line, or the mod's band), in time order, collapsed to changes. The passive
+   * channel an idle terminal has. */
   statusLineHistory(): Array<{ t: number; text: string }> {
     const out: Array<{ t: number; text: string }> = [];
     for (const f of readdirSync(this.snapsDir).sort()) {
@@ -135,7 +190,7 @@ export class Terminal {
       if (!Number.isFinite(stamp)) continue;
       const line = readFileSync(join(this.snapsDir, f), 'utf8')
         .split('\n')
-        .find((l) => l.includes('🔴 landfall'));
+        .find((l) => PASSIVE_LINE.test(l));
       const text = line ? line.trim() : '';
       if (!out.length || out[out.length - 1].text !== text) out.push({ t: stamp, text });
     }
@@ -143,6 +198,7 @@ export class Terminal {
   }
 
   keys(...keys: string[]): void {
+    this.lastKeysAt = Date.now();
     this.record('keys', keys.join(' '));
     this.tmux('send-keys', '-t', this.opts.session, ...keys);
   }
@@ -183,7 +239,7 @@ export class Terminal {
    */
   /** Dismiss a host dialog if one is on screen. Returns true when it did. */
   private dismissHostDialog(pane: string): boolean {
-    if (pane.includes(TRUST_MARKER) || PERMISSION_MARKERS.some((m) => pane.includes(m))) return false;
+    if (pane.includes(TRUST_MARKER) || isPermissionPrompt(pane)) return false;
     const known = HOST_DIALOGS.find((d) => pane.includes(d.marker));
     if (known) {
       this.keys(...known.keys);
@@ -192,6 +248,12 @@ export class Terminal {
       return true;
     }
     if (pane.includes(GENERIC_DIALOG_MARKER) && !pane.includes('esc to interrupt')) {
+      // A permission prompt draws its "Esc to cancel" footer before its question
+      // when a long diff is above it; Escape there declines the edit. Look again
+      // once the screen has settled, and leave a permission prompt alone.
+      sleepSync(1200);
+      const settled = this.capture();
+      if (!settled.includes(GENERIC_DIALOG_MARKER) || isPermissionPrompt(settled)) return false;
       this.keys('Escape');
       this.record('note', 'dismissed an unrecognised host dialog with Escape');
       this.opts.log('terminal: dismissed an unrecognised host dialog with Escape');
@@ -218,7 +280,7 @@ export class Terminal {
       const graceEnd = this.lastTypedAt + 12_000;
       while (Date.now() < graceEnd) {
         const bottom = tail(this.capture());
-        if (BUSY_MARKERS.some((m) => bottom.includes(m))) break;
+        if (isBusy(bottom)) break;
         await sleep(500);
       }
     }
@@ -231,12 +293,23 @@ export class Terminal {
         await sleep(1_000);
         continue;
       }
-      if (PERMISSION_MARKERS.some((m) => pane.includes(m))) {
-        if (!this.permissionPromptOnScreen) {
+      if (isPermissionPrompt(pane)) {
+        // A prompt still on screen at the next poll is usually the same one,
+        // still closing. But two tool calls made together raise two prompts
+        // back to back, and the second looks the same from a distance: answer
+        // again when the prompt's text changed, or when it has outlived the
+        // answer by six seconds. Only a new text counts as a new prompt.
+        const signature = pane.split('\n').filter((l) => l.trim()).slice(-14).join('\n');
+        const changed = signature !== this.permissionSignature;
+        const lingering = Date.now() - this.permissionAnsweredAt > 6_000;
+        if (!this.permissionPromptOnScreen || changed || lingering) {
+          if (!this.permissionPromptOnScreen || changed) this.permissionPromptsSeen += 1;
           this.permissionPromptOnScreen = true;
-          this.permissionPromptsSeen += 1;
+          this.permissionSignature = signature;
+          this.permissionAnsweredAt = Date.now();
           this.record('prompt-answered', pane.split('\n').filter((l) => l.trim()).slice(-8).join(' | '));
           this.opts.log('permission prompt on screen — recorded as an interruption, accepting the default');
+          if (this.opts.approveDelayMs) await sleep(this.opts.approveDelayMs);
           this.keys('Enter');
         }
         await sleep(1_500);
@@ -244,10 +317,10 @@ export class Terminal {
       }
       this.permissionPromptOnScreen = false;
       const bottom = tail(pane);
-      const busy = BUSY_MARKERS.some((m) => bottom.includes(m));
+      const busy = isBusy(bottom);
       if (!busy && bottom.includes('❯')) {
         calm += 1;
-        if (calm >= 2) return 'idle';
+        if (calm >= 3) return 'idle';
       } else {
         calm = 0;
       }
