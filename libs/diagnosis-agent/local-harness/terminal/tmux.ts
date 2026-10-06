@@ -22,7 +22,17 @@ export interface TerminalOptions {
   rows?: number;
   runDir: string;
   log: (line: string) => void;
+  /** How often the background snapshot is taken; 5 s when absent. The
+   * passive-channel timings in the ledger are only as fine as this. */
+  snapMs?: number;
 }
+
+/** A line Landfall painted without being asked: the status line ("🔴 Landfall
+ * 166 · 2 new", "🔴 landfall: <title>"), the Claude Code mod's band above the
+ * prompt ("Landfall · Landfall 166 · 2 new"), or the line the mod pins under
+ * it ("⚠ landfall: 🔴 <title> · 2 new"). The status line has named rooms by
+ * display id since CLI v0.8.13, which the old lowercase-only match missed. */
+const PASSIVE_LINE = /🔴 (landfall|Landfall)|^\s*Landfall · |landfall: 🔴/;
 
 export function which(bin: string): string | null {
   const r = spawnSync('which', [bin], { stdio: 'pipe' });
@@ -96,14 +106,14 @@ export class Terminal {
     const inner = `asciinema rec --overwrite -c ${shellQuote(command)} ${shellQuote(castPath)}; echo RECORDING_ENDED; sleep 600`;
     this.tmux('new-session', '-d', '-s', session, '-x', String(this.opts.cols ?? 150), '-y', String(this.opts.rows ?? 45), '-c', cwd, inner);
     this.record('note', `started: ${argv.join(' ')}`);
-    // Background snapshots every 5s: the cast is the record, these are the index into it.
+    // Background snapshots: the cast is the record, these are the index into it.
     this.watcher = setInterval(() => {
       try {
         writeFileSync(join(this.snapsDir, `${Date.now()}.txt`), this.capture());
       } catch {
         /* pane gone */
       }
-    }, 5_000);
+    }, this.opts.snapMs ?? 5_000);
   }
 
   capture(scrollback = 0): string {
@@ -126,8 +136,9 @@ export class Terminal {
     this.lastTypedAt = Date.now();
   }
 
-  /** The Landfall status line as painted in each 5-second snapshot, in time
-   * order, collapsed to changes. The one passive channel an idle terminal has. */
+  /** What Landfall painted on its own in each background snapshot (the status
+   * line, or the mod's band), in time order, collapsed to changes. The passive
+   * channel an idle terminal has. */
   statusLineHistory(): Array<{ t: number; text: string }> {
     const out: Array<{ t: number; text: string }> = [];
     for (const f of readdirSync(this.snapsDir).sort()) {
@@ -135,7 +146,7 @@ export class Terminal {
       if (!Number.isFinite(stamp)) continue;
       const line = readFileSync(join(this.snapsDir, f), 'utf8')
         .split('\n')
-        .find((l) => l.includes('🔴 landfall'));
+        .find((l) => PASSIVE_LINE.test(l));
       const text = line ? line.trim() : '';
       if (!out.length || out[out.length - 1].text !== text) out.push({ t: stamp, text });
     }
