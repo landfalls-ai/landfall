@@ -795,8 +795,8 @@ export function Composer({
           try: "{HINT}"
         </Chip>
         <span>
-          Mention <b>@Beacon</b> to ask; a question no one answers gets a reply; past incidents live in{' '}
-          <b>Org Memory</b>, not here.
+          Mention <b>@Beacon</b> to ask; a question no one answers gets a reply; past incidents live in the{' '}
+          <b>Company second brain</b>, not here.
         </span>
       </div>
     </div>

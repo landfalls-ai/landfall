@@ -179,8 +179,8 @@ async function inviteAndAccept(ownerToken: string, orgSlug: string, email: strin
   const invite = await api(`/o/${orgSlug}/invitations`, { method: 'POST', token: ownerToken, body: { email, role: INVITE_ROLE } });
   if (invite.status === 402) {
     throw new Error(
-      `inviting ${email} hit the organization's plan seat limit (402). The default local plan allows 3 seats; ` +
-        'run with fewer --users, or point --org at an organization on a larger plan.',
+      `inviting ${email} hit the organization's member limit (402). The starter plan has no member limit, so this org is on a plan that has one; ` +
+        'run with fewer --users, or point --org at another organization.',
     );
   }
   if (!invite.ok) throw new Error(`invitation for ${email} failed: ${invite.status} ${await invite.text()}`);

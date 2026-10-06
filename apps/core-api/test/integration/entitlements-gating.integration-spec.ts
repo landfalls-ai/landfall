@@ -243,8 +243,10 @@ describe('premium gating (feature 043, SC-011) integration', () => {
           error: 'plan_upgrade_required',
           feature: 'sso',
         });
-        // Actionable, and specific about what is missing.
-        expect(String((body as { message: string }).message)).toMatch(/paid plan|upgrade/i);
+        // Actionable, and specific about what is missing. 2026-10-06 (plan
+        // language D4): it names who turns it on, never a plan or an upgrade.
+        expect(String((body as { message: string }).message)).toMatch(/not turned on for your organization yet/);
+        expect(String((body as { message: string }).message)).not.toMatch(/paid plan|upgrade/i);
       }
 
       // Explicitly: NOT an authentication failure, and NOT an outage.
@@ -267,7 +269,8 @@ describe('premium gating (feature 043, SC-011) integration', () => {
           error: 'plan_upgrade_required',
           feature: 'scim',
         });
-        expect(String((body as { message: string }).message)).toMatch(/paid plan|upgrade/i);
+        expect(String((body as { message: string }).message)).toMatch(/not turned on for your organization yet/);
+        expect(String((body as { message: string }).message)).not.toMatch(/paid plan|upgrade/i);
       }
 
       expect(results.map((r) => r.status).filter((s) => s === 401)).toHaveLength(0);

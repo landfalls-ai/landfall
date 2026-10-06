@@ -201,8 +201,8 @@ export function scopeSources(sources: ReturnType<typeof useRoomSources>): ScopeS
   const out: ScopeSource[] = [
     {
       key: 'memory',
-      text: `Org Memory · ${sources.memoryInPlay} ${sources.memoryInPlay === 1 ? 'memory' : 'memories'} in play`,
-      title: 'Organization memory entries this investigation can draw on',
+      text: `Second brain · ${sources.memoryInPlay} ${sources.memoryInPlay === 1 ? 'memory' : 'memories'} in play`,
+      title: 'Company second brain entries this investigation can draw on',
     },
   ];
   for (const i of sources.integrations) {

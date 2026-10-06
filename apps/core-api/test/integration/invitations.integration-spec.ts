@@ -1,12 +1,14 @@
 // T040 — invitation integration: owner invites, invitee accepts (token read
-// from MailHog) and becomes an active member; invites past the plan seat limit
-// are rejected with 402.
+// from MailHog) and becomes an active member. The starter plan has no member
+// limit (2026-10-06, plan language D4); a plan that still carries one refuses
+// the invite past it with 402 and the member-limit sentence.
 
 import request from 'supertest';
 import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { readTokenFromEmail } from './mailhog';
+import { MEMBER_LIMIT_REACHED_MESSAGE } from '../../src/invitations/invitations.service';
 
 describe('invitations (US3) integration', () => {
   let stack: IntegrationStack;
@@ -75,19 +77,33 @@ describe('invitations (US3) integration', () => {
     ).toBe(true);
   });
 
-  it('rejects an invite that exceeds the plan seat limit with 402', async () => {
-    // Starter plan seats = 3. After owner (active) + teammate (active) = 2,
-    // one more pending invite fills the third seat; the next one is over-limit.
-    await request(server)
-      .post(`/o/${slug}/invitations`)
-      .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ email: 'seat3@example.com', role: 'responder' })
-      .expect(201);
+  it('lets the starter plan invite past the old cap of three', async () => {
+    // Owner and teammate are active (2). The old starter cap of 3 refused the
+    // fourth seat; the starter plan now has no member limit.
+    for (const email of ['seat3@example.com', 'seat4@example.com', 'seat5@example.com']) {
+      await request(server)
+        .post(`/o/${slug}/invitations`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ email, role: 'responder' })
+        .expect(201);
+    }
+  });
 
-    await request(server)
+  it('refuses an invite past an explicit plan limit with 402 and the member-limit sentence', async () => {
+    // A plan that still carries a limit, below what this org already holds.
+    const capped = await stack.prisma.plan.upsert({
+      where: { key: 'capped-invitations-spec' },
+      update: { seatLimit: 2 },
+      create: { key: 'capped-invitations-spec', seatLimit: 2, featureFlags: {} },
+    });
+    const org = await stack.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    await stack.prisma.subscription.update({ where: { tenantId: org!.id }, data: { planId: capped.id } });
+
+    const res = await request(server)
       .post(`/o/${slug}/invitations`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ email: 'seat4@example.com', role: 'responder' })
+      .send({ email: 'over-the-limit@example.com', role: 'responder' })
       .expect(402);
+    expect(res.body.message).toBe(MEMBER_LIMIT_REACHED_MESSAGE);
   });
 });

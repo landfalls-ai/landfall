@@ -65,7 +65,7 @@ describe('<Composer>', () => {
     expect(html).toContain(`try: &quot;${HINT}&quot;`);
     expect(html).toContain('Mention <b>@Beacon</b> to ask');
     expect(html).toContain('a question no one answers gets a reply');
-    expect(html).toContain('<b>Org Memory</b>, not here');
+    expect(html).toContain('<b>Company second brain</b>, not here');
     expect(html).not.toContain('answers every message');
   });
 
