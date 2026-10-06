@@ -19,6 +19,10 @@ import { SlackDoc } from './pages/integrations/Slack';
 import { TeamsDoc } from './pages/integrations/Teams';
 import { TelegramDoc } from './pages/integrations/Telegram';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
+import { CoralogixTriggeringDoc } from './pages/triggering/Coralogix';
+import { DatadogTriggeringDoc } from './pages/triggering/Datadog';
+import { PagerDutyTriggeringDoc } from './pages/triggering/PagerDuty';
+import { OpsgenieTriggeringDoc } from './pages/triggering/Opsgenie';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 import { GithubDoc } from './pages/integrations/Github';
 import { GithubTriggeringDoc } from './pages/triggering/Github';
@@ -67,7 +71,7 @@ import { track } from './analytics/client';
 import { PAGES } from './nav';
 import { syncHead } from './head';
 
-// No router dependency (apps/marketing has none either, by the same minimalist choice) — this
+// No router dependency (apps/marketing has none either, by the same minimalist choice). This
 // is a handful of static content pages, not an app with dynamic navigation state. CloudFront's
 // SPA fallback (404/403 -> /index.html, deploy/aws/modules/static_site) means any path below
 // resolves here client-side; a path not listed falls through to the index. Paths must match
@@ -93,6 +97,10 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/teams': () => <TeamsDoc />,
   '/integrations/telegram': () => <TelegramDoc />,
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
+  '/triggering/coralogix': () => <CoralogixTriggeringDoc />,
+  '/triggering/datadog': () => <DatadogTriggeringDoc />,
+  '/triggering/pagerduty': () => <PagerDutyTriggeringDoc />,
+  '/triggering/opsgenie': () => <OpsgenieTriggeringDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
   '/integrations/github': () => <GithubDoc />,
   '/triggering/github': () => <GithubTriggeringDoc />,
@@ -157,6 +165,12 @@ interface AppProps {
  */
 const MOVED: Record<string, string> = {
   '/architecture/main-context': '/architecture/shared-context',
+  // Two "Setup docs" links in the app name addresses no page ever had
+  // (docsPath in libs/integrations/src/prometheus-adapter.ts and
+  // vendor-status-adapter.ts). Until those strings change, both land on the
+  // right page instead of falling through to the index.
+  '/integrations/otel-prometheus': '/integrations/prometheus',
+  '/integrations/vendor-status': '/integrations/vendor-status-watch',
 };
 
 export function App({ path: pathProp }: AppProps = {}): React.ReactElement {

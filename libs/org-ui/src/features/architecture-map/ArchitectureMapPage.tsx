@@ -662,7 +662,7 @@ function SourcesSection({ slug, isAdmin }: { slug: string; isAdmin: boolean }): 
       {error ? <ApiErrorNotice error={error} fallback="Could not load architecture sources." what="architecture sources" /> : null}
       {!isLoading && !error && sources.length === 0 && (
         <p className="ds-muted">
-          {isAdmin ? 'Nothing uploaded yet — the map has no documents to cite.' : 'No architecture documents on record yet.'}
+          {isAdmin ? 'Nothing uploaded yet, so the map has no documents to cite.' : 'No architecture documents on record yet.'}
         </p>
       )}
       <div className="am-rows">
@@ -693,7 +693,7 @@ export function ArchitectureMapPage({ slug, isAdmin }: { slug: string; isAdmin: 
           </SectionLabel>
           <h1 style={{ marginTop: 6 }}>Architecture map</h1>
           <p className="muted" style={{ marginBottom: 0 }}>
-            Every service, dependency, and data store your organization has documented — extracted
+            Every service, dependency, and data store your organization has documented. It is extracted
             from uploaded diagrams and docs, correctable by hand, and fed straight into every
             investigation.
           </p>

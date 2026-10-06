@@ -67,7 +67,7 @@ export function AwsProviderDetail({ slug, provider, onTest, onSave, saving }: Aw
         <SectionLabel>How do you want to authenticate?</SectionLabel>
         <p style={{ margin: '8px 0 14px', color: 'var(--ds-text-secondary, #666)' }}>
           Static access keys are the fastest way in. An IAM role never leaves a long-lived key in Landfall&apos;s
-          hands — short-lived credentials only — and is the form most enterprise customers require; Landfall
+          hands (short-lived credentials only) and is the form most enterprise customers require; Landfall
           walks you through generating a least-privilege policy for it.
         </p>
         <div className="integ-actions" style={{ marginTop: 0 }}>

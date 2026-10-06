@@ -166,8 +166,8 @@ export function buildPermissionPolicy(input: PermissionPolicyInput = {}): Permis
   }
 
   const notes: string[] = [
-    'CloudWatch metrics actions (ListMetrics, GetMetricData, GetMetricStatistics) do not support resource-level scoping in IAM — this is an AWS platform limitation, not a Landfall shortcut, so this statement is always account-wide.',
-    'logs:DescribeLogGroups is an AWS list operation that cannot be scoped to a specific log group — this statement is always account-wide regardless of which log groups you name below.',
+    'CloudWatch metrics actions (ListMetrics, GetMetricData, GetMetricStatistics) do not support resource-level scoping in IAM. That is an AWS platform limitation, not a Landfall shortcut, so this statement is always account-wide.',
+    'logs:DescribeLogGroups is an AWS list operation that cannot be scoped to a specific log group, so this statement is always account-wide regardless of which log groups you name below.',
   ];
   if (!hasLogGroups) {
     notes.push(

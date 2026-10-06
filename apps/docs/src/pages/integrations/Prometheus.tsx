@@ -1,104 +1,96 @@
 import React from 'react';
 import { OnThisPage } from '../../components/OnThisPage';
 
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
+
 export function PrometheusDoc(): React.ReactElement {
   return (
     <div className="content-row">
       <div className="content-narrow">
-        <div className="eyebrow">Integrations · Telemetry</div>
-        <h1>Prometheus</h1>
+        <div className="eyebrow">Integrations · Context sources</div>
+        <h1>Connecting Prometheus to Landfall</h1>
         <p className="lead">
-          Connect your own Prometheus (self-hosted or otherwise) as a queryable source the
-          room's AI agent reads from during an incident, the same way it reads Datadog or
-          Coralogix.
+          Connect your own Prometheus so Beacon and every agent in the war room can query its
+          metrics during an incident, the same way they read any other connected source.
         </p>
-
-        <h2 id="prometheus-side">On Prometheus's own side</h2>
-        <p>
-          Before touching Landfall at all, confirm your Prometheus is actually scraping the things
-          you want the room's AI agent to be able to ask about. Prometheus's own UI (
-          <span className="mono">Status → Target health</span>) is the place to check, not
-          Landfall's. This is the same self-hosted Prometheus this deployment dogfoods, mid-run:
-        </p>
-        <figure>
-          <div className="browser-frame">
-            <div className="browser-chrome">
-              <div className="dot3" />
-              <div className="dot3" />
-              <div className="dot3" />
-              <div className="url">Prometheus · Status → Target health</div>
-            </div>
-            <img
-              src="/images/prometheus/prometheus-targets.jpg"
-              alt="Prometheus's own Targets page showing four real scrape jobs (core-api, otel-collector, otel-collector-internal, prometheus) all reporting state UP, with their endpoints and last-scrape timing."
-            />
-          </div>
-        </figure>
-        <p>
-          Prometheus's own <span className="mono">Alerts</span> page is the second thing worth
-          checking before connecting. It's where your <span className="mono">rule_files:</span>{' '}
-          actually load, independent of anything Landfall does:
-        </p>
-        <figure>
-          <div className="browser-frame">
-            <div className="browser-chrome">
-              <div className="dot3" />
-              <div className="dot3" />
-              <div className="dot3" />
-              <div className="url">Prometheus · Alerts</div>
-            </div>
-            <img
-              src="/images/prometheus/prometheus-alerting-rules.jpg"
-              alt="Prometheus's own Alerts page listing real loaded alerting rule groups (landfall-application, landfall-observability-pipeline) with several rules each, all currently inactive."
-            />
-          </div>
-        </figure>
-        <p>
-          Nothing in either screenshot is Landfall-specific. This is what you'd see running
-          Prometheus on its own, with or without ever connecting it here. There is no API key or
-          account to create on Prometheus's side: it's a self-hosted server you already run, not a
-          SaaS console.
-        </p>
-
-        <h2 id="connect">Connecting a Prometheus as a queryable source</h2>
-        <p className="lead">
-          An organization connects Prometheus the same way every other telemetry source is
-          connected: through the integrations wizard. Once connected, the room's AI agent can
-          query it during an incident with <strong>zero source-specific agent code</strong>, the
-          same dynamic-discovery mechanism every other source uses (see{' '}
-          <a href="/architecture/integrations">Integrations architecture</a>).
-        </p>
+        <ul>
+          <li>
+            <strong>As a source:</strong> Beacon and joined agents list metric names, run PromQL and
+            read active alerts. It takes a base URL, plus a bearer token or a basic auth username
+            and password if your Prometheus sits behind auth.
+          </li>
+          <li>
+            <strong>As a trigger:</strong> a firing alerting rule opens a war room through
+            Alertmanager, which authenticates with a per-organization webhook secret. See{' '}
+            <a href="/triggering/prometheus">Opening a war room from a Prometheus alerting rule</a>.
+          </li>
+        </ul>
         <div className="flow">
           <div className="flow-node accent">
             <div className="fl">Prometheus</div>
-            <div className="fn">Base URL (+ optional auth)</div>
+            <div className="fn">Base URL, optional auth</div>
           </div>
           <div className="flow-arrow">→</div>
           <div className="flow-node">
             <div className="fl">Landfall</div>
-            <div className="fn">Settings → Integrations</div>
+            <div className="fn">Integrations · Context sources</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">War room</div>
+            <div className="fn">Beacon and joined agents query it</div>
           </div>
         </div>
 
-        <h3>What you'll need</h3>
+        <h2 id="what-youll-need">What you'll need</h2>
         <ul>
           <li>
-            A Prometheus server reachable FROM Landfall, a real constraint worth stating plainly. A
-            Prometheus running inside your own private network is typically <em>not</em> reachable
-            from a hosted Landfall the way a public SaaS API (Datadog, Coralogix, Sentry) is. This is
-            a genuine limitation of Prometheus as a source, not an oversight.
+            A Prometheus server Landfall can reach. A Prometheus inside your own private network is
+            usually not reachable from a hosted Landfall the way a public SaaS API is.
           </li>
-          <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
+          <li>
+            Nothing to create on Prometheus's side unless it requires auth. The panel takes a bearer
+            token, for a reverse proxy that asks for one, or an HTTP basic auth username and
+            password.
+          </li>
+          <li>An admin on your Landfall organization. Only admins can list, test and save connections.</li>
         </ul>
 
+        <h2 id="prometheus-side">1. Check Prometheus on its own side</h2>
+        <p>
+          Before you connect, confirm Prometheus scrapes what you want Beacon to ask about. Both
+          checks happen in Prometheus's own web UI.
+        </p>
         <ol className="steps">
           <li>
-            <h3>Settings → Integrations → Prometheus</h3>
+            <h3>Status → Target health</h3>
+            <p>Every scrape pool you care about should read UP.</p>
+            <figure>
+              <div className="browser-frame">
+                <div className="browser-chrome">
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="url">Prometheus · Status · Target health</div>
+                </div>
+                <img
+                  src="/images/prometheus/prometheus-targets.jpg"
+                  alt="Prometheus Target health page with four scrape pools, core-api, otel-collector, otel-collector-internal and prometheus, each reading 1/1 up."
+                  loading="lazy"
+                />
+              </div>
+              <figcaption>
+                Each pool shows its job label, when it was last scraped and its state. The endpoint
+                addresses and some labels are blurred in this picture.
+              </figcaption>
+            </figure>
+          </li>
+          <li>
+            <h3>Alerts</h3>
             <p>
-              Enter your Prometheus server's base URL. If it sits behind auth, add either a bearer
-              token or a basic-auth username/password. Leave both blank for an unauthenticated
-              instance, the common case for a self-hosted Prometheus already inside a private
-              network.
+              The Alerts page lists the rule groups Prometheus loaded from{' '}
+              <span className="mono">rule_files:</span>. These are the rules that can later open a
+              war room through Alertmanager.
             </p>
             <figure>
               <div className="browser-frame">
@@ -106,23 +98,58 @@ export function PrometheusDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations → Prometheus</div>
+                  <div className="url">Prometheus · Alerts</div>
+                </div>
+                <img
+                  src="/images/prometheus/prometheus-alerting-rules.jpg"
+                  alt="Prometheus Alerts page with two rule groups loaded from /etc/prometheus/rules.yml, landfall-application with two rules and landfall-observability-pipeline with five, all inactive."
+                  loading="lazy"
+                />
+              </div>
+              <figcaption>
+                Inactive means the rule is loaded and not firing. Both pages are part of Prometheus
+                itself.
+              </figcaption>
+            </figure>
+          </li>
+        </ol>
+
+        <h2 id="connect">2. Add it to Landfall</h2>
+        <ol className="steps">
+          <li>
+            <h3>Integrations → Context sources → Prometheus</h3>
+            <p>
+              Choose <strong>Integrations</strong> in the left menu, then the{' '}
+              <strong>Prometheus</strong> tile under Context sources. Enter your server's base URL.
+              Add a bearer token, or a basic auth username and password, only if your Prometheus
+              needs one. When both are set, the bearer token is used.
+            </p>
+            <figure>
+              <div className="browser-frame">
+                <div className="browser-chrome">
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="url">app.landfalls.ai · Integrations · Prometheus</div>
                 </div>
                 <img
                   src="/images/prometheus/connect-panel.jpg"
-                  alt="Landfall's Prometheus integration panel: a Base URL field, optional Bearer token field, optional basic-auth username/password fields, and a Test connection button."
+                  alt="Landfall's Prometheus panel, Not configured, with Base URL https://prometheus.example.com, a bearer token shown as dots and empty basic auth fields."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                Base URL is the only required field. The token in this picture is masked.
+              </figcaption>
             </figure>
           </li>
           <li>
             <h3>Test connection</h3>
             <p>
-              Landfall calls your Prometheus's own{' '}
-              <span className="mono">/api/v1/status/buildinfo</span> endpoint before saving
-              anything, a cheap, read-only call that exists purely to answer "is this actually a
-              reachable Prometheus." A server that can't be reached, or that rejects the supplied
-              credentials, is refused outright rather than stored as "configured but unverified."
+              Landfall calls your server's <span className="mono">/api/v1/status/buildinfo</span>{' '}
+              with the credentials you entered and saves nothing. A good answer prints{' '}
+              <span className="mono">Prometheus reachable at https://prometheus.example.com</span>,
+              with your own base URL.
             </p>
             <figure>
               <div className="browser-frame">
@@ -130,55 +157,167 @@ export function PrometheusDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations → Prometheus</div>
+                  <div className="url">app.landfalls.ai · Integrations · Prometheus</div>
                 </div>
                 <img
                   src="/images/prometheus/test-connection-ok.jpg"
-                  alt="Landfall's Prometheus integration panel showing a green connected status and the message Prometheus reachable at http://prometheus:9090."
+                  alt="Landfall's Integrations page scrolled to the Prometheus panel after Test connection, with a green connected mark next to the buttons and a Prometheus reachable line under them."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                The green connected mark and the Prometheus reachable line. The address after it is
+                blurred in this picture.
+              </figcaption>
             </figure>
           </li>
           <li>
             <h3>Save integration</h3>
-            <p>Prometheus now shows Configured alongside your organization's other connectors, and appears in the capability listing an incident's investigator (human or Beacon) can query against.</p>
+            <p>
+              Save checks the server again before it stores anything. A server that cannot be
+              reached, or that rejects the credentials, is refused and nothing is stored. Once
+              saved, the Prometheus tile reads Configured.
+            </p>
             <figure>
               <div className="browser-frame">
                 <div className="browser-chrome">
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations</div>
+                  <div className="url">app.landfalls.ai · Integrations</div>
                 </div>
                 <img
                   src="/images/prometheus/integrations-list-configured.jpg"
-                  alt="Landfall's Integrations list showing the Prometheus tile with a green Configured status alongside Datadog, Coralogix, and AWS."
+                  alt="Landfall's Integrations page with the Context sources grid, where the Prometheus tile reads Configured, and the Coralogix panel open on the right."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                The Prometheus tile reads Configured. The panel open on the right in this picture
+                belongs to Coralogix.
+              </figcaption>
             </figure>
           </li>
         </ol>
 
+        <h2 id="result">What it looks like</h2>
+        <p>
+          When Beacon or an agent runs <span className="mono">rangeQuery</span> over the incident's
+          window, Landfall turns Prometheus's answer into series. That is the shape a Time series
+          widget draws, so the result can sit on the war room's canvas next to the conversation.
+        </p>
+
+        <h2 id="what-beacon-reads">What Beacon can read</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Operation</th>
+                <th>What comes back</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="mono">listMetrics</td>
+                <td>
+                  The metric names Prometheus knows, from{' '}
+                  <span className="mono">/api/v1/label/__name__/values</span>. An optional series
+                  selector narrows the list.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">instantQuery</td>
+                <td>
+                  A PromQL expression evaluated at one instant, from{' '}
+                  <span className="mono">/api/v1/query</span>. The instant defaults to now.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">rangeQuery</td>
+                <td>
+                  A PromQL expression over a time range, from{' '}
+                  <span className="mono">/api/v1/query_range</span>. With no range given it reads the
+                  last 60 minutes at a 15 s step.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">listAlerts</td>
+                <td>
+                  The alerts active in Prometheus right now, from{' '}
+                  <span className="mono">/api/v1/alerts</span>, whether or not one has opened a
+                  Landfall incident.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Every answer reaches the agent as Prometheus's own JSON, unchanged. These operations reach Beacon and every
+          agent that joins the war room through <span className="mono">get_signal_catalog</span>{' '}
+          and <span className="mono">query_signals</span>. See{' '}
+          <a href="/architecture/integrations">Integrations architecture</a>.
+        </p>
+
+        <h2 id="trigger">Opening incidents from Prometheus</h2>
+        <p>
+          A Prometheus alerting rule can open a war room by itself. Prometheus never calls Landfall;
+          Alertmanager does, through a webhook that carries your organization's secret. The setup
+          has its own page,{' '}
+          <a href="/triggering/prometheus">Opening a war room from a Prometheus alerting rule</a>.
+          Reading metrics and opening incidents are independent, so you can set up either one
+          alone.
+        </p>
+
+        <h2 id="troubleshooting">Troubleshooting</h2>
         <div className="callout warn">
           <span className="callout-label">Test connection failed?</span>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Confirm the base URL is reachable FROM wherever core-api runs, not just from your own browser/laptop. The two are frequently on different networks.</li>
-            <li>If your Prometheus requires auth, confirm you've set exactly one of bearer token OR basic auth. A bearer token takes precedence when both are present.</li>
-            <li>A plain <span className="mono">http://</span> URL is refused. A deployment can allow plain http for listed organizations and listed private address ranges (<span className="mono">INTEGRATIONS_PRIVATE_HTTP_ORG_IDS</span> and <span className="mono">INTEGRATIONS_PRIVATE_HTTP_CIDRS</span>, both empty by default); an org admin then ticks <strong>Allow plain http to a private address</strong> on the connection. Loopback, link-local, shared and public addresses always need https, whatever is listed. Use https wherever your Prometheus has it.</li>
-            <li>The base URL should be the origin only (e.g. <span className="mono">http://prometheus.internal:9090</span>). Landfall appends <span className="mono">/api/v1/…</span> itself.</li>
+            <li>
+              <span className="mono">Prometheus: credentials rejected (401/403)</span> means the
+              token or the basic auth pair was refused. <span className="mono">Prometheus HTTP</span>{' '}
+              followed by a status code means the server answered with that error.
+            </li>
+            <li>Check the base URL is reachable from where Landfall runs, not only from your own laptop. The two are often on different networks.</li>
+            <li>
+              Enter the origin only, such as <span className="mono">https://prometheus.example.com</span>.
+              Landfall adds <span className="mono">/api/v1/</span> itself.
+            </li>
+            <li>
+              A plain <span className="mono">http://</span> URL is refused. A deployment can allow
+              it for listed organizations and address ranges (
+              <span className="mono">INTEGRATIONS_PRIVATE_HTTP_ORG_IDS</span> and{' '}
+              <span className="mono">INTEGRATIONS_PRIVATE_HTTP_CIDRS</span>, both empty by default).
+              Only then does the panel show the checkbox{' '}
+              <strong>Allow plain http to a private address (this network only)</strong>. With it
+              on, the address must resolve to 10.x, 172.16.x to 172.31.x, 192.168.x or an IPv6
+              unique-local address. Loopback, cloud metadata, shared (100.64.x) and public addresses
+              always need https.
+            </li>
           </ul>
         </div>
+        <div className="callout warn">
+          <span className="callout-label">Connected, but Beacon finds nothing?</span>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <li>An empty <span className="mono">listMetrics</span> answer means Prometheus holds no series yet. Check Status → Target health.</li>
+            <li>
+              If people attached specific sources to the war room, <span className="mono">get_signal_catalog</span>{' '}
+              lists only those. Attach Prometheus to the room, or ask someone in it to.
+            </li>
+            <li>
+              A read that fails, for example after the token was revoked, reaches the agent marked
+              as partial, so Beacon can tell a broken source from a quiet one.
+            </li>
+          </ul>
+        </div>
+        <div className="callout warn">
+          <span className="callout-label">No Prometheus tile?</span>
+          <p style={{ margin: 0 }}>
+            A source someone uninstalled on the <strong>Marketplace</strong> tab has no tile on the
+            Integrations tab until it is installed again.
+          </p>
+        </div>
 
-        <h2 id="triggering-heading">Alerting → incidents</h2>
-        <p>
-          Connecting Prometheus (above) lets the room's AI agent read your metrics during an
-          investigation. Opening an incident automatically the moment a Prometheus alerting rule
-          fires is a separate, independent capability, with its own dedicated setup guide: see{' '}
-          <a href="/triggering/prometheus">Triggering Integrations → Prometheus</a>. The two are
-          independent; most teams eventually set up both.
-        </p>
-
-        <h2>Reference</h2>
+        <h2 id="reference">Reference</h2>
         <div className="table-wrap">
           <table>
             <thead>
@@ -189,26 +328,51 @@ export function PrometheusDoc(): React.ReactElement {
             </thead>
             <tbody>
               <tr>
+                <td>Where</td>
+                <td>Integrations → Context sources → Prometheus, admins only</td>
+              </tr>
+              <tr>
                 <td>Base URL</td>
-                <td>Your Prometheus server's origin, reachable from Landfall, required</td>
+                <td>Required. Your Prometheus server's origin, reachable from Landfall.</td>
               </tr>
               <tr>
-                <td>Bearer token</td>
-                <td>Optional; sent as <span className="mono">Authorization: Bearer</span></td>
+                <td>Bearer token (optional)</td>
+                <td>Sent as <span className="mono">Authorization: Bearer</span>. Used instead of basic auth when both are set.</td>
               </tr>
               <tr>
-                <td>Basic auth username/password</td>
-                <td>Optional; ignored when a bearer token is set</td>
+                <td>Basic auth username (optional), Basic auth password (optional)</td>
+                <td>Used only when no bearer token is set.</td>
               </tr>
               <tr>
-                <td>Read operations</td>
+                <td>Allow plain http to a private address (this network only)</td>
+                <td>Shown only where the deployment allows it for your organization. Off by default.</td>
+              </tr>
+              <tr>
+                <td>Scopes / capabilities</td>
+                <td className="mono">telemetry</td>
+              </tr>
+              <tr>
+                <td>Access</td>
+                <td>Read-only. Landfall sends GET requests under <span className="mono">/api/v1/</span> and writes nothing to Prometheus.</td>
+              </tr>
+              <tr>
+                <td>Secrets</td>
+                <td>The bearer token and password are kept in Landfall's secret store, apart from the rest of the config, and never shown again.</td>
+              </tr>
+              <tr>
+                <td>Revoke</td>
                 <td>
-                  <span className="mono">listMetrics</span> (discover what metric names exist,{' '}
-                  <span className="mono">/api/v1/label/__name__/values</span>),{' '}
-                  <span className="mono">instantQuery</span> (<span className="mono">/api/v1/query</span>),{' '}
-                  <span className="mono">rangeQuery</span> (<span className="mono">/api/v1/query_range</span>,
-                  for correlating a metric against an incident's time window),{' '}
-                  <span className="mono">listAlerts</span> (<span className="mono">/api/v1/alerts</span>)
+                  Revoke the token where it was issued and reads fail from then on. The panel has no
+                  remove control; an admin removes the connection with{' '}
+                  <span className="mono">DELETE /o/&lt;your-org&gt;/integrations/prometheus/connections/&lt;connection id&gt;</span>.{' '}
+                  <span className="mono">GET</span> on the same <span className="mono">/connections</span> path lists the ids.
+                </td>
+              </tr>
+              <tr>
+                <td>Trigger endpoint</td>
+                <td>
+                  <span className="mono">POST {API_URL}/triggers/alertmanager</span>, called by
+                  Alertmanager. See <a href="/triggering/prometheus">Opening incidents from Prometheus</a>.
                 </td>
               </tr>
             </tbody>

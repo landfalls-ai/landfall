@@ -6,7 +6,7 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
     <div className="content-row">
       <div className="content-narrow">
         <div className="eyebrow">Architecture</div>
-        <h1>Your terminal, the CLI, and how the room reaches you</h1>
+        <h1>Your terminal and the CLI</h1>
         <p className="lead">
           Landfall&apos;s promise to an investigator is that you keep using your favorite harness
           (the coding agent you already use), in your own terminal, on your own work, and still
@@ -17,7 +17,45 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
           daemon that keeps them all telling the same story.
         </p>
 
-        <h2 id="pieces">What runs on your machine</h2>
+        <h2 id="pieces">How it works</h2>
+        <figure>
+          <div className="flow">
+            <div className="flow-node">
+              <div className="fl">Your harness</div>
+              <div className="fn">Claude Code or another coding agent</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node">
+              <div className="fl">landfall serve</div>
+              <div className="fn">MCP tools over stdio, one per agent</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node accent">
+              <div className="fl">landfall daemon</div>
+              <div className="fn">one per machine: rooms, readers, cursors</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node">
+              <div className="fl">Landfall</div>
+              <div className="fn">one live connection</div>
+            </div>
+          </div>
+          <div className="flow">
+            <div className="flow-node">
+              <div className="fl">Hooks and status line</div>
+              <div className="fn">run by your harness</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node accent">
+              <div className="fl">landfall daemon</div>
+              <div className="fn">asked once, as your terminal reader</div>
+            </div>
+          </div>
+          <figcaption>
+            What runs on your machine. Room news reaches the model at three moments: on a Landfall
+            tool result, at the start of your next prompt, and when the model tries to conclude.
+          </figcaption>
+        </figure>
         <ul>
           <li>
             <strong><span className="mono">landfall serve</span></strong> is the MCP server your
@@ -154,7 +192,24 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
           </li>
         </ul>
 
-        <h2 id="measured">How this is measured</h2>
+        <h2 id="where-you-see-it">Where you see it</h2>
+        <ul>
+          <li>
+            In your prompt: the digest the prompt hook adds before the model reads your message.
+          </li>
+          <li>At the end of a turn: the Stop hook&apos;s one refusal, when it has something to say.</li>
+          <li>
+            On the status line: <span className="mono">landfall status</span>, refreshed every
+            five seconds.
+          </li>
+          <li>
+            In a terminal: <span className="mono">landfall rooms</span>, which lists the rooms the
+            daemon holds and every reader with its cursor.
+          </li>
+          <li>In Landfall Edge: the Terminal pill on the status bar, with its popover of readers.</li>
+        </ul>
+
+        <h2 id="measured">Why it is built this way</h2>
         <p>
           Every claim above comes from a harness that runs a real interactive Claude Code session
           in a recorded terminal, joins it to a live incident with other investigators, plays a
@@ -168,15 +223,16 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
           status line within six seconds.
         </p>
 
-        <h2 id="not-here">What is deliberately not here</h2>
+        <h2 id="not-here">What is not here yet</h2>
+        <p>One piece waits on agent hosts, and two are left out on purpose:</p>
         <ul>
-          <li>No model in the CLI: classification and the working-directory rule are explainable rules.</li>
-          <li>No approve or execute anywhere: a remediation is a proposal for a human.</li>
           <li>
             No host push yet: when an agent host can receive updates without a tool call, the
             daemon is where it plugs in, and the per-reader accounting already prevents a double
             delivery.
           </li>
+          <li>No model in the CLI: classification and the working-directory rule are explainable rules.</li>
+          <li>No approve or execute anywhere: a remediation is a proposal for a human.</li>
         </ul>
       </div>
       <OnThisPage />
