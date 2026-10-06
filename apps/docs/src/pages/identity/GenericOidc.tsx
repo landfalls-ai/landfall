@@ -39,8 +39,8 @@ export function GenericOidcDoc(): React.ReactElement {
           </li>
           <li>
             Single sign-on enabled for your organization for Part 1, and SCIM provisioning enabled
-            for Part 2. Where a feature is not enabled, Landfall says it is available on a paid
-            plan: the SCIM provisioning panel says so when it opens, and Validate and save says so
+            for Part 2. Where a feature is not enabled for your organization, Landfall says
+            so: the SCIM provisioning panel says so when it opens, and Validate and save says so
             for single sign-on.
           </li>
         </ul>

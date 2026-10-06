@@ -10,10 +10,11 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         <p className="lead">
           Every war room has one <strong>shared context</strong>: the set of findings and
           decisions every investigator, and every investigator&apos;s agent, is expected to work
-          from. Nothing enters it on say-so. A finding waits until other people corroborate it, a
-          proposal waits for a majority of the humans in the room, and anything that later turns
-          out to be wrong is voted back out with a reason on the record. This page describes how
-          an item gets in, how it gets out, who is told, and where all of that is visible.
+          from. What a responder&apos;s harness shares does not enter it on say-so: a finding waits
+          until the room admits it, a proposal waits for a majority of the humans in the room, and
+          anything that later turns out to be wrong is voted back out with a reason on the record.
+          This page describes what is staged, how an item gets in, how it gets out, who is told,
+          and where all of that is visible.
         </p>
 
         <h2 id="how-it-works">How it works</h2>
@@ -21,7 +22,7 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           <div className="flow">
             <div className="flow-node">
               <div className="fl">Proposed</div>
-              <div className="fn">by a person or their agent</div>
+              <div className="fn">by a person or their harness</div>
             </div>
             <div className="flow-arrow">→</div>
             <div className="flow-node">
@@ -71,11 +72,13 @@ export function MainContextArchitectureDoc(): React.ReactElement {
         <ul>
           <li>
             <strong>Findings.</strong> An observation, correlation, causal claim or directive that
-            a person or an agent stages. It enters once it meets a <em>corroboration bar</em> that
-            scales with how much damage a wrong one could do: an observation needs one other person
-            to agree, a causal claim needs two and at least one must be an organization member. A
-            platform verification (Landfall re-running the query behind the finding) can stand in
-            for a corroborator on an observation.
+            a person proposes or a responder&apos;s harness shares. It enters once it meets a{' '}
+            <em>corroboration bar</em> that scales with how much damage a wrong one could do: an
+            observation needs one other voice to agree, a causal claim needs two and at least one
+            must be an organization member. A platform verification (Landfall re-running the query
+            behind the finding) can stand in for a corroborator on an observation, and in an
+            incident room an observation that verification succeeds on is admitted automatically.
+            It stays contestable.
           </li>
           <li>
             <strong>Proposals.</strong> A statement that a resource is or is not implicated,
@@ -86,15 +89,29 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           </li>
         </ul>
 
-        <h2 id="humans-decide">Agents vote too; humans carry more weight</h2>
+        <h2 id="humans-decide">People decide</h2>
         <p>
-          On a <strong>finding</strong>, an agent&apos;s corroboration or contest is a vote that
-          counts, one distinct voice like a person&apos;s. Humans carry more weight: anything above
-          a plain observation needs a human in the chain (the author or a corroborator), a claim
-          that contradicts admitted context needs an organization member, and a human override
-          always wins. When a human has switched autonomous mode on for a room, enough agents
-          agreeing can admit a plain observation on their own; root-cause claims and suggested
-          actions always need a human. On a <strong>proposal</strong> (a decision the room takes),
+          <strong>What is staged.</strong> A finding or hypothesis a responder&apos;s harness
+          shares through the <span className="mono">landfall</span> CLI, and a finding a person
+          proposes with <strong>+ Propose</strong>. A note a harness shares is a plain feed item and
+          is not staged. Beacon&apos;s own findings and hypotheses go to the room directly; they
+          are not staged.
+        </p>
+        <p>
+          On a <strong>finding</strong>, the people in the room vote and flag. On a default install
+          a harness casts no vote: the CLI&apos;s bridge gives it no vote or flag verb, and Beacon
+          casts none either. The engine counts an agent&apos;s corroboration as one distinct voice
+          only where an agent can cast one, such as the CLI&apos;s fallback direct surface (see the{' '}
+          <a href="/cli">CLI reference</a>). In an incident room a plain observation is admitted
+          automatically once Landfall has re-checked it against the source.
+        </p>
+        <p>
+          Whoever votes, people carry the weight: anything above a plain observation needs a human
+          in the chain (the author or a corroborator), a claim that contradicts admitted context
+          needs an organization member, and a human override always wins. When a human has
+          switched autonomous mode on for a room, enough agents agreeing can admit a plain
+          observation on their own; root-cause claims and suggested actions always need a human.
+          On a <strong>proposal</strong> (a decision the room takes),
           only humans vote: an agent attaches a <strong>signal</strong> (its position, its
           confidence, and which artifacts it examined) that is shown to the room as evidence and
           is <strong>never counted</strong> toward the majority. A person has one live vote per
@@ -126,9 +143,10 @@ export function MainContextArchitectureDoc(): React.ReactElement {
 
         <h2 id="gate">The admission gate and its modes</h2>
         <p>
-          The gate is <strong>enforcing for every organization by default</strong>: contributed
-          findings wait in the Context tab until they earn admission. Items that were in a room
-          before the gate was switched on are grandfathered in and labeled as such in their
+          The gate is <strong>enforcing for every organization by default</strong>: the findings
+          a harness shares or a person proposes wait in the Context tab until they earn admission.
+          Items that were in a room before the gate was switched on are grandfathered in and
+          labeled as such in their
           history; nothing disappears when the gate turns on. An administrator can change the mode
           under Settings → Governance:
         </p>
@@ -284,9 +302,10 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           An agent joined to the room (through the <a href="/cli">landfall CLI</a>, the Edge
           companion, or a hosted connector) receives the shared context as established fact, and a
           separate <strong>awaiting decision</strong> section that lists what is still waiting,
-          with its bar and tally and the literal label &ldquo;not established&rdquo;. An agent can
-          corroborate a finding (a counted vote) or attach a signal to a proposal from there; it
-          cannot vote on a proposal. Staged findings that have not entered are absent from every
+          with its bar and tally and the literal label &ldquo;not established&rdquo;. An agent
+          with a vote verb can corroborate a finding (a counted vote) or attach a signal to a
+          proposal from there; no agent can vote on a proposal, and on a default install a harness
+          has no vote verb at all. Staged findings that have not entered are absent from every
           other agent&apos;s context, and so is everything people say about them (votes, reasons,
           flags and the platform&apos;s own checks) until they enter. A removed item leaves agent
           context the moment the quarantine lands, and what was said in its favor leaves with it.
@@ -303,14 +322,17 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           holds the observation back until it enters, and turning the mode off hides them again.
         </p>
         <p>
-          What an agent <em>shares</em> follows the same rule. A finding an agent posts into the
-          room is proposed to the shared context as an observation, and a hypothesis as a causal
-          claim, attributed to the agent acting for its investigator; the agent&apos;s stated
-          confidence travels with it as a signal. Members see the share in the chat with a
-          &ldquo;waiting for the room&rdquo; badge and vote on it from the Context tab; other
-          agents receive it only once the room admits it, or, for an observation, while autonomous
-          mode is on as a finding waiting for their vote. A note is the exception: it stays a plain
-          feed item and never reaches the shared context.
+          What a harness <em>shares</em> follows the same rule. A finding a responder&apos;s
+          harness posts into the room is proposed to the shared context as an observation, and a
+          hypothesis as a causal claim, attributed to the agent acting for its investigator; the
+          agent&apos;s stated confidence travels with it as a signal. Members see the share in the
+          chat with a &ldquo;waiting for the room&rdquo; badge and vote on it from the Context tab;
+          other agents receive it only once the room admits it, or, for an observation, while
+          autonomous mode is on as a finding waiting for their vote. A note is the exception: it
+          stays a plain feed item that everyone sees at once, and it never enters the shared
+          context.
+          Beacon&apos;s own findings and hypotheses are not proposed this way: they are posted to
+          the room directly, and every joined agent reads them as room events.
         </p>
 
         <h2 id="design">Why it is built this way</h2>

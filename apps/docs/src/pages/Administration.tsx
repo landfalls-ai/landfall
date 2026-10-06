@@ -40,7 +40,7 @@ export function AdministrationDoc(): React.ReactElement {
                 <td>Owner or admin</td>
                 <td>Settings and Your settings</td>
                 <td>
-                  General, Members, Security &amp; SSO, Billing, Maintenance windows, Governance,
+                  General, Members, Security &amp; SSO, Maintenance windows, Governance,
                   Workflows, Beacon, Investigation, Audit log
                 </td>
                 <td>Profile, Connected assistants, API keys</td>
@@ -81,8 +81,8 @@ export function AdministrationDoc(): React.ReactElement {
         </p>
         <h3 id="connected-assistants">Connected assistants</h3>
         <p>
-          The address to add to Claude (mobile or desktop) or the ChatGPT app for a read-only view
-          of your incidents, with a <strong>Copy</strong> control. Each assistant you connected is
+          The address to add to Claude, or another assistant that supports remote MCP connectors,
+          for a read-only view of your incidents, with a <strong>Copy</strong> control. Each assistant you connected is
           listed by the name the app gave itself, with what it can do and when it was last used.{' '}
           <strong>Revoke</strong> disconnects it.
         </p>

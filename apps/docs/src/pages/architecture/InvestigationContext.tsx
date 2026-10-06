@@ -172,7 +172,7 @@ export function InvestigationContextArchitectureDoc(): React.ReactElement {
           incident&rdquo;. It lists each lesson with what happened to it (new, corroborated,
           refined, contested or superseded), counts the architecture assumptions and the
           improvements, and links to the second brain and to this incident&apos;s learning review
-          on its postmortem. The card has no buttons: a person corrects or retires a lesson
+          on its postmortem. The card has no buttons: an admin corrects or retires a lesson
           afterwards, on the second brain&apos;s own page. When nothing new came out of the
           incident, the card says so. Proposal cards from rooms resolved before the second brain
           learned on its own stay in those rooms, read-only.
