@@ -213,6 +213,13 @@ export function ClaudeCode(): React.ReactElement {
           </li>
           <li>A <strong>toast</strong> appears when someone in the room names a person.</li>
           <li>
+            When your agent reads a metric from the room, the band offers{' '}
+            <strong>Chart ready: &lt;metric&gt; · 4: add it to the room</strong>. Pressing{' '}
+            <strong>4</strong> (or typing <span className="mono">/chart</span>) puts that read on
+            your dashboard in the room as a chart, built from the same read, with no model call and
+            no further prompt. Your agent can do the same when you ask it to chart something.
+          </li>
+          <li>
             The room&apos;s status line is pinned under the prompt, and{' '}
             <span className="mono">/room</span> lists everything new without a model call.
           </li>
@@ -228,6 +235,19 @@ export function ClaudeCode(): React.ReactElement {
           <figcaption>
             Alice is not typing. The incident commander&apos;s message reaches her screen as a band
             and a toast, with the keys to act on it; her agent hears it with her next message.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/claude-code/mod-chart-ready.png"
+            alt="Claude Code after the agent read the CloudFront 5xx error rate by region: a table of the regions, then the band line Chart ready: 5xxErrorRate, 4: add it to the room"
+            width="1010"
+            height="764"
+            loading="lazy"
+          />
+          <figcaption>
+            The agent read a metric from the room, so the band offers it as a chart. One key puts it
+            on your dashboard in the room; a toast says it landed.
           </figcaption>
         </figure>
         <p>

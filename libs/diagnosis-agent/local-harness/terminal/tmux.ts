@@ -220,11 +220,20 @@ export class Terminal {
     while (Date.now() < deadline) {
       const pane = this.capture();
       if (pane.includes(TRUST_MARKER)) {
-        this.keys('Down');
-        await sleep(400);
-        this.keys('Enter');
-        this.record('note', 'accepted folder trust dialog');
-        return true;
+        // Enter only once the cursor is on "Yes": pressed while the dialog
+        // was still drawing, Down was lost and Enter chose "No, exit" (a
+        // three-person run lost one person's session that way).
+        for (let i = 0; i < 6; i += 1) {
+          const cursor = this.capture().split('\n').find((l) => l.includes('❯')) ?? '';
+          if (cursor.includes(TRUST_MARKER)) {
+            this.keys('Enter');
+            this.record('note', 'accepted folder trust dialog');
+            return true;
+          }
+          this.keys('Down');
+          await sleep(600);
+        }
+        throw new Error('the folder trust dialog never put its cursor on "Yes, I trust this folder"');
       }
       if (tail(pane).includes('❯') && !pane.includes('Accessing workspace')) return false;
       await sleep(500);
@@ -288,6 +297,9 @@ export class Terminal {
     while (Date.now() < deadline) {
       if (!this.alive()) return 'gone';
       const pane = this.capture();
+      // The agent exited (asciinema prints this once its command ends): the
+      // shell prompt left behind is not the agent's prompt.
+      if (pane.includes('RECORDING_ENDED')) return 'gone';
       if (this.dismissHostDialog(pane)) {
         calm = 0;
         await sleep(1_000);

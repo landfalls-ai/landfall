@@ -132,6 +132,17 @@ marketplace) when `claude --version` is 2.1.287 or later.
 | delivery | `prompt.submit` | runs `landfall hooks user-prompt-submit --from-mod` on the person's message and attaches its answer as context only Claude reads, so section 3's rules hold unchanged |
 | one voice | `internal/cli/hookevents.go` `modOwnsEvent` | the mod sets `LANDFALL_MOD`; Claude Code passes it to every settings hook and status line it starts after that, and Landfall's `stop`, `file-changed` and `user-prompt-submit` hooks and `landfall status` then do nothing unless run with `--from-mod`. `pre-tool-use` is unaffected. |
 
+**Widgets without a turn (v0.9.2 to v0.9.5).** When the agent's `query_signals` call returns a
+time series, the band adds `Chart ready: <metric> · 4: add it to the room` (and `/chart`). Pressing
+4 runs a hidden `landfall chart --query <json>`: the room daemon makes the same read with the room's
+own session (its `query` op), the CLI builds a chart widget from it (`narrate.ChartFromSignalRead`,
+the same `readSeries` the summary view uses, so every source the CLI reads can be charted) and
+queues it on the workspace spool, where the session's worker publishes it within seconds. Nobody
+copies points, and there is nothing more to approve. It is a local command rather than an MCP call
+on purpose: Claude Code 2.1.291 puts a plugin's MCP call made from a key press to the permission
+dialog without raising `tool.check` (probed live in v0.9.3 and v0.9.4, where an approval through
+`tool.check` could not hold). Agents chart through `share_with_room` with `fromQuery` when asked.
+
 "Catch up" only drafts a prompt; the person sends it. The mod never submits a prompt and never
 answers a tool call, so the promise in section 1 holds. The settings hooks stay installed: Codex,
 Cursor, an older Claude Code and an organization that sets `allowManagedModsOnly` keep using them.
