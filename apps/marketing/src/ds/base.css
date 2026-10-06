@@ -40,6 +40,17 @@ a {
   text-decoration: none;
 }
 
+/* One visible focus ring for keyboard users everywhere: --signal on the light
+ * grounds (4.55:1 on --horizon), --watch on the dark ones (10.78:1 on
+ * --deep-sea), which landing.css switches per section. */
+:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 3px;
+}
+main:focus {
+  outline: none;
+}
+
 button,
 input,
 textarea,
@@ -85,7 +96,21 @@ svg {
   }
 }
 
-/* CRT scanline texture for dark "sea" surfaces (hero, final CTA). */
+/* Motion is decoration on this page, never information: with
+ * prefers-reduced-motion it all stops (the voyage video's own script does not
+ * start it either). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* CRT scanline texture for dark "sea" surfaces (hero, final CTA). Content that
+ * must sit above it is positioned with z-index 1 (.lf-hero-grid,
+ * .lf-cta-inner); otherwise these stripes paint over the text. */
 .lf-scan::after {
   content: '';
   position: absolute;
