@@ -112,9 +112,10 @@ export function MainContextArchitectureDoc(): React.ReactElement {
           switched autonomous mode on for a room, enough agents agreeing can admit a plain
           observation on their own; root-cause claims and suggested actions always need a human.
           On a <strong>proposal</strong> (a decision the room takes),
-          only humans vote: an agent attaches a <strong>signal</strong> (its position, its
-          confidence, and which artifacts it examined) that is shown to the room as evidence and
-          is <strong>never counted</strong> toward the majority. A person has one live vote per
+          only humans vote. The API lets an agent session attach a <strong>signal</strong> (its
+          position, its confidence, and which artifacts it examined) that is shown to the room as
+          evidence and is <strong>never counted</strong> toward the majority; no{' '}
+          <span className="mono">landfall</span> CLI tool sends one today. A person has one live vote per
           item: voting again replaces the earlier vote rather than adding to it, whether the vote
           came from the room, the Edge panel or a bridged chat workspace.
         </p>
