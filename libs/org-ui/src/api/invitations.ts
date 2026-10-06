@@ -1,5 +1,5 @@
 // Org invitations: list / send / revoke / accept.
-import {  apiBase, fetchJson, fetchVoid, orgPath } from '@landfall/warroom-ui';
+import { apiBase, fetchJson, fetchVoid, orgPath } from '@landfall/warroom-ui';
 import type { Membership, User } from './organizations';
 
 export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
@@ -33,14 +33,26 @@ export async function listInvitations(slug: string): Promise<Invitation[]> {
   return fetchJson(`${orgPath(slug)}/invitations`);
 }
 
+/**
+ * Shown when an invitation is refused for the member limit (HTTP 402) and the
+ * response carries no message of its own. The server sends the same sentence
+ * (`MEMBER_LIMIT_REACHED_MESSAGE` in core-api's invitations service). No plan,
+ * price or upgrade is offered, because none can be bought (operator decision
+ * 2026-10-06, plan language D4).
+ */
+export const MEMBER_LIMIT_REACHED_MESSAGE =
+  'Your organization has reached its member limit. Write to jhonny@landfalls.ai and we will raise it.';
+
+/** The `mapError` `sendInvitation` uses, exported so the 402 fallback is testable. */
+export function invitationErrorMessage(status: number, message: string): string {
+  return status === 402 && message.startsWith('Request failed') ? MEMBER_LIMIT_REACHED_MESSAGE : message;
+}
+
 export async function sendInvitation(slug: string, email: string, role: string): Promise<Invitation> {
   return fetchJson(`${orgPath(slug)}/invitations`, {
     method: 'POST',
     body: { email, role },
-    mapError: (status, message) =>
-      status === 402 && message.startsWith('Request failed')
-        ? "You've reached your plan's seat limit — upgrade to invite more people."
-        : message,
+    mapError: invitationErrorMessage,
   });
 }
 

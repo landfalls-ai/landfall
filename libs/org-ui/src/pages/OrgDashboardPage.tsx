@@ -79,7 +79,6 @@ import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
 import { ChatQuestionGraceConfig } from '../admin/ChatQuestionGraceConfig';
 import { MaintenanceWindowsConfig } from '../admin/MaintenanceWindowsConfig';
 import { BeaconSettings } from '../admin/BeaconSettings';
-import { Billing } from '../billing/Billing';
 import { WorkflowSettings } from '../features/workflows/WorkflowSettings';
 import { handleLinkClick, navigate } from '../host';
 import { PageHeader } from '../features/shared/PageHeader';
@@ -126,12 +125,16 @@ export function coerceTab(requested: string | null | undefined): Tab {
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
-type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows' | 'beacon' | 'instructions' | 'governance' | 'audit' | 'maintenance-windows';
+type SettingsSection = 'general' | 'members' | 'security' | 'workflows' | 'beacon' | 'instructions' | 'governance' | 'audit' | 'maintenance-windows';
 const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
   { id: 'security', label: 'Security & SSO' },
-  { id: 'billing', label: 'Billing' },
+  // 2026-10-06 (operator decision, plan language D4): no Billing entry. It
+  // offered a self-serve plan switch with no price behind it, which nobody can
+  // buy. The component (`billing/Billing.tsx`) and the billing routes are kept;
+  // only this entry and its render line are gone, so `&section=billing` now
+  // lands on General like any unknown section.
   // specs/20260910-222116-maintenance-suppression-windows (epic #201, S2): a section of this
   // existing settings tab, not a page of its own — the same mechanism every other admin config
   // surface on this page uses.
@@ -698,7 +701,6 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                     <Invitations slug={slug} />
                   ))}
                 {settingsSection === 'security' && <SecurityPanel slug={slug} />}
-                {settingsSection === 'billing' && <Billing slug={slug} />}
                 {settingsSection === 'workflows' && <WorkflowSettings slug={slug} />}
                 {settingsSection === 'beacon' && <BeaconSettings slug={slug} />}
                 {settingsSection === 'instructions' && <InstructionsSettings slug={slug} isAdmin />}

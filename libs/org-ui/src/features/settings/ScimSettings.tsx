@@ -27,6 +27,15 @@ import {
 } from '../../api/scim';
 import { humanizeApiError } from '../org/apiErrors';
 
+/**
+ * Shown when the organization's plan does not carry SCIM. 2026-10-06 (operator
+ * decision, plan language D4): no paid plan can be bought, so the copy names
+ * none; it says SCIM is not on yet and who turns it on. The server's 402 says
+ * the same (`ENTITLEMENT_MESSAGES.scim` in core-api's entitlements guard).
+ */
+export const SCIM_NOT_TURNED_ON =
+  'SCIM user provisioning is not turned on for your organization yet. Any existing provisioning keeps working. Write to jhonny@landfalls.ai to turn it on.';
+
 interface Props {
   slug: string;
 }
@@ -155,10 +164,7 @@ export function ScimSettings({ slug }: Props): React.ReactElement {
     return (
       <section className="card" data-testid="scim-entitlement-unavailable">
         <h2>SCIM provisioning</h2>
-        <p className="muted small">
-          SCIM user provisioning is available on a paid plan. Any existing provisioning continues
-          to work; upgrade to change this configuration.
-        </p>
+        <p className="muted small">{SCIM_NOT_TURNED_ON}</p>
       </section>
     );
   }

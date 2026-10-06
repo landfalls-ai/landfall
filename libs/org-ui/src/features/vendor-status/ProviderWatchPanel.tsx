@@ -11,6 +11,15 @@ import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { useVendorStatusProviders } from './useVendorStatus';
 import type { VendorStatusProvider, VendorStatusProviderView } from '../../api';
 
+/**
+ * Shown on a provider row the organization is not entitled to watch.
+ * 2026-10-06 (operator decision, plan language D4): no paid plan can be
+ * bought, so the copy names none; it says the watch is not on yet and who
+ * turns it on.
+ */
+export const VENDOR_STATUS_WATCH_NOT_TURNED_ON =
+  'Vendor Status Watch is not turned on for your organization yet. Write to jhonny@landfalls.ai to turn it on.';
+
 function HealthBadge({ health }: { health: VendorStatusProviderView['health'] }): React.ReactElement {
   // FR-003: a watch that has gone blind MUST NOT appear healthy.
   if (health.blindSince) {
@@ -56,7 +65,7 @@ function ProviderRow({
         <HealthBadge health={view.health} />
       </div>
       {!view.entitled ? (
-        <span style={{ color: 'var(--muted, #888)' }}>Upgrade your plan to enable this watch.</span>
+        <span style={{ color: 'var(--muted, #888)' }}>{VENDOR_STATUS_WATCH_NOT_TURNED_ON}</span>
       ) : (
         <>
           <select value={responseLevel} onChange={(e) => setResponseLevel(e.target.value as 'notify' | 'auto-incident')}>
