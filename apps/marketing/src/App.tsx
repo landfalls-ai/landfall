@@ -30,9 +30,10 @@ import grandbo from './assets/figures-catalogue/grandbo.svg';
  * `problem` was added when the page was reordered to lead with the problem. The
  * section existed before but carried no `id`, so the one section the page's own
  * meta description promises was the one section the funnel could not see.
- * `vetting` (the admission gate) and `pricing` were added 2026-09-27 for the
- * same reason. */
-const SECTION_IDS: LandingSection[] = ['hero', 'problem', 'voyage', 'vetting', 'features', 'pricing', 'cta'];
+ * `vetting` (the admission gate) was added 2026-09-27 for the same reason.
+ * `pricing` was added the same day and removed on 2026-10-06 with the pricing
+ * section, because the pricing model is not decided yet. */
+const SECTION_IDS: LandingSection[] = ['hero', 'problem', 'voyage', 'vetting', 'features', 'cta'];
 
 /**
  * `APP_URL?start=create` — carries the visitor's intent across the CTA so
@@ -243,7 +244,6 @@ export function App(): React.ReactElement {
           <nav className="lf-nav-links">
             <a href="#voyage">How it works</a>
             <a href="#features">Features</a>
-            <a href="#pricing">Pricing</a>
             <a href={DOCS_URL}>Docs</a>
             <a href={DISCORD_URL} target="_blank" rel="noreferrer">
               Discord
@@ -284,9 +284,6 @@ export function App(): React.ReactElement {
               </a>
               <a href="#features" onClick={() => setMenuOpen(false)}>
                 Features
-              </a>
-              <a href="#pricing" onClick={() => setMenuOpen(false)}>
-                Pricing
               </a>
               <a href="#byoa" onClick={() => setMenuOpen(false)}>
                 Bring your own agent
@@ -686,53 +683,6 @@ export function App(): React.ReactElement {
           </div>
         </section>
 
-        {/* ---- Pricing ----
-            Free for any individual responder: the CLI and joining a room from
-            their favorite harness never cost anything, which is why the
-            SoftwareApplication Offer in index.html stays at price 0. The
-            organization pays for the parts only an organization needs. */}
-        <section className="lf-section" id="pricing">
-          <div className="lf-container">
-            <div className="lf-eyebrow">Pricing</div>
-            <h2 className="lf-h2">Free for the responder. Priced for the organization.</h2>
-            <div className="lf-grid lf-grid-3">
-              <Card raised>
-                <h3 className="lf-card-title">Free</h3>
-                <p className="lf-card-body">
-                  For any individual. Install the landfall CLI and join any war room you are
-                  invited to, from your favorite harness. No credit card.
-                </p>
-              </Card>
-              <Card raised>
-                <h3 className="lf-card-title">Team</h3>
-                <p className="lf-card-body">
-                  $20 per responder per month, billed annually, 10 responders included. Plus an
-                  organization platform fee from $3,000 a year for the admission gate, Grandbo, SSO
-                  and SCIM.
-                </p>
-              </Card>
-              <Card raised>
-                <h3 className="lf-card-title">Startups</h3>
-                <p className="lf-card-body">
-                  Under 25 people: 50% off Team. Enterprise and self-hosted: talk to us.
-                </p>
-              </Card>
-            </div>
-            <p className="lf-intro lf-vet-note">
-              Runs alongside PagerDuty, incident.io on-call, or your Opsgenie-to-JSM move. Landfall is not a pager. Keep the one you have.
-            </p>
-            <div className="lf-hero-cta" style={{ marginTop: 24 }}>
-              <LinkButton
-                href={WALKTHROUGH_MAILTO}
-                variant="primary"
-                onClick={() => onCtaClick('pricing_walkthrough')}
-              >
-                Book a walkthrough
-              </LinkButton>
-            </div>
-          </div>
-        </section>
-
         {/* ---- Bring your own agent (open-source CLI) ---- */}
         <section className="lf-section lf-section--voyage" id="byoa">
           <div className="lf-container lf-byoa-grid">
@@ -822,6 +772,13 @@ export function App(): React.ReactElement {
                 every responder&apos;s favorite harness, and that phase still runs on paste and DM.
                 Your AI SRE hands responders the first direction. Landfall is complementary to it:
                 the room where the humans resolve what comes next.
+              </p>
+              {/* Moved here from the pricing section when it was removed
+                  (2026-10-06): the page's only line about the pager a team
+                  already runs. */}
+              <p className="lf-split-body">
+                Landfall is not a pager. It runs alongside PagerDuty, incident.io or Opsgenie, so
+                keep the one you have. A PagerDuty or Opsgenie alert can open the room.
               </p>
             </div>
           </div>

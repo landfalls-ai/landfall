@@ -46,7 +46,7 @@ export const CONTACT_EMAIL = 'jhonny@landfalls.ai';
 
 /** The design-partner path: a "Book a walkthrough" mailto with a fixed subject,
  * so a reply lands in one thread. Sits next to "Create your organization" in
- * the hero, the pricing section and the final CTA. */
+ * the hero and the final CTA. */
 export const WALKTHROUGH_MAILTO = 'mailto:' + CONTACT_EMAIL + '?subject=' + encodeURIComponent('Landfall walkthrough');
 
 /** Feature 099 (FR-006): the privacy notice must be reachable from every
