@@ -83,7 +83,7 @@ const STAGES = [
     n: '01',
     icon: iconStorm,
     title: 'Triggered',
-    body: 'An alert opens one room with its context. A person can page on-call with its link, and every update to Slack or Teams waits for a person to approve it.',
+    body: "An alert opens one room with its context. A person can page on-call with its link, and no update goes to Slack or Teams without a person's approval.",
   },
   {
     n: '02',
@@ -153,11 +153,11 @@ const FEATURES = [
   },
   {
     title: 'Suggest only',
-    body: 'Landfall never changes your infrastructure or runs a fix: Beacon suggests one, and a person applies it in their own tools. Landfall writes only where you turn writing on: Slack (an incident channel and approved updates), Teams, Telegram and email updates, and, if you enable it, acknowledge, resolve and notes in PagerDuty or Opsgenie.',
+    body: 'Landfall never changes your infrastructure or runs a fix: Beacon suggests one, and a person applies it in their own tools. Landfall writes only where you turn writing on: Slack (an incident channel and approved updates), Teams, Telegram, Buzz and email updates, and, if you enable it, acknowledge, resolve and notes in PagerDuty or Opsgenie.',
   },
   {
     title: 'Your telemetry',
-    body: 'AWS through a read-only role in your own account, no keys handed over, plus Datadog, Coralogix, Grafana, Prometheus, Loki, Azure, GCP, Sentry, GitHub, PagerDuty and Opsgenie. Kubernetes and MySQL through a small read-only agent that only connects out. For security: GuardDuty, Security Hub, AWS WAF and Cortex XDR. Keys you add stay in a secrets manager, and agents and widgets read through a proxy that never hands them one.',
+    body: 'AWS through a read-only role in your own account, no keys handed over, plus Datadog, Coralogix, Grafana, Prometheus, Loki, Azure, GCP, Sentry and GitHub. Kubernetes and MySQL through a small read-only agent that only connects out. For security: GuardDuty, Security Hub, AWS WAF and Cortex XDR. Keys you add stay in a secrets manager, and agents and widgets read through a proxy that never hands them one.',
   },
 ];
 
@@ -459,9 +459,12 @@ export function App(): React.ReactElement {
       <main id="main" tabIndex={-1}>
         {/* ---- Hero ----
             Leads with the problem, then says what Landfall is in one category
-            line, then where the gate applies. The gate sentence names what a
-            harness shares and nothing more: Beacon's own findings are not
-            staged, so the page never says every finding is (review D1). */}
+            line, then where the gate applies. The gate sentence names the
+            findings a harness shares and nothing more: Beacon's own findings
+            are not staged, and neither is a harness's note or widget
+            (edge.service.ts gates only `finding` and `hypothesis`), so the
+            page never says every finding, or everything shared, is (review
+            D1). */}
         <section className="lf-hero lf-scan" id="hero">
           <div className="lf-container lf-hero-grid">
             <div>
@@ -471,8 +474,8 @@ export function App(): React.ReactElement {
               <h1 className="lf-h1">Five channels. Five harnesses. Zero shared context.</h1>
               <p className="lf-lead lf-lead--onDark">
                 The shared context layer for live incidents. Each responder&apos;s favorite harness,
-                the coding agent they already use, joins one war room. What it shares is staged
-                until the room admits it.
+                the coding agent they already use, joins one war room. The findings it shares are
+                staged until the room admits them.
               </p>
               <div className="lf-hero-cta">
                 <LinkButton
@@ -604,14 +607,14 @@ export function App(): React.ReactElement {
               <p className="lf-lead lf-lead--onDark">
                 The open-source <span className="lf-data">landfall</span> CLI wires your favorite
                 harness (Claude Code, Codex CLI, VS Code, Cursor, Claude Desktop, Windsurf) into the
-                war room over MCP, the open protocol coding agents use to connect to tools. What it
-                shares is staged until the room admits it, and it reads what everyone else found.
-                Source code and secrets stay on your machine.
+                war room over MCP, the open protocol coding agents use to connect to tools. The
+                findings it shares are staged until the room admits them, and it reads the
+                room&apos;s shared context. Source code and secrets stay on your machine unless you
+                choose to share them.
               </p>
               <p className="lf-lead lf-lead--onDark">
                 Beacon is the AI agent in every war room. It reads the telemetry you connected and
-                backs each finding with the chart or log behind it. It suggests a fix and never runs
-                one.
+                names the source behind each finding it posts. It suggests a fix and never runs one.
               </p>
               <div className="lf-byoa-links">
                 <LinkButton
@@ -689,9 +692,9 @@ export function App(): React.ReactElement {
               One harness&apos;s guess never becomes everyone&apos;s truth.
             </h2>
             <p className="lf-intro">
-              Findings from people, Beacon and every harness land in one shared context. What a
-              harness shares is staged, and no other agent reasons from it until it is admitted. How
-              sure an agent sounds is shown, never counted.
+              Findings from people, Beacon and every harness land in one shared context. A finding
+              or hypothesis a harness shares is staged, and no other agent reasons from it until it
+              is admitted. How sure an agent sounds is shown, never counted.
             </p>
             <div className="lf-grid lf-grid-3">
               {VETTING_STEPS.map((v) => (

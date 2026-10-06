@@ -198,6 +198,26 @@ describe('scrubEvent: the before_send hook', () => {
     expect(out?.$set_once).toEqual({ first_seen: 'kept' });
   });
 
+  it('scrubs a $set and $set_once nested in the properties (the SDK\'s own $set event shape)', () => {
+    const out = scrubEvent({
+      ...base,
+      event: '$set',
+      properties: {
+        $set: { $current_url: 'https://landfalls.ai/?gclid=1', gclid: 'abc', keep_me: 'x' },
+        $set_once: {
+          $initial_referrer: 'https://www.linkedin.com/feed/',
+          $initial_fbclid: 'abc',
+          kept: true,
+        },
+        $raw_user_agent: 'Mozilla/5.0',
+      },
+    });
+    expect(out?.properties).toEqual({
+      $set: { keep_me: 'x' },
+      $set_once: { kept: true },
+    });
+  });
+
   it('does not mutate the event it is given', () => {
     const event = { ...base, properties: { route: '/', $current_url: 'https://x' } };
     scrubEvent(event);

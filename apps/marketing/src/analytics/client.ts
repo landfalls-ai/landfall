@@ -99,15 +99,38 @@ function scrubProperties<T extends Record<string, unknown> | undefined>(props: T
   return out as T;
 }
 
+/** True for a plain object (not null, not an array). */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** `scrubProperties`, plus the same scrub one level down inside a `$set` or
+ * `$set_once` object carried IN the properties. posthog-js puts them there
+ * itself for a `$set` event (`setPersonProperties` captures
+ * `'$set', { $set, $set_once }`), so the top-level fields alone are not the
+ * whole surface. Nothing on this site calls that, but apps/web mirrors this
+ * file and does identify people. */
+function scrubEventProperties<T extends Record<string, unknown> | undefined>(props: T): T {
+  const out = scrubProperties(props);
+  if (!out) return out;
+  const record = out as Record<string, unknown>;
+  for (const nested of ['$set', '$set_once'] as const) {
+    const value = record[nested];
+    if (isRecord(value)) record[nested] = scrubProperties(value);
+  }
+  return out;
+}
+
 /**
  * The `before_send` hook: removes every scrubbed key from an event's
- * properties, `$set` and `$set_once`. Returns a new object; `null` (an event
- * an earlier hook dropped) stays `null`. Our own allowlisted properties,
- * including the validated `utm_*` tags on `landing.viewed`, are untouched.
+ * properties (including a `$set` or `$set_once` nested in them), `$set` and
+ * `$set_once`. Returns a new object; `null` (an event an earlier hook dropped)
+ * stays `null`. Our own allowlisted properties, including the validated
+ * `utm_*` tags on `landing.viewed`, are untouched.
  */
 export function scrubEvent(event: CaptureResult | null): CaptureResult | null {
   if (!event) return event;
-  const next: CaptureResult = { ...event, properties: scrubProperties(event.properties) };
+  const next: CaptureResult = { ...event, properties: scrubEventProperties(event.properties) };
   if (event.$set) next.$set = scrubProperties(event.$set);
   if (event.$set_once) next.$set_once = scrubProperties(event.$set_once);
   return next;
