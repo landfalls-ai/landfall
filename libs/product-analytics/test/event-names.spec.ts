@@ -101,3 +101,34 @@ describe('event-name drift guard (plan.md Complexity Tracking)', () => {
     expect(overlap).toEqual([]);
   });
 });
+
+// Paid-test measurement (2026-10-06, M2). The event NAMES above are not the
+// only mirrored thing: the campaign-code allowlists on `landing.viewed` and
+// `docs.page_viewed` must match too, or one SPA silently drops what another
+// sends. Same text-level extraction, same reason (different Nx projects).
+//
+// apps/marketing is not in this list yet: its copy is edited by the landing
+// page change (the identical rule), and joins here once both have merged.
+describe('campaign allowlist drift guard (paid-test measurement)', () => {
+  function allowlist(source: string, event: string): string[] {
+    const re = new RegExp(`'${event.replace('.', '\\.')}':\\s*\\[([^\\]]*)\\]`);
+    const match = re.exec(source);
+    if (!match) throw new Error(`no runtime allowlist for ${event}`);
+    return [...match[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  }
+
+  const copies = {
+    lib: readFileSync(BROWSER_FILES.lib, 'utf8'),
+    web: readFileSync(BROWSER_FILES.web, 'utf8'),
+    docs: readFileSync(BROWSER_FILES.docs, 'utf8'),
+  };
+
+  it.each(['landing.viewed', 'docs.page_viewed'])('%s has the same allowlist in lib, web and docs', (event) => {
+    const lib = allowlist(copies.lib, event);
+    expect(lib).toEqual(
+      expect.arrayContaining(['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']),
+    );
+    expect(allowlist(copies.web, event)).toEqual(lib);
+    expect(allowlist(copies.docs, event)).toEqual(lib);
+  });
+});

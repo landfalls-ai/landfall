@@ -10,6 +10,7 @@ import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { allowsPassword } from '@landfall/auth';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { sanitizeCampaign, type CampaignCodes } from '@landfall/product-analytics';
 
 /**
  * A hash of a value nobody will ever submit, verified on every unknown-email
@@ -44,9 +45,21 @@ export class AuthService {
    * same email. Rejects if a password is already set for that email (FR-002)
    * without revealing whether the prior account was password- or
    * magic-link-created.
+   *
+   * `campaign` (paid-test measurement, 2026-10-06) is the raw, untrusted value
+   * the browser sent: the campaign codes its visit arrived with. It is
+   * validated again here (`sanitizeCampaign`: the five campaign keys only,
+   * values of 1 to 64 lowercase letters, digits, dots, dashes or underscores,
+   * everything else dropped) and stored with the account in
+   * `users.signup_campaign`. It is written once: a claim on an account that
+   * already holds codes keeps the stored ones. Whatever is stored is stamped on
+   * `signup.completed` here and on `org.created` when this person creates an
+   * organization, which ties a paid click to an account with events no ad
+   * blocker can drop. Nothing about it can fail the registration.
    */
-  async register(email: string, password: string): Promise<VerifyResult> {
+  async register(email: string, password: string, campaign?: unknown): Promise<VerifyResult> {
     const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    const submittedCampaign = sanitizeCampaign(campaign);
 
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing?.passwordHash) {
@@ -57,11 +70,24 @@ export class AuthService {
       throw new ConflictException('An account with this email is already registered');
     }
 
+    // Written once: an existing account that already holds campaign codes keeps
+    // them, so the codes always describe the visit that first created it.
+    const storedCampaign = existing ? sanitizeCampaign(existing.signupCampaign) : null;
+    const campaignToStore = storedCampaign ? null : submittedCampaign;
+
     const nativeSubject = `native:${randomUUID()}`;
     const user = existing
-      ? await this.prisma.user.update({ where: { id: existing.id }, data: { passwordHash } })
+      ? await this.prisma.user.update({
+          where: { id: existing.id },
+          data: { passwordHash, ...(campaignToStore ? { signupCampaign: campaignToStore } : {}) },
+        })
       : await this.prisma.user.create({
-          data: { email, passwordHash, keycloakSub: nativeSubject },
+          data: {
+            email,
+            passwordHash,
+            keycloakSub: nativeSubject,
+            ...(campaignToStore ? { signupCampaign: campaignToStore } : {}),
+          },
         });
 
     // Feature 043 dual-write: the column above stays the authority through
@@ -82,7 +108,11 @@ export class AuthService {
     // account creation also happens behind an accepted invitation, and the form
     // that had the browser-side call could not see that path. That is exactly
     // how every invitation-based registration went uncounted for weeks.
-    this.analytics.capture(user.id, 'signup.completed', { method: 'password' });
+    //
+    // The campaign codes on the event are the ones stored with the account,
+    // the same ones `org.created` will carry.
+    const accountCampaign: CampaignCodes = storedCampaign ?? campaignToStore ?? {};
+    this.analytics.capture(user.id, 'signup.completed', { method: 'password', ...accountCampaign });
 
     return this.sessionResult(user.id, user.email, user.emailVerified);
   }
