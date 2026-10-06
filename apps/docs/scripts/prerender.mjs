@@ -34,7 +34,7 @@
 // gen-sitemap.mjs: shipping a build with silently-missing or
 // silently-homepage-flavored route HTML would misinform crawlers for as long
 // as nobody noticed.
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -46,7 +46,11 @@ const { PAGES, buildJsonLd, canonicalFor, renderPage } = await import(
   pathToFileURL(ssrBundle).href
 );
 
-const template = readFileSync(join(distDir, 'index.html'), 'utf8');
+// Developer comments ship in the served bytes, so they come out of the
+// template here (the rendered body is injected later and keeps React's own
+// `<!-- -->` hydration markers).
+const template = readFileSync(join(distDir, 'index.html'), 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '');
+const publicDir = join(here, '..', 'public');
 
 function fail(message) {
   console.error(`prerender: ${message}`);
@@ -144,6 +148,18 @@ for (const page of PAGES) {
     `<div id="root" data-prerender-route="${page.path}">${body}</div>`,
     'the empty #root div',
   );
+
+  // Three content gates (2026-10-06), each loud, because each one shipped
+  // before anyone noticed: an empty picture frame, a picture whose file does
+  // not exist, and an em or en dash in what a reader sees.
+  if (body.includes('screenshot-pending')) fail(`route ${page.path} still has an empty picture frame (screenshot-pending)`);
+  for (const m of body.matchAll(/<img[^>]*\ssrc="(\/images\/[^"]+)"/g)) {
+    if (!existsSync(join(publicDir, m[1]))) fail(`route ${page.path} shows ${m[1]}, which does not exist under apps/docs/public`);
+  }
+  const dash = html.search(/[\u2013\u2014]/);
+  if (dash !== -1) {
+    fail(`route ${page.path} ships an em or en dash: ${JSON.stringify(html.slice(Math.max(0, dash - 60), dash + 20))}`);
+  }
 
   if (page.path === '/') {
     writeFileSync(join(distDir, 'index.html'), html);

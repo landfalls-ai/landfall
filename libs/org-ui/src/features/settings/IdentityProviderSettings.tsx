@@ -155,8 +155,8 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
         onChange={(e) => setClientSecret(e.target.value)}
       />
       <p className="hint">
-        The secret is stored in Landfall&apos;s secret manager and is never shown again — not here,
-        and not on any other screen.
+        The secret is stored in Landfall&apos;s secret manager and is never shown again, here or on
+        any other screen.
       </p>
 
       {error && <p className="error">{error}</p>}

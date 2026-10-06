@@ -9,16 +9,30 @@ export function SourceSdkDoc(): React.ReactElement {
   return (
     <div className="content-row">
       <div className="content-narrow">
-        <div className="eyebrow">Reference · Source SDK</div>
+        <div className="eyebrow">Reference</div>
         <h1>Source SDK</h1>
         <p className="lead">
           How to write a telemetry source Landfall can read from without a Landfall code change:
-          implement the Landfall Source Protocol in any language, host it, run the conformance
-          suite against it, and connect it by URL. The same suite is what every bundled source
-          passes, so a service that passes it behaves inside the platform exactly as a bundled one
-          does. The design is on <a href="/architecture/data-sources">Data sources architecture</a>;
-          the admin-facing setup is on <a href="/integrations/remote-source">Remote source</a>.
+          implement the Landfall Source Protocol in any language, host it where Landfall can reach
+          it, and connect it by URL. Most bundled sources are tested with the same conformance suite,
+          so a service that passes it behaves inside the platform the way they do. The
+          design is on <a href="/architecture/data-sources">Data sources architecture</a>; the
+          admin-facing setup is on <a href="/integrations/remote-source">Remote source</a>.
         </p>
+
+        <h2 id="what-youll-need">What you'll need</h2>
+        <ul>
+          <li>A service, in any language, that answers HTTP with JSON. gRPC is optional.</li>
+          <li>
+            An <span className="mono">https://</span> address Landfall can reach. The hosted app
+            refuses a plain <span className="mono">http://</span> base URL by default.
+          </li>
+          <li>An admin on your Landfall organization, to connect the service under Integrations.</li>
+          <li>
+            Your organization&apos;s trigger ingest token, only if your service will open incidents
+            (see <a href="#trigger-payload">Opening an incident from your service</a>).
+          </li>
+        </ul>
 
         <h2 id="protocol">Implementing the protocol</h2>
         <p>
@@ -99,9 +113,9 @@ export function SourceSdkDoc(): React.ReactElement {
             neither (invoke only).
           </li>
           <li>
-            Responses larger than 4 MiB are truncated by Landfall into a partial result with{' '}
-            <span className="mono">error: "response too large"</span>; reads follow the same
-            timeout budget as bundled sources, so answer within seconds, not minutes.
+            A response larger than 4 MiB comes back to Landfall as a partial result with{' '}
+            <span className="mono">error: "response too large"</span>. Each call has 30 seconds,
+            so answer within seconds, not minutes.
           </li>
           <li>
             <span className="mono">tenant</span> is an opaque per-connection reference Landfall
@@ -145,7 +159,7 @@ export function SourceSdkDoc(): React.ReactElement {
         <p>
           Two supporting shapes describe what you advertise. Every operation declares one kind and,
           when it takes a time range, a window declaration that tells Landfall how you name and
-          encode the range parameters:
+          encode the range parameters.
         </p>
         <CodeBlock title="OperationDescriptor and WindowSpec">
           {`OperationDescriptor: {
@@ -178,30 +192,99 @@ WindowBounds: { fromMs: integer, toMs: integer }   // what Landfall sends on can
 LogEntry:  { t: string, line: string, labels?: { [name]: string }, stream?: string }`}
         </CodeBlock>
 
+        <h2 id="connect">Connecting your service</h2>
+        <p>
+          An admin opens <span className="mono">Integrations</span> in the left menu and picks{' '}
+          <span className="mono">Remote source</span> under Context sources. Enter the{' '}
+          <span className="mono">Base URL</span>, choose the <span className="mono">Transport</span>{' '}
+          and paste the <span className="mono">Bearer token</span>. For mutual TLS, also paste the{' '}
+          <span className="mono">Client certificate</span> and <span className="mono">Client key</span>{' '}
+          as PEM. The full steps are on <a href="/integrations/remote-source">Remote source</a>.
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">app.landfalls.ai · Integrations · Remote source</div>
+            </div>
+            <img
+              src="/images/remote-source/connect-panel.jpg"
+              alt="The Remote source panel with Base URL https://signals.example.com, Transport http, a masked Bearer token, empty Client certificate and Client key fields, and the Test connection and Save integration buttons."
+              loading="lazy"
+            />
+          </div>
+          <figcaption>
+            A service at https://signals.example.com over HTTP with a bearer token. The token in
+            this picture is masked. The certificate fields stay empty unless the service uses mutual
+            TLS.
+          </figcaption>
+        </figure>
+        <p>
+          <span className="mono">Test connection</span> calls <span className="mono">/v1/health</span>,
+          then <span className="mono">/v1/capabilities</span>, over the transport you chose, and
+          refuses a protocol major version other than 1. It does not run the conformance suite. On
+          success it reports the source name, the transport, the kinds and the number of operations.{' '}
+          <span className="mono">Save integration</span> stores the connection.
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">Local Landfall · Integrations · Remote source</div>
+            </div>
+            <img
+              src="/images/remote-source/test-connection-ok.jpg"
+              alt="The Remote source panel after Test connection, showing connected and acme-signals reachable over http (metrics, logs, 4 operations), with Base URL http://127.0.0.1:8797."
+              loading="lazy"
+            />
+          </div>
+          <figcaption>
+            A passing Test connection: acme-signals is reachable over http, with metrics and logs
+            and 4 operations. This was a local test setup. The Landfall stack and the service ran on
+            the same machine, which is why the base URL is http://127.0.0.1:8797 rather than an
+            https:// address.
+          </figcaption>
+        </figure>
+
         <h2 id="reference-server">Running the reference server</h2>
+        <p>
+          This section and the next need a checkout of the Landfall monorepo, which is private. They
+          are how Landfall&apos;s own team runs the reference server and the suite. If you are
+          building a service outside Landfall, read them as the definition of what the suite checks.
+        </p>
         <p>
           The SDK ships a reference implementation over both transports, backed by a
           deterministic fake metrics and logs store. It is the documented example for protocol
-          authors, the fixture the conformance suite runs against in the monorepo, and the quickest
-          way to see a remote source in the catalog. It accepts the bearer token{' '}
-          <span className="mono">dev-token</span>.
+          authors and the fixture the conformance suite runs against. It listens on{' '}
+          <span className="mono">127.0.0.1</span>, takes its ports from{' '}
+          <span className="mono">HTTP_PORT</span> and <span className="mono">GRPC_PORT</span>, and
+          accepts the bearer token <span className="mono">dev-token</span> unless{' '}
+          <span className="mono">SOURCE_TOKEN</span> sets another.
         </p>
         <CodeBlock title="Terminal">
-          {`node dist/libs/signals/protocol/reference-server.js --http 8787 --grpc 8788
+          {`HTTP_PORT=8787 GRPC_PORT=8788 pnpm exec ts-node --project libs/signals/tsconfig.spec.json \\
+  --transpile-only libs/signals/src/protocol/reference-server.ts
 
-curl -s -H "Authorization: Bearer dev-token" http://localhost:8787/v1/health
-curl -s -H "Authorization: Bearer dev-token" http://localhost:8787/v1/capabilities
+curl -s -H "Authorization: Bearer dev-token" http://127.0.0.1:8787/v1/health
+curl -s -H "Authorization: Bearer dev-token" http://127.0.0.1:8787/v1/capabilities
 curl -s -X POST -H "Authorization: Bearer dev-token" -H "Content-Type: application/json" \\
-  http://localhost:8787/v1/metrics/range \\
+  http://127.0.0.1:8787/v1/metrics/range \\
   -d '{"expr":"cpu","window":{"fromMs":1757181600000,"toMs":1757185200000},"tenant":{"ref":"local"}}'`}
         </CodeBlock>
         <p>
-          Then connect it from <span className="mono">Settings → Integrations → Remote source</span>{' '}
-          with base URL <span className="mono">http://localhost:8787</span>, transport HTTP and
-          token <span className="mono">dev-token</span>, following{' '}
-          <a href="/integrations/remote-source">Remote source</a>. The source of the reference
-          server (<span className="mono">libs/signals/src/protocol/reference-server.ts</span>) is
-          the shortest complete example of every endpoint.
+          The server prints the address of each transport when it is up, and{' '}
+          <span className="mono">/v1/health</span> answers{' '}
+          <span className="mono">{'{"ok":true,"detail":"fake reference server"}'}</span>. On a local
+          Landfall stack, connect it from <span className="mono">Integrations · Remote source</span>{' '}
+          with base URL <span className="mono">http://127.0.0.1:8787</span>, transport{' '}
+          <span className="mono">http</span> and token <span className="mono">dev-token</span>. The
+          source of the reference server (
+          <span className="mono">libs/signals/src/protocol/reference-server.ts</span>) is the
+          shortest complete example of every endpoint.
         </p>
 
         <h2 id="conformance">Running the conformance suite against your service</h2>
@@ -209,45 +292,60 @@ curl -s -X POST -H "Authorization: Bearer dev-token" -H "Content-Type: applicati
           The suite is the contract. It runs against any source, bundled or remote, and reports a
           named violation rather than a vague failure. It is a Jest helper,{' '}
           <span className="mono">sourceConformance(name, factory, fixtures)</span>, that produces a
-          full <span className="mono">describe</span> block; the bundled plugins each run it, and
-          the remote plugin runs it against the reference server. To run it against your own
-          service, write one spec in a checkout of the monorepo that builds the remote plugin's
-          client at your base URL:
+          full <span className="mono">describe</span> block; most bundled plugins run it, and the
+          remote plugin runs it against the reference server. To run it against a service, add
+          one spec under <span className="mono">libs/signals/test/</span> that reads the
+          service&apos;s capabilities and builds the remote plugin from them:
         </p>
         <CodeBlock title="libs/signals/test/my-service.conformance.spec.ts">
           {`import { sourceConformance } from '../src/testing/conformance';
-import { RemoteSourcePlugin } from '../src/plugins/remote/remote.plugin';
+import { RemoteSourcePlugin, probeRemoteSource } from '../src/plugins/remote/remote.plugin';
+
+const connection = {
+  baseUrl: process.env.SOURCE_URL ?? 'http://127.0.0.1:8787',
+  transport: 'http' as const,
+  bearerToken: process.env.SOURCE_TOKEN ?? 'dev-token',
+  insecure: true, // allows a plain http:// address; drop it for https://
+};
 
 sourceConformance(
   'my-service',
-  () => RemoteSourcePlugin.connect({
-    baseUrl: process.env.SOURCE_URL ?? 'http://localhost:8787',
-    transport: 'http',
-    bearerToken: process.env.SOURCE_TOKEN ?? 'dev-token',
-  }),
-  { metricsExpr: 'cpu', logsQuery: '{app="checkout"}' },
+  async () => {
+    const { capabilities } = await probeRemoteSource(connection);
+    return new RemoteSourcePlugin({ ...connection, capabilities });
+  },
+  { invoke: {} },
 );`}
         </CodeBlock>
         <CodeBlock title="Terminal">
-          {`SOURCE_URL=http://localhost:8787 SOURCE_TOKEN=dev-token \\
-  pnpm nx test signals --testFile my-service.conformance`}
+          {`SOURCE_URL=http://127.0.0.1:8787 SOURCE_TOKEN=dev-token \\
+  pnpm exec jest --config libs/signals/jest.config.ts my-service.conformance`}
         </CodeBlock>
-        <p>It checks that:</p>
-        <ul>
-          <li>every advertised operation invokes, or fails with a typed error;</li>
-          <li>an operation that is not advertised fails;</li>
-          <li>every windowed operation declares an applicable window;</li>
-          <li>each declared kind's canonical operations are wired and answer;</li>
-          <li>
-            <span className="mono">series</span> and <span className="mono">entries</span>, when
-            returned, are well ordered and well typed on fixture reads;
-          </li>
-          <li>the health check fails closed: an empty or wrong credential is refused, never accepted by default.</li>
-        </ul>
         <p>
-          The integrations wizard runs the same checks at Test connection before marking a remote
-          source connected, so passing the suite locally means the connection will verify.
+          The last argument is a fixtures object. With <span className="mono">{'{ invoke: {} }'}</span>{' '}
+          every operation is called with empty parameters. Add a recorded call per operation under{' '}
+          <span className="mono">invoke</span>, recorded payloads as{' '}
+          <span className="mono">metricsRaw</span> and <span className="mono">logsRaw</span>, and an{' '}
+          <span className="mono">adapter</span> to switch on the checks that need them. The suite
+          checks that:
         </p>
+        <ul>
+          <li>the service advertises at least one operation, each with a unique name and a valid kind;</li>
+          <li>a canonical marker appears only on a kind the service implements;</li>
+          <li>every windowed operation names its window parameters;</li>
+          <li>
+            every advertised operation with a fixture answers it with an envelope that echoes the
+            call; one without a fixture is called with empty parameters and may fail, but only with
+            an error;
+          </li>
+          <li>an unknown operation fails with an error, never a healthy-looking result;</li>
+          <li>
+            each declared kind is wired, and with a recorded payload its{' '}
+            <span className="mono">series</span> or <span className="mono">entries</span> have ISO
+            8601 times in ascending order;
+          </li>
+          <li>with an adapter, an empty configuration is refused.</li>
+        </ul>
 
         <h2 id="trigger-payload">Opening an incident from your service</h2>
         <p>
@@ -256,7 +354,7 @@ sourceConformance(
           Each remote connection has its own trigger identity, and the same dedup and recovery
           handling as every other automated trigger. The step-by-step guide, field table and
           refusal cases are on{' '}
-          <a href="/triggering/remote-source">Triggering Integrations → Remote source</a>.
+          <a href="/triggering/remote-source">Triggering integrations · Remote source</a>.
         </p>
         <CodeBlock title="SourceTriggerPayload">
           {`{
@@ -286,17 +384,24 @@ sourceConformance(
           if either drifts from the schema.
         </p>
 
-        <h2 id="marketplace-later">Later: submitting a package to the marketplace</h2>
-        <p>
-          Hosting a service is the path for anyone outside Landfall today. Some transports cannot
-          be hosted sensibly (a vendor SDK that must run in-process); those are built as packages,
-          by Landfall now and, later, by screened third parties. The marketplace's data model is
-          designed for that path so it can be added without changing what an admin sees:
-          submission of a package in the same shape as a bundled source, an isolated build, the
-          conformance suite plus a security screen, signing, and a package index bundled into a
-          release image. None of that path exists yet, and this section is a design note, not a
-          promise of timing. Until it does, write a service.
-        </p>
+        <h2 id="not-here-yet">What is not here yet</h2>
+        <ul>
+          <li>
+            The OpenAPI document, the protobuf contract, the reference server and the conformance
+            suite live in the private monorepo. None of them is published for outside developers
+            yet, so this page is the public description of the protocol.
+          </li>
+          <li>
+            Submitting a package to the marketplace. Some transports cannot be hosted sensibly (a
+            vendor SDK that must run in-process); those are built as packages, by Landfall now and,
+            later, by screened third parties. The marketplace&apos;s data model is designed for that
+            path so it can be added without changing what an admin sees: submission of a package in
+            the same shape as a bundled source, an isolated build, the conformance suite plus a
+            security screen, signing, and a package index bundled into a release image. None of that
+            path exists yet, and this is a design note, not a promise of timing. Until it does,
+            write a service.
+          </li>
+        </ul>
 
         <h2 id="reference">Reference</h2>
         <div className="table-wrap">
@@ -313,6 +418,20 @@ sourceConformance(
               <tr>
                 <th>Auth</th>
                 <td>Bearer token, or mutual TLS with a client certificate Landfall presents</td>
+              </tr>
+              <tr>
+                <th>Connect from</th>
+                <td>Integrations · Context sources · Remote source (admin)</td>
+              </tr>
+              <tr>
+                <th>Test connection</th>
+                <td>
+                  <span className="mono">/v1/health</span>, then <span className="mono">/v1/capabilities</span>; protocol major 1 only
+                </td>
+              </tr>
+              <tr>
+                <th>Size and time budget</th>
+                <td>4 MiB per response; 30 seconds per call</td>
               </tr>
               <tr>
                 <th>Schema</th>
@@ -333,10 +452,6 @@ sourceConformance(
               <tr>
                 <th>Conformance suite</th>
                 <td className="mono">libs/signals/src/testing/conformance.ts</td>
-              </tr>
-              <tr>
-                <th>Size and time budget</th>
-                <td>4 MiB per response; the bundled-source timeout budget</td>
               </tr>
             </tbody>
           </table>

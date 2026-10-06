@@ -65,7 +65,7 @@ export function ProviderDetail({
     if (f.type === 'select') {
       return (
         <select className="ds-select" value={val} onChange={(e) => setField(f.key, e.target.value)}>
-          <option value="">—</option>
+          <option value="">Choose one</option>
           {(f.options ?? []).map((o) => (
             <option key={o} value={o}>
               {o}

@@ -9,20 +9,24 @@ export function AlertmanagerTriggeringDoc(): React.ReactElement {
     <div className="content-row">
       <div className="content-narrow">
         <div className="eyebrow">Triggering integrations · Alertmanager</div>
-        <h1>The shared Alertmanager webhook</h1>
+        <h1>Opening a war room from an Alertmanager notification</h1>
         <p className="lead">
-          This page covers the one setup shared by every alerting rule engine that delivers through
-          Alertmanager: issuing a secret and pointing Alertmanager's own webhook receiver at
-          Landfall. It is not specific to any one rule engine. If you run{' '}
-          <a href="/triggering/prometheus">Prometheus</a>, <a href="/triggering/loki">Loki</a>, or{' '}
-          <a href="/triggering/grafana">Grafana</a> alerting, do this setup once, then follow that
-          engine's own page for its worked example and screenshot.
+          When Alertmanager sends Landfall a firing notification, Landfall opens an incident and its
+          war room, or attaches the notification to the incident its alert group already opened.
+          This setup is shared by every rule engine that delivers through Alertmanager:{' '}
+          <a href="/triggering/prometheus">Prometheus</a>, <a href="/triggering/loki">Loki's ruler</a>{' '}
+          and <a href="/triggering/grafana">Grafana</a>. Do it once, then follow your engine's page
+          for its rules.
         </p>
-
+        <p>
+          It is not about reading telemetry; see <a href="/integrations/prometheus">Prometheus</a>,{' '}
+          <a href="/integrations/loki">Loki</a> or <a href="/integrations/grafana">Grafana</a>. The
+          two are independent.
+        </p>
         <div className="flow">
           <div className="flow-node accent">
             <div className="fl">Rule engine</div>
-            <div className="fn">Prometheus, Loki, or Grafana</div>
+            <div className="fn">Prometheus, Loki or Grafana</div>
           </div>
           <div className="flow-arrow">→</div>
           <div className="flow-node">
@@ -32,55 +36,46 @@ export function AlertmanagerTriggeringDoc(): React.ReactElement {
           <div className="flow-arrow">→</div>
           <div className="flow-node">
             <div className="fl">Landfall</div>
-            <div className="fn">opens/attaches an incident</div>
+            <div className="fn">opens or attaches an incident</div>
           </div>
         </div>
 
         <h2 id="how-it-works">How it works</h2>
         <p>
-          None of the three rule engines call Landfall directly. <strong>Alertmanager</strong> does,
-          in every case. Alertmanager has its own dedicated endpoint,{' '}
-          <span className="mono">POST /triggers/alertmanager</span>, authenticated by a
-          per-organization shared secret presented in a custom header, the same shape Opsgenie's own
-          action webhook uses. See <a href="/architecture/integrations">Integrations architecture</a>{' '}
-          for why: Alertmanager's own webhook receiver can set a static header but cannot compute an
-          HMAC signature the way PagerDuty's or GitHub's webhooks do, so a shared secret is the
-          applicable model, not a signature.
+          Alertmanager posts each notification to{' '}
+          <span className="mono">POST {API_URL}/triggers/alertmanager</span>. It authenticates with
+          a per-organization shared secret in the{' '}
+          <span className="mono">X-Landfall-Alertmanager-Secret</span> header, because an
+          Alertmanager receiver can send a static header but cannot sign a body the way PagerDuty
+          and GitHub webhooks do. The secret alone identifies your organization, so the URL carries
+          no organization name. Landfall reads a body as an Alertmanager notification when it has{' '}
+          <span className="mono">"version": "4"</span> and an <span className="mono">alerts</span>{' '}
+          list. Alertmanager's <span className="mono">groupKey</span> is the attach identity, so
+          every notification for one alert group lands on one incident.
         </p>
         <p>
-          Prometheus's own <span className="mono">rule_files:</span>, Loki's own bundled ruler, and
-          Grafana's own Unified Alerting all end up calling this exact same endpoint, with the exact
-          same secret. The resulting incident always carries an{' '}
-          <span className="mono">Alertmanager</span> provenance badge, whichever engine produced the
-          alert. Each rule's own <span className="mono">service</span> and{' '}
-          <span className="mono">summary</span> labels are what actually say which engine and
-          condition fired, not the badge.
-        </p>
-        <p>
-          <strong>Every notification group gets its own attach identity.</strong> Alertmanager's own{' '}
-          <span className="mono">groupKey</span> (stable across every repeat notification for a
-          still-firing group, per Alertmanager's own{' '}
-          <span className="mono">repeat_interval</span>) is what Landfall uses to recognize "this is
-          the same alert group, not a new one." A repeat notification attaches to the already-open
-          incident and writes nothing new. Because Alertmanager groups by alert name, give every rule
-          across every engine a distinct title. A rule sharing a title with a rule in a different
-          engine attaches to whichever incident opened first for that name, rather than opening its
-          own. The <span className="mono">resolved</span> batch Alertmanager sends when a group stops
-          firing opens nothing and changes no incident's status. A resolution signal, if ever
-          surfaced, would be a distinct timeline entry; it is not implemented today.
+          Prometheus, Loki's ruler and Grafana all reach this endpoint through Alertmanager, with
+          the same secret, so every incident opened this way carries an{' '}
+          <span className="mono">Alertmanager</span> badge. The rule's own name, labels and summary
+          say which condition fired. Grafana can also skip Alertmanager and post to its own
+          endpoint; see <a href="/triggering/grafana">Grafana</a>.
         </p>
 
         <h2 id="what-youll-need">What you'll need</h2>
         <ul>
-          <li>An owner/admin seat on your Landfall organization, to issue the webhook secret below.</li>
-          <li>Alertmanager already running, reachable from whichever rule engine you're setting up.</li>
-          <li>Network reachability from wherever Alertmanager runs to Landfall's public API, the same reachability any real webhook caller needs.</li>
+          <li>An owner or admin on your Landfall organization, to issue the webhook secret.</li>
+          <li>
+            Alertmanager <strong>v0.28.0 or later</strong>. The receiver below sets its header with{' '}
+            <span className="mono">http_config.http_headers</span>, which older versions reject at{' '}
+            <span className="mono">amtool check-config</span>.
+          </li>
+          <li>A network path from wherever Alertmanager runs to Landfall's public API.</li>
         </ul>
 
-        <h2 id="issue-secret">1. Issue a webhook secret</h2>
+        <h2 id="issue-secret">1. Issue the webhook secret</h2>
         <p>
-          This step doesn't have a button in the app yet. An owner/admin issues it via the API, using
-          their normal Landfall session:
+          There is no button for this in the app yet. An owner or admin issues it through the API
+          with their own session.
         </p>
         <CodeBlock title="Terminal">
           {`SESSION=$(curl -s -X POST ${API_URL}/auth/login \\
@@ -93,20 +88,21 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/alertmanager-secret \\
         </CodeBlock>
         <p>
           The response is <span className="mono">{'{ "secret": "<64 hex characters>" }'}</span>,
-          shown exactly once. Store it now. You'll paste it into Alertmanager's own config next, and
-          Landfall never stores or returns the raw value again, only its SHA-256 hash, to verify
-          future deliveries against. Re-issuing overwrites the stored hash immediately, with no
-          dual-valid window. The previous secret stops working the moment a new one is issued.
+          shown once. Store it now; Landfall keeps only its SHA-256 hash and can never show it
+          again. Issuing a new one replaces the hash at once, with no overlap, so the old secret
+          stops working immediately. That is also how you rotate it. Each issue is recorded in the
+          audit log as <span className="mono">trigger.alertmanager_webhook_secret.issued</span>.
+          This secret is separate from your organization's ingest token and Opsgenie secret, so
+          rotating one never revokes the others.
         </p>
 
         <h2 id="configure-alertmanager">2. Point Alertmanager at Landfall</h2>
         <p>
-          Add a <span className="mono">webhook_configs</span> receiver to Alertmanager's own{' '}
-          <span className="mono">alertmanager.yml</span>, targeting Landfall's trigger endpoint with
-          the secret from step 1 as a custom header. Alertmanager's{' '}
-          <span className="mono">http_config.headers</span> field is what lets a receiver attach an
-          arbitrary header, distinct from <span className="mono">authorization:</span>, which only
-          ever sets the <span className="mono">Authorization</span> header itself:
+          Add a <span className="mono">webhook_configs</span> receiver to{' '}
+          <span className="mono">alertmanager.yml</span> that targets the endpoint and sends the
+          secret from step 1 as a header. <span className="mono">http_config.http_headers</span>{' '}
+          is the field that sets a custom header; <span className="mono">authorization:</span> only
+          ever sets the <span className="mono">Authorization</span> header.
         </p>
         <CodeBlock title="alertmanager.yml">
           {`route:
@@ -122,18 +118,47 @@ receivers:
       - url: ${API_URL}/triggers/alertmanager
         send_resolved: true
         http_config:
-          headers:
+          http_headers:
             X-Landfall-Alertmanager-Secret:
               secrets:
                 - <the secret from step 1>`}
         </CodeBlock>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Setting</th>
+                <th>Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>URL</td>
+                <td className="mono">{API_URL}/triggers/alertmanager</td>
+              </tr>
+              <tr>
+                <td>Header</td>
+                <td className="mono">X-Landfall-Alertmanager-Secret</td>
+              </tr>
+              <tr>
+                <td>Header value</td>
+                <td>The secret from step 1</td>
+              </tr>
+              <tr>
+                <td>Notifications</td>
+                <td>
+                  <span className="mono">firing</span> opens or attaches.{' '}
+                  <span className="mono">resolved</span> is accepted and changes nothing, so{' '}
+                  <span className="mono">send_resolved</span> can stay on.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p>
-          Confirm it actually loaded on Alertmanager's own <span className="mono">Status</span>{' '}
-          page. This is the real config Alertmanager itself reports back, from this deployment's own
-          instance. Alertmanager marks anything under a <span className="mono">secrets:</span> field,
-          and the receiver's own <span className="mono">url</span>, as{' '}
-          <span className="mono">&lt;secret&gt;</span> in its own status output. It never echoes them
-          back, to you or to anyone else who can reach this page:
+          Then confirm the config loaded on Alertmanager's own Status page. Alertmanager shows
+          anything under a <span className="mono">secrets:</span> field, and the receiver's{' '}
+          <span className="mono">url</span>, as <span className="mono">&lt;secret&gt;</span>.
         </p>
         <figure>
           <div className="browser-frame">
@@ -145,39 +170,18 @@ receivers:
             </div>
             <img
               src="/images/alertmanager/alertmanager-status-config.jpg"
-              alt="Alertmanager's own Status page showing its real loaded config: the landfall receiver's webhook_configs block with the X-Landfall-Alertmanager-Secret header and the receiver URL both correctly masked as <secret> by Alertmanager itself, never displaying the real values."
+              alt="Alertmanager's Status page Config block, with a route to the landfall receiver and its webhook_configs entry, where the X-Landfall-Alertmanager-Secret header value and the url both read <secret>."
+              loading="lazy"
             />
           </div>
+          <figcaption>
+            The route sends everything to the landfall receiver, grouped by alertname. Alertmanager
+            itself prints the header value and the URL as &lt;secret&gt;. The rest of the global
+            block is Alertmanager's own defaults.
+          </figcaption>
         </figure>
-        <div className="table-wrap">
-          <table>
-            <tbody>
-              <tr>
-                <td>Webhook URL</td>
-                <td className="mono">{API_URL}/triggers/alertmanager</td>
-              </tr>
-              <tr>
-                <td>Header name</td>
-                <td className="mono">x-landfall-alertmanager-secret</td>
-              </tr>
-              <tr>
-                <td>Header value</td>
-                <td>The secret from step 1</td>
-              </tr>
-              <tr>
-                <td>No <span className="mono">:slug</span> path segment</td>
-                <td>Unlike PagerDuty's per-tenant path, the secret itself resolves the organization</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p>
-          Once this is done, go to your rule engine's own page for how to define an alerting rule
-          and see a real, live-verified result: <a href="/triggering/prometheus">Prometheus</a>,{' '}
-          <a href="/triggering/loki">Loki</a>, or <a href="/triggering/grafana">Grafana</a>.
-        </p>
 
-        <h2 id="mapping">What Alertmanager's fields become</h2>
+        <h3 id="mapping">What Alertmanager's fields become</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -188,36 +192,112 @@ receivers:
             </thead>
             <tbody>
               <tr>
-                <td className="mono">commonLabels.alertname / groupLabels.alertname</td>
-                <td>The incident title, in that order of preference. Falls back to "Alertmanager alert" if neither is present.</td>
-              </tr>
-              <tr>
-                <td className="mono">commonLabels.service / .job</td>
-                <td>The affected entity, as a <span className="mono">service:&lt;name&gt;</span> hint. <span className="mono">service</span> wins over <span className="mono">job</span> when both are present.</td>
-              </tr>
-              <tr>
-                <td className="mono">commonLabels.severity</td>
+                <td className="mono">alertname</td>
                 <td>
-                  Severity: <span className="mono">critical</span> maps to sev1,{' '}
-                  <span className="mono">page</span> to sev2, everything else (including absent) to
-                  sev3.
+                  The incident title, read from <span className="mono">commonLabels</span>, then{' '}
+                  <span className="mono">groupLabels</span>, then the first alert's labels. Falls back
+                  to "Alertmanager alert".
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">service, job</td>
+                <td>
+                  The affected entity, as <span className="mono">service:&lt;name&gt;</span>.{' '}
+                  <span className="mono">service</span> wins over <span className="mono">job</span>{' '}
+                  when both are present.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">severity</td>
+                <td>
+                  <span className="mono">critical</span> is SEV1, <span className="mono">page</span>{' '}
+                  is SEV2, anything else or none is SEV3.
                 </td>
               </tr>
               <tr>
                 <td className="mono">alerts[0].startsAt</td>
-                <td>The incident's occurrence time. Falls back to receipt time when absent or unparseable.</td>
+                <td>When the incident occurred. Falls back to the time Landfall received it.</td>
               </tr>
               <tr>
-                <td className="mono">commonAnnotations.summary / .description</td>
-                <td>Appended to the incident's summary line.</td>
+                <td className="mono">summary, description</td>
+                <td>The incident's summary, shown on its row in the Incidents list. <span className="mono">summary</span> is read from the common annotations, then the first alert's; <span className="mono">description</span> is used the same way when there is no summary. Falls back to the alert name.</td>
+              </tr>
+              <tr>
+                <td className="mono">runbook_url, generatorURL</td>
+                <td>
+                  Links on the incident. A <span className="mono">runbook_url</span> annotation
+                  becomes a runbook Beacon reads when its investigation starts; each alert's{' '}
+                  <span className="mono">generatorURL</span> becomes a link to the expression that
+                  fired.
+                </td>
               </tr>
               <tr>
                 <td className="mono">groupKey</td>
-                <td>The attach/dedup identity, stable across every repeat notification for the same still-firing group.</td>
+                <td>The attach identity. See <a href="#repeats">Repeats and recovery</a>.</td>
               </tr>
             </tbody>
           </table>
         </div>
+
+        <h2 id="test-it">3. Test it</h2>
+        <p>
+          Post a sample notification shaped like Alertmanager's own, without waiting for a rule to
+          fire.
+        </p>
+        <CodeBlock title="Terminal · Worked example">
+          {`curl -i -X POST ${API_URL}/triggers/alertmanager \\
+  -H "X-Landfall-Alertmanager-Secret: <your secret>" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "version": "4",
+    "status": "firing",
+    "groupKey": "{}:{alertname=\\"CheckoutHighErrorRate\\"}",
+    "receiver": "landfall",
+    "groupLabels": { "alertname": "CheckoutHighErrorRate" },
+    "commonLabels": { "alertname": "CheckoutHighErrorRate", "severity": "page", "service": "checkout" },
+    "commonAnnotations": { "summary": "checkout 5xx rate above 2% for 5 minutes" },
+    "alerts": [{
+      "status": "firing",
+      "labels": { "alertname": "CheckoutHighErrorRate", "severity": "page", "service": "checkout" },
+      "startsAt": "2026-10-06T09:00:00Z",
+      "fingerprint": "abc123"
+    }]
+  }'`}
+        </CodeBlock>
+        <p>
+          The answer is <span className="mono">202</span> with{' '}
+          <span className="mono">"outcome": "opened"</span>, the new incident's id and a link to its
+          war room. The incident is titled <span className="mono">CheckoutHighErrorRate</span> at
+          SEV2 (from <span className="mono">severity=page</span>), with{' '}
+          <span className="mono">service:checkout</span> as its entity. In the Incidents list its
+          row shows an <span className="mono">Alertmanager</span> badge, the checkout entity and the
+          summary. Post the same body again and the answer is{' '}
+          <span className="mono">"outcome": "attached"</span> with the same incident id.
+        </p>
+        <p>
+          Resolve the test incident when you are done. Its group stays tied to it (see below), so
+          change the <span className="mono">alertname</span> and the{' '}
+          <span className="mono">groupKey</span> for the next test.
+        </p>
+
+        <h2 id="repeats">Repeats and recovery</h2>
+        <p>
+          Alertmanager keeps the same <span className="mono">groupKey</span> for every repeat
+          notification of a group that keeps firing, at its{' '}
+          <span className="mono">repeat_interval</span>. A repeat attaches to the incident the group
+          opened and writes nothing new.
+        </p>
+        <p>
+          The lookup has no time bound and does not check the incident's status. A group that fires
+          again after its incident was resolved still attaches to that incident and opens nothing.
+          The route above groups by alert name, so give every rule in every engine a distinct name.
+          A rule that shares a name with another engine's rule attaches to that rule's incident
+          instead of opening its own.
+        </p>
+        <p>
+          A <span className="mono">resolved</span> notification is accepted and changes nothing.
+          Landfall never resolves an incident on its own; a person does.
+        </p>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
         <div className="table-wrap">
@@ -232,27 +312,43 @@ receivers:
               <tr>
                 <td className="mono">401</td>
                 <td>
-                  The header is missing, malformed, or doesn't match this organization's current
-                  secret. Re-issuing a secret invalidates the previous one immediately. Check
-                  Alertmanager's config has the latest value.
+                  The header is missing, malformed, or does not match this organization's current
+                  secret. Issuing a new secret invalidates the previous one at once, so check
+                  Alertmanager has the latest value.
                 </td>
               </tr>
               <tr>
-                <td>Alertmanager retries the delivery forever</td>
+                <td><span className="mono">amtool check-config</span> fails on <span className="mono">http_headers</span></td>
+                <td>Alertmanager is older than v0.28.0. Upgrade it; the older <span className="mono">headers</span> key does not work.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">202</span> with <span className="mono">"outcome": "ignored"</span></td>
                 <td>
-                  Should not happen for an authenticated delivery. Every authenticated outcome
-                  (including one Landfall does nothing with) is a 2xx, specifically so an odd payload
-                  doesn't turn into a retry storm. A 401 (bad secret) is retried by Alertmanager's own
-                  backoff, which is the expected behavior until the secret is fixed.
+                  The body's <span className="mono">version</span> is not <span className="mono">"4"</span>,
+                  its <span className="mono">status</span> is not <span className="mono">firing</span>,
+                  or it has no <span className="mono">groupKey</span>. Landfall accepts it and does nothing.
                 </td>
               </tr>
               <tr>
-                <td>An incident opens, but with no service attached</td>
-                <td>Expected when the alert carries neither a <span className="mono">service</span> nor a <span className="mono">job</span> label. Not a bug to fix; a provenance-only entity is opened rather than guessing a name.</td>
+                <td>Alertmanager retries a delivery again and again</td>
+                <td>
+                  Should not happen for an authenticated delivery. Every authenticated outcome,
+                  including one Landfall ignores, is a 2xx, so an odd payload never turns into a
+                  retry storm. The only other answers are a 401 for a wrong secret and a 503 for a
+                  Landfall-side failure.
+                </td>
+              </tr>
+              <tr>
+                <td>An incident opens with no service attached</td>
+                <td>Expected when the alert has neither a <span className="mono">service</span> nor a <span className="mono">job</span> label. Landfall does not guess a name.</td>
+              </tr>
+              <tr>
+                <td>A firing group opens nothing new</td>
+                <td>Its <span className="mono">groupKey</span> already opened an incident, open or resolved. See <a href="#repeats">Repeats and recovery</a>.</td>
               </tr>
               <tr>
                 <td>Two incidents for one alert group</td>
-                <td>Should not happen while <span className="mono">groupKey</span> stays the same across notifications. If it does, confirm Alertmanager's own <span className="mono">group_by</span> labels haven't changed between deliveries, since that changes the computed <span className="mono">groupKey</span>.</td>
+                <td>Should not happen while the <span className="mono">groupKey</span> stays the same. Check Alertmanager's <span className="mono">group_by</span> labels did not change between deliveries, since that changes the <span className="mono">groupKey</span>.</td>
               </tr>
             </tbody>
           </table>
@@ -268,31 +364,50 @@ receivers:
               </tr>
               <tr>
                 <th>Auth</th>
-                <td>Per-organization shared secret in <span className="mono">x-landfall-alertmanager-secret</span>. Identifies the organization directly; there is no <span className="mono">:slug</span> path parameter.</td>
+                <td>A per-organization shared secret in <span className="mono">x-landfall-alertmanager-secret</span>. The secret picks the organization; there is no organization in the path.</td>
               </tr>
               <tr>
-                <th>Issue/rotate a secret</th>
-                <td className="mono">POST {API_URL}/o/&lt;your-org&gt;/triggers/alertmanager-secret</td>
+                <th>Issue or rotate</th>
+                <td><span className="mono">POST {API_URL}/o/&lt;your-org&gt;/triggers/alertmanager-secret</span>, owner or admin. Shown once; a new one replaces the old at once.</td>
               </tr>
               <tr>
-                <th><span className="mono">firing</span> + new groupKey</th>
-                <td>Opens a new incident</td>
+                <th>Recognized by</th>
+                <td><span className="mono">"version": "4"</span> and an <span className="mono">alerts</span> list. Only a <span className="mono">firing</span> notification with a <span className="mono">groupKey</span> opens or attaches.</td>
               </tr>
               <tr>
-                <th><span className="mono">firing</span> + existing groupKey</th>
-                <td>Attaches to the open incident; writes nothing new</td>
+                <th>Attach identity</th>
+                <td>Alertmanager's <span className="mono">groupKey</span>, matched against every incident it opened, with no time bound or status check.</td>
               </tr>
               <tr>
-                <th><span className="mono">resolved</span></th>
-                <td>Opens nothing, changes no incident's status</td>
+                <th>Each delivery</th>
+                <td>
+                  <span className="mono">firing</span> with a new groupKey opens an incident (
+                  <span className="mono">202 opened</span>). <span className="mono">firing</span> with a
+                  known one attaches and writes nothing (<span className="mono">202 attached</span>).{' '}
+                  <span className="mono">resolved</span> changes nothing (<span className="mono">202 ignored</span>).
+                  An active maintenance window that covers it opens nothing (<span className="mono">202 suppressed</span>).
+                </td>
               </tr>
               <tr>
-                <th>Rejected/unusable payloads</th>
-                <td>202 <span className="mono">{'{outcome:"ignored"}'}</span>, never a 4xx, to avoid a self-inflicted retry storm. A bad secret is the one 401.</td>
+                <th>Rejected payloads</th>
+                <td>
+                  An unrecognized version or a missing groupKey is{' '}
+                  <span className="mono">{'202 {"outcome":"ignored"}'}</span>, never a 4xx, so
+                  Alertmanager does not retry it. A wrong secret is the one 401. A body over 512 KB
+                  is refused. A Landfall-side failure is a 503, which Alertmanager retries.
+                </td>
+              </tr>
+              <tr>
+                <th>Incident badge</th>
+                <td className="mono">Alertmanager</td>
               </tr>
             </tbody>
           </table>
         </div>
+        <p>
+          How every trigger source fits together is on{' '}
+          <a href="/architecture/integrations">Integrations architecture</a>.
+        </p>
       </div>
       <OnThisPage />
     </div>

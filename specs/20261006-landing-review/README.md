@@ -44,3 +44,29 @@ and the mobile menu.
     curl -s https://landfalls.ai/ | grep -c -E 'id="pricing"|"price"|per responder|self-hosted'
 
 must print 0.
+
+## Docs pass (same day)
+
+The operator then asked for the documentation site: every page of a kind follows one
+structure, every page has real pictures and no empty frames (especially Integrations), no
+picture shows an existing key or account, and no em dashes.
+
+- **Privacy** (PR #2339, merged): 46 pictures blurred and 4 orphans deleted after two blind
+  inspection passes per picture, then two more passes over the blurred set.
+- **Structure** (this branch): five templates (Integration, Triggering, Identity, Guide,
+  Architecture and reference) applied across 67 routes. Four new Triggering pages: Datadog,
+  Coralogix, PagerDuty, Opsgenie; their trigger steps moved out of the integration pages.
+- **Pictures**: 31 new pictures captured in a throwaway local organization ("Acme", example
+  values only, secret fields masked): every integration's connect panel, the AWS IAM role
+  wizard, the four SSO forms, Vendor Status Watch, the architecture upload dialog, two widget
+  cards, and two real "connected" results (an mcp-grafana capture replay and the Source SDK
+  reference server). Every empty frame is filled or removed; 12 pictures no page used are
+  deleted. Vendor-console pictures (Okta, Entra, Google Cloud, Slack, Teams, Telegram, Sentry,
+  Cortex XDR, Opsgenie, Buzz Desktop) need those accounts and are owed.
+- **Gates**: `apps/docs/scripts/prerender.mjs` now fails the build on an empty frame, a picture
+  whose file is missing, or an em or en dash anywhere in a served page.
+- **Product copy**: the strings that appear inside these pictures lost their em dashes (AWS role
+  wizard, AWS policy notes, provider select placeholder, SSO note, Vendor Status Watch,
+  architecture map).
+
+`screenshots/docs-before-slack.jpg` is production before; `docs-after-*.jpg` are this branch.

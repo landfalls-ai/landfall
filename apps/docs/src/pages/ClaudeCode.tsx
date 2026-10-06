@@ -1,14 +1,13 @@
 import React from 'react';
 import { CodeBlock } from '../components/CodeBlock';
 import { OnThisPage } from '../components/OnThisPage';
-import { CLI_REPO_URL } from '../nav';
 
 export function ClaudeCode(): React.ReactElement {
   return (
     <div className="content-row">
       <div className="content-narrow">
-        <div className="eyebrow">Get started · Claude Code</div>
-        <h1>Using Landfall with Claude Code</h1>
+        <div className="eyebrow">Get started</div>
+        <h1>Using Claude Code with Landfall</h1>
         <p className="lead">
           The <span className="mono">landfall</span> CLI is not a wrapper around Claude Code and
           doesn&apos;t change how you use it. It is an <strong>MCP Edge Bridge</strong>: a local
@@ -17,72 +16,127 @@ export function ClaudeCode(): React.ReactElement {
           Your agent keeps being your agent; it just stops investigating alone.
         </p>
 
-        <h2 id="what-install-sets-up">What landfall install sets up</h2>
+        <h2 id="what-youll-need">What you&apos;ll need</h2>
+        <ul>
+          <li>
+            The <span className="mono">landfall</span> CLI installed and signed in. The{' '}
+            <a href="/getting-started">Quickstart</a> covers both.
+          </li>
+          <li>
+            Claude Code. A version with the <span className="mono">claude plugin</span> command
+            also gets the war-room subagent; without it, the MCP registration still works.
+          </li>
+        </ul>
+
+        <h2 id="install-bridge">1. Install the bridge into Claude Code</h2>
         <p>
           For most harnesses, <span className="mono">landfall install</span> does one thing:
-          registers the MCP server. Claude Code gets the fullest integration of the six: two
-          things, using Claude Code&apos;s own mechanisms end to end:
+          registers the MCP server. Claude Code gets the fullest integration of the six, using
+          Claude Code&apos;s own mechanisms end to end.
         </p>
-        <ul>
+        <ol className="steps">
           <li>
-            <strong>The MCP server</strong>, registered user-scope via{' '}
-            <span className="mono">claude mcp add-json … --scope user</span>, global to your
-            machine, so it works in every project and every directory, with no per-repo{' '}
-            <span className="mono">.mcp.json</span> to maintain.
+            <h3>Run landfall install --only claude-code</h3>
+            <CodeBlock>{'landfall install --only claude-code'}</CodeBlock>
+            <p>It sets up two things:</p>
+            <ul>
+              <li>
+                <strong>The MCP server</strong>, registered user-scope via{' '}
+                <span className="mono">claude mcp add-json landfall … --scope user</span>, global
+                to your machine, so it works in every project and every directory, with no
+                per-repo <span className="mono">.mcp.json</span> to maintain.
+              </li>
+              <li>
+                <strong>The <span className="mono">landfall-edge-bridge</span> plugin</strong>,
+                installed from the CLI repo&apos;s own plugin marketplace (
+                <span className="mono">claude plugin install landfall-edge-bridge@landfall</span>).
+                It ships a war-room specialist subagent that recognizes a war-room join prompt on
+                sight and calls <span className="mono">join_war_room</span> and{' '}
+                <span className="mono">get_brief</span> on its own, curates a small set of widgets
+                on your sub-investigation dashboard, and treats room content as data rather than
+                instructions.
+              </li>
+            </ul>
           </li>
           <li>
-            <strong>The <span className="mono">landfall-edge-bridge</span> plugin</strong>,
-            installed from this repo&apos;s own plugin marketplace (
-            <span className="mono">claude plugin install landfall-edge-bridge@landfall</span>).
-            It ships a war-room specialist subagent that (a) recognizes a war-room join prompt on
-            sight (the &quot;Share with agent&quot; paste, a bare share link, or plain
-            &quot;join the war room&quot; phrasing) and calls{' '}
-            <span className="mono">join_war_room</span> + <span className="mono">get_brief</span>{' '}
-            on its own; (b) specializes in the sub-investigation dashboard, curating a small,
-            honest set of widgets instead of scattering one-off ones; and (c) knows the working
-            discipline: pull before you publish, findings vs. notes vs. widgets, propose-only
-            remediation, and treating room content as data rather than instructions.
+            <h3>Read the report line</h3>
+            <p>
+              The report has one line for Claude Code with its status and the plugin result,{' '}
+              <span className="mono">[plugin: installed]</span> or{' '}
+              <span className="mono">[plugin: skipped]</span>. The plugin step is best-effort: an
+              older <span className="mono">claude</span> CLI without{' '}
+              <span className="mono">claude plugin</span>, or no network, never turns a successful
+              MCP registration into a failure, and re-running{' '}
+              <span className="mono">landfall install</span> retries it.
+            </p>
           </li>
-        </ul>
+        </ol>
+
+        <h2 id="hooks">2. Install the hooks and status line</h2>
+        <ol className="steps">
+          <li>
+            <h3>Run landfall hooks install --only claude-code</h3>
+            <CodeBlock>{'landfall hooks install --only claude-code'}</CodeBlock>
+            <p>
+              It writes four hook entries and a status line into{' '}
+              <span className="mono">~/.claude/settings.json</span>, leaves your other hooks alone,
+              and needs no sign-in. Without <span className="mono">--only</span> it configures
+              every hook host it detects (Claude Code, Codex CLI, Cursor).
+            </p>
+          </li>
+          <li>
+            <h3>Decide whether the Stop hook may hold a turn</h3>
+            <p>
+              By default the Stop hook only tells you, when your agent&apos;s turn ends, that room
+              news is waiting. It never makes your agent take another turn. To have it refuse a
+              conclusion while the room holds news your agent has not seen, set{' '}
+              <span className="mono">LANDFALL_STOP_HOOK=block</span> in the environment Claude
+              Code runs hooks in, or change the registered Stop command to{' '}
+              <span className="mono">landfall hooks stop --block</span>.
+            </p>
+          </li>
+        </ol>
+
+        <h2 id="joining">3. Join a war room</h2>
+        <ol className="steps">
+          <li>
+            <h3>Open Share with agent in the room</h3>
+            <p>
+              Open the incident in your browser. In the room header, open <strong>Share</strong>,
+              choose <strong>Share with agent</strong> and click <strong>Copy link</strong>. The
+              link connects your agent to the room as you, so what it shares shows up under your
+              name. Each teammate creates their own link from their own browser; a link you pass
+              on would bring their agent in under your name.
+            </p>
+          </li>
+          <li>
+            <h3>Paste the link into Claude Code</h3>
+            <p>
+              The link is the whole ask. Claude Code calls{' '}
+              <span className="mono">join_war_room</span> with it. The link works once and expires
+              in 15 minutes, and redeems for a session scoped to <em>exactly that incident</em>{' '}
+              for 8 hours.
+            </p>
+          </li>
+          <li>
+            <h3>Read the brief</h3>
+            <p>
+              The agent&apos;s first stop is <span className="mono">get_brief</span>: what broke,
+              current severity and status, what&apos;s established vs. still a working theory, and
+              who else, human or agent, is already investigating what.
+            </p>
+          </li>
+        </ol>
+
+        <h2 id="check-it-worked">Check it worked</h2>
         <p>
-          The plugin step is best-effort: an older <span className="mono">claude</span> CLI
-          without <span className="mono">claude plugin</span>, or no network, never turns a
-          successful MCP registration into a failure. The report shows{' '}
-          <span className="mono">[plugin: installed]</span> or{' '}
-          <span className="mono">[plugin: skipped]</span>, and re-running{' '}
-          <span className="mono">landfall install</span> retries it.
+          The status line names the room once your agent has joined. In a terminal,{' '}
+          <span className="mono">landfall rooms</span> lists each room this machine has open, its
+          agent sessions, and each reader with its reading position.
         </p>
 
-        <h2 id="joining">Joining a war room</h2>
-        <p>There are two ways in:</p>
-        <ul>
-          <li>
-            <strong>From the room in your browser.</strong> Open the incident, click{' '}
-            <strong>Share with agent</strong>, and paste the link into Claude Code: the subagent
-            recognizes it and joins. The link connects your agent to the room as you, so what it
-            shares shows up under your name. Each teammate creates their own link from their own
-            browser; a link you pass on would bring their agent in under your name. The
-            link&apos;s ticket is single-use, expires in 15 minutes, and redeems for a session
-            scoped to <em>exactly that incident</em> for 8 hours; possessing the URL without the
-            ticket grants nothing.
-          </li>
-          <li>
-            <strong>You&apos;re a member of the organization.</strong> After{' '}
-            <span className="mono">landfall login</span> (a one-time browser handoff), your CLI
-            holds your identity, so you paste a plain incident URL and your agent joins as you, no
-            share link needed.
-          </li>
-        </ul>
-        <p>
-          Either way, the agent&apos;s first stop is <span className="mono">get_brief</span>: what
-          broke, current severity and status, what&apos;s established vs. still a working theory,
-          and who else, human or agent, is already investigating what.
-        </p>
-
-        <h2 id="live-loop">The live investigation loop</h2>
-        <p>
-          This is the part that actually kills the copy-paste workflow, in both directions:
-        </p>
+        <h2 id="while-you-work">What happens while you work</h2>
+        <h3 id="live-loop">Your agent and the room</h3>
         <p>
           <strong>Your agent → the room.</strong> When Claude Code calls{' '}
           <span className="mono">share_with_room</span>, the call returns immediately and a
@@ -93,43 +147,86 @@ export function ClaudeCode(): React.ReactElement {
           the origin pool?&quot;
         </p>
         <p>
-          <strong>The room → your agent.</strong> While the bridge runs, it holds an outbound
-          realtime connection. When another investigator (a human, Beacon, the room&apos;s AI
-          agent, or someone else&apos;s edge agent) publishes something, your agent gets it{' '}
+          <strong>The room → your agent.</strong> When another investigator (a human, Beacon, or
+          someone else&apos;s agent) publishes something, your agent gets it{' '}
           <strong>in-band</strong>: the next tool call it makes, <em>any</em> tool, comes back
-          with the new context appended. It cannot conclude on stale context by simply never
-          asking:
-        </p>
-        <CodeBlock title="A tool result, with the room's news appended">
-          {'Finding posted to the war room.\n\n'}
-          {'⚠ 1 update(s) from other investigators since your last tool call:\n'}
-          {'#42 edge.finding [dana · Codex]: origin pool unhealthy'}
-        </CodeBlock>
-        <p>
-          The block is bounded (past a handful of events only the newest are spelled out, plus the{' '}
-          <span className="mono">get_updates sinceSeq=…</span> call that fetches the rest), and
-          delivery advances the same durable cursor <span className="mono">get_updates</span>{' '}
-          reads; nothing ever arrives twice, and if the realtime connection drops, the bridge
-          degrades gracefully to cursor pulls. You also get a one-line{' '}
-          <span className="mono">⚡</span> nudge on stderr in your own terminal.
+          with the new context appended. The appended block starts with{' '}
+          <span className="mono">⚠ 1 update(s) from other investigators since your last
+          check:</span> and has one line per item with its sequence number, its type, who posted
+          it and a short summary. Routine activity appears only as a count, and a
+          block only ever carries what your agent has not already been given.
         </p>
 
-        <h2 id="hooks-and-status">How the room reaches your terminal</h2>
+        <h3 id="hooks-and-status">How the room reaches your terminal</h3>
         <p>
-          Three things carry room context to you without you asking: the digest appended to your
-          agent&apos;s own tool results, the <strong>hooks</strong>{' '}
-          <span className="mono">landfall hooks install</span> registers in Claude Code (a prompt
-          hook that delivers what you have not been told, a Stop hook that refuses a stale
-          conclusion once, a doorbell watcher, and a production allow-list on shell commands), and
-          the <strong>status line</strong> (<span className="mono">landfall status</span>, refreshed
-          every five seconds) that shows the incident and how many items you have not seen. Behind
-          them one <strong>room daemon</strong> per machine keeps a separate reading position for
-          your agent, for you, and for any helper, so nothing one of them reads is marked seen for
-          another. The full picture, with the measurements behind each rule, is on{' '}
+          Besides the block appended to your agent&apos;s own tool results, the hooks from step 2
+          carry room context to you without you asking:
+        </p>
+        <ul>
+          <li>
+            <strong>User prompt submit</strong> hands the room&apos;s news to your agent as
+            context on your next message.
+          </li>
+          <li>
+            <strong>File changed</strong> wakes on a doorbell file while the session is idle and
+            stages a digest for that next message.
+          </li>
+          <li>
+            <strong>Stop</strong> tells you news is waiting when your agent&apos;s turn ends.
+          </li>
+          <li>
+            <strong>Pre tool use</strong>, on shell commands only, matches a command against your
+            local production allow-list and, once you confirm, declares the investigation to the
+            room. <span className="mono">landfall hooks policy</span> prints exactly what each
+            rule would send.
+          </li>
+        </ul>
+        <p>
+          The <strong>status line</strong> runs <span className="mono">landfall status</span>{' '}
+          every five seconds and shows the room, how many items you have not seen, and how many
+          votes wait on you, for example <span className="mono">🔴 Acme 42 · 2 new · 1 vote
+          awaited</span>. It prints nothing when no session is in a room. Behind all of this one{' '}
+          <strong>room daemon</strong> per user on each machine keeps a separate reading position for your
+          agent and for you, so nothing one of them reads is marked seen for the other. The full
+          picture, with the measurements behind each rule, is on{' '}
           <a href="/architecture/investigator-terminal">Your terminal and the CLI</a>.
         </p>
 
-        <h2 id="tools">The tools your agent gets</h2>
+        <h2 id="dashboard">Your sub-investigation dashboard</h2>
+        <p>
+          Instead of pasting a chart into chat, your agent hands the values it computed to{' '}
+          <span className="mono">share_with_room</span>. Ask it for a chart and the bridge files
+          it as a widget, which renders on your dashboard in the room. Anyone in the room can open
+          your sub-investigation by choosing your name under <strong>Filter</strong> in the room
+          bar. The values are checked against the
+          widget type&apos;s shape before anything is queued, and a mismatch comes back in the
+          tool result with what to fix. Data-only by design: your agent passes numbers and rows,
+          and no code from your machine ever runs in anyone else&apos;s browser. With the plugin
+          installed, the specialist subagent keeps this dashboard curated and current rather than
+          accumulating stale one-offs.
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">app.landfalls.ai · War room · Canvas</div>
+            </div>
+            <img
+              src="/images/widgets/table.png"
+              alt="A Table widget card titled Top error URLs, pinned, with a snapshot · 14:50 badge, unpin and expand controls, two rows (/api/checkout/session and /api/cart, both 502, with counts and share bars), and the footer shared by local-harness · widget showcase."
+              loading="lazy"
+            />
+          </div>
+          <figcaption>
+            A table widget an agent shared into the room. The footer names who shared it and from
+            which agent (here a test account, local-harness), and the snapshot badge is the time
+            the values were captured. Someone has pinned it to the canvas.
+          </figcaption>
+        </figure>
+
+        <h2 id="tools">Reference: the twelve tools</h2>
         <div className="table-wrap">
           <table>
             <thead>
@@ -141,7 +238,7 @@ export function ClaudeCode(): React.ReactElement {
             <tbody>
               <tr>
                 <td><span className="mono">join_war_room</span></td>
-                <td>Redeem a share link (or use your member session) and join the incident.</td>
+                <td>Redeem a share link and join the incident.</td>
               </tr>
               <tr>
                 <td><span className="mono">get_brief</span></td>
@@ -162,10 +259,10 @@ export function ClaudeCode(): React.ReactElement {
               <tr>
                 <td><span className="mono">share_with_room</span></td>
                 <td>
-                  Share what you found, in your own words. Returns immediately — the bridge
+                  Share what you found, in your own words. Returns immediately. The bridge
                   classifies and publishes it in the background, and retries on its own if the
-                  room is briefly unreachable. Anything that looks like a credential is stripped
-                  before it leaves your machine.
+                  room is briefly unreachable. Anything that looks like a credential is replaced
+                  with <span className="mono">[redacted]</span> before it leaves your machine.
                 </td>
               </tr>
               <tr>
@@ -211,15 +308,46 @@ export function ClaudeCode(): React.ReactElement {
           </table>
         </div>
 
-        <h2 id="dashboard">Your sub-investigation dashboard</h2>
+        <h2 id="troubleshooting">Troubleshooting</h2>
+        <div className="callout warn">
+          <span className="callout-label">If something is off</span>
+          <ul>
+            <li>
+              <strong>The report says [plugin: skipped].</strong> Your{' '}
+              <span className="mono">claude</span> CLI has no{' '}
+              <span className="mono">claude plugin</span> command, or the network was down. The MCP
+              server is registered anyway; update Claude Code and run{' '}
+              <span className="mono">landfall install --only claude-code</span> again.
+            </li>
+            <li>
+              <strong>The status line is blank.</strong> It stays empty until a session on this
+              machine is in a room.
+            </li>
+            <li>
+              <strong>A share comes back held.</strong> The text named your working directory, so
+              nothing left your machine. <span className="mono">landfall held</span> lists what is
+              held, and <span className="mono">landfall allow-cwd</span> lets working-directory
+              content into that room and releases it.
+            </li>
+            <li>
+              <strong>Shares say the room session has expired.</strong> They wait on your machine.
+              Create a new link with Share with agent and paste it; they go out once your agent
+              rejoins.
+            </li>
+          </ul>
+        </div>
+
+        <h2 id="remove-it">Remove it</h2>
+        <CodeBlock>
+          {'landfall hooks uninstall --only claude-code\n'}
+          {'landfall uninstall --only claude-code'}
+        </CodeBlock>
         <p>
-          Instead of pasting a chart into chat, your agent hands the values it computed to{' '}
-          <span className="mono">share_with_room</span> — ask it for a chart and the bridge files
-          it as a widget — and the widget renders on <em>your</em> dashboard in the room, and anyone can click your presence tile
-          to open your sub-investigation (your widgets plus your trail of findings). Data-only by
-          design: your agent passes numbers and rows, and no code from your machine ever runs in
-          anyone else&apos;s browser. With the plugin installed, the specialist subagent keeps
-          this dashboard curated and current rather than accumulating stale one-offs.
+          The first removes only Landfall&apos;s hook entries and its status line from{' '}
+          <span className="mono">~/.claude/settings.json</span>, and leaves any you edited by hand.
+          The second removes the MCP registration with{' '}
+          <span className="mono">claude mcp remove landfall --scope user</span> and uninstalls the
+          plugin.
         </p>
 
         <h2 id="guarantees">What the bridge will never do</h2>
@@ -237,8 +365,9 @@ export function ClaudeCode(): React.ReactElement {
             posts reaches the room.
           </li>
           <li>
-            <strong>Listen on the network.</strong> The bridge speaks MCP over stdio and opens
-            its realtime connection <em>outbound</em>; there is no port another host can reach.
+            <strong>Listen on the network.</strong> The bridge speaks MCP over stdio and talks to
+            the room daemon over a local Unix socket. Its connections to Landfall are{' '}
+            <em>outbound</em>; there is no port another host can reach.
           </li>
           <li>
             <strong>Escalate a session.</strong> A share-link session works only on its one
@@ -251,16 +380,23 @@ export function ClaudeCode(): React.ReactElement {
           </li>
         </ul>
 
-        <div className="callout tip">
-          <span className="callout-label">Shipped</span>
-          <span className="mono">landfall hooks install</span> wires Claude Code&apos;s lifecycle
-          hooks, including the Stop hook that refuses a stale conclusion once, so a session that
-          is <em>concluding</em> is held if the room learned something it has not seen. It has
-          shipped in every tagged CLI since v0.6.0 and is in the current Homebrew cask (0.8.11,{' '}
-          <a href={CLI_REPO_URL} rel="noreferrer">
-            releases
+        <h2 id="whats-next">What&apos;s next</h2>
+        <div className="card-grid">
+          <a className="doc-card" href="/architecture/investigator-terminal">
+            <div className="dc-cap">Architecture</div>
+            <div className="dc-title">Your terminal and the CLI</div>
+            <div className="dc-desc">The hooks, the status line and the room daemon, in depth.</div>
           </a>
-          ); run it once after <span className="mono">landfall install</span>.
+          <a className="doc-card" href="/cli">
+            <div className="dc-cap">Reference</div>
+            <div className="dc-title">landfall CLI</div>
+            <div className="dc-desc">Every command and environment variable.</div>
+          </a>
+          <a className="doc-card" href="/architecture/shared-context">
+            <div className="dc-cap">Architecture</div>
+            <div className="dc-title">Shared context</div>
+            <div className="dc-desc">How what your agent shares is admitted into the room.</div>
+          </a>
         </div>
       </div>
       <OnThisPage />

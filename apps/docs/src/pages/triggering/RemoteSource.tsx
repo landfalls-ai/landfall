@@ -1,6 +1,7 @@
 // 20260906-204144-data-source-sdk (FR-014a, US4): how a developer-hosted remote source opens
 // an incident. Its own page under Triggering integrations, per the one-page-per-integration
-// directive; the shared mechanics live on the architecture page.
+// directive; the shared mechanics live on the architecture page. Behaviour is core-api's
+// triggers/providers/remote.provider.ts and TriggersService.assertRemoteConnection.
 import React from 'react';
 import { CodeBlock } from '../../components/CodeBlock';
 import { OnThisPage } from '../../components/OnThisPage';
@@ -12,13 +13,11 @@ export function RemoteSourceTriggeringDoc(): React.ReactElement {
     <div className="content-row">
       <div className="content-narrow">
         <div className="eyebrow">Triggering integrations · Remote source</div>
-        <h1>Opening a war room from a remote source</h1>
+        <h1>Opening a war room from a remote source alert</h1>
         <p className="lead">
-          This page is about opening incidents automatically from a service you host that speaks
-          the Landfall Source Protocol. It is not about reading telemetry; if you want the
-          investigator to query your service once an incident already exists, see{' '}
-          <a href="/integrations/remote-source">Remote source</a> instead. The two are
-          independent, and most teams eventually set up both.
+          A service you host that speaks the Landfall Source Protocol can open a war room by posting the
+          protocol's trigger payload to Landfall. It is not about reading telemetry; see{' '}
+          <a href="/integrations/remote-source">Connecting a remote source</a>. The two are independent.
         </p>
 
         <div className="flow">
@@ -40,42 +39,45 @@ export function RemoteSourceTriggeringDoc(): React.ReactElement {
 
         <h2 id="how-it-works">How it works</h2>
         <p>
-          The protocol defines its own trigger payload. Your service posts it to the{' '}
-          <strong>same endpoint</strong> every other automated source uses,{' '}
-          <span className="mono">POST /triggers</span>, authenticated by the same per-organization
-          bearer ingest token as Datadog, Coralogix, CloudWatch and Sentry. Landfall recognizes the
-          body by its <span className="mono">landfallSource: "remote"</span> discriminator, checked
-          last in the chain of known shapes so it can never change how the existing sources are
-          recognized.
+          Your service posts the payload to the <strong>same endpoint</strong> every other automated
+          source uses, <span className="mono">POST /triggers</span>, authenticated by the same
+          per-organization bearer ingest token as Datadog, Coralogix, CloudWatch and Sentry. Landfall
+          recognizes the body by its <span className="mono">landfallSource: "remote"</span> discriminator,
+          checked last in the chain of known shapes so it can never change how the other sources are
+          recognized. The Alertmanager webhook format is not accepted as an alias.
         </p>
         <p>
-          What is different from those sources is attribution. The payload names the{' '}
-          <em>connection</em> it comes from, so each remote connection has its own trigger
-          identity: the incident is attributed to that connection, its severity is taken from the
-          payload directly (never from another source's default), and the dedup key you supply
-          gives it the same open / attach / record / ignore handling described on{' '}
-          <a href="/architecture/integrations#open-attach-record">Integrations architecture</a>.
-          The Alertmanager webhook format is not accepted as an alias; a remote source speaks its
-          own payload.
+          The payload names the <em>connection</em> it comes from. Before an incident is opened, Landfall
+          looks the connection up in your organization: it must exist, be installed in the{' '}
+          <a href="/architecture/data-sources#marketplace">marketplace</a>, and have passed its last health
+          check. The incident is then attributed to that connection, and the investigation that starts
+          already has the connection in its signal catalog. A payload is never attributed to a different
+          source by fallback. The attach identity is the connection plus your{' '}
+          <span className="mono">dedupKey</span>.
         </p>
 
         <h2 id="what-youll-need">What you'll need</h2>
         <ul>
           <li>
             A remote source connection that is configured and currently connected, per{' '}
-            <a href="/integrations/remote-source">Remote source</a>. A payload naming a connection
-            the organization does not have, has uninstalled, or whose last health check failed is
-            rejected.
+            <a href="/integrations/remote-source">Connecting a remote source</a>. A payload naming a
+            connection the organization does not have, has uninstalled, or whose last health check failed
+            is rejected.
           </li>
-          <li>An admin seat on your Landfall organization, to mint the ingest token below.</li>
-          <li>The connection id. It is <span className="mono">default</span> for the first connection of a source, and shown on the connection's card for any other.</li>
+          <li>
+            The connection id. A connection saved from the Integrations panel has the id{' '}
+            <span className="mono">default</span>; one added through the API has the id you gave it, or one
+            made from its label.
+          </li>
+          <li>An admin on your Landfall organization, to mint the ingest token below.</li>
         </ul>
 
-        <h2 id="ingest-token">1. Mint a trigger ingest token</h2>
+        <h2 id="ingest-token">1. Mint the trigger ingest token</h2>
         <p>
-          If you've already minted one for another source on this endpoint, reuse it: the same
-          token works for every source. Otherwise it is two API calls, made once with your own
-          Landfall account:
+          If you have already minted one for another source on this endpoint, reuse it: the same token
+          works for every source. Otherwise it is two API calls, made once with your own Landfall account.
+          The token is shown once. Landfall keeps only its hash, and minting a new one replaces the old
+          one at once.
         </p>
         <CodeBlock title="Terminal">
           {`SESSION=$(curl -s -X POST ${API_URL}/auth/login \\
@@ -86,39 +88,63 @@ export function RemoteSourceTriggeringDoc(): React.ReactElement {
 curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
   -H "Authorization: Bearer $SESSION"`}
         </CodeBlock>
-
-        <h2 id="payload">2. Post the source trigger payload</h2>
         <p>
-          From your service, when a condition worth a war room fires, post this body. Only{' '}
-          <span className="mono">landfallSource</span>, <span className="mono">connectionId</span>,{' '}
-          <span className="mono">title</span> and <span className="mono">severity</span> are
-          required:
+          The answer is <span className="mono">{'{"token":"<redacted>"}'}</span>, with your token in place of{' '}
+          <span className="mono">&lt;redacted&gt;</span>. A personal API key for this organization, from{' '}
+          <a href="/administration#api-keys">Your settings → API keys</a>, can stand in for{' '}
+          <span className="mono">$SESSION</span>. Each issue is recorded in the audit log as{' '}
+          <span className="mono">trigger.ingest_token.issued</span>.
         </p>
-        <CodeBlock title="Terminal · Worked example">
-          {`curl -i -X POST ${API_URL}/triggers \\
-  -H "Authorization: Bearer <your ingest token>" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "landfallSource": "remote",
-    "connectionId": "acme-metrics",
-    "title": "checkout p99 > 2s",
-    "severity": "sev2",
-    "occurredAt": "2026-09-06T18:00:00Z",
-    "entityHints": ["service:checkout"],
-    "dedupKey": "checkout-p99-2026-09-06",
-    "summary": "p99 latency on /checkout has been above 2s for 5 minutes",
-    "url": "https://alerts.example.internal/checkout-p99",
-    "kind": "trigger"
-  }'`}
+
+        <h2 id="payload">2. Point your service at Landfall</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Setting</th>
+                <th>Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>URL</td>
+                <td className="mono">POST {API_URL}/triggers</td>
+              </tr>
+              <tr>
+                <td>Headers</td>
+                <td>
+                  <span className="mono">Authorization: Bearer &lt;your ingest token&gt;</span> and{' '}
+                  <span className="mono">Content-Type: application/json</span>
+                </td>
+              </tr>
+              <tr>
+                <td>When</td>
+                <td>When a condition worth a war room starts (<span className="mono">kind: "trigger"</span>) and when it stops (<span className="mono">kind: "recovery"</span>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Only <span className="mono">landfallSource</span>, <span className="mono">connectionId</span>,{' '}
+          <span className="mono">title</span> and <span className="mono">severity</span> are required. A full
+          body looks like this:
+        </p>
+        <CodeBlock title="Payload">
+          {`{
+  "landfallSource": "remote",
+  "connectionId": "acme-metrics",
+  "title": "checkout p99 > 2s",
+  "severity": "sev2",
+  "occurredAt": "2026-09-06T18:00:00Z",
+  "entityHints": ["service:checkout"],
+  "dedupKey": "checkout-p99-2026-09-06",
+  "summary": "p99 latency on /checkout has been above 2s for 5 minutes",
+  "url": "https://alerts.example.internal/checkout-p99",
+  "kind": "trigger"
+}`}
         </CodeBlock>
-        <p>
-          Opens an incident titled <span className="mono">checkout p99 &gt; 2s</span> at{' '}
-          <span className="mono">sev2</span>, attributed to the remote connection{' '}
-          <span className="mono">acme-metrics</span>, with <span className="mono">checkout</span>{' '}
-          as the affected service.
-        </p>
 
-        <h3 id="fields">Payload fields</h3>
+        <h3 id="mapping">What your service's fields become</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -142,7 +168,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
               </tr>
               <tr>
                 <td className="mono">severity</td>
-                <td>One of <span className="mono">sev1</span>, <span className="mono">sev2</span>, <span className="mono">sev3</span>, <span className="mono">sev4</span>; required and used verbatim. No mapping, no default borrowed from another source.</td>
+                <td>One of <span className="mono">sev1</span>, <span className="mono">sev2</span>, <span className="mono">sev3</span>, <span className="mono">sev4</span>; required and used verbatim as the room's proposed severity. No mapping, and no default borrowed from another source.</td>
               </tr>
               <tr>
                 <td className="mono">occurredAt</td>
@@ -166,37 +192,58 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
               </tr>
               <tr>
                 <td className="mono">kind</td>
-                <td><span className="mono">"trigger"</span> (default) or <span className="mono">"recovery"</span>; see below.</td>
+                <td><span className="mono">"trigger"</span> (default) or <span className="mono">"recovery"</span>; see <a href="#repeats">Repeats and recovery</a>.</td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <h3 id="dedup-and-recovery">Dedup and recovery</h3>
+        <h2 id="test-it">3. Test it</h2>
+        <p>Post the body above with your ingest token:</p>
+        <CodeBlock title="Terminal · Worked example">
+          {`curl -i -X POST ${API_URL}/triggers \\
+  -H "Authorization: Bearer <your ingest token>" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "landfallSource": "remote",
+    "connectionId": "acme-metrics",
+    "title": "checkout p99 > 2s",
+    "severity": "sev2",
+    "occurredAt": "2026-09-06T18:00:00Z",
+    "entityHints": ["service:checkout"],
+    "dedupKey": "checkout-p99-2026-09-06",
+    "summary": "p99 latency on /checkout has been above 2s for 5 minutes",
+    "url": "https://alerts.example.internal/checkout-p99",
+    "kind": "trigger"
+  }'`}
+        </CodeBlock>
         <p>
-          The <span className="mono">dedupKey</span> is the alert's identity. Landfall decides one
-          alert at a time against the rooms that are still open: a first trigger opens a room, a
-          repeat trigger with the same key attaches to it as a repeat, and a body with{' '}
-          <span className="mono">kind: "recovery"</span> and the same key is recorded on the open
-          room as a fact. The room stays open: a service saying its alert stopped is not the same
-          as the incident being over, and resolving is a person's decision. A recovery for an alert
-          with no open room is accepted and does nothing. Once a person resolves the room, the next
-          trigger with the same key is a new situation and opens a new room.
+          The answer is a 201 whose <span className="mono">outcome</span> is{' '}
+          <span className="mono">opened</span>. Landfall opens an incident titled{' '}
+          <span className="mono">checkout p99 &gt; 2s</span>, attributed to the remote connection{' '}
+          <span className="mono">acme-metrics</span>, with <span className="mono">checkout</span> as the
+          affected service. In the Incidents list its source badge reads <span className="mono">remote</span>.
+          In the room, the severity chip proposes SEV2, and its hover reads{' '}
+          <span className="mono">Proposed SEV2 by an alert from a connected data source (remote connection=acme-metrics severity=sev2). Nobody has set a severity yet.</span>{' '}
+          Post the same body again and the answer is a 200 whose outcome is{' '}
+          <span className="mono">attached</span>, with no second room.
         </p>
 
-        <h2 id="attribution">Attribution to the connection</h2>
+        <h2 id="repeats">Repeats and recovery</h2>
         <p>
-          Before an incident is opened, Landfall looks up the named connection in your
-          organization: it must exist, be installed in the{' '}
-          <a href="/architecture/data-sources#marketplace">marketplace</a> for this organization,
-          and have passed its last health check. When it does, the incident's provenance badge
-          names the remote connection, its severity basis records{' '}
-          <span className="mono">remote connection=&lt;id&gt; severity=&lt;sev&gt;</span>, and the
-          investigation that starts already has that connection in its signal catalog. A payload is
-          never attributed to a different source by fallback.
+          The connection and the <span className="mono">dedupKey</span> are the alert's identity. Landfall
+          decides one alert at a time against the rooms that are still open. A first trigger opens a room.
+          A repeat trigger with the same key attaches to it as a repeat; the same body sent twice attaches
+          without adding a repeat. A body with <span className="mono">kind: "recovery"</span> and the same
+          key is recorded on the open room, and the outcome is <span className="mono">recorded</span>. The
+          room stays open: Landfall never resolves it, because a service saying its alert stopped is not
+          the same as the incident being over. A recovery for an alert with no open room is{' '}
+          <span className="mono">ignored</span>. Once a person resolves the room, the next trigger with the
+          same key opens a new room. The full model is on{' '}
+          <a href="/architecture/integrations#open-attach-record">Integrations architecture</a>.
         </p>
 
-        <h2 id="refusals">When a payload is refused</h2>
+        <h2 id="troubleshooting">Troubleshooting</h2>
         <div className="table-wrap">
           <table>
             <thead>
@@ -211,14 +258,24 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
                 <td>The ingest token is missing, malformed, or no longer current. Minting a new token invalidates the previous one. The refusal is uniform: it does not say which.</td>
               </tr>
               <tr>
-                <td className="mono">422</td>
+                <td className="mono">422 Invalid remote source trigger</td>
+                <td>The body has the discriminator but breaks the contract, for example a severity outside <span className="mono">sev1</span> to <span className="mono">sev4</span> or a malformed timestamp. The message names the field.</td>
+              </tr>
+              <tr>
+                <td className="mono">422 Remote source trigger refused</td>
+                <td>The named connection does not exist in this organization, is uninstalled, or is not currently connected. No incident is created; the rejection is recorded in the audit trail with its reason.</td>
+              </tr>
+              <tr>
+                <td className="mono">422 Unrecognized trigger payload</td>
+                <td>The body matched none of the known shapes. Check that <span className="mono">landfallSource</span> is exactly <span className="mono">"remote"</span> and that <span className="mono">connectionId</span> and <span className="mono">title</span> are present.</td>
+              </tr>
+              <tr>
                 <td>
-                  Either the body matched none of the known shapes (check{' '}
-                  <span className="mono">landfallSource</span> is exactly <span className="mono">"remote"</span>{' '}
-                  and the four required fields are present), or the named connection does not
-                  exist in this organization, is uninstalled, or is not currently connected. No
-                  incident is created; the rejection is recorded in the audit trail with its
-                  reason.
+                  <span className="mono">200</span> with <span className="mono">"outcome": "suppressed"</span>
+                </td>
+                <td>
+                  An active maintenance window matched the alert, so no room opened. See{' '}
+                  <a href="/administration#maintenance-windows">Maintenance windows</a>.
                 </td>
               </tr>
               <tr>
@@ -245,28 +302,36 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
                 </td>
               </tr>
               <tr>
-                <th>Mint a token</th>
-                <td className="mono">POST {API_URL}/o/&lt;your-org&gt;/triggers/ingest-token</td>
+                <th>Issue or rotate</th>
+                <td><span className="mono">POST {API_URL}/o/&lt;your-org&gt;/triggers/ingest-token</span>, admin only. Shown once; a new token replaces the old one</td>
               </tr>
               <tr>
                 <th>Recognized by</th>
-                <td><span className="mono">landfallSource: "remote"</span>, checked after every other shape on this endpoint</td>
+                <td><span className="mono">landfallSource: "remote"</span> with a <span className="mono">connectionId</span> and a <span className="mono">title</span>, checked after every other shape on this endpoint</td>
               </tr>
               <tr>
-                <th>Incident provenance</th>
-                <td className="mono">remote:&lt;connectionId&gt;</td>
+                <th>Attach identity</th>
+                <td><span className="mono">remote:&lt;connectionId&gt;</span> plus <span className="mono">dedupKey</span>, or a key derived from the body's content</td>
               </tr>
               <tr>
-                <th>Dedup</th>
-                <td>By <span className="mono">dedupKey</span> (or a content-derived key): open, attach, record recovery, ignore</td>
+                <th>Each delivery</th>
+                <td>Opens a room (201), attaches to the open one, records a recovery, is ignored, or is suppressed by a maintenance window (200); the answer's <span className="mono">outcome</span> says which</td>
               </tr>
               <tr>
                 <th>Rejected payloads</th>
                 <td>422, no incident created, audited with the reason; a missing or invalid token is a uniform 401</td>
               </tr>
+              <tr>
+                <th>Incident badge</th>
+                <td className="mono">remote</td>
+              </tr>
             </tbody>
           </table>
         </div>
+        <p>
+          How every trigger source fits together is on{' '}
+          <a href="/architecture/integrations">Integrations architecture</a>.
+        </p>
       </div>
       <OnThisPage />
     </div>

@@ -99,7 +99,7 @@ export function UploadArchitectureDocModal({
   return (
     <Modal title="Upload an architecture document" onClose={onClose} width={480}>
       <p className="muted">
-        A topology diagram, a README, an infra doc — text, Markdown, PDF, or an image. It's
+        A topology diagram, a README, an infra doc: text, Markdown, PDF, or an image. It's
         redacted for secrets before anything is stored, then read into the map.
       </p>
 

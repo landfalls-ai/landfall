@@ -99,7 +99,7 @@ export function ProviderWatchPanel({ slug }: { slug: string }): React.ReactEleme
     <div>
       <p style={{ marginBottom: 12 }}>
         Watch a third party's own published status and, when it intersects something your Architecture Map says you
-        depend on, tell you — naming the affected dependency, never just the vendor's name.
+        depend on, tell you, naming the affected dependency and never just the vendor's name.
       </p>
       {isLoading ? (
         <SkeletonLines count={4} />
