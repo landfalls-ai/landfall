@@ -15,6 +15,7 @@ let banned: [(String, String)] = [
   ("/j/", "a join link"), ("@landfalls", "an email address"), ("gmail", "an email address"),
   ("\u{2014}", "an em dash"), ("\u{2013}", "an en dash"), ("usage credits", "the credit tip"),
   ("price", "price language"), ("pricing", "price language"), ("free", "plan language"), ("trial", "plan language"),
+  ("upgrade", "plan language"), ("discount", "price language"), ("subscription", "plan language"), ("per seat", "plan language"),
   ("replaces", "a ruled-out word"), ("grandbo", "an old feature name"), ("context lake", "an old feature name"),
   ("org memory", "an old feature name"), ("main context", "old vocabulary"), ("cursor", "a harness the plan does not name"),
 ]

@@ -162,7 +162,7 @@ def css():
     return "\n".join(faces) + "\n" + open(f"{HERE}/slidekit-ad.css").read()
 
 
-DASHES = re.compile("[–—]")
+DASHES = re.compile("[\u2013\u2014]")
 
 
 def build(name):

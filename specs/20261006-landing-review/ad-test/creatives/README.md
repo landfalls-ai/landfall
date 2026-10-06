@@ -36,11 +36,15 @@ Every image has three parts: the slide's headline and its Illustration on top (t
 the illustration), a band of real product stills, and a strip that is identical on all six:
 
 > Landfall: one war room beside your channels. It suggests fixes and never runs one. `landfalls.ai`
-> Real product. Simulated outage on a sandbox. Two accounts driven by our team.
+> Real product. Simulated outage on a sandbox. Two accounts driven by our team; prompts and votes entered by a tool.
 
 The plan asks for "Real product. Simulated outage on a sandbox."; the last sentence is the video playbook's
-end-card disclosure (`demos/video-playbook/cuts/v02-admission-gate/slides/v02-end.html`), added because the
-stills show two accounts our team drove. Anything not recorded carries an "Illustration" tag. Each still's
+end-card disclosure for this same footage, added because the stills show two accounts our team drove, with
+their prompts and the pictured vote entered by a tool. The playbook's release gate (d) puts "Two accounts
+driven by our team; prompts typed by a tool." on every end card (`demos/video-playbook/README.md`), and v02,
+whose take 3 stills C uses, says "prompts and votes entered by a tool" (`videos/v02-admission-gate.md:48`, and
+:176: both seats were the team's accounts, driven by a tool). `render.mjs` fails if either strip line wraps,
+so the strip stays identical on all six. Anything not recorded carries an "Illustration" tag. Each still's
 legend says the handles were replaced with roles and what IC means, and a dashed rule marks lines left out.
 
 | Image | Headline (from)                                                                    | Band line (from)                                                                           |
@@ -127,7 +131,12 @@ Two ways to release it, for the operator:
    member among them (`libs/vetting/src/kinds.ts:45`), so "one other person must confirm" may change.
 2. Approve it as it is, knowing the pictured finding is an observation.
 
-Either way, remove the `held` line from both C templates and rebuild.
+Either way, remove the `held` line from both C templates and rebuild. The step line says "That counts as the
+responder's vote" rather than "its author's vote", because in the product a posting counts as the vote of
+the person who runs the agent (`libs/warroom-ui/src/governance/story.ts:169`, "Posting it counts as X's
+vote"), and an agent has no vote of its own. The stills are of 2026-09-29: the live strip now reads "Needs 1
+more person other than ..." (`libs/warroom-ui/src/governance/itemView.ts:95` and its tests), so a new take
+will show that wording.
 
 ## How to rebuild and check
 
@@ -153,6 +162,14 @@ of `demos/video-playbook/kit/slidekit.css`, same tokens), `templates/`, and `fon
 Silkscreen, Press Start 2P, latin subsets from Google Fonts, all under the SIL Open Font License).
 
 ## Where this departs from the plan, and why
+
+- **C's admitted still is bp3 22:07:19.8, not bj3 22:09:00.4 to 22:09:09.4.** The plan names a frame from the
+  other account's browser; the bp3 frame seven seconds after the staged one shows the same finding's story
+  through "Reached the agents", so the pair is one finding, before and after.
+- **Role chips say "the IC" and "origin owner", not "the commander".** A chip has to fit the handle it
+  covers (see the crop checklist); every legend spells IC out.
+- **The disclosure is longer than the plan's** (see What is on each image): it adds the playbook's own
+  end-card sentence for this footage.
 
 - **B's terminal stills are stacked, not side by side.** Side by side, each 2232 px frame would be about 540 px
   wide, about a quarter of its size, and its text would be about 7 px. Stacked, each is at 0.47 and its text

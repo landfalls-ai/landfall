@@ -5,7 +5,7 @@
 //
 // The page decides its own size (body.sq is 1200x1200, body.li is 1200x627). The render fails, and writes
 // nothing, when a page asks the network for anything, when a font did not load, when any text a person can
-// read holds an em or en dash, or when content spills past the canvas.
+// read holds an em or en dash, when content spills past the canvas, or when a line of the product strip wraps.
 import { createRequire } from 'node:module';
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -42,7 +42,7 @@ for (const name of names) {
   await page.evaluate(() => Promise.allSettled([...document.fonts].map((f) => f.load())).then(() => document.fonts.ready));
   const report = await page.evaluate((families) => {
     const text = document.body.innerText;
-    const dashes = [...text].filter((ch) => ch === '–' || ch === '—').length;
+    const dashes = [...text].filter((ch) => ch === '\u2013' || ch === '\u2014').length;
     const faces = [...document.fonts];
     const missing = families.filter((f) => !faces.some((ff) => ff.family.replace(/"/g, '') === f && ff.status === 'loaded'))
       .concat(faces.filter((f) => f.status !== 'loaded').map((f) => `${f.family} ${f.weight} (${f.status})`));
@@ -59,7 +59,13 @@ for (const name of names) {
     const crowd = [];
     if (band && strip && band.bottom + 8 > strip.top) crowd.push(`band ends ${Math.round(band.bottom)}, strip starts ${Math.round(strip.top)}`);
     if (band && copy && copy.bottom + 8 > band.top) crowd.push(`copy ends ${Math.round(copy.bottom)}, band starts ${Math.round(band.top)}`);
-    return { dashes, missing, loaded, over, crowd, bodyClass: document.body.className, text };
+    // The strip is identical on every image only while each of its two lines stays on one line.
+    const wraps = ['.strip .l1', '.strip .l2'].filter((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return true;
+      return el.getBoundingClientRect().height > parseFloat(getComputedStyle(el).lineHeight) * 1.5;
+    });
+    return { dashes, missing, loaded, over, crowd, wraps, bodyClass: document.body.className, text };
   }, FAMILIES);
   const problems = [];
   if (external.length) problems.push(`network requests: ${external.join(', ')}`);
@@ -68,6 +74,7 @@ for (const name of names) {
   if (!report.bodyClass.includes(kind)) problems.push(`body class "${report.bodyClass}" does not match ${kind}`);
   if (report.over.length) problems.push(`spills past the canvas: ${[...new Set(report.over)].join(', ')}`);
   if (report.crowd.length) problems.push(`crowded: ${report.crowd.join('; ')}`);
+  if (report.wraps.length) problems.push(`strip line missing or wraps: ${report.wraps.join(', ')}`);
   if (problems.length) {
     failed++;
     console.error(`FAIL ${name}: ${problems.join('; ')}`);
