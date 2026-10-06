@@ -20,6 +20,7 @@ import posthog from 'posthog-js';
 import type { CaptureResult } from 'posthog-js';
 import { EVENT_PROPS, type AllowedProps, type CampaignProps, type EventName } from './events';
 import { UUID_RE, validCampaignEntries } from './campaign';
+import { privacyInitOptions, scrubCaptureResult, SCRUBBED_KEYS, SCRUBBED_PREFIXES, URL_PARAMS_TO_MASK } from './posture';
 
 export { parseUtmParams, isValidCampaignValue } from './campaign';
 
@@ -50,132 +51,50 @@ function generateEphemeralId(): string {
   return `lfv_${hex}`;
 }
 
-/** Ad click ids. The SDK copies these from the landing URL onto events and
- * onto the person when it is allowed to; none of them is ever sent from here. */
-export const AD_CLICK_ID_KEYS = [
-  'gclid',
-  'gbraid',
-  'wbraid',
-  'fbclid',
-  'li_fat_id',
-  'rdt_cid',
-  'ttclid',
-  'twclid',
-  'msclkid',
-  'dclid',
-  'igshid',
-  'gclsrc',
-] as const;
+/** The ad click ids scrubbed before any request leaves the page: the subset of
+ * the shared posture's SCRUBBED_KEYS that are click ids (posthog-js copies them
+ * from the landing URL onto events and onto the person when allowed). */
+export const AD_CLICK_ID_KEYS: readonly string[] = SCRUBBED_KEYS.filter(
+  (key) => !key.startsWith('$') && !['ph_keyword', 'gad_source', 'mc_cid'].includes(key),
+);
 
-/** Exact property names `scrubEvent` removes. The click ids are listed both
- * bare and with a `$` prefix, so neither spelling can slip through. */
-const SCRUBBED_KEYS: ReadonlySet<string> = new Set<string>([
-  '$current_url',
-  '$referrer',
-  '$referring_domain',
-  '$raw_user_agent',
-  ...AD_CLICK_ID_KEYS,
-  ...AD_CLICK_ID_KEYS.map((k) => `$${k}`),
-]);
-
-/** Property-name prefixes `scrubEvent` removes: the SDK's first-touch copies
- * (`$initial_current_url`, `$initial_utm_source`, `$initial_gclid`,
- * `$initial_person_info`, ...) and its per-session entry copies
- * (`$session_entry_url`, `$session_entry_referrer`, ...). */
-const SCRUBBED_PREFIXES = ['$initial_', '$session_entry_'] as const;
-
-/** True for a property name that must never leave the page. */
+/** True for a property name that must never leave the page (the shared
+ * posture's exact keys and prefixes). */
 export function isScrubbedProperty(key: string): boolean {
-  return SCRUBBED_KEYS.has(key) || SCRUBBED_PREFIXES.some((p) => key.startsWith(p));
-}
-
-/** Pure: a copy of `props` without any scrubbed key. */
-function scrubProperties<T extends Record<string, unknown> | undefined>(props: T): T {
-  if (!props) return props;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(props)) {
-    if (!isScrubbedProperty(key)) out[key] = value;
-  }
-  return out as T;
-}
-
-/** True for a plain object (not null, not an array). */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** `scrubProperties`, plus the same scrub one level down inside a `$set` or
- * `$set_once` object carried IN the properties. posthog-js puts them there
- * itself for a `$set` event (`setPersonProperties` captures
- * `'$set', { $set, $set_once }`), so the top-level fields alone are not the
- * whole surface. Nothing on this site calls that, but apps/web mirrors this
- * file and does identify people. */
-function scrubEventProperties<T extends Record<string, unknown> | undefined>(props: T): T {
-  const out = scrubProperties(props);
-  if (!out) return out;
-  const record = out as Record<string, unknown>;
-  for (const nested of ['$set', '$set_once'] as const) {
-    const value = record[nested];
-    if (isRecord(value)) record[nested] = scrubProperties(value);
-  }
-  return out;
+  return SCRUBBED_KEYS.includes(key) || SCRUBBED_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
 /**
- * The `before_send` hook: removes every scrubbed key from an event's
- * properties (including a `$set` or `$set_once` nested in them), `$set` and
- * `$set_once`. Returns a new object; `null` (an event an earlier hook dropped)
- * stays `null`. Our own allowlisted properties, including the validated
- * `utm_*` tags on `landing.viewed`, are untouched.
+ * The `before_send` hook: the shared posture's scrub (posture.ts), which removes
+ * every scrubbed key from an event's properties, from a `$set` or `$set_once`
+ * carried in them, and from `$set` and `$set_once`. `null` stays `null`. Our
+ * own allowlisted properties, including the validated `utm_*` tags on
+ * `landing.viewed`, are untouched.
  */
 export function scrubEvent(event: CaptureResult | null): CaptureResult | null {
-  if (!event) return event;
-  const next: CaptureResult = { ...event, properties: scrubEventProperties(event.properties) };
-  if (event.$set) next.$set = scrubProperties(event.$set);
-  if (event.$set_once) next.$set_once = scrubProperties(event.$set_once);
-  return next;
+  return scrubCaptureResult(event as never) as CaptureResult | null;
 }
 
-/** Query parameters masked in any URL the SDK still records: the app's own
- * one-time secrets and the visit id. (`$current_url` itself is scrubbed, so
- * this is the second line, not the first.) */
-export const PERSONAL_DATA_PARAMS = ['token', 'refreshToken', 'ticket', 'invite', 'lf_v'] as const;
+/** Query parameters masked in any URL the SDK still records. */
+export const PERSONAL_DATA_PARAMS: readonly string[] = URL_PARAMS_TO_MASK;
 
 /** Every option passed to `posthog.init`, for `initAnalytics` and its tests.
  * Each one was checked against posthog-js 1.409.5's own `PostHogConfig`. */
 export function buildInitOptions(config: AnalyticsConfig, distinctId: string) {
   return {
     api_host: config.host,
-    persistence: 'memory' as const, // nothing written to cookies/local/session storage (FR-013)
-    autocapture: false, // only explicitly enumerated events are sent
-    capture_pageview: false, // we emit our own normalized route-PATTERN event
-    capture_pageleave: false,
-    disable_session_recording: true, // no replay, no heatmaps
-    person_profiles: 'identified_only' as const,
-    property_denylist: [
-      '$ip',
-      '$current_url',
-      '$referrer',
-      '$initial_referrer',
-      '$initial_current_url',
-    ],
-    // The SDK's own campaign and referrer capture. Off: `landing.viewed`
-    // carries the validated campaign tags and the referrer's host itself.
-    save_campaign_params: false,
-    save_referrer: false,
-    // No /flags request, so no remote config and no feature flags (none are
-    // used), and no surveys script.
-    advanced_disable_flags: true,
-    disable_surveys: true,
-    mask_personal_data_properties: true,
-    custom_personal_data_properties: [...PERSONAL_DATA_PARAMS],
+    // The one privacy posture every Landfall browser client shares (posture.ts):
+    // memory persistence, no autocapture or pageview, no replay, no SDK campaign
+    // or referrer capture, no /flags request, no surveys, no device model,
+    // masked one-time URL params, and the before_send scrub.
+    ...privacyInitOptions(),
+    before_send: scrubEvent,
     // The visit id is set as an ANONYMOUS distinct id instead of being
     // `identify()`-ed: apps/web can then merge it into the signed-up person
     // with an ordinary anonymous-to-identified `identify()`, which PostHog
     // supports, rather than an alias of an id that was already identified,
     // which it refuses (landing review, conversion-02).
     bootstrap: { distinctID: distinctId, isIdentifiedID: false },
-    before_send: scrubEvent,
   };
 }
 

@@ -23,10 +23,10 @@ export const PRODUCT_SHOT_URL: string | null = Object.values(found)[0] ?? null;
 /** The box reserved for the screenshot (its expected pixel size). */
 export const PRODUCT_SHOT_SIZE = { width: 1600, height: 1000 } as const;
 
-/** Says only what the caption commits to. If the capture shows more (the chat,
- * the canvas), say so here when the file lands. */
+/** Says exactly what the capture shows (captured 2026-10-06 from origin/dev
+ * in a demo room, role names only). */
 export const PRODUCT_SHOT_ALT =
-  "Screenshot of a Landfall war room during a simulated incident in a demo room: a finding a responder's harness shared, staged on the Context ledger until a teammate admits it.";
+  "Screenshot of a Landfall war room during a simulated incident: on the Context ledger, a finding that the origin owner's Claude Code shared, confirmed by the incident commander and now in the shared context, and a hypothesis from the incident commander's Codex still waiting for a teammate. The room's chat runs beside it.";
 
 export const PRODUCT_SHOT_CAPTION =
-  "Real product, during a simulated incident in a demo room. A finding a responder's harness shared waits on the Context ledger until a teammate admits it.";
+  "Real product, during a simulated incident in a demo room. A finding one responder's harness shared reached the shared context once a teammate confirmed it. The hypothesis below it is still waiting.";

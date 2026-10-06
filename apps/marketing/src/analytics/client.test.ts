@@ -169,11 +169,13 @@ describe('scrubEvent: the before_send hook', () => {
     });
   });
 
-  it('removes every ad click id, bare and $-prefixed', () => {
+  // posthog-js sends a click id bare on an event (gclid) and as a first-touch
+  // person property ($initial_gclid); it has no `$gclid` spelling. The shared
+  // posture covers both real forms (libs/product-analytics browser-posture.spec).
+  it('removes every ad click id, bare and as its first-touch and session copies', () => {
     const props: Record<string, string> = { route: '/' };
     for (const k of AD_CLICK_ID_KEYS) {
       props[k] = 'x';
-      props[`$${k}`] = 'x';
       props[`$initial_${k}`] = 'x';
       props[`$session_entry_${k}`] = 'x';
     }

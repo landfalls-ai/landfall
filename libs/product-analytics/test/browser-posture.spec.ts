@@ -25,9 +25,7 @@ const POSTURE_FILES = {
   lib: join(REPO_ROOT, 'libs/product-analytics/src/browser-posture.ts'),
   web: join(REPO_ROOT, 'apps/web/src/analytics/posture.ts'),
   docs: join(REPO_ROOT, 'apps/docs/src/analytics/posture.ts'),
-  // apps/marketing joins this list when its client adopts the same block
-  // (apps/marketing/src/analytics/posture.ts); its copy is edited by the
-  // landing-page change, not this one.
+  marketing: join(REPO_ROOT, 'apps/marketing/src/analytics/posture.ts'),
 };
 
 const BEGIN = '// ── privacy posture: BEGIN';
@@ -58,6 +56,20 @@ describe('privacy posture drift guard', () => {
 
   it('apps/docs carries the library block byte for byte', () => {
     expect(block(POSTURE_FILES.docs)).toBe(lib);
+  });
+
+  it('apps/marketing carries the library block byte for byte', () => {
+    expect(block(POSTURE_FILES.marketing)).toBe(lib);
+  });
+
+  // apps/marketing builds its options in one exported function (its tests read
+  // them), so the spread sits in buildInitOptions and init passes that through.
+  it('apps/marketing initializes posthog with privacyInitOptions() through buildInitOptions', () => {
+    const client = readFileSync(join(REPO_ROOT, 'apps/marketing/src/analytics/client.ts'), 'utf8');
+    expect(client).toMatch(/export function buildInitOptions[\s\S]*?\.\.\.privacyInitOptions\(\)/);
+    expect(client).toMatch(/posthog\.init\(config\.key, buildInitOptions\(/);
+    expect(client).not.toMatch(/posthog\.identify\(/);
+    expect(client).not.toMatch(/posthog\.alias\(/);
   });
 
   // The block is only worth anything if each client actually uses it.
