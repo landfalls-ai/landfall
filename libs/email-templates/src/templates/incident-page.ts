@@ -57,7 +57,7 @@ export interface IncidentPageInput {
   body: string;
 }
 
-const SUBJECT = "You're on-call — a Landfall incident needs you";
+const SUBJECT = "You're on-call: a Landfall incident needs you";
 
 export function incidentPageEmail(input: IncidentPageInput): RenderedEmail {
   const body =

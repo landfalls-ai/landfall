@@ -238,7 +238,7 @@ export function ConnectBrainView({ slug, address, status = 'unknown', titleId, i
       </section>
 
       <section className="sb-connect-section" aria-label="In your assistant">
-        <h3 className="sb-why-heading">In your assistant (Claude, ChatGPT)</h3>
+        <h3 className="sb-why-heading">In your assistant (Claude)</h3>
         <ol className="sb-vault-steps">
           <li>Open the assistant's connector settings and add a custom connector.</li>
           <li>Paste the connector address.</li>

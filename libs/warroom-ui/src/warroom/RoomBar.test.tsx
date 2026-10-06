@@ -115,7 +115,7 @@ describe('clusterAvatars', () => {
 describe('scopeSources / scopeChipText', () => {
   it('lists memory in play, each integration and each repo', () => {
     expect(scopeSources(sources).map((s) => s.text)).toEqual([
-      'Org Memory · 3 memories in play',
+      'Second brain · 3 memories in play',
       'Datadog (prod)',
       'landfalls-ai/landfall',
     ]);
@@ -270,7 +270,7 @@ describe('<RoomBar> — the popovers', () => {
     expect(html).toContain('data-testid="room-bar-scope-pop"');
     expect(html).toContain('checkout-api');
     expect(html).toContain('aria-label="Remove checkout-api"'); // the same onDetach
-    expect(html).toContain('Org Memory · 3 memories in play');
+    expect(html).toContain('Second brain · 3 memories in play');
     expect(html).toContain('Datadog (prod)');
     expect(html).toContain('landfalls-ai/landfall');
   });
@@ -280,7 +280,7 @@ describe('<RoomBar> — the popovers', () => {
       <ScopePopover attachments={attachments} sources={scopeSources(sources)} readOnly onDetach={() => undefined} />,
     );
     expect(html).toContain('checkout-api'); // the chip is still there
-    expect(html).toContain('Org Memory · 3 memories in play');
+    expect(html).toContain('Second brain · 3 memories in play');
     expect(html).not.toContain('wr-ctxstrip-remove');
   });
 

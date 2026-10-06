@@ -20,6 +20,11 @@
 //
 // Pure + exported so it is unit-testable without rendering anything.
 
+// Keyed by the members of `TRIGGER_SOURCES` (`libs/contracts/src/trigger-sources.ts`):
+// every webhook provider id in `TRIGGER_PROVIDER_IDS`, each backed by a
+// `TriggerProvider` in `apps/core-api/src/triggers/providers/`, plus the
+// `INTERNAL_TRIGGER_SOURCES`. `alertSourceLabel.test.ts` asserts every member
+// has an entry, so a new source cannot ship with its raw id on the tile.
 const ALERT_SOURCE_LABELS: Record<string, string> = {
   datadog: 'Datadog',
   cloudwatch: 'AWS CloudWatch',
@@ -29,6 +34,21 @@ const ALERT_SOURCE_LABELS: Record<string, string> = {
   sentry: 'Sentry', // feature 20260819-121117
   alertmanager: 'Alertmanager', // 20260824-otel-collector
   grafana: 'Grafana',
+  // The GitHub App webhook: code scanning, secret scanning and Dependabot
+  // alerts, and failed workflow runs (`providers/github.provider.ts`).
+  github: 'GitHub',
+  // A Buzz workflow's `call_webhook` step (`providers/buzz.provider.ts`).
+  buzz: 'Buzz',
+  // A hosted data source speaking the Landfall Source Protocol
+  // (`providers/remote.provider.ts`); the docs call it a remote source.
+  remote: 'Remote source',
+  // Palo Alto Cortex XDR's incident notification (`providers/cortex-xdr.provider.ts`).
+  'cortex-xdr': 'Cortex XDR',
+  // Landfall's own poller of a vendor's published status
+  // (`apps/core-api/src/vendor-status/vendor-status-trigger-builder.ts`).
+  'vendor-status': 'Vendor Status Watch',
+  // `HeartbeatSweepJob`: a registered heartbeat stopped pinging (specs/067-heartbeat-sweep).
+  heartbeat: 'Silent heartbeat',
   'edge-investigation': 'Declared from CLI',
   manual: 'Manually declared',
 };

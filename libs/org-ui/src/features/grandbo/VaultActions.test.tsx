@@ -123,7 +123,7 @@ describe('<ConnectBrainView>', () => {
 
   it('gives the steps for an assistant and for a coding agent, with the command to copy', () => {
     const html = view();
-    expect(html).toContain('In your assistant (Claude, ChatGPT)');
+    expect(html).toContain('In your assistant (Claude)');
     expect(html).toContain('<li>Open the assistant&#x27;s connector settings and add a custom connector.</li><li>Paste the connector address.</li><li>Sign in to Landfall and approve the connection.</li>');
     expect(html).toContain('In your coding agent');
     expect(html).toContain(`<code data-testid="connector-command">claude mcp add --transport http landfall ${ADDRESS}</code>`);

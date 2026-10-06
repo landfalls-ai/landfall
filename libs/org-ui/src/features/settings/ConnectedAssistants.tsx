@@ -67,8 +67,7 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
       <h1>Connected assistants</h1>
 
       <p className="muted">
-        Add this URL to Claude (mobile or desktop) or the ChatGPT app to get a read-only view of
-        your incidents. You will be asked to sign in and approve the connection.
+        Add this URL to Claude to get a read-only view of your incidents. You will be asked to sign in and approve the connection.
       </p>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
