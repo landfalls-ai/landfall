@@ -48,9 +48,10 @@ export type DemoStep = 'localstack' | 'agent';
 
 /** Marketing CTA identifiers.
  *
- * The three `*_walkthrough` ids are the "Book a walkthrough" mailto next to
- * "Create your organization" in the hero, the pricing section and the final
- * CTA: the design-partner path, tracked separately from self-serve signup. */
+ * The `*_walkthrough` ids are the "Book a walkthrough" mailto next to
+ * "Create your organization" in the hero and the final CTA: the
+ * design-partner path, tracked separately from self-serve signup.
+ * `pricing_walkthrough` went with the pricing section on 2026-10-06. */
 export type CtaId =
   | 'nav_signin'
   | 'nav_signup'
@@ -58,7 +59,6 @@ export type CtaId =
   | 'hero_secondary'
   | 'hero_walkthrough'
   | 'hero_docs'
-  | 'pricing_walkthrough'
   | 'footer_cta'
   | 'footer_walkthrough';
 
@@ -73,8 +73,9 @@ export type CtaId =
  *
  * `vetting` is the admission gate in plain words, the differentiator the
  * positioning names, and it carried no `id` until 2026-09-27. `pricing` was
- * added the same day with the pricing section. */
-export type LandingSection = 'hero' | 'problem' | 'voyage' | 'vetting' | 'features' | 'pricing' | 'cta';
+ * added the same day with the pricing section and removed with it on
+ * 2026-10-06: the pricing model is not decided yet. */
+export type LandingSection = 'hero' | 'problem' | 'voyage' | 'vetting' | 'features' | 'cta';
 
 /** Per-event allowed property shape — the compile-time half of the redaction
  * guarantee; `EVENT_PROPS` below is the runtime half. */

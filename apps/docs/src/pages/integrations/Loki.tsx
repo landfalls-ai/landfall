@@ -2,85 +2,94 @@ import React from 'react';
 import { CodeBlock } from '../../components/CodeBlock';
 import { OnThisPage } from '../../components/OnThisPage';
 
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
+
 export function LokiDoc(): React.ReactElement {
   return (
     <div className="content-row">
       <div className="content-narrow">
-        <div className="eyebrow">Integrations · Telemetry</div>
-        <h1>Loki</h1>
+        <div className="eyebrow">Integrations · Context sources</div>
+        <h1>Connecting Loki to Landfall</h1>
         <p className="lead">
-          Connect your own Grafana Loki (self-hosted or otherwise) as a source the diagnosis
-          agent reads from during an incident, the same way it reads Datadog, Coralogix, or
-          Prometheus.
+          Connect your own Grafana Loki so Beacon and every agent in the war room can read its logs
+          during an incident. A metric shows that something broke; the log line often shows why,
+          with a stack trace, an error message or a request id.
         </p>
-
-        <h2 id="why">Why logs, not just metrics</h2>
-        <p>
-          A metric can show <em>that</em> something broke; the log line is frequently what shows{' '}
-          <em>why</em>, a stack trace, a specific error message, a request id. Connecting Loki
-          gives the room's AI agent that evidence directly, alongside whatever metrics sources
-          you've already connected.
-        </p>
-
-        <h2 id="loki-side">On Loki's own side</h2>
-        <p>
-          Unlike Prometheus or Alertmanager, Loki has no web UI of its own to check before
-          connecting, confirmed directly against a real Loki server: its root path returns a plain{' '}
-          <span className="mono">404</span>, by design. There's nothing to screenshot and no API key
-          or account to create. Loki's own "is it working" check is its API:
-        </p>
-        <CodeBlock title="Terminal">
-          {`curl -s http://<your-loki>:3100/loki/api/v1/labels`}
-        </CodeBlock>
-        <p>
-          A working Loki returns <span className="mono">{'{"status":"success","data":[...]}'}</span>{' '}
-          listing whatever label names it's actually ingested. If you get a connection error or an
-          empty <span className="mono">data</span> array, nothing has reached it yet to discover,
-          and that's worth fixing before connecting Landfall to it.
-        </p>
-
-        <h2 id="connect">Connecting a Loki as a queryable source</h2>
-        <p className="lead">
-          An organization connects Loki the same way every other telemetry source is connected:
-          through the integrations wizard. Once connected, the room's AI agent can query it
-          during an incident with <strong>zero source-specific agent code</strong>, the same
-          dynamic-discovery mechanism every other source uses (see{' '}
-          <a href="/architecture/integrations">Integrations architecture</a>).
-        </p>
+        <ul>
+          <li>
+            <strong>As a source:</strong> Beacon and joined agents discover your labels and run
+            LogQL. It takes a base URL, a tenant ID if your Loki runs multi-tenant, and a bearer
+            token or a basic auth username and password if it sits behind auth.
+          </li>
+          <li>
+            <strong>As a trigger:</strong> a rule in Loki's ruler opens a war room through
+            Alertmanager, which authenticates with a per-organization webhook secret. See{' '}
+            <a href="/triggering/loki">Opening a war room from a Loki ruler alert</a>.
+          </li>
+        </ul>
         <div className="flow">
           <div className="flow-node accent">
             <div className="fl">Loki</div>
-            <div className="fn">Base URL + optional tenant id/auth</div>
+            <div className="fn">Base URL, optional tenant ID and auth</div>
           </div>
           <div className="flow-arrow">→</div>
           <div className="flow-node">
             <div className="fl">Landfall</div>
-            <div className="fn">Settings → Integrations</div>
+            <div className="fn">Integrations · Context sources</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">War room</div>
+            <div className="fn">Beacon and joined agents query it</div>
           </div>
         </div>
 
-        <h3>What you'll need</h3>
+        <h2 id="what-youll-need">What you'll need</h2>
         <ul>
           <li>
-            A Loki server reachable FROM Landfall, the same genuine limitation already documented
-            for Prometheus: a Loki running inside your own private network is typically not
+            A Loki server Landfall can reach. A Loki inside your own private network is usually not
             reachable from a hosted Landfall the way a public SaaS API is.
           </li>
           <li>
-            If your Loki runs multi-tenant (the common case for a customer-run or Grafana Cloud
-            Loki, Loki's own default), its <strong>tenant id</strong>, sent as{' '}
-            <span className="mono">X-Scope-OrgID</span> on every request.
+            Its <strong>tenant ID</strong> if it runs multi-tenant, the common case for a Loki you
+            run yourself. Landfall sends it as{' '}
+            <span className="mono">X-Scope-OrgID</span> on every request. A single-tenant Loki
+            running with <span className="mono">auth_enabled: false</span> needs none.
           </li>
-          <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
+          <li>An admin on your Landfall organization. Only admins can list, test and save connections.</li>
         </ul>
 
+        <h2 id="loki-side">1. Check Loki on its own side</h2>
+        <p>
+          The quickest check is Loki's own API, from a machine on the same network as the server.
+          There is no key or account to create in Loki.
+        </p>
         <ol className="steps">
           <li>
-            <h3>Settings → Integrations → Loki</h3>
+            <h3>curl /loki/api/v1/labels</h3>
+            <CodeBlock title="Terminal">
+              {`curl -s https://loki.example.com/loki/api/v1/labels \\
+  -H "X-Scope-OrgID: acme"   # only for a multi-tenant Loki`}
+            </CodeBlock>
             <p>
-              Enter your Loki server's base URL. If it's multi-tenant, add the tenant id. If it
-              sits behind auth, add either a bearer token or a basic-auth username/password. Leave
-              all three blank for an unauthenticated, single-tenant instance.
+              A working Loki answers{' '}
+              <span className="mono">{'{"status":"success","data":["app","level","namespace"]}'}</span>,
+              listing the label names it has ingested. An empty <span className="mono">data</span>{' '}
+              list means Loki has no recent logs for that tenant. Fix that before you connect
+              Landfall.
+            </p>
+          </li>
+        </ol>
+
+        <h2 id="connect">2. Add it to Landfall</h2>
+        <ol className="steps">
+          <li>
+            <h3>Integrations → Context sources → Loki</h3>
+            <p>
+              Choose <strong>Integrations</strong> in the left menu, then the <strong>Loki</strong>{' '}
+              tile under Context sources. Enter your server's base URL, and the tenant ID if it runs
+              multi-tenant. Add a bearer token, or a basic auth username and password, only if your
+              Loki needs one. When both are set, the bearer token is used.
             </p>
             <figure>
               <div className="browser-frame">
@@ -88,23 +97,28 @@ export function LokiDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations → Loki</div>
+                  <div className="url">app.landfalls.ai · Integrations · Loki</div>
                 </div>
                 <img
                   src="/images/loki/connect-panel.jpg"
-                  alt="Landfall's Loki integration panel: a Base URL field, optional Tenant ID field, optional Bearer token field, optional basic-auth username/password fields, and a Test connection button."
+                  alt="Landfall's Loki panel, Not configured, with Base URL https://loki.example.com, Tenant ID acme, a bearer token shown as dots and empty basic auth fields."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                Base URL is the only required field. The token in this picture is masked.
+              </figcaption>
             </figure>
           </li>
           <li>
             <h3>Test connection</h3>
             <p>
-              Landfall calls your Loki's own <span className="mono">/loki/api/v1/labels</span>{' '}
-              endpoint before saving anything, deliberately <strong>not</strong>{' '}
-              <span className="mono">/ready</span>, which answers before Loki checks tenancy or
-              auth at all. A Loki that can't be reached, or that rejects the supplied tenant id or
-              credentials, is refused outright rather than stored as "configured but unverified."
+              Landfall calls your server's <span className="mono">/loki/api/v1/labels</span> with the
+              tenant ID and credentials you entered, and saves nothing. It does not use{' '}
+              <span className="mono">/ready</span>, which answers before Loki checks the tenant or
+              auth at all. A good answer prints{' '}
+              <span className="mono">Loki reachable at https://loki.example.com</span>, with your own
+              base URL.
             </p>
             <figure>
               <div className="browser-frame">
@@ -112,56 +126,168 @@ export function LokiDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations → Loki</div>
+                  <div className="url">app.landfalls.ai · Integrations · Loki</div>
                 </div>
                 <img
                   src="/images/loki/test-connection-ok.jpg"
-                  alt="Landfall's Loki integration panel showing a green connected status and the message Loki reachable at http://loki:3100."
+                  alt="Landfall's Integrations page scrolled to the Loki panel after Test connection, with a green connected mark and the line Loki reachable at http://loki:3100, while the Loki tile still reads Not configured."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                Tested, not yet saved, so the Loki tile still reads Not configured. The address
+                http://loki:3100 comes from a test setup where Loki runs on the same private
+                network as Landfall; yours is your own server's base URL.
+              </figcaption>
             </figure>
           </li>
           <li>
             <h3>Save integration</h3>
-            <p>Loki now shows Configured alongside your organization's other connectors, and appears in the capability listing an incident's investigator (human or Beacon) can query against.</p>
+            <p>
+              Save checks the server again before it stores anything. A Loki that cannot be reached,
+              or that rejects the tenant ID or credentials, is refused and nothing is stored. Once
+              saved, the Loki tile reads Configured.
+            </p>
             <figure>
               <div className="browser-frame">
                 <div className="browser-chrome">
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations</div>
+                  <div className="url">app.landfalls.ai · Integrations · Loki</div>
                 </div>
                 <img
                   src="/images/loki/integrations-list-configured.jpg"
-                  alt="Landfall's Integrations list showing the Loki tile with a green Configured status alongside Prometheus, Datadog, and Coralogix."
+                  alt="Landfall's Integrations page with the Loki tile and the Loki panel both reading Configured, and Base URL http://loki:3100 in the panel."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                The tile and the panel read Configured. The base URL is from the same test setup as
+                the picture above.
+              </figcaption>
             </figure>
           </li>
         </ol>
 
+        <h2 id="result">What it looks like</h2>
+        <p>
+          When Beacon or an agent runs <span className="mono">queryRange</span> over the incident's
+          window, Landfall flattens Loki's streams into log entries, each with its stream's labels.
+          That is the shape a Log view widget shows, so the lines can sit on the war room's canvas
+          next to the conversation.
+        </p>
+
+        <h2 id="what-beacon-reads">What Beacon can read</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Operation</th>
+                <th>What comes back</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="mono">listLabels</td>
+                <td>
+                  The label names Loki holds, from <span className="mono">/loki/api/v1/labels</span>,
+                  so a LogQL query can target the right streams.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">queryRange</td>
+                <td>
+                  A LogQL query over a time range, from{' '}
+                  <span className="mono">/loki/api/v1/query_range</span>, with an optional entry
+                  limit and direction.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">queryInstant</td>
+                <td>
+                  A LogQL query evaluated at one instant, from{' '}
+                  <span className="mono">/loki/api/v1/query</span>, for example an aggregate count.
+                  The instant defaults to now.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Every answer reaches the agent as Loki's own JSON, unchanged. These operations reach Beacon and every agent
+          that joins the war room through <span className="mono">get_signal_catalog</span> and{' '}
+          <span className="mono">query_signals</span>. See{' '}
+          <a href="/architecture/integrations">Integrations architecture</a>.
+        </p>
+
+        <h2 id="trigger">Opening incidents from Loki</h2>
+        <p>
+          A rule in Loki's bundled ruler can open a war room by itself. The ruler notifies
+          Alertmanager, and Alertmanager calls Landfall through a webhook that carries your
+          organization's secret. The setup has its own page,{' '}
+          <a href="/triggering/loki">Opening a war room from a Loki ruler alert</a>. Reading logs
+          and opening incidents are independent, so you can set up either one alone.
+        </p>
+
+        <h2 id="troubleshooting">Troubleshooting</h2>
         <div className="callout warn">
           <span className="callout-label">Test connection failed?</span>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Confirm the base URL is reachable FROM wherever core-api runs, not just from your own browser/laptop. The two are frequently on different networks.</li>
-            <li>A 401/403 usually means a missing or wrong tenant id. Most self-hosted and every Grafana Cloud Loki run multi-tenant by default.</li>
-            <li>If your Loki requires auth, confirm you've set exactly one of bearer token OR basic auth. A bearer token takes precedence when both are present.</li>
-            <li>A plain <span className="mono">http://</span> URL is refused. A deployment can allow plain http for listed organizations and listed private address ranges (<span className="mono">INTEGRATIONS_PRIVATE_HTTP_ORG_IDS</span> and <span className="mono">INTEGRATIONS_PRIVATE_HTTP_CIDRS</span>, both empty by default); an org admin then ticks <strong>Allow plain http to a private address</strong> on the connection. Loopback, link-local, shared and public addresses always need https, whatever is listed. Use https wherever your Loki has it.</li>
-            <li>The base URL should be the origin only (e.g. <span className="mono">http://loki.internal:3100</span>). Landfall appends <span className="mono">/loki/api/v1/…</span> itself.</li>
+            <li>
+              A line starting <span className="mono">Loki: credentials rejected (401/403)</span>{' '}
+              often means the tenant ID is missing, since a multi-tenant Loki rejects a request
+              without one. It can also mean the token or basic auth pair was refused.
+            </li>
+            <li>
+              <span className="mono">Loki HTTP</span> followed by a status code means the server
+              answered with that error.
+            </li>
+            <li>Check the base URL is reachable from where Landfall runs, not only from your own laptop. The two are often on different networks.</li>
+            <li>
+              Enter the origin only, such as <span className="mono">https://loki.example.com</span>.
+              Landfall adds <span className="mono">/loki/api/v1/</span> itself.
+            </li>
+            <li>
+              A plain <span className="mono">http://</span> URL is refused. A deployment can allow
+              it for listed organizations and address ranges (
+              <span className="mono">INTEGRATIONS_PRIVATE_HTTP_ORG_IDS</span> and{' '}
+              <span className="mono">INTEGRATIONS_PRIVATE_HTTP_CIDRS</span>, both empty by default).
+              Only then does the panel show the checkbox{' '}
+              <strong>Allow plain http to a private address (this network only)</strong>. With it
+              on, the address must resolve to 10.x, 172.16.x to 172.31.x, 192.168.x or an IPv6
+              unique-local address. Loopback, cloud metadata, shared (100.64.x) and public addresses
+              always need https.
+            </li>
           </ul>
         </div>
+        <div className="callout warn">
+          <span className="callout-label">Connected, but Beacon finds nothing?</span>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <li>
+              An empty <span className="mono">listLabels</span> answer means Loki holds no streams
+              for the tenant you entered. Check the Tenant ID matches the one your log shipper
+              writes with.
+            </li>
+            <li>
+              If people attached specific sources to the war room, <span className="mono">get_signal_catalog</span>{' '}
+              lists only those. Attach Loki to the room, or ask someone in it to.
+            </li>
+            <li>
+              A read that fails, for example after the token was revoked, reaches the agent marked
+              as partial, so Beacon can tell a broken source from a quiet one.
+            </li>
+          </ul>
+        </div>
+        <div className="callout warn">
+          <span className="callout-label">No Loki tile?</span>
+          <p style={{ margin: 0 }}>
+            A source someone uninstalled on the <strong>Marketplace</strong> tab has no tile on the
+            Integrations tab until it is installed again.
+          </p>
+        </div>
 
-        <h2 id="triggering-heading">Alerting → incidents</h2>
-        <p>
-          Connecting Loki (above) lets the room's AI agent read your logs during an
-          investigation. Opening an incident automatically the moment a log-pattern condition fires
-          is a separate, independent capability, with its own dedicated setup guide: see{' '}
-          <a href="/triggering/loki">Triggering Integrations → Loki</a>. The two are independent;
-          most teams eventually set up both.
-        </p>
-
-        <h2>Reference</h2>
+        <h2 id="reference">Reference</h2>
         <div className="table-wrap">
           <table>
             <thead>
@@ -172,31 +298,55 @@ export function LokiDoc(): React.ReactElement {
             </thead>
             <tbody>
               <tr>
+                <td>Where</td>
+                <td>Integrations → Context sources → Loki, admins only</td>
+              </tr>
+              <tr>
                 <td>Base URL</td>
-                <td>Your Loki server's origin, reachable from Landfall, required</td>
+                <td>Required. Your Loki server's origin, reachable from Landfall.</td>
               </tr>
               <tr>
-                <td>Tenant ID</td>
-                <td>Optional; sent as <span className="mono">X-Scope-OrgID</span>. Required by most multi-tenant/Grafana Cloud Loki deployments.</td>
+                <td>Tenant ID (optional)</td>
+                <td>Sent as <span className="mono">X-Scope-OrgID</span> on every request. Needed by a multi-tenant Loki.</td>
               </tr>
               <tr>
-                <td>Bearer token</td>
-                <td>Optional; sent as <span className="mono">Authorization: Bearer</span></td>
+                <td>Bearer token (optional)</td>
+                <td>Sent as <span className="mono">Authorization: Bearer</span>. Used instead of basic auth when both are set.</td>
               </tr>
               <tr>
-                <td>Basic auth username/password</td>
-                <td>Optional; ignored when a bearer token is set</td>
+                <td>Basic auth username (optional), Basic auth password (optional)</td>
+                <td>Used only when no bearer token is set.</td>
               </tr>
               <tr>
-                <td>Read operations</td>
+                <td>Allow plain http to a private address (this network only)</td>
+                <td>Shown only where the deployment allows it for your organization. Off by default.</td>
+              </tr>
+              <tr>
+                <td>Scopes / capabilities</td>
+                <td className="mono">telemetry</td>
+              </tr>
+              <tr>
+                <td>Access</td>
+                <td>Read-only. Landfall sends GET requests under <span className="mono">/loki/api/v1/</span> and writes nothing to Loki.</td>
+              </tr>
+              <tr>
+                <td>Secrets</td>
+                <td>The bearer token and password are kept in Landfall's secret store, apart from the rest of the config, and never shown again.</td>
+              </tr>
+              <tr>
+                <td>Revoke</td>
                 <td>
-                  <span className="mono">listLabels</span> (discover what log streams exist,{' '}
-                  <span className="mono">/loki/api/v1/labels</span>; this is Loki's own name for
-                  stream discovery, the earlier <span className="mono">describeLogGroups</span>{' '}
-                  alias is gone now that every source declares its kinds),{' '}
-                  <span className="mono">queryRange</span> (<span className="mono">/loki/api/v1/query_range</span>,
-                  for correlating log lines against an incident's time window),{' '}
-                  <span className="mono">queryInstant</span> (<span className="mono">/loki/api/v1/query</span>)
+                  Revoke the token where it was issued and reads fail from then on. The panel has no
+                  remove control; an admin removes the connection with{' '}
+                  <span className="mono">DELETE /o/&lt;your-org&gt;/integrations/loki/connections/&lt;connection id&gt;</span>.{' '}
+                  <span className="mono">GET</span> on the same <span className="mono">/connections</span> path lists the ids.
+                </td>
+              </tr>
+              <tr>
+                <td>Trigger endpoint</td>
+                <td>
+                  <span className="mono">POST {API_URL}/triggers/alertmanager</span>, called by
+                  Alertmanager. See <a href="/triggering/loki">Opening incidents from Loki</a>.
                 </td>
               </tr>
             </tbody>

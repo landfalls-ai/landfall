@@ -43,7 +43,7 @@ const ADDON_COPY: Record<AwsAddonId, { label: string; help: string }> = {
     label: 'Architecture map (recommended)',
     help:
       "Powers the architecture map Landfall already builds daily from your ECS/ELB inventory. Declining this " +
-      'does not stop the connection from working — it silently produces an empty/broken architecture map for ' +
+      'does not stop the connection from working, but it silently produces an empty or broken architecture map for ' +
       'this account, with no warning elsewhere that this add-on is why.',
   },
   'optional-capabilities': {
@@ -97,8 +97,8 @@ function ConnectedStatus({ slug, provider }: { slug: string; provider: Provider 
     <aside className="integ-detail" data-testid="aws-role-connected">
       <div className="integ-detail-head">
         <div>
-          <div className="integ-detail-name">{provider.name} — IAM role</div>
-          <div className="integ-detail-sub">Connected via an assumed role — no long-lived key on file.</div>
+          <div className="integ-detail-name">{provider.name}: IAM role</div>
+          <div className="integ-detail-sub">Connected via an assumed role, with no long-lived key on file.</div>
         </div>
         <span className={`integ-status${healthy ? ' integ-status--on' : ''}`} style={{ marginLeft: 'auto', fontSize: 11.5 }}>
           <StatusDot tone={healthy ? 'success' : 'neutral'} />
@@ -112,12 +112,12 @@ function ConnectedStatus({ slug, provider }: { slug: string; provider: Provider 
           <label>
             <span className="ds-field-label">Role ARN</span>
             <div className="mono" style={{ fontSize: 12.5, wordBreak: 'break-all' }}>
-              {nonSecrets.roleArn ?? '—'}
+              {nonSecrets.roleArn ?? 'not set'}
             </div>
           </label>
           <label>
             <span className="ds-field-label">Region</span>
-            <div className="mono" style={{ fontSize: 12.5 }}>{nonSecrets.region ?? '—'}</div>
+            <div className="mono" style={{ fontSize: 12.5 }}>{nonSecrets.region ?? 'not set'}</div>
           </label>
         </div>
       </div>
@@ -125,7 +125,7 @@ function ConnectedStatus({ slug, provider }: { slug: string; provider: Provider 
       <AwsResourceAccessStatus slug={slug} connectionId={connectionId} />
 
       <div className="integ-note">
-        This connection&apos;s own authentication status above is unaffected by the resource-access check — it is
+        This connection&apos;s own authentication status above is unaffected by the resource-access check. That check is
         an additional, informational signal only (FR-025).
       </div>
     </aside>
@@ -220,7 +220,7 @@ function SetupWizard({
 
   const completeMutation = useMutation({
     mutationFn: () => {
-      if (!draft) throw new Error('No draft to complete — reload and try again.');
+      if (!draft) throw new Error('No draft to complete. Reload and try again.');
       return completeAwsRoleSetup(slug, {
         roleArn: roleArn.trim(),
         externalId: draft.externalId,
@@ -308,7 +308,7 @@ function SetupWizard({
     <aside className="integ-detail" data-testid="aws-role-wizard">
       <div className="integ-detail-head">
         <div>
-          <div className="integ-detail-name">{provider.name} — connect via IAM role</div>
+          <div className="integ-detail-name">{provider.name}: connect via IAM role</div>
           <div className="integ-detail-sub">No long-lived key ever leaves your account.</div>
         </div>
       </div>
@@ -316,7 +316,7 @@ function SetupWizard({
       <div className="integ-section">
         <SectionLabel>1. Your external id</SectionLabel>
         <p style={{ margin: '6px 0' }}>
-          Generated for this connection — never type or invent your own. It goes into the trust policy below.
+          Generated for this connection. Never type or invent your own. It goes into the trust policy below.
         </p>
         <CopyField label="External ID" value={draft.externalId} />
         <Button variant="ghost" small onClick={() => void abandonMutation.mutate()} disabled={abandonMutation.isPending}>
@@ -349,7 +349,7 @@ function SetupWizard({
             />
           </label>
           <p className="muted small" style={{ margin: '4px 0 10px' }}>
-            Left blank, the logs actions fall back to account-wide — the copy below explains exactly why.
+            Left blank, the logs actions fall back to account-wide. The copy below explains exactly why.
           </p>
           {(Object.keys(ADDON_COPY) as AwsAddonId[]).map((id) => (
             <label key={id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
@@ -384,7 +384,7 @@ function SetupWizard({
           <p style={{ margin: '6px 0' }}>
             <strong>Command line</strong> (save the two JSON documents above as{' '}
             <code className="mono">trust-policy.json</code> / <code className="mono">permission-policy.json</code>{' '}
-            first — a reusable, versioned customer-managed policy, not an inline one):
+            first, so the policy is a reusable, versioned customer-managed one and not inline):
           </p>
           <pre className="mono" style={{ fontSize: 12, whiteSpace: 'pre-wrap', background: 'var(--wl)', padding: 10, borderRadius: 8 }}>
             {cliSnippet(roleName)}
@@ -398,7 +398,7 @@ function SetupWizard({
           {stale ? (
             <>
               <p className="integ-health integ-health--bad" style={{ marginTop: 8 }}>
-                This draft was regenerated since you loaded this page — reload and try again.
+                This draft was regenerated since you loaded this page. Reload and try again.
               </p>
               <Button variant="outline" onClick={reloadAfterStale}>
                 Reload

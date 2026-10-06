@@ -466,6 +466,9 @@
   max-width: 46ch;
   margin: 0;
 }
+.lf-split-body + .lf-split-body {
+  margin-top: 12px;
+}
 
 /* ---- Bring your own agent ---- */
 .lf-byoa-grid {

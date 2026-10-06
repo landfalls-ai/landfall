@@ -1,16 +1,12 @@
 // specs/20260825-architecture-map (epic #2027, constitution Integration DoD item 1). Setup guide
-// for the manual half of the Architecture Map: uploading your own docs/diagrams, viewing what was
-// extracted, and correcting it. The automatic half (deriving a map from a connected AWS account +
-// GitHub installation, with no uploaded document) is a separate mechanism with its own page —
-// /architecture/auto-mapping — and this page cross-links to it rather than re-describing it.
+// for the manual half of the Architecture Map: uploading your own docs and diagrams, viewing
+// what was extracted, and correcting it. The automatic half (a map derived from a connected AWS
+// account and GitHub installation, with no uploaded document) has its own page,
+// /architecture/auto-mapping, and this page links to it rather than re-describing it.
 //
-// This closes a real dangling link: /integrations/vendor-status-watch.tsx already linked to
-// "/integrations/architecture-map" (twice removed — see that file's own `href`) before this page
-// existed.
-//
-// Screenshots pending a deployed walkthrough (T052 in specs/20260825-architecture-map/tasks.md) —
-// `screenshot-pending` placeholders below, the same convention CortexXdr.tsx and the other
-// screenshot-owing pages in this app use, never a fabricated image.
+// 2026-10-06 (docs structure pass): Integration page template, feature variant. The only
+// picture that exists is the upload dialog; the map view and correction steps stay text until
+// a capture with a synthetic document exists.
 import React from 'react';
 import { OnThisPage } from '../../components/OnThisPage';
 
@@ -21,36 +17,77 @@ export function ArchitectureMapDoc(): React.ReactElement {
         <div className="eyebrow">Integrations · Architecture</div>
         <h1>Architecture map</h1>
         <p className="lead">
-          Upload the diagrams and docs your organization already has — a topology diagram, a
-          README, an infra doc — and Landfall reads them into a structured map of services,
-          dependencies, and external systems that every investigation starts with, not something a
-          responder has to paste in mid-incident.
+          Upload the diagrams and docs your organization already has, such as a topology diagram,
+          a README or an infrastructure doc, and Landfall reads them into a structured map every
+          investigation starts with.
         </p>
+        <ul>
+          <li>
+            <strong>As a source</strong>: Beacon reads the map's services, dependencies and
+            external systems while it works an incident. It takes no credential: an admin uploads
+            the documents.
+          </li>
+          <li>
+            <strong>As a trigger</strong>: not applicable. A document is not a live signal.
+          </li>
+        </ul>
+        <div className="flow">
+          <div className="flow-node accent">
+            <div className="fl">Document</div>
+            <div className="fn">uploaded by an admin</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">Redact</div>
+            <div className="fn">secrets removed first</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">Extract</div>
+            <div className="fn">services, dependencies, external systems</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">Map</div>
+            <div className="fn">correctable by an admin</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node accent">
+            <div className="fl">Investigation</div>
+            <div className="fn">Beacon starts from it</div>
+          </div>
+        </div>
 
         <div className="callout tip">
-          <span className="callout-label">Secrets are redacted before anything is stored</span>
-          Every document is scanned for credentials, tokens, and connection strings before its text
-          is kept for matching or display. The redacted text is what regular members and Beacon,
-          the room&apos;s AI agent, ever see; the original bytes are retained for an admin to download
-          for audit purposes, never shown inline.
+          <span className="callout-label">The automatic counterpart</span>
+          An organization that has also connected AWS and GitHub gets a second, independent source
+          of map content with no upload at all. See{' '}
+          <a href="/architecture/auto-mapping">Automatic architecture mapping</a> for what it reads
+          and how the two sources combine (a human correction always outranks both).
         </div>
 
         <h2 id="what-youll-need">What you'll need</h2>
         <ul>
-          <li>An organization admin, to upload a document, correct an entry, or resolve a conflict.</li>
-          <li>A document — text, Markdown, PDF, or an image of a diagram — under 5 MiB.</li>
+          <li>An organization admin, to upload a document, correct an entry or resolve a conflict.</li>
+          <li>A document under 5 MiB: text, Markdown, PDF, or an image of a diagram.</li>
         </ul>
 
-        <h2 id="upload">Uploading a document</h2>
+        <h2 id="upload">1. Upload a document</h2>
         <ol className="steps">
           <li>
-            <h3>Architecture (rail) → Sources → Upload document</h3>
+            <h3>Architecture → Sources → Upload document</h3>
             <p>
-              Pick a file, choose which domain it describes (<span className="mono">code</span>,{' '}
-              <span className="mono">infrastructure</span>, or <span className="mono">security</span>
-              ), and upload. If this document replaces one already on file, name it explicitly as{' '}
-              <em>replacing</em> that earlier document — Landfall never guesses "newer version" from
-              a filename or a timestamp.
+              In the left menu, open <strong>Architecture</strong>, then the{' '}
+              <strong>Sources</strong> tab, and click <strong>Upload document</strong>. Pick a
+              file and choose the domain it describes: <span className="mono">Infrastructure</span>{' '}
+              (the default), <span className="mono">Code</span> or{' '}
+              <span className="mono">Security</span>. Then click <strong>Upload</strong>.
+            </p>
+            <p>
+              If this document replaces one on file, say so explicitly in{' '}
+              <strong>Replaces an earlier document (optional)</strong>. Landfall never guesses a
+              "newer version" from a filename or timestamp. Content the new revision drops is
+              treated as removed.
             </p>
             <figure>
               <div className="browser-frame">
@@ -58,104 +95,124 @@ export function ArchitectureMapDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Architecture → Sources → Upload document</div>
+                  <div className="url">app.landfalls.ai · Architecture · Sources · Upload document</div>
                 </div>
-                <div className="screenshot-pending">
-                  <span className="icon">🖼</span>
-                  <span className="label">
-                    The upload dialog: a file picker, a domain selector, and the optional "replaces
-                    an earlier document" picker.
-                  </span>
-                </div>
+                <img
+                  src="/images/architecture-map/upload-dialog.jpg"
+                  alt="The Upload an architecture document dialog with no file chosen yet: a Document file picker, a Domain select set to Infrastructure, and Cancel and Upload buttons."
+                  loading="lazy"
+                />
               </div>
-              <figcaption>The upload dialog with its file picker, the domain selector and the optional picker for the earlier document this one supersedes.</figcaption>
+              <figcaption>
+                The upload dialog before a file is chosen, so <strong>Upload</strong> is still
+                greyed out. The <strong>Replaces an earlier document (optional)</strong> picker
+                appears only once your organization has an earlier upload on file.
+              </figcaption>
             </figure>
           </li>
           <li>
-            <h3>Redact → extract → land in the map</h3>
+            <h3>Redact, extract, land in the map</h3>
             <p>
-              A background worker redacts the text, reads it for services, dependencies, and
-              external systems, and applies the result to the map — creating a new entry, revising
-              one that already exists, or raising a conflict if a human previously corrected it. The
-              Sources list reports what happened for each document: what was created or revised, or
-              why nothing was (an empty document, or one nothing could be extracted from).
+              A background worker redacts the text, reads it for services, dependencies and
+              external systems, and applies the result to the map: it creates a new entry, revises
+              an existing one, or raises a conflict if a person corrected it before. The Sources
+              list shows each document's status (<span className="mono">processed</span>,{' '}
+              <span className="mono">processed empty</span>, <span className="mono">duplicate</span>{' '}
+              or <span className="mono">failed</span>) and how many secrets were redacted from it.
+              Click a document to see its redacted text.
             </p>
           </li>
           <li>
             <h3>A byte-identical re-upload is a no-op</h3>
             <p>
-              Uploading the exact same file twice is reported as a duplicate, not processed a second
-              time — nothing to extract that Landfall doesn't already have.
+              Uploading the exact same file twice is reported as a duplicate and not processed
+              again, since there is nothing new to extract.
             </p>
           </li>
         </ol>
 
-        <h2 id="reading-the-map">Reading the map</h2>
+        <h2 id="reading-the-map">2. Read the map</h2>
         <p>
-          Every member — not only admins — can open Architecture → Map to see every active element
-          and dependency: its type, a <span className="mono">confidence</span> of{' '}
-          <span className="mono">established</span> or <span className="mono">unconfirmed</span>,
-          which document(s) attest to it, and how long ago it was last observed. Content nobody has
-          re-confirmed in a while is flagged, so a responder can tell a year-old diagram from
-          something re-verified last week rather than treating everything on the map as equally
-          current.
-        </p>
-        <figure>
-          <div className="browser-frame">
-            <div className="browser-chrome">
-              <div className="dot3" />
-              <div className="dot3" />
-              <div className="dot3" />
-              <div className="url">Architecture → Map</div>
-            </div>
-            <div className="screenshot-pending">
-              <span className="icon">🖼</span>
-              <span className="label">
-                The map view: elements with confidence and staleness badges, a dependency list, and
-                an open conflict awaiting resolution.
-              </span>
-            </div>
-          </div>
-          <figcaption>The map view: elements with confidence and staleness badges, a dependency list and an open conflict waiting for resolution.</figcaption>
-        </figure>
-
-        <h2 id="correcting">Correcting the map</h2>
-        <p>
-          An admin can edit any element or relationship's title, summary, confidence, or type
-          directly, add one by hand with no source document, or remove one entirely. A correction is
-          never silently overwritten by a later document: once a human has touched an entry, a
-          contradicting re-extraction is raised as a conflict instead — resolved by keeping what's
-          on record or accepting the incoming change, your choice, with the previous content still
-          on the record either way.
+          Every member, not only admins, can open <strong>Architecture → Map</strong>. It lists
+          open conflicts first, then every element and every relationship. An element row shows
+          its type, and a relationship row reads <em>A depends on B</em>. Every row shows a
+          confidence of <span className="mono">established</span> or{' '}
+          <span className="mono">unconfirmed</span>, the documents it came from (or "added by
+          hand"), and when it was last observed. A row nothing has re-observed in 180 days or more
+          gets a warning badge, so a responder can tell a year-old diagram from something
+          re-verified last week.
         </p>
 
-        <h2 id="what-beacon-sees">What Beacon sees</h2>
+        <h2 id="correcting">3. Correct the map</h2>
         <p>
-          Architecture content reaches Beacon, the room&apos;s AI agent, through the exact same{' '}
-          <span className="mono">query_org_memory</span> tool it already uses for institutional
-          memory — no separate architecture-specific tool, and connecting nothing here still leaves
-          the tool working exactly as it did before. An investigation naming a mapped service
-          surfaces its known dependencies unprompted, with the document it came from and how old
-          that document is, so the agent never presents year-old architecture as a current fact.
+          An admin can edit an element's title, summary and confidence (and, for an external
+          dependency, whether it is managed or SaaS), add an element or a relationship by hand with
+          no source document, or delete one. A corrected row carries a{' '}
+          <span className="mono">corrected</span> badge.
+        </p>
+        <p>
+          A correction is never silently overwritten by a later document. Once a person has
+          touched an entry, a contradicting re-extraction is raised as a conflict instead. You
+          resolve it with <strong>Keep existing</strong> or <strong>Accept incoming</strong>, and
+          the previous content stays on the record either way.
         </p>
 
-        <h2 id="triggering-heading">Opening an incident automatically</h2>
+        <h2 id="result">What it looks like</h2>
         <p>
-          Not applicable here: an uploaded document is a point-in-time reference, not a live signal
-          — there is no alert or event for this feature to open an incident from.{' '}
-          <a href="/architecture/auto-mapping">Automatic architecture mapping</a> and{' '}
-          <a href="/integrations/vendor-status-watch">Vendor Status Watch</a> are the two features
-          built on top of this map that do have their own triggering behavior.
+          When Beacon looks up a mapped service in the organization's memory, each architecture
+          entry it gets back names the document it came from and its age in days, so its answer in
+          the room can say where a dependency comes from and how old that is. When a run is scoped
+          to one mapped component, Beacon is also told what that component depends on.
         </p>
 
-        <h2 id="automatic-mapping">The automatic counterpart</h2>
+        <h2 id="what-beacon-sees">What Beacon can read</h2>
         <p>
-          This page covers uploading your own documents by hand. An organization that has also
-          connected AWS and GitHub gets a second, independent source of map content with no upload
-          at all — see <a href="/architecture/auto-mapping">Automatic architecture mapping</a> for
-          what that reads and infers, and how the two sources combine (a human correction always
-          outranks either one).
+          Architecture content reaches Beacon, the room's AI agent, through the same{' '}
+          <span className="mono">query_org_memory</span> tool it uses for the organization's
+          memory. There is no separate architecture tool, and with nothing uploaded the tool works
+          as before. Each entry carries its source document and age, so the agent never presents
+          year-old architecture as a current fact. The map is not a signal source and adds nothing
+          to <span className="mono">get_signal_catalog</span>; see{' '}
+          <a href="/architecture/integrations">Integrations architecture</a> for how the signal
+          sources work.
         </p>
+
+        <h2 id="trigger">Opening incidents from the architecture map</h2>
+        <p>
+          Not applicable: an uploaded document is a point-in-time reference, not a live signal, so
+          there is no alert or event to open an incident from.{' '}
+          <a href="/integrations/vendor-status-watch">Vendor Status Watch</a> is built on top of
+          this map and can open incidents; see{' '}
+          <a href="/triggering/vendor-status-watch">its triggering page</a>.
+        </p>
+
+        <h2 id="troubleshooting">Troubleshooting</h2>
+        <div className="callout warn">
+          <span className="callout-label">Upload refused?</span>
+          <ul style={{ margin: 0 }}>
+            <li>The file is larger than 5 MiB. Split it, or upload the part that describes the system.</li>
+            <li>
+              The type is not on the accepted list in Reference (for example HTML or CSV). Save it
+              as text, Markdown or PDF.
+            </li>
+            <li>The file is empty.</li>
+          </ul>
+        </div>
+        <div className="callout warn">
+          <span className="callout-label">Uploaded, but nothing shows on the map?</span>
+          <ul style={{ margin: 0 }}>
+            <li>
+              Open the Sources tab. A status of <span className="mono">processed empty</span> means
+              nothing could be extracted; click the document to read what Landfall kept.
+            </li>
+            <li>
+              <span className="mono">failed</span> shows the reason when you click the document.
+            </li>
+            <li>
+              <span className="mono">duplicate</span> means the same file is already on record.
+            </li>
+          </ul>
+        </div>
 
         <h2 id="reference">Reference</h2>
         <div className="table-wrap">
@@ -167,6 +224,10 @@ export function ArchitectureMapDoc(): React.ReactElement {
               </tr>
             </thead>
             <tbody>
+              <tr>
+                <td>Where</td>
+                <td>Architecture in the left menu, with the Map and Sources tabs</td>
+              </tr>
               <tr>
                 <td>Accepted types</td>
                 <td>
@@ -181,16 +242,44 @@ export function ArchitectureMapDoc(): React.ReactElement {
                 <td>5 MiB</td>
               </tr>
               <tr>
-                <td>Who can upload / correct</td>
-                <td>Organization admin or owner</td>
+                <td>Domains</td>
+                <td>Infrastructure, Code, Security</td>
+              </tr>
+              <tr>
+                <td>Who can upload or correct</td>
+                <td>Organization admins and owners</td>
               </tr>
               <tr>
                 <td>Who can view the map</td>
                 <td>Any organization member</td>
               </tr>
               <tr>
-                <td>Who can download the original document</td>
-                <td>Organization admin or owner only — the redacted text is what everyone else sees</td>
+                <td>Secrets</td>
+                <td>
+                  Every document is scanned for credentials, tokens and connection strings before
+                  its text is kept. Members and Beacon only ever see the redacted text
+                </td>
+              </tr>
+              <tr>
+                <td>Original document</td>
+                <td>
+                  Kept for audit. Organization admins and owners only can download it with{' '}
+                  <strong>Download original</strong>; everyone else sees the redacted text
+                </td>
+              </tr>
+              <tr>
+                <td>Remove a document</td>
+                <td>Sources, then Delete on the document's row (admins)</td>
+              </tr>
+              <tr>
+                <td>Staleness</td>
+                <td>A row not re-observed for 180 days or more is flagged</td>
+              </tr>
+              <tr>
+                <td>Agent access</td>
+                <td>
+                  Through <span className="mono">query_org_memory</span>; read-only
+                </td>
               </tr>
             </tbody>
           </table>
