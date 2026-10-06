@@ -49,7 +49,17 @@ if (!body.includes('<h1')) fail(`rendered no <h1> (got ${body.length} chars)`);
 if (!body.includes('id="problem"')) fail('rendered no id="problem" section');
 if (!body.includes('<figure')) fail('rendered no <figure>, so the chart illustrations are missing');
 
-const template = readFileSync(indexPath, 'utf8');
+// The source index.html carries long developer comments (why each icon, font
+// and JSON-LD block is there). Comments ship in the served bytes, so they are
+// stripped here, from the TEMPLATE only: React's renderToString puts `<!-- -->`
+// markers between adjacent text nodes in the body, and hydration needs them.
+// Then a loud check that no em or en dash reaches the served head, which is
+// where they used to hide (the visible copy has none).
+const template = readFileSync(indexPath, 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '');
+const dash = template.search(/[–—]/);
+if (dash !== -1) {
+  fail(`an em or en dash ships in dist/index.html: ${JSON.stringify(template.slice(Math.max(0, dash - 60), dash + 20))}`);
+}
 const rootDiv = '<div id="root"></div>';
 if (!template.includes(rootDiv)) {
   fail(`could not find ${rootDiv} in dist/index.html — template changed?`);
