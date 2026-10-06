@@ -1,0 +1,80 @@
+<!doctype html><meta charset="utf-8">
+<title>Landfall ad A, channels scatter (a-img1, 1200x1200)</title>
+<!-- Angle A. Top: the w03 p1-shatter-nobrand slide's five surfaces and headline, re-laid (Illustration).
+     Band: real stills of Landfall 166's conversation, take 2, bj 09:59:52 (v03 "Whose agent posted what"). -->
+<style>
+{{css}}
+.copy { position: absolute; left: var(--pad); top: 116px; width: 510px; display: flex; flex-direction: column; gap: 24px; }
+.copy .hl { font-size: 80px; }
+.copy .sub { font-size: 25px; }
+.art { position: absolute; left: 600px; top: 100px; width: 548px; height: 440px; }
+.art .ill-tag { right: 0; top: -34px; }
+.band { top: 544px; }
+.band .cut { margin: 5px 10px; }
+.panel { background: #161616; border-radius: 10px; overflow: hidden; width: fit-content; padding-bottom: 8px; }
+.panel .still { border-radius: 0; background: #161616; }
+.panel .rule { height: 1px; background: #2c2c2c; margin-bottom: 10px; }
+.indent { margin-left: 55px; }
+.sep { height: 6px; }
+</style>
+<body class="sq">
+<div class="brand"><b></b>LANDFALL</div>
+<div class="copy">
+  <div class="kick">When production breaks</div>
+  <div class="hl">The response shatters.</div>
+  <div class="sub">The conversation splits across Slack threads, a Zoom bridge and direct messages. Findings travel as pastes and screenshots.</div>
+</div>
+<div class="art">
+  <div class="ill-tag">Illustration</div>
+  <div class="icard" style="left:0;top:22px;width:300px;transform:rotate(-2deg)">
+    <div class="hd">#inc-checkout <span class="isrc">Slack thread</span><span class="r">142 replies</span></div>
+    <div class="imsg"><span class="iav" style="background:var(--watch)">AL</span><span>seeing 5xx on checkout, anyone else?</span></div>
+    <div class="imsg"><span class="iav" style="background:#78a9ff">RB</span><span>is it the CDN again?</span></div>
+    <div class="imsg"><span class="iav" style="background:#be95ff">MS</span><span>eu-west-1 looks the worst</span></div>
+    <div class="imsg"><span class="iav" style="background:#ff7eb6">DK</span><span>who has the origin?</span></div>
+  </div>
+  <div class="icard" style="left:318px;top:4px;width:226px;transform:rotate(2.2deg)">
+    <div class="hd">Bridge call <span class="isrc">Zoom</span><span class="r">9 on the call</span></div>
+    <div class="itiles"><div class="itile">RB</div><div class="itile on">MS<small>sharing</small></div><div class="itile">DK</div>
+      <div class="itile">AL<small>muted</small></div><div class="itile">JP</div><div class="itile">+4</div></div>
+  </div>
+  <div class="icard" style="left:306px;top:196px;width:236px;transform:rotate(-1.6deg)">
+    <div class="hd">MS <span class="isrc">Direct message</span></div>
+    <div>here's what my agent found</div>
+    <div class="iatt"><div class="img"></div><div class="nm">Screenshot at 09.31.png</div></div>
+  </div>
+  <div class="icard" style="left:12px;top:238px;width:282px;transform:rotate(1.4deg)">
+    <div class="hd">DK <span class="isrc">Direct message</span></div>
+    <div class="imono">$ grep -i error checkout.log
+09:23:41 db pool size=0
+09:23:41 exit 1, restarting
+... pasted, 400 more lines</div>
+  </div>
+  <div class="icard" style="left:236px;top:360px;width:290px;transform:rotate(-2.4deg);border-color:#5a4a1e">
+    <div class="hd">VP Engineering <span class="isrc">Teams</span></div>
+    <div>Any update? Customers are asking.</div>
+  </div>
+</div>
+<div class="band">
+  <div class="band-hd"><span class="k">In Landfall</span><span class="t">Keep your channels. Add one room where the findings land.</span></div>
+  <div class="panel">
+    {{still a_title 0.9}}
+    <div class="rule"></div>
+    {{still a1_hd 1.0}}
+    <div class="cut"></div>
+    <div class="indent">{{still a1_bd 1.0}}</div>
+    <div class="sep"></div>
+    {{still a2_hd 1.0}}
+    <div class="cut"></div>
+    <div class="indent">{{still a2_bd 1.0}}</div>
+  </div>
+  <div class="legend"><span class="sw"></span>Each finding names whose agent posted it. Handles replaced with roles (IC: incident commander). A dashed rule marks lines left out.</div>
+</div>
+<div class="strip">
+  <div class="txt">
+    <div class="l1">Landfall: one war room beside your channels. It suggests fixes and never runs one.</div>
+    <div class="l2">Real product. Simulated outage on a sandbox. Two accounts driven by our team.</div>
+  </div>
+  <div class="url">landfalls.ai</div>
+</div>
+</body>
