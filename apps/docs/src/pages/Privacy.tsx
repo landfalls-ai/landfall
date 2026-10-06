@@ -13,16 +13,30 @@
 //                              each client's analytics/posture.ts); campaign
 //                              codes and the visit id are held in memory only
 //   "no session replay"   -> disable_session_recording: true
-//   "our code does not send your IP" -> property_denylist includes $ip;
+//   "our code does not add your IP" -> property_denylist includes $ip;
 //                              core-api sends $ip: null with geoip disabled
-//                              (apps/core-api/src/analytics/posthog.client.ts)
+//                              (apps/core-api/src/analytics/posthog.client.ts).
+//                              The browser still posts to PostHog directly
+//                              (no proxy), so PostHog sees the request IP:
+//                              the page says so. posthog-js's own `ip` option
+//                              does nothing; only the project's "Discard client
+//                              IP data" setting stops PostHog storing it
+//                              (posthog-core.js warns as much). Whether that
+//                              setting is on is not checked in code.
 //   "no full URLs, no referrer page, no click ids" -> save_campaign_params:
 //                              false, save_referrer: false, and the
 //                              before_send scrub (SCRUBBED_KEYS, $session_entry_*,
 //                              $initial_*) over properties, $set and $set_once
-//   "the site you came from, host only" -> referrer_host on landing.viewed
+//   "the site you came from, host only" -> referrer_host on landing.viewed,
+//                              marketing only; docs.page_viewed carries none
 //   "what a browser tells a website" -> the device properties posthog-js
-//                              attaches to every event (getEventProperties)
+//                              attaches to every event (getEventProperties),
+//                              with disableDeviceModel: true so no high-entropy
+//                              client hint is requested
+//   "a random identifier for that visit" -> marketing mints lfv_; on docs
+//                              posthog-js makes its own in-memory id per page
+//                              load. Neither is ever on the device, and docs
+//                              never identifies, so its id reaches no account
 //   "five campaign tags"  -> CAMPAIGN_KEYS, validated by CAMPAIGN_VALUE_PATTERN
 //   "stored with the account" -> users.signup_campaign (migration 0073),
 //                              stamped on signup.completed and org.created
@@ -105,10 +119,12 @@ export function Privacy(): React.ReactElement {
         </p>
         <ul>
           <li>
-            <strong>Our analytics code does not send your IP address</strong>, and we do not store
-            the full address of the page you are on or of the page you came from. We record which
-            page you viewed. If you followed a link from another site, we record that site&apos;s
-            name, such as linkedin.com, but never the page.
+            <strong>Our analytics code does not add your IP address to what it sends.</strong>{' '}
+            Your browser sends the events to PostHog directly, and like any server your browser
+            contacts, PostHog sees your IP address as part of that request. We do not store the
+            full address of the page you are on or of the page you came from. We record which page
+            you viewed. On the marketing site, if you followed a link from another site, we record
+            that site&apos;s name, such as linkedin.com, but never the page.
           </li>
           <li>
             <strong>There is no session recording and no heatmapping.</strong> We do not replay
@@ -122,13 +138,13 @@ export function Privacy(): React.ReactElement {
             zone.
           </li>
           <li>
-            On the marketing site only, a <strong>random identifier for that visit only</strong>,
-            held in memory and gone when you close the tab. It lets us tell "one person looked at
-            three sections" from "three people looked at one each". If you go on to create an
-            account in that same visit, the identifier is linked to your account&apos;s pseudonym
-            (see below), so we can count how many visits become accounts.{' '}
-            <strong>This documentation site issues no identifier at all</strong>: page views here
-            are counted and never linked to each other or to you.
+            A <strong>random identifier for that visit only</strong>, held in memory and gone when
+            you close the tab. It lets us tell "one person looked at three sections" from "three
+            people looked at one each". On the marketing site, if you go on to create an account in
+            that same visit, the identifier is linked to your account&apos;s pseudonym (see below),
+            so we can count how many visits become accounts.{' '}
+            <strong>On this documentation site it is never linked to anything</strong>: not to an
+            account, and not to you.
           </li>
           <li>
             If you arrived from a campaign link, we record its campaign tags: source, medium, name,
@@ -142,8 +158,7 @@ export function Privacy(): React.ReactElement {
           </li>
         </ul>
         <p>
-          Because we write nothing to your device and cannot identify you from this, there is no
-          cookie banner to click.
+          Because we write nothing to your device, there is no cookie banner to click.
         </p>
 
         <h3>When you create an account</h3>
@@ -241,7 +256,7 @@ export function Privacy(): React.ReactElement {
             exists.
           </li>
           <li>
-            <strong>Marketing-site visit data:</strong> the visit identifier is discarded when
+            <strong>Public-website visit data:</strong> the visit identifier is discarded when
             you close the tab.
           </li>
         </ul>

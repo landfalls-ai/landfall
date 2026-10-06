@@ -88,6 +88,7 @@ describe('initAnalytics — configured', () => {
         save_referrer: false,
         advanced_disable_flags: true,
         disable_surveys: true,
+        disableDeviceModel: true,
         mask_personal_data_properties: true,
         custom_personal_data_properties: ['token', 'refreshToken', 'ticket', 'invite', 'lf_v'],
         before_send: scrubForApp,

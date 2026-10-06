@@ -10,8 +10,9 @@
 // the definition of what we record.
 //
 // IDEMPOTENT: re-running finds each dashboard by name and updates its tiles
-// rather than creating a second one. A dashboard renamed here is found by its
-// previous name (`previousNames`) and renamed in place.
+// rather than creating a second one. The match ignores how a dash in the name
+// was written (`sameName`), so the product dashboard, created under a name
+// with a dash in it, is found and renamed in place.
 //
 // Usage:
 //   POSTHOG_PERSONAL_API_KEY=phx_... node libs/product-analytics/scripts/create-dashboards.mjs
@@ -480,10 +481,10 @@ const POC_INSIGHTS = [
 /** Every dashboard this script owns. */
 const DASHBOARDS = [
   {
+    // Renamed 2026-10-06 (no dashes in anything a person reads). `sameName`
+    // finds it under its old name and it is renamed in place, so no second
+    // dashboard appears.
     name: 'Landfall: product',
-    // Renamed 2026-10-06 (no dashes in anything a person reads); found by the
-    // old name and renamed in place, so no second dashboard appears.
-    previousNames: ['Landfall \u2014 product'],
     description:
       'Built by libs/product-analytics/scripts/create-dashboards.mjs (feature 102). ' +
       'Edit the script, not the dashboard, so the definition stays reviewable and beside the ' +
@@ -493,7 +494,6 @@ const DASHBOARDS = [
   },
   {
     name: 'Landfall: paid POC',
-    previousNames: [],
     description: POC_DESCRIPTION,
     insights: POC_INSIGHTS,
   },
@@ -515,11 +515,15 @@ async function api(path, method = 'GET', body) {
   return text ? JSON.parse(text) : null;
 }
 
+/** True when an existing dashboard's name is `name`, however a dash between
+ * the words was written: the product dashboard was first created as
+ * "Landfall", a spaced em or en dash, "product". */
+const sameName = (existing, name) =>
+  existing === name || existing.replace(/\s+[\u2013\u2014-]\s+/g, ': ') === name;
+
 async function upsertDashboard(spec, listedInsights, existingDashboards) {
-  // Idempotency: find the dashboard by name (or a previous name) rather than
-  // creating a second one.
-  const names = [spec.name, ...spec.previousNames];
-  let dashboard = existingDashboards.find((d) => names.includes(d.name));
+  // Idempotency: find the dashboard by name rather than creating a second one.
+  let dashboard = existingDashboards.find((d) => sameName(d.name ?? '', spec.name));
 
   if (dashboard) {
     if (dashboard.name !== spec.name || dashboard.description !== spec.description) {

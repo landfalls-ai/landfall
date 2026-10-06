@@ -5,7 +5,9 @@
 // (`users.signup_campaign`). Stamping them on the server-side `org.created`
 // lets the paid test count organizations per campaign with an event no ad
 // blocker can drop. The read is best-effort: it can never fail a creation.
-import { OrganizationsService } from './organizations.service';
+// It lives beside the analytics emitter rather than beside OrganizationsService
+// because what it pins is the analytics event, not organization creation.
+import { OrganizationsService } from '../organizations/organizations.service';
 
 interface Captured {
   userId: string | null;

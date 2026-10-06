@@ -144,6 +144,9 @@ export function privacyInitOptions() {
     save_referrer: false,
     advanced_disable_flags: true, // no /flags request; no client reads a feature flag
     disable_surveys: true,
+    // No high-entropy client hint (getHighEntropyValues(['model'])): a browser
+    // does not tell a website its hardware model unless the site asks.
+    disableDeviceModel: true,
     mask_personal_data_properties: true,
     custom_personal_data_properties: [...URL_PARAMS_TO_MASK],
     property_denylist: ['$ip', '$current_url', '$referrer', '$initial_referrer', '$initial_current_url'],

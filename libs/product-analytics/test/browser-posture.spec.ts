@@ -86,6 +86,7 @@ describe('privacyInitOptions()', () => {
       save_referrer: false,
       advanced_disable_flags: true,
       disable_surveys: true,
+      disableDeviceModel: true,
       mask_personal_data_properties: true,
     });
     expect(options.custom_personal_data_properties).toEqual(['token', 'refreshToken', 'ticket', 'invite', 'lf_v']);
@@ -234,6 +235,49 @@ describe('scrubCaptureResult()', () => {
       utm_medium: 'paid_social',
       utm_content: 'a-img1',
     });
+  });
+
+  // The plan's M1 list, key by key, in every place the scrub promises to
+  // reach: the event's properties, $set and $set_once, and the $set and
+  // $set_once that ride inside properties. Nothing listed may survive in any.
+  it('removes every key the M1 list names, from every bag', () => {
+    const listed = [
+      '$current_url',
+      '$referrer',
+      '$referring_domain',
+      '$raw_user_agent',
+      '$session_entry_url',
+      '$session_entry_referrer',
+      '$initial_current_url',
+      '$initial_referrer',
+      'gclid',
+      'gbraid',
+      'wbraid',
+      'fbclid',
+      'li_fat_id',
+      'rdt_cid',
+      'ttclid',
+      'twclid',
+      'msclkid',
+      'dclid',
+      'igshid',
+      'gclsrc',
+    ];
+    const bag = () => ({ kept: 'yes', ...Object.fromEntries(listed.map((k) => [k, 'x'])) });
+    const out = scrubCaptureResult({
+      properties: { ...bag(), $set: bag(), $set_once: bag() },
+      $set: bag(),
+      $set_once: bag(),
+    });
+    const props = out?.properties as Record<string, unknown> & {
+      $set: Record<string, unknown>;
+      $set_once: Record<string, unknown>;
+    };
+    for (const scrubbed of [props, props.$set, props.$set_once, out?.$set, out?.$set_once]) {
+      expect(scrubbed).toBeDefined();
+      for (const key of listed) expect(scrubbed).not.toHaveProperty(key);
+      expect(scrubbed).toHaveProperty('kept', 'yes');
+    }
   });
 
   it('covers every ad click id posthog-js 1.409.5 treats as personal data', () => {
