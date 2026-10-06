@@ -25,14 +25,6 @@
  * laptop.
  */
 
-/** The step the guided demo cannot pass on a phone, and what to do about it. */
-export const WELCOME_LAPTOP_LINE =
-  'Connecting your coding agent takes a laptop. Open this link there to finish.';
-
-/** Suggest only, in one sentence, after the cost line. */
-export const WELCOME_SUGGEST_ONLY_LINE =
-  'Landfall never changes your infrastructure and never runs a fix: agents suggest one, and a person applies it in their own tools.';
-
 import {
   button,
   card,
@@ -47,6 +39,14 @@ import { escapeHtml } from '../components';
 import { renderEmail } from '../layout';
 import { renderText, type RenderedEmail } from '../rendered-email';
 import { FONT_DISPLAY, FONT_MONO, INK, INK_MUTED, SIGNAL } from '../tokens';
+
+/** The step the guided demo cannot pass on a phone, and what to do about it. */
+export const WELCOME_LAPTOP_LINE =
+  'Connecting your coding agent takes a laptop. Open this link there to finish.';
+
+/** Suggest only, in one sentence, after the cost line. */
+export const WELCOME_SUGGEST_ONLY_LINE =
+  'Landfall never changes your infrastructure and never runs a fix: agents suggest one, and a person applies it in their own tools.';
 
 export interface WelcomeInput {
   /** Link into the new organization's dashboard. */
