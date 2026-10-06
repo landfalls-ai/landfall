@@ -92,7 +92,7 @@ function storyStrip(): string {
     `<tr><td bgcolor="${SKY}" class="lf-pad" style="background-color:${SKY};border-top:2px solid ${INK};padding:24px">` +
     `<p style="margin:0 0 6px;font-family:${FONT_DISPLAY};font-size:12px;line-height:1.4;letter-spacing:0.04em;text-transform:uppercase;color:${INK}">&#9656;&nbsp;The name</p>` +
     `<p style="margin:0 0 16px;font-family:${FONT_MONO};font-size:12px;line-height:1.55;color:rgba(4,18,46,0.78)">` +
-    `Landfall is the moment a storm hits the coast &mdash; and the moment a sailor first sights land after a long crossing. ` +
+    `Landfall is the moment a storm hits the coast, and the moment a sailor first sights land after a long crossing. ` +
     `Impact and arrival. The product lives between those two beats.</p>` +
     columns([
       cardHtml(
