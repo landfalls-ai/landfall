@@ -46,53 +46,92 @@ export type SignupMethod = 'password' | 'magic_link' | 'oauth' | 'invitation';
  * apps/web only; carried here so the shared `EventName` union never diverges. */
 export type DemoStep = 'localstack' | 'agent';
 
-/** Marketing CTA identifiers.
+/** Marketing CTA identifiers, one per clickable element, so every family the
+ * paid test reads (self-serve, walkthrough, CLI and GitHub) has its own ids.
  *
- * The `*_walkthrough` ids are the "Book a walkthrough" mailto next to
- * "Create your organization" in the hero and the final CTA: the
- * design-partner path, tracked separately from self-serve signup.
- * `pricing_walkthrough` went with the pricing section on 2026-10-06. */
+ * - Header: `nav_signup`, `nav_signin`, `nav_docs` (the Docs link in the
+ *   header and in the phone menu).
+ * - Phone menu: `menu_signup`, `menu_signin`, and `cli_repo` (its GitHub link,
+ *   the CLI repository). The menu used to reuse `nav_signup`, so a phone
+ *   signup and a desktop one could not be told apart.
+ * - Hero: `hero_primary`, `hero_walkthrough`.
+ * - Shared context section: `mid_cta`.
+ * - Harness section: `byoa_quickstart`, `byoa_github` ("Read the source"),
+ *   `byoa_docs` ("Read what Landfall is", moved here from the hero).
+ * - Manager section: `status_connector`.
+ * - Final CTA: `footer_cta`, `footer_walkthrough`.
+ * - Footer: `footer_github`, `footer_contact`.
+ *
+ * `hero_secondary` and `hero_docs` went with their hero buttons on
+ * 2026-10-06, and `pricing_walkthrough` with the pricing section. The
+ * `*_walkthrough` ids are the "Book a walkthrough" mailto: the design-partner
+ * path, tracked separately from self-serve signup. */
 export type CtaId =
-  | 'nav_signin'
   | 'nav_signup'
+  | 'nav_signin'
+  | 'nav_docs'
+  | 'menu_signup'
+  | 'menu_signin'
+  | 'cli_repo'
   | 'hero_primary'
-  | 'hero_secondary'
   | 'hero_walkthrough'
-  | 'hero_docs'
+  | 'mid_cta'
+  | 'byoa_quickstart'
+  | 'byoa_github'
+  | 'byoa_docs'
+  | 'status_connector'
   | 'footer_cta'
-  | 'footer_walkthrough';
+  | 'footer_walkthrough'
+  | 'footer_github'
+  | 'footer_contact';
 
-/** Marketing landing-page section identifiers, in DOM order.
+/** Marketing landing-page section identifiers, in DOM order (2026-10-06
+ * rewrite): the problem, then the harness section (which absorbed Meet
+ * Beacon), the shared context, how it works, the company second brain, the
+ * manager section, the features, the built-for block and the final CTA.
  *
- * `problem` was added when the landing page was reordered to lead with the
- * context-fragmentation story instead of the brand metaphor. That section
- * existed before but carried no `id`, so the funnel could not see the one
- * section the page's own meta description promises. PR #1933 had added the
- * id and PR #1935's revert removed it again along with the illustration it
- * was reverting; this restores it deliberately.
- *
- * `vetting` is the admission gate in plain words, the differentiator the
- * positioning names, and it carried no `id` until 2026-09-27. `pricing` was
- * added the same day with the pricing section and removed with it on
- * 2026-10-06: the pricing model is not decided yet. */
-export type LandingSection = 'hero' | 'problem' | 'voyage' | 'vetting' | 'features' | 'cta';
+ * `byoa`, `memory`, `status` and `builtfor` are new: those sections either had
+ * no `id` or were not observed, so the harness, memory and manager messages
+ * were invisible to the funnel. `pricing` went with the pricing section on
+ * 2026-10-06, because the pricing model is not decided yet. */
+export type LandingSection =
+  | 'hero'
+  | 'problem'
+  | 'byoa'
+  | 'vetting'
+  | 'voyage'
+  | 'memory'
+  | 'status'
+  | 'features'
+  | 'builtfor'
+  | 'cta';
+
+/** The five campaign tags a visit may carry, in a fixed order. They are the
+ * only query parameters this site reads: sent on `landing.viewed`, and
+ * forwarded on the links to the app so a signup keeps its campaign. */
+export const CAMPAIGN_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as const;
+
+export type CampaignKey = (typeof CAMPAIGN_KEYS)[number];
+
+export type CampaignProps = Partial<Record<CampaignKey, string>>;
 
 /** Per-event allowed property shape — the compile-time half of the redaction
  * guarantee; `EVENT_PROPS` below is the runtime half. */
 export interface EventPropsMap {
+  // The five campaign tags, each validated by `parseUtmParams` (client.ts):
+  // lowercase letters, digits, dash, underscore and dot, at most 64
+  // characters. `utm_content` and `utm_term` were added on 2026-10-06 so a
+  // paid test can be read per creative.
   'landing.viewed': {
     route: string;
     referrer_host: string;
     device: 'mobile' | 'tablet' | 'desktop';
-    utm_source?: string;
-    utm_medium?: string;
-    utm_campaign?: string;
-  };
+  } & CampaignProps;
   'landing.section_viewed': { section: LandingSection };
   'landing.cta_clicked': {
     cta: CtaId;
   };
-  'docs.page_viewed': { route: string };
+  'docs.page_viewed': { route: string } & CampaignProps;
   'signup.started': { method: SignupMethod };
   // No properties: the onboarding sequence has exactly one step today, so a
   // `step`/`index` property would be a constant masquerading as a dimension.
@@ -115,10 +154,10 @@ export type AllowedProps<E extends EventName> = EventPropsMap[E];
 
 /** Runtime allowlist consumed by `track()`'s chokepoint (client.ts). */
 export const EVENT_PROPS: Record<EventName, readonly string[]> = {
-  'landing.viewed': ['route', 'referrer_host', 'device', 'utm_source', 'utm_medium', 'utm_campaign'],
+  'landing.viewed': ['route', 'referrer_host', 'device', ...CAMPAIGN_KEYS],
   'landing.section_viewed': ['section'],
   'landing.cta_clicked': ['cta'],
-  'docs.page_viewed': ['route'],
+  'docs.page_viewed': ['route', ...CAMPAIGN_KEYS],
   'signup.started': ['method'],
   'onboarding.step_viewed': [],
   'session.resumed': [],
