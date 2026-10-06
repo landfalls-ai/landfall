@@ -47,7 +47,7 @@ import { assertIncidentExists, ensureAdmissionGate } from '../collab/incident';
 import type { AgentHandle } from '../collab/types';
 import { acquireLock, releaseLock } from '../lock';
 import { startBrowserRecording, type BrowserRecorder } from './browser';
-import { buildLedger, countLandfallLines, renderMarkdown } from './ledger';
+import { buildLedger, countLandfallLines, countLandfallRows, renderMarkdown } from './ledger';
 import { freshenSessions, headSeq, injectChat, injectFinding, knownIncidentIds, mintShareLink, resolveIncident, roomLeaks, startBeacon } from './room';
 import { SCRIPTS } from './scripts';
 import { Terminal, sleep, which } from './tmux';
@@ -231,6 +231,7 @@ async function main(): Promise<void> {
     return a;
   };
   let term: Terminal | null = null;
+  let finalScrollback: string | null = null;
   let camera: BrowserRecorder | null = null;
   const injections: Injection[] = [];
 
@@ -345,6 +346,8 @@ async function main(): Promise<void> {
           term.snap(step.note);
           break;
         case 'exit':
+          // What the person could scroll back through, before the session ends.
+          finalScrollback = term.capture(10_000);
           term.type('/exit');
           log('typist: /exit');
           if (!(await term.waitRecordingEnded())) log('terminal: recording did not report ending; continuing');
@@ -394,7 +397,7 @@ async function main(): Promise<void> {
       turns: parsed.turns,
       injections: deliveries(injections, parsed),
       permissionPrompts: term.permissionPromptsSeen,
-      landfallLinesOnScreen: countLandfallLines(castPath),
+      landfallLinesOnScreen: finalScrollback !== null ? countLandfallRows(finalScrollback) : countLandfallLines(castPath),
       handoffMs: parsed.handoffMs,
       handoffToSubagent: parsed.handoffToSubagent,
       statusLine: term.statusLineHistory(),

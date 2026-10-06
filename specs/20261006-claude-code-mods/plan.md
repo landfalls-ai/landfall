@@ -43,16 +43,28 @@ with `CLAUDE_BIN` = Claude Code 2.1.291 (installed into a scratch directory with
 machine's 2.1.285 was left alone) and `LANDFALL_BIN` = the branch build. Beacon off: the room events
 are injected by the scripted teammates, so a model on the room's side would only add variance.
 
-## Owed before shipping
+## Shipped (2026-10-06, operator: "do everything you need and ship it")
 
-1. **Distribution**: a `.claude-plugin/marketplace.json` in `landfall-cli`, and `landfall install`
-   installing the plugin when `claude --version` ≥ 2.1.287 (research R6).
-2. **Release**: a CLI tag with `landfall watch`, a cask bump, the monorepo pin moved with the
-   four-part edit CLAUDE.md describes.
-3. **Docs**: `docs/architecture/investigator-terminal.md` and the docs site's Claude Code page get a
-   "mod" section with screenshots (operator directive 2026-09-21).
-4. **Enterprise note**: what an admin sees in `claude plugin validate`, and that
-   `allowManagedModsOnly` falls back to the settings hooks.
-5. **Desktop app check**: the Code tab draws the band and pane too (elements are shared), not run.
-6. **Harness**: "Landfall lines painted on screen" counts repaints of a "Called landfall" row, so a
-   band that redraws the screen inflates it (verification.md). Count distinct rows instead.
+1. **Distribution**: the mod is `landfall@landfall` in `landfall-cli`'s existing marketplace;
+   `landfall hooks install` installs it on Claude Code 2.1.287+ and updates it on later runs
+   (landfall-cli #38, #39). `LANDFALL_CLAUDE_MOD=0` skips it.
+2. **Release**: v0.9.0 and v0.9.1 tagged; GitHub releases published by goreleaser; the Homebrew
+   casks written by hand from the releases' checksums because `HOMEBREW_TAP_TOKEN` has expired
+   (401). Monorepo pin moved to v0.9.1 with the four-part edit.
+3. **Docs**: `docs/architecture/investigator-terminal.md` section 4a; the docs site's Claude Code page
+   ("The room above your prompt", with a screenshot from the recorded incident) and its
+   architecture page ("The Claude Code mod").
+4. **Harness**: the line count reads the final scrollback; `pair-harness` plays a two-person
+   incident with two real sessions in default permission mode and films it
+   ([verification-e2e.md](verification-e2e.md)).
+
+## Still owed
+
+- **Rotate `HOMEBREW_TAP_TOKEN`** in `landfalls-ai/landfall-cli` (a fine-grained PAT scoped to
+  `homebrew-landfall`, Contents read and write); until then every release needs a hand-written cask.
+- **Enterprise note**: what an admin sees in `claude plugin validate`, and that
+  `allowManagedModsOnly` falls back to the settings hooks.
+- **Desktop app check**: the Code tab draws the band and pane too (elements are shared), not run.
+- **This Mac's Claude Code** is 2.1.285 (Homebrew cask lags npm): the operator's own sessions load
+  the mod once it is 2.1.287+.
+- The cosmetic and hold observations at the end of verification-e2e.md.
