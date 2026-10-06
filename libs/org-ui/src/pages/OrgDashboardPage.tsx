@@ -326,17 +326,17 @@ function CoverageBanner({ slug }: { slug: string }): React.ReactElement | null {
       <span aria-hidden="true">⚠</span>{' '}
       {coverage.sweepStale ? (
         <>
-          Self-monitoring coverage unverified {fmtSweepTime(coverage.lastSweepAt)} — alerts may
+          Self-monitoring coverage unverified {fmtSweepTime(coverage.lastSweepAt)}. Alerts may
           have fired without being recorded.
         </>
       ) : (
         <>
           Self-monitoring detected {coverage.gapsLast24h} coverage gap
-          {coverage.gapsLast24h === 1 ? '' : 's'} in the last 24h — some alerts may have fired
+          {coverage.gapsLast24h === 1 ? '' : 's'} in the last 24h. Some alerts may have fired
           without being recorded.
         </>
       )}{' '}
-      This is not a health check — Landfall cannot confirm the separate email fallback is
+      This is not a health check: Landfall cannot confirm the separate email fallback is
       working.
     </div>
   );
@@ -363,7 +363,7 @@ function MaintenanceWindowBanner({ slug, isAdmin }: { slug: string; isAdmin: boo
       <span aria-hidden="true">⏸</span>{' '}
       {windows.length === 1 ? (
         <>
-          Maintenance window active — <strong>{windows[0].name}</strong>
+          Maintenance window active: <strong>{windows[0].name}</strong>
           {windows[0].scopeSource || windows[0].scopeServiceId ? (
             <> ({[windows[0].scopeSource, windows[0].scopeServiceId].filter(Boolean).join(', ')})</>
           ) : null}
@@ -371,7 +371,7 @@ function MaintenanceWindowBanner({ slug, isAdmin }: { slug: string; isAdmin: boo
         </>
       ) : (
         <>
-          {windows.length} maintenance windows active — {windows.map((w) => w.name).join(', ')}. Matching alerts
+          {windows.length} maintenance windows active: {windows.map((w) => w.name).join(', ')}. Matching alerts
           are being silenced, not ignored.
         </>
       )}{' '}
@@ -423,7 +423,7 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
         <div>
           <div className="od-demo-prompt-title">Guided demo in progress</div>
           <p className="od-muted">
-            Your simulated incident is waiting in its war room — the connect steps and the
+            Your simulated incident is waiting in its war room. The connect steps and the
             investigation both happen there.
           </p>
         </div>
@@ -450,10 +450,10 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
         <p className="od-muted">
           {hasRunBefore
             ? "You've already been through the guided demo. Replaying it spins up a new " +
-              'simulated incident (archived again once you finish or skip it) — handy for ' +
+              'simulated incident (archived again once you finish or skip it). It is handy for ' +
               'showing a teammate the connect flow, not something to click just to look again.'
             : 'Spin up a safe, simulated incident and walk a teammate through connecting their ' +
-              'CLI and coding agent — the same tour new organizations get on day one.'}
+              'CLI and coding agent. It is the same tour new organizations get on day one.'}
         </p>
         {startMutation.isError && (
           <p className="od-demo-prompt-error">{(startMutation.error as Error).message}</p>
@@ -671,8 +671,8 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                        is the same call the wizard's own skip button makes. */
                     <div className="od-gate">
                       <p className="od-muted">
-                        Take the 2-minute tour first — then you’ll know what you’re inviting
-                        people to.
+                        Take the tour first, so you know what you are inviting people
+                        to.
                       </p>
                       <div className="od-gate-actions">
                         {/* #1241: the tour lives in the demo incident's own
