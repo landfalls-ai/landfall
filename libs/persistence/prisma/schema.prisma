@@ -330,6 +330,14 @@ model User {
   /// MUST always reject password-login attempts, never be treated as a wildcard.
   passwordHash  String?  @map("password_hash")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 0073_signup_campaign. The campaign codes the visit that created this
+  /// account arrived with: at most the five keys utm_source, utm_medium,
+  /// utm_campaign, utm_content and utm_term, each a short lowercase code. Null
+  /// when the visit carried none. Written once at registration, never
+  /// overwritten, and stamped on the server-side `signup.completed` and
+  /// `org.created` analytics events. A CHECK constraint in the migration
+  /// refuses any other key or value shape, because Prisma cannot express it.
+  signupCampaign Json?   @map("signup_campaign")
 
   memberships        Membership[]
   sessions           Session[]

@@ -119,14 +119,20 @@ export type SignupFailureReason =
 export type AuthorKind = 'human' | 'agent' | 'system';
 
 import type { DurationBand } from './duration-band';
+import { CAMPAIGN_KEYS, type CampaignCodes } from './browser-posture';
 
 export interface ServerEventPropsMap {
   'signin.attempted': { method: AuthMethod };
   'signin.succeeded': { method: AuthMethod };
   'signin.failed': { method: AuthMethod; reason: SigninFailureReason };
-  'signup.completed': { method: AuthMethod };
+  // Paid-test measurement (2026-10-06, M5): the campaign codes stored with the
+  // account at registration (`users.signup_campaign`), so a paid click is tied
+  // to an account by events an ad blocker cannot drop. Validated codes only
+  // (`sanitizeCampaign`), absent when the registration carried none.
+  'signup.completed': { method: AuthMethod } & CampaignCodes;
   'signup.failed': { method: AuthMethod; reason: SignupFailureReason };
-  'org.created': { source: 'onboarding' | 'manual' };
+  // The owner's stored campaign codes, as on `signup.completed`.
+  'org.created': { source: 'onboarding' | 'manual' } & CampaignCodes;
   'incident.created': { source: 'manual' | 'trigger' | 'demo'; is_demo: boolean };
   'incident.resolved': { duration_band: DurationBand; is_demo: boolean };
   'warroom.message_posted': { author_kind: AuthorKind; is_demo: boolean };
@@ -181,9 +187,9 @@ export const SERVER_EVENT_PROPS: Record<ServerEventName, readonly string[]> = {
   'signin.attempted': ['method'],
   'signin.succeeded': ['method'],
   'signin.failed': ['method', 'reason'],
-  'signup.completed': ['method'],
+  'signup.completed': ['method', ...CAMPAIGN_KEYS],
   'signup.failed': ['method', 'reason'],
-  'org.created': ['source'],
+  'org.created': ['source', ...CAMPAIGN_KEYS],
   'incident.created': ['source', 'is_demo'],
   'incident.resolved': ['duration_band', 'is_demo'],
   'warroom.message_posted': ['author_kind', 'is_demo'],

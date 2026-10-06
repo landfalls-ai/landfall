@@ -6,6 +6,7 @@
 // tests (redact.spec.ts) are the canonical proof the RULES are correct even
 // though the browser code is a separate, deliberately duplicated copy.
 import { EVENT_PROPS, type AllowedProps, type EventName } from './events';
+import { isCampaignKey, isCampaignValue } from './browser-posture';
 
 /** Matches a UUID (any version) anywhere in a string — deliberately loose so
  * it also catches a UUID embedded inside a longer string, not just an exact
@@ -50,6 +51,9 @@ export function redactProps<E extends EventName>(
       }
       continue;
     }
+    // A campaign code comes from a URL a stranger wrote, not from our code, so
+    // an invalid one is dropped in strict mode too: it is not a developer error.
+    if (isCampaignKey(key) && !isCampaignValue(value)) continue;
     clean[key] = value;
   }
 

@@ -4,9 +4,24 @@
 // org, workspace) is unchanged.
 import { API_BASE, fetchJson, fetchVoid } from './client';
 import type { VerifyResponse } from './onboarding';
+import type { CampaignCodes } from '../analytics/posture';
 
-export async function register(email: string, password: string): Promise<VerifyResponse> {
-  return fetchJson(`${API_BASE}/auth/register`, { method: 'POST', body: { email, password } });
+/**
+ * Registers a native account. `campaign` is the visit's validated campaign
+ * codes (analytics/campaign.ts), sent only when the visit carried some; core-api
+ * validates them again, stores them with the account and stamps them on the
+ * server-side `signup.completed` and `org.created` (paid-test measurement,
+ * 2026-10-06). An older core-api ignores the field.
+ */
+export async function register(
+  email: string,
+  password: string,
+  campaign?: CampaignCodes | null,
+): Promise<VerifyResponse> {
+  return fetchJson(`${API_BASE}/auth/register`, {
+    method: 'POST',
+    body: { email, password, ...(campaign ? { campaign } : {}) },
+  });
 }
 
 /**
