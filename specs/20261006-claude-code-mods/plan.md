@@ -50,13 +50,24 @@ are injected by the scripted teammates, so a model on the room's side would only
    (landfall-cli #38, #39). `LANDFALL_CLAUDE_MOD=0` skips it.
 2. **Release**: v0.9.0 and v0.9.1 tagged; GitHub releases published by goreleaser; the Homebrew
    casks written by hand from the releases' checksums because `HOMEBREW_TAP_TOKEN` has expired
-   (401). Monorepo pin moved to v0.9.1 with the four-part edit.
+   (401). Monorepo pin moved to v0.9.1 with the four-part edit (v0.9.5 after item 5).
 3. **Docs**: `docs/architecture/investigator-terminal.md` section 4a; the docs site's Claude Code page
    ("The room above your prompt", with a screenshot from the recorded incident) and its
    architecture page ("The Claude Code mod").
 4. **Harness**: the line count reads the final scrollback; `pair-harness` plays a two-person
    incident with two real sessions in default permission mode and films it
    ([verification-e2e.md](verification-e2e.md)).
+5. **Charts from a key** (operator, same day: "There were no widgets created and beacon didn't take
+   part. I want AWS incident with 3 incident responders and widgets creating. The mods should create
+   the widgets as seamless as possible"): v0.9.2 to v0.9.5 (landfall-cli #40 to #43).
+   `share_with_room` takes `fromQuery`, so an agent charts a read without copying points; after an
+   agent's metric read the band offers `Chart ready: <metric> · 4: add it to the room`, and 4 runs
+   `landfall chart`, which reads through the room daemon (new `query` op) and queues the chart on
+   the workspace spool. No model call, no turn, no permission dialog (a band button's `$.mcp.call`
+   never raises `tool.check`, so it always asked; the local path is why). Monorepo pin moved to
+   v0.9.5. `pair-harness` plays an AWS incident with three responders, Beacon on, and a commander
+   in the war room: 7 widgets, 2 of them from one key each
+   ([verification-aws-trio.md](verification-aws-trio.md)).
 
 ## Still owed
 

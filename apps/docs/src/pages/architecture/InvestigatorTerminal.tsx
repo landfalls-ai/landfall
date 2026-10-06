@@ -162,6 +162,11 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
             <span className="mono">/room</span>.
           </li>
           <li>
+            <strong>Charts.</strong> When your agent reads a metric, key 4 puts that read on your
+            dashboard in the room as a chart. The CLI rebuilds the chart from the same read, so no
+            data point is copied by hand, and the key press is the only approval it needs.
+          </li>
+          <li>
             <strong>The model.</strong> Unchanged. On your next message the mod runs the same
             prompt-submit hook and hands its digest to the model, so every rule above still holds.
             Catch up only drafts a prompt; the mod never sends one and never answers a tool call.
