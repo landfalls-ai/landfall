@@ -35,7 +35,7 @@ export function invitationAcceptedEmail(input: InvitationAcceptedInput): Rendere
     eyebrow('Crew') +
     heading(`${who} is aboard`) +
     paragraph(
-      `Your invitation was accepted, so ${who} can now be pulled into any war room in ${where} — and will show up ` +
+      `Your invitation was accepted, so ${who} can now be pulled into any war room in ${where}, and will show up ` +
         'by name in the room, the timeline, and the postmortem.',
     ) +
     spacer(6) +
@@ -73,7 +73,7 @@ export function invitationAcceptedEmail(input: InvitationAcceptedInput): Rendere
       heading: `${who} is aboard`,
       lines: [
         `Your invitation was accepted, so ${who} can now be pulled into any war`,
-        `room in ${where} — and will show up by name in the room, the timeline,`,
+        `room in ${where}, and will show up by name in the room, the timeline,`,
         'and the postmortem.',
         '',
         'No action is needed. This is just so you know the invitation landed.',

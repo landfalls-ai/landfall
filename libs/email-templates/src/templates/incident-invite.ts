@@ -28,6 +28,16 @@ import { renderText, type RenderedEmail } from '../rendered-email';
 import { ICON_STORM } from '../sprites';
 import { DEEP_SEA, INK_MUTED } from '../tokens';
 
+/**
+ * Suggest only, in the invite. 2026-10-06 (landing review follow-up to
+ * conversion-m02): it used to say every state-changing action "still waits for
+ * a human" and that agents "never write unattended", which implies an agent
+ * writes once someone attends. Landfall never runs a fix (constitution v2.0.0;
+ * the remediation approve and execute routes answer 410), so it says that.
+ */
+export const INCIDENT_INVITE_SUGGEST_ONLY_LINE =
+  'Landfall never runs a fix. Agents suggest one, and a person applies it in their own tools.';
+
 export interface IncidentInviteInput {
   /** Single-use redeem link into the war room. */
   shareUrl: string;
@@ -77,7 +87,7 @@ export function incidentInviteEmail(input: IncidentInviteInput): RenderedEmail {
     linkFallback(input.shareUrl) +
     spacer(18) +
     paragraph(
-      'Every state-changing action still waits for a human. Agents propose with a dry-run preview — they never write unattended.',
+      INCIDENT_INVITE_SUGGEST_ONLY_LINE,
       { size: 13, color: INK_MUTED, margin: '0' },
     );
 
@@ -91,7 +101,7 @@ export function incidentInviteEmail(input: IncidentInviteInput): RenderedEmail {
     subject,
     html: renderEmail({
       subject,
-      preheader: `${title.length > 0 ? `${title} — ` : ''}join the war room. The link is good for ${input.expiresInMinutes} minutes.`,
+      preheader: `${title.length > 0 ? `${title}: ` : ''}join the war room. The link is good for ${input.expiresInMinutes} minutes.`,
       navLabel: 'Incident',
       hero: {
         eyebrow: 'Stage 01 · Triggered',
@@ -117,8 +127,8 @@ export function incidentInviteEmail(input: IncidentInviteInput): RenderedEmail {
         'The link below takes you straight into the room: the live conversation,',
         'the agents investigating out loud, and the canvas they build as they go.',
         '',
-        'Every state-changing action still waits for a human — agents propose with',
-        'a dry-run preview, they never write unattended.',
+        'Landfall never runs a fix. Agents suggest one, and a person applies it in',
+        'their own tools.',
       ],
       url: input.shareUrl,
       urlLabel: 'Open the war room',

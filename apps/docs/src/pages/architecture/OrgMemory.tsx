@@ -11,8 +11,8 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
           The <strong>Company second brain</strong> is what your organization has learned across
           past incidents. After every resolved incident, a learning pass reads the findings the
           room admitted to its shared context and writes what they taught: lessons, the resources
-          and dependencies the incident revealed, and recommendations. There is no accept step; a
-          person corrects or retires a lesson afterwards. Beacon, the room&apos;s AI agent, asks
+          and dependencies the incident revealed, and recommendations. There is no accept step; an
+          admin corrects or retires a lesson afterwards. Beacon, the room&apos;s AI agent, asks
           the second brain before raising a hypothesis, the same way it delegates metric and log
           queries to a telemetry connector. This page describes how it learns, why it believes
           what it does, and how it decides what is relevant: lexical plus vector search, fused
@@ -360,7 +360,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/second-brain/connect-dialog.jpg"
-              alt="The Connect to the Company second brain dialog over the Company second brain page for the sample organization Acme. It lists what a connected client can do, shows the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, gives three steps for an assistant such as Claude or ChatGPT, and gives the Claude Code command claude mcp add --transport http landfall followed by the same address."
+              alt="The Connect to the Company second brain dialog over the Company second brain page for the sample organization Acme. It lists what a connected client can do, shows the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, gives three steps for an assistant, and gives the Claude Code command claude mcp add --transport http landfall followed by the same address."
               loading="lazy"
             />
           </div>

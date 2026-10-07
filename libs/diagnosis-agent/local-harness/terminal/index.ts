@@ -29,19 +29,25 @@
 //                           (0-based), to measure a restart mid-run
 //   --no-daemon             LANDFALL_DAEMON=0 for the agent's serve: the per-process
 //                           fallback, for a before/after against the daemon
+//   --mod=<dir>             load a Claude Code mod for the session (--plugin-dir),
+//                           e.g. external/landfall-cli/plugins/claude-code
+//   --snap-ms=N             background pane snapshot interval (default 5000); the
+//                           passive-channel timings are only as fine as this
 //
 // Environment: CORE_API_BASE_URL (default http://localhost:3001), WEB_BASE_URL
-// (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN.
+// (default http://localhost:5173), LANDFALL_BIN, CLAUDE_BIN. A LANDFALL_BIN
+// named `landfall` also leads the agent's PATH, so the settings hooks and the
+// status line (registered as bare `landfall`) run the same build as `serve`.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
 import { ensureInvestigators, spawnAgent, stopAgents } from '../collab/fleet';
 import { assertIncidentExists, ensureAdmissionGate } from '../collab/incident';
 import type { AgentHandle } from '../collab/types';
 import { acquireLock, releaseLock } from '../lock';
 import { startBrowserRecording, type BrowserRecorder } from './browser';
-import { buildLedger, countLandfallLines, renderMarkdown } from './ledger';
+import { buildLedger, countLandfallLines, countLandfallRows, renderMarkdown } from './ledger';
 import { freshenSessions, headSeq, injectChat, injectFinding, knownIncidentIds, mintShareLink, resolveIncident, roomLeaks, startBeacon } from './room';
 import { SCRIPTS } from './scripts';
 import { Terminal, sleep, which } from './tmux';
@@ -98,11 +104,18 @@ function landfallVersion(bin: string): string {
 /** The agent's launch command as argv; `Terminal` quotes each token for the
  * shells it passes through, so a `--model` value (or a path) with a space or
  * shell metacharacters stays one argument. */
-function claudeArgv(bin: string, mcpConfig: string, mode: PermissionMode, model?: string): string[] {
+function claudeArgv(bin: string, mcpConfig: string, mode: PermissionMode, model?: string, modDir?: string, landfallBin?: string): string[] {
   const argv = [bin, '--mcp-config', mcpConfig, '--strict-mcp-config'];
   if (mode === 'default') argv.push('--permission-mode', 'default');
   if (mode === 'skip') argv.push('--dangerously-skip-permissions');
   if (model) argv.push('--model', model);
+  if (modDir) argv.push('--plugin-dir', modDir);
+  // The hooks and status line in ~/.claude/settings.json run bare `landfall`.
+  // Without this they run whatever release is installed while `serve` runs
+  // LANDFALL_BIN, and a run measures two builds at once.
+  if (landfallBin && basename(landfallBin) === 'landfall' && dirname(landfallBin) !== '.') {
+    return ['env', `PATH=${dirname(landfallBin)}:${process.env.PATH ?? ''}`, ...argv];
+  }
   return argv;
 }
 
@@ -154,6 +167,9 @@ async function main(): Promise<void> {
   const helper = args.includes('--helper');
   const noDaemon = args.includes('--no-daemon');
   const killDaemonAt = flag(args, '--kill-daemon-at') !== undefined ? Number(flag(args, '--kill-daemon-at')) : -1;
+  // Absolute: the agent starts in the run's own workspace, not here.
+  const modDir = flag(args, '--mod') ? resolve(flag(args, '--mod')!) : undefined;
+  const snapMs = flag(args, '--snap-ms') !== undefined ? Number(flag(args, '--snap-ms')) : undefined;
   const script = SCRIPTS[scriptName];
   if (!script) throw new Error(`unknown --script=${scriptName}; have ${Object.keys(SCRIPTS).join(', ')}`);
 
@@ -176,7 +192,7 @@ async function main(): Promise<void> {
   for (const tool of ['tmux', 'asciinema']) if (!which(tool)) throw new Error(`${tool} is not installed (brew install ${tool})`);
   const cliVersion = landfallVersion(landfallBin);
   const agentVersion = version(claudeBin);
-  log(`run ${runId}: core-api ${CORE_API_BASE_URL}; landfall ${landfallBin} (${cliVersion}); ${agentVersion}; permissions=${permissionMode}; script=${scriptName}`);
+  log(`run ${runId}: core-api ${CORE_API_BASE_URL}; landfall ${landfallBin} (${cliVersion}); ${agentVersion}; permissions=${permissionMode}; script=${scriptName}${modDir ? `; mod=${modDir}` : ''}`);
   if (scenarioKey) acquireLock();
 
   // People and room. Three members: alice at the terminal, bob and carol as
@@ -215,6 +231,7 @@ async function main(): Promise<void> {
     return a;
   };
   let term: Terminal | null = null;
+  let finalScrollback: string | null = null;
   let camera: BrowserRecorder | null = null;
   const injections: Injection[] = [];
 
@@ -249,10 +266,11 @@ async function main(): Promise<void> {
     term = new Terminal({
       session: `lf-${startedAt.toString(36)}`,
       cwd: workspace,
-      argv: claudeArgv(claudeBin, mcpConfig, permissionMode, model),
+      argv: claudeArgv(claudeBin, mcpConfig, permissionMode, model, modDir, landfallBin),
       castPath,
       runDir,
       log,
+      snapMs,
     });
     const terminalStartedAt = Date.now();
     term.start();
@@ -328,6 +346,8 @@ async function main(): Promise<void> {
           term.snap(step.note);
           break;
         case 'exit':
+          // What the person could scroll back through, before the session ends.
+          finalScrollback = term.capture(10_000);
           term.type('/exit');
           log('typist: /exit');
           if (!(await term.waitRecordingEnded())) log('terminal: recording did not report ending; continuing');
@@ -377,7 +397,7 @@ async function main(): Promise<void> {
       turns: parsed.turns,
       injections: deliveries(injections, parsed),
       permissionPrompts: term.permissionPromptsSeen,
-      landfallLinesOnScreen: countLandfallLines(castPath),
+      landfallLinesOnScreen: finalScrollback !== null ? countLandfallRows(finalScrollback) : countLandfallLines(castPath),
       handoffMs: parsed.handoffMs,
       handoffToSubagent: parsed.handoffToSubagent,
       statusLine: term.statusLineHistory(),

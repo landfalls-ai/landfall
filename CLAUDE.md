@@ -24,7 +24,22 @@ the sandbox console exception, and the Edge panel checks. Production's web addre
 stays an allowed origin). The API's public address is still `api-dev.landfalls.ai`: renaming it
 breaks every connected assistant, so it waits for the operator's word.
 
-**Most recently shipped (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
+**Shipped 2026-10-06 (PRs #2345 and the chart follow-up, landfall-cli #38 to #43, CLI v0.9.5):** the Landfall mod for
+Claude Code 2.1.287+, `specs/20261006-claude-code-mods/`. `landfall hooks install` also installs
+`landfall@landfall`, which shows the room above the prompt while the person is not typing (band with
+keys 1 catch up, 2 show the room, 3 later; a toast for an @-mention; `/room`) and never takes a turn;
+the agent still hears the room with the person's next message, and Landfall's own hooks stand down
+under `LANDFALL_MOD`. Channels were rejected (they start turns). Recorded end to end with two real
+sessions in default permission mode by the new `diagnosis-agent:pair-harness`. Charts: after an
+agent's metric read the band offers `Chart ready: <metric> · 4: add it to the room`, and key 4 runs
+`landfall chart` (the room daemon's `query` op, then the workspace spool), with no turn and no
+dialog; a band button's `$.mcp.call` never raises `tool.check`, so it would always ask. Agents chart
+with `share_with_room` `fromQuery`. Recorded again as an AWS incident with three responders, Beacon
+and a commander (`verification-aws-trio.md`, 7 widgets). Still owed by the
+operator: **rotate `HOMEBREW_TAP_TOKEN`** (expired, 401; the v0.9.x casks were written by hand), a
+Desktop-app check, and Claude Code 2.1.287+ on this Mac.
+
+**Most recently shipped before that (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
 #2273):** the canvas widget review, seven features against one review
 (`specs/20260921-widget-review/review.md`), each with its own spec directory and record. The
 card's resting face is a title, one status dot and a ⋯ menu, with everything the platform knows

@@ -152,8 +152,43 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * line names the room. Instruction and description wording only; no tool is added,
  * removed or renamed and no verb moves between modes, so the Minimum-tier counts are
  * unchanged and were re-verified against this pin, not assumed.
+ *
+ * Re-pinned 2026-10-06 to 5ca4db5 (landfall-cli v0.9.0: #38, the CLI half of
+ * specs/20261006-claude-code-mods): the Claude Code mod (plugins/claude-code), the
+ * hidden `landfall watch` stream it reads, settings hooks that stand down under
+ * LANDFALL_MOD, and `landfall hooks install` installing the mod on Claude Code
+ * 2.1.287+. Nothing under internal/tools or internal/mcp changed (`git diff --stat
+ * 8f112bc 5ca4db5 -- internal/tools internal/mcp` is empty), so the Minimum-tier
+ * counts are unchanged and were re-verified against this pin, not assumed.
+ *
+ * Re-pinned 2026-10-06 to e5ebd63 (landfall-cli v0.9.1: #39), found by recording a
+ * two-person incident on v0.9.0: the mod's band shows the newest room item, the room
+ * pane closes when the person sends a message, and `hooks install` moves an installed
+ * mod to its latest version. Again nothing under internal/tools or internal/mcp
+ * changed, so the Minimum-tier counts are unchanged and were re-verified, not assumed.
+ *
+ * Re-pinned 2026-10-06 to 91d96f5 (landfall-cli v0.9.2: #40): share_with_room takes an
+ * optional `fromQuery` (the arguments query_signals took) and builds a chart widget from
+ * the read, and the mod's key 4 / `/chart` use it. This DID touch internal/tools: one new
+ * optional input property on share_with_room and one instructions bullet. No tool is
+ * added, removed or renamed and no verb moves between modes, so the Minimum-tier counts
+ * are unchanged; re-verified against this pin, not assumed.
+ *
+ * Re-pinned 2026-10-06 to 8c297ea (landfall-cli v0.9.3: #41): only the Claude Code mod
+ * under plugins/claude-code changed (a chart added with key 4 no longer raises a second
+ * permission dialog). Nothing under internal/ moved, so the counts are unchanged.
+ *
+ * Re-pinned 2026-10-06 to 7398c81 (landfall-cli v0.9.4: #42): the mod matches the share
+ * its key press makes by the call itself, so the approval holds for the installed mod.
+ * Only plugins/claude-code changed; the counts are unchanged.
+ *
+ * Re-pinned 2026-10-06 to 619610d (landfall-cli v0.9.5: #43): the mod's key 4 runs a
+ * hidden `landfall chart`, which has the room daemon make the read (a new daemon
+ * `query` op) and queues the chart on the workspace spool, so a chart needs no MCP call
+ * and no permission dialog. internal/tools and internal/mcp are unchanged
+ * (`git diff --stat 7398c81 619610d -- internal/tools internal/mcp` is empty).
  */
-export const CLI_PINNED_COMMIT = '8f112bc5e38355bd431e35826d87634e23e21118';
+export const CLI_PINNED_COMMIT = '619610d91f40060e8a1c1b4593ee01b044b73c27';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

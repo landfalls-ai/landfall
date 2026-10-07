@@ -59,7 +59,7 @@ export function organizationInvitationEmail(input: OrganizationInvitationInput):
     linkFallback(input.acceptUrl) +
     spacer(18) +
     paragraph(
-      'If you were not expecting this, you can safely ignore this email — nothing happens until you accept.',
+      'If you were not expecting this, you can safely ignore this email. Nothing happens until you accept.',
       {
         size: 13,
         color: INK_MUTED,
@@ -77,13 +77,13 @@ export function organizationInvitationEmail(input: OrganizationInvitationInput):
         org.length > 0
           ? `You have been invited to ${org} on Landfall`
           : 'You have been invited to Landfall',
-      preheader: `Accept your invitation to ${crew} — the link is good for ${input.expiresInDays} days.`,
+      preheader: `Accept your invitation to ${crew}. The link is good for ${input.expiresInDays} days.`,
       navLabel: 'Invitation',
       hero: {
         eyebrow: 'Your crew',
         heading: org.length > 0 ? `Join ${org} on Landfall.` : 'Join your crew on Landfall.',
         lead:
-          'Every incident is a voyage. You have been invited aboard — humans and agents crewing the same ship, ' +
+          'Every incident is a voyage. You have been invited aboard: humans and agents crewing the same ship, ' +
           'from the first alert to the all-clear.',
       },
       body,
@@ -92,13 +92,13 @@ export function organizationInvitationEmail(input: OrganizationInvitationInput):
     text: renderText({
       heading: `Join ${crew} on Landfall`,
       lines: [
-        `You have been invited to join ${crew} on Landfall — real-time incident`,
+        `You have been invited to join ${crew} on Landfall: real-time incident`,
         'management as a co-op voyage, where humans and AI agents crew the same',
         'war room from the first alert to the all-clear.',
         ...(input.role ? ['', `You will join as ${input.role}.`] : []),
         '',
-        'If you were not expecting this, you can safely ignore this email —',
-        'nothing happens until you accept.',
+        'If you were not expecting this, you can safely ignore this email.',
+        'Nothing happens until you accept.',
       ],
       url: input.acceptUrl,
       urlLabel: 'Accept your invitation',

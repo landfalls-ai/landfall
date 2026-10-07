@@ -82,8 +82,9 @@ export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElemen
         <div className="integ-catalog">
           <div className="integ-catalog-inner">
             <p className="integ-desc">
-              Connect the systems your agents investigate with. Reads are credential-walled;
-              writes stay approval-gated.
+              Connect the systems your agents investigate with. Reads go through the credential
+              wall, Landfall never changes your infrastructure, and nothing is sent out without a
+              person&apos;s approval.
             </p>
             {isLoading ? (
               <SkeletonLines count={4} />

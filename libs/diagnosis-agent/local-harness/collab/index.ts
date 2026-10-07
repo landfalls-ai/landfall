@@ -11,7 +11,7 @@
 // can be opened in the browser and poked by hand.
 //
 // Flags:
-//   --users=N             members in the org (default 3; the local starter plan seats 3)
+//   --users=N             members in the org (default 3; the starter plan has no member limit)
 //   --agents-per-user=M   agents per member (default 1)
 //   --org=<slug>          organization slug (default collab-harness)
 //   --users-file=<path>   JSON [{email,password,name?}] of EXISTING users — required

@@ -279,8 +279,8 @@ export function GettingStarted(): React.ReactElement {
             <p>
               Each responder opens the room in their own browser, clicks{' '}
               <strong>Share with agent</strong>, and pastes their own link into their own harness.
-              Each agent joins as the person who created its link, and every finding lands in the
-              one room, staged until people admit it.
+              Each agent joins as the person who created its link. What it shares lands in the one
+              room, and a finding or hypothesis it shares is staged until the room admits it.
             </p>
           </li>
           <li>

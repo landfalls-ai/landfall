@@ -4,6 +4,11 @@
 // 2026-10-06 (docs structure pass): Integration page template, feature variant. The #second-brain
 // id is linked from /architecture/org-memory and must stay. Only the two Company second brain
 // pictures exist; the assistant-side screens stay text until they are captured.
+//
+// 2026-10-06 (landing review, D12): the page names Claude only. No ChatGPT read of a brief is on
+// record (specs/042-manager-incident-companion/tasks.md T064 is open, and MCP_CHATGPT_COMPAT is off
+// in production), and neither is a phone (T062). Name another host here only once its live check
+// is recorded.
 import React from 'react';
 import { CodeBlock } from '../../components/CodeBlock';
 import { OnThisPage } from '../../components/OnThisPage';
@@ -17,10 +22,10 @@ export function ManagerConnectorDoc(): React.ReactElement {
         <div className="eyebrow">Integrations · AI assistants</div>
         <h1>The manager connector (remote MCP)</h1>
         <p className="lead">
-          Point Claude (mobile or desktop) or ChatGPT at your Landfall organization and ask, in
-          plain language, what is burning now, what happened before and what is waiting on a
-          decision. It is a <strong>read-only lens</strong>: nothing you ask can approve, run,
-          page or change anything.
+          Point Claude at your Landfall organization and ask, in plain language, what is burning
+          now, what happened before and what is waiting on a
+          decision. It is a <strong>read-only lens</strong>: nothing you ask can approve, run or
+          page anything, and its one optional write changes no incident state.
         </p>
         <ul>
           <li>
@@ -39,7 +44,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
         <div className="flow">
           <div className="flow-node accent">
             <div className="fl">Your assistant</div>
-            <div className="fn">Claude mobile · Claude desktop · ChatGPT</div>
+            <div className="fn">Claude</div>
           </div>
           <div className="flow-arrow">→</div>
           <div className="flow-node">
@@ -68,7 +73,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
             A Landfall account that is a member of the organization. The connector signs you in
             with whatever method your organization already uses.
           </li>
-          <li>An AI assistant that supports remote MCP connectors (Claude and ChatGPT both do).</li>
+          <li>An AI assistant that supports remote MCP connectors, such as Claude.</li>
         </ul>
 
         <h2 id="add">1. Add it in your assistant</h2>
@@ -86,8 +91,9 @@ export function ManagerConnectorDoc(): React.ReactElement {
             <h3>Add it in your assistant's connector settings</h3>
             <p>
               In Claude: <span className="mono">Settings → Connectors → Add custom connector</span>.
-              In ChatGPT: <span className="mono">Settings → Connectors</span>. Paste the address;
-              registration and discovery are automatic.
+              Paste the address; registration and discovery are automatic. These steps are written
+              for Claude; another assistant that supports remote MCP connectors takes the same
+              address.
             </p>
           </li>
           <li>

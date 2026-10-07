@@ -49,6 +49,18 @@ const INVITE_TTL_DAYS = INVITE_TTL_MS / (24 * 60 * 60 * 1000);
 /** Native Landfall session JWTs are short-lived (matches the onboarding flow). */
 const SESSION_TTL = '1h';
 
+/**
+ * What an owner reads when an invitation would pass the plan's member limit
+ * (HTTP 402). 2026-10-06 (operator decision, plan language D4): no plan, no
+ * price and no upgrade are offered, because none can be bought; the operator
+ * raises the limit by hand. The starter plan carries no limit at all now
+ * (`plans-seed.service.ts`), so only a plan with an explicit `seatLimit`
+ * reaches this. `libs/org-ui/src/api/invitations.ts` shows the same sentence
+ * when the response carries no message of its own.
+ */
+export const MEMBER_LIMIT_REACHED_MESSAGE =
+  'Your organization has reached its member limit. Write to jhonny@landfalls.ai and we will raise it.';
+
 
 /** Shape of the persisted Invitation row plus its resolved role key. */
 type InvitationWithRole = {
@@ -117,10 +129,7 @@ export class InvitationsService {
             tx.invitation.count({ where: { tenantId, status: 'pending' } }),
           ]);
           if (seatLimitReached(entitlements, activeMembers + pendingInvites)) {
-            throw new HttpException(
-              'Seat limit reached — upgrade required',
-              HttpStatus.PAYMENT_REQUIRED,
-            );
+            throw new HttpException(MEMBER_LIMIT_REACHED_MESSAGE, HttpStatus.PAYMENT_REQUIRED);
           }
         }
 

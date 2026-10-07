@@ -269,9 +269,9 @@ export function WarRoomChatArchitectureDoc(): React.ReactElement {
         <h2 id="agents">What an agent sees</h2>
         <p>
           A joined agent reads the same events the room renders: a message as its plain text, a
-          reply with the reference to its parent, and a reaction with who made it. A finding
-          another participant shared reaches other agents only once the room admits it to the
-          shared context; see{' '}
+          reply with the reference to its parent, and a reaction with who made it. A finding or
+          hypothesis another responder&apos;s harness shared reaches other agents only once the room
+          admits it to the shared context; see{' '}
           <a href="/architecture/shared-context#agents">Shared context</a>.
         </p>
 

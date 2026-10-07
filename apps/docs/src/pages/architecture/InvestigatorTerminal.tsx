@@ -141,6 +141,43 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
           need it.
         </p>
 
+        <h2 id="mod">The Claude Code mod</h2>
+        <p>
+          A hook runs only when its host fires an event, so with hooks alone an idle session sees a
+          count on the status line at best. On Claude Code 2.1.287 and later,{' '}
+          <span className="mono">landfall hooks install</span> also installs the Landfall mod, code
+          that runs inside Claude Code and can draw while you are not typing.
+        </p>
+        <ul>
+          <li>
+            <strong>The stream.</strong> The mod starts{' '}
+            <span className="mono">landfall watch</span> once per session. It follows the room
+            daemon&apos;s own push and prints a line whenever what you would see changes. It never
+            marks anything as read.
+          </li>
+          <li>
+            <strong>The screen.</strong> A band above the prompt with the room, the count, the
+            newest item in words and three keys (catch up, show the room, later); a toast when a
+            message names someone; the status line under the prompt; and{' '}
+            <span className="mono">/room</span>.
+          </li>
+          <li>
+            <strong>Charts.</strong> When your agent reads a metric, key 4 puts that read on your
+            dashboard in the room as a chart. The CLI rebuilds the chart from the same read, so no
+            data point is copied by hand, and the key press is the only approval it needs.
+          </li>
+          <li>
+            <strong>The model.</strong> Unchanged. On your next message the mod runs the same
+            prompt-submit hook and hands its digest to the model, so every rule above still holds.
+            Catch up only drafts a prompt; the mod never sends one and never answers a tool call.
+          </li>
+          <li>
+            <strong>One voice.</strong> The mod tells Landfall&apos;s own hooks and status line to
+            stand down in its session, so nothing arrives twice. Codex, Cursor, older Claude Code
+            and organizations that only allow managed mods keep the hooks.
+          </li>
+        </ul>
+
         <h2 id="joining">What happens when you paste a link</h2>
         <p>
           A bare share link is the whole ask. Your agent joins in the session you are already in,
@@ -227,9 +264,10 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
         <p>One piece waits on agent hosts, and two are left out on purpose:</p>
         <ul>
           <li>
-            No host push yet: when an agent host can receive updates without a tool call, the
-            daemon is where it plugs in, and the per-reader accounting already prevents a double
-            delivery.
+            No push into the model: the mod puts news on your screen at once, but the model hears
+            it only with your next message. Pushing into the model would start turns nobody asked
+            for. If that is ever wanted, the daemon is where it plugs in, and the per-reader
+            accounting already prevents a double delivery.
           </li>
           <li>No model in the CLI: classification and the working-directory rule are explainable rules.</li>
           <li>No approve or execute anywhere: a remediation is a proposal for a human.</li>

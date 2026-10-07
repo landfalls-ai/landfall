@@ -116,6 +116,45 @@ And the **status line** (`statusLine` in Claude Code): `landfall status`, with
 events and the line froze for three minutes in the first idle measurement; the installer writes
 the interval and upgrades an older entry in place.
 
+## 4a. The Claude Code mod (CLI v0.9.0, Claude Code 2.1.287+)
+
+A hook only runs when its host fires an event, so until v0.9.0 an idle session learned of room
+news from the status line, refreshed every 5 s, as a count. Claude Code 2.1.287 made **mods**
+generally available: JavaScript functions that run inside Claude Code and can draw while the
+session is idle. `landfall hooks install` now also installs the Landfall mod
+(`landfall@landfall`, `landfall-cli/plugins/claude-code`, served from that repository's plugin
+marketplace) when `claude --version` is 2.1.287 or later.
+
+| piece | where | what |
+|---|---|---|
+| `landfall watch` | `internal/cli/watch.go` | holds the daemon's `subscribe` stream per room and writes one JSON line whenever what the person would see changes: the terminal reader's `peek` plus the status line. It moves no cursor. |
+| the mod | `plugins/claude-code/hooks/register.js` | starts `landfall watch` for the session's life and draws: a band above the prompt (room, untold count, newest line in words, keys 1 catch up, 2 show the room, 3 later), a toast for a message that names someone, the status line under the prompt, a dim catch-up suggestion after a turn, and `/room` in a pane |
+| delivery | `prompt.submit` | runs `landfall hooks user-prompt-submit --from-mod` on the person's message and attaches its answer as context only Claude reads, so section 3's rules hold unchanged |
+| one voice | `internal/cli/hookevents.go` `modOwnsEvent` | the mod sets `LANDFALL_MOD`; Claude Code passes it to every settings hook and status line it starts after that, and Landfall's `stop`, `file-changed` and `user-prompt-submit` hooks and `landfall status` then do nothing unless run with `--from-mod`. `pre-tool-use` is unaffected. |
+
+**Widgets without a turn (v0.9.2 to v0.9.5).** When the agent's `query_signals` call returns a
+time series, the band adds `Chart ready: <metric> · 4: add it to the room` (and `/chart`). Pressing
+4 runs a hidden `landfall chart --query <json>`: the room daemon makes the same read with the room's
+own session (its `query` op), the CLI builds a chart widget from it (`narrate.ChartFromSignalRead`,
+the same `readSeries` the summary view uses, so every source the CLI reads can be charted) and
+queues it on the workspace spool, where the session's worker publishes it within seconds. Nobody
+copies points, and there is nothing more to approve. It is a local command rather than an MCP call
+on purpose: Claude Code 2.1.291 puts a plugin's MCP call made from a key press to the permission
+dialog without raising `tool.check` (probed live in v0.9.3 and v0.9.4, where an approval through
+`tool.check` could not hold). Agents chart through `share_with_room` with `fromQuery` when asked.
+
+"Catch up" only drafts a prompt; the person sends it. The mod never submits a prompt and never
+answers a tool call, so the promise in section 1 holds. The settings hooks stay installed: Codex,
+Cursor, an older Claude Code and an organization that sets `allowManagedModsOnly` keep using them.
+`claude plugin validate` shows the mod's whole reach: it starts `landfall` and draws, and has no
+network or file access of its own.
+
+Measured against the hooks on the same Claude Code build (`specs/20261006-claude-code-mods/
+verification.md`): room items were on screen 0.0 to 1.0 s after they were posted, against 2.2 to
+2.9 s for the status line (33 s once, while a turn ran), with one delivery per message and no turn
+started. Channels (`--channels`) were considered and not used: a channel event is something Claude
+acts on, which is a turn the person did not ask for.
+
 ## 5. Joining, and what the agent is told
 
 A bare `https://<domain>/j/<code>` link is the whole ask. The instructions the server hands the
@@ -223,6 +262,8 @@ spec's US1 measured on purpose.
 - No model in the CLI (bridge spec D5): classification is rules, the hold is a fingerprint
   match, both explainable line by line.
 - No approve or execute anywhere: `propose_action` records a proposal for a human.
-- No host push yet: MCP resource subscriptions are the documented path
-  (`EDGE_AGENT_INTEGRATION.md` §8.2); no host tested turns one into a model turn. The daemon's
-  per-reader accounting is what makes adding it a one-line change without double delivery.
+- No push into the model: the Claude Code mod (section 4a) puts room news on the person's
+  screen the moment it happens, but the model still hears it only with the person's next
+  message. Pushing into the model (MCP resource subscriptions, `EDGE_AGENT_INTEGRATION.md` §8.2,
+  or Claude Code channels) would start turns nobody asked for. The daemon's per-reader accounting
+  is what would make adding it a one-line change without double delivery.

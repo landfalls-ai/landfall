@@ -1,0 +1,126 @@
+/* slidekit-ad.css: the Storm to Shore slide look (demos/video-playbook/kit/slidekit.css) re-laid for
+   static ads. Two canvases: body.sq is 1200x1200 (Reddit image ad, LinkedIn 1:1), body.li is 1200x627
+   (LinkedIn link preview). Tokens are slidekit's, unchanged. Fonts are embedded by build.py. */
+:root {
+  --deep-sea: #001141; --open-water: #001d6c; --current: #0043ce; --signal: #0f62fe;
+  --haze: #a6c8ff; --sky: #d0e2ff; --horizon: #edf5ff; --paper: #eef4ff; --ink: #04122e;
+  --shore: #007d79; --foam: #3ddbd9; --storm: #da1e28; --watch: #f1c21b; --all-clear: #24a148;
+  --rule-dark: #1c3a86; --muted-dark: #a6c8ff;
+  --font-wordmark: 'Press Start 2P', monospace;
+  --font-display: 'Silkscreen', 'IBM Plex Mono', monospace;
+  --font-body: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  --pad: 56px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; overflow: hidden; font-family: var(--font-body); color: var(--paper);
+  -webkit-font-smoothing: antialiased; }
+body.sq { width: 1200px; height: 1200px; }
+body.li { width: 1200px; height: 627px; --pad: 40px; }
+body { background: linear-gradient(180deg, var(--deep-sea) 0%, var(--deep-sea) 48%, var(--open-water) 100%); position: relative; }
+
+/* Brand row. */
+.brand { position: absolute; left: var(--pad); top: 52px; display: flex; align-items: center; gap: 14px;
+  font: 400 17px/1 var(--font-wordmark); letter-spacing: .22em; color: var(--haze); }
+.brand b { width: 14px; height: 14px; border: 2px solid var(--foam); border-radius: 3px; transform: rotate(45deg); }
+body.li .brand { top: 34px; font-size: 14px; }
+
+/* Copy. */
+.kick { font: 400 18px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase; color: var(--watch); }
+.hl { font-weight: 700; font-size: 64px; line-height: 1.04; letter-spacing: -.015em; color: var(--paper); text-wrap: balance; }
+.sub { font-size: 23px; line-height: 1.42; color: var(--sky); text-wrap: pretty; }
+.ill-tag { position: absolute; font: 400 13px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase;
+  color: var(--haze); padding: 6px 9px; border: 1px solid rgba(166, 200, 255, .5); border-radius: 5px; background: rgba(0, 17, 65, .7); z-index: 5; }
+
+/* The product band: a card that holds real, cropped stills. */
+.band { position: absolute; left: var(--pad); right: var(--pad); background: rgba(0, 10, 40, .62);
+  border: 1px solid var(--rule-dark); border-radius: 16px; box-shadow: 0 24px 70px rgba(0, 0, 0, .45); padding: 18px 22px 16px; }
+.band-hd { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
+.band-hd .k { font: 400 15px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase; color: var(--foam); flex: none; }
+.band-hd .t { font-weight: 600; font-size: 23px; line-height: 1.25; color: var(--paper); }
+.legend { margin-top: 10px; font-size: 14px; line-height: 1.35; color: var(--haze); }
+.legend .sw { display: inline-block; vertical-align: -2px; width: 34px; height: 15px; margin-right: 6px; border-radius: 3px;
+  border: 1.5px solid var(--foam); background: var(--open-water); }
+
+/* A still: one real crop, scaled, with role chips laid over blanked handles. */
+.still { position: relative; overflow: hidden; border-radius: 8px; background: #111; flex: none; }
+.still img { position: absolute; left: 0; top: 0; display: block; }
+.rchip { position: absolute; display: flex; align-items: center; justify-content: center; white-space: nowrap;
+  background: var(--open-water); border: 1.5px solid var(--foam); border-radius: 4px; color: var(--paper);
+  font-family: var(--font-body); font-weight: 600; line-height: 1; letter-spacing: 0; }
+.rchip.mono { font-family: var(--font-mono); font-weight: 500; }
+.cut { height: 0; border-top: 1px dashed rgba(166, 200, 255, .35); margin: 7px 10px; }
+.fadein { -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 16px); mask-image: linear-gradient(180deg, transparent 0, #000 16px); }
+
+/* A terminal window frame around a terminal still. */
+.tw { border: 1px solid #2a3441; border-radius: 10px; overflow: hidden; background: #0b0e13; }
+.tw .bar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: #161d27; border-bottom: 1px solid #2a3441;
+  font: 600 14px/1 var(--font-mono); color: #aab4bf; white-space: nowrap; }
+.tw .bar i { width: 9px; height: 9px; border-radius: 50%; background: #2d3845; flex: none; }
+.tw .bar span { margin-left: 6px; }
+.tw .bar .role { color: var(--foam); margin-left: 0; }
+.tw .body { padding: 8px 0 6px; }
+
+/* Step tag above a still. */
+.step { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 17px; font-weight: 600; color: var(--sky); }
+.step b { font: 400 13px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase; padding: 5px 8px; border-radius: 5px; }
+.step b.wait { color: var(--deep-sea); background: var(--watch); }
+.step b.in { color: var(--deep-sea); background: var(--foam); }
+
+/* The product strip: identical on every image. */
+.strip { position: absolute; left: var(--pad); right: var(--pad); bottom: 40px; display: flex; align-items: center; gap: 24px;
+  border-top: 1px solid var(--rule-dark); padding-top: 18px; }
+.strip .txt { flex: 1; }
+.strip .l1 { font-weight: 600; font-size: 22px; line-height: 1.3; color: var(--paper); }
+.strip .l2 { margin-top: 6px; font-size: 16px; line-height: 1.3; color: var(--haze); }
+.strip .url { flex: none; font: 600 22px/1 var(--font-mono); color: var(--foam); padding: 12px 16px; border: 2px solid var(--foam); border-radius: 10px; }
+body.li .strip { bottom: 22px; padding-top: 12px; gap: 18px; }
+body.li .strip .l1 { font-size: 18px; }
+body.li .strip .l2 { font-size: 14px; margin-top: 4px; }
+body.li .strip .url { font-size: 18px; padding: 9px 12px; }
+
+/* Held: the video playbook's rule for material that still waits on a recording or a decision. */
+.held { position: absolute; right: var(--pad); top: 44px; font: 400 14px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase;
+  color: var(--deep-sea); background: var(--watch); padding: 8px 11px; border-radius: 6px; z-index: 20; }
+body.li .held { top: 28px; font-size: 12px; }
+
+/* Illustration pieces, from the slides (generic chat, never a real product's look or logo). */
+.icard { position: absolute; background: #0a2166; border: 1px solid #22418f; border-radius: 13px; box-shadow: 0 18px 46px rgba(0, 0, 0, .5);
+  padding: 13px 15px; font-size: 14px; color: #c9d1d9; }
+.icard .hd { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; color: #d6dde4; margin-bottom: 8px; white-space: nowrap; }
+.icard .hd .r { margin-left: auto; font-weight: 500; font-size: 12px; color: var(--haze); }
+.isrc { font: 600 10px/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; padding: 4px 6px; border-radius: 5px; background: #202a36; color: var(--haze); }
+.imsg { display: flex; gap: 8px; align-items: flex-start; margin: 7px 0; line-height: 1.3; }
+.iav { width: 22px; height: 22px; border-radius: 50%; flex: none; font: 700 9px/22px var(--font-body); text-align: center; color: #0b0f14; }
+.imono { font: 12px/1.5 var(--font-mono); color: #9da7b3; white-space: pre; }
+.iatt { margin-top: 8px; border: 1px solid #22418f; border-radius: 8px; overflow: hidden; }
+.iatt .img { height: 58px; background: repeating-linear-gradient(135deg, #1c2531 0 10px, #18202b 10px 20px); }
+.iatt .nm { padding: 6px 9px; font-size: 12px; color: var(--haze); background: #161d27; }
+.itiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.itile { height: 46px; border-radius: 7px; background: #1b2430; display: grid; place-items: center; font: 700 14px/1 var(--font-body); color: #6e7a88; position: relative; }
+.itile.on { box-shadow: inset 0 0 0 2px var(--foam); color: var(--foam); }
+.itile small { position: absolute; bottom: 4px; left: 6px; font: 500 9px/1 var(--font-body); color: #7f9bd6; }
+.ipane { position: absolute; background: var(--open-water); border: 1px solid var(--rule-dark); border-radius: 12px; overflow: hidden; box-shadow: 0 18px 46px rgba(0, 0, 0, .45); }
+.ipane .pbar { height: 38px; display: flex; align-items: center; padding: 0 14px; background: rgba(0, 17, 65, .6); border-bottom: 1px solid var(--rule-dark);
+  font: 600 14px/1 var(--font-mono); color: var(--paper); white-space: nowrap; }
+.ipane .pbar .role { color: var(--haze); }
+.ipane .pbar .lock { margin-left: auto; display: flex; align-items: center; gap: 7px; font: 400 11px/1 var(--font-display); letter-spacing: .1em; color: var(--watch); }
+.lock u { display: inline-block; width: 10px; height: 8px; border: 2px solid var(--watch); border-radius: 2px; position: relative; text-decoration: none; margin-top: 4px; }
+.lock u::before { content: ''; position: absolute; left: 1px; top: -7px; width: 4px; height: 5px; border: 2px solid var(--watch); border-bottom: none; border-radius: 4px 4px 0 0; }
+.ipane .pbody { padding: 14px 16px; font: 14px/1.6 var(--font-mono); color: var(--sky); white-space: pre; }
+.ipane .pbody .u { color: var(--paper); }
+.ipane .pbody .a { color: var(--foam); }
+.iguess { position: relative; margin: 10px 0 2px 30px; padding: 12px 13px 10px; border: 2px dashed var(--watch); border-radius: 9px;
+  font: 500 14px/1.45 var(--font-mono); color: var(--watch); background: rgba(241, 194, 27, .07); }
+.iguess .never { position: absolute; right: 10px; top: -12px; font: 400 11px/1 var(--font-display); letter-spacing: .12em; padding: 5px 7px; border-radius: 5px;
+  background: var(--watch); color: var(--deep-sea); }
+.iterm { position: absolute; background: var(--deep-sea); border: 1px solid var(--current); border-radius: 12px; overflow: hidden; box-shadow: 0 18px 46px rgba(0, 0, 0, .5); }
+.iterm .tbar { height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: var(--open-water); border-bottom: 1px solid var(--current);
+  font: 400 11px/1 var(--font-display); letter-spacing: .12em; color: var(--haze); }
+.iterm .tbar i { width: 8px; height: 8px; border-radius: 50%; background: var(--rule-dark); }
+.iterm .tbar span { margin-left: 6px; }
+.iterm .tbody { padding: 12px 14px 14px; font: 14px/1.5 var(--font-mono); color: var(--sky); }
+.iterm .tbody .a { display: block; margin-top: 8px; color: var(--watch); }
+.istat .n { font-weight: 700; font-size: 52px; line-height: 1; color: var(--watch); letter-spacing: -.01em; }
+.istat .l { margin-top: 8px; font-size: 19px; line-height: 1.35; color: var(--sky); }
+.istat .src { margin-top: 6px; font-size: 15px; color: var(--haze); }

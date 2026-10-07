@@ -83,7 +83,7 @@ export function incidentResolvedEmail(input: IncidentResolvedInput): RenderedEma
     eyebrow('The all-clear') +
     heading('The draft postmortem is ready') +
     paragraph(
-      'The timeline is already written — every message, finding, approval and action, in order. The scribe has ' +
+      'The timeline is already written: every message, finding, approval and action, in order. The scribe has ' +
         'compiled it into a draft you can edit and publish, so the write-up is a review rather than a blank page.',
     ) +
     (ledger.length > 0 ? ledger.map((line) => dataLine(line)).join('') + spacer(12) : spacer(6)) +
@@ -112,7 +112,7 @@ export function incidentResolvedEmail(input: IncidentResolvedInput): RenderedEma
     subject,
     html: renderEmail({
       subject,
-      preheader: `${title.length > 0 ? `${title} — ` : ''}the draft postmortem is ready to review.`,
+      preheader: `${title.length > 0 ? `${title}: ` : ''}the draft postmortem is ready to review.`,
       navLabel: 'Resolved',
       hero: {
         eyebrow: 'Stage 04 · Landfall',
@@ -134,7 +134,7 @@ export function incidentResolvedEmail(input: IncidentResolvedInput): RenderedEma
         ...(duration.length > 0 ? [`Open for: ${duration}`] : []),
         ...(participants !== null ? [`In the room: ${participants}`] : []),
         '',
-        'The timeline is already written — every message, finding, approval and',
+        'The timeline is already written: every message, finding, approval and',
         'action, in order. The scribe has compiled it into a draft you can edit',
         'and publish, so the write-up is a review rather than a blank page.',
         '',

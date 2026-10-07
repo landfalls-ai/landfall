@@ -30,6 +30,7 @@ import { randomUUID } from 'node:crypto';
 import { listOrgAdmins, type OrgAdminView } from './org-admin';
 import { DemoSeedService } from '../demo/demo-seed.service';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { sanitizeCampaign, type CampaignCodes } from '@landfall/product-analytics';
 
 /** `GET/PATCH /o/:slug/governance-settings` (Main-Context Governance FR-021). */
 export interface GovernanceSettingsView {
@@ -209,7 +210,14 @@ export class OrganizationsService {
     // slug collision is not counted as a creation — the browser call site this
     // replaces fired on a successful response from one component, and could
     // never have seen an organization created by any other route.
-    this.analytics.capture(ownerUserId, 'org.created', { source: 'onboarding' });
+    //
+    // Paid-test measurement (2026-10-06): stamped with the owner's stored
+    // campaign codes (`users.signup_campaign`, written at registration), so a
+    // paid click is tied to an organization by an event no ad blocker can drop.
+    this.analytics.capture(ownerUserId, 'org.created', {
+      source: 'onboarding',
+      ...(await this.ownerCampaign(ownerUserId)),
+    });
 
     // Mirror the owner membership into OpenFGA so PoliciesGuard checks reflect
     // real membership (US4/T050). Best-effort: the authorizer swallows errors,
@@ -230,6 +238,27 @@ export class OrganizationsService {
       .catch((e) => this.logger.warn(`first-run demo seed failed for ${dto.slug}: ${(e as Error).message}`));
 
     return this.toContract(organization);
+  }
+
+  /**
+   * The campaign codes stored with the owner's account at registration, or
+   * none. Read only for the `org.created` analytics event, so it is
+   * best-effort: any failure (no such user, a read error) yields no codes and
+   * never fails the creation that already happened. `users` is not
+   * tenant-scoped (no RLS), so this is a plain read by primary key. The stored
+   * value is validated again on the way out, so nothing but a campaign code
+   * can reach the event even if the column were written by hand.
+   */
+  private async ownerCampaign(ownerUserId: string): Promise<CampaignCodes> {
+    try {
+      const owner = await this.prisma.user.findUnique({
+        where: { id: ownerUserId },
+        select: { signupCampaign: true },
+      });
+      return sanitizeCampaign(owner?.signupCampaign) ?? {};
+    } catch {
+      return {};
+    }
   }
 
   /**

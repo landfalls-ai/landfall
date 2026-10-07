@@ -93,6 +93,29 @@ describe('AnalyticsService', () => {
       service(sent).capture('user-1', 'incident.created', { source: 'manual', is_demo: false });
       expect(sent[0].props).toEqual({ source: 'manual', is_demo: false });
     });
+
+    // Paid-test measurement (2026-10-06, M5): the widened allowlists let the
+    // five campaign codes through on exactly these two events.
+    it('lets the five campaign codes through on signup.completed and org.created', () => {
+      const sent: Sent[] = [];
+      const codes = {
+        utm_source: 'reddit',
+        utm_medium: 'paid_social',
+        utm_campaign: 'poc1-rd-sre-a',
+        utm_content: 'a-img1',
+        utm_term: 'sre',
+      };
+      service(sent).capture('user-1', 'signup.completed', { method: 'password', ...codes });
+      service(sent).capture('user-1', 'org.created', { source: 'onboarding', ...codes });
+      expect(sent[0].props).toEqual({ method: 'password', ...codes });
+      expect(sent[1].props).toEqual({ source: 'onboarding', ...codes });
+    });
+
+    it('does not let a campaign code ride on any other event', () => {
+      const sent: Sent[] = [];
+      service(sent).capture('user-1', 'signin.succeeded', { method: 'password', utm_source: 'reddit' } as never);
+      expect(sent[0].props).toEqual({ method: 'password' });
+    });
   });
 
   describe('identity', () => {

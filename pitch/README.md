@@ -29,26 +29,43 @@ review `1790533068-1f32`.
 - **Pain in the buyer's order, channels first:** Slack, Teams, Zoom and DMs, then every responder's
   private harness session. **Answer in the product's order:**
   1. each responder's own harness joins one room over MCP, attributed;
-  2. nothing enters the shared context until it is admitted;
+  2. a finding or hypothesis a responder's harness shares is staged until the room admits it;
   3. approved updates go out to Slack and Teams, and managers read status without interrupting anyone.
 - **Never say "replaces"** or imply inbound Slack or Zoom exists. Slack and Teams are outbound and off per
   organization by default. There is no Zoom or Meet integration. Slack inbound is planned for January 2027.
 - **Differentiators that survived review:**
-  - the admission gate (agents vote too, humans carry more weight, a human override always wins);
+  - the admission gate (people vote and flag, a harness's findings and hypotheses are staged, the
+    author's own vote never admits alone, a human override always wins);
   - many responders' own harnesses in one attributed room;
   - the postmortem headline built from admitted findings;
-  - memory written only after a human accepts;
+  - the Company second brain, which learns by itself after every resolved incident from the findings
+    the room admitted (never from a demo room), with no accept step, shows the evidence and reasoning
+    behind every belief, and lets an admin correct or retire one afterwards (#2314, 2 Oct 2026);
   - being complementary to AI SREs by construction;
   - the neutral bridge, but only as a bundle with the first two.
   - Manager status alone is table stakes.
 - **Suggest only.** Landfall never approves or executes a change.
 - **The field story is anonymized** ("a large Israeli company") and is never named.
 
-### Open decision recorded in the Outcome page
+### The Outcome page's open decision, decided 6 October 2026
 
-Beacon's own findings skip the admission gate (`diagnosis.service.ts:835` and `:873` at 7a132e9a). The
-deck claims every finding is staged. The page recommends fixing the product, not qualifying the deck.
-Check the code before repeating either claim.
+Beacon's own findings skip the admission gate (`diagnosis.service.ts:835` and `:873` at 7a132e9a,
+`:893` and `:931` at 002a5c77). The deck claims every finding is staged. The Outcome page recommended
+fixing the product. On 6 October 2026 the operator chose to scope the copy instead and leave the
+product as it is (`specs/20261006-landing-review/`). No surface says or implies that every finding, or
+Beacon's, waits for admission. What may be said:
+
+- a finding or hypothesis a responder's harness shares through the landfall CLI is staged until the
+  room admits it;
+- in an incident room a plain observation is admitted automatically once Landfall has re-checked it
+  against the source; a cause, a correlation or a directive needs a person;
+- the author's own vote never admits alone, a human override always wins, and context the room finds
+  wrong is hidden, not deleted.
+
+On a default install a harness casts no vote, so never write "agents vote too". The four documents in
+the table above predate this decision and still carry, in places, the absolute claim, the "agents vote
+too" line, the "Grandbo, the context lake" name and memory that waits for a person to accept it.
+Correct the live artifacts before reusing them, and check the code before repeating any of it.
 
 ### Handling
 

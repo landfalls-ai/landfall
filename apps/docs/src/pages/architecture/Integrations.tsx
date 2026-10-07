@@ -655,7 +655,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <a href="/integrations/manager-connector">Manager connector</a>.
             </strong>{' '}
             A remote MCP server at <span className="mono">/o/&lt;your-org&gt;/mcp</span> that
-            Claude or ChatGPT connects to. It is read-only and scoped to the organization; a member
+            Claude connects to. It is read-only and scoped to the organization; a member
             signs in with the organization&apos;s usual method.
           </li>
           <li>
@@ -1392,7 +1392,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
           A connected system the room&apos;s agents can&apos;t see, or that can&apos;t itself raise
           an incident, is a second-class integration: it undermines both premises the platform is
           built on, that every responder, every responder&apos;s favorite harness and Beacon, the
-          room&apos;s AI agent, work from one shared, admitted context, and that any signal can
+          room&apos;s AI agent, work from the same live context, and that any signal can
           start a war room. So every integration is held to the same four requirements: a
           documented setup guide with real screenshots, automatic agent access with no
           per-provider code, the ability to open an incident, and (this page) one current, shared

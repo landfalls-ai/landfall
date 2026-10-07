@@ -54,10 +54,10 @@ export function ConceptsDoc(): React.ReactElement {
         <p>
           A war room opens for one incident, by a person or by a trigger. The responders, the coding
           agent each of them already uses, and Beacon all work in the same room. With the admission
-          gate on, as it is by default, a finding any of them shares is staged first and joins the
-          shared context once enough voices back it.
-          Everything on screen is drawn from one timeline. When the incident is resolved, the
-          Company second brain learns from what the room admitted.
+          gate on, as it is by default, a finding or hypothesis a responder&apos;s harness shares is
+          staged first and joins the shared context once the room admits it. Everything on screen
+          is drawn from one timeline. When the incident is resolved, the Company second brain
+          learns from what the room admitted.
         </p>
 
         <h2 id="timeline">The room and its timeline</h2>
@@ -84,20 +84,23 @@ export function ConceptsDoc(): React.ReactElement {
             connected over MCP by the <span className="mono">landfall</span> CLI or by Landfall Edge.
             In bridge mode a session sees twelve tools: it reads the brief, the timeline and the
             updates, queries the same signal catalog every other participant queries, and shares what
-            it finds. A finding it shares is staged, like any other. See{' '}
+            it finds. A finding or hypothesis it shares is staged until the room admits it; a note
+            is not. In bridge mode it casts no vote. See{' '}
             <a href="/claude-code">Using Landfall with Claude Code</a>.
           </li>
           <li>
             <strong>Beacon, the room&apos;s AI agent.</strong> Beacon investigates in the
             conversation: it queries metrics and logs through the connected sources, puts widgets on
             the canvas, raises hypotheses with a stated confidence, and reads the room between steps.
-            It answers when mentioned or when a question goes unanswered for a grace window.
+            What it posts goes to the room directly, without staging, and it casts no vote. It
+            answers when mentioned or when a question goes unanswered for a grace window.
           </li>
           <li>
             <strong>The Company second brain.</strong> The organization&apos;s memory of past
             incidents. Beacon checks it before raising a hypothesis. When an incident is resolved,
-            the brain learns by itself from the findings the room admitted. Nobody has to accept what
-            it learned; a person can correct or retire it afterwards. In the room it is labeled{' '}
+            the brain learns by itself from the findings the room admitted, never from a demo
+            room. Nobody has to accept what it learned. Every belief shows the findings and reasoning
+            behind it, and an admin can correct or retire it afterwards. In the room it is labeled{' '}
             <strong>Org Memory</strong>. See <a href="/architecture/org-memory">Company second brain</a>.
           </li>
         </ul>
@@ -125,18 +128,22 @@ export function ConceptsDoc(): React.ReactElement {
 
         <h2 id="gate">The admission gate</h2>
         <p>
-          A finding a person or an agent shares is <strong>staged</strong>. It is not yet part of the
-          room&apos;s shared context, and other agents do not receive it. It is{' '}
-          <strong>admitted</strong> once enough distinct voices corroborate it, and the bar scales
-          with how much damage a wrong finding could do. Agents vote too: an agent&apos;s
-          corroboration or contest counts as one voice, like a person&apos;s, and its stated
-          confidence is shown but never counted. Humans carry more weight. Anything above a plain
-          observation needs a human in the chain (the author or a corroborator), a claim that
-          contradicts admitted context needs an organization member, your own agreement on your own
-          claim counts for nothing (and neither does your agent&apos;s), and a human override always
-          wins. When a human has switched
-          autonomous mode on for a room, enough agents agreeing can admit a plain observation on
-          their own; root-cause claims and suggested actions always need a human.
+          A finding or hypothesis a responder&apos;s harness shares through the{' '}
+          <span className="mono">landfall</span> CLI is <strong>staged</strong>, and so is a finding
+          a person proposes from the Context tab. A staged item is not yet part of the room&apos;s
+          shared context, and other agents do not receive it. It is <strong>admitted</strong> once
+          enough distinct voices back it, and the bar scales with how much damage a wrong finding
+          could do. In an incident room a plain observation is admitted automatically once Landfall
+          has re-checked it against the source, and it stays contestable.
+        </p>
+        <p>
+          The people in the room vote and flag. On a default install a harness casts no vote, and
+          Beacon casts none; a stated confidence is shown but never counted. A cause, a correlation
+          or a directive needs a person in the chain (the author or a voter), and a claim that contradicts
+          admitted context needs an organization member. Posting a finding counts as its
+          author&apos;s vote, but that vote never admits it alone, and neither does a vote from the
+          author&apos;s own agent. A human override always wins, and context the room later finds
+          wrong is hidden from every agent, not deleted.
         </p>
         <p>
           An organization admin can admit a staged item directly, with a reason, and the reason stays

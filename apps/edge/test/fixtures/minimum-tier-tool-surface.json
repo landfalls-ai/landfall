@@ -70,10 +70,10 @@
   "source": {
     "repo": "landfalls-ai/landfall-cli",
     "path": "internal/tools/tools.go",
-    "pin": "8f112bc5e38355bd431e35826d87634e23e21118",
+    "pin": "619610d91f40060e8a1c1b4593ee01b044b73c27",
     "submodulePath": "external/landfall-cli",
-    "recordedOn": "2026-09-29",
-    "recordedBy": "20260928-room-trust-fixes (cli v0.8.15: landfall-cli#37)"
+    "recordedOn": "2026-10-06",
+    "recordedBy": "20261006-claude-code-mods (cli v0.9.5: landfall-cli#38 to #43; #40 adds an optional fromQuery input to share_with_room, no tool added, removed or renamed)"
   },
   "modes": {
     "direct": {
