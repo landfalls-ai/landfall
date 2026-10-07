@@ -69,6 +69,13 @@ are injected by the scripted teammates, so a model on the room's side would only
    in the war room: 7 widgets, 2 of them from one key each
    ([verification-aws-trio.md](verification-aws-trio.md)).
 
+6. **The room at a glance** (operator, 2026-10-07: "show who's in the incident room and what is
+   the status"): v0.9.6 (landfall-cli #44), mod 0.4.0. The status line carries the incident's
+   status and severity, who is here and Beacon's run; the hint line under the prompt names the
+   others and where they work; `/room` opens on the status, the leading theory and everyone with
+   their agents; a toast marks a status change. From the frame the daemon already caches, never
+   a network wait ([verification-room-glance.md](verification-room-glance.md)).
+
 ## Still owed
 
 - **Rotate `HOMEBREW_TAP_TOKEN`** in `landfalls-ai/landfall-cli` (a fine-grained PAT scoped to

@@ -187,8 +187,16 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * `query` op) and queues the chart on the workspace spool, so a chart needs no MCP call
  * and no permission dialog. internal/tools and internal/mcp are unchanged
  * (`git diff --stat 7398c81 619610d -- internal/tools internal/mcp` is empty).
+ *
+ * Re-pinned 2026-10-07 to e798274 (landfall-cli v0.9.6: #44): the room daemon's peek
+ * carries the room at a glance (status, severity, people with their agents, Beacon's
+ * run, the leading theory) from the frame it already caches, and the mod draws it in
+ * the status line, under the prompt, in /room and as toasts. client.Participant decodes
+ * kind, humanActorId, agentInstanceId and doing, which the server already sent.
+ * internal/tools and internal/mcp are unchanged
+ * (`git diff --stat 619610d e798274 -- internal/tools internal/mcp` is empty).
  */
-export const CLI_PINNED_COMMIT = '619610d91f40060e8a1c1b4593ee01b044b73c27';
+export const CLI_PINNED_COMMIT = 'e7982743411aec7bcd394fe288d0f50be01140b3';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');

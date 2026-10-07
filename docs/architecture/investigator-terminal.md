@@ -143,6 +143,19 @@ on purpose: Claude Code 2.1.291 puts a plugin's MCP call made from a key press t
 dialog without raising `tool.check` (probed live in v0.9.3 and v0.9.4, where an approval through
 `tool.check` could not hold). Agents chart through `share_with_room` with `fromQuery` when asked.
 
+**The room at a glance (v0.9.6).** The daemon's `peek` carries a `status` per room
+(`narrate.RoomStatus`): the incident's status and severity and the newest working theory from the
+context frame, the people in it grouped by `humanActorId` (a `web:` instance is a browser tab,
+anything else an agent session; the server's `kind` is the person's relationship to the
+organization, not where they are), and Beacon's run from the room's own events (`agent.run.*`, or
+Beacon's work when the run started before this machine joined). It reads the cached frame and never
+waits: a stale frame is refreshed in the background, and an event that changes it (`incident.*`,
+`edge.participant.*`, `claim.*`, `agent.run.*`) marks it stale rather than waiting out `FrameTTL`.
+The mod draws it in four places: after the room's name in the status line, with the dot yellow once
+mitigated and green once resolved; at the end of the hint line under the prompt (who else is here,
+and where) while the person is not typing; at the top of the `/room` pane; and as a toast when the
+status changes or Beacon ends a run.
+
 "Catch up" only drafts a prompt; the person sends it. The mod never submits a prompt and never
 answers a tool call, so the promise in section 1 holds. The settings hooks stay installed: Codex,
 Cursor, an older Claude Code and an organization that sets `allowManagedModsOnly` keep using them.

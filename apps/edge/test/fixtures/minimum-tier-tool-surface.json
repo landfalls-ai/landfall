@@ -70,10 +70,10 @@
   "source": {
     "repo": "landfalls-ai/landfall-cli",
     "path": "internal/tools/tools.go",
-    "pin": "619610d91f40060e8a1c1b4593ee01b044b73c27",
+    "pin": "e7982743411aec7bcd394fe288d0f50be01140b3",
     "submodulePath": "external/landfall-cli",
-    "recordedOn": "2026-10-06",
-    "recordedBy": "20261006-claude-code-mods (cli v0.9.5: landfall-cli#38 to #43; #40 adds an optional fromQuery input to share_with_room, no tool added, removed or renamed)"
+    "recordedOn": "2026-10-07",
+    "recordedBy": "20261006-claude-code-mods (cli v0.9.6: landfall-cli#38 to #44; #40 adds an optional fromQuery input to share_with_room; #44 changes the room daemon and the mod only; no tool added, removed or renamed)"
   },
   "modes": {
     "direct": {
