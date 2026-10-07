@@ -128,7 +128,8 @@ const AWS_TRIO: Story = {
     { kind: 'chat', note: 'carol closes', text: 'Rolled web-edge back to v2.3.0. Healthy hosts are back at 6 of 6 and 5xx is at baseline. Resolving. Thanks, all.' },
     { kind: 'pause', seconds: 8 },
     { kind: 'resolve' },
-    { kind: 'pause', seconds: 6 },
+    { kind: 'pause', seconds: 10, note: 'the resolve reaches every status line' },
+    { kind: 'snap', who: 'alice', note: 'alice after the resolve' },
     { kind: 'exit' },
   ],
 };
