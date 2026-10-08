@@ -246,3 +246,6 @@ With no `--q`, the room's own session reads the entries the server picks for the
 Only fields an entry really carries are mapped; there is no `fix`, `why` or `webUrl`. `summary`, `confidence`, `kind`, `maturity` and `id` are omitted when absent. `incidents` lists where the entry came from and `incident` is its first; both omitted when none. With `--q` they are display ids ("Acme 91"); without, they are the entry's `sourceIncidentIds`, which may be opaque ids (the mod then shows a count). `status` is present only when the entry is not `active` (for example `conflicted`).
 
 When the CLI's token cannot reach org memory: `{"ok":false,"error":"The company second brain is not available to the CLI yet."}`. A search without a sign-in: `{"ok":false,"error":"Sign in to search the company second brain: run landfall login."}`.
+
+## Live fields (see live.md)
+`landfall watch` rooms also carry `widgetSeq`, `newestWidget {seq,title,type,by}`, `lastEventAgoMs` and `agent {inRoom,label,sinceMs}`, and rooms are ordered with the current room first (the room this session's agent is in, then open before resolved, then newest).
