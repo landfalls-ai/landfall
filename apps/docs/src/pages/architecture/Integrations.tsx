@@ -725,7 +725,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             <div className="flow-arrow">→</div>
             <div className="flow-node">
               <div className="fl">Claude Code mod</div>
-              <div className="fn">band, panes, tool rows</div>
+              <div className="fn">band, console, tool rows</div>
             </div>
           </div>
           <div className="flow">
@@ -763,7 +763,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             <span className="mono">landfall serve</span>, the MCP server. The mod reads it through{' '}
             <span className="mono">landfall watch</span>, a stream the room daemon feeds from its
             realtime socket, so room news reaches the band in about a second without anyone typing.
-            Joining from the mod also puts the agent in the room, with no link to paste. Every key
+            One command, <span className="mono">/landfall</span>, opens the console: Home, Vote, Context, Wall, People, Timeline, Load balancers, Incidents and More. Joining an incident from it also puts the agent in the room, with no link to paste, and adds the room&apos;s shared context to the conversation without starting a turn. Every key
             runs the <span className="mono">landfall</span> CLI, never an MCP call, so nothing
             raises a permission dialog and nothing starts a turn; keys draft a prompt and never
             send it. A vote is recorded as the person, with their own sign-in.

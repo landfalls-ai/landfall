@@ -1,17 +1,15 @@
 # Edge components: the Claude Code mod and the Claude desktop chat apps
 
-Date: 2026-10-08. Status: **as built, with one part in progress.** Feature
+Date: 2026-10-09. Status: **as built.** Feature
 `specs/20261008-150000-edge-components/` (PR #2348 here, `landfalls-ai/landfall-cli` branch
-`edge-console` there). The mod's components, the daemon's person reads and the connector's two new
-MCP App frames are in the code this page describes. The **console** (`console.js`, `signin.js`:
-one pane, a segmented switcher, tabs, the entry flow) is being built in another branch as this is
-written. Sections 5 to 8 describe it from its design contract (`CONSOLE-SPEC.md` §2.5, §2.6, §8,
-§9) and from the stubs already in the tree, and say "the console (in progress)" wherever the code
-does not exist yet. Where this page and the code disagree after the console lands, the code is
-right and this page gets corrected.
+`edge-console` there). The mod's components, the console (`console.js`, `signin.js` and the nine
+tabs), the daemon's person reads and the connector's two new MCP App frames are all in the code
+this page describes. The console's design contract is `CONSOLE-SPEC.md` (§2.5, §2.6, §4.10, §8,
+§9, with its later amendments); where this page and the code disagree, the code is right and this
+page gets corrected.
 
-Sources checked for this page: `plugins/claude-code/hooks/{register,core,kit,live,views}.js` and
-`components/*.js`, `internal/daemon/{ipc,read,readraw,live,person}.go` and
+Sources checked for this page: `plugins/claude-code/hooks/{register,console,core,kit,live,views}.js` and
+`components/*.js` (`signin.js`, `context.js`, `wall.js` and `roster.js` for the console flows), `internal/daemon/{ipc,read,readraw,live,person}.go` and
 `internal/cli/{watch,brief,artifacts,whoami,login,joinincident,wall,wallperson,vote}.go` in the
 CLI at branch `edge-console`; `libs/mcp-gateway`, `apps/core-api/src/mcp-gateway`,
 `libs/warroom-ui/src/mcp-app` and `apps/web/scripts/build-mcp-app.mjs` in this repository.
@@ -27,7 +25,7 @@ CLI command that either one calls.
 ## TL;DR
 
 - Two surfaces. **Claude Code** (terminal, and the Code tab of Claude desktop) gets the mod:
-  a band above the prompt, panes, tool rows, toasts. **Claude desktop chat** gets MCP Apps: three
+  a band above the prompt, the `/landfall` console, tool rows, toasts. **Claude desktop chat** gets MCP Apps: three
   sandboxed frames on the hosted connector (`get_incident_status`, `list_incidents`, `get_room`).
 - The mod has **two connections to the room, not one**. The person's agent is in the room through
   `landfall serve` (MCP tools). The mod reads the room through its own stream, `landfall watch`,
@@ -35,12 +33,13 @@ CLI command that either one calls.
   how an agent adopts a room the person joined from the mod.
 - **Every action runs the Go CLI** through `$.process.run`. No component calls `$.mcp.call`.
   A key drafts a prompt and never sends it; nothing starts a turn.
-- The mod is 17 component files plus `register.js`. The engine's validator follows `$` only into
+- The mod is 19 component files plus `register.js`. The engine's validator follows `$` only into
   functions in the same file, so `register.js` owns the lifecycle and hands each component an `io`
   object of closures instead of `$`.
-- The console (in progress) is one pane with nine tabs that replaces the twelve slash commands.
-  It also owns the entry flow: sign in, pick an incident, join it, and put the room's shared
-  context into the person's conversation without a turn.
+- The console is one command, `/landfall [tab]`, and one pane with nine tabs (Home, Vote, Context,
+  Wall, People, Timeline, Load balancers, Incidents, More). It replaced eleven slash commands. It
+  also owns the entry flow: sign in, pick an incident, join it, and put the room's shared context
+  into the person's conversation without a turn.
 - Chat is read-only. The two new frames draw an incident switchboard and a room card; neither adds
   a write tool.
 - Measured on a real stack: Beacon's step reaches the band in 0.29 s, a staged finding becomes a
@@ -256,9 +255,10 @@ inside its own `try`, so a failing component never takes down the band, the pane
 | `tick(io, nowMs)` | every 5 s, from `$.clock.every` | live panes refresh here |
 | `tab(k, io, nowMs, args)`, `badge()`, `warm(io)` | by the console | the component's tab body, its count, and its first read |
 
-The last row is the **console contract** (`core.js`, `CONSOLE`, `TABS`, `consoleState`). The three
-exports exist today as stubs in the components that will own a tab, so the console can call them
-by name the way `register.js` calls the others.
+The last row is the **console contract** (`core.js`, `CONSOLE`, `TABS`, `consoleState`). Every
+component that owns a tab exports `tab`, `badge` and `warm`, and `console.js` calls them by name
+the way `register.js` calls the others. A tab may also export `keys`, `footer`, `refresh` and
+`text` (the tab as plain text, for a session where no pane can be placed).
 
 The components, and what they own:
 
@@ -268,7 +268,7 @@ The components, and what they own:
 | Room | `room.js`, `roster.js`, `lines.js`, `scope.js`, `incidents.js` | band, people and their latest contribution, lines of investigation, the room's scope in `prompt.context`, the switchboard |
 | Views | `wall.js`, `lb.js`, `topology.js`, `timeline.js`, `comms.js`, `brain.js` | the canvas, load balancers, topology, the timeline, the stakeholder-update preview, the company second brain |
 | Surfaces | `chart.js`, `toolrows.js`, `sound.js`, `delivery.js` | share a chart, `mcp__landfall__*` rows, the opt-in chime, delivery to the agent |
-| Console | `context.js`, `more.js` | the Context and More tabs (stubs until built) |
+| Console | `context.js`, `more.js`, `signin.js`, `tabparts.js` | the Context and More tabs, the sign-in state, shared tab pieces |
 
 `views.js` holds the pure drawing helpers (Svg builders, time and number formatting) and `live.js`
 the shared live-pane bookkeeping (section 5).
@@ -281,22 +281,41 @@ as context. At start the mod sets `LANDFALL_MOD`, and the settings hooks then st
 news reaches the model once. `scope.js` adds one `prompt.context` block with the room's focus and
 scope, refreshed only when its text changes, because a change re-sends the conversation uncached.
 
-## 5. The console (in progress)
+## 5. The console
 
-*Written from `CONSOLE-SPEC.md`; `console.js` and `signin.js` are being built.* Today each
-component opens its own pane (`landfall-vote`, `landfall-wall`, and so on). The console replaces
-twelve slash commands with **one command, `/landfall`, and one pane, id `landfall`**.
+The mod's separate commands (`/vote`, `/who`, `/wall`, `/lb`, `/timeline`, `/topology`, `/lines`,
+`/comms`, `/brain`, `/incidents`, `/room`) were replaced by **one command, `/landfall [tab]`, and
+one pane, id `landfall`** (`REMOVED` in `console.js` lists what `register.js` no longer
+registers). `/landfall lines <label>`, `/landfall chart` and `/landfall sound` act without
+opening a tab.
 
-- **A segmented switcher**, pinned at the top through `ui.scroll`: Home, Vote, Context, Wall,
-  People, Timeline, Load balancers, Incidents, More. Vote is second because it is the room's one
-  ask of the person. Comms and Brain are chips inside More; topology is a widget on the Wall; lines
-  of investigation live in People.
+- **A segmented switcher**, pinned at the top through a `ui.scroll` hook: Home, Vote, Context,
+  Wall, People, Timeline, Load balancers, Incidents, More. The console takes the scroll itself,
+  keeps its own offset into the body and draws the switcher first, so only the body moves. Vote
+  is second because it is the room's one ask of the person. Comms and Brain are chips inside More;
+  topology is a widget on the Wall; lines of investigation live in People. The active segment
+  carries a fill and a marker, and a tab not in view keeps its count.
+- **The label set follows the width, not the counts.** Wider than about 64 cells the full words
+  show. Below that a ladder of rungs shortens them in a fixed order, never inventing a word:
+  `Load balancers` to `LB`, `Context` to `Ctx`, `Timeline` to `Time`, `Incidents` to `Inc`, `People`
+  to `Ppl`. The real desktop dock is about 50 cells and lands on `Home Vote Ctx Wall Ppl Time LB
+  Inc More`. The pane's title always names the full tab (`Landfall · People`) and is re-set on
+  every tab change.
 - **Tab state is in `core.js`**, so any component can open the console on a tab without importing
-  `console.js`: `openConsole(io, tab, args)`.
-- **The band shrinks** to what needs action plus one key that opens the console.
+  `console.js`: `openConsole(io, tab, args, opts)`.
+- **Home is drawn in `console.js`** from the reads the Wall, Load balancers and Timeline already
+  make: the person's vote, Beacon's step, who is here with each person's latest contribution, the
+  wall's tiles, the load balancers and the newest events. On a short pane the last blocks give way
+  and say where they went. From 150 body cells on the terminal it draws two columns.
+- **The band shrinks** to what needs action plus one key (**2**) that opens the console.
 - **Unasked opens are quiet.** The console takes the keyboard only when the person asked.
   A new vote opens it on Vote only where the surface docks (`e.viewport.isFullscreen` and enough
   width), and never moves the tab of a console already open.
+- **A successful open leaves no row in the transcript.** `/landfall` answers `{}`; the pane
+  opening is the answer. Text comes back only where there is something to say: an unknown word,
+  a pane that could not be placed (the tab's own text), `lines`, `sound` and a refused `chart`.
+- **Closing stops every read.** Esc or the mark clears the warm set and cancels a sign-in in
+  flight.
 
 ### How tabs stay live
 
@@ -313,7 +332,7 @@ One pane, one 5 s tick, each tab on its own cadence, none faster than the web ap
 | Brain | `landfall brain` | on open, on refresh, on a search |
 
 Wall, load balancers and timeline are **warm** from the moment the console opens, because Home
-draws from them. Incidents, Context, Comms and Brain are cold until first viewed, then warm until
+draws from them (`warmShown` in `console.js`). Incidents, Context, Comms and Brain are cold until first viewed, then warm until
 the console closes. Closing the console stops every read. Every read keeps `live.js` semantics: a
 failed read keeps the last good answer and marks the tab stale, and the next good read clears it.
 A pane ends with `live · updated 12s ago`, or `Reconnecting to the room…` when the connection is
@@ -321,7 +340,7 @@ not live.
 
 ## 6. The entry flow
 
-*From `CONSOLE-SPEC.md` §2.6, over CLI commands that exist.* `/landfall` with no tab reads two
+`/landfall` with no tab reads two
 facts before it draws: is this folder in a room (`currentRoom()`, from the watch stream), and is
 there a sign-in (`landfall whoami --json`). `whoami` is offline: it reads the credentials file,
 makes no network call, and does not refresh an expired token. Three landings, never a fourth:
@@ -334,12 +353,16 @@ makes no network call, and does not refresh an expired token. Three landings, ne
 
 ### The sign-in handoff
 
-Pressing `s` runs `landfall login --json --host claude-code` through `$.process.spawn`. The CLI
-opens the browser itself, polls the handoff every 1.5 s, and gives up after 5 minutes. It writes
+Pressing `s` runs `landfall login --json --host claude-code` through `$.process.spawn`
+(`signin.js` is the state machine: `idle`, `waiting`, `failed`). The mod never opens a browser; the CLI
+opens it itself, polls the handoff every 1.5 s, and gives up after 5 minutes. It writes
 `{"event":"url","url":…}` first, then one final line, `{"ok":true,"org":…}` or
 `{"ok":false,"error":…}`. The mod draws the URL as a link in case no browser opened, and shows the
-elapsed time. Cancel and Esc end the spawn loop, which kills the child. On success the same pane
-becomes the picker, with no second `/landfall`.
+elapsed time. **x** (cancel) and Esc end the spawn loop, which kills the child. A timeout or a
+failure keeps the pane with the reason and `s: try again`. A CLI that does not speak `--json` yet is
+read through its stderr (`visit:` and the URL). On success the same pane becomes the picker, with
+no second `/landfall`. A command that answers "Sign in to …" later (an expired token) turns the tab
+back into the sign-in state with "Your sign-in expired."
 
 ### Join, and the shared context
 
@@ -398,7 +421,11 @@ Context tab. A join refused with "Sign in to …" turns the tab into the sign-in
 
 ## 7. Artifacts
 
-*From `CONSOLE-SPEC.md` §4.10; the CLI commands exist, the Context tab is a stub.*
+The Context tab (`context.js`) shows the shared context (`landfall brief`) in one block and the
+artifacts under it. **a** adds the shared context to the conversation, with `changed since` when the
+room moved after the last add. Terminal rows add with Enter; on desktop each row carries an
+**Add to my context** button. The focus ring moving onto a row reads its preview once. A
+badge on the tab counts artifacts shared since it was last shown.
 
 - **List.** `landfall artifacts --room k` folds the timeline's `artifact.shared` rows the way the
   web app's `projectArtifacts` does: oldest first by seq, identical bytes (same sha256) collapsed
@@ -411,9 +438,17 @@ Context tab. A join refused with "Sign in to …" turns the tab into the sign-in
   `[Landfall war room] Artifact from Landfall 168: runbook.md …`. A text file goes in whole up to
   20,000 characters (`read_artifact`'s own default), with a final line saying how much was cut
   and how the agent reads the rest. A binary file becomes a description and a link to the web
-  viewer. Over 5 MiB (the server's cap) is refused with a toast.
+  viewer. Over 5 MiB (the server's cap) is refused with a toast. Every add is the one `appendNote` door,
+so a policy plugin's refusal is toasted the same way for the shared context and for a file.
 
-## 8. Colleagues' dashboards
+## 8. Colleagues' investigations and dashboards
+
+The **People** tab (`roster.js`) lists who is here, where each person works, the line each holds and
+their latest contribution with where it stands in the gate. Enter on a name opens that person's
+investigation in place: their agent's current work, their findings, their dashboard and their
+artifacts, with **b** back to the list. The **Wall** tab (`wall.js`) has a dashboard picker built from
+the `people[]` every wall answer carries: `Shared wall`, each person with a widget count, and
+`mine`; **d** moves to the next one. Both views read like this:
 
 `landfall wall --person <humanActorId|me>` shows one colleague's investigation as the web app's
 person view folds it, all from the timeline the wall already reads:
@@ -534,7 +569,7 @@ Recorded, not fixed.
   `disconnected` only when the room has no watcher dependency or is closed, not when a live socket
   is lost. The "Reconnecting to the room…" copy exists and is untestable until the daemon reports
   the drop.
-- **`/lb` cannot be demonstrated on LocalStack.** The lab's LocalStack does not serve ELBv2, so the
+- **The Load balancers tab cannot be demonstrated on LocalStack.** The lab's LocalStack does not serve ELBv2, so the
   board answers "The room's AWS connection could not read load balancers." Real AWS accounts are
   unaffected.
 - **Grouped CloudWatch queries share an id and carry no region label.** The server should give each
@@ -545,8 +580,6 @@ Recorded, not fixed.
 - **A join brief can be stamped with an old seq.** The desktop agent saw seq 14 on its join brief
   while the newest hypothesis was #70.
 - **Voting from chat** is out of scope until the operator decides on a human-scoped write tool.
-- **The console is not built.** Sections 5 to 8 describe a contract; `tab`, `badge` and `warm` are
-  stubs in the components that will own a tab.
 
 ## 13. Adding to this
 

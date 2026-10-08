@@ -157,15 +157,15 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
           </li>
           <li>
             <strong>The screen.</strong> A band above the prompt with the room, the count, the
-            newest item in words and three keys (catch up, show the room, later); a toast when a
-            message names someone; the status line under the prompt; and{' '}
-            <span className="mono">/room</span>.
+            newest item in words and three keys (catch up, open the console, later); a toast when a
+            message names someone; the status line under the prompt; and the{' '}
+            <span className="mono">/landfall</span> console.
           </li>
           <li>
             <strong>The room at a glance.</strong> The status line carries the incident&apos;s
             status and severity, how many people are here and whether Beacon is investigating; the
-            line under the prompt names who else is here and where; <span className="mono">/room</span>{' '}
-            opens on the status, the leading theory and everyone in the room with their agents. All
+            line under the prompt names who else is here and where; <span className="mono">/landfall</span>{' '}
+            opens on Home, with the status, your vote and everyone in the room with their agents. All
             of it comes from the context frame the room daemon already caches, refreshed in the
             background when the status or the people change, so drawing it never waits on the
             network.

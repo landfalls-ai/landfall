@@ -208,14 +208,14 @@ export function ClaudeCode(): React.ReactElement {
           <li>
             A <strong>band above the prompt</strong> names the room, counts what you have not
             seen, shows the newest item in words, and offers three keys: <strong>1</strong> catch
-            up drafts a prompt for you to send, <strong>2</strong> shows every item beside the
+            up drafts a prompt for you to send, <strong>2</strong> opens the console beside the
             conversation, <strong>3</strong> sets the news aside until something new arrives.
           </li>
           <li>A <strong>toast</strong> appears when someone in the room names a person.</li>
           <li>
             When your agent reads a metric from the room, the band offers{' '}
             <strong>Chart ready: &lt;metric&gt; · 4: add it to the room</strong>. Pressing{' '}
-            <strong>4</strong> (or typing <span className="mono">/chart</span>) puts that read on
+            <strong>4</strong> (or typing <span className="mono">/landfall chart</span>) puts that read on
             your dashboard in the room as a chart, built from the same read, with no model call and
             no further prompt. Your agent can do the same when you ask it to chart something.
           </li>
@@ -230,9 +230,9 @@ export function ClaudeCode(): React.ReactElement {
             they are working (the war room, Claude Code, Codex), while you are not typing.
           </li>
           <li>
-            <span className="mono">/room</span> (or <strong>2</strong>) opens the room at a glance
-            without a model call: the status, the leading theory, everyone in the room with their
-            agents and what each agent is doing, then everything new.
+            <strong>2</strong> (or <span className="mono">/landfall</span>) opens the console beside
+            the conversation, with no model call. Home is the room at a glance: the status, your
+            vote, everyone in the room with what each person last shared, then everything new.
           </li>
         </ul>
         <figure>
@@ -263,19 +263,6 @@ export function ClaudeCode(): React.ReactElement {
         </figure>
         <figure>
           <img
-            src="/images/claude-code/mod-room-pane.png"
-            alt="Claude Code with the room pane open beside the conversation: the room's status (open, Beacon investigating), the leading theory, In the room (4 here) listing each person with their Claude Code agent and what it is doing and the incident commander in the war room, then the news"
-            width="1010"
-            height="764"
-            loading="lazy"
-          />
-          <figcaption>
-            Key 2 opens the room beside the conversation: how the incident stands, who is in it
-            and what each agent is doing, then what is new.
-          </figcaption>
-        </figure>
-        <figure>
-          <img
             src="/images/claude-code/mod-room-resolved.png"
             alt="Claude Code just after the incident was resolved: a toast in the top right saying the room is now resolved, and a green status line reading resolved, 4 here, with the line under the prompt naming who else is here and where"
             width="1010"
@@ -287,120 +274,331 @@ export function ClaudeCode(): React.ReactElement {
             status line turns green within seconds, with a toast to say so.
           </figcaption>
         </figure>
-        <h3 id="room-components">More of the room, without leaving your session</h3>
+        <h3 id="console">More of the room, without leaving your session: the /landfall console</h3>
         <p>
-          The mod also brings these into Claude Code. Every one draws in the terminal and, in
-          the Code tab of the Claude desktop app, as native cards and buttons. A key or a button
-          only ever drafts a prompt for you or runs a <span className="mono">landfall</span>{' '}
-          command; nothing starts a turn, and nothing changes the incident&apos;s status,
-          severity or focus, which stay in the war room.
+          One command, <span className="mono">/landfall</span>, opens the whole room beside your
+          conversation. It is a pane with a tab bar pinned at the top. In the terminal it draws as
+          text; in the Code tab of the Claude desktop app it draws as native cards and buttons. A
+          key or a button only drafts a prompt for you, adds something to your own conversation, or
+          runs a <span className="mono">landfall</span> command. Nothing starts a turn, and nothing
+          changes the incident&apos;s status, severity or focus, which stay in the war room.
         </p>
+        <figure>
+          <img
+            src="/images/claude-code/console-home-terminal.webp"
+            alt="Claude Code in a terminal with the Landfall console open beside the conversation: the tab bar Home, Vote 1, Context, Wall, People 4, Timeline 3, LB, Incidents, More; the vote waiting on you; Beacon's step; who is here with each person's latest contribution; the wall's tiles; load balancers; and the latest events"
+            width="1408"
+            height="979"
+            loading="lazy"
+          />
+          <figcaption>
+            <span className="mono">/landfall</span> in a terminal, on Home. Your vote, Beacon, who is
+            here, the wall and the latest events fit on one screen.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/claude-code/console-home-desktop.webp"
+            alt="The Code tab of the Claude desktop app with the Landfall console docked on the right, on Home: the incident, a vote waiting with Corroborate, Contest and Later buttons, Beacon's step, the people in the room with their latest contributions, and the first wall tiles"
+            width="1700"
+            height="1278"
+            loading="lazy"
+          />
+          <figcaption>
+            The same console in the Claude desktop app. The tab names shorten to fit the dock, and
+            the pane&apos;s title always says the full name.
+          </figcaption>
+        </figure>
+        <p>
+          <span className="mono">/landfall</span> opens on Home. Add a tab name to open another one,
+          for example <span className="mono">/landfall context</span>. The tabs stay live while the
+          console is open, and a tab you are not looking at keeps its count on the bar.
+        </p>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tab</th>
+                <th>What it shows</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Home</strong></td>
+                <td>
+                  Your vote, Beacon&apos;s step, who is here and what each person last shared, the
+                  wall&apos;s tiles, the load balancers and the latest events.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Vote</strong></td>
+                <td>
+                  The finding the room needs your position on, with who staged it and how long is
+                  left. <strong>c</strong> corroborates, <strong>x</strong> contests with a reason,{' '}
+                  <strong>l</strong> decides later.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Context</strong></td>
+                <td>The room&apos;s shared context and the files people and agents shared.</td>
+              </tr>
+              <tr>
+                <td><strong>Wall</strong></td>
+                <td>
+                  The canvas as the incident commander shared it, and a picker for each
+                  person&apos;s own dashboard.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>People</strong></td>
+                <td>
+                  Who is here, where they work, the line each holds and their latest contribution.
+                  Open a person to read their investigation.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Timeline</strong></td>
+                <td>The room, oldest first, with chips to filter by kind.</td>
+              </tr>
+              <tr>
+                <td><strong>Load balancers</strong></td>
+                <td>
+                  Targets by zone with their health, and a minute-by-minute 5xx heat map per target
+                  group. <strong>s</strong> shares the view as a chart in the room.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Incidents</strong></td>
+                <td>
+                  Your organization&apos;s open incidents, the rooms you are in first. This is also
+                  where you sign in and join.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>More</strong></td>
+                <td>
+                  Comms, the stakeholder updates and whether they were sent (read only; approving
+                  stays in the war room), and Brain, past incidents like this one from the Company
+                  second brain.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Three short words act without opening a tab:{' '}
+          <span className="mono">/landfall lines &lt;label&gt;</span> claims a line of investigation
+          so two people do not chase the same lead, <span className="mono">/landfall chart</span>{' '}
+          puts your agent&apos;s latest metric read on the room&apos;s dashboard, and{' '}
+          <span className="mono">/landfall sound</span> says whether the chime is on. A failed read
+          keeps what the tab showed and says how old it is; while the connection to the room is
+          down, the header says so.
+        </p>
+
+        <h3 id="console-vote">Your vote, when the room needs it</h3>
+        <p>
+          When a teammate stages a finding that needs your position, the band shows it with who
+          staged it, how many positions it has and how long it has left: <strong>5</strong>{' '}
+          corroborate, <strong>6</strong> contest (with a reason), <strong>7</strong> read the
+          evidence, <strong>8</strong> later. The Vote tab shows the same card in full. Your vote is
+          recorded as you, never as your agent, and you are never asked to vote on your own finding.
+        </p>
+        <figure>
+          <img
+            src="/images/claude-code/console-vote-terminal.webp"
+            alt="The Vote tab in a terminal: Your vote is waiting, 4m 10s left; bob's agent staged #212; positions 1 of 2, your vote would admit it; the finding text and its evidence; and the keys c corroborate, x contest, l later"
+            width="687"
+            height="310"
+            loading="lazy"
+          />
+          <figcaption>
+            A finding needs your position. One key records your vote as you; the card shows the
+            evidence and what your vote would do.
+          </figcaption>
+        </figure>
+
+        <h3 id="console-signin">Sign in and pick an incident</h3>
+        <p>
+          In a folder that is already in a room, <span className="mono">/landfall</span> opens on
+          Home. In any other folder it opens on Incidents. If you are not signed in, Incidents is a
+          sign-in page. <strong>s</strong> runs <span className="mono">landfall login</span>, the
+          CLI&apos;s own browser sign-in; the mod never opens a browser itself. The console waits
+          with a link and a clock, <strong>x</strong> cancels, and when the browser finishes the
+          same pane becomes the incident picker. You do not run <span className="mono">/landfall</span>{' '}
+          again.
+        </p>
+        <figure>
+          <img
+            src="/images/claude-code/console-signin-terminal.webp"
+            alt="The Landfall console in a terminal, signed out: the Incidents tab is active, the header says not signed in, and the page says Sign in to Landfall, with the key s: sign in with your browser"
+            width="1349"
+            height="260"
+            loading="lazy"
+          />
+          <figcaption>
+            Signed out, the Incidents tab offers one thing: sign in with your browser.
+          </figcaption>
+        </figure>
+        <p>
+          The picker lists your organization&apos;s open incidents, the rooms you are in first.
+          <strong>Enter</strong> joins the one you are on,{' '}
+          <strong>b</strong> reads its brief without joining, and <strong>o</strong> opens it in your
+          browser.
+        </p>
+        <figure>
+          <img
+            src="/images/claude-code/console-picker-terminal.webp"
+            alt="The incident picker in a terminal: Join an incident, four open incidents with severity, status, age and who is here, and the hint Enter: join, your agent gets the shared context when you do"
+            width="1349"
+            height="380"
+            loading="lazy"
+          />
+          <figcaption>
+            The picker. Enter joins; your agent gets the room&apos;s shared context when you do.
+          </figcaption>
+        </figure>
+
+        <h3 id="console-shared-context">What the shared context is, and how it reaches your conversation</h3>
+        <p>
+          The shared context is what the room has agreed on so far: the <strong>established</strong>{' '}
+          items, the <strong>open</strong> ones still being checked, who is here, the incident&apos;s
+          scope and focus, and your organization&apos;s instructions. It is the same text an agent
+          reads when it calls <span className="mono">get_brief</span>.
+        </p>
+        <p>
+          When you join from the console, the mod adds that text to your conversation as one note,
+          and a toast says what it added. It does not start a turn, so your agent does not answer
+          it. It reads the note with your next message, and its Landfall session joins the same room
+          on its next tool call. After that, <span className="mono">get_updates</span> tells it what
+          changes.
+        </p>
+        <figure>
+          <img
+            src="/images/claude-code/console-joined-toast.webp"
+            alt="A terminal after joining an incident: a toast at the top reads Joined Landfall 168, shared context added, 2 established, 3 open, and the console has switched to Home"
+            width="1349"
+            height="340"
+            loading="lazy"
+          />
+          <figcaption>
+            Joined. The toast at the top says what was added to your conversation. The two toasts
+            below it are the room&apos;s own: a mention and a vote request.
+          </figcaption>
+        </figure>
+        <p>
+          The Context tab shows the same text at any time, with <strong>a</strong> to add it to your
+          conversation again. That is the way to refresh your agent after the room has moved on, or
+          to add it in a room you joined another way, such as a pasted share link.
+        </p>
+
+        <h3 id="console-artifacts">Artifacts, and Add to my context</h3>
+        <p>
+          Under the shared context, the Context tab lists the files people and agents uploaded to
+          the room: reports, charts, logs, PDFs. Move to a file and the console previews it: a text
+          excerpt for text, a description for an image or a PDF. <strong>v</strong> opens the whole
+          preview.
+        </p>
+        <p>
+          <strong>Enter</strong>, or the <strong>Add to my context</strong> button on desktop, puts
+          the file into your own conversation. A text file goes in whole, up to 20,000 characters,
+          with a final line that says how much was cut and how your agent can read the rest. A
+          binary file goes in as a description and a link. A file over 5 MB is refused with a toast.
+          As with the shared context, this starts no turn.
+        </p>
+        <figure>
+          <img
+            src="/images/claude-code/console-context-terminal.webp"
+            alt="The Context tab in a terminal: Shared context as of #214, with Established, Open, participants, scope and focus; below it Artifacts, 7 files with type, size, who shared them and when, a preview of runbook.md, and the hint Enter on an artifact adds it to your context"
+            width="687"
+            height="740"
+            loading="lazy"
+          />
+          <figcaption>
+            The Context tab in a terminal: the shared context first, then the artifacts, with a
+            preview of the one you are on.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/claude-code/console-context-desktop.webp"
+            alt="The Context tab in the Claude desktop app: the shared context with an Add the shared context to my conversation button, then the artifact list, each file with an Add to my context button and a preview of runbook.md"
+            width="962"
+            height="1560"
+            loading="lazy"
+          />
+          <figcaption>
+            On desktop the same two blocks carry buttons: one adds the shared context, and each file
+            has its own Add to my context.
+          </figcaption>
+        </figure>
+
+        <h3 id="console-colleagues">Your colleagues&apos; investigations and dashboards</h3>
+        <p>
+          On <strong>People</strong>, open a person to read their investigation: what their agent is
+          doing, the findings they staged with where each one stands in the gate, the dashboard they
+          built from what their agent shared, and the files they uploaded. The same <strong>Add to
+          my context</strong> works on their files. <strong>b</strong> goes back to the list.
+        </p>
+        <figure>
+          <img
+            src="/images/claude-code/console-person-terminal.webp"
+            alt="A colleague's investigation in a terminal: alice's investigation with her agent's current work, three findings with their state, a dashboard of two widgets (origin pool saturation at 94 percent and pool connections by zone), and her two artifacts"
+            width="687"
+            height="630"
+            loading="lazy"
+          />
+          <figcaption>
+            alice&apos;s investigation: her findings, the dashboard her agent built and her files.
+            Her widgets are snapshots of what her agent shared.
+          </figcaption>
+        </figure>
+        <p>
+          On <strong>Wall</strong>, a picker at the top chooses whose dashboard you read: the shared
+          wall, as the incident commander arranged it, then each person, then <strong>mine</strong>.{' '}
+          <strong>d</strong> moves to the next dashboard. The shared wall is read as you, through
+          your own sign-in, so you see only what you are allowed to see. A person&apos;s dashboard is
+          the data their agent shared, so nothing is run again and nobody&apos;s credentials are
+          used.
+        </p>
+        <figure>
+          <img
+            src="/images/claude-code/console-wall-picker-desktop.webp"
+            alt="The Wall tab in the Claude desktop app: a dashboard picker reading Shared wall, alice 2, bob, carol 1, mine 2, and under it the room's canvas with the 5xx error rate and its deploy marker, healthy origins, requests per minute, logs and the topology"
+            width="962"
+            height="1560"
+            loading="lazy"
+          />
+          <figcaption>
+            The Wall&apos;s dashboard picker. The counts are how many widgets each person has
+            shared.
+          </figcaption>
+        </figure>
+
+        <h3 id="console-more">The rest of the console</h3>
         <ul>
           <li>
-            <strong>Your vote, when the room needs it.</strong> When a teammate stages a finding
-            that needs your position, the band shows it with who staged it, how many positions it
-            has and how long it has left: <strong>5</strong> corroborate,{' '}
-            <strong>6</strong> contest (with a reason), <strong>7</strong> read the evidence,{' '}
-            <strong>8</strong> later. Your vote is recorded as you, never as your agent, and you
-            are never asked to vote on your own finding. <span className="mono">/vote</span> opens
-            the full card.
-          </li>
-          <li>
             <strong>Beacon&apos;s progress.</strong> While Beacon investigates, one line above the
-            prompt says which step it is on; when it concludes, <strong>9</strong> drafts a prompt
+            prompt says which step it is on. When it concludes, <strong>9</strong> drafts a prompt
             to read its conclusion.
           </li>
           <li>
-            <span className="mono">/incidents</span> lists your organization&apos;s open
-            incidents, the rooms you are in first, and joins one from your session with Enter.
+            <strong>Tool rows.</strong> Your agent&apos;s Landfall tool calls show as short rows: a
+            read becomes a sparkline, a share says whether it is held for review.
           </li>
           <li>
-            <span className="mono">/who</span> shows everyone in the room, where they work, and
-            the latest thing each person added to the shared context with where it stands
-            (staged, admitted, contested). Press one to quote it into your prompt.
-          </li>
-          <li>
-            <span className="mono">/wall</span> mirrors the room&apos;s canvas in the arrangement
-            the incident commander shared, drawn from data read as you.
-          </li>
-          <li>
-            <span className="mono">/lb</span> reads the load balancers in the room&apos;s AWS
-            connection: targets by zone with their health, and a minute-by-minute 5xx heat map
-            per target group. <strong>s</strong> shares the view as a chart in the room.
-          </li>
-          <li>
-            <span className="mono">/timeline</span>, <span className="mono">/topology</span>,{' '}
-            <span className="mono">/lines</span> (claim a line of investigation so two people do
-            not chase the same lead), <span className="mono">/comms</span> (the stakeholder
-            updates and whether they were sent; approving stays in the war room) and{' '}
-            <span className="mono">/brain</span> (past incidents like this one, from the Company
-            second brain).
-          </li>
-          <li>
-            Your agent&apos;s Landfall tool calls show as short Landfall rows: a read becomes a
-            sparkline, a share says whether it is held for review.
-          </li>
-          <li>
-            Optional: a soft chime when an incident you are in becomes SEV1 or a vote waits on
-            you. It is off until you switch on <strong>Sound cues</strong> in{' '}
+            <strong>Sound.</strong> Optional: a soft chime when an incident you are in becomes SEV1
+            or a vote waits on you. It is off until you switch on <strong>Sound cues</strong> in{' '}
             <span className="mono">/config</span>, and plays on macOS only.
           </li>
         </ul>
-        <figure>
-          <img
-            src="/images/claude-code/edge-vote.png"
-            alt="Claude Code with the Landfall band above the prompt asking for a vote: the finding, who staged it, positions 1 of 2, and keys 5 corroborate, 6 contest, 7 read the evidence, 8 later, with the full vote card open beside the conversation"
-            width="1408"
-            height="979"
-            loading="lazy"
-          />
-          <figcaption>
-            A finding needs your position. One key records your vote as you; the card beside the conversation shows the evidence.
-          </figcaption>
-        </figure>
-        <figure>
-          <img
-            src="/images/claude-code/edge-who.png"
-            alt="The /who pane: each person in the room, where they work, and their latest contribution marked contested, staged or admitted"
-            width="1408"
-            height="979"
-            loading="lazy"
-          />
-          <figcaption>
-            Who is here, and what each person last added to the shared context.
-          </figcaption>
-        </figure>
-        <figure>
-          <img
-            src="/images/claude-code/edge-lb.png"
-            alt="The /lb pane: a load balancer with 4 of 6 healthy targets, targets by zone, and a heat map of 5xx share by minute where one target group turns red"
-            width="1408"
-            height="979"
-            loading="lazy"
-          />
-          <figcaption>
-            The load balancer board: the unhealthy targets are all in one zone.
-          </figcaption>
-        </figure>
-        <figure>
-          <img
-            src="/images/claude-code/edge-wall.png"
-            alt="The /wall pane: the room canvas as shared by the incident commander, with the 5xx error rate and its deploy marker, healthy origins, requests, logs and the topology"
-            width="1408"
-            height="979"
-            loading="lazy"
-          />
-          <figcaption>
-            The investigation wall, next to your code.
-          </figcaption>
-        </figure>
         <p>
           Your agent still gets the room&apos;s news with your next message, exactly as with the
           hooks, and while the mod is loaded Landfall&apos;s own hooks stay quiet so nothing reaches
           you twice. To skip the mod, run{' '}
           <span className="mono">LANDFALL_CLAUDE_MOD=0 landfall hooks install</span>; to remove it,
           use <span className="mono">/plugin</span> or{' '}
-          <span className="mono">landfall hooks uninstall</span>.
+          <span className="mono">landfall hooks uninstall</span>. The design behind the console is in{' '}
+          <a href="/architecture/integrations#edge-components">Integrations Architecture</a>.
         </p>
 
         <h2 id="dashboard">Your sub-investigation dashboard</h2>
