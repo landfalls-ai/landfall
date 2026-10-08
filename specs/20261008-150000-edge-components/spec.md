@@ -39,7 +39,7 @@ Numbering follows the proposal's items. Every component must draw on the termina
 - **FR-14 Stakeholder update preview** (read only): the latest drafted status update and whether it was approved and sent. No approve action outside the web app.
 - **FR-15 Company second brain** `/brain`: past incidents like this one and what fixed them.
 - **FR-16 Mobile card**: the band as a compact card with the vote buttons on the mobile surface.
-- **FR-17 Room scope in the system prompt**: while attached, one `prompt.compose` section carrying the room's pinned scope and focus (never room news).
+- **FR-17 Room scope in the conversation context**: while attached, one `prompt.context` block (refreshed when it changes) carrying the room's pinned scope and focus (never room news).
 
 ## Non-functional and guardrails (binding)
 - **NFR-1** No component changes status, severity, focus, pins or any `HUMAN_ONLY_EVENT_TYPES` event (an edge session gets 403; these stay in the web app).
