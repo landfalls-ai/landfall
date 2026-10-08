@@ -21,8 +21,7 @@
 //   --mod=<dir>             load a mod with --plugin-dir (not needed once installed)
 //   --landfall-bin=<path>   the landfall binary (same as LANDFALL_BIN)
 //   --speed=N               speed of the fast cut (default 3)
-//   --keep-room             leave the room open at the end (and a desktop
-//                           participant's `landfall join` running)
+//   --keep-room             leave the room open at the end
 //   --compose=<runDir>      rebuild a finished run's film and stop
 //   --help                  print this and stop
 //
@@ -32,21 +31,28 @@
 //
 // `edge-live` measures the edge components (specs/20261008-150000-edge-
 // components/live.md): alice in a terminal with the mod, bob on "desktop" (no
-// terminal: `landfall join` from ~/lf-live/bob/checkout-service with his own
-// XDG homes, and a .mcp.json there for a Claude desktop Code tab), carol in
-// the war room. Every `expect` step is a row in the report's latency table
-// (report.md and latency.json): appended at, seen at, latency ms.
+// terminal: ~/lf-live/bob/checkout-service with his own XDG homes, his CLI
+// signed in, and a .mcp.json for a Claude desktop Code tab; the harness writes
+// his share link to ~/lf-live/bob/link.txt and waits up to 180 s for the
+// operator's desktop session to paste it, see desktop.ts), carol in the war
+// room. Every `expect` step is a row in the report's latency table (report.md
+// and latency.json): appended at, seen at, latency ms.
+//
+// Every person's CLI is signed in as them (credentials.ts), the way
+// `landfall login` would have left it, so the mod's key 5 votes as the
+// person, not as whoever minted the link.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
 import { ensureInvestigators } from '../collab/fleet';
-import { corroborate, ensureAdmissionGate, readTimeline } from '../collab/incident';
+import { corroborate, ensureAdmissionGate, readPresence, readTimeline } from '../collab/incident';
 import type { Investigator } from '../collab/types';
 import { acquireLock, releaseLock } from '../lock';
 import { startBrowserRecording, type BrowserRecorder } from './browser';
-import { desktopJoin, endDesktopSeat, type DesktopSeat } from './desktop';
+import { writeCliCredentials } from './credentials';
+import { prepareDesktop, waitForDesktopAgent, type DesktopSeat } from './desktop';
 import { countLandfallRows } from './ledger';
 import {
   headSeqOf,
@@ -79,16 +85,20 @@ type Step =
   | { kind: 'type'; who: Who; text: string; anchor?: string }
   | { kind: 'wait'; who: Who | 'all'; timeoutMs?: number }
   | { kind: 'press'; who: Who; key: string; note: string; anchor?: string }
-  /** A participant with no terminal: mints their link and runs `landfall join`
-   * from their desktop folder with their own XDG homes (desktop.ts). */
+  /** A participant with no terminal: prepares their desktop folder and
+   * sign-in, writes their link to link.txt for the operator's desktop session
+   * to paste, and waits up to 180 s for their agent in presence (desktop.ts). */
   | { kind: 'desktop-join'; who: Who }
   /** A person stages a finding through the claims route with their own session. */
   | { kind: 'stage-claim'; who: Who; statement: string; claimClass?: string; anchor: string }
   /** carol sets the room's status through the API. */
   | { kind: 'status'; status: string; note: string; anchor: string }
   /** Wait for text in a person's pane and record the latency from `after`.
-   * `background` starts it and moves on; `settle-expects` collects it. */
-  | { kind: 'expect'; who: Who; text?: string; regex?: RegExp; timeoutMs: number; label: string; after?: ExpectAnchor; background?: boolean; snap?: boolean }
+   * `background` starts it and moves on; `settle-expects` collects it. With
+   * `changed`, what the regex matches on screen when the step starts does not
+   * count: the step waits for a different match (a NEW Beacon step, not the
+   * one already drawn). */
+  | { kind: 'expect'; who: Who; text?: string; regex?: RegExp; timeoutMs: number; label: string; after?: ExpectAnchor; background?: boolean; snap?: boolean; changed?: boolean }
   /** The last staged claim, read as carol: when its corroboration and its
    * admission reach the room (API), and when the war room's page shows it. */
   | { kind: 'expect-web'; label: string; after: string; timeoutMs: number }
@@ -244,12 +254,20 @@ const EDGE_LIVE: Story = {
       text: 'Paging @alice and @bob: CloudFront 5xx is up to about 6%, mostly eu-west-1. Alice, the edge, from your terminal. Bob, what changed, from Claude desktop.',
     },
     { kind: 'join', who: 'alice' },
-    // Verification 1: the time from the paste to the first band.
-    { kind: 'expect', who: 'alice', regex: /Landfall · /, label: "alice's first band after pasting the link", after: 'join:alice', timeoutMs: 120_000, background: true },
+    // Verification 1: the time from the paste to the room showing. A band is
+    // drawn only once there is news; what a join visibly does at once is the
+    // status line turning from "landfall: 🔴 landfall" to the room's title
+    // and head count (run pair-1791465795925's snaps), so that is the mark.
+    // It includes Claude Code's own turn: reading the link and calling
+    // join_war_room.
+    { kind: 'expect', who: 'alice', regex: /landfall: \S+ [^\n]*· \d+ here/, label: "alice's status line shows the room after pasting the link", after: 'join:alice', timeoutMs: 120_000, background: true },
     { kind: 'wait', who: 'alice' },
     { kind: 'settle-expects' },
     { kind: 'snap', who: 'alice', note: 'alice in the room' },
-    // Beacon's step line: the latest agent.step before it was seen.
+    // Beacon's step line: the next step drawn after this point, from the
+    // latest agent.step before it was seen. `changed`: the step already on the
+    // band when this starts is not the measurement (run pair-1791465795925
+    // started this after a 120 s wait and timed a line drawn 10 s earlier).
     {
       kind: 'expect',
       who: 'alice',
@@ -259,6 +277,7 @@ const EDGE_LIVE: Story = {
       timeoutMs: 180_000,
       background: true,
       snap: true,
+      changed: true,
     },
     { kind: 'type', who: 'alice', text: "Read the CloudFront 5xx error rate by edge region for the incident window from the room's signals. Short answer." },
     { kind: 'wait', who: 'alice' },
@@ -423,6 +442,12 @@ async function main(): Promise<void> {
       createWorkspace(workspace);
       const runtime = join(tmpdir(), 'lfp', String(process.pid), who);
       for (const d of [join(home, 'config'), join(home, 'state'), runtime]) mkdirSync(d, { recursive: true });
+      // Signed in as themselves, as `landfall login` would leave it. The
+      // addresses go in the session's environment too: a signed-in CLI's
+      // hooks and person reads go to LANDFALL_BASE_URL, and with none set
+      // that is the hosted Landfall, which never minted this token.
+      const instanceEnv = { LANDFALL_BASE_URL: CORE_API_BASE_URL, LANDFALL_WEB_URL: webBase };
+      log(`${who}: CLI signed in (${writeCliCredentials(join(home, 'config'), inv.accessToken, orgSlug, instanceEnv)})`);
       const mcpConfig = join(home, 'mcp.json');
       writeFileSync(
         mcpConfig,
@@ -433,6 +458,8 @@ async function main(): Promise<void> {
         `XDG_CONFIG_HOME=${join(home, 'config')}`,
         `XDG_STATE_HOME=${join(home, 'state')}`,
         `XDG_RUNTIME_DIR=${runtime}`,
+        `LANDFALL_BASE_URL=${CORE_API_BASE_URL}`,
+        `LANDFALL_WEB_URL=${webBase}`,
         'LANDFALL_LINK=',
         'LANDFALL_NOTIFY=0',
       ];
@@ -465,7 +492,16 @@ async function main(): Promise<void> {
       // A timeline anchor is read after the fact; its baseline is now.
       let baseline = -1;
       if (typeof after === 'object' && (after.baseline ?? 'now') === 'now') baseline = headSeqOf(await readRows(carol.accessToken, orgSlug, incidentId));
-      const seenAt = await waitForScreen(term, matcher(step.text, step.regex), step.timeoutMs);
+      let matches = matcher(step.text, step.regex);
+      if (step.changed && step.regex) {
+        const regex = step.regex;
+        const already = regex.exec(term.capture())?.[0];
+        matches = (screen) => {
+          const m = regex.exec(screen)?.[0];
+          return m !== undefined && m !== already;
+        };
+      }
+      const seenAt = await waitForScreen(term, matches, step.timeoutMs);
       if (seenAt !== null && step.snap) term.snap(`seen: ${step.label}`);
       let appendedAt: number | null = null;
       let anchorName = 'none';
@@ -550,15 +586,19 @@ async function main(): Promise<void> {
           const inv = byName.get(step.who);
           if (!inv) throw new Error(`no investigator named ${step.who}`);
           const link = await mintShareLink(inv, orgSlug, incidentId);
-          const seatDir = join(runDir, step.who);
-          mkdirSync(seatDir, { recursive: true });
-          const seat = await desktopJoin({ who: step.who, link, landfallBin, coreApiBase: CORE_API_BASE_URL, logPath: join(seatDir, 'landfall-join.log') });
+          const seat = prepareDesktop({ who: step.who, link, landfallBin, coreApiBase: CORE_API_BASE_URL, webBase, accessToken: inv.accessToken, orgSlug });
           desktops.push(seat);
-          measures.push(measure(`${step.who}'s landfall join says it joined`, step.who, 'landfall join started', seat.startedAt, seat.joinedAt, 20_000, seat.said.slice(0, 80) || undefined));
-          mark(step.who, `joins from the desktop: \`landfall join\` in ${seat.folder} (${seat.joinedAt !== null ? 'joined' : 'no join line yet'})`);
-          log(`${step.who}: share link ${link}`);
-          log(`${step.who}: desktop folder ${seat.folder} (open it in the Claude desktop app's Code tab; ${seat.mcpJson} runs landfall serve with the same environment)`);
+          mark(step.who, `is handed their link for the desktop: ${link} (written to ${seat.linkFile})`);
+          log(`${step.who}: open ${seat.folder} in the Claude desktop app's Code tab and paste ${link}; ${seat.mcpJson} runs landfall serve as "${seat.agentLabel}" (server ${'"'}landfall-desktop${'"'}), ${seat.settingsJson} enables it, ${seat.credentials} signs the CLI in`);
           log(`${step.who}: env ${Object.entries(seat.env).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+          log(`${step.who}: waiting up to 180 s for ${seat.agentLabel} in the room's presence`);
+          const joinedAt = await waitForDesktopAgent(
+            seat,
+            async () => (await readPresence(carol.accessToken, orgSlug, incidentId)).participants,
+            { humanActorId: inv.userId, timeoutMs: 180_000 },
+          );
+          measures.push(measure(`${step.who}'s desktop agent in the room's presence`, step.who, 'link handed over', seat.startedAt, joinedAt, 180_000, seat.agentLabel));
+          mark(step.who, joinedAt !== null ? `their desktop agent is in the room (${Math.round((joinedAt - seat.startedAt) / 1000)} s after the link was handed over)` : 'never showed in the room within 180 s; the story goes on without them');
           break;
         }
         case 'stage-claim': {
@@ -753,10 +793,11 @@ async function main(): Promise<void> {
             '## Desktop participants',
             '',
             ...desktops.flatMap((d) => [
-              `- **${d.who}**: folder \`${d.folder}\` (open it in the Claude desktop app's Code tab; \`.mcp.json\` runs \`landfall serve\` with the same environment)`,
-              `  - share link: ${d.link}`,
+              `- **${d.who}**: folder \`${d.folder}\` (open it in the Claude desktop app's Code tab; \`.mcp.json\` runs \`landfall serve\` as server \`landfall-desktop\`, enabled by \`.claude/settings.local.json\`)`,
+              `  - share link: ${d.link} (in \`${d.linkFile}\`; the operator's desktop session pastes it, the harness redeems nothing)`,
+              `  - CLI sign-in: \`${d.credentials}\``,
               `  - environment: ${Object.entries(d.env).map(([k, v]) => `\`${k}=${v}\``).join(' ')}`,
-              `  - \`landfall join\`: ${d.joinedAt !== null ? `joined in ${d.joinedAt - d.startedAt} ms` : 'never said it joined'}; log \`${d.joinLog}\`${d.said ? `; said: ${d.said.replace(/\|/g, '\\|').slice(0, 200)}` : ''}`,
+              `  - agent \`${d.agentLabel}\` in presence: ${d.joinedAt !== null ? `${Math.round((d.joinedAt - d.startedAt) / 1000)} s after the link was handed over` : 'never, within 180 s'}`,
             ]),
             '',
           ]
@@ -774,14 +815,13 @@ async function main(): Promise<void> {
       '',
     ].join('\n');
     writeFileSync(join(runDir, 'report.md'), report);
-    const desktopRecord = desktops.map((d) => ({ who: d.who, folder: d.folder, mcpJson: d.mcpJson, link: d.link, env: d.env, joinLog: d.joinLog, startedAt: d.startedAt, joinedAt: d.joinedAt }));
+    const desktopRecord = desktops.map((d) => ({ who: d.who, folder: d.folder, mcpJson: d.mcpJson, settingsJson: d.settingsJson, credentials: d.credentials, linkFile: d.linkFile, link: d.link, agentLabel: d.agentLabel, env: d.env, startedAt: d.startedAt, joinedAt: d.joinedAt }));
     writeFileSync(join(runDir, 'latency.json'), JSON.stringify({ runId, incidentId, story: storyName, measures, desktops: desktopRecord }, null, 2));
     writeFileSync(join(runDir, 'events.json'), JSON.stringify({ runId, incidentId, startedAt, browserStartedAt, cast: story.cast, events, files, measures, desktops: desktopRecord }, null, 2));
     process.stdout.write(`\n${report}\nreport: ${join(runDir, 'report.md')}\n`);
   } finally {
     if (camera) await camera.stop().catch(() => null);
     for (const p of Object.values(people)) p.term.stop();
-    for (const d of desktops) log(endDesktopSeat(d, args.includes('--keep-room')));
     // A run that stopped part way still keeps what it measured.
     if (measures.length && !existsSync(join(runDir, 'latency.json'))) {
       writeFileSync(join(runDir, 'latency.json'), JSON.stringify({ runId, incidentId, story: storyName, partial: true, measures }, null, 2));

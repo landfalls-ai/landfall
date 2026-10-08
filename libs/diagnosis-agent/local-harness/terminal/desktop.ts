@@ -1,36 +1,60 @@
 // terminal/desktop.ts — a participant who works in the Claude desktop app.
 //
-// No terminal is started for them. The harness does what their machine would:
-// `landfall join <link>` with their own XDG homes, from the folder they work
-// in, so their room daemon attaches that folder; and a `.mcp.json` in the
-// folder, so a Code tab session the operator opens there has the room's agent
-// tools (`landfall serve`, same environment). The folder lives under $HOME
-// rather than the run directory because a person opens it from the desktop
-// app, and it outlives the run.
-import { spawn, type ChildProcess } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+// No terminal is started for them, and the harness does NOT join for them. A
+// share link is single-use: `landfall join <link>` from the harness redeemed
+// it, so the desktop session's own join got HTTP 410 (live run, 2026-10-08).
+// The harness prepares the person's machine and hands the link to the
+// operator, who pastes it into a Code tab opened on the folder; the story
+// waits until that agent shows in the room's presence.
+//
+// What it prepares, under $HOME/lf-live/<who> (it outlives the run: a person
+// opens the folder from the desktop app):
+//   - the folder (a small git checkout) and its `.mcp.json`, whose server is
+//     named `landfall-desktop`: a user-scope `landfall` server (pointed at
+//     production) would otherwise shadow it;
+//   - `.claude/settings.local.json`, enabling that project server without a
+//     prompt;
+//   - the person's CLI sign-in (credentials.ts) in their own XDG config home,
+//     so `landfall vote` and `/wall` act as them;
+//   - `link.txt`, the share link to paste.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { writeCliCredentials } from './credentials';
 import { sleep } from './measure';
 import { createWorkspace } from './workspace';
+
+/** The project MCP server's name in the folder's `.mcp.json`. */
+export const DESKTOP_MCP_SERVER = 'landfall-desktop';
 
 export interface DesktopSeat {
   who: string;
   home: string;
   folder: string;
   mcpJson: string;
+  settingsJson: string;
+  credentials: string;
+  linkFile: string;
   link: string;
+  agentLabel: string;
   env: Record<string, string>;
-  joinLog: string;
-  proc: ChildProcess | null;
-  /** When `landfall join` was started and when it said it had joined (null: never). */
+  /** When the link was handed over, and when the person's agent first showed
+   * in the room's presence (null: it never did). */
   startedAt: number;
   joinedAt: number | null;
-  /** The first lines `landfall join` printed. */
-  said: string;
 }
 
-export function desktopEnv(who: string, coreApiBase: string): { home: string; folder: string; env: Record<string, string> } {
+/** A presence participant, as GET …/edge/presence lists it. */
+export interface PresenceParticipant {
+  humanActorId?: string;
+  agentInstanceId?: string;
+  edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: string;
+  status?: string;
+}
+
+export function desktopEnv(who: string, coreApiBase: string, webBase?: string): { home: string; folder: string; env: Record<string, string> } {
   const home = join(homedir(), 'lf-live', who);
   const folder = join(home, 'checkout-service');
   return {
@@ -42,78 +66,76 @@ export function desktopEnv(who: string, coreApiBase: string): { home: string; fo
       // Short: macOS caps a Unix socket path at 104 bytes.
       XDG_RUNTIME_DIR: join('/tmp', 'lfl', who),
       LANDFALL_BASE_URL: coreApiBase,
+      ...(webBase ? { LANDFALL_WEB_URL: webBase } : {}),
       LANDFALL_AGENT_LABEL: `${who}-claude-desktop`,
     },
   };
 }
 
-/** Prepare the folder, write its `.mcp.json`, and run `landfall join <link>`
- * there. Waits up to `waitMs` for the join to say it joined (or to exit 0: a
- * CLI whose join hands the room to the daemon and returns). */
-export async function desktopJoin(opts: { who: string; link: string; landfallBin: string; coreApiBase: string; logPath: string; waitMs?: number }): Promise<DesktopSeat> {
-  const { home, folder, env } = desktopEnv(opts.who, opts.coreApiBase);
+/** Prepare the person's folder, sign-in and link, and write the link where the
+ * operator finds it. Joins nothing. */
+export function prepareDesktop(opts: {
+  who: string;
+  link: string;
+  landfallBin: string;
+  coreApiBase: string;
+  webBase?: string;
+  accessToken: string;
+  orgSlug: string;
+}): DesktopSeat {
+  const { home, folder, env } = desktopEnv(opts.who, opts.coreApiBase, opts.webBase);
   for (const d of [env.XDG_CONFIG_HOME, env.XDG_STATE_HOME, env.XDG_RUNTIME_DIR]) mkdirSync(d, { recursive: true });
   // The folder is the person's; it survives runs. Make it once.
   if (!existsSync(join(folder, '.git'))) createWorkspace(folder);
   const mcpJson = join(folder, '.mcp.json');
-  writeFileSync(mcpJson, `${JSON.stringify({ mcpServers: { landfall: { command: opts.landfallBin, args: ['serve'], env } } }, null, 2)}\n`);
-
-  const out = openSync(opts.logPath, 'a');
-  const startedAt = Date.now();
-  const proc = spawn(opts.landfallBin, ['join', opts.link], {
-    cwd: folder,
-    env: { ...process.env, ...env, LANDFALL_LINK: '', LANDFALL_NOTIFY: '0' },
-    stdio: ['ignore', out, out],
-    detached: true,
-  });
-  closeSync(out);
-  let exited: number | null | undefined;
-  proc.on('exit', (code) => {
-    exited = code;
-  });
-
-  const deadline = Date.now() + (opts.waitMs ?? 20_000);
-  let joinedAt: number | null = null;
-  while (Date.now() < deadline) {
-    const said = existsSync(opts.logPath) ? readFileSync(opts.logPath, 'utf8') : '';
-    if (/joined|attached/i.test(said)) {
-      joinedAt = Date.now();
-      break;
-    }
-    if (exited !== undefined) {
-      if (exited === 0) joinedAt = Date.now();
-      break;
-    }
-    await sleep(200);
-  }
-  const said = existsSync(opts.logPath) ? readFileSync(opts.logPath, 'utf8').split('\n').slice(0, 6).join(' / ').trim() : '';
+  writeFileSync(mcpJson, `${JSON.stringify({ mcpServers: { [DESKTOP_MCP_SERVER]: { command: opts.landfallBin, args: ['serve'], env } } }, null, 2)}\n`);
+  mkdirSync(join(folder, '.claude'), { recursive: true });
+  const settingsJson = join(folder, '.claude', 'settings.local.json');
+  writeFileSync(settingsJson, `${JSON.stringify({ enableAllProjectMcpServers: true, enabledMcpjsonServers: [DESKTOP_MCP_SERVER] }, null, 2)}\n`);
+  const credentials = writeCliCredentials(env.XDG_CONFIG_HOME, opts.accessToken, opts.orgSlug, env);
+  const linkFile = join(home, 'link.txt');
+  writeFileSync(linkFile, `${opts.link}\n`);
   return {
     who: opts.who,
     home,
     folder,
     mcpJson,
+    settingsJson,
+    credentials,
+    linkFile,
     link: opts.link,
+    agentLabel: env.LANDFALL_AGENT_LABEL,
     env,
-    joinLog: opts.logPath,
-    proc: exited === undefined ? proc : null,
-    startedAt,
-    joinedAt,
-    said,
+    startedAt: Date.now(),
+    joinedAt: null,
   };
 }
 
-/** End the seat: `landfall join` leaves the room on SIGTERM. With `keep`, the
- * process is left running for the operator's desktop session. */
-export function endDesktopSeat(seat: DesktopSeat, keep: boolean): string {
-  if (!seat.proc || seat.proc.pid === undefined) return `${seat.who}: landfall join already exited`;
-  if (keep) {
-    seat.proc.unref();
-    return `${seat.who}: landfall join left running (pid ${seat.proc.pid}; \`kill ${seat.proc.pid}\` leaves the room)`;
+/** Is this participant the desktop person's agent, here? Matched by the agent
+ * label the folder's `.mcp.json` gives `landfall serve`, or by the person's id
+ * on an agent row. */
+export function isDesktopAgent(p: PresenceParticipant, seat: Pick<DesktopSeat, 'agentLabel'>, humanActorId?: string): boolean {
+  if (/^(left|gone|disconnected|offline)$/i.test(p.status ?? '')) return false;
+  if (p.edgeAgentLabel === seat.agentLabel) return true;
+  const agentRow = (p.kind ?? '').toLowerCase() === 'agent' || (!!p.agentInstanceId && !p.agentInstanceId.startsWith('web:'));
+  return !!humanActorId && p.humanActorId === humanActorId && agentRow;
+}
+
+/** Wait until the person's agent shows in the room's presence; when it first
+ * did, or null after `timeoutMs`. */
+export async function waitForDesktopAgent(
+  seat: DesktopSeat,
+  readPresence: () => Promise<PresenceParticipant[]>,
+  opts: { humanActorId?: string; timeoutMs?: number; everyMs?: number } = {},
+): Promise<number | null> {
+  const deadline = Date.now() + (opts.timeoutMs ?? 180_000);
+  while (Date.now() < deadline) {
+    const participants = await readPresence().catch(() => [] as PresenceParticipant[]);
+    if (participants.some((p) => isDesktopAgent(p, seat, opts.humanActorId))) {
+      seat.joinedAt = Date.now();
+      return seat.joinedAt;
+    }
+    await sleep(opts.everyMs ?? 1000);
   }
-  try {
-    process.kill(seat.proc.pid, 'SIGTERM');
-  } catch {
-    /* already gone */
-  }
-  return `${seat.who}: landfall join stopped (pid ${seat.proc.pid})`;
+  return null;
 }
