@@ -10,6 +10,16 @@ import { resolve } from 'node:path';
 
 const r = (p: string): string => resolve(__dirname, p);
 
+/**
+ * Which frame this run builds (specs/20261008-150000-edge-components FR-10). One frame
+ * per run, because each document must be ONE inlined chunk (`inlineDynamicImports`),
+ * which Rollup allows only for a single input. `scripts/build-mcp-app.mjs` runs this
+ * config once per frame and folds each output into its own generated constant.
+ */
+const FRAMES: Record<string, string> = { canvas: 'index.html', incidents: 'incidents.html', room: 'room.html' };
+const frame = process.env.MCP_APP_FRAME ?? 'canvas';
+if (!FRAMES[frame]) throw new Error(`vite.mcp-app.config: unknown MCP_APP_FRAME "${frame}"`);
+
 export default defineConfig({
   plugins: [react()],
   // The entry document lives beside the renderers it mounts, so the root is that
@@ -32,7 +42,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   build: {
-    outDir: r('dist/mcp-app'),
+    outDir: r(`dist/mcp-app/${frame}`),
     emptyOutDir: true,
     // FR-002: no external origin, at all. An 11.5 KB inline SVG in the design system
     // sits above Vite's 4096-byte default and would otherwise emit as a SEPARATE FILE,
@@ -47,6 +57,7 @@ export default defineConfig({
     modulePreload: false,
     // One chunk, so the inliner has one script to fold in.
     rollupOptions: {
+      input: r(`../../libs/warroom-ui/src/mcp-app/${FRAMES[frame]}`),
       output: { inlineDynamicImports: true, entryFileNames: 'app.js', assetFileNames: 'app.[ext]' },
     },
     // Loud rather than silent: the size assertion lives in the drift test, but a

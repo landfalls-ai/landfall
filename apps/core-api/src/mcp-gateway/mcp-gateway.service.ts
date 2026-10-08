@@ -40,9 +40,13 @@ import {
   type SessionScope,
   type ToolResult,
   MCP_APP_MIME,
+  UI_CANVAS_URI,
   UI_EXTENSION_KEY,
+  UI_INCIDENTS_URI,
   UI_RESOURCES,
+  UI_ROOM_URI,
   uiResourceFor,
+  type ToolDescriptor,
 } from '@landfall/mcp-gateway';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -53,9 +57,12 @@ import {
   ReadResourceRequestSchema,
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
+  McpError,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_APP_CANVAS_HTML } from './mcp-app-canvas.generated';
+import { MCP_APP_INCIDENTS_HTML } from './mcp-app-incidents.generated';
+import { MCP_APP_ROOM_HTML } from './mcp-app-room.generated';
 import { McpIncidentReader } from './incident-reader';
 import { getBrainPrompt, listBrainPrompts } from './brain-prompts';
 import { buildResourceUrl, normalizeResource } from './oauth-provider';
@@ -68,6 +75,69 @@ import { buildResourceUrl, normalizeResource } from './oauth-provider';
  */
 export function connectorRefused(): UnauthorizedException {
   return new UnauthorizedException({ error: 'unauthorized' });
+}
+
+/**
+ * One document per `ui://` URI (specs/20261008-150000-edge-components, review finding
+ * 4). Until that feature every URI was answered with the canvas, which was harmless
+ * while only one existed and would have drawn the wrong frame the day a second did.
+ * Each value is a generated, self-contained build of that frame alone.
+ */
+export const UI_DOCUMENTS: Readonly<Record<string, string>> = Object.freeze({
+  [UI_CANVAS_URI]: MCP_APP_CANVAS_HTML,
+  [UI_INCIDENTS_URI]: MCP_APP_INCIDENTS_HTML,
+  [UI_ROOM_URI]: MCP_APP_ROOM_HTML,
+});
+
+/** The JSON-RPC error code MCP specifies for a resource that does not exist. */
+export const RESOURCE_NOT_FOUND = -32002;
+
+/**
+ * `resources/read`, as a pure function of the URI and the session's scopes.
+ *
+ * "Not served here" and "not permitted" are the same answer, so the response never
+ * tells an unentitled caller what exists. The answer is MCP's own resource-not-found
+ * error rather than a thrown plain `Error`, which the SDK would have reported as an
+ * internal error (-32603) with the message as its only clue.
+ */
+export function readUiResource(
+  uri: string,
+  scopes: readonly McpScopeName[],
+): { contents: Array<{ uri: string; mimeType: string; text: string }> } {
+  const descriptor = scopes.includes('mcp:read') ? uiResourceFor(uri) : undefined;
+  const text = descriptor ? UI_DOCUMENTS[descriptor.uri] : undefined;
+  if (!descriptor || text === undefined) {
+    throw new McpError(RESOURCE_NOT_FOUND, 'Resource not found', { uri: uri.slice(0, 200) });
+  }
+  return { contents: [{ uri: descriptor.uri, mimeType: descriptor.mimeType, text }] };
+}
+
+/**
+ * One `tools/list` entry. Built field by field, so a descriptor field not named here
+ * never reaches the wire, which is how a correct-looking `uiResourceUri` would
+ * otherwise have been silently dropped.
+ */
+export function toolListEntry(t: ToolDescriptor): Record<string, unknown> {
+  return {
+    name: t.name,
+    description: t.description,
+    inputSchema: t.inputSchema,
+    // MCP's own annotation shape — required by the Connectors Directory
+    // submission review ("every tool must include a title plus the
+    // applicable readOnlyHint or destructiveHint"). `acknowledge_incident`
+    // is the one non-read-only capability, and it is explicitly
+    // non-destructive: it appends one attributed event and changes
+    // nothing else — never a delete, overwrite, or side effect elsewhere.
+    annotations: {
+      title: t.title,
+      readOnlyHint: t.readOnly,
+      ...(t.readOnly ? {} : { destructiveHint: false }),
+    },
+    // 20260921-160000: the UI resource that renders this tool's result, for a
+    // host that implements the extension (three tools since
+    // specs/20261008-150000-edge-components FR-10).
+    ...(t.uiResourceUri ? { _meta: { ui: { resourceUri: t.uiResourceUri } } } : {}),
+  };
 }
 
 @Injectable()
@@ -296,49 +366,19 @@ export class McpGatewayService {
     );
 
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: catalogFor(scope.scopes, { chatgptCompat }).map((t) => ({
-        name: t.name,
-        description: t.description,
-        inputSchema: t.inputSchema,
-        // MCP's own annotation shape — required by the Connectors Directory
-        // submission review ("every tool must include a title plus the
-        // applicable readOnlyHint or destructiveHint"). `acknowledge_incident`
-        // is the one non-read-only capability, and it is explicitly
-        // non-destructive: it appends one attributed event and changes
-        // nothing else — never a delete, overwrite, or side effect elsewhere.
-        annotations: {
-          title: t.title,
-          readOnlyHint: t.readOnly,
-          ...(t.readOnly ? {} : { destructiveHint: false }),
-        },
-        // 20260921-160000: the UI resource that renders this tool's result, for a
-        // host that implements the extension. This mapping builds each tool literal
-        // field by field, so a descriptor field not named here never reaches the
-        // wire — which is how a correct-looking `uiResourceUri` on the descriptor
-        // would otherwise have been silently dropped.
-        ...(t.uiResourceUri ? { _meta: { ui: { resourceUri: t.uiResourceUri } } } : {}),
-      })),
+      tools: catalogFor(scope.scopes, { chatgptCompat }).map(toolListEntry),
     }));
 
-    // 20260921-160000 (MCP Apps): the UI resource. Gated on the same read scope
-    // every tool requires. The document carries NO tenant data — it is a static
-    // renderer, and the incident's widgets arrive separately in the tool result —
-    // but the gate is here anyway so that embedding data later cannot quietly
-    // become an ungated path.
-    const mayReadResources = (): boolean => scope.scopes.includes('mcp:read');
+    // 20260921-160000 (MCP Apps): the UI resources. Gated on the same read scope
+    // every tool requires. The documents carry NO tenant data: each is a static
+    // renderer, and the data arrives separately in the tool result. The gate is here
+    // anyway so that embedding data later cannot quietly become an ungated path.
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-      resources: mayReadResources() ? UI_RESOURCES.map((r) => ({ ...r })) : [],
+      resources: scope.scopes.includes('mcp:read') ? UI_RESOURCES.map((r) => ({ ...r })) : [],
     }));
-    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-      const uri = String((request.params as { uri?: unknown } | undefined)?.uri ?? '');
-      const descriptor = mayReadResources() ? uiResourceFor(uri) : undefined;
-      if (!descriptor) {
-        // Same answer for "not served here" and "not permitted", so the response
-        // never tells an unentitled caller what exists.
-        throw new Error(`resource not found: ${uri}`);
-      }
-      return { contents: [{ uri: descriptor.uri, mimeType: descriptor.mimeType, text: MCP_APP_CANVAS_HTML }] };
-    });
+    server.setRequestHandler(ReadResourceRequestSchema, async (request) =>
+      readUiResource(String((request.params as { uri?: unknown } | undefined)?.uri ?? ''), scope.scopes),
+    );
 
     // specs/20261002-second-brain-vault (FR-014): three of the brain's skills
     // as prompts, for clients that support prompts. Static text, gated like
@@ -358,6 +398,9 @@ export class McpGatewayService {
       const args = request.params?.arguments;
       const result: ToolResult = await dispatchTool(name, args, scope, this.reader, {
         chatgptCompat,
+        // specs/20261008-150000-edge-components (FR-10): the web origin a frame may
+        // build a link to the organization's incidents page from.
+        webBaseUrl: this.config.webBaseUrl,
       });
       await this.safeAudit({
         tenantId: scope.tenantId,

@@ -49,7 +49,6 @@
       "executor": "nx:run-commands",
       "options": {
         "commands": [
-          "vite build --config vite.mcp-app.config.ts",
           "node scripts/build-mcp-app.mjs"
         ],
         "parallel": false,
