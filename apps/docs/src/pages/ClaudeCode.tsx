@@ -238,14 +238,14 @@ export function ClaudeCode(): React.ReactElement {
         <figure>
           <img
             src="/images/claude-code/mod-band.png"
-            alt="Claude Code with the Landfall band above the prompt: the room name, 1 new, the incident commander's message to alice, and the keys 1 catch up, 2 show the room, 3 later, with the same message as a toast in the top right"
-            width="1010"
-            height="764"
+            alt="The Landfall band above the prompt in a terminal: Landfall 168 with a vote waiting 4m 10s and bob's agent's finding, the keys 5 corroborate, 6 contest, 7 read the evidence and 8 later, the latest result, finding admitted, and the keys 1 catch up, 2 go to the console and 3 later"
+            width="662"
+            height="160"
             loading="lazy"
           />
           <figcaption>
-            Alice is not typing. The incident commander&apos;s message reaches her screen as a band
-            and a toast, with the keys to act on it; her agent hears it with her next message.
+            A vote waiting on you sits in the band above the prompt, with the keys to act on it. The
+            line under Beacon&apos;s step says what the room did last.
           </figcaption>
         </figure>
         <figure>
@@ -420,8 +420,8 @@ export function ClaudeCode(): React.ReactElement {
         <h3 id="console-signin">Sign in and pick an incident</h3>
         <p>
           In a folder that is already in a room, <span className="mono">/landfall</span> opens on
-          Home. In any other folder it opens on Incidents. If you are not signed in, Incidents is a
-          sign-in page. <strong>s</strong> runs <span className="mono">landfall login</span>, the
+          Home. In any other folder it opens on Incidents. If you are not signed in, the console
+          shows a sign-in page first. <strong>s</strong> runs <span className="mono">landfall login</span>, the
           CLI&apos;s own browser sign-in; the mod never opens a browser itself. The console waits
           with a link and a clock, <strong>x</strong> cancels, and when the browser finishes the
           same pane becomes the incident picker. You do not run <span className="mono">/landfall</span>{' '}
@@ -430,13 +430,13 @@ export function ClaudeCode(): React.ReactElement {
         <figure>
           <img
             src="/images/claude-code/console-signin-terminal.webp"
-            alt="The Landfall console in a terminal, signed out: the Incidents tab is active, the header says not signed in, and the page says Sign in to Landfall, with the key s: sign in with your browser"
+            alt="The Landfall console in a terminal, signed out: Home is active, the header says Landfall not signed in, and the page says Sign in to Landfall, with the key s: sign in with your browser"
             width="1349"
             height="260"
             loading="lazy"
           />
           <figcaption>
-            Signed out, the Incidents tab offers one thing: sign in with your browser.
+            Signed out, the console opens on Home and offers one thing: sign in with your browser.
           </figcaption>
         </figure>
         <p>
@@ -475,14 +475,14 @@ export function ClaudeCode(): React.ReactElement {
         <figure>
           <img
             src="/images/claude-code/console-joined-toast.webp"
-            alt="A terminal after joining an incident: a toast at the top reads Joined Landfall 168, shared context added, 2 established, 3 open, and the console has switched to Home"
+            alt="A terminal after joining an incident: three toasts stacked in the left column, a mention from carol and a vote request from bob's agent, and at the bottom the one that reads Joined Landfall 168, shared context added, 2 established, 3 open; the console on the right has switched to Home"
             width="1349"
             height="340"
             loading="lazy"
           />
           <figcaption>
-            Joined. The toast at the top says what was added to your conversation. The two toasts
-            below it are the room&apos;s own: a mention and a vote request.
+            Joined. The bottom toast says what was added to your conversation. The two above it are
+            the room&apos;s own: a mention and a vote request.
           </figcaption>
         </figure>
         <p>
@@ -521,14 +521,14 @@ export function ClaudeCode(): React.ReactElement {
         <figure>
           <img
             src="/images/claude-code/console-context-desktop.webp"
-            alt="The Context tab in the Claude desktop app: the shared context with an Add the shared context to my conversation button, then the artifact list, each file with an Add to my context button and a preview of runbook.md"
+            alt="The Context tab in the Claude desktop app: the shared context with its Add the shared context to my conversation button, and the top of the artifact list below it"
             width="962"
             height="1560"
             loading="lazy"
           />
           <figcaption>
-            On desktop the same two blocks carry buttons: one adds the shared context, and each file
-            has its own Add to my context.
+            On desktop the shared context has one button that adds it to your conversation. Each
+            artifact below it has its own Add to my context button.
           </figcaption>
         </figure>
 
@@ -563,7 +563,7 @@ export function ClaudeCode(): React.ReactElement {
         <figure>
           <img
             src="/images/claude-code/console-wall-picker-desktop.webp"
-            alt="The Wall tab in the Claude desktop app: a dashboard picker reading Shared wall, alice 2, bob, carol 1, mine 2, and under it the room's canvas with the 5xx error rate and its deploy marker, healthy origins, requests per minute, logs and the topology"
+            alt="The Wall tab in the Claude desktop app: a dashboard picker reading Shared wall, alice 2, bob, carol 1, mine 2, and under it the room's canvas with the 5xx error rate and its deploy marker, healthy origins, requests per minute, logs, and the top of the topology"
             width="962"
             height="1560"
             loading="lazy"
