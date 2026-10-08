@@ -36,9 +36,24 @@ export {
 } from './tools';
 
 export { dispatchTool } from './mapping';
-// 20260921-160000 (MCP Apps): the one UI resource this connector serves.
+// specs/20261008-150000-edge-components (FR-10): the pure fold behind `get_room`.
+export {
+  buildRoomView,
+  clipRoomText,
+  ROOM_CLAIMS_MAX,
+  ROOM_PEOPLE_MAX,
+  ROOM_TIMELINE_MAX,
+  ROOM_TEXT_MAX,
+  type RoomInput,
+  type RoomPersonInput,
+} from './room';
+// 20260921-160000 (MCP Apps): the UI resources this connector serves (three since
+// specs/20261008-150000-edge-components FR-10).
 export {
   UI_CANVAS_URI,
+  UI_INCIDENTS_URI,
+  UI_ROOM_URI,
+  UI_META_KEYS,
   MCP_APP_MIME,
   UI_EXTENSION_KEY,
   UI_RESOURCES,
