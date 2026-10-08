@@ -589,7 +589,7 @@ async function main(): Promise<void> {
           const seat = prepareDesktop({ who: step.who, link, landfallBin, coreApiBase: CORE_API_BASE_URL, webBase, accessToken: inv.accessToken, orgSlug });
           desktops.push(seat);
           mark(step.who, `is handed their link for the desktop: ${link} (written to ${seat.linkFile})`);
-          log(`${step.who}: open ${seat.folder} in the Claude desktop app's Code tab and paste ${link}; ${seat.mcpJson} runs landfall serve as "${seat.agentLabel}" (server ${'"'}landfall-desktop${'"'}), ${seat.settingsJson} enables it, ${seat.credentials} signs the CLI in`);
+          log(`${step.who}: open ${seat.folder} in the Claude desktop app's Code tab and paste ${link}; ${seat.mcpJson} runs landfall serve as "${seat.agentLabel}" (server ${'"'}landfall${'"'}), ${seat.settingsJson} enables it, ${seat.credentials} signs the CLI in`);
           log(`${step.who}: env ${Object.entries(seat.env).map(([k, v]) => `${k}=${v}`).join(' ')}`);
           log(`${step.who}: waiting up to 180 s for ${seat.agentLabel} in the room's presence`);
           const joinedAt = await waitForDesktopAgent(
@@ -793,7 +793,7 @@ async function main(): Promise<void> {
             '## Desktop participants',
             '',
             ...desktops.flatMap((d) => [
-              `- **${d.who}**: folder \`${d.folder}\` (open it in the Claude desktop app's Code tab; \`.mcp.json\` runs \`landfall serve\` as server \`landfall-desktop\`, enabled by \`.claude/settings.local.json\`)`,
+              `- **${d.who}**: folder \`${d.folder}\` (open it in the Claude desktop app's Code tab; \`.mcp.json\` runs \`landfall serve\` as server \`landfall\`, enabled by \`.claude/settings.local.json\`)`,
               `  - share link: ${d.link} (in \`${d.linkFile}\`; the operator's desktop session pastes it, the harness redeems nothing)`,
               `  - CLI sign-in: \`${d.credentials}\``,
               `  - environment: ${Object.entries(d.env).map(([k, v]) => `\`${k}=${v}\``).join(' ')}`,

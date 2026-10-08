@@ -10,7 +10,8 @@
 // What it prepares, under $HOME/lf-live/<who> (it outlives the run: a person
 // opens the folder from the desktop app):
 //   - the folder (a small git checkout) and its `.mcp.json`, whose server is
-//     named `landfall-desktop`: a user-scope `landfall` server (pointed at
+//     named `landfall`, and enabled in the folder's settings.local.json: an
+//     approved project server overrides a user-scope `landfall` server (pointed at
 //     production) would otherwise shadow it;
 //   - `.claude/settings.local.json`, enabling that project server without a
 //     prompt;
@@ -25,7 +26,7 @@ import { sleep } from './measure';
 import { createWorkspace } from './workspace';
 
 /** The project MCP server's name in the folder's `.mcp.json`. */
-export const DESKTOP_MCP_SERVER = 'landfall-desktop';
+export const DESKTOP_MCP_SERVER = 'landfall';
 
 export interface DesktopSeat {
   who: string;
