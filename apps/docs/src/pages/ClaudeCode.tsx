@@ -287,6 +287,113 @@ export function ClaudeCode(): React.ReactElement {
             status line turns green within seconds, with a toast to say so.
           </figcaption>
         </figure>
+        <h3 id="room-components">More of the room, without leaving your session</h3>
+        <p>
+          The mod also brings these into Claude Code. Every one draws in the terminal and, in
+          the Code tab of the Claude desktop app, as native cards and buttons. A key or a button
+          only ever drafts a prompt for you or runs a <span className="mono">landfall</span>{' '}
+          command; nothing starts a turn, and nothing changes the incident&apos;s status,
+          severity or focus, which stay in the war room.
+        </p>
+        <ul>
+          <li>
+            <strong>Your vote, when the room needs it.</strong> When a teammate stages a finding
+            that needs your position, the band shows it with who staged it, how many positions it
+            has and how long it has left: <strong>5</strong> corroborate,{' '}
+            <strong>6</strong> contest (with a reason), <strong>7</strong> read the evidence,{' '}
+            <strong>8</strong> later. Your vote is recorded as you, never as your agent, and you
+            are never asked to vote on your own finding. <span className="mono">/vote</span> opens
+            the full card.
+          </li>
+          <li>
+            <strong>Beacon&apos;s progress.</strong> While Beacon investigates, one line above the
+            prompt says which step it is on; when it concludes, <strong>9</strong> drafts a prompt
+            to read its conclusion.
+          </li>
+          <li>
+            <span className="mono">/incidents</span> lists your organization&apos;s open
+            incidents, the rooms you are in first, and joins one from your session with Enter.
+          </li>
+          <li>
+            <span className="mono">/who</span> shows everyone in the room, where they work, and
+            the latest thing each person added to the shared context with where it stands
+            (staged, admitted, contested). Press one to quote it into your prompt.
+          </li>
+          <li>
+            <span className="mono">/wall</span> mirrors the room&apos;s canvas in the arrangement
+            the incident commander shared, drawn from data read as you.
+          </li>
+          <li>
+            <span className="mono">/lb</span> reads the load balancers in the room&apos;s AWS
+            connection: targets by zone with their health, and a minute-by-minute 5xx heat map
+            per target group. <strong>s</strong> shares the view as a chart in the room.
+          </li>
+          <li>
+            <span className="mono">/timeline</span>, <span className="mono">/topology</span>,{' '}
+            <span className="mono">/lines</span> (claim a line of investigation so two people do
+            not chase the same lead), <span className="mono">/comms</span> (the stakeholder
+            updates and whether they were sent; approving stays in the war room) and{' '}
+            <span className="mono">/brain</span> (past incidents like this one, from the Company
+            second brain).
+          </li>
+          <li>
+            Your agent&apos;s Landfall tool calls show as short Landfall rows: a read becomes a
+            sparkline, a share says whether it is held for review.
+          </li>
+          <li>
+            Optional: a soft chime when an incident you are in becomes SEV1 or a vote waits on
+            you. It is off until you switch on <strong>Sound cues</strong> in{' '}
+            <span className="mono">/config</span>, and plays on macOS only.
+          </li>
+        </ul>
+        <figure>
+          <img
+            src="/images/claude-code/edge-vote.png"
+            alt="Claude Code with the Landfall band above the prompt asking for a vote: the finding, who staged it, positions 1 of 2, and keys 5 corroborate, 6 contest, 7 read the evidence, 8 later, with the full vote card open beside the conversation"
+            width="1408"
+            height="979"
+            loading="lazy"
+          />
+          <figcaption>
+            A finding needs your position. One key records your vote as you; the card beside the conversation shows the evidence.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/claude-code/edge-who.png"
+            alt="The /who pane: each person in the room, where they work, and their latest contribution marked contested, staged or admitted"
+            width="1408"
+            height="979"
+            loading="lazy"
+          />
+          <figcaption>
+            Who is here, and what each person last added to the shared context.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/claude-code/edge-lb.png"
+            alt="The /lb pane: a load balancer with 4 of 6 healthy targets, targets by zone, and a heat map of 5xx share by minute where one target group turns red"
+            width="1408"
+            height="979"
+            loading="lazy"
+          />
+          <figcaption>
+            The load balancer board: the unhealthy targets are all in one zone.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/claude-code/edge-wall.png"
+            alt="The /wall pane: the room canvas as shared by the incident commander, with the 5xx error rate and its deploy marker, healthy origins, requests, logs and the topology"
+            width="1408"
+            height="979"
+            loading="lazy"
+          />
+          <figcaption>
+            The investigation wall, next to your code.
+          </figcaption>
+        </figure>
         <p>
           Your agent still gets the room&apos;s news with your next message, exactly as with the
           hooks, and while the mod is loaded Landfall&apos;s own hooks stay quiet so nothing reaches
