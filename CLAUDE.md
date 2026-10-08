@@ -24,7 +24,7 @@ the sandbox console exception, and the Edge panel checks. Production's web addre
 stays an allowed origin). The API's public address is still `api-dev.landfalls.ai`: renaming it
 breaks every connected assistant, so it waits for the operator's word.
 
-**Shipped 2026-10-06 (PRs #2345 and the chart follow-up, landfall-cli #38 to #43, CLI v0.9.5):** the Landfall mod for
+**Shipped 2026-10-06 (PRs #2345 and the chart follow-up, landfall-cli #38 to #44, CLI v0.9.6):** the Landfall mod for
 Claude Code 2.1.287+, `specs/20261006-claude-code-mods/`. `landfall hooks install` also installs
 `landfall@landfall`, which shows the room above the prompt while the person is not typing (band with
 keys 1 catch up, 2 show the room, 3 later; a toast for an @-mention; `/room`) and never takes a turn;
@@ -35,7 +35,10 @@ agent's metric read the band offers `Chart ready: <metric> · 4: add it to the r
 `landfall chart` (the room daemon's `query` op, then the workspace spool), with no turn and no
 dialog; a band button's `$.mcp.call` never raises `tool.check`, so it would always ask. Agents chart
 with `share_with_room` `fromQuery`. Recorded again as an AWS incident with three responders, Beacon
-and a commander (`verification-aws-trio.md`, 7 widgets). Still owed by the
+and a commander (`verification-aws-trio.md`, 7 widgets). Since v0.9.6 (2026-10-07) the mod also
+shows the room at a glance: status, severity, who is here and Beacon in the status line, the others
+and where they work under the prompt, everyone with their agents in `/room`
+(`verification-room-glance.md`). Still owed by the
 operator: **rotate `HOMEBREW_TAP_TOKEN`** (expired, 401; the v0.9.x casks were written by hand), a
 Desktop-app check, and Claude Code 2.1.287+ on this Mac.
 

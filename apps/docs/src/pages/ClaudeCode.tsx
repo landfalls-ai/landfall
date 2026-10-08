@@ -220,8 +220,19 @@ export function ClaudeCode(): React.ReactElement {
             no further prompt. Your agent can do the same when you ask it to chart something.
           </li>
           <li>
-            The room&apos;s status line is pinned under the prompt, and{' '}
-            <span className="mono">/room</span> lists everything new without a model call.
+            The <strong>status line</strong> says how the incident stands: the room, its status
+            and severity, how many people are here, whether Beacon is investigating, and what you
+            have not seen. The dot turns yellow once the incident is mitigated and green once it is
+            resolved, and a toast tells you when the status changes or Beacon finishes.
+          </li>
+          <li>
+            The line <strong>under the prompt</strong> names the others who are here and where
+            they are working (the war room, Claude Code, Codex), while you are not typing.
+          </li>
+          <li>
+            <span className="mono">/room</span> (or <strong>2</strong>) opens the room at a glance
+            without a model call: the status, the leading theory, everyone in the room with their
+            agents and what each agent is doing, then everything new.
           </li>
         </ul>
         <figure>
@@ -248,6 +259,32 @@ export function ClaudeCode(): React.ReactElement {
           <figcaption>
             The agent read a metric from the room, so the band offers it as a chart. One key puts it
             on your dashboard in the room; a toast says it landed.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/claude-code/mod-room-pane.png"
+            alt="Claude Code with the room pane open beside the conversation: the room's status (open, Beacon investigating), the leading theory, In the room (4 here) listing each person with their Claude Code agent and what it is doing and the incident commander in the war room, then the news"
+            width="1010"
+            height="764"
+            loading="lazy"
+          />
+          <figcaption>
+            Key 2 opens the room beside the conversation: how the incident stands, who is in it
+            and what each agent is doing, then what is new.
+          </figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/claude-code/mod-room-resolved.png"
+            alt="Claude Code just after the incident was resolved: a toast in the top right saying the room is now resolved, and a green status line reading resolved, 4 here, with the line under the prompt naming who else is here and where"
+            width="1010"
+            height="764"
+            loading="lazy"
+          />
+          <figcaption>
+            The incident commander resolved the incident in the war room. Every responder&apos;s
+            status line turns green within seconds, with a toast to say so.
           </figcaption>
         </figure>
         <p>

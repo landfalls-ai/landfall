@@ -162,6 +162,15 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
             <span className="mono">/room</span>.
           </li>
           <li>
+            <strong>The room at a glance.</strong> The status line carries the incident&apos;s
+            status and severity, how many people are here and whether Beacon is investigating; the
+            line under the prompt names who else is here and where; <span className="mono">/room</span>{' '}
+            opens on the status, the leading theory and everyone in the room with their agents. All
+            of it comes from the context frame the room daemon already caches, refreshed in the
+            background when the status or the people change, so drawing it never waits on the
+            network.
+          </li>
+          <li>
             <strong>Charts.</strong> When your agent reads a metric, key 4 puts that read on your
             dashboard in the room as a chart. The CLI rebuilds the chart from the same read, so no
             data point is copied by hand, and the key press is the only approval it needs.
