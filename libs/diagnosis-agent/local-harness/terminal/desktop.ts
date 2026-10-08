@@ -11,8 +11,8 @@
 // opens the folder from the desktop app):
 //   - the folder (a small git checkout) and its `.mcp.json`, whose server is
 //     named `landfall`, and enabled in the folder's settings.local.json: an
-//     approved project server overrides a user-scope `landfall` server (pointed at
-//     production) would otherwise shadow it;
+//     approved project server overrides the user-scope `landfall` server
+//     (pointed at production) of the same name;
 //   - `.claude/settings.local.json`, enabling that project server without a
 //     prompt;
 //   - the person's CLI sign-in (credentials.ts) in their own XDG config home,
