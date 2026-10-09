@@ -147,6 +147,11 @@ export class Terminal {
     return this.tmux(...args);
   }
 
+  /** The screen with its colors and attributes (`capture-pane -e`), for reading which element holds the focus ring. */
+  captureAnsi(): string {
+    return this.tmux('capture-pane', '-p', '-e', '-t', this.opts.session);
+  }
+
   alive(): boolean {
     return spawnSync('tmux', ['has-session', '-t', this.opts.session], { stdio: 'ignore' }).status === 0;
   }
