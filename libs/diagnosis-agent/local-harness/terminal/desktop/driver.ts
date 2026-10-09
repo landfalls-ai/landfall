@@ -219,9 +219,17 @@ export function openDashboard(tools: DesktopTools, dir: string, target: Dashboar
       } else how += `, no chip "${chip}"`;
     }
     if (header) {
-      for (let i = 0; i < 5; i += 1) {
-        clickText(tools, join(dir, 'next.png'), 'Next dashboard', { times: 1, pane: true });
-        if (paneShows(tools, join(dir, 'next-check.png'), (lines) => lines.some((l) => header.test(l)))) return `${how}, Next dashboard x${i + 1}`;
+      // Already there (a chip click that was not confirmed, an earlier round)?
+      if (paneShows(tools, join(dir, 'next-check.png'), (lines) => lines.some((l) => header.test(l)))) return `${how}, already on it`;
+      try {
+        for (let i = 0; i < 5; i += 1) {
+          clickText(tools, join(dir, 'next.png'), 'Next dashboard', { times: 1, pane: true, attempts: 2 });
+          if (paneShows(tools, join(dir, 'next-check.png'), (lines) => lines.some((l) => header.test(l)))) return `${how}, Next dashboard x${i + 1}`;
+        }
+      } catch (err) {
+        // A tall dashboard pushes the buttons below the pane's fold: not an error, go on to Refresh.
+        if (!(err instanceof DesktopMiss)) throw err;
+        how += ', no Next dashboard button in view';
       }
     }
     try {

@@ -23,6 +23,7 @@
 //   --speed=N               speed of the fast cut (default 3)
 //   --keep-room             leave the room open at the end
 //   --no-desktop            skip every desktop step (and the widgets only the desktop seat adds)
+//   --desktop-handshake     edge-widgets: wait for the operator to open the desktop session (desktop-go) instead of opening it
 //   --no-beacon             do not start Beacon
 //   --cascade-base=<path>   edge-widgets: reuse an existing cascade-demo seed at this base instead of seeding
 //   --compose=<runDir>      rebuild a finished run's film and stop
@@ -45,12 +46,26 @@
 // widgets-live): the room is the cascade-demo simulation (seeded into the local
 // LocalStack, `live` ticking, the fault running), carol puts three widgets on the
 // shared wall and one on her own dashboard, alice's and bob's agents each add
-// theirs, and every widget is looked for on alice's terminal wall and on bob's
-// Claude desktop window (captured as that window only, read with Vision). The
-// report ends with one table: widget, who added it, where, time to visible on
-// each edge, result. The desktop half needs the operator: the story prints
-// `DESKTOP READY: open a Code session in <folder>` and waits for the file
-// `<run dir>/desktop-go` before the first desktop step (10 minutes at most).
+// theirs through `share_with_room`, carol pins one of alice's to the shared wall
+// the way the web war room does, and every widget is looked for on alice's
+// terminal wall and on bob's Claude desktop window (captured as that window only,
+// `screencapture -x -o -l <window id>`, 2 to 4 frames a second, read with Vision).
+// The harness drives the desktop app itself, through osascript calls that first
+// read the frontmost process and abort unless it is Claude, and clicks that refuse
+// unless Claude is frontmost and the point is inside its window: a new session in
+// bob's folder (`~/lf-live/bob/checkout-service`, picked by its path in the folder
+// menu: the app's default `checkout-service` is the screenshot rig's), "ready",
+// `/landfall`, the incident's card by its display id, the Wall tab and the
+// dashboard chips found by OCR. Before it starts, bob's room daemon and the helpers
+// of his earlier sessions are stopped and his saved rooms cleared. The report ends
+// with one table: widget, who added it, where, time to visible on each edge, result.
+// `--desktop-handshake` brings back the old flow: the story prints
+// `DESKTOP READY: open a Code session in <folder>` and waits for `<run dir>/desktop-go`.
+//
+// With bob's frames, the run is also filmed as `all-screens.mp4` (alice's terminal,
+// bob's Claude desktop and carol's war room on one clock, each labelled, with a
+// caption bar from the run log) and `all-screens-x3.mp4`; `--compose=<runDir>`
+// rebuilds them.
 //
 // Every person's CLI is signed in as them (credentials.ts), the way
 // `landfall login` would have left it, so the mod's key 5 votes as the
@@ -1593,7 +1608,7 @@ async function main(): Promise<void> {
             '',
             ...desktops.flatMap((d) => [
               `- **${d.who}**: folder \`${d.folder}\` (open it in the Claude desktop app's Code tab; \`.mcp.json\` runs \`landfall serve\` as server \`landfall\`, enabled by \`.claude/settings.local.json\`)`,
-              `  - share link: ${d.link} (in \`${d.linkFile}\`; the operator's desktop session pastes it, the harness redeems nothing)`,
+              `  - share link: ${d.link} (in \`${d.linkFile}\`; nothing redeems it, the desktop session joins from the picker)`,
               `  - CLI sign-in: \`${d.credentials}\``,
               `  - environment: ${Object.entries(d.env).map(([k, v]) => `\`${k}=${v}\``).join(' ')}`,
               `  - agent \`${d.agentLabel}\` in presence: ${d.joinedAt !== null ? `${Math.round((d.joinedAt - d.startedAt) / 1000)} s after the link was handed over` : 'never, within 180 s'}`,
