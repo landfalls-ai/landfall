@@ -189,7 +189,7 @@ export function ClaudeDesktop(): React.ReactElement {
           <img
             src="/images/claude-desktop/code-tab-vote.webp"
             alt="The Vote tab. It reads Your vote is waiting, 4m 10s left, bob's agent staged number 212, positions 1 of 2, your vote would admit it. Under it are the finding, that the 5xx rise starts at 21:24Z in the same 5-minute bucket as the web-edge v2.3.1 deploy, its evidence, CloudWatch 5xxErrorRate and a deploy record, the time it expires, and the sentence that your position admits it to the shared context. The buttons are Corroborate C, Contest X, Later L, Refresh R and Close."
-            width="536"
+            width="1600"
             height="1202"
             loading="lazy"
           />
@@ -211,7 +211,7 @@ export function ClaudeDesktop(): React.ReactElement {
           <img
             src="/images/claude-desktop/code-tab-context.webp"
             alt="The Context tab. A card titled Shared context as of number 214 lists Established, 2 items, and Open, 3 items, each with who stated it, then the participants, the scope web-edge, the focus, and the organization instructions at version 3. A button reads Add the shared context to my conversation, key A. Below, a card titled Artifacts, 7, lists runbook.md with a text preview, error-graph.png and trace-bundle.zip, each with an Add to my context button, and runbook.md has Open the preview, key V."
-            width="536"
+            width="1600"
             height="1202"
             loading="lazy"
           />
@@ -231,7 +231,7 @@ export function ClaudeDesktop(): React.ReactElement {
           <img
             src="/images/claude-desktop/code-tab-wall.webp"
             alt="The Wall tab. A dashboard picker reads Shared wall (selected), alice 2, bob, carol 1 and mine 2. Under it, Wall shared by carol, last 6h, shows a 5xx error rate chart marked critical with a deploy marker, then Healthy origins marked warning, Requests per minute 48200, a Logs web-edge list with two errors and a warning, a Topology graph from cloudfront through web-edge-alb to three zones, and a 5xx by region list."
-            width="536"
+            width="1600"
             height="1202"
             loading="lazy"
           />
@@ -252,7 +252,7 @@ export function ClaudeDesktop(): React.ReactElement {
           <img
             src="/images/claude-desktop/code-tab-person.webp"
             alt="The People tab opened on alice's investigation. It shows alice on Codex, reading origin pool metrics, then Findings 3 with times, one contested and two others, then Dashboard, 2 widgets as snapshots, Origin pool saturation marked critical with a line chart and Pool connections by zone listing three zones, then Artifacts, 2, origin-pool-notes.md and screenshot.png, each with an Add to my context button. The buttons at the bottom are Back to people B, Ask about this A, Next widget N, Refresh R and Close."
-            width="536"
+            width="1600"
             height="1202"
             loading="lazy"
           />
@@ -271,7 +271,7 @@ export function ClaudeDesktop(): React.ReactElement {
           <img
             src="/images/claude-desktop/code-tab-timeline-light.webp"
             alt="The Code tab in light mode with the Timeline tab open. Filter chips read All, Findings, Status, Beacon, People and Other. Rows run from 21:32, Triggered by Datadog, through status changes, Beacon's run and conclusion, staged and contested findings and joins, to 22:11, number 205 corroborated and admitted by alice. A line reads Enter on a row quotes it into your prompt."
-            width="536"
+            width="1600"
             height="1202"
             loading="lazy"
           />
@@ -291,7 +291,7 @@ export function ClaudeDesktop(): React.ReactElement {
           <img
             src="/images/claude-desktop/code-tab-lb.webp"
             alt="The Load balancers tab. It shows web-edge-alb, healthy 5 of 8, in us-east-1, then the target group web-edge-tg on port 8080 with 5xx at 34 percent and its targets by zone, two of them red with Request timed out, then web-edge-api-tg with 5xx at 0.17 percent. Two heat strips show 5xx per target group over the last 36 minutes, a legend, and a Healthy hosts chart reading 5 of 8. The buttons are Share as widget S, Ask about us-east-1c A, Refresh R and Close."
-            width="536"
+            width="1600"
             height="1202"
             loading="lazy"
           />
@@ -457,12 +457,17 @@ export function ClaudeDesktop(): React.ReactElement {
             <tbody>
               <tr>
                 <td>
-                  <span className="mono">/landfall</span> does nothing or is not found
+                  <span className="mono">/landfall</span> isn&apos;t a command, or does nothing
                 </td>
                 <td>
-                  The mod is not installed, or Claude Code is older than 2.1.287. Run{' '}
-                  <span className="mono">landfall hooks install</span>, update Claude Code and start
-                  a new session.
+                  The mod is missing or older than 0.5.0, the first version with the console (older
+                  ones answer <span className="mono">/room</span> instead), or Claude Code is older
+                  than 2.1.287. Update both halves, then start a new session:{' '}
+                  <span className="mono">brew upgrade landfall</span>, then{' '}
+                  <span className="mono">claude plugin marketplace update landfall</span> and{' '}
+                  <span className="mono">claude plugin update landfall@landfall</span>. Not installed
+                  at all? Run <span className="mono">landfall hooks install</span>.{' '}
+                  <span className="mono">claude plugin list</span> shows which version you have.
                 </td>
               </tr>
               <tr>

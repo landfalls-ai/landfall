@@ -726,6 +726,14 @@ export function ClaudeCode(): React.ReactElement {
           <span className="callout-label">If something is off</span>
           <ul>
             <li>
+              <strong>/landfall isn&apos;t a command.</strong> The console arrived in the Landfall mod
+              0.5.0; an older mod answers <span className="mono">/room</span> instead. Run{' '}
+              <span className="mono">brew upgrade landfall</span>, then{' '}
+              <span className="mono">claude plugin marketplace update landfall</span> and{' '}
+              <span className="mono">claude plugin update landfall@landfall</span>, and start a new
+              session. <span className="mono">claude plugin list</span> shows the version you have.
+            </li>
+            <li>
               <strong>The report says [plugin: skipped].</strong> Your{' '}
               <span className="mono">claude</span> CLI has no{' '}
               <span className="mono">claude plugin</span> command, or the network was down. The MCP
