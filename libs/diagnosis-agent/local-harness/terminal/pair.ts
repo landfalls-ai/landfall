@@ -16,7 +16,7 @@
 // sped up, plus a report of what each person did and saw, and every widget the
 // room's canvas got, by author.
 //
-//   --story=aws-trio|cache-pair|edge-live  the incident to play (default aws-trio)
+//   --story=aws-trio|cache-pair|edge-live|edge-console  the incident to play (default aws-trio)
 //   --permissions=default|auto   Claude Code permission mode (default: default)
 //   --mod=<dir>             load a mod with --plugin-dir (not needed once installed)
 //   --landfall-bin=<path>   the landfall binary (same as LANDFALL_BIN)
@@ -67,7 +67,7 @@ import {
   type ExpectAnchor,
   type Measure,
 } from './measure';
-import { changeStatus, freshenSessions, injectChat, knownIncidentIds, mintShareLink, resolveIncident, stageClaim, startBeacon } from './room';
+import { changeSeverity, changeStatus, freshenSessions, injectChat, knownIncidentIds, mintShareLink, resolveIncident, stageClaim, startBeacon } from './room';
 import { Terminal, sleep, which } from './tmux';
 import { findSessionFile, parseSession } from './transcript';
 import { createWorkspace } from './workspace';
@@ -93,6 +93,7 @@ type Step =
   | { kind: 'stage-claim'; who: Who; statement: string; claimClass?: string; anchor: string }
   /** carol sets the room's status through the API. */
   | { kind: 'status'; status: string; note: string; anchor: string }
+  | { kind: 'severity'; severity: string; note: string }
   /** Wait for text in a person's pane and record the latency from `after`.
    * `background` starts it and moves on; `settle-expects` collects it. With
    * `changed`, what the regex matches on screen when the step starts does not
@@ -318,7 +319,78 @@ const EDGE_LIVE: Story = {
   ],
 };
 
-const STORIES: Record<string, Story> = { 'aws-trio': AWS_TRIO, 'cache-pair': CACHE_PAIR, 'edge-live': EDGE_LIVE };
+/** The /landfall console against a live room (CONSOLE-SPEC, 2026-10-09): alice signs in already,
+ * opens `/landfall`, lands on the incident picker, joins with Enter (no link pasted), and her
+ * agent gets the room's shared context with no turn started. Then every tab is read live:
+ * Home, Vote (bob's finding, key 5), Context, People, Wall, Timeline, LB, Incidents. */
+const EDGE_CONSOLE: Story = {
+  scenario: 'cloudfront-5xx',
+  cast: ['alice'],
+  steps: [
+    { kind: 'beacon' },
+    { kind: 'severity', severity: 'sev1', note: 'carol sets the incident to SEV1' },
+    { kind: 'chat', note: 'carol pages alice', text: 'Paging @alice: CloudFront 5xx is up to about 6%, mostly eu-west-1. Can you take the edge from your terminal?' },
+    { kind: 'pause', seconds: 6 },
+    // The walkaround: signed in, no room, so /landfall lands on the picker.
+    { kind: 'type', who: 'alice', text: '/landfall' },
+    { kind: 'expect', who: 'alice', regex: /cloudfront-5xx/i, label: "alice's picker lists the new incident", after: 'none', timeoutMs: 20_000 },
+    { kind: 'snap', who: 'alice', note: 'alice: /landfall lands on the picker' },
+    { kind: 'press', who: 'alice', key: 'Enter', note: 'alice presses Enter: join', anchor: 'join:alice' },
+    { kind: 'expect', who: 'alice', regex: /landfall: \S+ [^\n]*· \d+ here/, label: "alice's status line shows the room after Enter in the picker", after: 'join:alice', timeoutMs: 60_000, snap: true },
+    { kind: 'pause', seconds: 4 },
+    { kind: 'snap', who: 'alice', note: 'alice in the room: Home, shared context added' },
+    { kind: 'close-pane', who: 'alice' },
+    // The shared context reached the conversation on join: her agent answers without a tool.
+    { kind: 'type', who: 'alice', text: 'From the shared context you were just given, and without calling any tool: what is the incident and its status? One line.' },
+    { kind: 'wait', who: 'alice' },
+    { kind: 'snap', who: 'alice', note: "alice's agent answers from the shared context" },
+    {
+      kind: 'expect',
+      who: 'alice',
+      regex: /Beacon step \d+/,
+      label: "Beacon's step line in alice's band",
+      after: { timeline: ['agent.step'], pick: 'latest-before-seen', baseline: 'start' },
+      timeoutMs: 180_000,
+      background: true,
+      snap: true,
+      changed: true,
+    },
+    { kind: 'type', who: 'alice', text: "Read the CloudFront 5xx error rate by edge region for the incident window from the room's signals. Short answer." },
+    { kind: 'wait', who: 'alice' },
+    { kind: 'stage-claim', who: 'bob', statement: DEPLOY_FINDING, claimClass: 'observation', anchor: 'claim:bob' },
+    { kind: 'expect', who: 'alice', text: DEPLOY_FINDING.slice(0, 34), label: "bob's finding as alice's vote card", after: 'claim:bob', timeoutMs: 30_000, snap: true },
+    ...pane('alice', '/landfall vote', 'alice: /landfall vote'),
+    { kind: 'press', who: 'alice', key: '5', note: 'alice presses 5: corroborate', anchor: 'vote:alice' },
+    { kind: 'expect-web', label: "alice's key-5 vote", after: 'vote:alice', timeoutMs: 30_000 },
+    { kind: 'pause', seconds: 3 },
+    { kind: 'expect', who: 'alice', regex: /New on the wall/, label: "a new widget toasts in alice's terminal", after: { timeline: NEW_WIDGET_EVENTS, pick: 'first' }, timeoutMs: 300_000, background: true, snap: true },
+    { kind: 'pin', who: 'alice' },
+    ...pane('alice', '/landfall context', 'alice: /landfall context', 6),
+    ...pane('alice', '/landfall people', 'alice: /landfall people'),
+    { kind: 'type', who: 'alice', text: '/landfall wall' },
+    { kind: 'pause', seconds: 5 },
+    { kind: 'snap', who: 'alice', note: 'alice: /landfall wall' },
+    { kind: 'expect', who: 'alice', regex: /live · updated/, label: 'the open wall says it is live', after: 'none', timeoutMs: 10_000 },
+    { kind: 'pause', seconds: 16, note: 'the open wall re-reads on its own (15 s)' },
+    { kind: 'snap', who: 'alice', note: 'alice: /landfall wall 16 s later' },
+    { kind: 'close-pane', who: 'alice' },
+    { kind: 'settle-expects' },
+    ...pane('alice', '/landfall timeline', 'alice: /landfall timeline'),
+    ...pane('alice', '/landfall lb', 'alice: /landfall lb', 6),
+    { kind: 'status', status: 'mitigated', note: 'carol sets the room to mitigated', anchor: 'status:mitigated' },
+    { kind: 'expect', who: 'alice', regex: /is now mitigated|mitigated/i, label: "the status change reaches alice's terminal", after: 'status:mitigated', timeoutMs: 30_000, snap: true },
+    ...pane('alice', '/landfall', 'alice: /landfall Home after mitigated'),
+    ...pane('alice', '/landfall incidents', 'alice: /landfall incidents'),
+    { kind: 'chat', note: 'carol closes', text: 'Rolled web-edge back to v2.3.0. 5xx is at baseline. Resolving. Thanks.' },
+    { kind: 'pause', seconds: 6 },
+    { kind: 'resolve' },
+    { kind: 'pause', seconds: 8, note: 'the resolve reaches the status line' },
+    { kind: 'snap', who: 'alice', note: 'alice after the resolve' },
+    { kind: 'exit' },
+  ],
+};
+
+const STORIES: Record<string, Story> = { 'aws-trio': AWS_TRIO, 'cache-pair': CACHE_PAIR, 'edge-live': EDGE_LIVE, 'edge-console': EDGE_CONSOLE };
 
 function flag(args: string[], name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`${name}=`));
@@ -612,6 +684,10 @@ async function main(): Promise<void> {
           mark(step.who, `stages a finding through the API (claim ${seq}): "${step.statement}"`);
           break;
         }
+        case 'severity':
+          await changeSeverity(carol, orgSlug, incidentId, step.severity, log);
+          mark('carol (war room)', step.note);
+          break;
         case 'status': {
           const seq = await changeStatus(carol, orgSlug, incidentId, step.status, step.note, log);
           const returned = Date.now();

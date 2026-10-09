@@ -202,4 +202,25 @@ export async function changeStatus(as: Investigator, orgSlug: string, incidentId
   return null;
 }
 
+/** Sets the incident's severity the way the war room's severity menu does (`severity.changed`). */
+export async function changeSeverity(as: Investigator, orgSlug: string, incidentId: string, severity: string, log: (l: string) => void): Promise<number | null> {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const expected = (await headSeq(as.accessToken, orgSlug, incidentId)) + 1;
+    const res = await api(`/o/${orgSlug}/incidents/${incidentId}/events`, {
+      method: 'POST',
+      token: as.accessToken,
+      body: { type: 'severity.changed', expectedSeq: expected, payload: { severity, previous: null } },
+    });
+    if (res.ok) {
+      log(`room: ${as.name} set incident ${incidentId} to ${severity}`);
+      return ((await res.json().catch(() => ({}))) as { seq?: number }).seq ?? expected;
+    }
+    if (res.status !== 409) {
+      log(`room: could not set incident ${incidentId} to ${severity} (${res.status} ${(await res.text()).slice(0, 160)})`);
+      return null;
+    }
+  }
+  return null;
+}
+
 export { headSeq };
