@@ -62,7 +62,18 @@ let wabtPromise: Promise<{ parseWat: (name: string, wat: string) => { toBinary: 
 async function getWabt() {
   if (!wabtPromise) {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const init = require('wabt');
+    const mod = require('wabt');
+    // wabt is published ESM-first: under CJS `require` its initializer arrives as
+    // `mod.default`, not `mod` itself. Older/UMD builds expose the function as the
+    // module export directly. Accept both, or every widget build fails at runtime
+    // with "wabt toolkit unavailable: init is not a function" — which is exactly
+    // what the live dev box did: the whole dashboard-engine build path (the signed
+    // WAT->wasm widget modules) 422'd on every request, so no query-backed stat/
+    // chart/table/logView/timeline widget could be built at all.
+    const init = typeof mod === 'function' ? mod : mod?.default;
+    if (typeof init !== 'function') {
+      throw new Error(`wabt export is not an initializer (got ${typeof (mod?.default ?? mod)})`);
+    }
     wabtPromise = init();
   }
   return wabtPromise as NonNullable<typeof wabtPromise>;
