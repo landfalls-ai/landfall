@@ -157,15 +157,15 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
           </li>
           <li>
             <strong>The screen.</strong> A band above the prompt with the room, the count, the
-            newest item in words and three keys (catch up, show the room, later); a toast when a
-            message names someone; the status line under the prompt; and{' '}
-            <span className="mono">/room</span>.
+            newest item in words and three keys (catch up, open the console, later); a toast when a
+            message names someone; the status line under the prompt; and the{' '}
+            <span className="mono">/landfall</span> console.
           </li>
           <li>
             <strong>The room at a glance.</strong> The status line carries the incident&apos;s
             status and severity, how many people are here and whether Beacon is investigating; the
-            line under the prompt names who else is here and where; <span className="mono">/room</span>{' '}
-            opens on the status, the leading theory and everyone in the room with their agents. All
+            line under the prompt names who else is here and where; <span className="mono">/landfall</span>{' '}
+            opens on Home, with the status, your vote and everyone in the room with their agents. All
             of it comes from the context frame the room daemon already caches, refreshed in the
             background when the status or the people change, so drawing it never waits on the
             network.
@@ -186,6 +186,16 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
             and organizations that only allow managed mods keep the hooks.
           </li>
         </ul>
+        <p>
+          The console is the same code on every Claude Code surface. In a terminal it draws as text,
+          and in the Code tab of the Claude desktop app it draws as native cards and buttons. Every
+          read behind it is a <span className="mono">landfall</span> command that prints one JSON
+          line (see the <a href="/cli#commands-console">CLI reference</a>), so the mod holds no
+          credentials of its own. The tabs are described on{' '}
+          <a href="/claude-code#console">Using Claude Code</a>, and the desktop app, including the
+          connector&apos;s cards in Chat, on{' '}
+          <a href="/claude-desktop">Using the Claude desktop app</a>.
+        </p>
 
         <h2 id="joining">What happens when you paste a link</h2>
         <p>

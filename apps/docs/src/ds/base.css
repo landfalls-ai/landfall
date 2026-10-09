@@ -38,9 +38,19 @@ a {
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  /* a long path or URL breaks onto the next line instead of widening the page */
+  overflow-wrap: anywhere;
+}
+/* a block of code never widens the page: long lines wrap */
+pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 img {
   max-width: 100%;
+  /* keeps a narrowed picture's proportions; its width and height attributes only reserve space */
+  height: auto;
 }
 :focus-visible {
   outline: 2px solid var(--signal);
@@ -464,10 +474,57 @@ figure {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.browser-frame img {
+/* Every screenshot sits in one box: the content width, one shape (16:10), never
+ * taller than the screen. The picture is scaled to fit inside it without being
+ * stretched, so pictures of any size look the same size on the page. Click one
+ * to see it full size (Layout's lightbox). */
+.browser-frame img,
+figure > img {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 16 / 10;
+  max-height: 70vh;
+  object-fit: contain;
+  background: var(--sky);
+  cursor: zoom-in;
+}
+/* A picture taller than it is wide would shrink to a strip inside the box, so it
+ * fills the width instead and shows its top, fading out where it continues.
+ * Layout marks these .tall; a click shows the whole picture. */
+.browser-frame img.tall,
+figure > img.tall {
+  object-fit: cover;
+  object-position: top center;
+  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+}
+figure > img {
+  border: 2px solid var(--ink);
+  box-shadow: var(--shadow-hard);
+  box-sizing: border-box;
+}
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: auto;
+  padding: 24px;
+  background: rgba(4, 18, 46, 0.86);
+  cursor: zoom-out;
+}
+/* A wide picture fits the screen; a tall one keeps a readable width and scrolls. */
+.lightbox img {
+  display: block;
+  margin: auto;
+  max-width: min(100%, 1400px);
+  max-height: calc(100vh - 48px);
+}
+.lightbox img.tall {
+  max-height: none;
+  width: min(100%, 900px);
+  background: var(--paper);
+  box-shadow: var(--shadow-hard);
 }
 /* A guide whose real screenshot hasn't been captured yet (no live account
  * available at write time) renders this instead of a broken <img> — same

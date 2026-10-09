@@ -26,6 +26,7 @@ import type {
   OrgMemoryBriefEntry,
   OwnershipView,
   ResolvedIncident,
+  RoomView,
   SessionScope,
   SharedContextView,
   SignalCatalogView,
@@ -229,6 +230,27 @@ export class SpyReader implements IncidentReader {
   }
 
   /** Feature 054 — empty by default; nothing on record, never an error. */
+  async room(_s: SessionScope, i: ResolvedIncident): Promise<RoomView> {
+    this.calls.push('room');
+    return {
+      incident: i.ref.displayId,
+      title: i.ref.title,
+      lifecycle: i.lifecycle,
+      status: 'investigating',
+      phase: 'hypothesis formed',
+      severity: 'SEV2',
+      focus: { text: 'web-edge', by: 'Carol' },
+      startedAt: '2026-07-31T14:02:11.000Z',
+      elapsed: '42m',
+      lastUpdated: '2026-07-31T14:44:02.000Z',
+      established: [{ seq: 5, statement: 'The deploy correlates with the rise.', basis: 'admitted-claim' }],
+      open: [{ seq: 9, statement: 'eu-west-1 peaks at 6%.', basis: 'staged-claim', whatWouldEstablishIt: 'A second responder.' }],
+      people: [{ name: 'Carol', kind: 'member', presence: 'here' }],
+      timeline: [],
+      coverage: COVERAGE,
+    };
+  }
+
   async getOrgHistory(_s: SessionScope, _i: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }> {
     this.calls.push('getOrgHistory');
     return { entries: [] };

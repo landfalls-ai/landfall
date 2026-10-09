@@ -22,7 +22,7 @@
 // because it changes no incident state at all.
 
 import { BRAIN_FOLDERS, BRAIN_INDEX_DEFAULT_LIMIT, BRAIN_INDEX_MAX_LIMIT, BRAIN_READ_DEFAULT_CHARS, BRAIN_READ_MAX_CHARS, BRAIN_READ_MIN_CHARS } from './brain';
-import { UI_CANVAS_URI } from './ui-resource';
+import { UI_CANVAS_URI, UI_INCIDENTS_URI, UI_ROOM_URI } from './ui-resource';
 import type { McpScopeName, ToolDescriptor, ToolName } from './types';
 
 /** The `incident` argument every per-incident capability takes (FR-030). */
@@ -40,7 +40,8 @@ const INCIDENT_ARG = {
  * `get_org_history` is feature 054's; closed-investigation history and the
  * two org-wide memory reads are feature 081's; the two signal reads are the
  * data-source SDK's; the last four, the second brain's pages, are
- * specs/20261002-second-brain-vault. Seventeen in all. */
+ * specs/20261002-second-brain-vault; `get_room` is specs/20261008-150000-edge-components.
+ * Eighteen in all. */
 export const READ_TOOLS: readonly ToolDescriptor[] = [
   {
     // Feature 20260904-130050 (FR-023): the widget catalog, read-only and static —
@@ -64,6 +65,9 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
       'List the currently-ongoing incidents you are authorized to see, by their human-readable ids.',
     requiredScope: 'mcp:read',
     readOnly: true,
+    // specs/20261008-150000-edge-components (FR-10): a host that renders MCP Apps
+    // draws these as switchboard cards. A host that does not gets the text, unchanged.
+    uiResourceUri: UI_INCIDENTS_URI,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -140,6 +144,25 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
       'Everything listed is actionable only in the Landfall war room, never from here.',
     requiredScope: 'mcp:read',
     readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: { ...INCIDENT_ARG },
+      additionalProperties: false,
+    },
+  },
+  {
+    // specs/20261008-150000-edge-components (FR-10): the room as a card. Composed
+    // from the same reads as get_incident_status, read_shared_context and
+    // get_investigation_summary, in one bounded timeline read.
+    name: 'get_room',
+    title: 'Get war room',
+    description:
+      "One incident's war room at a glance: status, severity and focus; what the room has established and " +
+      'what is still open (open items are NOT established); who is in the room and the latest thing each ' +
+      'person contributed; and the most recent timeline rows. Read-only.',
+    requiredScope: 'mcp:read',
+    readOnly: true,
+    uiResourceUri: UI_ROOM_URI,
     inputSchema: {
       type: 'object',
       properties: { ...INCIDENT_ARG },
@@ -511,7 +534,7 @@ export function catalogFor(
 /** Standing guidance sent once at session initialization (FR-025). Fixed text. */
 export const CONNECTOR_INSTRUCTIONS = [
   'You are connected to Landfall as a read-only lens on incident response. You can list ongoing',
-  "incidents, read an incident's status and investigation, get a manager-facing brief, and see what",
+  "incidents, read an incident's status, its war room at a glance (get_room) and its investigation, get a manager-facing brief, and see what",
   'is waiting on a human decision (a suggested fix is applied by a human OUTSIDE Landfall and',
   'recorded in the war room; Landfall never approves or runs one). You can also list PAST, closed investigations and ask the',
   "organization's accumulated incident memory about a topic. You cannot approve, execute, page,",

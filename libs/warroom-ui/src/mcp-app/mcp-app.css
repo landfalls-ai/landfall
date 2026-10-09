@@ -1,0 +1,281 @@
+/*
+ * Landfall's MCP App frames (the canvas, the switchboard and the room card), as they
+ * sit inside somebody else's chat window. Every color is a design token from
+ * `../ds/tokens.css`, so both themes come from there: the OS preference by default,
+ * and the host's own theme when it says (`bridge.ts` sets `data-theme`). No font is
+ * loaded: the host's policy has no `font-src`, so the token stacks fall back to the
+ * system faces.
+ */
+
+body {
+  background: var(--bg);
+}
+
+.lf-app,
+.mcp-app {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  color: var(--t1);
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.lf-empty {
+  padding: 18px 12px;
+  color: var(--t2);
+  font-family: var(--font-body);
+}
+
+.lf-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lf-head-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--t1);
+}
+
+.lf-pill {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.lf-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.lf-between {
+  display: flex;
+  justify-content: space-between;
+}
+.lf-meta {
+  color: var(--t2);
+  font-size: 12.5px;
+}
+.lf-sub {
+  color: var(--t2);
+  font-size: 12.5px;
+}
+.lf-note {
+  margin: 8px 0 0;
+  color: var(--t3);
+  font-size: 12px;
+}
+.lf-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--rddim);
+  border: 1px solid var(--rdbd);
+  color: var(--rd);
+  font-size: 12.5px;
+}
+
+.lf-card {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--sf);
+}
+
+/* Severity stripe: the one place color carries meaning on a card. */
+.lf-inc::before,
+.lf-room-head::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--bd);
+}
+.lf-sev--danger .lf-room-head::before,
+.lf-inc.lf-sev--danger::before {
+  background: var(--rd);
+}
+.lf-sev--warning .lf-room-head::before,
+.lf-inc.lf-sev--warning::before {
+  background: var(--am);
+}
+.lf-sev--neutral .lf-room-head::before,
+.lf-inc.lf-sev--neutral::before {
+  background: var(--t3);
+}
+
+.lf-list,
+.lf-claims,
+.lf-people,
+.lf-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.lf-inc {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-left: 16px;
+}
+.lf-inc-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.lf-inc-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+.lf-inc-title {
+  font-weight: 600;
+}
+.lf-room-head {
+  padding-left: 16px;
+}
+
+.lf-grid2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.lf-h {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t2);
+}
+.lf-count {
+  margin-left: 4px;
+  color: var(--t3);
+  font-weight: 600;
+}
+
+.lf-claims li {
+  overflow-wrap: anywhere;
+}
+.lf-claims--open li {
+  color: var(--t2);
+}
+.lf-claims--open .lf-pill {
+  margin-left: 6px;
+}
+
+.lf-person {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.lf-person-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.lf-latest {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.lf-latest q {
+  quotes: '\201C' '\201D';
+  color: var(--t1);
+}
+
+.lf-av {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ac2);
+  color: var(--on-ac);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--sf);
+}
+.lf-av--away {
+  opacity: 0.55;
+}
+.lf-here {
+  color: var(--gn);
+  font-size: 12px;
+}
+.lf-away {
+  color: var(--t3);
+  font-size: 12px;
+}
+
+.lf-timeline li {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  column-gap: 8px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.lf-timeline li > b,
+.lf-timeline li > span:not(.lf-time) {
+  grid-column: 2;
+}
+.lf-time {
+  grid-row: span 2;
+  color: var(--t3);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.lf-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* The canvas frame's header. */
+.mcp-app-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mcp-app-head h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+}
+.mcp-app-open {
+  color: var(--ac);
+  font-weight: 600;
+}

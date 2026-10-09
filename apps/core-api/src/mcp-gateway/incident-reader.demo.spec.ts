@@ -23,12 +23,19 @@ function build() {
     // A demo whose marker has not landed: its alert alone says so.
     { incidentId: ALERT_ONLY, type: 'incident.triggered', payload: { source: 'cloudwatch', synthetic: true, practice: { runId: 'run-2' } } },
   ];
+  // specs/20261008-150000-edge-components (FR-10): the people count's one distinct read.
+  const humans = [
+    { incidentId: REAL, actorId: 'h-lee' },
+    { incidentId: REAL, actorId: 'h-dana' },
+  ];
   const tx = {
     $executeRaw: async () => 1,
     incident: { findMany: jest.fn(async () => incidents) },
     timelineEvent: {
-      findMany: jest.fn(async ({ where }: { where: { incidentId: { in: string[] }; type: { in: string[] } } }) =>
-        markers.filter((m) => where.incidentId.in.includes(m.incidentId) && where.type.in.includes(m.type)),
+      findMany: jest.fn(async ({ where }: { where: { incidentId: { in: string[] }; type?: { in: string[] }; actorType?: string } }) =>
+        where.actorType === 'human'
+          ? humans.filter((h) => where.incidentId.in.includes(h.incidentId))
+          : markers.filter((m) => where.incidentId.in.includes(m.incidentId) && (where.type?.in ?? []).includes(m.type)),
       ),
     },
   };
@@ -45,12 +52,20 @@ describe('McpIncidentReader.listOngoing and demo rooms', () => {
     expect(list.map((i) => i.incident)).toEqual(['Acme 172']);
     expect(list[0].title).toBe('Payments latency');
     // One bounded read of the two marker types, for exactly the incidents listed.
-    expect(tx.timelineEvent.findMany).toHaveBeenCalledTimes(1);
     expect(tx.timelineEvent.findMany.mock.calls[0][0].where).toEqual({
       tenantId: TENANT,
       incidentId: { in: [ALERT_ONLY, DEMO, REAL] },
       type: { in: ['demo.marked', 'incident.triggered'] },
     });
+    // And one more for the people count, over the listed incidents only: never one per incident.
+    expect(tx.timelineEvent.findMany).toHaveBeenCalledTimes(2);
+    expect(tx.timelineEvent.findMany.mock.calls[1][0]).toEqual({
+      where: { tenantId: TENANT, incidentId: { in: [REAL] }, actorType: 'human' },
+      distinct: ['incidentId', 'actorId'],
+      select: { incidentId: true, actorId: true },
+    });
+    expect(list[0]).toMatchObject({ status: 'open', people: 2 });
+    expect(JSON.stringify(list)).not.toContain('h-lee');
   });
 
   it('a connection scoped to the demo room sees its own room, titled as a demo', async () => {

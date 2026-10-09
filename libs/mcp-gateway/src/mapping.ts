@@ -47,11 +47,13 @@ import {
   resolveIncidentReference,
 } from './incident-ref';
 import { maskRawIdentifiers, serializeToolResult, serializeToolMeta } from './redact';
-import { UI_CANVAS_URI } from './ui-resource';
+import { UI_CANVAS_URI, UI_INCIDENTS_URI, UI_META_KEYS, UI_ROOM_URI } from './ui-resource';
 import { PRESENTATION_RULES, isKnownTool, isReadOnlyTool, toolByName } from './tools';
 import type {
   IncidentCanvasView,
+  IncidentsFrameView,
   IncidentReader,
+  RoomFrameView,
   ResolvedIncident,
   SessionScope,
   SignalQueryArgs,
@@ -80,21 +82,45 @@ async function readCanvas(
 }
 
 /**
- * Attach the canvas to a result's `_meta` for a host that renders MCP Apps.
+ * Attach a frame's payload to a result's `_meta` for a host that renders MCP Apps.
  *
  * The payload goes through `serializeToolMeta`, the same gate every other result
- * passes: masked, redacted, asserted. The first draft of this feature proposed the
- * envelope precisely BECAUSE it sits outside the text serializer, which would have made
- * the widget payload the one thing in this connector to skip redaction.
+ * passes: masked, redacted, asserted. The first draft of the canvas feature proposed
+ * the envelope precisely BECAUSE it sits outside the text serializer, which would have
+ * made the widget payload the one thing in this connector to skip redaction.
+ *
+ * `content` is untouched: a host that ignores `_meta` sees exactly the text it always did.
  */
-function withUi(result: ToolResult, canvas: IncidentCanvasView): ToolResult {
+function withFrame(result: ToolResult, resourceUri: string, metaKey: string, payload: unknown): ToolResult {
   return {
     ...result,
     _meta: {
-      ui: { resourceUri: UI_CANVAS_URI },
-      'ai.landfalls/canvas': serializeToolMeta(canvas),
+      ui: { resourceUri },
+      [metaKey]: serializeToolMeta(payload),
     },
   };
+}
+
+/**
+ * The canvas, named the way the rest of the connector names an incident
+ * (specs/20261008-150000-edge-components, review finding 3). The frame's Refresh sends
+ * `get_incident_status {incident}` with exactly this string, and `incident-ref.ts`
+ * resolves a display id, a number or a phrase, never a UUID; so the display id is the
+ * one form that both survives redaction and resolves.
+ */
+function withUi(result: ToolResult, canvas: IncidentCanvasView, incident: ResolvedIncident): ToolResult {
+  return withFrame(result, UI_CANVAS_URI, UI_META_KEYS.canvas, { ...canvas, incident: incident.ref.displayId });
+}
+
+/**
+ * The link ingredients a frame may build an https link from: the server's own
+ * configured web origin and the organization's slug. Never a path, never an id; the
+ * frame validates both and assembles the URL itself (`bridge.ts`). Omitted when the
+ * base is not https, so a frame never offers a link it would refuse to open.
+ */
+function linkIngredients(scope: SessionScope, webBaseUrl: string | undefined): { baseUrl?: string; slug?: string } {
+  if (!webBaseUrl || !/^https:\/\/[^\s/]+/.test(webBaseUrl)) return {};
+  return { baseUrl: webBaseUrl.replace(/\/+$/, ''), slug: scope.slug };
 }
 
 function ok(view: unknown): ToolResult {
@@ -207,7 +233,11 @@ export async function dispatchTool(
   args: unknown,
   scope: SessionScope,
   reader: IncidentReader,
-  opts?: { chatgptCompat?: boolean },
+  opts?: {
+    chatgptCompat?: boolean;
+    /** The web app's public origin, for the links a frame may build (FR-10). */
+    webBaseUrl?: string;
+  },
 ): Promise<ToolResult> {
   // (1) Catalog gate — every unknown name and every local-bridge write name.
   const tool = toolByName(name);
@@ -244,9 +274,16 @@ export async function dispatchTool(
 
   if (name === 'list_incidents') {
     const incidents = await reader.listOngoing(scope);
-    return incidents.length === 0
-      ? ok({ incidents: [], note: NO_ONGOING_MESSAGE })
-      : ok({ incidents });
+    const text = incidents.length === 0 ? ok({ incidents: [], note: NO_ONGOING_MESSAGE }) : ok({ incidents });
+    // specs/20261008-150000-edge-components (FR-10): the switchboard frame. Attached
+    // even when nothing is ongoing, because a host renders the frame for every call
+    // of a tool that declares one, and "nothing is on fire" is an answer worth drawing.
+    const frame: IncidentsFrameView = {
+      org: scope.orgName,
+      incidents,
+      ...linkIngredients(scope, opts?.webBaseUrl),
+    };
+    return withFrame(text, UI_INCIDENTS_URI, UI_META_KEYS.incidents, frame);
   }
 
   // Feature 081 (US1): incident-less, like list_incidents. The window is
@@ -359,7 +396,12 @@ export async function dispatchTool(
       // which is what makes a host that does not implement the UI extension see
       // today's answer unchanged. A canvas that cannot be read is simply absent.
       const canvas = await readCanvas(reader, scope, incident);
-      return canvas ? withUi(ok(view), canvas) : ok(view);
+      return canvas ? withUi(ok(view), canvas, incident) : ok(view);
+    }
+    case 'get_room': {
+      const view = { ...(await reader.room(scope, incident)), ...assumedNote };
+      const frame: RoomFrameView = { ...view, ...linkIngredients(scope, opts?.webBaseUrl) };
+      return withFrame(ok(view), UI_ROOM_URI, UI_META_KEYS.room, frame);
     }
     case 'get_investigation_summary':
       return ok({ ...(await reader.summary(scope, incident)), ...assumedNote });

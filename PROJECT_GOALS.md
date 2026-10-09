@@ -91,7 +91,13 @@ out of scope regardless of how impressive it is in isolation.
   project-scoped*, making tomorrow's agent smarter about yesterday. Landfall's unit is a
   bounded, high-stakes, live event. **They serve the project; we serve the emergency.** A
   feature that only makes sense for everyday knowledge work is out of scope even though it
-  would fit the same sentence.
+  would fit the same sentence. **Correction, 2026-09-07:** "they serve the project, we serve the
+  emergency" no longer covers the whole field. Microsoft's **Shared Agent Context** is framed around
+  incidents explicitly: a real-time MCP channel between agents plus a shared memory layer written
+  into PagerDuty, GitHub and ServiceNow. Glean now publishes incident-response positioning too.
+  Neither puts many humans and their own harnesses in one room, and neither vets what enters shared
+  context, so G2 and G2b still hold; the *asynchronous versus live* half of this non-goal does not.
+  See `MARKET_RESEARCH.md` section 8.
 - **Not a static dashboard product.** The canvas is an output of the conversation:
   incident-specific, prompt-reshapeable, versioned into the trail. Pre-templated dashboards
   are the status quo being replaced.
@@ -128,9 +134,12 @@ out of scope regardless of how impressive it is in isolation.
   server in March 2026 and Rootly an open-source one, so "your harness can reach the
   incident record" is no longer unique. What remains unique is G2 plus G2b: *many*
   responders' harnesses sharing *one vetted* context.
-- `MARKET_RESEARCH.md` (2026-09-05): the collaboration-layer read that sizes the real
-  category, shared context for humans and their agents, rather than the AI SRE category
-  Landfall is not in.
+- `MARKET_RESEARCH.md` (2026-09-05, extended 2026-09-07 with a competitor teardown of Dust,
+  SageOx, Glen, Glean and Microsoft Shared Agent Context): the collaboration-layer read that
+  sizes the real category, shared context for humans and their agents, rather than the AI SRE
+  category Landfall is not in.
+- `ICP_AND_DESIGN_PARTNERS.md`: who the buyer is, the qualification script, and where the first
+  design partners come from.
 - `PITCH.md` / `PITCH_SHORT.md` / investor one-pagers: external tellings of this story;
   they must stay aligned with the framing in this file (aggregation of incident
   fragmentation, not AI-SRE). Together with this file they are the only documents that

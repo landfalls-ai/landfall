@@ -68,6 +68,16 @@ declare module '@modelcontextprotocol/sdk/types.js' {
   export const ListPromptsRequestSchema: unknown;
   export const GetPromptRequestSchema: unknown;
   /**
+   * specs/20261008-150000-edge-components: a JSON-RPC error with its own code, so
+   * `resources/read` of an unknown URI answers with MCP's resource-not-found (-32002)
+   * instead of the internal error a plain thrown `Error` becomes.
+   */
+  export class McpError extends Error {
+    readonly code: number;
+    readonly data?: unknown;
+    constructor(code: number, message: string, data?: unknown);
+  }
+  /**
    * The tools/call return shape. The SDK exports this as
    * `Infer<typeof CallToolResultSchema>`, but an ambient `declare module` shadows
    * the package's real typings entirely, so anything imported from this subpath

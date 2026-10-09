@@ -12,6 +12,8 @@ import { join } from 'node:path';
 export interface BrowserRecorder {
   startedAt: number;
   stop: () => Promise<string | null>;
+  /** The war room's visible text right now ('' when the page cannot answer). */
+  bodyText: () => Promise<string>;
 }
 
 export async function startBrowserRecording(opts: {
@@ -54,6 +56,13 @@ export async function startBrowserRecording(opts: {
   opts.log('browser: war room open, recording');
   return {
     startedAt,
+    bodyText: async () => {
+      try {
+        return String(await page.evaluate('document.body ? document.body.innerText : ""'));
+      } catch {
+        return '';
+      }
+    },
     stop: async () => {
       await context.close();
       await browser.close();

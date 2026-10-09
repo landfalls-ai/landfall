@@ -81,3 +81,32 @@ way to ship a green build that did nothing or did harm.
   Tenant isolation at request time is unchanged and per-viewer resolution is preserved; the frozen
   result afterwards is not Landfall's to govern. Recorded in the spec so that enabling this for an
   organisation is an informed choice.
+
+## 2026-10-08: two more frames and a canvas refresh
+
+Changed by `specs/20261008-150000-edge-components` (FR-10, review findings 3 and 4). Recorded
+here because three statements in this feature's record are no longer true as written:
+
+- **The canvas now calls a tool.** It has a Refresh control that sends
+  `tools/call {name: 'get_incident_status', arguments: {incident}}` through the host and redraws
+  from the answer. It could not before: the canvas meta named its incident in a form the server
+  resolves only by accident, and the frame never read it. The server now writes `incident` as the
+  connector's display id ("Acme 42"), the one form that both survives redaction and resolves. A
+  frame may call only `get_incident_status` and `get_room`, by fixed name, with that display id as
+  its one argument, through the host, under the same grant and gates as a call the model makes.
+  The bridge also now sends `ui/notifications/initialized` once the host answers `ui/initialize`,
+  and follows the host's theme.
+- **There is more than one resource.** `UI_RESOURCES` was frozen at one entry with a comment
+  barring additions. It now lists `ui://landfall/incidents.html` (the switchboard, on
+  `list_incidents`) and `ui://landfall/room.html` (the room card, on the new read-only `get_room`).
+  FR-002 and FR-005a hold for each: every document is built and checked self-contained the same
+  way, none declares a CSP allowance, every payload passes `serializeToolMeta`, and the only link
+  any frame builds is the organization's incidents page from the server's https web origin and the
+  slug. Still no link into a room: the web app opens one only by its raw id.
+- **`resources/read` no longer answers every URI with the canvas.** One generated document per URI
+  (`mcp-app-{canvas,incidents,room}.generated.ts`, one vite run per frame in
+  `apps/web/scripts/build-mcp-app.mjs`), and an unknown URI gets MCP's resource-not-found (-32002).
+
+The live host check owed above now covers three frames and the Refresh round trip. A local fake
+host (an iframe with `sandbox="allow-scripts"` driven over postMessage) rendered all three in both
+themes and completed `ui/initialize`, `tools/call` and `ui/open-link`; that is not a real host.

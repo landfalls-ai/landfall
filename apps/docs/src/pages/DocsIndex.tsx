@@ -195,6 +195,14 @@ export function DocsIndex(): React.ReactElement {
               incident-scoped tools and a realtime link to the war room.
             </div>
           </a>
+          <a className="doc-card" href="/claude-desktop">
+            <div className="dc-cap">Get started</div>
+            <div className="dc-title">Using the Claude desktop app</div>
+            <div className="dc-desc">
+              The /landfall console in the Code tab, and open incidents, rooms and the canvas as
+              cards in Chat.
+            </div>
+          </a>
           <a className="doc-card" href="/architecture/integrations">
             <div className="dc-cap">Architecture</div>
             <div className="dc-title">Integrations architecture</div>
