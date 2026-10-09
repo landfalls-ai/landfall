@@ -23,6 +23,10 @@ export interface Measure {
   anchor: string;
   timeoutMs: number;
   detail?: string;
+  /** The widget this row is about (its tag in the story), when it is one of the widget rows. */
+  widget?: string;
+  /** Which screen saw it, for a widget row. */
+  edge?: 'terminal' | 'desktop';
 }
 
 /** What an expectation measures from. A string names an anchor the harness
