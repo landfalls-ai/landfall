@@ -201,26 +201,38 @@ export function openDashboard(tools: DesktopTools, dir: string, target: Dashboar
   }
   how += onWall ? 'Wall tab' : 'Wall tab (not confirmed)';
   const chip = target.kind === 'shared' ? 'Shared' : target.kind === 'mine' ? 'mine' : target.name;
-  const header = target.kind === 'person' ? new RegExp(`${normalizeOcr(target.name)} s dashboard`) : null;
-  try {
-    // A person's chip appears once the wall has read their dashboard (every 15 s): look for about 20 s.
-    clickText(tools, join(dir, 'chip.png'), chip, { times: 2, pane: true, ...(target.kind === 'mine' ? { exact: true } : {}), attempts: target.kind === 'person' ? 14 : 5 });
-    how += `, chip "${chip}"`;
-  } catch (err) {
-    if (!(err instanceof DesktopMiss) || target.kind !== 'person') throw err;
-    how += `, no chip "${chip}"`;
-  }
-  if (header && !paneShows(tools, join(dir, 'chip-check.png'), (lines) => lines.some((l) => header.test(l)))) {
-    for (let i = 0; i < 6; i += 1) {
-      clickText(tools, join(dir, 'next.png'), 'Next dashboard', { times: 1, pane: true });
-      if (paneShows(tools, join(dir, 'next-check.png'), (lines) => lines.some((l) => header.test(l)))) {
-        how += `, Next dashboard x${i + 1}`;
-        return how;
+  // A dashboard with no widget yet is headed "<name> has not shared a dashboard yet" instead of "<name>'s dashboard".
+  const header = target.kind === 'person' ? new RegExp(`${normalizeOcr(target.name)} (s dashboard|has not shared)`) : null;
+  // The chips carry a widget count ("mine 1") and a person's chip appears only once the wall has read
+  // their dashboard (it re-reads every 15 s). So: look for the chip a few times; if it is not there, step
+  // through the dashboards with Next dashboard until the header names the person; if that fails too, press
+  // Refresh and go round again.
+  for (let round = 0; round < 3; round += 1) {
+    try {
+      clickText(tools, join(dir, 'chip.png'), chip, { times: 2, pane: true, attempts: round === 0 ? 3 : 2 });
+      how += `, chip "${chip}"`;
+      if (!header || paneShows(tools, join(dir, 'chip-check.png'), (lines) => lines.some((l) => header.test(l)))) return how;
+    } catch (err) {
+      if (!(err instanceof DesktopMiss)) throw err;
+      if (target.kind !== 'person') {
+        if (round === 2) throw err;
+      } else how += `, no chip "${chip}"`;
+    }
+    if (header) {
+      for (let i = 0; i < 5; i += 1) {
+        clickText(tools, join(dir, 'next.png'), 'Next dashboard', { times: 1, pane: true });
+        if (paneShows(tools, join(dir, 'next-check.png'), (lines) => lines.some((l) => header.test(l)))) return `${how}, Next dashboard x${i + 1}`;
       }
     }
-    throw new DesktopMiss(`${how}: never reached ${target.kind === 'person' ? target.name : ''}'s dashboard`);
+    try {
+      clickText(tools, join(dir, 'refresh.png'), 'Refresh', { times: 1, pane: true, attempts: 2 });
+      how += ', Refresh';
+      spawnSync('sleep', ['1.5']);
+    } catch {
+      /* no Refresh button on this screen */
+    }
   }
-  return how;
+  throw new DesktopMiss(`${how}: never reached ${target.kind === 'person' ? `${target.name}'s` : target.kind} dashboard`);
 }
 
 /** On a new session's start screen, pick the working folder: open the folder chip (it reads
@@ -249,7 +261,16 @@ export function clickJoinOnCard(tools: DesktopTools, file: string, needles: stri
     const join = joinButtonBelow(read, title);
     if (!join) throw new DesktopMiss(`found the card "${title.text}" but no Join button below it`);
     clickInClaude(tools, screenPoint(join, read, bounds), 2);
-    return join;
+    // The console must now be on THIS room, which is open. A console that stayed on an old, resolved
+    // room would show widgets with the same titles and make every later look a false pass.
+    let state = 'unknown';
+    for (let i = 0; i < 10; i += 1) {
+      spawnSync('sleep', ['1']);
+      const text = ` ${consolePaneLines(lookAtClaude(tools, file).read).map(normalizeOcr).join(' ')} `;
+      state = / resolved /.test(text) ? 'resolved' : / sev[1-4] /.test(text) && / open /.test(text) ? 'open' : 'unknown';
+      if (state === 'open') return join;
+    }
+    throw new DesktopAbort(`after Join the console shows ${state === 'resolved' ? 'an old, resolved room' : 'no open room'}: later looks would be about the wrong room`);
   }
   throw new DesktopMiss(`no card in the picker names ${needles.map((n) => `"${n}"`).join(' or ')} (read: ${read.boxes.slice(0, 16).map((b) => b.text).join(' / ').slice(0, 240)})`);
 }
