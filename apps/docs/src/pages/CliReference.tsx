@@ -373,9 +373,9 @@ export function CliReference(): React.ReactElement {
           with a sentence a person can act on, so a caller reads <span className="mono">ok</span>{' '}
           rather than an exit code. <span className="mono">watch</span> prints a line per change,
           and <span className="mono">whoami</span> prints text unless you pass{' '}
-          <span className="mono">--json</span>. They are not listed in{' '}
-          <span className="mono">landfall --help</span>, but you can run any of them yourself, for
-          example <span className="mono">landfall incidents | jq .</span>.
+          <span className="mono">--json</span>. <span className="mono">landfall --help</span> lists
+          them, and you can run any of them yourself, for example{' '}
+          <span className="mono">landfall incidents | jq .</span>.
         </p>
         <p>
           The commands that read a room take <span className="mono">--room</span> (a room key, an
