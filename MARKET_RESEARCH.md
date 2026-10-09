@@ -1,6 +1,7 @@
 # Market Research — the collaboration layer Landfall competes in
 
-*Research snapshot: 2026-09-05. Companion to `PROJECT_GOALS.md` (the "why") and
+*Research snapshots: 2026-09-05, extended 2026-09-07 (update block above §1, plus §8).
+Companion to `PROJECT_GOALS.md` (the "why") and
 `COMPETITIVE_LANDSCAPE.md` (the 2026-07-21 AI-SRE-focused snapshot, now partly stale).*
 
 > **Framing correction.** An earlier pass of this research sized the **AI SRE** category.
@@ -9,6 +10,67 @@
 > direction: several humans and their own agents investigating in parallel, today scattered
 > across Zoom, Slack, DMs and pasted agent transcripts. That market got funded in 2026.
 > Nobody in it has taken it to an incident.
+
+---
+
+## Update — 2026-09-07 (read this before §3, §4 and §5)
+
+A second research pass, aimed at the competitor teardown this document deferred, moved three
+things. Two of them change a recommendation.
+
+**1. §3 understates what incumbents already charge, and the repricing case is stronger for a
+different reason.** §3 quotes incident.io and Rootly at "$19–$20". That is entry list price for
+response alone. The real comparable includes on-call, which is where responders live:
+
+| Incumbent, as actually contracted | Effective per user / month | Basis |
+|---|---:|---|
+| incident.io Team + on-call | $31 | $19 response + $12 on-call, list |
+| **incident.io Pro + on-call** | **$45** | $25 + $20 list; a 100-user contract runs ~$54k/yr |
+| Rootly Scale + on-call, 100+ users | $42–$67 | $50–80k/yr on verified purchase data |
+| Dust Pro | $30 | list, credits-metered since July 2026 |
+| **Dust Max** | **$150** | list, 40,000 credits/seat |
+
+So $45/responder/month is not a 2.4× stretch above incident coordination. **It is exactly what a
+mature incident.io customer pays today**, and it sits between the two published tiers of the
+closest thesis competitor. Keep the §7.1 repricing decision; **change its justification.** The
+argument is no longer "we are a collaboration tool, so charge collaboration prices" — a frame the
+buyer has to accept before the number makes sense. It is "this is the going rate for a responder
+seat, and we replace more of the stack than the seat you already buy." That version survives a
+buyer who rejects our framing.
+
+**2. §5's second uniqueness claim is now wrong as written, and Microsoft is the reason.** §5 says
+"nobody holds shared context inside a bounded, high-stakes hour." Microsoft has shipped **Shared
+Agent Context**, and it is framed around incidents explicitly: two paths, a direct real-time MCP
+channel between agents for fast investigation, and a shared memory layer that writes findings into
+PagerDuty, GitHub Issues, ServiceNow or Jira. It sits alongside A2A in Azure AI Foundry. Live and
+event-scoped is no longer an empty quadrant, and the occupant is not a seed-stage company.
+
+What survives, and it is narrower than what §5 claims:
+
+- Microsoft's unit is **agent-to-agent**. Humans are not in a room; they participate by watching a
+  ticket. Their stated oversight mechanism is "the collaboration features built into your workflow
+  tool" — which is the fragmentation in `PROJECT_GOALS.md` G1 and G3 restated as a feature.
+- Nothing vets what crosses the channel. The gate column in §4 is still empty for everyone else.
+
+Rewrite §5.2 from "nobody is live and event-scoped" to **"nobody puts many humans and many of
+their own harnesses in one room, and nobody gates what enters it."** The weaker claim is still a
+claim, and unlike the old one it is defensible against a Microsoft slide.
+
+**3. Glean is now publishing incident-response positioning**, listing Glean Search and Glean Agents
+as incident tooling and arguing that teams resolve faster when AI tools sit on one shared-context
+platform. It still positions as the knowledge layer that makes other incident tools work, not as
+the room. Treat it as category validation from a $300M-ARR incumbent and as notice that the
+"shared context during an incident" phrase is no longer ours to define.
+
+Two smaller notes, both refining §2 rather than correcting it:
+
+- **Dust's Series B took strategic money from Datadog and Snowflake**, and Dust names Datadog as a
+  customer. §6 lists "Dust adds an incident mode" as a risk; that risk now has an observability
+  incumbent on the cap table. Dust also reports 240% NRR and 70% weekly active usage.
+- **SageOx's `ox` is open source (MIT) and small** — 51 stars, 15 forks at the time of this pass,
+  against $15M raised. The thesis is funded; the adoption is not there yet. That is the window.
+
+The teardown behind all of this is §8.
 
 ---
 
@@ -244,6 +306,130 @@ nobody has ever given them.
 
 ---
 
+## 8. Teardown: Dust, SageOx, Glen — and the two entrants §2 missed
+
+*Second research pass, 2026-09-07. §2 named these companies from their funding announcements.
+This section reads their actual products and asks one question of each: how far is it from here
+to a live incident, and what would it still be missing when it arrived?*
+
+### 8.1 The four questions that decide it
+
+For each, the same test: is the unit of work a live event; can many humans be in it at once; can
+each of them bring their own harness; and is anything checked before it enters everyone else's
+context.
+
+| | Unit of work | Many humans, live | Own harnesses | Vets what enters | Distance to an incident mode |
+|---|---|---|---|---|---|
+| **Dust** | Project / workspace | Async, shared projects | Its own agents, 100+ connectors | No | **Product decision, not engineering** |
+| **SageOx** | Repo / session | Async, sync-on-upload | Ox CLI primes Claude Code, Codex, Gemini | No | Far — capture model is offline-first |
+| **Glen** | Session / codebase | Async | Claude Code, Codex, Cursor | No | Far — value is retrospective |
+| **Glean** | Enterprise corpus | No | Via connectors | No (ranking) | **Already marketing at it** |
+| **Microsoft Shared Agent Context** | **The incident** | **No — agents, not people** | Partner agents over MCP | **No** | **Zero. It is here.** |
+| **Landfall** | The incident | The premise | Bridge, bidirectional | **Admission gate** | — |
+
+### 8.2 Dust — the one with the shortest path and the worst timing for us
+
+$40M Series B (Abstract and Sequoia lead), **with Snowflake and Datadog participating**, taking
+total funding past $60M. 3,000+ organisations, 300,000 agents deployed, 70% weekly active usage,
+**240% NRR**, zero churn in 2025. Datadog is both an investor and a named customer.
+
+The product already has most of the primitives an incident mode needs: shared projects,
+conversations, to-do lists, notifications, cloud compute, 100+ connectors, granular permissions,
+cost monitoring, audit trails and agent analytics. Their stated Series B roadmap is agents that
+improve as they are used, **collaboration primitives making humans and agents equal
+co-contributors with bidirectional access to shared context**, and governance at enterprise
+scale. Read that sentence next to `PROJECT_GOALS.md` G2 and it is the same sentence with the
+clock removed.
+
+What Dust does not have, and would not get by adding a feature: a telemetry proxy, an event that
+opens itself from a signal, and any notion that a claim needs corroborating before it spreads.
+Dust's governance is *permissions and audit* — who may see what, and what happened. It is not
+*admission* — whether a thing is true enough to share. Those are different products, and only one
+of them is worth building for a marketing team.
+
+**Read for us.** The Datadog line on the cap table is the part to take seriously. It is a plausible
+distribution path from Dust into exactly our room, and it is the concrete version of the §6 risk.
+Do not plan on Dust staying out of incidents. Plan on the gate being the thing they have no reason
+to build.
+
+### 8.3 SageOx — the thesis funded, the adoption not yet arrived
+
+$15M seed led by Canaan (A.Capital, Pioneer Square Labs, Founders' Co-op), founded 2026 by Ajit
+Banerjee, Ryan Snodgrass and Milkana Brace. Four pieces: **Ox CLI** (`ox agent prime` injects team
+context before a coding session, records the session back), **Ox MCP** (the same memory inside
+ChatGPT, Claude and other MCP clients), **Ox Dot** (a hardware puck that records in-person
+meetings and extracts decisions), **Ox Console** (search across recordings, sessions and chats).
+Context is distilled into "Knowledge Bubbles" that flow into the next session.
+
+The open-source core (`sageox/ox`, MIT) tells you more than the marketing does. A `.sageox/`
+directory per repo; sessions captured by default with credentials stripped locally before sync;
+storage in `~/.cache/sageox/` and synced to team repos as LFS blobs; `ox query` to search past
+sessions; `ox doctor --fix` to upload sessions that were captured offline. **That last detail is
+the whole answer on incidents:** an architecture where sessions cache locally and reconcile later
+is deliberately offline-first. It is a good design for a codebase and the wrong one for a room
+where six people need to see each other's work inside the same ten minutes. 51 stars and 15 forks
+against $15M raised says the same thing from the demand side.
+
+**Read for us.** Not a competitor for the live event on current architecture. The piece to watch is
+Ox MCP: if team memory becomes something every MCP client consults by default, "our agent knows
+what the team knows" stops being a differentiator for anyone, including us. Our G5 claim has to
+stay the narrower one — memory of **admitted** claims, not memory of everything said.
+
+### 8.4 Glen — the sharpest articulation of the problem, aimed away from us
+
+YC 2026. Pulls agent sessions from Claude Code, Codex and Cursor plus Slack, GitHub PRs, tickets,
+docs and calls; finds relevant prior context and injects it into a new agent's context window;
+distils recurring work into skills and surfaces them automatically; unifies transcripts so a
+session can be handed between harnesses mid-task; queryable as a company brain from Slack, MCP or
+the web app. Six named design partners: Zaplar, Composio, Litmus, Corgi Insurance, Zima Labs,
+Amorphic Labs.
+
+Their framing — every agent session produces reasoning worth keeping, and nearly all of it is
+discarded the moment the window closes — **is `PROJECT_GOALS.md` G4 stated better than we state
+it**. Worth borrowing the sentence. But the direction of value is backwards from ours: Glen makes
+*the next* session smarter using *past* sessions. Nothing in it makes six concurrent sessions
+visible to each other while they run.
+
+**Read for us.** Least likely of the three to arrive in incidents, most likely to have written our
+copy for us. The one competitive exposure is BYOA: Glen already ingests the same three harnesses
+our Edge Bridge targets, so "we can see your Claude Code session" is a commodity claim. The
+uncommoditised half is that ours is **live and shared**, not indexed and recalled.
+
+### 8.5 The two entrants §2 missed
+
+**Microsoft Shared Agent Context** is the significant one, and §2 has no row for it. Two paths
+between agents: a direct real-time channel over MCP for fast investigation, and a shared memory
+layer that writes findings into PagerDuty, GitHub Issues, ServiceNow or Jira. It ships alongside
+A2A in Azure AI Foundry. It is described in incident language, not knowledge-work language.
+
+It resolves the fragmentation between *agents* and leaves the fragmentation between *people*
+exactly where it was: humans participate by watching a ticket, and the oversight mechanism is
+whatever commenting the ticket tool already had. That is `PROJECT_GOALS.md` G1 and G3 unaddressed,
+and G2b not attempted. But it means our "live and event-scoped" claim now needs the qualifier in
+the 2026-09-07 update, and it means a Microsoft-shop buyer will have an answer to "how do our
+agents share context during an incident" that costs them nothing extra.
+
+**Glean** published a 2026 buyer's guide to incident response and agent orchestration, positioning
+Glean Search and Glean Agents as incident tooling and arguing that teams resolve faster when their
+AI sits on one shared-context platform. It still frames itself as the layer that makes other
+incident tools work rather than the room itself. At $300M ARR it does not need to win the room to
+take the budget line labelled "shared context."
+
+### 8.6 What the teardown changes
+
+1. **The gate holds.** Five products, five empty vetting columns, and in two cases (Microsoft,
+   Glean) an explicit statement that oversight is whatever the surrounding tool already offered.
+   §5.1 and §7.2 stand unchanged: lead with the gate.
+2. **"Live and event-scoped" no longer holds alone.** Microsoft is in that quadrant. The
+   defensible sentence is one room for many humans *and* their harnesses, with a gate on it.
+3. **BYOA is commoditising faster than the gate.** Glen ingests the same three harnesses; Ox CLI
+   primes them; incident.io and Rootly both ship MCP servers. Ours must be sold as *shared and
+   live*, never as *supported*.
+4. **The Dust risk is now concrete enough to name in the deck.** Datadog money, Datadog as a
+   customer, and a roadmap sentence that is our G2 without a clock.
+
+---
+
 ## Confidence
 
 **High confidence** — all funding amounts, investors and dates (company announcements,
@@ -254,6 +440,18 @@ Institute figures as published.
 **Estimates, treat as directional** — private ARR figures; the incident-coordination pool
 total; Glen's traction (self-reported, seed stage). Vendor MTTR-reduction claims (38–90%) are
 **excluded from this document entirely**.
+
+**Added 2026-09-07 (§8 and the update block).** High confidence: Dust's investor list, traction
+and published seat pricing; SageOx's product components, founders and the `sageox/ox` repository
+contents, licence and star count; Glen's own product description and named design partners;
+incident.io and Rootly published list pricing including on-call add-ons; the existence and framing
+of Microsoft Shared Agent Context and of Glean's incident-response guide. Directional, treat with
+care: the "$50–80k/yr for 100+ Rootly users" figure is third-party purchase data, not a published
+price; the "~$54k/yr for 100 incident.io Pro users with on-call" figure is arithmetic on list
+price, so a real contract will be discounted below it; Microsoft Shared Agent Context was read
+through search summaries and secondary coverage because the source page did not render for
+retrieval — **re-read the primary post before it goes in a deck**; Glen's traction remains
+self-reported.
 
 ## Sources
 
@@ -270,3 +468,16 @@ total; Glen's traction (self-reported, seed stage). Vendor MTTR-reduction claims
 - Microsoft Research, *VeriTrail: detecting hallucination and tracing provenance in
   multi-step AI workflows* (Jan 2026)
 - Rootly and Traversal published glossaries and comparison pages
+
+Added in the 2026-09-07 pass:
+
+- Dust, *Series B: multiplayer AI* (dust.tt); Tech.eu and SiliconANGLE coverage of the round;
+  third-party breakdowns of Dust's July 2026 credits-metered seat pricing
+- SageOx product pages (sageox.ai/product) and the open-source `github.com/sageox/ox` repository
+- Glen (tryglen.com) and its Y Combinator company page
+- incident.io and Rootly published pricing pages, plus third-party pricing breakdowns
+  (Instatus, Spike, Vendr marketplace) for on-call add-on and enterprise contract ranges
+- Microsoft, *Shared Agent Context: How We Are Tackling Partner Agent Collaboration*
+  (Microsoft Community Hub / Apps on Azure blog) — **read via secondary coverage, verify**
+- Glean, *Best AI tools for incident response and agent orchestration in 2026*
+- JetBrains and Stack Overflow 2026 developer survey coverage of agent adoption by company size
