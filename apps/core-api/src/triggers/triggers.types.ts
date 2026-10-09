@@ -2,31 +2,18 @@
 // persisted — a trigger is normalized, resolved to an entity + proposed
 // severity, and then seeded onto the incident timeline. See data-model.md.
 
-import type { TriggerSource } from '@landfall/contracts';
+import type { NormalizedTrigger, EntityRef } from '@landfall/triggers';
 
 /**
  * A Datadog webhook, a CloudWatch-alarm (SNS) payload, or a manual trigger,
  * parsed into one shape before entity/severity resolution (data-model.md).
+ *
+ * Since pluggable-core US4 (research.md R17) the shape itself is declared in
+ * `@landfall/triggers` (`libs/triggers/src/provider.ts`), next to the
+ * `TriggerProvider` port whose `normalize()` produces it; it is re-exported
+ * here, unchanged, so every existing import keeps resolving.
  */
-export interface NormalizedTrigger {
-  source: TriggerSource;
-  title: string;
-  /** RFC3339 instant the underlying condition occurred. */
-  occurredAt: string;
-  /** Raw identifiers from the payload (distribution id, ARNs, tags/dimensions). */
-  entityHints: string[];
-  /** Thresholds/priority signals that drive the proposed severity. */
-  severityHints: {
-    priority?: string;
-    state?: string;
-    metric?: string;
-    threshold?: number;
-  };
-  /** A short human summary of the trigger (for the timeline payload). */
-  rawSummary: string;
-  /** The original payload, retained for provenance. */
-  rawPayload: Record<string, unknown>;
-}
+export type { NormalizedTrigger };
 
 /**
  * An Opsgenie action webhook delivery, mapped (story #207, task #383).
@@ -103,20 +90,43 @@ export interface NormalizedOpsgenieAction {
    * and choose; a caller that just wants a timestamp can ignore it.
    */
   actionAtSource: 'opsgenie' | 'receipt';
+  /**
+   * `payload.username`, else `payload.alert.username` (195-paging-sync, senior
+   * design review finding M6) — Opsgenie's free-text requester-attribution
+   * field, echoed back verbatim on the action webhook from whatever `user`
+   * value the acting call's request body set. Used to recognize a
+   * self-authored echo of Landfall's own write
+   * (`@landfall/integrations`'s `OPSGENIE_WRITEBACK_ACTOR`) — never note-marker-
+   * based (Opsgenie's inbound dispatch never handles `AddNote` in the first
+   * place, so a note-marker suppresses nothing real) and never a real-account
+   * requirement (Opsgenie does not validate this field against one).
+   * `undefined` when the payload carries neither.
+   */
+  actor?: string;
   /** The untrusted payload, byte-for-byte as received (constitution IV). */
   raw: Record<string, unknown>;
 }
 
-/** A resolved entity reference with its best-effort upstream/downstream chain. */
-export interface ResolvedEntity {
-  kind: string;
-  id: string;
-  relations?: Array<{ kind: string; id: string }>;
-}
+/**
+ * A resolved entity reference with its best-effort upstream/downstream chain.
+ * 20260921-112107: the `@landfall/contracts` `EntityRef` (`kind`, `id`,
+ * optional `label`, one-level `relations`) — the same alias `@landfall/triggers`
+ * exports, so a provider's `resolveEntity` and this resolution agree by type.
+ */
+export type ResolvedEntity = EntityRef;
 
 /** The deterministic resolution of a normalized trigger. */
 export interface TriggerResolution {
   entity: ResolvedEntity;
+  /**
+   * 20260921-112107 (research R1, FR-003). Where `entity` came from: a real
+   * hint (`'hint'`) or the `{ kind: 'unknown', id: title }` placeholder
+   * `resolveEntityFromHints` falls back to (`'title'`). Kept OFF the entity
+   * object so `entity` keeps its exact shape for every `toEqual` on it. Only a
+   * `'hint'` entity is written in full with an `entityKey` on
+   * `incident.triggered`; a title placeholder never reaches a resource page.
+   */
+  entityDerived: 'hint' | 'title';
   /** `sev1`..`sev4`. */
   proposedSeverity: string;
   /** Which payload fields/thresholds drove the severity (provenance). */

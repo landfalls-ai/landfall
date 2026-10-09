@@ -13,12 +13,14 @@
 // (Principle III, research.md R1).
 import { AppConfigService } from '@landfall/config';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { CronExpression } from '@nestjs/schedule';
+import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
 import {
   ONCALL_EVENT_TYPES,
   attemptedEscalationLevels,
   buildEscalationChain,
+  chainIdentity,
   escalationExhaustedEvent,
   escalationRefusedEvent,
   isOutstandingPastTimeout,
@@ -36,12 +38,27 @@ import { EscalationApprovalService } from './escalation-approval.service';
 
 const SWEEP_ACTOR = 'escalation-sweep';
 
+@ScheduledJobProvider()
 @Injectable()
-export class EscalationSweepService {
+export class EscalationSweepService implements ScheduledJob {
+  // pluggable-core US2 (research R11): this service IS its scheduled job. The
+  // registry discovers it, gates it on BACKGROUND_ROLES ownership, and runs it
+  // under a distributed lock; the cron expression is unchanged from the @Cron
+  // decorator it replaces.
+  readonly name = 'oncall-escalation-sweep';
+  readonly cron = CronExpression.EVERY_MINUTE;
+  readonly ownedBy = 'sweeps' as const;
+  run(): Promise<void> {
+    return this.sweep();
+  }
+
   private readonly logger = new Logger(EscalationSweepService.name);
 
   constructor(
-    private readonly appConfig: AppConfigService,
+    // Kept as a constructor parameter so the injection order (and every spec's
+    // positional fake) is unchanged; its only reader was the BACKGROUND_ROLES guard,
+    // which now lives in ScheduledJobRegistry (pluggable-core US2).
+    _appConfig: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly oncall: OnCallService,
@@ -59,12 +76,13 @@ export class EscalationSweepService {
    * Redis lock is a cost optimization to add later, not a correctness
    * requirement (research.md R1 addendum).
    */
-  @Cron(CronExpression.EVERY_MINUTE)
   async sweep(): Promise<void> {
     // 20260825-service-extraction-roadmap US4: role-gated — an unset
     // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
     // means the background-worker owns this sweep (spec FR-010/FR-011).
-    if (!this.appConfig.runsBackgroundRole('sweeps')) return;
+    // Ownership (BACKGROUND_ROLES) and the cross-process lock are enforced by
+    // ScheduledJobRegistry (pluggable-core US2); this method itself is unguarded
+    // so an operator can fire it through the registry or a test can call it.
     const tenantIds = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
       SELECT * FROM landfall_list_open_incident_tenant_ids()
     `;
@@ -99,10 +117,14 @@ export class EscalationSweepService {
     // Re-enter RLS (withTenant) for the real per-incident read, per
     // research.md R1/R2 — the SECURITY DEFINER discovery function above only
     // narrowed which tenants to look at, it never returned row data.
+    // Epic #640, senior design review S2: `category`/`categoryConfirmed`
+    // (#639's read-model columns) are threaded through from THIS existing
+    // query's own `select` — no separate `getState()` call per incident, per
+    // tick, on top of the two reads `sweepIncident` already makes.
     const incidentRows = await withTenant(this.prisma, tenantId, (tx) =>
       tx.incident.findMany({
         where: { tenantId, OR: [{ status: null }, { status: { notIn: ['resolved', 'closed'] } }] },
-        select: { id: true },
+        select: { id: true, category: true, categoryConfirmed: true },
       }),
     );
     if (incidentRows.length === 0) return;
@@ -113,9 +135,9 @@ export class EscalationSweepService {
     const config = await this.config.getByTenantId(tenantId);
     const approvalStatus = await this.approvals.getStatusByTenantId(tenantId);
 
-    for (const { id: incidentId } of incidentRows) {
+    for (const { id: incidentId, category, categoryConfirmed } of incidentRows) {
       try {
-        await this.sweepIncident(slug, incidentId, config, approvalStatus);
+        await this.sweepIncident(slug, incidentId, category, categoryConfirmed, config, approvalStatus);
       } catch (e) {
         this.logger.error(`escalation sweep failed for incident ${incidentId} (tenant ${tenantId}): ${(e as Error).message}`);
       }
@@ -125,6 +147,8 @@ export class EscalationSweepService {
   private async sweepIncident(
     slug: string,
     incidentId: string,
+    category: string | null,
+    categoryConfirmed: boolean,
     config: EscalationConfig,
     approvalStatus: StandingApprovalStatus,
   ): Promise<void> {
@@ -140,12 +164,13 @@ export class EscalationSweepService {
     const timeline = await this.oncall.timeline(slug, incidentId);
     const roundEvents = timeline as OnCallEvent[]; // structurally compatible: {seq?, type, occurredAt?, payload}
 
+    // The org-fallback-only chain: used for the OUTSTANDING-TIMEOUT gate below
+    // (timing must stay chain-agnostic — research.md R0) and as the fallback
+    // chain fed to resolveNextEscalation when there is no category policy to
+    // route by this tick. Epic #640, senior design review S1: the category
+    // policy itself is deliberately NOT resolved here — only once the gate
+    // below confirms a page is actually possible this tick.
     const chain = buildEscalationChain({
-      // PD-policy branch: `[BLOCKED: #212]` — `policyLevels` stays `undefined`
-      // until story #212 (specs/058-pd-schedules-escalation) lands. Every org
-      // escalates via its fallback list today; wiring the real adapter here
-      // is a one-line change with zero change to `libs/oncall`
-      // (`buildEscalationChain` already accepts `policyLevels`).
       orgFallback: config.fallbackResponders.map(widenFallbackResponder),
     });
 
@@ -191,19 +216,57 @@ export class EscalationSweepService {
     }
     if (!outstanding) return; // nobody has gone silent past the CURRENT level's timeout yet
 
-    const step = resolveNextEscalation(chain, roundEvents, resolution.lookupSeq);
+    // Epic #640, story #645 (senior design review S1): the category policy is
+    // resolved ONLY now that we know a page is actually possible this tick —
+    // never before the outstanding-timeout gate above, which would otherwise
+    // pay a live PagerDuty call + Slack lookups on every minute tick
+    // regardless of whether anything could be paged.
+    let categoryPolicy: Awaited<ReturnType<OnCallService['resolveCategoryEscalationPolicy']>>;
+    if (categoryConfirmed && category) {
+      categoryPolicy = await this.oncall
+        .resolveCategoryEscalationPolicy(slug, category)
+        .catch(() => undefined); // research.md R5: a lookup failure degrades to "no mapping" for this tick
+    }
+    // Byte-identical to the pre-this-feature call (`chain`) when there is no
+    // category policy this tick — FR-002/FR-007 by construction, not a new
+    // special-cased branch.
+    const routedChain = categoryPolicy
+      ? buildEscalationChain({
+          policyLevels: categoryPolicy.levels,
+          policyRef: categoryPolicy.policyRef,
+          providerId: categoryPolicy.providerId,
+          orgFallback: config.fallbackResponders.map(widenFallbackResponder),
+        })
+      : chain;
+    // Senior design review M1 (research.md R0): scopes the attempted-level
+    // fold (inside resolveNextEscalation) to events recorded against THIS
+    // exact chain — a mid-round category confirmation that switches which
+    // policy resolves must restart level-numbering at the NEW chain's own
+    // level 1, never inherit the OLD chain's attempted count.
+    const chainId = chainIdentity(routedChain);
+
+    const step = resolveNextEscalation(routedChain, roundEvents, resolution.lookupSeq, chainId);
     const at = new Date().toISOString();
 
     if (step.outcome === 'no-chain') return; // FR-006/FR-018: honest no-op, nothing to page with
 
     if (step.outcome === 'chain-exhausted') {
-      const already = timeline.some(
-        (e) =>
-          e.type === ONCALL_EVENT_TYPES.escalationExhausted &&
-          Number((e.payload as Record<string, unknown>)?.resolutionSeq) === resolution.lookupSeq,
-      );
-      if (already) return; // FR-011: at most once per round
-      const ev = escalationExhaustedEvent(resolution.lookupSeq, step.attemptedLevels, step.chainSource, step.policyRef || undefined, at);
+      // Senior design review M1 (research.md R0): ALSO scoped by chain
+      // (chainSource/policyRef), not just resolutionSeq — otherwise an
+      // earlier chain's exhaustion in the same round would suppress
+      // recording a LATER, genuinely-distinct exhaustion of a
+      // newly-selected category policy.
+      const already = timeline.some((e) => {
+        if (e.type !== ONCALL_EVENT_TYPES.escalationExhausted) return false;
+        const p = e.payload as Record<string, unknown>;
+        return (
+          Number(p?.resolutionSeq) === resolution.lookupSeq &&
+          p?.chainSource === step.chainSource &&
+          (p?.policyRef || undefined) === (step.policyRef || undefined)
+        );
+      });
+      if (already) return; // FR-011: at most once per round, per chain
+      const ev = escalationExhaustedEvent(resolution.lookupSeq, step.attemptedLevels, step.chainSource, step.policyRef || undefined, at, step.providerId);
       await this.appendSystem(slug, incidentId, ev.type, ev.payload);
       return;
     }
@@ -229,6 +292,7 @@ export class EscalationSweepService {
         resolutionSeq: resolution.lookupSeq,
         chainSource: step.chainSource,
         policyRef: step.policyRef,
+        providerId: step.providerId,
         approvedByUserId: approvalStatus.approvedByUserId,
         standingApprovalVersion: approvalStatus.version,
       });
@@ -251,18 +315,39 @@ export class EscalationSweepService {
   }
 }
 
-/** Admin-entered fallback responder -> full `OnCallResponder`, the same
+/**
+ * Admin-entered fallback responder -> full `OnCallResponder`, the same
  * widening `OnCallService.mapResponders()` does for PagerDuty-sourced
- * responders (research.md R2/R4). Simulation-shaped: no real Slack lookup for
- * a fallback-list entry — an email, when present, is a clearly-simulated DM
- * target, matching `mapResponders`' own simulation branch. */
-function widenFallbackResponder(r: FallbackResponder): OnCallResponder {
+ * responders (research.md R2/R4).
+ *
+ * Honest, not fabricated (senior design review Finding 1/S1, 2026-09-11): a
+ * fallback-list entry has NEVER been verified against Slack — unlike a
+ * PagerDuty-sourced responder, which, under real egress, genuinely goes
+ * through `chat.lookupUser` in `OnCallService.mapResponders()`. This used to
+ * unconditionally fabricate `slackHandle: r.email, slackReachable: 'reachable'`
+ * from an email address, with no real-egress check at all, which — after
+ * epic #197's `buildPagingNotification()` fix routes an unmatched-but-emailed
+ * responder to a real `email:<address>` channel — would otherwise have kept
+ * this exact case wrongly marked "reachable," silently starving it of the new
+ * email fallback and (per the sharper edge case a fallback responder's email
+ * local part matching Slack's channel-ref shape, e.g. "U2ops@acme.com", would
+ * risk) leaving it claimable by SlackCommsAdapter as a live channel ref
+ * instead. The correct, honest state is `slackReachable: 'unmatched'`,
+ * `slackHandle: undefined`, unconditionally — `email` is preserved so
+ * `buildPagingNotification`'s fallback can route it to a real email page
+ * instead, under BOTH simulation and real egress.
+ *
+ * Exported (was module-private) so this behavior has direct unit coverage in
+ * escalation-sweep.service.spec.ts — libs/oncall/test/ cannot reach a
+ * function defined here.
+ */
+export function widenFallbackResponder(r: FallbackResponder): OnCallResponder {
   return {
     responderId: r.responderId,
     displayName: r.displayName,
     email: r.email,
-    slackHandle: r.email,
-    slackReachable: r.email ? 'reachable' : 'unmatched',
+    slackHandle: undefined,
+    slackReachable: 'unmatched',
     role: 'other',
     escalationPolicyRef: '',
     provenance: { lookupSeq: -1, query: 'org-fallback' },

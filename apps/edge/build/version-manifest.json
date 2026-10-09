@@ -1,0 +1,78 @@
+{
+  "$comment": [
+    "T139 / FR-048 — the MANAGED update path's source of truth.",
+    "",
+    "Published as a static file at https://edge-dl.landfalls.ai/version-manifest.json,",
+    "alongside the pkg it describes. Jamf's external patch source, Kandji's version",
+    "enforcement, Munki's catalog and the AutoPkg recipe in build/autopkg/ all read a",
+    "version number from somewhere; this is the one place it comes from, so those four",
+    "can never disagree about what 'current' means.",
+    "",
+    "WHY MDM-FIRST AND NOT SPARKLE-FIRST. Sparkle updating /Applications on a",
+    "non-admin managed Mac needs an authorization prompt or its installer XPC service.",
+    "On a locked-down fleet laptop that prompt is either refused or, worse, trains the",
+    "responder to approve authentication dialogs from a background agent. It also takes",
+    "version control away from the IT owner, who is the person accountable for what runs",
+    "on those machines. So: managed machines get the same signed pkg re-pushed by their",
+    "MDM, and Sparkle is the UNMANAGED/BYO path only — and self-disables when a managed",
+    "preference forces it off (see build/appcast/README.md).",
+    "",
+    "BLOCKED ON T001 for the two hash fields: there is no signed, notarized pkg to hash",
+    "yet. They are null rather than a placeholder string on purpose — a consumer that",
+    "checks a hash gets an obviously-absent value rather than one that looks real and",
+    "never matches."
+  ],
+  "schemaVersion": 1,
+  "product": {
+    "name": "Landfall Edge",
+    "bundleIdentifier": "ai.landfalls.edge",
+    "packageIdentifier": "ai.landfalls.edge",
+    "vendor": "Landfall",
+    "supportedOS": {
+      "platform": "macOS",
+      "minimum": "13.0",
+      "comment": "FR-047: macOS only for v1 — current and prior two major releases. 13.0 is the floor because ServiceManagementManagedLoginItems (FR-042's real guarantee) exists from 13 onward."
+    }
+  },
+  "current": {
+    "version": "0.1.0",
+    "releasedAt": null,
+    "pkg": {
+      "url": "https://edge-dl.landfalls.ai/LandfallEdge-0.1.0.pkg",
+      "sha256": null,
+      "signedBy": null,
+      "notarized": false,
+      "comment": "sha256/signedBy/notarized stay null and false until T001 produces a Developer ID Installer identity and a notarization credential. Nothing should treat this build as deployable."
+    },
+    "zip": {
+      "url": "https://edge-dl.landfalls.ai/LandfallEdge-0.1.0.zip",
+      "sha256": null,
+      "comment": "The unmanaged-path update payload. No in-app updater consumes it yet (specs/20260914-090029-edge-desktop-parity, self-install §5): electron-updater is gated on a Developer-ID-signed build, so until signing exists an individual user updates by downloading the new DMG. Sparkle was the earlier plan and never shipped."
+    },
+    "dmg": {
+      "url": "https://edge-dl.landfalls.ai/LandfallEdge-0.1.0.dmg",
+      "sha256": null,
+      "comment": "The self-serve install and, until the gated updater exists, the self-serve UPDATE: drag over the copy in Applications. Sign-in, settings and attached harnesses survive the replacement."
+    }
+  },
+  "minimumSupportedVersion": {
+    "version": "0.1.0",
+    "comment": "The oldest version the control plane will accept a contribution from. Published here so an MDM can enforce it before the server has to refuse it, which is a much worse place for a responder to find out."
+  },
+  "uninstall": {
+    "managed": {
+      "command": "/usr/local/bin/landfall-edge-uninstall",
+      "jsonFlag": "--json",
+      "comment": "The .pkg/MDM path: root, reverses journaled harness changes, removes the receipt, /usr/local/bin/landfall-edge* and /Library/LaunchAgents/ai.landfalls.edge.plist."
+    },
+    "selfServe": {
+      "path": "Settings → Remove Landfall Edge…",
+      "comment": "The DMG path (specs/20260914-090029-edge-desktop-parity, self-install §4): user-mode, no root. Reverses journaled harness changes, boots out and removes the per-user LaunchAgent, removes ~/Library/Application Support/ai.landfalls.edge and the managed CLI dir. Root-only targets are reported left-in-place with the managed command above, never attempted; a missing receipt reads 'no package receipt (DMG install)', never 'not-installed'."
+    },
+    "exitCodes": {
+      "0": "removed, left-in-place or not-installed — all successful outcomes",
+      "1": "at least one target failed"
+    },
+    "comment": "FR-045. A left-in-place is NOT a failure: it is the correct outcome for an entry a human edited or the landfall CLI owns. An MDM that treated it as one would flag every coexisting installation."
+  }
+}

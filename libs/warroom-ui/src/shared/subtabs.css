@@ -1,0 +1,99 @@
+/* Incident sub-tabs (Canvas / Postmortem / Comms / Status) — moved here from
+ * warroom.css when the strip became shared with the doc pages
+ * (`IncidentSubTabs.tsx`). Class names kept so nothing else re-styles. */
+.wr-subtabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px var(--page-pad-x) 0; /* same gutter as the header and body */
+  background: var(--sf);
+  border-bottom: 1px solid var(--hair);
+  min-width: 0;
+}
+/* The view's one-line note at the right end of the strip (design revision
+   2026-09-03: it used to be a header row of its own under the tabs). */
+.wr-subtab-trailing {
+  margin-left: auto;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 7px;
+  font-size: 11px;
+  color: var(--t3);
+  min-width: 0;
+}
+/* An empty trailing slot (a document tab with nothing to portal into it yet)
+   takes no room. */
+.wr-subtab-trailing:empty {
+  display: none;
+}
+/* The note yields first: one line, ellipsis, never a wrapped column that
+   pushes the tabs around (seen on the Postmortem tab at 1280px). */
+.wr-subtab-trailing > .wr-canvas-sub,
+.wr-subtab-trailing > .doc-note,
+.wr-subtab-trailing > .ds-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wr-subtab-trailing > * {
+  flex: none;
+}
+.wr-subtab-trailing .wr-canvas-count {
+  margin-left: 0;
+}
+.wr-subtab {
+  flex: none;
+  white-space: nowrap;
+  padding: 7px 12px;
+  border-bottom: 2px solid transparent;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--t3);
+  text-decoration: none;
+  cursor: pointer;
+}
+.wr-subtab:hover {
+  color: var(--t1);
+}
+.wr-subtab--active {
+  color: var(--t1);
+  border-bottom-color: var(--ac);
+}
+.wr-subtab:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+
+/* Main-Context Governance: the Context tab's badge (waiting count + unseen dot). */
+.wr-subtab-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.wr-subtab-count {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--warning, #e2a400);
+  color: #1a1a1a;
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}
+.wr-subtab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger, #b42318);
+  display: inline-block;
+}

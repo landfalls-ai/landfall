@@ -1,0 +1,29 @@
+/* v02 pain slides: the channel before Landfall. Tokens only (slidekit.css). */
+.brand{position:absolute;left:120px;top:78px;display:flex;align-items:center;gap:14px;
+       font:400 20px/1 var(--font-wordmark);letter-spacing:.22em;color:var(--haze)}
+.brand b{width:16px;height:16px;border:2px solid var(--foam);border-radius:4px;transform:rotate(45deg)}
+.ill{top:78px;right:80px}
+.copy{position:absolute;left:120px;top:300px;width:690px}
+.k{font:400 22px/1 var(--font-display);letter-spacing:.14em;text-transform:uppercase;color:var(--watch);margin-bottom:30px}
+.h{font-weight:700;font-size:66px;line-height:1.06;letter-spacing:-.015em;color:var(--paper);text-wrap:balance}
+.p{margin-top:34px;font-size:29px;line-height:1.42;color:var(--sky);max-width:560px;text-wrap:balance}
+.box{position:absolute;background:var(--open-water);border:1px solid var(--current);border-radius:16px;
+     box-shadow:0 22px 60px rgba(0,0,0,.45);padding:22px 26px}
+.hd{display:flex;align-items:center;gap:12px;font-weight:600;font-size:22px;color:var(--paper);margin-bottom:14px}
+.src{font:400 14px/1 var(--font-display);letter-spacing:.12em;text-transform:uppercase;padding:6px 9px;border-radius:6px;
+     background:var(--deep-sea);color:var(--haze);border:1px solid var(--rule-dark)}
+.m{display:flex;gap:14px;align-items:flex-start;margin:14px 0 0;font-size:22px;line-height:1.38;color:var(--sky)}
+.av{flex:none;width:34px;height:34px;border-radius:50%;font:700 13px/34px var(--font-body);text-align:center;color:var(--deep-sea)}
+.guess{position:relative;margin:12px 0 4px 48px;padding:16px 18px 14px;border:2px dashed var(--watch);border-radius:10px;
+       font:500 20px/1.5 var(--font-mono);color:var(--watch);background:rgba(241,194,27,.07)}
+.guess .never{position:absolute;right:12px;top:-15px;font:400 14px/1 var(--font-display);letter-spacing:.12em;
+       padding:6px 9px;border-radius:6px;background:var(--watch);color:var(--deep-sea)}
+.tc{position:absolute;background:var(--deep-sea);border:1px solid var(--current);border-radius:14px;overflow:hidden;
+    box-shadow:0 22px 60px rgba(0,0,0,.5)}
+.tc .bar{height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--open-water);border-bottom:1px solid var(--current);
+         font:400 14px/1 var(--font-display);letter-spacing:.12em;color:var(--haze)}
+.tc .bar i{width:10px;height:10px;border-radius:50%;background:var(--rule-dark)}
+.tc .bar span{margin-left:8px}
+.tc .body{padding:16px 18px 18px;font:18px/1.55 var(--font-mono);color:var(--sky)}
+.tc .body .a b{font-weight:500;white-space:nowrap}
+.tc .body .a{display:block;margin-top:10px;color:var(--watch)}

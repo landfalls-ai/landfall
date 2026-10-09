@@ -51,10 +51,24 @@ export const EVENT_OWNER: Record<EventName | ServerEventName, EventOwner> = {
   'warroom.message_posted': 'server', // timeline `chat.message`
   'agent.finding_posted': 'server', // timeline `agent.finding`
   'widget.rendered': 'server', // timeline `agent.widget.rendered`
-  'agent_action.approved': 'server', // only the server knows the real dry-run mode
+  'remediation.applied_externally': 'server', // stamped where the human-only append is recorded
   'invite.sent': 'server', // only the server knows the real recipient count
   'integration.connected': 'server', // fired only after the provider verified + the config persisted
   'edge_agent.joined': 'server', // timeline `edge.participant.joined`
+  // Feature 20260921-101054: all folded from the timeline (map-timeline-event.ts).
+  'warroom.context_attached': 'server',
+  'warroom.context_detached': 'server',
+  'warroom.beacon_steered': 'server',
+  'warroom.beacon_listening_changed': 'server',
+  'warroom.reaction_set': 'server',
+  'agent.step_posted': 'server',
+  'memory.proposed': 'server',
+  'memory.proposal_decided': 'server',
+  'related.suggested': 'server',
+  'related.judged': 'server',
+  'changes.observed': 'server',
+  'repo.mapping_confirmed': 'server',
+  'memory.learned': 'server',
 };
 
 /** Names the browser is allowed to emit. */

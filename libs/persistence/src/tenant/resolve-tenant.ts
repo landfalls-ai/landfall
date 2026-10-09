@@ -33,17 +33,10 @@
 // a fallback that swallowed real failures would reintroduce exactly the silent
 // breakage this exists to fix.
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
+import { isUndefinedFunction } from '../postgres-errors';
 
-/** Postgres `undefined_function` — the resolver has not been migrated in. */
-const UNDEFINED_FUNCTION = '42883';
 
-function isUndefinedFunction(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.meta as { code?: string } | undefined)?.code === UNDEFINED_FUNCTION
-  );
-}
 
 /**
  * Resolves an organization slug to its tenant id, from OUTSIDE any tenant

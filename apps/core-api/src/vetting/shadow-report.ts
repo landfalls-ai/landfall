@@ -57,6 +57,7 @@ export function shadowReportRecord(ctx: ShadowReportContext, exclusions: ShadowE
     if (m.humanInChain) missing['humanInChain'] = (missing['humanInChain'] ?? 0) + 1;
     if (m.verification) missing['verification'] = (missing['verification'] ?? 0) + 1;
     if (m.contradiction?.length) missing['contradiction'] = (missing['contradiction'] ?? 0) + 1;
+    if (m.toolErrorTaint) missing['toolErrorTaint'] = (missing['toolErrorTaint'] ?? 0) + 1;
   }
   return {
     event: 'admission.shadow.would-exclude',

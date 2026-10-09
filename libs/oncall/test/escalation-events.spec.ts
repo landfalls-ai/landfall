@@ -20,7 +20,7 @@ describe('escalationExhaustedEvent', () => {
     const e = escalationExhaustedEvent(
       3,
       [1, 2, 3],
-      'pagerduty-policy',
+      'provider-policy',
       'PXYZ123',
       '2026-08-10T09:00:00.000Z',
     );
@@ -31,7 +31,7 @@ describe('escalationExhaustedEvent', () => {
     expect(e.payload).toEqual({
       resolutionSeq: 3,
       levelsTried: [1, 2, 3],
-      chainSource: 'pagerduty-policy',
+      chainSource: 'provider-policy',
       policyRef: 'PXYZ123',
       at: '2026-08-10T09:00:00.000Z',
     });
@@ -60,7 +60,7 @@ describe('escalationExhaustedEvent', () => {
     expect(e.payload).not.toHaveProperty('policyRef');
   });
 
-  it.each<EscalationChainSource>(['pagerduty-policy', 'org-fallback', 'none'])(
+  it.each<EscalationChainSource>(['provider-policy', 'org-fallback', 'none'])(
     'records %s using the same vocabulary oncall.escalation.paged already persists',
     (chainSource) => {
       // The point of recording chainSource is that a human can tell WHY someone
@@ -74,7 +74,7 @@ describe('escalationExhaustedEvent', () => {
   it('carries the levels tried as a list, not a count', () => {
     // "levels 1 and 3" and "2 levels" are different facts on a timeline where
     // levels were paged out of order, and the list is the one a human needs.
-    const e = escalationExhaustedEvent(2, [1, 3], 'pagerduty-policy', 'P1', 't0');
+    const e = escalationExhaustedEvent(2, [1, 3], 'provider-policy', 'P1', 't0');
     expect(e.payload.levelsTried).toEqual([1, 3]);
   });
 
@@ -87,7 +87,7 @@ describe('escalationExhaustedEvent', () => {
     ];
     const levels = attemptedEscalationLevels(timeline);
 
-    const e = escalationExhaustedEvent(1, levels, 'pagerduty-policy', 'P1', 't0');
+    const e = escalationExhaustedEvent(1, levels, 'provider-policy', 'P1', 't0');
     expect(e.payload.levelsTried).toEqual([1, 2]);
   });
 

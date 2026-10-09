@@ -171,6 +171,17 @@ export interface PagingInput {
    * byte-identical pre-055 body, so paging keeps working if ack-link minting is
    * unavailable — a page without an ack link still wakes someone up. */
   ackUrl?: string;
+  /** Epic #640 (classification-aware routing), FR-009: present only when this
+   * page was resolved against a category-mapped policy — renders one
+   * additional body line naming the policy/team and the classification reason.
+   * Absent (today's exact body) for every org-fallback or unrouted page —
+   * FR-002/SC-006. `category` is untrusted (an open string, #639) and is
+   * escaped the same way the incident notice already is. */
+  routedPolicy?: {
+    chainSource: EscalationChainSource;
+    policyRef: string;
+    category: string;
+  };
 }
 
 /** The value returned by buildPagingNotification — maps 1:1 onto the feature-009
@@ -188,8 +199,13 @@ export interface OutboundDraftInput {
   onboardingSnippet: string;
 }
 
-/** Where an escalation chain came from. `none` is honest, never an empty policy. */
-export type EscalationChainSource = 'pagerduty-policy' | 'org-fallback' | 'none';
+/** Where an escalation chain came from. `none` is honest, never an empty policy.
+ *
+ * pluggable-core US4 (research.md R18): `'provider-policy'` replaced
+ * `'pagerduty-policy'` — the vendor is no longer part of this domain enum. WHICH
+ * provider's policy it was rides in `providerId` on the chain/step/event
+ * provenance, so a human reading a timeline still sees "PagerDuty policy P1". */
+export type EscalationChainSource = 'provider-policy' | 'org-fallback' | 'none';
 
 /** Outcome of resolving the next escalation step (task #243). `chain-exhausted` and
  * `no-chain` are both LOUD results — this lib never signals "nobody" by returning
@@ -207,8 +223,11 @@ export interface EscalationLevel {
 /** The ordered chain to escalate along, from exactly one source (never blended). */
 export interface EscalationChain {
   source: EscalationChainSource;
-  /** The PagerDuty escalation policy this came from; empty for a fallback chain. */
+  /** The provider escalation policy this came from; empty for a fallback chain. */
   policyRef: string;
+  /** The on-call provider that owns `policyRef` (e.g. 'pagerduty'); absent for a
+   * fallback or empty chain. Provenance, so `source` can stay vendor-neutral. */
+  providerId?: string;
   levels: EscalationLevel[];
 }
 
@@ -217,6 +236,8 @@ export interface EscalationStep {
   outcome: EscalationOutcome;
   chainSource: EscalationChainSource;
   policyRef: string;
+  /** Carried from the chain — see `EscalationChain.providerId`. */
+  providerId?: string;
   /** The level to page now; `null` for every non-`next-level` outcome. */
   level: number | null;
   /** Empty for every non-`next-level` outcome — never a fabricated responder. */

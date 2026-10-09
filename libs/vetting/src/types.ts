@@ -12,9 +12,13 @@
 //   (2) quarantine is HIDE-NOT-DELETE and reversible — the referenced timeline
 //       event is never mutated, and a human can always restore/override.
 
-import type { ActorRef, ParticipantKind } from '@landfall/edge-consolidation';
+import type { ActorRef, ParticipantKind, ValidityWindow } from '@landfall/edge-consolidation';
 
 export type { ActorRef, ParticipantKind } from '@landfall/edge-consolidation';
+// Landfall Edge T184/T185: FR-006's window type, re-exported here so a consumer
+// of a widened section has ONE import, the same way `ActorRef` is re-exported
+// above. The type itself is owned by @landfall/edge-consolidation.
+export type { ValidityWindow } from '@landfall/edge-consolidation';
 
 /** Lifecycle of a flagged context item. */
 export type VettingState = 'clean' | 'flagged' | 'quarantined' | 'restored';
@@ -27,7 +31,14 @@ export type OverrideDecision = 'quarantine' | 'restore';
 
 /** The flaggable timeline event kinds (chat messages + findings only — telemetry
  * query results are re-derivable data and are out of scope for flagging). */
-export type ContextItemKind = 'chat.message' | 'finding';
+/** `verdict` (Main-Context Governance) is an accepted proposal's
+ * `proposal.decided` event: the second thing that can be IN the main context
+ * and therefore the second thing that can be voted OUT of it. */
+/** `pinned-message` (feature 20260921-101054, FR-016 / research R15) is a chat
+ * row a member pinned to the timeline with a `chat.reaction {kind: 'pin'}`:
+ * it becomes a Context-tab lifecycle entry. Additive; nothing folds a
+ * flag/vote over it yet — the pin itself is undone by `remove: true`. */
+export type ContextItemKind = 'chat.message' | 'finding' | 'verdict' | 'pinned-message';
 
 /** Why an item transitioned state (audit). */
 export type QuarantineTrigger = 'tally' | 'self-retraction' | 'human-override' | 'restore';
@@ -79,6 +90,10 @@ export interface Vote {
   stance: VoteStance;
   actor: ActorRef;
   at: string;
+  /** Main-Context Governance FR-019: WHY. Required by the service when a
+   * `concur` vote would remove a main-context item; optional elsewhere.
+   * Untrusted display data. */
+  reason?: string;
 }
 
 /** The aggregated, attributed vote signal for a flagged item (derived). */
@@ -109,6 +124,9 @@ export interface QuarantineDecision {
   at: string;
   /** Timeline seq of the deciding event (for ordering/history). */
   seq?: number;
+  /** The person's stated reason, for a restore or an override (spec
+   * 20260929-201526, FR-010: the story says who restored an item and why). */
+  reason?: string;
 }
 
 /** The per-item projection result. */
@@ -120,6 +138,22 @@ export interface ContextItemVetting {
   /** Current state (latest-decision-wins). */
   state: VettingState;
   tally: ConfidenceTally;
+  /**
+   * The ACTIVE votes behind {@link tally}, one per distinct voter
+   * (`voterKey`), each carrying its full `ActorRef`.
+   *
+   * ⚠️ ADDED FOR FR-050 (Landfall Edge T185), AND IT IS A RESTORATION RATHER
+   * THAN AN ADDITION. `projectVetting` has always held these in its accumulator
+   * and then THROWN THEM AWAY when it built the item list, so the wrong-context
+   * section could only ever report "3 concur / 1 dissent" and could NEVER NAME A
+   * VOTER. FR-050 requires the record to name the humans responsible for a
+   * decision; the data was upstream the whole time.
+   *
+   * Sorted by `voterKey` so a replay compares equal (Principle IV). Optional
+   * only so a hand-built `ContextItemVetting` in a test suite needs no change —
+   * `projectVetting` ALWAYS populates it. Read it as `item.votes ?? []`.
+   */
+  votes?: Vote[];
   /** All flags on the item (attributed). */
   flags: Flag[];
   /** Ordered state transitions (audit). */
@@ -157,11 +191,43 @@ export interface WrongContextSummaryEntry {
   /** Poster displayName — never a raw id. */
   postedBy: string;
   outcome: 'quarantined' | 'restored' | 'contested';
-  /** e.g. "3 concur / 1 dissent". */
+  /** e.g. "3 concur / 1 dissent". KEPT — it is what the war-room UI renders —
+   * but it is no longer the only thing this entry carries; see
+   * {@link WrongContextSummaryEntry.voteBreakdown} and
+   * {@link WrongContextSummaryEntry.voters}. */
   voteOutcome: string;
+  /**
+   * The human/agent split `voteOutcome` flattens away (Landfall Edge T185,
+   * FR-050). `ConfidenceTally.concurByKind` has always carried it; the string
+   * discarded it, so a reader of the record could not tell three humans
+   * agreeing from one human and two agents.
+   */
+  voteBreakdown: {
+    concur: number;
+    dissent: number;
+    net: number;
+    distinctVoters: number;
+    concurByKind: { human: number; agent: number };
+  };
+  /**
+   * WHO VOTED, by display name and kind (FR-050). Never a raw actor id — the
+   * rule `libs/vetting/src/appendix.ts:28` states and `decay-appendix.spec.ts`
+   * asserts by scanning the serialized section.
+   */
+  voters: Array<{ by: string; kind: ParticipantKind; stance: VoteStance; reason?: string }>;
+  /** WHO FLAGGED it, and why. Attributed all along on `Flag`; the section
+   * dropped it. */
+  flaggedBy: Array<{ by: string; kind: ParticipantKind; reason: string; at: string }>;
   rejectionReason: string;
   /** True if it was quarantined then restored (honest about reversals). */
   contested: boolean;
+  /**
+   * FR-006 / US7 AS3: the window during which the item was QUARANTINED — a fact
+   * that was true for only part of the incident. Present only when the item was
+   * quarantined at some point; OPEN when it was still quarantined at the end.
+   * `contested` collapsed this to a boolean with no timestamps at all.
+   */
+  quarantineWindow?: ValidityWindow;
 }
 
 /** The wrong-context section folded into the postmortem (mirrors `voice?`). */
@@ -185,6 +251,7 @@ export interface VoteInput {
   targetSeq: number;
   stance: VoteStance;
   actor: ActorRef;
+  reason?: string;
 }
 
 export interface QuarantineInput {
@@ -294,8 +361,12 @@ export function evidenceRank(l: EvidenceLevel | undefined): number {
   return i < 0 ? 0 : i;
 }
 
-/** Why a claim was admitted (audit). */
-export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered';
+/** Why a claim was admitted (audit). `'autonomous-mode'` (feature 20260920-132909):
+ * admitted by agent corroboration alone while a human had explicitly toggled
+ * autonomous mode on — kept distinct from `'bar-met'` so this is never
+ * conflated with a genuinely human-corroborated admission in history or a
+ * postmortem. */
+export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered' | 'autonomous-mode';
 
 /** Why an admitted claim returned to staging — NEVER a silent removal (FR-032). */
 export type DemotionTrigger = 'decay' | 'human-override' | 'verification-failed';
@@ -317,6 +388,10 @@ export interface Claim {
   /** The assertion. UNTRUSTED DATA — display-only, never executed, never an
    * instruction to an agent regardless of admission state (FR-017). */
   statement: string;
+  /** The statement as its author wrote it (line breaks kept, up to 4,000),
+   * only when it differs from `statement` (spec 20260929-230000). Same trust
+   * and gating as `statement`; blank when withdrawn. */
+  statementText?: string;
   provenance: ProvenanceRef[];
   /** The portable data descriptor the platform re-resolves for the
    * reproducibility signal. An agent's *claim* of verifiability is never it. */
@@ -387,7 +462,13 @@ export type ContributionSignal =
   | 'reproducibility'
   | 'contradiction'
   | 'human-override'
-  | 'grandfathered';
+  | 'grandfathered'
+  /** Feature 20260920-132909: this claim cites a finding/hypothesis derived
+   * from a failed tool call — negative, gates admission entirely. */
+  | 'tool-error-taint'
+  /** Feature 20260920-132909: admitted by agent corroboration alone while
+   * autonomous mode was on — positive, distinct from ordinary corroboration. */
+  | 'autonomous-agreement';
 
 /** One named, attributed reason the outcome is what it is. */
 export interface Contribution {
@@ -414,6 +495,10 @@ export interface Shortfall {
     verification?: boolean;
     /** Seqs of the admitted claims this one contradicts. */
     contradiction?: number[];
+    /** Feature 20260920-132909: this claim cites a finding/hypothesis derived
+     * from a failed tool call — set instead of (never alongside a misleading)
+     * the generic catch-all shortfall text. */
+    toolErrorTaint?: boolean;
   };
 }
 
@@ -461,6 +546,8 @@ export interface AdmissionDecision {
   trigger: AdmissionTrigger | DemotionTrigger;
   /** Present for a human override. */
   decidedBy?: ActorRef;
+  /** The admin's reason on a direct admission (feature 20260904-095747, D2). */
+  reason?: string;
   outcomeSnapshot?: AdmissionOutcome;
   /** Present on a demotion. */
   shortfall?: Shortfall;
@@ -508,6 +595,10 @@ export interface ClaimsProjection {
   wouldExcludeSeqs: number[];
   /** The effective policy after any per-engagement tightening. */
   policy: AdmissionPolicy;
+  /** Feature 20260920-132909 (US2/FR-011): whether agent-only admission of
+   * plain observations is currently on for this room — a pure fact about
+   * event order, always visible, never inferred. */
+  isAutonomousModeOn: boolean;
 }
 
 /** One entry in the segregated close-out appendix. */
@@ -519,6 +610,21 @@ export interface ConsideredNotAdmittedEntry {
   class: ClaimClass;
   finalLevel: EvidenceLevel;
   finalShortfall?: Shortfall;
+  /**
+   * WHO TOOK A POSITION on this claim, by display name and kind (Landfall Edge
+   * T185, FR-050). `Claim.positions` — a `Corroboration[]` carrying a full
+   * `ActorRef` per voter — was dropped by this section ENTIRELY, so the
+   * close-out record listed a near-miss without ever saying who backed it or
+   * who pushed back. Never a raw id.
+   */
+  positions: Array<{ by: string; kind: ParticipantKind; position: Position; reason?: string; at: string }>;
+  /**
+   * FR-006 / US7 AS3: the window during which the claim was STAGED — from its
+   * staging event to the last recorded transition, or open when it was still
+   * staged at the end. `AdmissionDecision.at` carried these timestamps and the
+   * section mapped five fields with none of them.
+   */
+  staged?: ValidityWindow;
 }
 
 /** The close-out appendix folded into the postmortem, mirroring the shipped
@@ -540,6 +646,23 @@ export interface StageInput {
   descriptorRef?: string;
   contradicts?: number[];
   actor: ActorRef;
+  /** Main-Context Governance FR-004/FR-005: the proposer's STATED confidence
+   * in `[0,1]`. Display only — `decideAdmission` never reads it, and the
+   * evidence lattice (`EvidenceLevel`) stays the room's derived answer. */
+  confidence?: number;
+  /** Feature 20260920-132909: computed ONCE by `AdmissionService.stage()`
+   * against the full timeline it already has in hand, and stamped here so
+   * `decideAdmission` never has to re-derive it from a possibly-filtered
+   * events array on a later read. */
+  taintedByToolError?: boolean;
+}
+
+/** Feature 20260920-132909 (US2): a human explicitly turning agent-only
+ * admission on/off for a room. */
+export interface AutonomousModeInput {
+  actor: ActorRef;
+  /** Present only on `enable` — display only, never read by `decideAdmission`. */
+  reason?: string;
 }
 
 export interface PositionInput {
@@ -561,6 +684,8 @@ export interface AdmitInput {
   trigger: AdmissionTrigger;
   outcomeSnapshot?: AdmissionOutcome;
   actor?: ActorRef;
+  /** Present for a human override (feature 20260904-095747, D2). */
+  reason?: string;
 }
 
 export interface DemoteInput {
@@ -589,6 +714,32 @@ export function voterKey(actor: ActorRef): string {
   const agent = actor.agentInstanceId || '';
   if (actor.kind === 'agent') return `agent:${agent || human || actor.displayName || 'unknown'}`;
   return `human:${human || agent || actor.displayName || 'unknown'}`;
+}
+
+/**
+ * Whether `actor` is on the AUTHOR'S SIDE of a claim `author` staged, so its
+ * position never counts toward that claim's bar: a finding enters on a vote
+ * from someone other than its author, and "someone other than you" means the
+ * same thing whether you proposed by hand or through your agent. On the
+ * author's side are:
+ *   - the author itself (the same `voterKey`);
+ *   - the person an authoring AGENT acts for (feature 20260904-095747, D1
+ *     review finding 14);
+ *   - an agent acting for the PERSON who staged the claim by hand
+ *     (2026-09-29: the same rule the other way round; without it a person
+ *     and their own agent admitted the person's own observation with nobody
+ *     else vouching).
+ * A sibling agent of an authoring agent (another instance acting for the same
+ * person) is not on this list, as before. Every place that counts or names
+ * the votes on a claim asks this one function, so the bar, the tally, the
+ * brief and the record cannot disagree about whose vote counted.
+ */
+export function onAuthorsSide(actor: ActorRef | undefined, author: ActorRef | undefined): boolean {
+  if (!actor || !author) return false;
+  if (voterKey(actor) === voterKey(author)) return true;
+  const human = author.humanActorId;
+  if (!human || actor.humanActorId !== human) return false;
+  return isAgentActor(author) ? !isAgentActor(actor) : isAgentActor(actor);
 }
 
 /** Is this actor an agent (vs. a human member/guest)? Drives the corroboration rule. */

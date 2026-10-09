@@ -1,40 +1,77 @@
-// pagerduty-adapter.ts — the PagerDuty integration (feature 018c + 028). The
-// feature-028 READ-ONLY `readOnCall` operation (`GET /oncalls`, new `oncall-read`
-// capability) now uses the OFFICIAL `@pagerduty/pdjs` client (research D3). Both it
-// and the health check use the user's REST API token supplied in the wizard at
-// runtime — never held by the framework/autopilot. This adapter NEVER writes to
-// PagerDuty.
+// pagerduty-adapter.ts — the PagerDuty integration (feature 018c + 028 + 195).
+// The feature-028 READ-ONLY `readOnCall` operation (`GET /oncalls`, new
+// `oncall-read` capability) uses the OFFICIAL `@pagerduty/pdjs` client (research
+// D3). Both it and the health check use the user's REST API token supplied in
+// the wizard at runtime — never held by the framework/autopilot.
+//
+// 195-paging-sync: this adapter is NO LONGER strictly read-only. Its write
+// methods (`acknowledge`/`resolveIncident`/`addNote`/`resolveUserId`) are used
+// EXCLUSIVELY through the comms `draft → approve → send` gate
+// (`PagerDutyCommsAdapter` in `@landfall/comms`) — never called autonomously,
+// never called without the tenant's `pagerduty-write` flag being on (checked one
+// layer up, by `IntegrationsService.pagerDutyWriteAccessFor`), and never called
+// with credentials outside the tenant's own stored token. Every read method
+// above this comment is UNCHANGED and remains read-only.
 //
 // INJECTABLE SEAM: the pdjs client is created by a factory (constructor arg) so
 // every unit/contract/integration test injects a FAKE client — no real
 // pagerduty.com call is ever made in a test. `verify()` keeps its injected-`fetch`
-// path (feature 018) so its existing contract test is undisturbed.
+// path (feature 018) so its existing contract test is undisturbed. The write
+// methods below extend the SAME `PdClientLike` seam with `.put`/`.post`, so they
+// are unit-testable the identical way every read method already is.
+//
+// NOT VALIDATED AGAINST A LIVE PAGERDUTY SANDBOX CALL (recorded, open gap —
+// spec.md Assumptions): the exact `@pagerduty/pdjs` `.put`/`.post` call
+// signature below is inferred from PagerDuty's documented REST API v2 shape and
+// is exercised only against the injected-fake-client seam in tests.
 import { api } from '@pagerduty/pdjs';
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
+import type {
+  EscalationPolicyQuery,
+  OnCallQuery,
+  OnCallReadResponder,
+  OnCallReadResult,
+  PdEscalationLevel,
+  PdEscalationPolicyResult,
+  PdScheduleResult,
+  PdScheduleShift,
+  ScheduleQuery,
+} from './oncall-types';
 
-/** One resolved on-call responder (read-only projection of GET /oncalls). */
-export interface OnCallReadResponder {
-  id: string;
-  name: string;
-  email?: string;
-  role: 'primary' | 'secondary' | 'other';
-  escalationPolicyRef: string;
-}
+// pluggable-core US4 (research.md R18): the query/result shapes moved to the
+// provider-neutral `./oncall-types.ts` so `OnCallProvider` can be typed over them
+// without naming PagerDuty. Re-exported here so every existing importer of this
+// module keeps compiling unchanged.
+export type {
+  EscalationPolicyQuery,
+  OnCallQuery,
+  OnCallReadResponder,
+  OnCallReadResult,
+  PdEscalationLevel,
+  PdEscalationPolicyResult,
+  PdScheduleOutcome,
+  PdScheduleResult,
+  PdScheduleShift,
+  ScheduleQuery,
+} from './oncall-types';
 
-export interface OnCallReadResult {
-  responders: OnCallReadResponder[];
-  outcome: 'resolved' | 'no-oncall';
-}
-
-export interface OnCallQuery {
-  escalationPolicyIds?: string[];
-  serviceIds?: string[];
-}
-
-/** The minimal slice of the pdjs client this adapter uses (read-only GET). The real
- * `api({token})` client satisfies it structurally; tests inject a fake. */
+/** The minimal slice of the pdjs client this adapter uses. The real
+ * `api({token})` client satisfies it structurally; tests inject a fake.
+ * `.put`/`.post` (195-paging-sync) are the write half — every write method
+ * below passes a `From` header identifying the acting PagerDuty user, per
+ * PagerDuty's own REST API v2 requirement for any write endpoint. */
 export interface PdClientLike {
   get(resource: string, params?: { data?: Record<string, unknown> }): Promise<{ ok?: boolean; status?: number; data?: unknown }>;
+  put(resource: string, params?: { data?: Record<string, unknown> }, headers?: Record<string, string>): Promise<{ ok?: boolean; status?: number; data?: unknown }>;
+  post(resource: string, params?: { data?: Record<string, unknown> }, headers?: Record<string, string>): Promise<{ ok?: boolean; status?: number; data?: unknown }>;
+}
+
+/** Outcome of a write call — mirrors `libs/comms`'s `PagerDutyWriteResult` shape
+ * so the comms adapter's port can pass this straight through with no translation. */
+export interface PdWriteOutcome {
+  ok: boolean;
+  output?: string;
+  error?: string;
 }
 
 /** Build a read-only pdjs client for a REST token. Injected in tests; the default
@@ -42,6 +79,87 @@ export interface PdClientLike {
 export type PdClientFactory = (token: string) => PdClientLike;
 
 const defaultPdClientFactory: PdClientFactory = (token) => api({ token, tokenType: 'token' }) as unknown as PdClientLike;
+
+/** An HTTP-shaped failure from a PagerDuty GET, carrying the response `status`
+ * as a real property (not just embedded in the message text) — epic #640,
+ * senior design review S3: `validateReferences` (below) needs to distinguish a
+ * genuine 404 (not-found — reject the save) from anything else (transient/5xx
+ * — never block an unrelated save over it) without parsing message strings. */
+export interface PdHttpError extends Error {
+  status?: number;
+}
+
+function pdHttpError(operation: string, status: number | undefined): PdHttpError {
+  const err = new Error(`PagerDuty GET ${operation} HTTP ${status ?? 'error'}`) as PdHttpError;
+  err.status = status;
+  return err;
+}
+
+/** Parse the comma-separated `categoryEscalationPolicies` connection field
+ * (epic #640, story #644; canonical location per senior design review M2 —
+ * research.md R0: `libs/integrations` cannot depend on `apps/core-api`, and
+ * BOTH this file's own `validateReferences` below AND core-api's
+ * `PagerDutyOnCallProvider.categoryEscalationPolicyId` need the identical
+ * parse, so it lives here, not duplicated in core-api).
+ *
+ * "security=P1,billing=P2" -> { security: 'P1', billing: 'P2' }. Defensive:
+ * read on every escalation-sweep tick for potentially many incidents, so a
+ * malformed stored value degrades to skipping that one entry rather than
+ * throwing — a bad value must never crash the sweep for a whole tenant. */
+export function parseCategoryEscalationPolicies(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  const map: Record<string, string> = {};
+  for (const pair of raw.split(',')) {
+    const [rawCategory, rawPolicyId] = pair.split('=');
+    const category = rawCategory?.trim();
+    const policyId = rawPolicyId?.trim();
+    if (!category || !policyId) continue; // malformed entry: skipped, never thrown
+    map[category] = policyId; // a duplicate category here: the LAST entry wins (lenient read)
+  }
+  return map;
+}
+
+/**
+ * STRICT save-time syntax check for the raw `categoryEscalationPolicies`
+ * string — data-model.md's validation rules / FR-003: malformed pair syntax
+ * and a duplicate category in the same value are both rejected at save time,
+ * deliberately stricter than the lenient `parseCategoryEscalationPolicies`
+ * above (which is read on every escalation-sweep tick and must never throw —
+ * a save-time rejection is what keeps a bad value from ever reaching that read
+ * in the first place). Used only by `validateReferences`, below. Returns an
+ * empty list when the raw value is absent/empty (an optional field) or every
+ * entry is well-formed and unique.
+ */
+function categoryEscalationPolicySyntaxErrors(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  const errors: string[] = [];
+  const seenCategories = new Set<string>();
+  for (const rawPair of raw.split(',')) {
+    const pair = rawPair.trim();
+    if (!pair) continue; // a stray/trailing comma is tolerated, not an error
+    const eq = pair.indexOf('=');
+    if (eq === -1) {
+      errors.push(`"${pair}" is missing "="`);
+      continue;
+    }
+    const category = pair.slice(0, eq).trim();
+    const policyId = pair.slice(eq + 1).trim();
+    if (!category) {
+      errors.push(`"${pair}" has no category`);
+      continue;
+    }
+    if (!policyId) {
+      errors.push(`"${pair}" has no policy id`);
+      continue;
+    }
+    if (seenCategories.has(category)) {
+      errors.push(`category "${category}" is listed more than once`);
+      continue;
+    }
+    seenCategories.add(category);
+  }
+  return errors;
+}
 
 /** Map a PagerDuty escalation_level (1 = primary, 2 = secondary, …) to our role. */
 function roleForLevel(level: unknown): 'primary' | 'secondary' | 'other' {
@@ -58,54 +176,10 @@ function roleForLevel(level: unknown): 'primary' | 'secondary' | 'other' {
 // Neither ever writes to PagerDuty. Deliberately flat, libs/integrations-local
 // shapes — NOT libs/oncall's ScheduleResolution/ScheduleShift (already shipped,
 // different shapes; libs/integrations cannot and must not import @landfall/oncall).
+// The shapes (`PdScheduleShift`, `PdScheduleResult`, `ScheduleQuery`,
+// `PdEscalationLevel`, `PdEscalationPolicyResult`, `EscalationPolicyQuery`) now
+// live in `./oncall-types.ts` and are re-exported above.
 // ---------------------------------------------------------------------------
-
-/** One shift on a PagerDuty schedule — a flat, adapter-local shape (see header note). */
-export interface PdScheduleShift {
-  responders: OnCallReadResponder[];
-  startsAt: string; // ISO8601, passed through verbatim
-  endsAt: string;
-}
-
-export type PdScheduleOutcome = 'resolved' | 'no-coverage' | 'lookup-failed';
-
-export interface PdScheduleResult {
-  scheduleId: string;
-  outcome: PdScheduleOutcome;
-  current: PdScheduleShift | null;
-  next: PdScheduleShift | null;
-}
-
-export interface ScheduleQuery {
-  scheduleIds: string[];
-  /** Horizon for the "next" shift lookahead; a caller-supplied default is applied if absent. */
-  sinceIso?: string;
-  untilIso?: string;
-}
-
-export interface PdEscalationLevel {
-  level: number; // 1-based, ascending — renumbered over non-empty rules only
-  responders: OnCallReadResponder[];
-  /** EVERY schedule id that fed this level's responders (one entry per distinct
-   * `schedule_reference` target — a split/follow-the-sun level commonly has more
-   * than one). Lets a caller fetch the FULL current+next shift detail (with
-   * boundary timing) for this level via `readSchedules`, which this level's own
-   * `responders` alone don't carry (no shift start/end here). Absent/empty for a
-   * `user_reference`-only level. Corrected from an earlier single-`scheduleId`
-   * field (PR review finding): that shape silently dropped any level fed by more
-   * than one schedule, since a caller doing `.find(l => l.scheduleId)` would
-   * skip a real, schedule-backed level in favor of a lower-priority one. */
-  scheduleIds?: string[];
-}
-
-export interface PdEscalationPolicyResult {
-  policyId: string;
-  levels: PdEscalationLevel[];
-}
-
-export interface EscalationPolicyQuery {
-  policyIds: string[];
-}
 
 interface PdRenderedScheduleEntry {
   start?: unknown;
@@ -163,6 +237,21 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
       // would be unreachable except by a manual API call. Optional — unset behaves
       // exactly like "PagerDuty not configured" for those surfaces.
       { key: 'escalationPolicyIds', label: 'Default escalation policy IDs (comma-separated)', type: 'text' as const, required: false, help: "Used for the war room's on-call/handoff context and the manager brief. Find a policy's id in its PagerDuty URL: app.pagerduty.com/escalation_policies/<id>." },
+      // Epic #640 (classification-aware routing), story #644: additive to the
+      // default policy above, never a replacement — an org that sets nothing
+      // here observes no change to its existing escalation behavior (FR-002).
+      // Validated at save time by `validateReferences` below (FR-003).
+      {
+        key: 'categoryEscalationPolicies',
+        label: 'Category-specific escalation policies',
+        type: 'text' as const,
+        required: false,
+        help: 'Route a specific incident category to its own escalation policy, e.g. "security=PABC123,billing=PXYZ789". Categories with no entry here use the default escalation policy above.',
+      },
+      // 195-paging-sync (data-model.md §3): collected on the write-enable toggle
+      // route, not required for the read-only connection everyone already has.
+      // Sent as the `From` header on every write PagerDuty requires one for.
+      { key: 'writeAsEmail', label: 'Write-back requester email', type: 'text' as const, required: false, help: 'A real PagerDuty user email, sent as the From header on every acknowledge/resolve/note write this feature performs. Only required once PagerDuty writes are enabled.' },
     ],
   };
 
@@ -302,7 +391,7 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
 
     for (const policyId of q.policyIds) {
       const res = await client.get(`/escalation_policies/${policyId}`);
-      if (res?.ok === false) throw new Error(`PagerDuty GET /escalation_policies HTTP ${res.status ?? 'error'}`);
+      if (res?.ok === false) throw pdHttpError('/escalation_policies', res.status);
 
       const body = (res?.data ?? {}) as { escalation_policy?: { escalation_rules?: Array<Record<string, unknown>> } };
       const rules = Array.isArray(body?.escalation_policy?.escalation_rules) ? body.escalation_policy!.escalation_rules! : [];
@@ -337,5 +426,130 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
     }
 
     return results;
+  }
+
+  /**
+   * Save-time reference check for `categoryEscalationPolicies` (epic #640,
+   * senior design review M2/M3/M4, research.md R0/R4): every policy id it
+   * names must resolve to a real, currently-accessible PagerDuty escalation
+   * policy with at least one usable level — the check FR-003 wants for THIS
+   * field. The pre-existing `escalationPolicyIds` default field is
+   * deliberately NOT retrofitted with this check (research.md R4) — its
+   * behavior is unchanged by this feature.
+   *
+   * S3: rejects ONLY on a genuine NOT-FOUND (`PdHttpError.status === 404`).
+   * Anything else — a missing `apiToken` (defensive; both real call sites
+   * always supply one), a transient network error, a 5xx — is treated as
+   * "could not verify this tick" and passed through, never blocking an
+   * unrelated config save. This is why PagerDuty is NOT added to
+   * `IntegrationsService`'s `VERIFY_BEFORE_SAVE` set for this hook.
+   */
+  async validateReferences(config: IntegrationConfigValues, ctx: VerifyContext): Promise<string | undefined> {
+    const syntaxErrors = categoryEscalationPolicySyntaxErrors(config.categoryEscalationPolicies);
+    if (syntaxErrors.length > 0) return `categoryEscalationPolicies: ${syntaxErrors.join('; ')}`;
+
+    const map = parseCategoryEscalationPolicies(config.categoryEscalationPolicies);
+    const policyIds = [...new Set(Object.values(map))];
+    if (policyIds.length === 0) return undefined;
+
+    const token = String(config.apiToken ?? '');
+    if (!token) return undefined; // nothing to verify with; validateConfig already requires apiToken on the base connect flow
+
+    const notFound: string[] = [];
+    for (const policyId of policyIds) {
+      let levels: PdEscalationLevel[];
+      try {
+        const [result] = await this.readEscalationPolicy(config, { policyIds: [policyId] }, ctx);
+        levels = result?.levels ?? [];
+      } catch (e) {
+        if ((e as PdHttpError)?.status === 404) notFound.push(policyId);
+        continue; // any other failure: transient — pass through (S3)
+      }
+      if (levels.length === 0) notFound.push(policyId);
+    }
+
+    if (notFound.length === 0) return undefined;
+    return `categoryEscalationPolicies: no usable PagerDuty escalation policy found for id(s) ${notFound.join(', ')}`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 195-paging-sync: WRITE methods. Called exclusively through
+  // `PagerDutyCommsAdapter` (@landfall/comms), itself reachable only via
+  // `CommsService`'s `draft → approve → send` gate — never autonomously, and
+  // never without the tenant's `pagerduty-write` flag on (checked one layer up
+  // by `IntegrationsService`). Every method requires `config.writeAsEmail` (the
+  // `From` header PagerDuty's write endpoints require) and throws if absent,
+  // exactly like every read method throws on a missing `apiToken` — a thrown
+  // error here becomes the comms adapter's `failed` outcome, never a silent
+  // fabricated success.
+  // ---------------------------------------------------------------------------
+
+  /** `PUT /incidents/{id}` — set status to `acknowledged` or `resolved`. Both are
+   * idempotent state-SET operations on PagerDuty's side (spec.md US1 AC5): a
+   * repeat call against an already-acknowledged/resolved incident succeeds
+   * harmlessly rather than erroring. */
+  private async setIncidentStatus(config: IntegrationConfigValues, pdIncidentId: string, status: 'acknowledged' | 'resolved'): Promise<PdWriteOutcome> {
+    const { token, from } = this.writeCreds(config);
+    if (!token) return { ok: false, error: 'apiToken required' };
+    if (!from) return { ok: false, error: 'writeAsEmail required' };
+    try {
+      const res = await this.clientFactory(token).put(
+        `/incidents/${pdIncidentId}`,
+        { data: { incident: { type: 'incident_reference', status } } },
+        { From: from },
+      );
+      if (res?.ok === false) return { ok: false, error: `PagerDuty PUT /incidents HTTP ${res.status ?? 'error'}` };
+      return { ok: true, output: `${pdIncidentId} ${status}` };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+  }
+
+  async acknowledge(config: IntegrationConfigValues, pdIncidentId: string): Promise<PdWriteOutcome> {
+    return this.setIncidentStatus(config, pdIncidentId, 'acknowledged');
+  }
+
+  async resolveIncident(config: IntegrationConfigValues, pdIncidentId: string): Promise<PdWriteOutcome> {
+    return this.setIncidentStatus(config, pdIncidentId, 'resolved');
+  }
+
+  /** `POST /incidents/{id}/notes` — the room-link note and any mirrored status update. */
+  async addNote(config: IntegrationConfigValues, pdIncidentId: string, body: string): Promise<PdWriteOutcome> {
+    const { token, from } = this.writeCreds(config);
+    if (!token) return { ok: false, error: 'apiToken required' };
+    if (!from) return { ok: false, error: 'writeAsEmail required' };
+    try {
+      const res = await this.clientFactory(token).post(`/incidents/${pdIncidentId}/notes`, { data: { note: { content: body } } }, { From: from });
+      if (res?.ok === false) return { ok: false, error: `PagerDuty POST /incidents/notes HTTP ${res.status ?? 'error'}` };
+      const noteId = ((res?.data as { note?: { id?: unknown } } | undefined)?.note?.id as string | undefined) ?? '';
+      return { ok: true, output: noteId };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+  }
+
+  /**
+   * `GET /users?query=<email>` — resolves a `writeAsEmail` to a real PagerDuty
+   * user id (senior design review finding M7), used ONLY for the inbound
+   * self-authored-echo comparison (`event.agent.id`) — never for the write call
+   * itself, which uses `writeAsEmail` verbatim in the `From` header per
+   * PagerDuty's own API contract. Read-only: the existing REST token already has
+   * scope for this. Returns `undefined` when no user matches (the write-enable
+   * flow then fails closed rather than storing an unresolvable id).
+   */
+  async resolveUserId(config: IntegrationConfigValues, email: string): Promise<{ id: string } | undefined> {
+    const token = String(config.apiToken ?? '');
+    if (!token || !email) return undefined;
+    const res = await this.clientFactory(token).get('/users', { data: { query: email } });
+    if (res?.ok === false) throw new Error(`PagerDuty GET /users HTTP ${res.status ?? 'error'}`);
+    const body = (res?.data ?? {}) as { users?: Array<Record<string, unknown>> };
+    const users = Array.isArray(body.users) ? body.users : [];
+    const match = users.find((u) => typeof u.email === 'string' && u.email.toLowerCase() === email.toLowerCase()) ?? users[0];
+    const id = match ? String(match.id ?? '') : '';
+    return id ? { id } : undefined;
+  }
+
+  private writeCreds(config: IntegrationConfigValues): { token: string; from: string } {
+    return { token: String(config.apiToken ?? ''), from: String(config.writeAsEmail ?? '') };
   }
 }

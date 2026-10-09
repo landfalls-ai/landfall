@@ -77,7 +77,11 @@ const POLICY = {
   autoAdmitVerifiedObservations: true,
 };
 
-/** `ClaimsView` — the 034 admission gate, shipped default-OFF. */
+/** `ClaimsView` — the 034 admission gate, STUBBED OFF for this tour. The
+ * shipped default is ON (Main-Context Governance FR-027); the tour never
+ * stages a claim, so an off gate keeps the stubbed feed free of staging
+ * affordances the walkthrough does not visit. A scenario choice, not the
+ * product default. */
 const CLAIMS = {
   claims: [],
   admittedSeqs: [],
@@ -122,9 +126,12 @@ async function stubApi(page: Page): Promise<void> {
 
     if (p === '/me') return json(ME);
     if (p === '/me/organizations') {
+      // The role is load-bearing since settings scoping (20260904-091743):
+      // without it `useMyRole` reports a non-admin and the Settings tab renders
+      // "managed by admins" instead of its sections.
       return json([
-        { slug: SLUG, name: 'Acme' },
-        { slug: 'globex', name: 'Globex' },
+        { slug: SLUG, name: 'Acme', role: 'owner' },
+        { slug: 'globex', name: 'Globex', role: 'responder' },
       ]);
     }
     if (p.endsWith('/metrics')) return json(METRICS);
@@ -156,11 +163,32 @@ async function stubApi(page: Page): Promise<void> {
     if (p.endsWith('/widgets')) return json([]);
     if (p.endsWith('/presence')) return json([]);
     if (p.endsWith('/vetting')) return json(VETTING);
+    // Main-Context Governance (20260903-101046): the tab strip's Context badge
+    // reads `status.waiting`, so this must be a projection, not `{}`.
+    if (p.endsWith('/governance')) {
+      return json({ status: { inContext: 0, waiting: 0, removed: 0, lastChangeSeq: 0, gateMode: 'on' }, items: [], transitions: [], roster: [] });
+    }
+    // Task #251's per-participant attention projection: the header reads
+    // `counts.total`, so an empty object here crashed the whole war room.
+    if (p.endsWith('/vetting/attention')) {
+      return json({
+        participant: { displayName: ME.displayName, kind: 'member' },
+        votesAwaited: [],
+        flaggedOwnContext: [],
+        expiringClaims: [],
+        counts: { votesAwaited: 0, flaggedOwnContext: 0, expiringClaims: 0, total: 0 },
+        incidentOpen: true,
+      });
+    }
     if (p.endsWith('/vetting/feed')) return json(VETTING_FEED);
     if (p.endsWith('/vetting/paths')) return json([]);
     // The guided-demo overlay is `position: fixed` and would cover every
     // screenshot, so this org has no demo.
     if (p.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
+    // No on-call schedule and no postmortem draft in this org: both hooks
+    // treat a 404 as "nothing yet", whereas an empty object crashes them.
+    if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
     return json({});
   });
 }

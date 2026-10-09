@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sparkle 2 appcast for the UNMANAGED / BYO update path (T139, FR-048).
+
+  ⚠️ THIS IS THE SECONDARY PATH, DELIBERATELY. Managed machines are updated by
+  their MDM re-pushing the same signed pkg — see build/version-manifest.json for
+  why, and see README.md in this directory for the managed-preference kill switch
+  that MUST turn this off when IT owns the machine.
+
+  ⚠️ ADOPT, DO NOT BUILD. Sparkle 2 is the mature, audited, EdDSA-signed update
+  framework for macOS. Writing an updater is a direct Principle I violation and
+  the component a customer's security team asks the hardest questions about.
+
+  ⚠️ BLOCKED ON T001 for the signature. `sparkle:edSignature` below is empty. It
+  is produced by Sparkle's own `sign_update` tool using an EdDSA key pair whose
+  PRIVATE half must live in the release runner's keychain and NEVER in this
+  repository. An appcast item with an empty or wrong signature is REJECTED by
+  Sparkle rather than installed — which is the correct failure direction and the
+  reason it is safe to commit this file with the field empty.
+
+  ⚠️ THE ENCLOSURE IS THE .zip, NOT THE .pkg. Sparkle installs an app bundle
+  in place; the pkg is the MDM artifact. electron-builder emits both (see
+  ../../electron-builder.yml).
+-->
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Landfall Edge</title>
+    <link>https://edge-dl.landfalls.ai/appcast.xml</link>
+    <description>Updates for Landfall Edge on unmanaged Macs.</description>
+    <language>en</language>
+
+    <item>
+      <title>Landfall Edge 0.1.0</title>
+      <sparkle:version>0.1.0</sparkle:version>
+      <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+      <!-- FR-047's floor; Sparkle refuses to offer the update below it. -->
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+        <p>Landfall Edge keeps your investigation context shared with the war room
+        while you keep working in your own harness.</p>
+      ]]></description>
+      <enclosure
+        url="https://edge-dl.landfalls.ai/LandfallEdge-0.1.0.zip"
+        sparkle:version="0.1.0"
+        sparkle:shortVersionString="0.1.0"
+        sparkle:edSignature=""
+        length="0"
+        type="application/octet-stream" />
+    </item>
+  </channel>
+</rss>

@@ -63,7 +63,7 @@ export function integrationStaleEmail(input: IntegrationStaleInput): RenderedEma
     heading(`Reconnect ${providerName}`) +
     paragraph(
       `Landfall's last health check against ${target} failed, so it is no longer a source the agents can read. ` +
-        'Until it is reconnected, anything that would have come from it is simply missing from an investigation — ' +
+        'Until it is reconnected, anything that would have come from it is simply missing from an investigation: ' +
         'not flagged, not estimated, just absent.',
     ) +
     (detail.length > 0 ? dataLine(`Provider said: ${detail}`) + spacer(12) : spacer(6)) +
@@ -82,7 +82,7 @@ export function integrationStaleEmail(input: IntegrationStaleInput): RenderedEma
     subject,
     html: renderEmail({
       subject,
-      preheader: `${target} failed its health check — the agents can no longer read it.`,
+      preheader: `${target} failed its health check, so the agents can no longer read it.`,
       navLabel: 'Integrations',
       hero: {
         eyebrow: 'Weather warning',
@@ -99,7 +99,7 @@ export function integrationStaleEmail(input: IntegrationStaleInput): RenderedEma
       lines: [
         `Landfall's last health check against ${target} failed, so it is no longer`,
         'a source the agents can read. Until it is reconnected, anything that would',
-        'have come from it is simply missing from an investigation — not flagged,',
+        'have come from it is simply missing from an investigation: not flagged,',
         'not estimated, just absent.',
         ...(detail.length > 0 ? ['', `Provider said: ${detail}`] : []),
         '',

@@ -1,23 +1,23 @@
-# Landfall — Short Pitch (Fusion × Base4U application)
+# Landfall: Short Pitch (Fusion × Base4U application)
 
 ## גרסה לטופס ההרשמה (עברית)
 
-**מה אנחנו בונים.** Landfall ("חדר מצב") — פלטפורמת תגובה לאירועי תקלה (Incident Response) שבנויה סביב שיחה. כשמשהו נשבר, נפתח "חדר מלחמה" אחד משותף: אנשי הצוות וסוכני AI חוקרים יחד באותו thread, ובמקום דשבורד קבוע — נבנה דשבורד שמותאם ספציפית לאירוע מתוך הנתונים שנמצאים תוך כדי החקירה.
+**מה אנחנו בונים.** Landfall ("חדר מצב"): חדר מלחמה אחד לאירוע שמתפזר היום בין Slack, Teams, Zoom, הודעות פרטיות וסוכן ה-AI שכל מגיב כבר עובד איתו. כשמשהו נשבר נפתח חדר אחד: כל מגיב מביא לתוכו את הסוכן שלו, וכל ממצא או השערה מאושרים לפני שהם נכנסים להקשר של כל השאר. מה שהחדר אישר בפועל הוא מה שנשמר בזיכרון הארגוני.
 
-**הבעיה.** היום, כשמשהו נשבר, זה בלגן. התקשורת מפוזרת בין Slack, Teams ו-Zoom בו-זמנית — עומס קוגניטיבי והחלפת הקשר מתמדת. כמה אנשים חוקרים במקביל בלי שום נראות אחד לשני, כל אחד בטרמינל ובשיתוף מסך משלו, ומכפילים עבודה. הדשבורדים סטטיים וגנריים, לא מותאמים לאירוע. והתהליך איטי ומלא פגישות — שיחות ארוכות, חקירה ידנית, ודפי סטטוס ו-postmortem שנכתבים בדיעבד. ה-MTTR נפגע והידע מתאדה כשהשיחה נגמרת.
+**הבעיה.** התקשורת מפוזרת בין Slack, Teams ו-Zoom בו-זמנית, וכל מגיב חוקר בסשן AI פרטי שאף אחד אחר לא רואה. ממצאים עוברים בהעתק-הדבק, בצילומי מסך ובהודעות פרטיות. שני אנשים רודפים אחרי אותה השערה בלי לדעת; תשובה בטוחה ושגויה של סוכן אחד מתפשטת בחדר כי שום דבר לא מפריד בין טענה לעובדה מאושרת; וכל מנהל שרוצה סטטוס שובר את הריכוז של מי שחוקר. אחר כך ה-postmortem הוא ארכיאולוגיה, ושום דבר מזה לא מגיע לאירוע הבא.
 
-**למי.** SREs, מהנדסי on-call וצוותי תגובה לאירועים — וגם בעלי שירות, בעלי עניין וצוותי אבטחה שנשאבים לתקלה.
+**למי.** צוותי on-call, NOC ו-SOC: המגיבים עצמם, וגם בעלי שירות, מנהלים ובעלי עניין שנשאבים לאירוע. תקלה או אירוע אבטחה, החדר הוא אותו חדר.
 
-**למה דווקא עכשיו.** רק עכשיו סוכני AI מספיק טובים כדי לחקור *בתוך השיחה עצמה* — לשלוף מטריקות ולוגים, לתאם שינויים אחרונים, ולהציע תיקונים — וכדי לייצר דשבורד ייעודי לאירוע on-the-fly במקום מסך קבוע. עם תוספים (Claude Code, Codex וכו') כל חבר צוות עובד בכלי האהוב עליו, בזמן שהחקירה והדשבורדים שלו זורמים בחזרה לחדר המשותף וגלויים לכולם. Landfall עצמו נבנה בגישה agentic ו-AI-native — בדיוק הדור שהתוכנית מחפשת.
+**למה דווקא עכשיו.** בעיית התיאום זזה ממקומה. השימוש היומי בסוכני AI בקרב מהנדסים עלה מ-47.3% ל-80.8% בתוך שנה, בחציון של חמישה סוכנים לכל מהנדס, כך שגשר של שישה אנשים יכול להחזיק 30 עד 60 סשנים פרטיים. סוכני ה-AI SRE כבר ממומנים ועובדים, והם מוסרים למגיבים את הכיוון הראשון; שלב הפתרון האנושי שמגיע אחריו, בכל ערוץ ובכל harness, הוא החלק ששום דבר לא נבנה בשבילו. Landfall נבנה בדיוק לשלב הזה: סוכן AI בתוך החדר, ה-harness של כל מגיב שמצטרף דרך MCP, ושער אישור שקובע מה נכנס להקשר שלהם. זה סוג המוצר שהתוכנית מחפשת.
 
 ---
 
 ## English version
 
-**What we're building.** Landfall ("situation room") — a conversation-first incident-response platform. When something breaks, one shared war room spins up: responders and AI agents investigate together in a single thread, and instead of a static dashboard, a canvas tailored to that specific incident materializes from the data found along the way.
+**What we're building.** Landfall ("situation room"): one live war room for an incident that today scatters across Slack, Teams, Zoom, DMs and every responder's favorite harness, the coding agent they already use. When something breaks, a single room opens: each responder brings the harness they already work in, every finding or hypothesis is admitted before it enters anyone else's context, and only what the room actually admitted is kept as organizational memory.
 
-**The problem.** Today incident response is a scramble: comms split across Slack, Teams, and Zoom at once (context-switching, cognitive load); responders investigate in parallel with no visibility into each other; dashboards are static and generic; and the process is slow and meeting-heavy, with status pages and postmortems written after the fact. MTTR suffers; knowledge evaporates when the call ends.
+**The problem.** Comms split across Slack, Teams and Zoom at once, and each responder investigates in a private AI session nobody else can see. Findings travel by paste, screenshot and DM. Two people chase the same hypothesis without knowing it; one agent's confident wrong answer spreads because nothing separates a claim from an accepted fact; and every manager who wants status breaks an investigator's focus. Afterward the postmortem is archaeology, and none of it reaches the next incident.
 
-**For:** SREs, on-call engineers, and incident responders — plus service owners, stakeholders, and security teams.
+**For:** on-call engineering, NOC and SOC teams, plus the service owners, managers and stakeholders pulled in. An outage or a breach, the room is the same.
 
-**Why now:** AI agents can finally investigate inside the conversation and generate incident-specific dashboards on the fly. With plugins (Claude Code, Codex, etc.), everyone works in their favorite tool while their findings flow back into one shared, visible war room. And Landfall itself is built the AI-native, agentic way this program is looking for.
+**Why now:** the coordination problem moved. Daily AI-agent use among engineers went from 47.3% to 80.8% in a year, at a median of five agents each, so a six-person bridge can carry thirty to sixty private agent sessions. The AI SREs are funded and working, and they hand over the first direction; the human resolution phase that follows, across every channel and every harness, is the part nothing was built for. Landfall is built for exactly that phase: an AI agent in the room, every responder's harness joining over MCP, and an admission gate deciding what reaches their context.

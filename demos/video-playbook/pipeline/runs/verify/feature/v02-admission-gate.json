@@ -1,0 +1,304 @@
+{
+ "id": "v02-admission-gate",
+ "title": "Your agent's finding waits for a vote",
+ "runtimeSec": 50.4,
+ "oneLine": "Your agent's finding waits in plain view until it is accepted, and only accepted findings reach other people's agents as shared context.",
+ "hook": "A pasted guess reads as fact.",
+ "audience": "Incident commanders, SRE and platform leads, and NOC shift leads. They are the people who back or contest a finding (Q034). Also anyone who has been burned by an agent's confident wrong answer.",
+ "differentiator": "The admission gate (surviving differentiator 1), scoped to responders' agents, shown in the Context tab's Ledger. An agent's finding lands marked waiting, attributed ('jhonny's Claude Code proposed it'), with what it still needs ('Waiting. Accepted once 1 person other than jhonny confirms'). Posting it counts as the author's vote, and the author's own vote never admits it. Someone else finds it under 'Needs your vote', confirms it, and the item's story records 'Accepted into context' and which agents it reached. Only accepted findings join the shared context that other people's agents receive: in the earlier room, Codex's crash loop reached the commander's Claude Code only after he confirmed it. People can also vote Not relevant, or Challenge an accepted item; this video shows neither. The end card states the rule behind this as text ('people carry more weight than agents, and a person's override always wins'). It is never presented as footage.",
+ "versusAISRE": "AI SREs and incident platforms do put agent findings in front of people. But in a channel, a finding is in every other agent's context the moment it is posted. incident.io's MCP posts under a person's OAuth, unstaged, and Datadog labels only Bits' own hypotheses (strategy review Key differentiators row 1; deck s9 item 3, s20; Q062). To be fair, each vendor can gate its own agent. The claim covers only this: none of them holds one vendor's agent's finding back from another vendor's agent during the incident (Q060). Landfall is complementary by construction: the AI SRE hands over the first direction, and the gate sits where many responders' agents meet after it (s9 item 5). The voiceover leaves the vendor contrast out, and its pain line describes channel behavior without naming a vendor. v07 owns the contrast, and the series review recommends shipping v07 unlisted as a sales follow-up.",
+ "alignment": [
+  {
+   "claim": "Title 'Your agent's finding waits for a vote' is scoped to agents' findings. It is not universal: Beacon's findings skip the gate at the current code, and notes, widgets and files reach the room at once.",
+   "source": "pitch/README.md 'Open decision recorded in the Outcome page'; pitch/text/2026-09-28-investor-qa.md Q036, Q037; pitch/text/2026-09-28-investor-materials-outcome.md 'One decision still open'"
+  },
+  {
+   "claim": "Hook: 'A pasted guess reads as fact.'",
+   "source": "pitch/text/2026-09-28-investor-deck.md s2 (Investigations: 'a pasted guess reads as fact')"
+  },
+  {
+   "claim": "In Slack or Teams, one agent's answer reaches every reader, human or agent, at once.",
+   "source": "pitch/text/2026-09-27-strategy-review.md Key differentiators row 1 ('the finding is in the channel, and therefore in every other agent's context, the moment it is posted'); pitch/text/2026-09-28-investor-deck.md s20; pitch/text/2026-09-28-investor-qa.md Q062"
+  },
+  {
+   "claim": "Pain slides (labelled Illustration): a pasted 'root cause: the marketing-site deploy' taken as fact by readers and by other agents",
+   "source": "pitch/text/2026-09-28-investor-deck.md s1 (channels first, then harnesses), s2; pitch/text/2026-09-28-investor-qa.md Q060; demos/recording/README.md 'The incident' (red herring: a marketing-site deploy with a CloudFront invalidation in the same minute); take2-events.txt edge.finding 09:52:45 (ruled a bystander)"
+  },
+  {
+   "claim": "In Landfall, your agent's finding waits until someone checks it.",
+   "source": "pitch/text/2026-09-28-investor-deck.md s5, s18 ('staged: visible to people, absent from other agents' briefs, until enough distinct voices corroborate it'); pitch/text/2026-09-28-investor-qa.md Q035 ('Corroborating means I checked it'); scoped to 'your agent' per pitch/text/2026-09-28-investor-qa.md Q036"
+  },
+  {
+   "claim": "The incident commander's Claude Code posts one.",
+   "source": "~/.landfall-demo/take3/FOOTAGE.md take 3 (bj3 22:02:25-22:02:44 Jhonny declares the incident; claude3 22:04:02-22:05:03 prompt and 'I've shared the eu-west-1 onset with the room as a finding'); jhonny-claude-20260930-010046-00.cast.log.jsonl typed 22:04:02.3; footage claude3 22:04:58.9 (answer frame); pitch/text/2026-09-28-investor-qa.md Q050"
+  },
+  {
+   "claim": "People see it at once, marked as waiting.",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q033 ('a staged finding is visible to every person the moment it is shared'), Q051; footage bj3 22:05:18-22:05:33 ('0 in context · 1 waiting · 0 removed', row '22:04 ... waiting'); FOOTAGE.md take 3"
+  },
+  {
+   "claim": "Your own vote never admits your agent's finding (true with admin admission on: 'Admit now…' is an override, not a vote, and no one used it).",
+   "source": "pitch/text/2026-09-28-investor-deck.md s18 ('An author's own vote counts for nothing'); pitch/text/2026-09-28-investor-qa.md Q028; footage bj3 22:05:35 ('Posting it counts as jhonny's vote COUNTS', 'Waiting. Accepted once 1 person other than jhonny confirms', 'It needs a vote from someone other than you.'); bp3 22:07:17 ('Accepted into context · 1 person confirmed it')"
+  },
+  {
+   "claim": "Someone else finds it under Needs your vote, confirms it, and it enters the shared context.",
+   "source": "footage bp3 22:07:11-22:07:20 ('Needs your vote' card, click about 22:07:16.1, 'pickjonathan confirmed it', 'Accepted into context · 1 person confirmed it', 'In the shared context; every agent in the room receives it.'); FOOTAGE.md take 3 22:07:06-22:07:21; pitch/text/2026-09-28-investor-deck.md s18 incident defaults ('an observation needs one corroborator and a human in the chain'); pitch/text/2026-09-28-investor-qa.md Q026, Q058 (the shared context is the set of admitted findings)"
+  },
+  {
+   "claim": "In an earlier room, Codex's finding reached the commander's Claude Code as shared context only after he confirmed it. It is Codex's own finding, so Codex already saw it staged; the line names only the commander's Claude Code, and says 'as shared context' because Claude Code had already read the markdown handoff, which is conversation.",
+   "source": "take2-events.txt edge.finding 09:54:54 (crash loop), claim.contested 09:56:39 (not shown), edge.finding 09:59:17, artifact.shared 09:59:31 (handoff), claim.corroborated 10:01:58.674 ('upstreams are the canary hosts; edge probes fine at 09:27'), claim.admitted 10:01:58.801 claimSeq 45; footage bj3 22:09:00.4-22:09:09.4 (Landfall 166 row 2 story: '09:54 pickjonathan's Codex proposed it', '10:01 jhonny confirmed it', '10:01 Accepted into context', '10:01 Reached the agents: jhonny's Claude Code 10:01 · pickjonathan's Codex 10:02'); pitch/text/2026-09-28-investor-deck.md s18 ('get_brief carries admitted findings only'); pitch/text/2026-09-28-investor-qa.md Q030, Q037; FOOTAGE.md 'Room 166 Ledger'"
+  },
+  {
+   "claim": "'The commander' in scene 6 is Jhonny in Landfall 166; the second account has no role in take 3, so the narration says 'Someone else'.",
+   "source": "take2-events.txt incident.opened 09:43:42 by jhonny; FOOTAGE.md take 3 (Jhonny declares Landfall 167; no role assignment recorded; roster 'pickjonathan · no agent or companion bound')"
+  },
+  {
+   "claim": "Disclosure: simulated outage on a sandbox, two accounts driven by our team, prompts and votes entered by a tool, narration synthesized, recorded in a second take with the earlier room from the first, no one used Admit now",
+   "source": "demos/recording/README.md 'Running a take', 'Driving the shots'; pitch/text/2026-09-28-investor-materials-outcome.md Two-harness run (both accounts were the founder's); FOOTAGE.md (take 3 22:02-22:09 UTC; Room 166 Ledger read in the same recording); footage bj3 22:05:35 ('Admit now…' on screen, so admin admission was on in take 3) and bp3 22:07:17 ('1 person confirmed it'); CLAUDE.md main-context-integrity (migration 0055, admin admit on by default)"
+  },
+  {
+   "claim": "Sign-off: 'Landfall. One room, one admitted context.'",
+   "source": "pitch/text/2026-09-28-investor-deck.md s4 headline ('one war room and one admitted context beside the channels people keep')"
+  },
+  {
+   "claim": "End card kicker: 'The shared context layer for live incidents.'",
+   "source": "pitch/text/2026-09-28-investor-deck.md s1; pitch/README.md 'The lines everything else must follow' (Category)"
+  },
+  {
+   "claim": "End card rule line: 'The rule: people carry more weight than agents, and a person's override always wins.' It is stated as the rule, not as footage.",
+   "source": "pitch/text/2026-09-28-investor-deck.md s5, s18 ('A human override always wins'); pitch/README.md Differentiators; pitch/text/2026-09-28-investor-qa.md Q023, Q027 (on a default install only people vote)"
+  },
+  {
+   "claim": "CTA 'Create your organization at landfalls.ai' (no public demo room yet)",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q103"
+  },
+  {
+   "claim": "Audience: the incident commander and the NOC shift are the people who back findings",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q034"
+  },
+  {
+   "claim": "(Not narrated) Each vendor gates only its own agent; none holds one vendor's agent's finding back from another vendor's agent during the incident",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q060; pitch/text/2026-09-28-investor-deck.md s9 item 3, s20"
+  }
+ ],
+ "scenes": [
+  {
+   "n": 1,
+   "startSec": 0,
+   "durSec": 2.9,
+   "purpose": "hook",
+   "visual": "New slide v02-pasted-a in Storm to Shore. Left: a --watch Silkscreen kicker 'MID-INCIDENT, IN THE CHANNEL' and the headline 'A pasted guess reads as fact.' Right: a generic channel card '#inc-checkout' tagged 'SLACK THREAD'. AL: 'seeing 5xx on checkout, anyone else?' DK: 'pasting what my agent found:' with a mono block 'root cause: the marketing-site deploy at 09:23. roll it back.' inside a dashed --watch box chipped 'NEVER CHECKED'. RB: 'rolling back the marketing deploy now'. A small card tagged 'TEAMS' from 'VP Engineering': 'So it was the marketing deploy? Customers are asking.' 'ILLUSTRATION' in Silkscreen, top-right.",
+   "source": {
+    "type": "new-slide",
+    "stream": "v02-pasted-a",
+    "from": "",
+    "to": "",
+    "crop": "none",
+    "speed": "still",
+    "notes": "Render it as html through captions.mjs's Storm to Shore theme from the series re-skin pass (see productionNotes). Use initials only, with no Slack or Teams logos, UI chrome or real names. The guess mirrors take 2's real red herring (the marketing-site v5.14.0 deploy, CHG-4822, with a CloudFront invalidation in the same minute, which Claude showed was a bystander at 09:52:45). It is also an action an SRE can take: a deploy rolls back, a cache invalidation does not. There is no fallback. p1-shatter belongs to other videos, and every video after v01 gets its own hook visual. Never use p2-agents: it prints the derived '30 to 60 private agent sessions' figure."
+   },
+   "narration": "A pasted guess reads as fact.",
+   "onScreenText": "MID-INCIDENT, IN THE CHANNEL / A pasted guess reads as fact. / ILLUSTRATION"
+  },
+  {
+   "n": 2,
+   "startSec": 2.9,
+   "durSec": 6.5,
+   "purpose": "pain",
+   "visual": "The same slide builds into v02-pasted-b. Under the headline, the --sky body line 'Every reader, human or agent, takes it in at once.' fades in. Two small agent terminal cards slide in beside the channel, 'AGENT, ON-CALL' and 'AGENT, SRE LEAD'. Each shows a prompt ('> summarize #inc-checkout', '> what do we know?') and repeats the guess as its answer in --watch: 'Root cause: the marketing-site deploy.' The ILLUSTRATION label stays.",
+   "source": {
+    "type": "new-slide",
+    "stream": "v02-pasted-b",
+    "from": "",
+    "to": "",
+    "crop": "none",
+    "speed": "still",
+    "notes": "This is the v02-pasted-a html plus the body line and the two terminal cards. Cut from a to b at 2.9 s, with a 200 ms slide-in for the cards if compose supports it, or a hard cut. Keep the cards generic with no harness brand names, because this is the channel world before Landfall. The card roles avoid 'commander', which the demo uses for Jhonny's seat."
+   },
+   "narration": "In Slack or Teams, one agent's answer reaches every reader, human or agent, at once.",
+   "onScreenText": "Every reader, human or agent, takes it in at once. / ILLUSTRATION"
+  },
+  {
+   "n": 3,
+   "startSec": 9.4,
+   "durSec": 7.5,
+   "purpose": "answer",
+   "visual": "Jhonny's Claude Code terminal (take 3) in the 'term' crop, at 2.9x. The frame opens on Claude Code's join summary ('I've joined the Landfall war room as \"Claude Code\".') and, in the grey prompt bar, the sent prompt '5xx by region on E123ABC from 21:31 to 21:51 utc, web-edge connection. which region went first, and when? then share the eu-west-1 onset with the room as a finding. facts only.' Claude calls landfall ('Next I'll find out which metrics exist on web-edge for E123ABC.', 'Mapping confirmed. Sharing the eu-west-1 onset as a finding.'). At 5.1 s the answer lands: 'eu-west-1 went first, with 5xx errors rising at 21:41Z', a per-region table (eu-west-1 onset 21:41Z at 4.77%, the other four at 21:47Z), and 'I've shared the eu-west-1 onset with the room as a finding, including the query parameters and CloudWatch request ID.' A 3 px --foam outline appears around that last line from 5.2 s, and the frame holds.",
+   "source": {
+    "type": "footage",
+    "stream": "claude3",
+    "from": "22:04:44.0",
+    "to": "22:04:59.2",
+    "crop": "term",
+    "speed": "2.9x",
+    "notes": "claude3 = ~/.landfall-demo/out/casts/jhonny-claude-20260930-010046-00.cast.wallclock.mp4 (2232x1352, start_epoch_ms 1790719246645.658, 22:00:46.646 UTC). term = [0,97,2232,1255]. 15.2 s of source at 2.9x is 5.24 s; hold the last frame 2.26 s. The prompt was typed at 22:04:02.3 (cast log) and sent about 22:04:21; the answer lands between 22:04:58.6 (mid-render) and 22:04:58.9 (stable), scene 5.1 s. Outline box [52,773,1828,40] on the 'I've shared...' line (source y 1005 to 1033, x 62 to 1870). Do NOT start earlier than 22:04:43: the /j/ join link 'https://api-dev.landfalls.ai/j/...' is on screen from 22:03:10 until about 22:04:41 (checked at 22:04:40 visible, 22:04:43 gone). If an earlier start is ever needed, blur the /j/ code (an overlay mask at source y about 140 to 165) and add 'Join link blurred.' to the foot. No mask is needed for this span, so the foot no longer says 'Earlier terminal output masked.' The span shows no agent failures. The finding event is the Ledger row '22:04 ... proposed it'. Frames checked at 22:04:40, 43, 44, 45, 52, 53 to 58 every 1 s, 58.6, 58.9, 59.5 and 22:05:03."
+   },
+   "narration": "In Landfall, your agent's finding waits until someone checks it. The incident commander's Claude Code posts one.",
+   "onScreenText": "Tag (0 to 4.5 s): The commander's Claude Code posts a finding. Speed tag: 2.9x. Outline from 5.2 s on 'I've shared the eu-west-1 onset with the room as a finding, including the query parameters and CloudWatch request ID.'"
+  },
+  {
+   "n": 4,
+   "startSec": 16.9,
+   "durSec": 8.8,
+   "purpose": "demo",
+   "visual": "Jhonny's browser (take 3, Landfall 167), Context tab, at 1x, in two crops. Segment A ('ledgertop', 5.0 s): the Ledger's summary '0 in context · 1 waiting · 0 removed', the pill '1 of 1 agents up to date', '+ Propose', the filter chips 'All 1 / In context 0 / Waiting 1 / Removed 0', the divider 'INCIDENT DECLARED 22:02', and one row: '22:04' with an open state mark, 'CloudFront E123ABC 5xxErrorRate for eu-west-1 ... rose in the 21:41Z bucket on 2...', the Claude Code avatar and 'waiting' (outlined 0.3 to 4.2 s). At 4.2 s the row opens and its 'When it happened, UTC' strip (21:30 to 21:50, the 21:41 mark) slides in. Segment B ('story4', 3.8 s): the opened row's brief lines, the chips 'Finding / observation / level: asserted', and the story: '22:04 jhonny's Claude Code proposed it', '22:04 Posting it counts as jhonny's vote COUNTS', 'Waiting. Accepted once 1 person other than jhonny confirms'. Under it, the buttons '✓ Relevant', '✕ Not relevant', 'Withdraw', 'Admit now…' and the note 'Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.' Only the second sentence is outlined (scene 5.2 s to the end).",
+   "source": {
+    "type": "footage",
+    "stream": "bj3",
+    "from": "22:05:29.0",
+    "to": "22:05:38.8",
+    "crop": "ledgertop [312,80,1576,886] then story4 [340,744,1520,856]",
+    "speed": "1x",
+    "segments": [
+     {
+      "stream": "bj3",
+      "from": "22:05:29.0",
+      "to": "22:05:34.0",
+      "crop": [
+       312,
+       80,
+       1576,
+       886
+      ],
+      "speed": 1
+     },
+     {
+      "stream": "bj3",
+      "from": "22:05:35.0",
+      "to": "22:05:38.8",
+      "crop": [
+       340,
+       744,
+       1520,
+       856
+      ],
+      "speed": 1
+     }
+    ],
+    "notes": "bj3 = ~/.landfall-demo/out/browser/jhonny-2026-09-29T22-02-22-607Z.mp4 (2880x1870, start_epoch_ms 1790719342634). The Context tab is up from 22:05:17. The row is collapsed until 22:05:33.0 and open by 22:05:33.5 (scene 4.2 s); from 22:05:34 to 22:05:57 the opened row does not move (it fits without scrolling). Both crops end at source x 1888 or earlier, the chat panel's border: the chat holds 'Voice recording started, with consent' lines, which must never be in frame (no recording claims). Outline segment A: row box [44,380,1830,48] (row text x 64 to 1855, y 385 to 422), 0.3 to 4.2 s. Outline segment B: [742,654,488,40] on 'It needs a vote from someone other than you.' (measured: 'It' starts at x 750, 'you.' ends at 1220, text y 660 to 690). 'Admit now…' is on screen because direct admin admission was ON in take 3; nobody used it (the story in scene 5 reads '1 person confirmed it'), and the foot says so. Frames checked at 22:05:18, 22, 26, 29, 29.3, 29.6, 29.9, 30.3, 31.5, 32, 32.5, 33, 33.5, 34, 35.5, 38, 38.8, 42, 46, 50 and 56."
+   },
+   "narration": "People see it at once, marked as waiting. Your own vote never admits your agent's finding.",
+   "onScreenText": "Tag (0 to 4.5 s): The commander's view: waiting. Outline 0.3 to 4.2 s on the waiting row. Outline from 5.2 s on 'It needs a vote from someone other than you.' only."
+  },
+  {
+   "n": 5,
+   "startSec": 25.7,
+   "durSec": 8.7,
+   "purpose": "demo",
+   "visual": "The second account's browser (take 3), Context tab, at 1x, in two crops. Segment A ('vote5', 5.1 s): the tab reads 'Context 1'; the summary '0 in context · 1 waiting · 0 removed'; at the top, the 'Needs your vote' card: the finding's first line, 'jhonny's Claude Code · 22:04 · Needs 1 person other than jhonny', and the buttons '✓ Relevant', '✕ Not relevant', 'Details' (card outlined 0.3 to 4.8 s). At about 4.8 s '✓ Relevant' lights up under the pointer. Segment B ('story5', 3.6 s): straight after the click, the opened item: the brief, 'level: corroborated', and the story '22:04 jhonny's Claude Code proposed it', '22:04 Posting it counts as jhonny's vote', '22:07 pickjonathan confirmed it', '22:07 Accepted into context · 1 person confirmed it', '22:07 Reached the agents: jhonny's Claude Code 22:07', then 'In the shared context; every agent in the room receives it.', 'Copy link' and 'Challenge…'. The last two story rows are outlined (scene 5.3 s to the end).",
+   "source": {
+    "type": "footage",
+    "stream": "bp3",
+    "from": "22:07:11.0",
+    "to": "22:07:20.0",
+    "crop": "vote5 [340,140,1520,856] then story5 [340,770,1520,856]",
+    "speed": "1x",
+    "segments": [
+     {
+      "stream": "bp3",
+      "from": "22:07:11.0",
+      "to": "22:07:16.1",
+      "crop": [
+       340,
+       140,
+       1520,
+       856
+      ],
+      "speed": 1
+     },
+     {
+      "stream": "bp3",
+      "from": "22:07:16.4",
+      "to": "22:07:20.0",
+      "crop": [
+       340,
+       770,
+       1520,
+       856
+      ],
+      "speed": 1
+     }
+    ],
+    "notes": "bp3 = ~/.landfall-demo/out/browser/pickjonathan-2026-09-29T22-02-22-659Z.mp4 (2880x1870, start_epoch_ms 1790719342686). Do not use 22:06:12 to 22:06:51 (a failed first attempt on the canvas). The row below the card is expanded until 22:07:10.5 and collapsed from 22:07:11.0, so segment A starts there. '✓ Relevant' on the card is hovered from about 22:07:15.8; the click lands at about 22:07:16.1; by 22:07:16.2 the page reads '1 in context · 0 waiting · 0 removed · changed just now', 'Since you last looked: 1 accepted into the shared context.', and the row 'accepted 22:07' with the story. The layout jumps at the click (the header's '1 waiting on you' pill goes), which is why segment B uses its own crop. No reason was typed on this vote. Outline A: [10,190,1900,190] around the 'Needs your vote' card (card border x 15 to 1903, y 195 to 375). Outline B: [160,626,696,96] on the 'Accepted into context' and 'Reached the agents' rows (y 630 to 715). Everything we author stays above output y 900; the footer 'In the shared context...' sits at y about 800. Both crops end at source x 1860, clear of the chat panel and its 'Voice recording started' lines. The UI shows the handle 'pickjonathan' (release gate 1). Frames checked at 22:07:00.5, 01.5, 03, 04.5, 06, 07, 08, 09, 09.5, 10, 10.5, 11, 11.5, 12, 13, 13.5, 14, 14.5, 14.7, 14.9, 15.1, 15.3, 15.6, 15.8, 16.0, 16.2, 16.4, 16.5, 17, 18, 20.5 and 21."
+   },
+   "narration": "Someone else finds it under Needs your vote, confirms it, and it enters the shared context.",
+   "onScreenText": "Tag (0 to 4.5 s): A second account's view: Needs your vote. Outline 0.3 to 4.8 s on the 'Needs your vote' card. Outline from 5.3 s on 'Accepted into context · 1 person confirmed it' and 'Reached the agents: jhonny's Claude Code 22:07'."
+  },
+  {
+   "n": 6,
+   "startSec": 34.4,
+   "durSec": 9.0,
+   "purpose": "proof",
+   "visual": "Jhonny's browser, Context tab of the earlier room, Landfall 166 (take 2's room, read in the new Ledger during the take-3 session), 'row166' crop, at 1x, still. The opened crash-loop item: its brief ('1 Checkout origin crash loop confirmed from 09:23→09:31 8 min: web-edge-origin-1 and -2 began failing at 09:23; web-edge-origin-3 and -4 joined at 09:29.', then the DB_POOL_MAX=0, exit code 1 and 19/20 lines), 'Finding / observation / level: corroborated', and the story: '09:54 pickjonathan's Codex proposed it', '09:54 Posting it counts as pickjonathan's vote', '10:01 jhonny confirmed it' with his reason '“upstreams are the canary hosts; edge probes fine at 09:27”', '10:01 Accepted into context · 1 person confirmed it', '10:01 Reached the agents: jhonny's Claude Code 10:01 · pickjonathan's Codex 10:02', then 'In the shared context; every agent in the room receives it.' and the stage dividers CONVERGING 10:02 and MITIGATING 10:06. Outline A (0.3 to 4.6 s) on '10:01 Reached the agents: jhonny's Claude Code 10:01'; outline B (4.6 s to the end) on '10:01 jhonny confirmed it' and its reason.",
+   "source": {
+    "type": "footage",
+    "stream": "bj3",
+    "from": "22:09:00.4",
+    "to": "22:09:09.4",
+    "crop": "row166 [310,840,1560,878]",
+    "speed": "1x",
+    "notes": "row166 = [310,840,1560,878] of bj3, 16:9, right edge at source x 1870, clear of the chat panel (which in room 166 holds Beacon's memory proposal and many 'Voice recording started' lines). Row 2 opens at about 22:08:57 and scrolls into place by 22:09:00.3; it does not move until the stage-divider scroll at about 22:09:10. Outline A [196,728,672,46]: the time and 'Reached the agents:  jhonny's Claude Code 10:01' (x 204 to 855, y 735 to 768), leaving 'pickjonathan's Codex 10:02' unoutlined. Outline B [196,592,790,80]: 'jhonny confirmed it' and the quoted reason (x 204 to 977, y 598 to 665). The events behind the story: edge.finding 09:54:54 (Codex's crash loop), claim.contested 09:56:39 by jhonny (NOT shown: a person has one live vote, and his later confirm replaced it), edge.finding 09:59:17 (Codex's evidence), claim.corroborated 10:01:58.674 with that reason, claim.admitted 10:01:58.801 (claimSeq 45). Row 1 of this Ledger reads 'Reached the agents: jhonny's Claude Code 10:01 · pickjonathan's Codex 10:02' although both agents pulled at 09:58 in take 2, so the Ledger's reach times read as each agent's latest pull, not its first; this scene uses only row 2, where the time matches the events, and the narration names no reach time. Frames checked at 22:08:30, 44, 50, 55, 56, 57, 58.5, 59.5, 22:09:00.3, 00.5, 01, 04, 07, 09.0 and 09.5."
+   },
+   "narration": "In an earlier room, Codex's finding reached the commander's Claude Code as shared context only after he confirmed it.",
+   "onScreenText": "Tag (0 to 4.5 s): An earlier room: Codex's finding. Outline A (0.3 to 4.6 s) on '10:01 Reached the agents: jhonny's Claude Code 10:01'. Outline B (4.6 s to the end) on '10:01 jhonny confirmed it' and its reason."
+  },
+  {
+   "n": 7,
+   "startSec": 43.4,
+   "durSec": 7.0,
+   "purpose": "cta",
+   "visual": "New end card v02-end in Storm to Shore. The ground is --deep-sea with a radial to --open-water. The LANDFALL wordmark is in Press Start 2P (--paper), with 'One room, one admitted context.' under it in Plex Sans 700 (--paper). Then the Silkscreen kicker 'THE SHARED CONTEXT LAYER FOR LIVE INCIDENTS' (--foam) and the rule line in --sky, 'The rule: people carry more weight than agents, and a person's override always wins.' The CTA 'Create your organization at landfalls.ai' is in Plex Mono (--foam), and the disclosure foot is 20 px in --haze. The voice ends at about 2.7 s, and the card holds silent to 7.0 s, long enough to read the five-sentence foot.",
+   "source": {
+    "type": "new-slide",
+    "stream": "v02-end",
+    "from": "",
+    "to": "",
+    "crop": "none",
+    "speed": "still",
+    "notes": "Build it from the series end-card template (slots: wordmark, title, kicker, rule, CTA, foot). The foot is the series template ('Simulated outage on a sandbox. Two accounts driven by our team; prompts ... entered by a tool. Narration synthesized.') with this video's extras: prompts and votes entered by a tool; 'Recorded in a second take on the same product; the earlier room is from the first.' (scenes 3 to 5 are take 3, Landfall 167; scene 6 shows take 2's room, Landfall 166, read in today's Ledger); and 'No one used Admit now.' (admin admission was on in take 3 and off in take 2; every finding shown was accepted by a person's confirm). The old 'Direct admin admission was off for this take.' is false for take 3 and is gone, and so is 'Earlier terminal output masked.' (scene 3 needs no mask). The rule line is the deck's rule (s5, s18), shown as text. Only people voted, in both takes. Held 7.0 s for a 41-word foot."
+   },
+   "narration": "Landfall. One room, one admitted context.",
+   "onScreenText": "LANDFALL / One room, one admitted context. / THE SHARED CONTEXT LAYER FOR LIVE INCIDENTS / The rule: people carry more weight than agents, and a person's override always wins. / Create your organization at landfalls.ai / Simulated outage on a sandbox. Two accounts driven by our team; prompts and votes entered by a tool. Narration synthesized. Recorded in a second take on the same product; the earlier room is from the first. No one used Admit now."
+  }
+ ],
+ "transcript": "A pasted guess reads as fact. In Slack or Teams, one agent's answer reaches every reader, human or agent, at once. In Landfall, your agent's finding waits until someone checks it. The incident commander's Claude Code posts one. People see it at once, marked as waiting. Your own vote never admits your agent's finding. Someone else finds it under Needs your vote, confirms it, and it enters the shared context. In an earlier room, Codex's finding reached the commander's Claude Code as shared context only after he confirmed it. Landfall. One room, one admitted context.",
+ "wordCount": 95,
+ "demoShows": "Scenes 3 to 5 come from take 3 (29 Sep 2026, 22:02 to 22:09 UTC, production app.landfalls.ai): a fresh room, Landfall 167, 'Checkout 5xx through CloudFront E123ABC, eu-west-1 worst', SEV2, declared by Jhonny (the incident commander). Only Jhonny's Claude Code joined; the second account had no agent bound. Scene 6 comes from the same recording: take 2's resolved room, Landfall 166, read in the new Ledger.\n(1) The commander asks his Claude Code for 5xx by region and to share the eu-west-1 onset as a finding, facts only. Claude answers with a per-region table (eu-west-1 at 21:41Z, the rest at 21:47Z) and 'I've shared the eu-west-1 onset with the room as a finding' (claude3, answer lands 22:04:58.9).\n(2) On his Context tab: '0 in context · 1 waiting · 0 removed', the row '22:04 ... waiting'. Opened, the story reads 'jhonny's Claude Code proposed it', 'Posting it counts as jhonny's vote COUNTS', 'Waiting. Accepted once 1 person other than jhonny confirms', and the note 'Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.' (bj3 22:05:29 to 22:05:38.8).\n(3) On the second account's tab, the item sits under 'Needs your vote'. One click on '✓ Relevant' (22:07:16.1, no reason typed) and the story reads 'pickjonathan confirmed it', 'Accepted into context · 1 person confirmed it', 'Reached the agents: jhonny's Claude Code 22:07', 'In the shared context; every agent in the room receives it.' (bp3 22:07:11 to 22:07:20).\n(4) In Landfall 166's Ledger, Codex's crash-loop finding: proposed 09:54 by pickjonathan's Codex, '10:01 jhonny confirmed it' with 'upstreams are the canary hosts; edge probes fine at 09:27', 'Accepted into context', 'Reached the agents: jhonny's Claude Code 10:01 · pickjonathan's Codex 10:02' (bj3 22:09:00.4 to 22:09:09.4; events: claim.corroborated 10:01:58.674, claim.admitted 10:01:58.801, claimSeq 45).\nOnly people voted. The footage shows states and who received the shared context. It does not show a brief leaving a waiting item out, and it does not show take 2's 09:56 challenge (the Ledger keeps one live vote per person).",
+ "cta": "End card: 'Create your organization at landfalls.ai' (the series CTA; no public demo room exists yet, Q103). It is not spoken. The spoken sign-off is 'Landfall. One room, one admitted context.'",
+ "disclosure": "End-card foot, held with the card for 7.0 s: 'Simulated outage on a sandbox. Two accounts driven by our team; prompts and votes entered by a tool. Narration synthesized. Recorded in a second take on the same product; the earlier room is from the first. No one used Admit now.' The fourth sentence covers the two takes: scenes 3 to 5 are take 3 (Landfall 167), and scene 6 shows take 2's room (Landfall 166) in today's Ledger. The last sentence matters because 'Admit now…' is on screen in scene 4 (admin admission was on in take 3). Both pain slides carry an ILLUSTRATION label. Scene 3 carries a 2.9x speed tag; scenes 4 to 6 run at 1x. No terminal mask and no link blur is needed at the chosen spans. Nothing in the video calls it live, unscripted, or two independent people.",
+ "mustNotSay": [
+  "That Landfall is an AI SRE, a security product, a pager, or 'the best SRE tool'",
+  "'Replaces' Slack, Teams or Zoom, or anything implying Landfall reads Slack or Teams (both are outbound only and off by default; Slack inbound is planned for January 2027; there is no Zoom or Meet integration)",
+  "The old title 'Nothing counts until it's checked', or 'every finding is staged', 'nothing enters unchecked' or 'all findings, including Beacon's' (Beacon's findings skip the gate at the current code; notes, widgets and files reach the room at once, Q037)",
+  "'Only then did both agents get it' or 'both agents receive it' for Codex's own finding (the author's own agents already see their person's staged finding, Q030); scene 6's line names only the commander's Claude Code",
+  "That Codex's finding reached the commander's Claude Code only after the vote, without 'as shared context' (Claude Code had already read Codex's markdown handoff at about 10:00, which is conversation)",
+  "'Your agent's finding needs someone else's vote' as a general rule ('Admit now…' is on screen; direct admin admission is on by default; say 'your own vote never admits your agent's finding')",
+  "'Main context' anywhere we author (the product now says shared context)",
+  "'Relevant' or 'Not relevant' in the narration (the vote buttons still say so; the narration says 'confirms', the Ledger's own word)",
+  "'Corroborate' presented as the name of an on-screen button or state (the button says Relevant; the Ledger says 'confirmed it')",
+  "That the Ledger shows a challenge or a contest in this video (a person has one live vote; take 2's 09:56 'Not relevant' was replaced by the later confirm and is not shown)",
+  "A reach time from the Ledger presented as the moment an agent first got the item (row 1 of Landfall 166 reads 10:01 and 10:02 though both agents pulled at 09:58)",
+  "'Origin owner' or any other role for the second account in take 3 (no role was assigned in that room; say 'someone else')",
+  "That the second account had an agent in take 3, or that Codex was in Landfall 167 (only Claude Code joined; Codex appears only in the earlier room)",
+  "The handle 'pickjonathan' in the narration or in any tag, callout or card we author",
+  "'Two people', 'two responders' or 'two engineers' as a claim about who ran the seats (both were the Landfall team's accounts; say two accounts or two seats)",
+  "That agents voted, agreed or admitted anything in this footage, or the rule line spoken over footage as if shown (only people voted; bridge mode gives agents no vote tool, Q027)",
+  "That agents can never admit a finding (autonomous mode and direct mode exist, Q024, Q028)",
+  "'Expires', 'times out' or any expiry of a waiting finding (nothing expires it, Q033)",
+  "That a root cause was admitted, or that these were root causes (both are observations; take 2 admitted no root cause; a root cause needs two corroborators including an organization member, Q026)",
+  "'Reject' or 'rejected' (there is no reject action; Not relevant, Challenge, withdrawal and override are the paths, Q030)",
+  "That the screen shows an agent's brief leaving a waiting item out",
+  "That people have to wait for a vote before they can see a finding (people see it at once; only other agents' briefs wait)",
+  "Anything from the chat panel's 'Voice recording started, with consent' lines, or any recording or transcription claim (every crop stops at the chat border)",
+  "Any manager-connector answer (this video has no connector scene; the manager brief and memory search fail today with a redaction violation)",
+  "'Live', 'unscripted', 'a real outage' or 'real customers'",
+  "'Thirty to sixty private agent sessions' or any other derived session count",
+  "'First', or 'only' without the Q060 scope",
+  "The name of the field-story company",
+  "That Cursor, VS Code, Windsurf or Claude Desktop joined either room (only Claude Code and Codex did, and only Claude Code in take 3)",
+  "That Landfall approves or executes a change",
+  "'Revolutionary', 'seamless', 'game-changing', 'AI-native', 'autonomous', 'agentic', or em dashes, middle dots or other AI-tell symbols in any copy we author"
+ ],
+ "productionNotes": "Build\n- Copy demos/recording/cuts/cut4-core-concepts/make_plan4.py to cuts/cut5-v02-admission-gate/make_plan_v02.py, but point it at the take-3 streams, not take 2's bj/bp/claude.\n- Streams and start epochs:\n  - bj3 = ~/.landfall-demo/out/browser/jhonny-2026-09-29T22-02-22-607Z.mp4, 1790719342634 (22:02:22.634 UTC).\n  - bp3 = ~/.landfall-demo/out/browser/pickjonathan-2026-09-29T22-02-22-659Z.mp4, 1790719342686.\n  - claude3 = ~/.landfall-demo/out/casts/jhonny-claude-20260930-010046-00.cast.wallclock.mp4, 1790719246645.658 (from the cast meta).\n- CROP (source px, all 16:9, all clear of the chat panel at bj3/bp3 x 1888 and beyond):\n  - term [0,97,2232,1255] (claude3);\n  - ledgertop [312,80,1576,886] and story4 [340,744,1520,856] (bj3, Landfall 167);\n  - vote5 [340,140,1520,856] and story5 [340,770,1520,856] (bp3);\n  - row166 [310,840,1560,878] (bj3, Landfall 166).\n  Do not use take 2's 'context' or 'ctxdeep' crops or any take-2 bj/bp span: they show the retired Context tab.\n- Do not run fit(). Pin the speeds and holds per scene:\n  - S3: claude3 22:04:44.0 to 22:04:59.2 at 2.9x, hold 2.26 s (7.5 s).\n  - S4: two segments at 1x, bj3 22:05:29.0 to 34.0 (ledgertop) then 22:05:35.0 to 38.8 (story4) (8.8 s).\n  - S5: two segments at 1x, bp3 22:07:11.0 to 16.1 (vote5) then 22:07:16.4 to 20.0 (story5) (8.7 s).\n  - S6: bj3 22:09:00.4 to 22:09:09.4 at 1x (9.0 s).\n  - Stills: S1 2.9 s, S2 6.5 s, S7 7.0 s. Total 50.4 s.\n- Put each voice line at scene start + 0.2 s, and set TAG_SECS 4.5.\n- If a Kokoro line runs long, lengthen that scene's hold (S3's last frame, S6's last frame), never speed the voice up. The total must stay at or under 51.9 s. The end card never drops under 7.0 s.\n- The chat panel is out of every crop on purpose: in both rooms it carries 'Voice recording started, with consent' lines. Never widen a crop past source x 1888.\n- No mask and no blur is needed at these spans. The /j/ join link is on claude3 from 22:03:10 to about 22:04:41 and on bj3 around 22:02:55 to 22:03:10; if any span ever reaches into those windows, blur the /j/ code and add 'Join link blurred.' to the foot.\n\nVoice\n- Kokoro af_heart at VO_SPEED 1.0, about 2.45 words per second.\n- Narration only: no room audio and no music bed (the operator asked for silence while recording; the finished cut carries only the synthesized voice).\n- No handle is spoken, so no respellings are needed. 'Needs your vote' is spoken as plain words.\n\nBrand prerequisite\n- Do not build this cut before the series re-skin pass (gate c).\n- Today captions.mjs hard-codes cut4's #0b0f14/#7ee2b8 and system fonts, and its html kind screenshots on waitUntil 'load'.\n- The pass adds a Storm to Shore theme from apps/marketing/src/ds/tokens.css:\n  - ground --deep-sea #001141 with a radial to --open-water #001d6c;\n  - cards in --open-water with a 1 px --current #0043ce border;\n  - --paper #eef4ff headlines, --sky #d0e2ff body, --haze #a6c8ff labels and foot;\n  - --foam #3ddbd9 as the Landfall accent;\n  - --watch #f1c21b for the pasted guess, the agents' echoes and the speed tag.\n- The pass also loads IBM Plex Sans, IBM Plex Mono, Silkscreen and Press Start 2P from fonts.googleapis.com, awaits document.fonts.ready before each screenshot, and adds an end-card template with slots.\n- Fonts:\n  - Plex Sans for headline (700, 66 px) and body (29 px);\n  - Plex Mono for terminal and data text;\n  - Silkscreen for kickers, tags, chips, callouts and the ILLUSTRATION label;\n  - Press Start 2P for the LANDFALL wordmark only.\n- Use no colour outside the tokens.\n\nOverlays\n- Chapter tag: a Silkscreen 22 px --paper chip on --deep-sea at 92% with a --foam dot, top-left at (36,32), for the first 4.5 s of each footage scene. Texts: S3 'The commander's Claude Code posts a finding'; S4 'The commander's view: waiting'; S5 'A second account's view: Needs your vote'; S6 'An earlier room: Codex's finding'.\n- Speed tag: Plex Mono 24 px on --watch, top-right at about (1804,16), on S3 only (2.9x).\n- Outlines: 3 px --foam rounded boxes, no fill, 150 ms fade, as timed overlays in scene seconds:\n  - S3 [52,773,1828,40] from 5.2 s to the end;\n  - S4 [44,380,1830,48] 0.3 to 4.2 s, and [742,654,488,40] 5.2 s to the end;\n  - S5 [10,190,1900,190] 0.3 to 4.8 s, and [160,626,696,96] 5.3 s to the end;\n  - S6 [196,728,672,46] 0.3 to 4.6 s, and [196,592,790,80] 4.6 s to the end.\n- No callouts: the product now says 'shared context' itself, so the old 'MAIN CONTEXT: THE SHARED CONTEXT' and 'CLAUDE CODE RECEIVED IT, 10:01Z' chips are gone.\n- Nothing we author sits below output y 900, and there is no caption strip.\n- Our copy uses no middle dots and no em dashes. Product UI in the footage is exempt (the Ledger's own '·' separators).\n\nNew assets\n- v02-pasted-a, v02-pasted-b and v02-end.\n- Seven outlines, four chapter tags and one speed tag.\n- The ILLUSTRATION label sits top-right at about (1640,78) on both pain slides.\n\nFootage ownership (series)\n- v02 owns the take-3 vote mechanics: claude3 22:04:44 to 22:04:59.2, bj3 22:05:29 to 22:05:38.8, bp3 22:07:11 to 22:07:20, and the Landfall 166 row-2 story, bj3 22:09:00.4 to 22:09:09.4.\n- Only v01, the trailer, may reuse them. Other videos that need the take-3 roster (bj3 22:07:36 to 48) or Claude Code's next-prompt news (claude3 22:07:59 to 22:08:12) are free to take them; v02 does not use them.\n- The take-2 spans v02 used to own (claude 09:54:35-54, bj 09:56:33-42, bp 09:57:55-09:58:08, bj 10:01:56-10:02:07) are released; the three browser spans show the retired Context tab and must not be used for a Context-tab scene by any video.\n\nVerified frames (ffmpeg grabs this session, scratchpad v02f/)\n- claude3: 22:04:05, 12, 16, 18, 20, 30, 40, 43, 44, 45, 52, 53 to 58 each second, 58.6, 58.9, 59.5, 22:05:03 and 10 (join link visible to 22:04:40, gone by 43; answer stable from 58.9).\n- bj3: 22:05:18 to 22:05:56 (row opens 22:05:33.0 to 33.5; crops checked at 26, 30.3, 31, 34.0, 35.5, 38.8) and 22:08:30 to 22:09:10 (row 2 settled 22:09:00.3 to 09.5; crop checked at 00.5 and 09.0).\n- bp3: 22:07:00.5 to 22:07:21 (collapse at 22:07:11.0, hover 15.8, click about 16.1, accepted by 16.2; crops checked at 11.0, 16.0, 17.0 and 20.5).\n- No share link, email or token appears in these spans.\n\nRelease gates before any public post\n1. Operator sign-off for the on-screen UI handle 'pickjonathan' in S5 ('pickjonathan confirmed it') and S6 ('pickjonathan's Codex', 'Posting it counts as pickjonathan's vote', 'pickjonathan's Codex 10:02'). Otherwise, re-shoot with a role account.\n2. The investor set refreshed before v02 circulates next to it:\n   - deck s7 and Q043, Q048, Q072 say live rooms used Claude Code only, but Codex is in scene 6;\n   - Q046 calls the whose-agent label step 2, but 'jhonny's Claude Code' and 'pickjonathan's Codex' are on screen.\n3. The old gate on the product copy ('Propose to main context — e.g.' and 'withdrawn or expires') no longer applies: neither string is in the new spans.",
+ "risks": "1. Title. 'Your agent's finding waits for a vote' still matches the product: the Ledger row reads 'waiting' and the other account's tab says 'Needs your vote'. The narration keeps 'until someone checks it' for the Q035 sense. Keep the scoped title even after the Beacon staging fix ships, because notes, widgets and files still reach the room at once (Q037).\n2. The contest beat is gone. The old scene 4 showed the commander contesting Codex's finding in the retired UI. The new Ledger keeps one live vote per person, so take 2's 09:56 challenge was replaced by his 10:01 confirm and no new footage shows a challenge. The video no longer claims a contest; the differentiator mentions Not relevant and Challenge as actions the product has, not as footage. If a contest beat is wanted back, it needs a new take with a 'Not relevant' vote that is left standing.\n3. Two takes in one video. Scenes 3 to 5 are take 3 (Landfall 167, 22:04 to 22:07); scene 6 is take 2's room (Landfall 166, 09:54 to 10:01) read in the new Ledger at 22:09. The narration says 'In an earlier room', the tag says 'An earlier room', and the foot says 'Recorded in a second take on the same product; the earlier room is from the first.'\n4. Why scene 6 exists. In take 3 only Jhonny's Claude Code joined, and it is the author's own agent, so 'Reached the agents: jhonny's Claude Code 22:07' does not show another person's agent receiving it. Scene 6 is the cross-person proof: Codex's finding reached the commander's Claude Code only once he confirmed it.\n5. 'Reached the agents' semantics. Row 1 of Landfall 166 reads 'Reached the agents: jhonny's Claude Code 10:01 · pickjonathan's Codex 10:02' although both agents pulled at 09:58 in take 2 (the retired tab showed 'last pull 09:58Z'). The Ledger's reach time therefore reads as each agent's latest pull. Scene 6 uses row 2 only, where 10:01 agrees with claim.admitted 10:01:58.8 and the retired tab's 'last pull 10:01Z (just now)' at 10:02:02, and the narration names no reach time. Worth a product note: the story line reads as the first delivery.\n6. 'As shared context'. Claude Code read Codex's markdown handoff at about 10:00 (artifact.shared 09:59:31; edge.widget 10:00:50), which is conversation and reaches the room at once. A bare 'only reached his Claude Code after' would be false against the log, so scene 6 says 'as shared context'.\n7. Admin admission. 'Admit now…' is on screen in scene 4: admin admission was on in take 3 (it was off in take 2). The narration says 'Your own vote never admits your agent's finding', which stays true (Admit now is an override, not a vote), and the foot says 'No one used Admit now.' The story in scene 5 reads '1 person confirmed it'.\n8. Roles. Jhonny declared both rooms, so 'the incident commander' holds. Take 3 assigned the second account no role, so the old 'origin owner' is gone and the narration says 'Someone else'. The UI shows 'pickjonathan' in scenes 5 and 6 (release gate 1).\n9. Honesty of 'someone else'. Both seats were the Landfall team's accounts, driven by a tool. The per-account mechanism is real, but this is not two independent people trusting each other. The foot says 'Two accounts driven by our team'.\n10. Runtime is 50.4 s, 1.5 s over the old 48.9, from the 9.0 s proof scene and the 7.0 s end card. If the cut must be shorter, trim S4 segment A to start at 22:05:29.8 (saves 0.8 s) and S6 to 8.4 s (saves 0.6 s), which brings it to about 49.0 s. Do not shorten the end card below 7.0 s: the foot is 41 words. The pace is 95 words over about 39 s of speech. Scene 3 is the tightest line: 17 words, about 7.1 s in a 7.5 s scene. Lengthen its hold if Kokoro runs slow.\n11. Beacon. At 7a132e9a Beacon's findings skip the gate (Outcome page; Q036). Everything in the voice is scoped to 'your agent's finding', and the title is too.\n12. The bar shown is the observation bar (one corroborator and a human in the chain). Root causes need two corroborators including an organization member (Q026), so never present these findings as root causes, even though row 2's brief reads 'so the database pool size is 0'. In direct mode a person's other agents count as a voice (Q028). 'Your own vote never admits' stays true there, but do not generalize it to 'agents can never admit'.\n13. The end card's rule line is the rule (s5, s18), not footage. Only people voted in both takes, and no override was used. It must never move over the Context tab footage as a caption of what is shown.\n14. Scene 2's 'every reader, human or agent' describes the channel case (agents that read the channel, such as Claude Tag or an incident platform's MCP clients). A local harness with no channel connector does not read it, so the wording stays at 'reader'.\n15. Scene 3 shows Claude Code's join summary, including its line 'the only other person in the room is jhonny' (it counts the person it works for). It is unmasked and harmless; if the operator finds it confusing, mask from the top to the prompt bar and restore 'Earlier terminal output masked.' to the foot.\n16. The pain slides imitate a chat thread. They must stay generic (no logos or UI chrome, initials only) and carry ILLUSTRATION, or they read as a captured screenshot. The marketing-deploy guess mirrors take 2's own red herring, so the illustration and the demo tell one story.\n17. The manager connector is not used in this video. Its brief and memory search fail today ('redaction violation: serialized tool result contains a UUID-shaped string'); the finding in scene 3 includes a CloudWatch request ID, one of the strings that trips it. Nothing here depends on the connector."
+}

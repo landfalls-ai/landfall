@@ -11,23 +11,25 @@ import {
   ConflictException,
   GoneException,
   HttpException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
-  type OnModuleDestroy,
   PayloadTooLargeException,
   ServiceUnavailableException,
   UnprocessableEntityException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { Redis } from 'ioredis';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '@landfall/kv';
 import {
   artifactSharedEvent,
   checkUploadPolicy,
   classifySafeRenderMode,
   contentAddress,
   extForContentType,
+  extractTextExcerpt,
   objectKey,
   projectArtifacts,
   sanitizeFilename,
@@ -36,7 +38,11 @@ import {
   type SharedArtifact,
   type SharerIdentity,
 } from '@landfall/artifacts';
-import { initialsOf, sanitizeDisplayName, type ParticipantKind } from '@landfall/edge-consolidation';
+import {
+  initialsOf,
+  sanitizeDisplayName,
+  type ParticipantKind,
+} from '@landfall/edge-consolidation';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -101,43 +107,37 @@ const pendingUploadKey = (tenantId: string, incidentId: string, grantId: string)
   `pending/${tenantId}/${incidentId}/${grantId}`;
 
 @Injectable()
-export class ArtifactsService implements OnModuleDestroy {
+export class ArtifactsService {
   private readonly logger = new Logger(ArtifactsService.name);
-  private redisClient?: Redis;
 
   constructor(
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly objectStore: ObjectStore,
     private readonly config: AppConfigService,
+    @Inject(REDIS_CLIENT) private readonly redisClient: Redis | null,
   ) {}
 
   /**
-   * Lazy, single shared connection for grant state — the SignInStateStore
-   * pattern exactly (PR #2008 review, blocking finding 2): an ioredis client
-   * with NO 'error' listener turns a transient Redis blip into an unhandled
-   * 'error' event, which Node treats as an uncaught exception and crashes the
-   * whole process — for a dependency this feature alone introduced. The
-   * listener + bounded retries keep a blip a logged warning; per-call
-   * failures surface to the caller as ordinary rejections.
+   * Grant state lives on the process's shared `REDIS_CLIENT` (pluggable-core
+   * T045; the client provider owns the mandatory 'error' listener PR #2008
+   * review finding 2 asked for). The RAW client, not the `KeyValueStore`
+   * port, because `finalizeGrant` consumes a grant with one atomic `GETDEL`
+   * (single-use) and `issueGrant` writes with `NX` — neither is expressible
+   * through the port, and a get-then-del pair would let two finalizes of the
+   * same grant both succeed. Per-call failures surface to the caller as
+   * ordinary rejections, which the two call sites turn into 503s.
+   *
+   * `KV_STORE=memory` provides no client: the grant routes then fail closed
+   * naming the selector rather than recording a grant nowhere.
    */
   private get grantRedis(): Redis {
     if (!this.redisClient) {
-      this.redisClient = new Redis(this.config.redisUrl, {
-        maxRetriesPerRequest: 2,
-        lazyConnect: false,
-      });
-      this.redisClient.on('error', (error) => {
-        this.logger.warn(`artifact grant store: ${error.message}`);
-      });
+      throw new Error(
+        'artifact grant store needs the shared Redis client, but KV_STORE=memory provides none',
+      );
     }
     return this.redisClient;
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    // quit(), not disconnect(): drain in-flight commands on shutdown, the
-    // same courtesy SignInStateStore extends (finding 2's second half).
-    await this.redisClient?.quit().catch(() => this.redisClient?.disconnect());
   }
 
   /**
@@ -169,10 +169,16 @@ export class ArtifactsService implements OnModuleDestroy {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: Pick<UploadArtifactInput, 'filename' | 'edgeAgentLabel' | 'agentInstanceId' | 'contentType'>,
+    body: Pick<
+      UploadArtifactInput,
+      'filename' | 'edgeAgentLabel' | 'agentInstanceId' | 'contentType'
+    >,
     bytes: Buffer,
   ): Promise<SharedArtifactResult> {
-    const contentType = String(body.contentType ?? '').split(';')[0].trim().toLowerCase();
+    const contentType = String(body.contentType ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
     const size = bytes.length;
 
     // Server-side policy gate (US3, FR-005) — runs BEFORE any object write or
@@ -180,8 +186,10 @@ export class ArtifactsService implements OnModuleDestroy {
     // global AuditInterceptor still records the rejected request.
     const policy = checkUploadPolicy({ contentType, size }, this.config.artifacts.maxBytes);
     if (!policy.ok) {
-      if (policy.code === 'too_large') throw new PayloadTooLargeException({ reason: policy.reason });
-      if (policy.code === 'unsupported_type') throw new UnsupportedMediaTypeException({ reason: policy.reason });
+      if (policy.code === 'too_large')
+        throw new PayloadTooLargeException({ reason: policy.reason });
+      if (policy.code === 'unsupported_type')
+        throw new UnsupportedMediaTypeException({ reason: policy.reason });
       throw new BadRequestException({ reason: policy.reason });
     }
 
@@ -215,6 +223,9 @@ export class ArtifactsService implements OnModuleDestroy {
       safeRenderMode: classifySafeRenderMode(contentType),
       sharer,
       sharedAt: new Date().toISOString(),
+      // The words inside a text-like file, bounded, so a teammate's agent can
+      // find the file by what it says, not only by its name (2026-09-13).
+      textExcerpt: extractTextExcerpt(bytes, contentType),
     };
 
     const ev = artifactSharedEvent(artifact);
@@ -258,16 +269,24 @@ export class ArtifactsService implements OnModuleDestroy {
     expiresAt: string;
     maxBytes: number;
   }> {
-    const contentType = String(input.contentType ?? '').split(';')[0].trim().toLowerCase();
+    const contentType = String(input.contentType ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
     const sizeBytes = Number(input.sizeBytes);
     const sha256 = String(input.sha256 ?? '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha256)) {
       throw new BadRequestException({ reason: 'sha256 (hex digest of the bytes) is required' });
     }
-    const policy = checkUploadPolicy({ contentType, size: sizeBytes }, this.config.artifacts.maxBytes);
+    const policy = checkUploadPolicy(
+      { contentType, size: sizeBytes },
+      this.config.artifacts.maxBytes,
+    );
     if (!policy.ok) {
-      if (policy.code === 'too_large') throw new PayloadTooLargeException({ reason: policy.reason });
-      if (policy.code === 'unsupported_type') throw new UnsupportedMediaTypeException({ reason: policy.reason });
+      if (policy.code === 'too_large')
+        throw new PayloadTooLargeException({ reason: policy.reason });
+      if (policy.code === 'unsupported_type')
+        throw new UnsupportedMediaTypeException({ reason: policy.reason });
       throw new BadRequestException({ reason: policy.reason });
     }
     // Membership/incident scope: same effective check the share path gets via
@@ -391,12 +410,15 @@ export class ArtifactsService implements OnModuleDestroy {
   }
 
   /** List shared artifacts (US1), optionally narrowed to one participant. */
-  async list(slug: string, incidentId: string, humanActorId?: string): Promise<{ artifacts: ArtifactView[] }> {
+  async list(
+    slug: string,
+    incidentId: string,
+    humanActorId?: string,
+  ): Promise<{ artifacts: ArtifactView[] }> {
     const tl = await this.timeline(slug, incidentId);
     const artifacts = projectArtifacts(tl, {
       humanActorId,
-      openUrlFor: (artifactId) =>
-        `/o/${slug}/incidents/${incidentId}/artifacts/${artifactId}/open`,
+      openUrlFor: (artifactId) => `/o/${slug}/incidents/${incidentId}/artifacts/${artifactId}/open`,
     });
     return { artifacts };
   }
@@ -441,7 +463,8 @@ export class ArtifactsService implements OnModuleDestroy {
     } catch {
       throw new BadRequestException({ reason: 'dataBase64 is not valid base64' });
     }
-    if (bytes.length === 0) throw new BadRequestException({ reason: 'artifact is empty (zero bytes)' });
+    if (bytes.length === 0)
+      throw new BadRequestException({ reason: 'artifact is empty (zero bytes)' });
     return bytes;
   }
 
@@ -450,7 +473,10 @@ export class ArtifactsService implements OnModuleDestroy {
    * session. Mirrors EdgeService.resolveIdentity: a member resolves from their
    * profile, a `guest:` id is a named guest, anything else is a named agent.
    */
-  private async resolveSharer(humanActorId: string, body: UploadArtifactInput): Promise<SharerIdentity> {
+  private async resolveSharer(
+    humanActorId: string,
+    body: UploadArtifactInput,
+  ): Promise<SharerIdentity> {
     const label = sanitizeDisplayName(body.edgeAgentLabel);
     const agentInstanceId = body.agentInstanceId ? String(body.agentInstanceId) : undefined;
     let displayName: string;
@@ -460,7 +486,9 @@ export class ArtifactsService implements OnModuleDestroy {
       displayName = label || 'Guest';
       kind = 'guest';
     } else {
-      const user = await this.prisma.user.findUnique({ where: { id: humanActorId } }).catch(() => null);
+      const user = await this.prisma.user
+        .findUnique({ where: { id: humanActorId } })
+        .catch(() => null);
       if (user) {
         displayName = sanitizeDisplayName(user.displayName) || user.email.split('@')[0] || 'Member';
         kind = 'member';
@@ -491,9 +519,7 @@ export class ArtifactsService implements OnModuleDestroy {
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
-      id ? { id } : null,
-    );
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) => (id ? { id } : null));
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }

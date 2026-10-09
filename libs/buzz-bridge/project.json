@@ -1,0 +1,26 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "buzz-bridge",
+  "sourceRoot": "libs/buzz-bridge/src",
+  "projectType": "library",
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "echo \"lint buzz-bridge (placeholder)\""
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p libs/buzz-bridge/tsconfig.lib.json --noEmit && tsc -p libs/buzz-bridge/tsconfig.spec.json --noEmit"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec jest --config libs/buzz-bridge/jest.config.ts --runInBand"
+      }
+    }
+  }
+}

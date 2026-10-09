@@ -18,7 +18,10 @@ import {
 import type { Namespace, Socket } from 'socket.io';
 import { IncidentsService } from '../incidents/incidents.service';
 import { KeycloakPersonnelGate } from '../onboarding/keycloak-personnel.gate';
-import { incidentRoom, RealtimePublisher } from './realtime.publisher';
+import type { ViewerRef } from '../vetting/context-filter';
+import { RealtimeVettingFilter } from './realtime-vetting.filter';
+import { edgeIncidentRoom, incidentRoom, participantRoom, RealtimePublisher } from './realtime.publisher';
+import { errorMessage } from '../common/error-message';
 
 /** Verified session identity + tenant context stashed on the socket. */
 interface SocketState {
@@ -83,25 +86,131 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly publisher: RealtimePublisher,
+    private readonly vetting: RealtimeVettingFilter,
   ) {}
+
+  /**
+   * Which rooms a socket joins (Landfall Edge T033).
+   *
+   * A plain member socket joins the incident room and nothing else — byte-
+   * identical to before. An EDGE-scoped socket joins that room too, so it still
+   * receives `presence.updated` and `voice.partial` (ephemeral channels with no
+   * timeline content to filter), AND the edge room, which is where its
+   * `incident.event` stream arrives after the vetting filter. The raw broadcast
+   * `.except()`s the edge room, so an edge socket gets each event exactly once
+   * and only if it passed the filter.
+   */
+  private roomsFor(state: SocketState, tenantId: string, incidentId: string): string[] {
+    const rooms = [incidentRoom(tenantId, incidentId)];
+    if (state.edge) {
+      rooms.push(edgeIncidentRoom(tenantId, incidentId));
+      // ⚠️ THE ADDRESSED ROOM, JOINED AT EDGE JOIN (Landfall Edge T091;
+      // `contracts/control-plane.md` §5, FR-018/FR-020).
+      //
+      // A CLIENT-SIDE FILTER OVER THE BROADCAST IS NOT AN ACCEPTABLE
+      // SUBSTITUTE, and the reason is the budget rather than bandwidth: the
+      // interrupt allowance must be spent ONCE, server-side. Six laptops
+      // filtering the same broadcast are six budgets, and a restart silently
+      // resets one — the exact Edge Case spec.md:219 calls out, and the one
+      // SC-004 ("no participant interrupted more than four times") is measured
+      // against.
+      //
+      // ⚠️ THE KEY IS DERIVED FROM THE VERIFIED SESSION SUBJECT AND NOTHING
+      // ELSE. `state.sub` came off the token this socket authenticated with;
+      // nothing in the handshake, the query string or any subsequent message can
+      // influence which participant room this socket lands in. That is the whole
+      // isolation property, and it is why `participantRoom` takes an `ActorRef`
+      // rather than a pre-built key string.
+      //
+      // ⚠️ ADDRESSED PER HUMAN, NOT PER AGENT SESSION, and the socket is why:
+      // an `EdgeScope` carries `slug` + `incidentId` and no `agentInstanceId`, so
+      // a per-session key is one this boundary cannot honestly derive. It is
+      // also the right unit — FR-020 budgets a participant and SC-004 counts
+      // one, so a person running two harnesses gets four interruptions in total,
+      // not four per harness. The envelope still names the session the decision
+      // was made for.
+      rooms.push(
+        participantRoom(tenantId, incidentId, {
+          humanActorId: state.sub,
+          agentInstanceId: '',
+          kind: 'member',
+        }),
+      );
+    }
+    return rooms;
+  }
+
+  /** The viewer a replay is assembled FOR. `humanActorId` is the verified
+   * session subject and nothing else — the same construction
+   * `incidents.controller.ts`'s `visibleTo()` uses for an edge read. */
+  private viewerFor(state: SocketState): ViewerRef {
+    return { humanActorId: state.sub, kind: 'agent' };
+  }
 
   private personnelGate(): KeycloakPersonnelGate {
     this.keycloakGate ??= new KeycloakPersonnelGate(this.prisma, this.config);
     return this.keycloakGate;
   }
 
-  /** Bind the namespace server into the publisher so appends can fan out. */
+  /** Bind the namespace server into the publisher so appends can fan out, and
+   * authenticate every socket BEFORE it is connected (see `handleConnection`). */
   afterInit(server: Namespace): void {
     this.publisher.bind(server);
+    // 2026-09-13: authentication runs as a namespace middleware, which
+    // Socket.IO completes before it emits `connection` — so by the time a
+    // client can send `incident.subscribe`, `socket.data` is already the
+    // verified state. It used to run in `handleConnection`, which Nest
+    // invokes AFTER the socket is connected and does not await before
+    // dispatching messages: a client that subscribed on `connect` (the web
+    // app, the CLI) raced the handshake's own DB reads, found an empty
+    // `client.data`, and was refused with "Unknown workspace" — every
+    // browser in local dev lost realtime and fell back to polling.
+    server.use((socket, next) => {
+      void this.authenticate(socket)
+        .then((state) => {
+          socket.data = state;
+          next();
+        })
+        .catch((error: unknown) => {
+          this.logger.debug(`Rejecting WS connection: ${errorMessage(error)}`);
+          // Uniform with the REST surface (FR-029): one message for a missing
+          // token, a bad signature, a wrong-incident edge session and a
+          // cross-organization pin.
+          next(new Error('authentication_failed'));
+        });
+    });
   }
 
   /**
    * Authenticate the handshake. A missing/invalid token or unknown slug/
    * membership emits `error` and disconnects; a valid one stashes the caller +
    * tenant slug on the socket for subsequent messages.
+   *
+   * The middleware registered in `afterInit` normally did this already; this
+   * hook is the fallback for a server whose namespace middleware did not run
+   * (a test harness driving the gateway directly), and a no-op otherwise.
    */
   async handleConnection(client: Socket): Promise<void> {
+    if ((client.data as SocketState | undefined)?.sub) return;
     try {
+      client.data = await this.authenticate(client);
+    } catch (error) {
+      this.logger.debug(
+        `Rejecting WS connection: ${
+          errorMessage(error)
+        }`,
+      );
+      client.emit('error', {
+        code: 'unauthorized',
+        message: 'authentication_failed',
+      });
+      client.disconnect(true);
+    }
+  }
+
+  /** The verified state for a socket, or a thrown error naming why not. */
+  private async authenticate(client: Socket): Promise<SocketState> {
+    {
       const token = this.readAuthValue(client, 'token');
       const slug = this.readAuthValue(client, 'slug');
       if (!token || !slug) {
@@ -142,21 +251,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
       }
 
       const state: SocketState = { ...identity, slug };
-      client.data = state;
-    } catch (error) {
-      this.logger.debug(
-        `Rejecting WS connection: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-      // Uniform with the REST surface (FR-029): the socket refusal says the
-      // same thing for a missing token, a bad signature, a wrong-incident edge
-      // session and a cross-organization pin.
-      client.emit('error', {
-        code: 'unauthorized',
-        message: 'authentication_failed',
-      });
-      client.disconnect(true);
+      return state;
     }
   }
 
@@ -176,7 +271,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     }
 
     const state = client.data as SocketState | undefined;
-    if (!state) {
+    // `socket.data` is `{}` (never undefined) before authentication, so the
+    // guard is on the verified subject, not on the object.
+    if (!state?.sub) {
       client.emit('error', { code: 'unauthorized', message: 'Not authenticated' });
       return;
     }
@@ -186,7 +283,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
       return;
     }
 
-    await client.join(incidentRoom(tenantId, incidentId));
+    await client.join(this.roomsFor(state, tenantId, incidentId));
 
     const snapshot = await this.buildSnapshot(state.slug, incidentId);
     client.emit('incident.snapshot', snapshot);
@@ -200,12 +297,14 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
   ): Promise<void> {
     const incidentId = this.asId(payload?.incidentId);
     const state = client.data as SocketState | undefined;
-    if (!incidentId || !state) {
+    if (!incidentId || !state?.sub) {
       return;
     }
     const tenantId = await this.resolveTenantId(state.slug);
     if (tenantId) {
-      await client.leave(incidentRoom(tenantId, incidentId));
+      for (const room of this.roomsFor(state, tenantId, incidentId)) {
+        await client.leave(room);
+      }
     }
   }
 
@@ -223,7 +322,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     const sinceSeq = this.asSeq(payload?.sinceSeq);
 
     const state = client.data as SocketState | undefined;
-    if (!state) {
+    // `socket.data` is `{}` (never undefined) before authentication, so the
+    // guard is on the verified subject, not on the object.
+    if (!state?.sub) {
       client.emit('error', { code: 'unauthorized', message: 'Not authenticated' });
       return;
     }
@@ -234,13 +335,40 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     }
 
     // Rejoin first so no live event appended during replay is lost.
-    await client.join(incidentRoom(tenantId, incidentId));
+    await client.join(this.roomsFor(state, tenantId, incidentId));
 
-    const timeline = await this.incidents.getTimeline(state.slug, incidentId);
-    for (const event of timeline) {
-      if ((event.seq ?? -1) > sinceSeq) {
-        client.emit('incident.event', event);
-      }
+    // ⚠️ `sinceSeq` IS PUSHED INTO SQL (Landfall Edge T037). This used to load
+    // the WHOLE timeline and filter it in JavaScript. One real incident in this
+    // repository produced 2,034 events with 3 agents, and FR-008's automatic
+    // capture only increases that — so a responder whose VPN blinked cost a
+    // full-table read to recover the four events they had missed.
+    const missed = await this.incidents.getTimelineSince(state.slug, incidentId, sinceSeq);
+
+    // ⚠️ AND THE REPLAY IS FILTERED (Landfall Edge T033). This replayed a bare
+    // `getTimeline`, which `vetting/context-filter.ts:20` forbids for anything
+    // that assembles context for an agent. Benign while the only WS consumer
+    // was a browser that filters client-side; not benign for an Edge mirror.
+    // Members are unfiltered, exactly as `incidents.controller.ts`'s
+    // `visibleTo()` leaves them, because the war-room UI renders the quarantine
+    // badges and needs the rows to render them on.
+    const events = state.edge
+      ? await this.vetting.filterReplayForViewer(state.slug, incidentId, missed, this.viewerFor(state))
+      : missed;
+
+    // Batched into one frame rather than one `emit` per event: two thousand
+    // separate emits is two thousand trips through the event loop and the
+    // adapter, for a client that is going to fold them in order anyway. The
+    // per-event `incident.event` emits stay for LIVE events, which arrive one at
+    // a time by nature.
+    if (events.length > 0) {
+      client.emit('incident.replay', { incidentId, sinceSeq, events });
+    }
+    // Per-event emits are kept as well, so an existing client that only knows
+    // `incident.event` still reconciles. `apps/web` needs no change
+    // (`contracts/control-plane.md` §5), and a client that handles both dedupes
+    // by `seq` — which FR-003 requires of it regardless.
+    for (const event of events) {
+      client.emit('incident.event', event);
     }
   }
 
@@ -268,13 +396,45 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
       return undefined;
     }
 
+    // ⚠️ GUEST PUSH — DECIDED AND IMPLEMENTED (Landfall Edge T040;
+    // `data-model.md` §3, `contracts/control-plane.md` §5).
+    //
+    // THE PROBLEM: this check required an active `Membership` row for
+    // `state.sub`, but a GUEST's subject is `guest:<uuid>`
+    // (`edge-share.service.ts:178`) with no `User` and no `Membership`. There
+    // was nothing a guest could do to satisfy it, so guests were REST-only and
+    // could not receive push at all — silently, as a `forbidden` on subscribe.
+    //
+    // THE DECISION: widen it for EDGE-SCOPED sockets, and the reason is that
+    // the narrow version was an INCONSISTENCY rather than an extra control. The
+    // REST surface already accepts exactly this credential with exactly this
+    // proof: `SessionAuthGuard` (`session-auth.guard.ts`'s `principal.edge`
+    // branch) checks only that the route's slug and incidentId match the
+    // token's edge scope, and requires no membership. A socket demanding a
+    // SECOND, DIFFERENT proof that the REST route does not is the divergence —
+    // and it is the divergence that fails closed against the wrong party.
+    //
+    // WHAT IS NOT WIDENED, and why this is not a hole:
+    //   • only an EDGE-scoped socket takes this branch. A plain member socket
+    //     still needs an active membership, unchanged;
+    //   • the edge scope is checked above and pins the socket to its ONE bound
+    //     incident, so an edge session cannot reach any other room;
+    //   • the slug on the handshake was already asserted to equal the token's
+    //     (`handleConnection`), so it cannot be re-pointed at another tenant;
+    //   • the incident must still exist in THIS tenant — the read below stays.
+    // The edge session was minted by redeeming a single-use `/j/<code>` ticket
+    // for that one incident, which IS the authorization; asking a guest for a
+    // membership row is asking for a proof a guest cannot, by construction,
+    // ever hold.
     const authorized = await withTenant(this.prisma, tenantId, async (tx) => {
-      const membership = await tx.membership.findUnique({
-        where: { tenantId_userId: { tenantId, userId: state.sub } },
-        select: { status: true },
-      });
-      if (!membership || membership.status !== 'active') {
-        return false;
+      if (!state.edge) {
+        const membership = await tx.membership.findUnique({
+          where: { tenantId_userId: { tenantId, userId: state.sub } },
+          select: { status: true },
+        });
+        if (!membership || membership.status !== 'active') {
+          return false;
+        }
       }
       const incident = await tx.incident.findUnique({
         where: { id: incidentId },

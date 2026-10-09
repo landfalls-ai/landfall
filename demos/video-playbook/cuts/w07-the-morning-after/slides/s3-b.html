@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../kit/slidekit.css"><style>
+.col{position:absolute;left:120px;top:120px;width:620px}
+.illl{display:inline-block;font-family:var(--font-display);font-size:20px;letter-spacing:.14em;text-transform:uppercase;
+      padding:8px 14px;border:2px solid currentColor;border-radius:6px;color:var(--watch)}
+.ty{margin-top:34px;font-size:26px;color:var(--muted-dark)}
+.qq{margin-top:12px;font-size:46px;line-height:1.18;font-weight:700;color:#fff;text-wrap:balance}
+.nt{position:absolute;left:120px;top:640px;width:600px;font-size:25px;line-height:1.45;color:var(--muted-dark)}
+.nt .nw{white-space:nowrap}
+.pan{position:absolute;left:820px;top:60px;width:1022px;height:920px;overflow:hidden;border-radius:44px;
+      border:2px solid #1c3a86;background:#07122f;box-shadow:0 30px 90px rgba(0,0,0,.45)}
+.scr{transform-origin:0 0}
+
+.scr{width:393px;background:#07122f;color:#e8efff;font-family:'IBM Plex Sans',-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+.scr .top{height:54px}
+.scr .bar{height:44px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;border-bottom:1px solid #1c3a86}
+.scr .chat{padding:18px 18px 40px}
+.scr .q{margin-left:auto;max-width:300px;background:#0f62fe;color:#fff;border-radius:18px;padding:10px 14px;font-size:15px;line-height:1.4;width:fit-content}
+.scr .a{margin-top:18px;font-size:15px;line-height:1.45}
+.scr .a p{margin:0 0 10px}
+.scr .a h3{font-size:16px;margin:16px 0 6px;color:#fff}
+.scr .a ul{margin:0 0 10px;padding-left:20px}
+.scr .a li{margin:0 0 7px}
+.scr .a b{color:#fff;font-weight:600}
+.scr .a code{font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:13px;background:rgba(166,200,255,.14);color:#d0e2ff;border-radius:4px;padding:1px 4px}
+
+</style><body class="dark"><div class="col"><div class="illl">Illustration</div><div class="ty">Typed into Claude</div><div class="qq">In Landfall, who worked on Landfall&nbsp;166, and who did what?</div></div><div class="nt">Answer text is Claude's real reply through the <span class="nw">read-only</span> Landfall connector, 29 Sep 2026. The phone screen is drawn for this video.</div><div class="pan"><div class="scr" style="transform:scale(2.6) translateY(-1020.00px)"><div class="top"></div><div class="bar">Assistant</div><div class="chat"><div class="q" id="q">In Landfall, who worked on Landfall 166, and who did what?</div><div class="a"><p id="b1">Two people worked on Landfall 166 ("Checkout 5xx through CloudFront E123ABC, eu-west-1 worst", sev2, now resolved): <b>jhonny</b> and <b>pickjonathan</b>, which I take to be you. A Diagnosis Agent and an "Investigator" account also took part.</p>
+<h3 id="b2">jhonny: ruled things out, then checked the recovery</h3>
+<ul>
+<li id="b3"><b>Cleared the CloudFront invalidation (09:52Z).</b> A marketing-site change had invalidated some cached files at 09:23:35Z. jhonny showed it didn't cause the errors: the files didn't overlap with the failing <code>/api/*</code> requests, and the errors were the origin refusing connections, which an invalidation can't cause. The other regions also started failing after the invalidation had already finished. They called the edge's "regional network degradation" warning a red herring.</li>
+<li id="b4"><b>Set the timeline (09:54Z).</b> eu-west-1 failed first at 09:23Z, and the other regions followed at 09:29Z. The first edge error was a 502 OriginConnectError on <code>GET /api/cart</code>.</li>
+<li id="b5"><b>Chose the fix approach.</b> They pushed to correct the config rather than roll back the release: "one value, and the release can stay. I'll watch the wall."</li>
+<li id="b6"><b>Confirmed the recovery (10:13Z).</b> All 6 hosts were healthy by 10:11Z, and 5xx was under 0.5% in every region. They noted this was only 2 minutes of data. They also flagged that the rollout should stay paused until the canary gate is checked, because the gate had passed at 09:28Z while eu-west-1 was at about 12% 5xx.</li>
+<li id="b7"><b>Ran the incident.</b> They made the stage and status changes and approved or rejected the memory entries the agent proposed at close.</li>
+</ul>
+<h3 id="b8">pickjonathan: found the failure and applied the fix</h3>
+<ul>
+<li id="b9"><b>Found the crash loop (09:54Z).</b> Checkout hosts origin-1 and -2, running v2.3.1, began crash-looping at 09:23, and -3 and -4 joined at 09:29. All four had <code>DB_POOL_MAX=0</code>, so the database pool was empty, startup aborted with exit 1, and the hosts kept restarting.</li>
+<li id="b10"><b>Answered jhonny's challenge (09:59Z).</b> They showed the pool evidence comes straight from the host logs, and that the timing and hosts match the edge errors. That contradicts the network-degradation warning.</li>
+<li id="b11"><b>Proposed the fix (10:05Z).</b> Set <code>DB_POOL_MAX</code> back to its last known-good value and restart only origin-1 to -4, with the rollout still paused.</li>
+<li id="b12"><b>Applied it outside Landfall.</b> They uploaded the config at about 10:06Z (the deploy log then shows <code>DB_POOL_MAX=20</code>), recorded the fix as applied at 10:14Z, and left at 10:18Z.</li>
+</ul>
+<h3 id="b13">Non-human participants</h3>
+<ul>
+<li id="b14"><b>Diagnosis Agent:</b> queried CloudWatch, added a chart of restarts per host by version, and posted an answer that restated pickjonathan's <code>DB_POOL_MAX=0</code> finding. It also extracted memory entries at close.</li>
+<li id="b15"><b>Investigator:</b> drafted, approved and sent the stakeholder message at 10:14Z, and handled the voice recordings afterwards.</li>
+</ul>
+<h3 id="b16">Things that don't match up</h3>
+<ul>
+<li id="b17"><b>No confirmed cause.</b> Landfall still says "No confirmed hypothesis yet", even though the findings above point to <code>DB_POOL_MAX=0</code>.</li>
+<li id="b18"><b>Stale status.</b> The incident still shows "fix suggested" with an open suggestion, even though the fix was recorded as applied and the incident is resolved.</li>
+<li id="b19"><b>Partial timeline.</b> The event log I got back starts at event 70, but the earlier findings are included, so who did what should be complete.</li>
+</ul></div></div></div></div></body>

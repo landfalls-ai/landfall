@@ -86,10 +86,20 @@ export async function runInvestigatorContributionVisibleCheck(
 ): Promise<Check> {
   const start = Date.now();
   const marker = `local-harness-investigator-contribution-${Date.now()}`;
+  // Since the background bridge (CLI 20260822-092836), a joined `landfall serve`
+  // exposes ONE publish verb, `share_with_room`, and no `post_finding`; the worker
+  // classifies and publishes the finding shortly after. Older CLIs still expose
+  // `post_finding`. Use whichever this CLI actually has.
+  const tools = await proc.listTools();
+  const viaShare = tools.includes('share_with_room') && !tools.includes('post_finding');
 
   try {
     // Real tool schema (landfall-cli src/tools.mjs): { text: string, resource?: string }.
-    await proc.call('post_finding', { text: marker, resource: 'local-harness-investigator' });
+    if (viaShare) {
+      await proc.call('share_with_room', { text: `finding: ${marker} — origin 502s concentrated in eu-west-1 (local harness investigator)` });
+    } else {
+      await proc.call('post_finding', { text: marker, resource: 'local-harness-investigator' });
+    }
   } catch (err) {
     return makeCheck({
       id: 'investigator-contribution-visible',
@@ -101,7 +111,8 @@ export async function runInvestigatorContributionVisibleCheck(
     });
   }
 
-  const deadline = Date.now() + 30_000;
+  // The bridge worker publishes asynchronously; give it a real minute.
+  const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     const timeline: TimelineEvent[] = await getTimeline(accessToken, orgSlug, incidentId);
     // A finding contributed via the Edge Bridge lands as `edge.finding`
@@ -125,7 +136,7 @@ export async function runInvestigatorContributionVisibleCheck(
     id: 'investigator-contribution-visible',
     verdict: 'fail',
     evidence: {},
-    shortfall: `posted finding (marker "${marker}") did not appear on the real timeline as an edge.finding event within 30s`,
+    shortfall: `posted finding (marker "${marker}") did not appear on the real timeline as an edge.finding event within 60s`,
     durationMs: Date.now() - start,
     genuineEvidence: false,
   });

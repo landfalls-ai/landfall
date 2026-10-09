@@ -17,31 +17,23 @@ export {
   orgPath,
   incidentPath,
 } from './client';
+// The organization surface's api modules live in `@landfall/org-ui` now
+// (specs/20260914-090029-edge-desktop-parity, research R4) and are
+// re-exported here so `import { … } from '../api'` resolves unchanged.
+export * from '@landfall/org-ui/src/api';
 export * from './onboarding';
 export * from './auth';
 // Feature 045 — org-first sign-in: the pre-auth branch lookup + org switching.
 export * from './orgSignin';
-export * from './invitations';
 export * from './incidents';
-export * from './billing';
-export * from './sso';
 // Feature 043 — per-tenant OIDC federation (supersedes the './sso' Keycloak
 // brokering surface, which is removed in slice 6).
-export * from './tenant-idp';
-export * from './guestJoin';
 export * from './warroom';
-export * from './comms';
 export * from './voice';
-export * from './integrations';
-export * from './metrics';
+// Data source marketplace (20260906-204144-data-source-sdk, US5).
+// specs/20260825-vendor-status-watch (epic #2029).
+// specs/20260825-architecture-map (epic #2027).
 export * from './oncall';
 export * from './vetting';
 export * from './me';
-export * from './demo';
-export * from './slo';
 export * from './admission';
-export * from './selfMonitoring';
-export * from './org-memory';
-export * from './audit';
-export * from './workflows';
-export * from './agentDefinition';

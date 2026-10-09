@@ -1,0 +1,24 @@
+# Flyway against the shop database. The URL is assembled from the Secret's parts and never printed. The
+# image carries MariaDB Connector/J 2.7 (not MySQL's driver): TLS without verification is useSsl + trustServerCertificate.
+apiVersion: batch/v1
+kind: Job
+metadata: { name: __JOB_NAME__, namespace: shop, labels: { app: migrations } }
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata: { labels: { app: migrations } }
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: flyway
+          image: flyway/flyway:11-alpine
+          command: [sh, -c]
+          args:
+            - >-
+              flyway -url="jdbc:mysql://$DB_HOST:$DB_PORT/$DB_NAME?useSsl=true&trustServerCertificate=true"
+              -user="$DB_USER" -password="$DB_PASSWORD" -locations=filesystem:/migrations
+              -connectRetries=10 migrate
+          envFrom: [{ secretRef: { name: shop-db } }]
+          volumeMounts: [{ name: migrations, mountPath: /migrations }]
+      volumes: [{ name: migrations, configMap: { name: migrations } }]

@@ -21,8 +21,15 @@ export interface RenderedEmail {
 export function renderText(parts: {
   heading: string;
   lines: string[];
-  url: string;
-  urlLabel: string;
+  /**
+   * `url`/`urlLabel` are optional TOGETHER — a caller either supplies both
+   * (the URL-block line is rendered) or neither (it is skipped entirely).
+   * Omitted by templates with no single discrete URL to highlight separately
+   * from `lines` (e.g. a page body that already carries its own links inline
+   * as plain text — `incident-page.ts`'s use case).
+   */
+  url?: string;
+  urlLabel?: string;
   /**
    * "Valid for 15 minutes · single use". Omitted for the lifecycle emails,
    * whose links are ordinary pages behind a session rather than single-use
@@ -41,12 +48,10 @@ export function renderText(parts: {
     '',
     ...parts.lines,
     '',
-    `${parts.urlLabel}:`,
-    parts.url,
-    '',
+    ...(parts.url && parts.urlLabel ? [`${parts.urlLabel}:`, parts.url, ''] : []),
     ...(parts.validity ? [parts.validity, ''] : []),
     '--',
-    'Landfall is the moment a storm hits the coast — and the moment a sailor',
+    'Landfall is the moment a storm hits the coast, and the moment a sailor',
     'first sights land after a long crossing. Impact and arrival. The product',
     'lives between those two beats.',
     '',

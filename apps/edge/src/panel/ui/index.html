@@ -1,0 +1,39 @@
+<!doctype html>
+<!--
+  NO data-theme HERE, ON PURPOSE (specs/20260914-090029-edge-desktop-parity,
+  T013; contracts/panel-navigation.md §6). `@landfall/warroom-ui`'s tokens.css
+  resolves its light palette on bare `:root` and its dark palette under
+  `prefers-color-scheme: dark`, so with nothing stamped the panel follows the
+  macOS appearance the way every native app and the web app do. Until
+  2026-09-14 this element carried `data-theme="dark"`: `panel.css` at the
+  time was styled on nine tokens tokens.css never defined (`--fg`,
+  `--fg-muted`, `--bg-raised`, …) with dark hex fallbacks, so the panel only
+  looked right when forced dark. `panel.css` is now written on the real
+  tokens, and forcing a theme would make a light-mode Mac show one dark
+  window among its light ones.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      ⚠️ CSP IS NOT DECORATION HERE. This renderer displays incident content
+      written by other people: teammate chat, agent output, artifact names. It
+      already runs sandboxed with no Node integration (`panel/main.ts`'s
+      webPreferences), and this is the second half of that posture — a document
+      that can load nothing from the network cannot exfiltrate what it renders,
+      and `connect-src 'none'` is what makes Appendix A6's "every read is served
+      from the local mirror, never the network" a property of the renderer
+      rather than a convention its code follows.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Landfall Edge</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

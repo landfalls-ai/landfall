@@ -1,0 +1,33 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    // DOM is here because `src/panel/ui/**` is browser-side source that this
+    // program now includes — `daemon.ts` declares the preload bridge on
+    // `window`. It is NOT an invitation to use browser APIs in the daemon: the
+    // daemon runs headless under `ELECTRON_RUN_AS_NODE=1` and has no `window`
+    // at runtime regardless of what the type-checker would allow, which is why
+    // `eslint.config.mjs` enforces the process boundary rather than tsconfig.
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    // Page specs render `src/panel/ui/**/*.tsx` through `react-dom/server`
+    // (specs/20260914-090029-edge-desktop-parity, T002); the renderer's own
+    // program (electron-vite) has always compiled TSX — this program simply
+    // did not include it before.
+    "jsx": "react-jsx",
+    "isolatedModules": true,
+    "outDir": "../../dist/out-tsc",
+    "types": ["node", "jest"],
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": [
+    "test/**/*.ts",
+    "test/**/*.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "../../libs/warroom-ui/src/assets.d.ts",
+    "../../libs/org-ui/src/assets.d.ts"
+  ]
+}

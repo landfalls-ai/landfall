@@ -1,0 +1,246 @@
+/*
+ * Landfall design tokens — the single source of truth for color, type, and
+ * shape across every surface. Values mirror the design mockups' runtime
+ * palette (Landfall-design-v2 — War Room.dc.html / Demo.dc.html root maps).
+ *
+ * v2 is a monochrome editorial system: near-black accent on pure white,
+ * a brick-red for danger, a forest-green for good, and a neutral gray in
+ * the "amber"/warning slot (the design uses gray, not amber, for caution).
+ *
+ * Dark mode follows the same pattern theme.ts expects: OS preference by
+ * default, overridable via data-theme="light" | "dark" on <html>. The dark
+ * palette inverts to a near-white accent on near-black — so text drawn on an
+ * accent fill must use --on-ac (NOT a hardcoded #fff, which vanishes in dark).
+ */
+
+:root {
+  /* Page layout (2026-09-21 layout alignment). Every authenticated page reads
+     these instead of its own literal px values, so the top bar, the tab strip
+     and the body gutter line up from one page to the next. Content is fluid
+     (no page max-width): the app is information-dense, and a fixed column
+     left a third of a wide monitor blank. Long-form prose keeps a readable
+     measure through `--prose-max`, not through the page. */
+  --page-header-h: 52px; /* top bar height, dashboard and war room alike */
+  --page-pad-x: 24px; /* horizontal gutter: bars, tab strips, body */
+  --page-pad-y: 20px; /* body top padding under a bar */
+  --prose-max: 80ch; /* measure for running text inside a fluid page */
+  --form-max: 720px; /* settings cards: a form wider than this reads worse */
+
+  /* Surfaces */
+  --bg: #ffffff; /* app background */
+  --sf: #ffffff; /* card / surface */
+  --sf2: #fafafa; /* secondary surface */
+  --wl: #fafafa; /* "well": inset fields, code blocks, inbound bubbles */
+
+  /* Lines */
+  --hair: rgba(0, 0, 0, 0.08); /* hairline border */
+  --bd: #e4e4e4; /* solid border (buttons/inputs) */
+
+  /* Text */
+  --t1: #141414; /* primary */
+  --t2: #5a5a5a; /* secondary */
+  --t3: #9a9a9a; /* tertiary / muted */
+
+  /* Accent (brand) — monochrome near-black */
+  --ac: #141414; /* accent foreground */
+  --ac2: #141414; /* accent fill (buttons) */
+  --ac2-hover: #333333;
+  --on-ac: #ffffff; /* text/icons drawn on an --ac2 fill */
+  --acdim: rgba(0, 0, 0, 0.05); /* accent tint bg */
+  --acbd: rgba(0, 0, 0, 0.16); /* accent border */
+
+  /* Semantic */
+  --rd: #c0271e; /* danger — brick red */
+  --rddim: rgba(192, 39, 30, 0.07);
+  --rdbd: rgba(192, 39, 30, 0.26);
+  --am: #6e6e6e; /* warning / caution — neutral gray in v2 */
+  --amdim: rgba(0, 0, 0, 0.05);
+  --ambd: rgba(0, 0, 0, 0.16);
+  --gn: #2e7d46; /* success — forest green */
+  --gndim: rgba(46, 125, 70, 0.09);
+  --gnbd: rgba(46, 125, 70, 0.28);
+  --vi: #141414; /* violet slot collapses to accent in the monochrome system */
+
+  /* Neutral chip/badge tint */
+  --nudim: rgba(0, 0, 0, 0.05);
+
+  /* Overlay scrim */
+  --overlay: rgba(20, 20, 20, 0.45);
+
+  /* Type */
+  --font-display: 'Ploni Esh', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Ploni ML', 'Ploni Esh', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(0, 0, 0, 0.18);
+
+
+  /* Visualization palette (feature 20260904-130050, @landfall/widget-catalog palette.ts —
+   * the dataviz reference instance validated on this surface; asserted equal by
+   * widget-catalog's palette.spec.ts). Series colors are used in FIXED ORDER. */
+  --viz-1: #2a78d6;
+  --viz-2: #eb6834;
+  --viz-3: #1baf7a;
+  --viz-4: #eda100;
+  --viz-5: #e87ba4;
+  --viz-6: #008300;
+  --viz-7: #4a3aa7;
+  --viz-8: #e34948;
+  --viz-other: #898781;
+  --viz-good: #0ca30c;
+  --viz-warning: #fab219;
+  --viz-serious: #ec835a;
+  --viz-critical: #d03b3b;
+  --viz-neutral: #898781;
+  --viz-seq-1: #86b6ef;
+  --viz-seq-2: #5598e7;
+  --viz-seq-3: #2a78d6;
+  --viz-seq-4: #1c5cab;
+  --viz-seq-5: #104281;
+  --viz-grid: #e1e0d9;
+  --viz-axis: #c3c2b7;
+  --viz-map-dot: rgba(34, 38, 70, 0.14);
+  --viz-map-quiet: rgba(20, 20, 20, 0.45);
+
+  /* Participant hues (feature 20260921-101054-war-room-chat-context, research
+   * R17). Four theme-aware tones that tell one investigator from another on
+   * avatars, chips and join lines; `agentColor.ts` hashes an actor id onto
+   * them. Literal copies of --viz-1, --viz-2, --viz-5, --viz-7 in this block
+   * (blue, orange, pink, indigo): the green series would read as --gn and the
+   * yellow one as a warning. Beacon never takes a hue; it uses --ac. */
+  --hue-1: #2a78d6;
+  --hue-2: #eb6834;
+  --hue-3: #e87ba4;
+  --hue-4: #4a3aa7;
+
+  color-scheme: light;
+}
+
+/* Dark palette, applied twice so an explicit data-theme wins in both
+ * directions over the OS preference (same pattern the app already uses).
+ * v2 dark: near-black surfaces, near-white accent, brighter red/green so
+ * the semantic hues stay legible on dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0d0d0d;
+    --sf: #161616;
+    --sf2: #111111;
+    --wl: #111111;
+    --hair: rgba(255, 255, 255, 0.09);
+    --bd: rgba(255, 255, 255, 0.16);
+    --t1: #f2f2f2;
+    --t2: #a8a8a8;
+    --t3: #6e6e6e;
+    --ac: #fafafa;
+    --ac2: #fafafa;
+    --ac2-hover: #e0e0e0;
+    --on-ac: #0d0d0d;
+    --acdim: rgba(255, 255, 255, 0.08);
+    --acbd: rgba(255, 255, 255, 0.22);
+    --rd: #ff6157;
+    --rddim: rgba(255, 97, 87, 0.12);
+    --rdbd: rgba(255, 97, 87, 0.3);
+    --am: #a8a8a8;
+    --amdim: rgba(255, 255, 255, 0.07);
+    --ambd: rgba(255, 255, 255, 0.18);
+    --gn: #5bb97e;
+    --gndim: rgba(91, 185, 126, 0.12);
+    --gnbd: rgba(91, 185, 126, 0.3);
+    --vi: #fafafa;
+    --nudim: rgba(255, 255, 255, 0.08);
+    --overlay: rgba(0, 0, 0, 0.6);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+    --viz-1: #3987e5;
+    --viz-2: #d95926;
+    --viz-3: #199e70;
+    --viz-4: #c98500;
+    --viz-5: #d55181;
+    --viz-6: #008300;
+    --viz-7: #9085e9;
+    --viz-8: #e66767;
+    --viz-other: #898781;
+    --viz-good: #0ca30c;
+    --viz-warning: #fab219;
+    --viz-serious: #ec835a;
+    --viz-critical: #d03b3b;
+    --viz-neutral: #898781;
+    --viz-seq-1: #6da7ec;
+    --viz-seq-2: #3987e5;
+    --viz-seq-3: #256abf;
+    --viz-seq-4: #184f95;
+    --viz-seq-5: #0d366b;
+    --viz-grid: #2c2c2a;
+    --viz-axis: #383835;
+    --viz-map-dot: rgba(255, 255, 255, 0.14);
+    --viz-map-quiet: rgba(255, 255, 255, 0.45);
+    /* Participant hues (20260921-101054-war-room-chat-context, R17): dark
+     * --viz-1/-2/-5/-7. */
+    --hue-1: #3987e5;
+    --hue-2: #d95926;
+    --hue-3: #d55181;
+    --hue-4: #9085e9;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0d0d0d;
+  --sf: #161616;
+  --sf2: #111111;
+  --wl: #111111;
+  --hair: rgba(255, 255, 255, 0.09);
+  --bd: rgba(255, 255, 255, 0.16);
+  --t1: #f2f2f2;
+  --t2: #a8a8a8;
+  --t3: #6e6e6e;
+  --ac: #fafafa;
+  --ac2: #fafafa;
+  --ac2-hover: #e0e0e0;
+  --on-ac: #0d0d0d;
+  --acdim: rgba(255, 255, 255, 0.08);
+  --acbd: rgba(255, 255, 255, 0.22);
+  --rd: #ff6157;
+  --rddim: rgba(255, 97, 87, 0.12);
+  --rdbd: rgba(255, 97, 87, 0.3);
+  --am: #a8a8a8;
+  --amdim: rgba(255, 255, 255, 0.07);
+  --ambd: rgba(255, 255, 255, 0.18);
+  --gn: #5bb97e;
+  --gndim: rgba(91, 185, 126, 0.12);
+  --gnbd: rgba(91, 185, 126, 0.3);
+  --vi: #fafafa;
+  --nudim: rgba(255, 255, 255, 0.08);
+  --overlay: rgba(0, 0, 0, 0.6);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --viz-1: #3987e5;
+  --viz-2: #d95926;
+  --viz-3: #199e70;
+  --viz-4: #c98500;
+  --viz-5: #d55181;
+  --viz-6: #008300;
+  --viz-7: #9085e9;
+  --viz-8: #e66767;
+  --viz-other: #898781;
+  --viz-good: #0ca30c;
+  --viz-warning: #fab219;
+  --viz-serious: #ec835a;
+  --viz-critical: #d03b3b;
+  --viz-neutral: #898781;
+  --viz-seq-1: #6da7ec;
+  --viz-seq-2: #3987e5;
+  --viz-seq-3: #256abf;
+  --viz-seq-4: #184f95;
+  --viz-seq-5: #0d366b;
+  --viz-grid: #2c2c2a;
+  --viz-axis: #383835;
+  --viz-map-dot: rgba(255, 255, 255, 0.14);
+  --viz-map-quiet: rgba(255, 255, 255, 0.45);
+  /* Participant hues (20260921-101054-war-room-chat-context, R17): dark
+   * --viz-1/-2/-5/-7. */
+  --hue-1: #3987e5;
+  --hue-2: #d95926;
+  --hue-3: #d55181;
+  --hue-4: #9085e9;
+  color-scheme: dark;
+}

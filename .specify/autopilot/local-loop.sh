@@ -23,7 +23,7 @@ export PATH="$NODE_BIN:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:
 # REPO is the human's clone — used only as the git object source. The loop never
 # works in it, because doing so made the loop's ability to run depend on whichever
 # branch a human happened to leave checked out (it sat idle for 12h logging
-# "SKIP: on branch '034-…', expected main"). WORKTREE is the loop's own checkout.
+# "SKIP: on branch '034-…', expected dev"). WORKTREE is the loop's own checkout.
 REPO="/Users/pickjonathan/WorkSpace/landfall"
 WORKTREE="$HOME/.landfall-autopilot/wt"
 WORKBRANCH="autopilot/base"
@@ -69,7 +69,7 @@ fi
 # --- Guard 3.5: durable stop signal (MUST precede the worktree reset) --------
 # `blockedOn` is written into the worktree's state.json by the agent when it hits
 # a hard stop, and committed to a local feature branch that is never pushed. The
-# reset below (`reset --hard` + `checkout -B ... origin/main`) would therefore
+# reset below (`reset --hard` + `checkout -B ... origin/dev`) would therefore
 # DISCARD that stop signal, and guard 5 would then read an empty `blockedOn` from
 # a pristine state.json and cheerfully start new work — silently resuming
 # unattended automation past a checkpoint the runbook says must halt for a human.
@@ -84,28 +84,33 @@ if [ -f "$BLOCKED_SENTINEL" ]; then
   exit 0
 fi
 
-# --- Guard 4: the loop's own worktree, reset to origin/main -----------------
+# --- Guard 4: the loop's own worktree, reset to origin/dev ------------------
 # Created on first run. Because this checkout belongs solely to the loop, there is
-# no "is it on main / is it dirty" question to fail on — we simply force it back
-# to origin/main every iteration. A human can be mid-rebase on any branch in REPO
+# no "is it on dev / is it dirty" question to fail on — we simply force it back
+# to origin/dev every iteration. `dev` and NOT `main`: dev is the branch this
+# project deploys and treats as production, main is a release branch nothing
+# deploys from and is months behind. Every script the loop runs is read out of
+# this worktree, so basing it on main meant running months-old automation
+# against today's PRs (2026-09-04: the consolidate stage force-pushed two open
+# PRs rebased onto the August release commit). A human can be mid-rebase on any branch in REPO
 # and the loop is unaffected, and vice versa.
 [ -d "$REPO/.git" ] || { log "FATAL: repo not found at $REPO"; exit 1; }
-git -C "$REPO" fetch origin main --quiet 2>>"$LOG"
+git -C "$REPO" fetch origin dev --quiet 2>>"$LOG"
 
 if [ ! -d "$WORKTREE/.git" ] && [ ! -f "$WORKTREE/.git" ]; then
   log "creating loop worktree at $WORKTREE"
   mkdir -p "$(dirname "$WORKTREE")"
-  git -C "$REPO" worktree add -f "$WORKTREE" -B "$WORKBRANCH" origin/main >>"$LOG" 2>&1 \
+  git -C "$REPO" worktree add -f "$WORKTREE" -B "$WORKBRANCH" origin/dev >>"$LOG" 2>&1 \
     || { log "FATAL: could not create worktree"; exit 1; }
 fi
 
 cd "$ROOT" || { log "FATAL: worktree missing at $ROOT"; exit 1; }
-git fetch origin main --quiet 2>>"$LOG"
-# Discard whatever the previous iteration left behind, then re-point at main.
+git fetch origin dev --quiet 2>>"$LOG"
+# Discard whatever the previous iteration left behind, then re-point at dev.
 git reset --hard --quiet 2>>"$LOG"
 git clean -fdq 2>>"$LOG"
-git checkout -B "$WORKBRANCH" origin/main --quiet 2>>"$LOG" \
-  || { log "FATAL: could not reset worktree to origin/main"; exit 1; }
+git checkout -B "$WORKBRANCH" origin/dev --quiet 2>>"$LOG" \
+  || { log "FATAL: could not reset worktree to origin/dev"; exit 1; }
 
 # A fresh worktree has no node_modules, and `autopilot.sh verify` needs them.
 # Reinstall only when the lockfile changes — otherwise this would add minutes to
@@ -133,7 +138,7 @@ if [ -n "$BLOCKED" ]; then
   log "SKIP: blockedOn is set — needs a human: $BLOCKED"; exit 0
 fi
 
-git -c credential.helper='!gh auth git-credential' pull --ff-only origin main >>"$LOG" 2>&1
+git -c credential.helper='!gh auth git-credential' pull --ff-only origin dev >>"$LOG" 2>&1
 
 # --- Reconcile labels onto the board ----------------------------------------
 # The remote stage-1/stage-2 agents cannot write Projects v2 fields (their sandbox
@@ -147,7 +152,7 @@ node "$ROOT/.specify/autopilot/board-sync.mjs" >>"$LOG" 2>&1 \
 # --- Stage 5: consolidate — merge approved work, keep the rest mergeable -----
 # Replaces the flat `merge-ready` sweep. With N workers building concurrently,
 # merging one PR can invalidate the others: their CI went green against an older
-# main. consolidate.sh merges one at a time and rebases the rest.
+# dev. consolidate.sh merges one at a time and rebases the rest.
 log "consolidate: merging approved work + rebasing the remainder"
 bash "$ROOT/.specify/autopilot/consolidate.sh" "$ROOT" >>"$LOG" 2>&1 \
   || log "WARN: consolidate failed (continuing)"

@@ -1,11 +1,12 @@
 // core-api application root module.
 // Wires the shared foundations every service inherits (config + health/observability).
-import { Module, ExecutionContext } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerModule } from '@nestjs/throttler';
-import { AppConfigModule, AppConfigService } from '@landfall/config';
-import { RedisThrottlerStorage } from './rate-limit/redis-throttler-storage';
+import { AppConfigModule } from '@landfall/config';
+import { sharedThrottlerModule } from './rate-limit/throttler-options';
 import { AppThrottlerGuard } from './app-throttler.guard';
+import { KvModule } from './kv/kv.module';
+import { ScheduledJobsModule } from './jobs/scheduled-jobs.module';
 import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { AuditModule } from '@landfall/observability';
@@ -19,9 +20,12 @@ import { InvitationsModule } from './invitations/invitations.module';
 import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
 import { IncidentShareModule } from './incidents/incident-share.module';
+import { PostmortemsModule } from './postmortems/postmortems.module';
 import { TriggersModule } from './triggers/triggers.module';
+import { SlackBridgeModule } from './triggers/slack-bridge.module';
 import { SignalsModule } from './signals/signals.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
+import { ResourcesModule } from './resources/resources.module';
 import { WidgetDataModule } from './widget-data/widget-data.module';
 import { LiveMetricsModule } from './live-metrics/live-metrics.module';
 import { DiagnosisModule } from './diagnosis/diagnosis.module';
@@ -31,8 +35,19 @@ import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+// feature 091 (GitHub issue #308, epic #307) — @Global(), no imports of its own;
+// see credential-invalidation.module.ts's header for why (senior design review M1).
+import { CredentialInvalidationModule } from './integrations/credential-invalidation.module';
+// 604-aws-iam-onboarding (Story 5): a SEPARATE module from IntegrationsModule —
+// see its own header for why (TenantPluginRegistry access without recreating
+// the IntegrationsModule<->SignalsModule cycle).
+import { AwsResourceAccessModule } from './integrations/aws-resource-access.module';
+// 20260906-204144-data-source-sdk (US5): the data source marketplace, per-organization
+// install state over the same provider registry IntegrationsModule holds.
+import { MarketplaceModule } from './marketplace/marketplace.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { VoiceModule } from './voice/voice.module';
+import { ArchitectureModule } from './architecture/architecture.module';
 import { CommsModule } from './comms/comms.module';
 import { OnCallModule } from './oncall/oncall.module';
 import { WatcherModule } from './incidents/watcher/watcher.module';
@@ -47,8 +62,22 @@ import { SelfMonitoringModule } from './selfmon/selfmon.module';
 import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
+import { ImprovementsModule } from './improvements/improvements.module';
+import { ArchitectureMapModule } from './architecture-map/architecture-map.module';
+import { VendorStatusModule } from './vendor-status/vendor-status.module';
+import { HeartbeatsModule } from './heartbeats/heartbeats.module';
+import { HeartbeatSweepModule } from './heartbeat-sweep/heartbeat-sweep.module';
+import { PracticeModule } from './practice/practice.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { MailModule } from './mail/mail.module';
+import { FlagsModule } from './flags/flags.module';
 import { WorkflowsModule } from './workflows/workflows.module';
+import { BuzzModule } from './buzz/buzz.module';
+import { InstructionsModule } from './instructions/instructions.module';
+// specs/20261003-020000-k8s-cluster-agent: the cluster agent's protocol (also mounted in
+// trigger-ingest, where Caddy routes /agents/*) and its session-facing routes and sweep.
+import { ClusterAgentProtocolModule } from './cluster-agents/cluster-agent-protocol.module';
+import { ClusterAgentsModule } from './cluster-agents/cluster-agents.module';
 
 @Module({
   imports: [
@@ -58,61 +87,30 @@ import { WorkflowsModule } from './workflows/workflows.module';
     CoreApiHealthModule,
     AuditModule,
     AuthModule.forRoot(),
-    // Global rate limiter (T094). Generous ceiling (300 req / 60s per client)
-    // so it protects against abuse without tripping the integration suite.
-    //
-    // Hardening pass (issue #170): backed by a shared, Redis-based storage
-    // (`RedisThrottlerStorage`) instead of the default in-process `Map`, so the
-    // budget is consistent across replicas and survives a deploy. Fail-open on
-    // a Redis error lives inside the storage itself (FR-013), so both this
-    // global guard and `McpThrottlerGuard`/`SessionThrottlerGuard` inherit it
-    // automatically.
-    //
-    // PR #1963 review round 3 (blocking finding 2b, corrects the FR-003a
-    // fix's first attempt): this `throttlers` array deliberately holds ONLY
-    // `default`. An earlier version also registered a named `mcp` throttler
-    // here so `McpGatewayController`'s routes could use it instead of
-    // `default` (`@SkipThrottle({ default: true })` + `@Throttle({ mcp:
-    // {...} })`) — but `@nestjs/throttler`'s `ThrottlerModule` is `@Global()`
-    // (verified against the installed 6.5.0 source), so there is exactly ONE
-    // `THROTTLER_OPTIONS` value application-wide, and `@SkipThrottle` is keyed
-    // PER THROTTLER NAME (`THROTTLER_SKIP + name`) — skipping `default` did
-    // nothing to an `mcp` entry registered HERE, so this global guard (plain
-    // `ThrottlerGuard`, IP-tracked, reading the frozen `MCP_RATE_LIMIT`
-    // decorator constant) kept enforcing `mcp` on those routes ALONGSIDE
-    // `McpThrottlerGuard`'s own, correct, identity-tracked, live-config-driven
-    // enforcement — the double-enforcement FR-003a was supposed to remove,
-    // just relocated from the `default` bucket to the `mcp` one. The actual
-    // fix: `mcp` isn't registered globally at all, so this guard's own
-    // `canActivate()` loop never has an `mcp` entry to iterate on those routes
-    // (`default` is skipped there, so the loop is a complete no-op); the
-    // MCP-specific enforcement now lives entirely in `McpThrottlerGuard`'s own,
-    // self-contained throttler options (see that guard's constructor docblock)
-    // — reusing this SAME `RedisThrottlerStorage` instance for the actual
-    // Redis-backed counting, just with its own separate throttler config.
-    //
-    // `skipIf` exempts the health-liveness/readiness probes (FR-015a) so a load
-    // balancer or kubelet source address never shares its budget with real
-    // traffic. Guards non-HTTP execution contexts explicitly — the same global
-    // `APP_GUARD` also reaches `RealtimeGateway`'s WebSocket `@SubscribeMessage`
-    // handlers, which have no HTTP request/path to match against.
-    ThrottlerModule.forRootAsync({
-      inject: [AppConfigService],
-      useFactory: (config: AppConfigService) => ({
-        throttlers: [{ name: 'default', ttl: 60000, limit: 300 }],
-        storage: new RedisThrottlerStorage(config),
-        skipIf: (context: ExecutionContext) => {
-          if (context.getType() !== 'http') return false;
-          const req = context.switchToHttp().getRequest();
-          return req?.path === '/health/live' || req?.path === '/health/ready';
-        },
-      }),
-    }),
+    // Pluggable-core Phase 1 (research R9): the one shared Redis client per
+    // process and the KeyValueStore / DistributedLock / PubSub ports over it
+    // (KV_STORE). @Global; the throttler registration below injects the client
+    // from it, so it is listed first.
+    KvModule,
+    // pluggable-core US2: the ONE scheduler owner; mounted here and in the
+    // worker root only (never ingest / realtime-gateway).
+    ScheduledJobsModule,
+    // Global rate limiter (T094): 300 req / 60s per client on the shared
+    // Redis-backed storage, health probes exempt — the ONE registration every
+    // root module shares (`rate-limit/throttler-options.ts` carries the
+    // issue #170 / PR #1963 / FR-015a rationale that used to sit here).
+    sharedThrottlerModule(),
     // Global events backbone — provides OutboxService for domain-event enqueue.
     EventsModule,
     // Feature 102 — server-side product analytics. Global, because a
     // forgotten import in a feature module is a silently missing event.
     AnalyticsModule,
+    // Pluggable-core: the one MailTransport per process (MAIL_TRANSPORT).
+    // Global for the same reason AnalyticsModule is.
+    MailModule,
+    // Pluggable-core Phase 3 (research R23): the one OpenFeature provider per
+    // process (FEATURE_FLAGS_PROVIDER). @Global; exports FlagsService.
+    FlagsModule,
     // US2 customer onboarding (native app-level magic-link auth + tenancy).
     OrganizationsModule,
     OnboardingModule,
@@ -134,19 +132,40 @@ import { WorkflowsModule } from './workflows/workflows.module';
     ScimModule,
     // US7 incident event backbone (append-only timeline + projection).
     IncidentsModule,
+    PostmortemsModule,
     // Feature 037 (US3/US4): incident-scoped invite + human share links.
     IncidentShareModule,
     // Feature 002 US1 — trigger gateway (automated + manual → incident).
     TriggersModule,
+    // Landfall Edge US8 — the INBOUND chat bridge (`POST /triggers/slack/:slug`).
+    // A SIBLING of TriggersModule rather than part of it: this route casts a
+    // VOTE rather than opening an incident, so it needs EdgeModule — and
+    // TriggersModule is also the whole public surface of the `trigger-ingest`
+    // service, which must not gain EdgeModule's Redis client and timers as a
+    // side effect of a route added here. See slack-bridge.module.ts's header.
+    SlackBridgeModule,
     // Feature 002 US2 — read-only, credential-proxied telemetry (signals).
     SignalsModule,
     // Feature 002 US5 — read-only timeline watcher (threshold/change enrichment).
     WatcherModule,
     // Feature 003 — dynamic dashboard engine (per-incident, event-sourced on the timeline).
     DashboardsModule,
+    // 20260921-112107 widget resource identity: `GET /o/:slug/resources?key=` —
+    // the organisation's per-entity page (incidents whose widgets/trigger named it).
+    ResourcesModule,
     // Feature 046: the capability-token endpoint sandboxed widget code calls
     // instead of holding a credential (FR-030/FR-040).
     WidgetDataModule,
+    // specs/20260921-101054-war-room-chat-context (FR-025): the organization's
+    // versioned instructions document. Listed before its two consumers
+    // (DiagnosisModule, EdgeModule) purely for reading order; it imports
+    // neither and depends on Audit/Prisma/Config only.
+    InstructionsModule,
+    // specs/20261003-020000-k8s-cluster-agent: /agents/v1/* (served by trigger-ingest in
+    // production, mounted here so one local process speaks the protocol), the cluster token
+    // and involvement routes, and the liveness sweep (owned by the background-worker).
+    ClusterAgentProtocolModule,
+    ClusterAgentsModule,
     DiagnosisModule,
     LiveMetricsModule,
     EdgeModule,
@@ -164,13 +183,47 @@ import { WorkflowsModule } from './workflows/workflows.module';
     // Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence.
     OnCallModule,
     IntegrationsModule,
+    // feature 091: @Global(), so this could be imported anywhere — placed here,
+    // next to IntegrationsModule, since that's where its one consumer
+    // (PrismaConfigStore) lives.
+    CredentialInvalidationModule,
+    AwsResourceAccessModule,
+    MarketplaceModule,
     MetricsModule,
     VoiceModule,
+    // 20260825-architecture-auto-mapping: dual-imported here AND in worker-app.module.ts
+    // (VoiceModule/OrgMemoryModule's own precedent) — the controller/read/trigger surface
+    // needs this process's HTTP routing; the scheduled job and connection-changed reactor
+    // exist here too but only ever ACT in background-worker, via runsBackgroundRole.
+    ArchitectureModule,
     // Feature 054 — Org Memory: per-organization institutional memory that
     // closes the loop between incidents (extraction on close, downgrade
     // detection, admin view/correct/delete, Edge Bridge history + summary).
     OrgMemoryModule,
+    // specs/20261002-second-brain-learning-cycle: the Improvements list
+    // (GET/PATCH /o/:slug/improvements). Listed explicitly, like every module
+    // here, though OrgMemoryModule also imports it for the learning pass.
+    ImprovementsModule,
+    // specs/20260825-architecture-map: explicit direct import (not relied on
+    // transitively via OrgMemoryModule) matching this codebase's own
+    // "list every module explicitly" convention (see OrgMemoryModule itself).
+    ArchitectureMapModule,
+    // specs/20260825-vendor-status-watch (epic #2029): dual-imported here AND in
+    // worker-app.module.ts, mirroring ArchitectureMapModule's own precedent immediately above —
+    // the controller only ever ACTS here; the poll job only ever acts in background-worker
+    // (runsBackgroundRole gates).
+    VendorStatusModule,
+    // specs/066-tenant-heartbeats + specs/067-heartbeat-sweep (epic #199): HeartbeatsModule's
+    // CRUD/ping routes are tenant-facing (mounted everywhere, like MaintenanceWindowsModule);
+    // HeartbeatSweepModule's own job only actually fires where BACKGROUND_ROLES includes
+    // 'sweeps' (background-worker) — dual-imported here AND in worker-app.module.ts, mirroring
+    // VendorStatusModule's own precedent immediately above.
+    HeartbeatsModule,
+    HeartbeatSweepModule,
     WorkflowsModule,
+    // 20260905-104436-buzz-acp-integration: the Buzz connection routes, reactor, retry
+    // sweep and canvas mirror. Default-off and simulated until an admin connects.
+    BuzzModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     // 20260825-service-extraction-roadmap US3: register() decides at boot
     // whether the gateway lives here (REALTIME_MODE=local, default) or only
@@ -192,6 +245,13 @@ import { WorkflowsModule } from './workflows/workflows.module';
     // Also imported by OrganizationsModule (the actual seed trigger point);
     // listed here too for discoverability alongside every other feature module.
     DemoModule,
+    // Demo sandbox (specs/20261002-124029-practice-rooms, code name `practice`): a member
+    // picks a scenario on the Incidents page and the product opens a real room on a
+    // sandbox built for that run. Dark by default (`PRACTICE_ENABLED=off`): its routes
+    // answer "not enabled" and nothing else happens. Dual-imported here AND in
+    // worker-app.module.ts (the HeartbeatSweepModule precedent): the routes act here,
+    // `PracticeTickJob` only where BACKGROUND_ROLES includes 'sweeps'.
+    PracticeModule,
     // Feature 040 — Landfall monitors its own infrastructure. Config-gated and
     // DEFAULT-OFF: adds a public, incident-creating endpoint, so when
     // SELFMON_ENABLED is not 'true' the route does not exist at all.

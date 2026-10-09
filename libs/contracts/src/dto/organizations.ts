@@ -18,6 +18,13 @@ export const OrganizationSchema = z.object({
   ownerUserId: z.string().uuid().optional(),
   ssoEnabled: z.boolean().optional(),
   scimEnabled: z.boolean().optional(),
+  /**
+   * 594-scim-onboarding (R12/S3): always present, matching `workspaceUrl`'s
+   * "always shown regardless of enabled state" treatment, computed identically to
+   * `ScimService.scimBase()` — so the admin panel never has to guess this from a
+   * build-time client env var.
+   */
+  scimBaseUrl: z.string().url().optional(),
   guestJoinEnabled: z.boolean().optional(),
   /** e.g. https://landfall.app/o/{slug} */
   workspaceUrl: z.string().url().optional(),

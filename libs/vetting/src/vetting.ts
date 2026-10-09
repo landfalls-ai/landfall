@@ -81,6 +81,13 @@ interface Acc {
   rejectionReason?: string;
 }
 
+/** A decision's stated reason, only when one was given (so a replay of an
+ * event without one still compares equal to the history it produced before). */
+function reasonOf(p: Record<string, unknown>): { reason?: string } {
+  const r = typeof p['reason'] === 'string' ? p['reason'].trim() : '';
+  return r ? { reason: r } : {};
+}
+
 /** The reason that should be recorded as carrying a quarantine (latest non-empty flag). */
 function latestReason(flags: Flag[]): string {
   for (let i = flags.length - 1; i >= 0; i--) if (flags[i].reason) return flags[i].reason;
@@ -170,7 +177,8 @@ export function projectVetting(
         const actor = resolveActor(e);
         const stance = (p['stance'] === 'dissent' ? 'dissent' : 'concur') as VoteStance;
         // one active vote per voter — the latest replaces the prior stance.
-        acc.votes.set(voterKey(actor), { targetSeq, stance, actor, at });
+        const reason = typeof p['reason'] === 'string' && p['reason'] ? String(p['reason']) : undefined;
+        acc.votes.set(voterKey(actor), { targetSeq, stance, actor, at, ...(reason ? { reason } : {}) });
         evaluate(acc, at);
         break;
       }
@@ -191,7 +199,7 @@ export function projectVetting(
         if (!Number.isFinite(targetSeq)) break;
         const acc = ensure(targetSeq, (String(p['targetKind'] ?? '') as ContextItemKind) || 'chat.message');
         acc.state = 'restored';
-        acc.history.push({ targetSeq, state: 'restored', trigger: 'restore', decidedBy: resolveActor(e), at, seq: e.seq });
+        acc.history.push({ targetSeq, state: 'restored', trigger: 'restore', decidedBy: resolveActor(e), at, seq: e.seq, ...reasonOf(p) });
         break;
       }
       case VETTING_EVENT_TYPES.override: {
@@ -201,7 +209,7 @@ export function projectVetting(
         const decision = p['decision'] === 'restore' ? 'restore' : 'quarantine';
         acc.state = decision === 'restore' ? 'restored' : 'quarantined';
         if (decision === 'quarantine') acc.rejectionReason = String(p['reason'] ?? '') || latestReason(acc.flags);
-        acc.history.push({ targetSeq, state: acc.state, trigger: 'human-override', decidedBy: resolveActor(e), at, seq: e.seq });
+        acc.history.push({ targetSeq, state: acc.state, trigger: 'human-override', decidedBy: resolveActor(e), at, seq: e.seq, ...reasonOf(p) });
         break;
       }
       default:
@@ -215,6 +223,13 @@ export function projectVetting(
     poster: acc.poster,
     state: acc.state,
     tally: computeTally(acc.targetSeq, acc.votes),
+    // Landfall Edge T185 (FR-050): the per-voter records were held in the
+    // accumulator and discarded HERE, which is why the wrong-context section
+    // could count votes but never name a voter. Sorted by `voterKey` — the key
+    // the map is already keyed by — so a replay compares equal (Principle IV);
+    // Map iteration is insertion-ordered and two replays insert identically, but
+    // sorting STATES the guarantee rather than depending on it.
+    votes: [...acc.votes.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, v]) => v),
     flags: acc.flags,
     history: acc.history,
     ...(acc.rejectionReason ? { rejectionReason: acc.rejectionReason } : {}),

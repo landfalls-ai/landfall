@@ -2,17 +2,8 @@
 // (see api/auth.ts) — the default path since feature 037.
 import { API_BASE, fetchJson } from './client';
 
-export interface User {
-  id: string;
-  email: string;
-  [key: string]: unknown;
-}
-
-export interface Membership {
-  organizationId: string;
-  role: string;
-  [key: string]: unknown;
-}
+export type { Membership, User } from '@landfall/org-ui/src/api/organizations';
+import type { Membership, Organization, User } from '@landfall/org-ui/src/api/organizations';
 
 export interface VerifyResponse {
   accessToken: string;
@@ -22,14 +13,10 @@ export interface VerifyResponse {
   memberships: Membership[];
 }
 
-export interface Organization {
-  id: string;
-  slug: string;
-  name: string;
-  workspaceUrl: string;
-  [key: string]: unknown;
-}
+export type { Organization } from '@landfall/org-ui/src/api/organizations';
 
 export async function createOrganization(name: string, slug: string): Promise<Organization> {
   return fetchJson(`${API_BASE}/onboarding/organizations`, { method: 'POST', body: { name, slug } });
 }
+
+export { getOrganization } from '@landfall/org-ui/src/api/organizations';

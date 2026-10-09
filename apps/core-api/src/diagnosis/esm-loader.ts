@@ -1,19 +1,63 @@
 // Load the ESM-only Strands agent lib from CommonJS core-api. Using `new Function`
 // keeps a NATIVE dynamic import at runtime — ts-node (module:commonjs) would
 // otherwise rewrite `import()` into `require()` and fail on an ESM package.
+import type { ModelProviderConfig } from './model-provider.token';
+import type { AgentContext, AgentPorts } from './agent-ports';
+
 const nativeImport = new Function('s', 'return import(s)') as (s: string) => Promise<Record<string, unknown>>;
 
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-024, research.md R8): the
+ * room's pinned scope as `runInvestigation` receives it (contracts/brief.md
+ * "Run options"), built by `DiagnosisService` from `projectAttachments` plus
+ * the architecture-map and repo-mapping lookups. Mirrors the `RunScope` JSDoc
+ * typedef in `libs/diagnosis-agent/src/system-prompt.mjs`.
+ */
+export interface RunScope {
+  component?: { title: string; elementKey: string; dependencies: string[] };
+  window?: { since: string; until: string };
+  repos?: Array<{ owner: string; repo: string; service?: string }>;
+  sources?: string[];
+  artifacts?: string[];
+  pastIncidents?: string[];
+}
+
+/** One runbook the host read for the run (FR-026): the URL it cites and the capped text. */
+export interface RunbookText {
+  url: string;
+  text: string;
+}
+
+/** Everything `runInvestigation` takes beyond `ctx`/`ports`. */
+export interface RunInvestigationOptions {
+  model: unknown;
+  // 112-diagnosis-run-scope-fix (R1): optional so the fixture/eval path
+  // (which never passes one) is byte-identical to before.
+  cancelSignal?: AbortSignal;
+  // Feature 20260819 (Beacon): optional and additive (FR-004).
+  orgInstructions?: string;
+  /** A person's suspicion line (FR-027), rendered as untrusted DATA. */
+  focus?: string;
+  /** The room's pinned scope (FR-024), rendered as DATA. */
+  scope?: RunScope;
+  /** The alert-linked runbooks already read (FR-026), one DATA block each. */
+  runbooks?: RunbookText[];
+}
+
 export interface DiagnosisEngine {
-  buildModel: () => unknown;
+  // pluggable-core T021: takes the resolved ModelProviderConfig (from the
+  // MODEL_PROVIDER token's `config`) and reads no environment of its own. The
+  // type is the CJS re-declaration in model-provider.token.ts of the lib's
+  // src/model-provider.d.mts (see that file for why it is not imported).
+  buildModel: (config: ModelProviderConfig) => unknown;
   // 112-diagnosis-run-scope-fix (R1): cancelSignal is optional so the
   // fixture/eval path (which never passes one) is byte-identical to before.
   // Feature 20260819 (Beacon): orgInstructions is likewise optional and
   // additive — omitting it is byte-identical to before this feature (FR-004).
-  runInvestigation: (
-    ctx: unknown,
-    ports: unknown,
-    opts: { model: unknown; cancelSignal?: AbortSignal; orgInstructions?: string },
-  ) => Promise<unknown>;
+  // pluggable-core T063 (research.md R14): `ctx`/`ports` are the CJS mirror of
+  // the lib's ports.d.mts (agent-ports.ts), so every construction of the ports
+  // object is checked against what tools.mjs actually consumes.
+  runInvestigation: (ctx: AgentContext, ports: AgentPorts, opts: RunInvestigationOptions) => Promise<{ result: unknown; wallMs: number }>;
   // Feature 20260819 (Beacon): the real default instructions/security rules,
   // re-exported verbatim from the lib so the NestJS controller never re-types
   // them (FR-001's "not a paraphrase" requirement holds at the API layer).
@@ -25,28 +69,36 @@ export interface DiagnosisEngine {
   // answer (may be empty — see answer.mjs's own docblock on the FR-007
   // honest-failure obligation this places on the caller).
   answerDirectedMessage: (
-    ctx: unknown,
-    ports: unknown,
+    ctx: AgentContext,
+    ports: AgentPorts,
     opts: { model: unknown; cancelSignal?: AbortSignal; question: string; knownSoFar?: string },
   ) => Promise<{ text: string; result: unknown; wallMs: number }>;
   // 079: the scope is a per-source capability catalog (see live-data.ts's
-  // ScopeCapability) — the fixture scenario carries the same shape.
+  // ScopeCapability) — the fixture scenario carries the same AgentContext
+  // shape the live path builds, minus the live-only fields.
   SCENARIO: {
-    ctx: {
-      entityHint: string;
-      scope: {
-        capabilities: Array<{
-          source: string;
-          connectionId?: string;
-          label?: string;
-          accountId?: string;
-          operations: Array<{ operation: string; description: string; params: Record<string, string> }>;
-        }>;
-        resources: string[];
-      };
-    };
+    ctx: AgentContext;
     data: Record<string, unknown>;
   };
+  // specs/20260825-architecture-map (senior design review M7): a bounded,
+  // single-turn, no-tools, structured-output extraction call — text and/or an
+  // image content block in, candidate elements/relationships out. Confirmed
+  // against the installed @strands-agents/sdk@1.10.0 that `structuredOutputSchema`
+  // + `ImageBlock` are real, already-present capabilities (research.md R18).
+  extractArchitecture: (
+    model: unknown,
+    opts: { text: string; imageBytes?: Uint8Array; imageFormat?: string },
+  ) => Promise<{
+    elements: Array<{ elementType: string; elementKey: string; title: string; summary: string; externalKind?: string }>;
+    relationships: Array<{ fromElementKey: string; toElementKey: string }>;
+  }>;
+  // specs/20261002-second-brain-learning-cycle: the learning pass's one model
+  // call (single turn, no tools, structured output). `input` is the record
+  // the host built and is passed to the model as one untrusted-data block.
+  // The result is a DRAFT in the shape of contracts/rest.md section 6; it is
+  // typed `unknown` on purpose, so no caller can use it before
+  // `validateLearningDraft` has checked it against what was shown.
+  synthesizeLearningReview: (model: unknown, input: Record<string, unknown>, opts?: { cancelSignal?: AbortSignal }) => Promise<unknown>;
 }
 
 let cached: Promise<DiagnosisEngine> | null = null;

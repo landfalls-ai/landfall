@@ -8,7 +8,8 @@
 
 import { AppConfigService } from '@landfall/config';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { CronExpression } from '@nestjs/schedule';
+import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { randomBytes } from 'node:crypto';
 import { promises as dns } from 'node:dns';
 import { PrismaService, withTenant } from '@landfall/persistence';
@@ -21,12 +22,27 @@ import {
 } from '@landfall/tenant-idp';
 import type { DomainClaimView } from '@landfall/contracts';
 
+@ScheduledJobProvider()
 @Injectable()
-export class DomainClaimService {
+export class DomainClaimService implements ScheduledJob {
+  // pluggable-core US2 (research R11): this service IS its scheduled job. The
+  // registry discovers it, gates it on BACKGROUND_ROLES ownership, and runs it
+  // under a distributed lock; the cron expression is unchanged from the @Cron
+  // decorator it replaces.
+  readonly name = 'tenant-idp-domain-reverify';
+  readonly cron = CronExpression.EVERY_DAY_AT_4AM;
+  readonly ownedBy = 'sweeps' as const;
+  run(): Promise<void> {
+    return this.reverifyAll();
+  }
+
   private readonly logger = new Logger(DomainClaimService.name);
 
   constructor(
-    private readonly config: AppConfigService,
+    // Kept as a constructor parameter so the injection order (and every spec's
+    // positional fake) is unchanged; its only reader was the BACKGROUND_ROLES guard,
+    // which now lives in ScheduledJobRegistry (pluggable-core US2).
+    _config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
@@ -178,12 +194,13 @@ export class DomainClaimService {
    * lets its TXT record expire has made a DNS mistake, and a DNS mistake must
    * never be an outage.
    */
-  @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async reverifyAll(): Promise<void> {
     // 20260825-service-extraction-roadmap US4: role-gated — an unset
     // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
     // means the background-worker owns this sweep (spec FR-010/FR-011).
-    if (!this.config.runsBackgroundRole('sweeps')) return;
+    // Ownership (BACKGROUND_ROLES) and the cross-process lock are enforced by
+    // ScheduledJobRegistry (pluggable-core US2); this method itself is unguarded
+    // so an operator can fire it through the registry or a test can call it.
     await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 300_000)));
 
     const claims = await this.prisma.tenantDomainClaim.findMany({

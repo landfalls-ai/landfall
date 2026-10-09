@@ -1,0 +1,200 @@
+/* Document-style pages: Postmortem, Comms, Status. */
+
+/* Sits inside `.shell-main` (the AppRail owns the 56px left offset) — the
+ * same pattern as `.wr-root`. On narrow viewports the rail becomes a bottom
+ * bar, so the offset moves there (see shell.css's breakpoint). */
+/* Design revision 2026-09-03: `.doc-root` / `.doc-header` / `.doc-body` are
+   retired — the document views render inside the war-room shell
+   (`WarRoomPage` view=…), whose `.wr-context` column scrolls them. */
+.doc-note {
+  font-size: 12px;
+  color: var(--t3);
+}
+.doc-inner {
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.doc-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.doc-id {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--t3);
+}
+/* 2026-09-21: the document title is a `.ds-content-title` (26px, one size
+   with the branded page heads), not its own 30px. */
+.doc-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+/* meta strip: bordered grid of label/value cells */
+.doc-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 1px;
+  background: var(--hair);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.doc-meta-cell {
+  background: var(--sf);
+  padding: 11px 14px;
+}
+.doc-meta-value {
+  font-family: var(--mono);
+  font-size: 15px;
+  margin-top: 3px;
+  color: var(--t1);
+}
+.doc-meta-value--warning {
+  color: var(--am);
+}
+
+.doc-section-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+/* The document column is fluid (2026-09-21); running text keeps a readable
+   measure on its own, while meta grids, tiles and ledger rows use the width. */
+.doc-prose {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--t2);
+  max-width: var(--prose-max);
+}
+.doc-exec {
+  border-left: 3px solid var(--acbd);
+}
+
+/* participant / ledger rows */
+.doc-rows {
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--sf);
+  overflow: hidden;
+}
+.doc-row {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 10px 14px;
+  font-size: 13px;
+  border-top: 1px solid var(--hair);
+  flex-wrap: wrap;
+}
+.doc-row:first-child {
+  border-top: none;
+}
+.doc-row-time {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--t3);
+  flex: none;
+  width: 88px;
+}
+
+/* status page */
+.sp-banner {
+  border: 1px solid var(--ambd);
+  border-left: 3px solid var(--am);
+  border-radius: 16px;
+  background: var(--sf);
+  padding: 20px 22px;
+}
+.sp-banner--resolved {
+  border-color: var(--gnbd);
+  border-left-color: var(--gn);
+}
+.sp-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sp-banner-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 20px;
+}
+.sp-banner-meta {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--t3);
+}
+.sp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.sp-tile {
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  padding: 13px 15px;
+}
+.sp-tile-value {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 22px;
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.sp-tile-sub {
+  font-size: 11px;
+  color: var(--t3);
+  margin-top: 3px;
+}
+.sp-update-attr {
+  font-size: 11.5px;
+  color: var(--ac);
+  margin-top: 4px;
+}
+/* feature 028: on-call responder initials chip in the status-page on-call panel. */
+.sp-oncall-initials {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 5px;
+  margin-right: 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+  background: var(--surface-2, rgba(127, 127, 127, 0.14));
+  color: var(--t2);
+}
+.doc-footer-note {
+  text-align: center;
+  font-size: 11px;
+  color: var(--t3);
+}
+
+/* Comms tab: the editable draft and the small lines around its button. */
+.comms-draft-input {
+  display: block;
+  margin: 8px 0;
+  min-height: 132px;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.doc-send-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--t3);
+}

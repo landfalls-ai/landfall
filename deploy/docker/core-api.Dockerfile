@@ -36,6 +36,13 @@ RUN pnpm nx run persistence:db:generate
 # Node project.
 RUN pnpm nx build core-api
 
+# @landfall/diagnosis-agent is loaded at runtime by a native import(), not bundled (see the
+# runtime stage), so it needs its OWN installed dependency tree: `pnpm deploy` writes the
+# package plus a self-contained node_modules (zod v4, the Strands SDK paired with zod v4,
+# @landfall/widget-catalog injected as a real copy) resolved from the workspace lockfile.
+# It cannot share core-api's root node_modules, which pins zod v3 (#2199).
+RUN pnpm --filter @landfall/diagnosis-agent deploy --prod --legacy --frozen-lockfile /app/dist/diagnosis-agent-runtime
+
 # ---- Stage 2: runtime ----
 FROM node:22-alpine AS runtime
 RUN corepack enable
@@ -66,12 +73,31 @@ RUN pnpm exec prisma generate --schema prisma/schema.prisma
 # since it's ESM-only. That means it must exist as a real, physical package under
 # node_modules in this runtime image — the blanket @landfall/* strip above (correct
 # for every OTHER workspace lib) would otherwise leave this one unresolvable at
-# runtime ("Cannot find package '@landfall/diagnosis-agent'"). Its own third-party
-# deps (@strands-agents/sdk, openai, zod) are already correctly captured in the
-# generated package.json above and installed by `pnpm install --prod` — only the
-# package's own plain-ESM source (no build step: package.json points straight at
-# src/index.mjs) needs to be physically present.
-COPY --from=builder /app/libs/diagnosis-agent ./node_modules/@landfall/diagnosis-agent
+# runtime ("Cannot find package '@landfall/diagnosis-agent'").
+#
+# It is copied WITH its own node_modules, built by `pnpm deploy` in the builder stage.
+# It must not resolve its third-party deps from this image's root node_modules: that
+# root pins zod v3 for core-api's own @modelcontextprotocol/sdk (#2199), while the
+# engine and the Strands SDK it builds every tool with need zod v4 (`z.toJSONSchema`).
+# Until 2026-09-29 this copied the raw libs/diagnosis-agent source, whose pnpm symlinks
+# dangle outside the workspace; Node fell through to the root's zod v3 and every Beacon
+# run and chat reply failed with "z.toJSONSchema is not a function". The deployed copy
+# also carries @landfall/widget-catalog (tools.mjs and codegen.mjs import its
+# src/widget-type-table.cjs), which replaces the separate widget-catalog copy #2244 added.
+COPY --from=builder /app/dist/diagnosis-agent-runtime ./node_modules/@landfall/diagnosis-agent
+
+# Fail the image build, not a live chat message, if the engine cannot answer from this
+# tree: loads the engine the way esm-loader.ts does and runs one answerDirectedMessage()
+# turn against the engine's scripted `memory` model (no network, no credentials).
+COPY deploy/docker/verify-diagnosis-engine.mjs ./verify-diagnosis-engine.mjs
+RUN node verify-diagnosis-engine.mjs
+
+# Same idea for everything else the bundles load: every third-party import is external
+# (webpack.config.js), so each require("<package>") in main.js and the three other
+# entrypoints must resolve from this tree. Nx's generated package.json misses a package
+# loaded any way it cannot see (wabt, 2026-09-29: every Beacon widget failed to build).
+COPY deploy/docker/verify-runtime-requires.mjs ./verify-runtime-requires.mjs
+RUN node verify-runtime-requires.mjs
 
 # 038: apply pending migrations before the app starts — see entrypoint script for why
 # this is safe to run unconditionally on every boot. `prisma` is a real (non-dev)

@@ -51,7 +51,7 @@
 import React, { useEffect, useState } from 'react';
 import { getAccessToken, clearAccessToken, getMe, getMyOrganizations, type MyOrganization } from '../api';
 import { href } from '../app/routes';
-import { Brand } from '../ds';
+import { Brand } from '@landfall/warroom-ui';
 import { LoginForm } from '../features/auth/LoginForm';
 import { rememberOrg } from '../features/auth/orgRecall';
 import { safeReturnTo } from './returnTo';

@@ -35,6 +35,7 @@ import { hasMemberIn, meetsCorroborationQuorum, tallyPositions } from './quorum'
 import {
   claimClassRank,
   isAgentActor,
+  onAuthorsSide,
   voterKey,
   type ActorRef,
   type AdmissionOutcome,
@@ -62,6 +63,18 @@ export interface AdmissionEvidence {
   verifications: readonly VerificationRecord[];
   /** Currently-admitted claims — consulted ONLY to resolve `claim.contradicts`. */
   admittedClaims: readonly Claim[];
+  /** OPTIONAL (feature 20260920-132909). True when this claim's provenance cites
+   * an event whose payload carries `toolError: true` — stamped ONCE, at claim-
+   * staging time, onto the claim's own `claim.staged` payload (never re-derived
+   * on a later read). Absent/false preserves today's exact behavior: a claim
+   * with no such marker is evaluated exactly as before this feature existed. */
+  taintedByToolError?: boolean;
+  /** OPTIONAL (feature 20260920-132909). True when the latest
+   * `admission.autonomous_mode.{enabled,disabled}` event on this incident's
+   * timeline is `enabled` — a pure fact about event order, computed inside
+   * `projectClaims`'s existing fold. Absent/false preserves today's exact
+   * behavior. */
+  isAutonomousModeOn?: boolean;
 }
 
 function name(a: ActorRef | undefined): string {
@@ -122,7 +135,15 @@ export function decideAdmission(
   // (2) Positions on THIS claim, author excluded (self-corroboration is worth
   //     nothing — invariant 8) and deduplicated by actor (a flooder is one
   //     voter — invariant 9). A contest subtracts (invariant 10).
-  const mine = (evidence?.positions ?? []).filter((p) => p && p.claimSeq === claim?.seq);
+  // Feature 20260904-095747 (D1 review, finding 14): an AGENT-authored claim's
+  // author key is `agent:<instance>`, so the human that agent acts for would
+  // otherwise count as an ordinary member on their own agent's claim. Their
+  // positions are excluded exactly like the author's — stricter, never a bar
+  // lowering — so "a corroborator other than you" means the same thing whether
+  // you proposed by hand or through your agent. 2026-09-29: the same holds the
+  // other way round, an agent acting for the person who staged the claim by
+  // hand. Both live in `onAuthorsSide`.
+  const mine = (evidence?.positions ?? []).filter((p) => p && p.claimSeq === claim?.seq && !onAuthorsSide(p.actor, claim?.author));
   const authorKey = claim?.author ? voterKey(claim.author) : undefined;
   const tally = tallyPositions(
     mine.map((p) => ({ actor: p.actor, support: p.position !== 'contest' })),
@@ -217,8 +238,37 @@ export function decideAdmission(
     verified &&
     liveContradictions.length === 0;
 
+  // (6b) TOOL-ERROR TAINT (feature 20260920-132909, US1) — gates EVERY path
+  //     below, unconditionally. A claim built on a failed tool call is never
+  //     admitted, no matter how strong its corroboration reads.
+  const tainted = evidence?.taintedByToolError === true;
+
+  // (6c) AUTONOMOUS ADMISSION (feature 20260920-132909, US2) — a THIRD,
+  //     separately-named path, confined to `observation` class exactly like
+  //     the auto-admit carve-out above (research.md Decision 5 — no agent
+  //     code stages `correlation`, and it would need to defeat two redundant
+  //     guards for zero benefit). Requires an EXPLICIT human toggle
+  //     (`isAutonomousModeOn`, never inferred) AND one MORE distinct agent
+  //     corroborator than the human-chain bar would require (S5 — two
+  //     same-family agent instances reading the same room are not two
+  //     independent judgments). Counts DISTINCT AGENTS specifically, not
+  //     `effectiveCorroborators` (which folds in a platform-verification
+  //     substitution — a platform signal, not an independent agent
+  //     judgment — and doesn't check agent-ness at all). Still bound by
+  //     `memberOk`: a per-engagement tighten to `requireMemberCorroborator`
+  //     applies to this path exactly as it does to `barMet`.
+  const autonomousModeOn = evidence?.isAutonomousModeOn === true;
+  const distinctAgentCorroborators = supporters.filter((s) => isAgentActor(s.actor)).length;
+  const autonomousAdmit =
+    autonomousModeOn &&
+    cls === PRODUCT_FLOOR.maxAgentOnlyClass &&
+    !tainted &&
+    memberOk &&
+    distinctAgentCorroborators >= bar.corroborators + 1 &&
+    liveContradictions.length === 0;
+
   const barMet = quorumOk && memberOk && !agentAloneBlocked;
-  const admit = autoAdmit || barMet;
+  const admit = (autoAdmit || autonomousAdmit || barMet) && !tainted;
 
   // (7) The lattice rung — EXPLANATION ONLY. It never decides anything above.
   const level = deriveLevel(tally.net, verification?.outcome);
@@ -231,18 +281,44 @@ export function decideAdmission(
     });
   }
 
+  if (autonomousAdmit && !barMet) {
+    contributions.push({
+      signal: 'autonomous-agreement',
+      weight: 1,
+      why: `autonomous mode is on: ${distinctAgentCorroborators} agents independently agreed, with no human required`,
+    });
+  }
+
+  if (tainted) {
+    contributions.push({
+      signal: 'tool-error-taint',
+      weight: -1,
+      why: 'cites a finding or hypothesis derived from a failed tool call — cannot be admitted by any route while this stands',
+    });
+  }
+
   const outcome: AdmissionOutcome = {
     admit,
     level,
     contributions,
     requiredBar: bar,
-    ...(admit ? { trigger: autoAdmit && !barMet ? ('auto-verified' as const) : ('bar-met' as const) } : {}),
+    ...(admit
+      ? {
+          trigger:
+            autoAdmit && !barMet
+              ? ('auto-verified' as const)
+              : autonomousAdmit && !barMet
+                ? ('autonomous-mode' as const)
+                : ('bar-met' as const),
+        }
+      : {}),
   };
 
   if (!admit) {
     outcome.shortfall = buildShortfall({
       bar,
       effectiveCorroborators,
+      tainted,
       humanOk,
       memberOk,
       verified,
@@ -270,6 +346,11 @@ function deriveLevel(net: number, verificationOutcome: 'succeeded' | 'failed' | 
 function buildShortfall(i: {
   bar: ClassBar;
   effectiveCorroborators: number;
+  /** Feature 20260920-132909 (US1). Checked FIRST — a tainted claim's
+   * shortfall must never fall through to the generic catch-all message,
+   * which would contradict FR-004 (anyone corroborating must be able to see
+   * the taint, not a vague "hasn't met the bar yet"). */
+  tainted: boolean;
   humanOk: boolean;
   memberOk: boolean;
   verified: boolean;
@@ -281,6 +362,7 @@ function buildShortfall(i: {
 }): Shortfall {
   const shortBy = Math.max(0, i.bar.corroborators - i.effectiveCorroborators);
   const missing: Shortfall['missing'] = {};
+  if (i.tainted) missing.toolErrorTaint = true;
   if (shortBy > 0) missing.corroborators = shortBy;
   if (!i.memberOk) missing.memberCorroborator = true;
   if (!i.humanOk || i.agentAloneBlocked) missing.humanInChain = true;
@@ -291,6 +373,9 @@ function buildShortfall(i: {
   if (i.liveContradictions.length) missing.contradiction = [...i.liveContradictions];
 
   const parts: string[] = [];
+  if (i.tainted) {
+    parts.push('this claim cites a finding or hypothesis derived from a failed tool call and cannot be admitted while that stands, regardless of corroboration');
+  }
   if (shortBy > 0) {
     parts.push(
       missing.verification

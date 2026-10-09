@@ -26,6 +26,11 @@ function key(p: Record<string, unknown>): string {
 const ACTIVITY_TYPES: ReadonlySet<string> = new Set([
   EDGE_EVENT_TYPES.finding, EDGE_EVENT_TYPES.query, EDGE_EVENT_TYPES.hypothesis,
   EDGE_EVENT_TYPES.actionProposed, EDGE_EVENT_TYPES.heartbeat,
+  // Landfall Edge (T068/T069, FR-008): an automatically-captured step is
+  // activity too. Left out, an investigator whose agent is working steadily
+  // through the Default tier — and therefore emitting captures rather than
+  // heartbeats — would read as `away` in the room while actively investigating.
+  EDGE_EVENT_TYPES.captureSummarized,
 ]);
 
 /**
@@ -84,6 +89,9 @@ export function describe(type: string, p: Record<string, unknown>): string {
     case EDGE_EVENT_TYPES.hypothesis: return `hypothesis: ${String(p.statement ?? '')}`;
     case EDGE_EVENT_TYPES.actionProposed: return `proposed: ${String(p.description ?? '')}`;
     case EDGE_EVENT_TYPES.heartbeat: return String(p.doing ?? 'active');
+    // The summary IS the description — FR-011's whole point is that a capture
+    // arrives already readable, so there is nothing to reword here.
+    case EDGE_EVENT_TYPES.captureSummarized: return String(p.summary ?? 'investigating');
     default: return 'active';
   }
 }

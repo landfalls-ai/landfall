@@ -21,21 +21,18 @@ import {
   type NatsConnection,
 } from 'nats';
 import { type DomainEvent } from './domain-event';
+import {
+  EventBusUnavailableError,
+  type DurableEventHandler,
+  type DurableSubscribeOptions,
+  type EventBus,
+  type EventBusCapabilities,
+  type EventHandler,
+} from './event-bus';
 
-/** Handler invoked for every event delivered to a durable subscription. */
-export type EventHandler = (event: DomainEvent) => Promise<void> | void;
-
-/**
- * Handler for {@link NatsEventBus.subscribeDurable}. Unlike {@link EventHandler},
- * the ACK IS THE HANDLER'S JOB: call `ack()` only once the work has reached a
- * state that must not be redelivered (for a diagnosis run, its terminal state —
- * contracts/diagnosis-job.md). Returning without acking, or throwing, leaves
- * the delivery outstanding for redelivery after the consumer's ackWait.
- */
-export type DurableEventHandler = (
-  event: DomainEvent,
-  ack: () => void,
-) => Promise<void> | void;
+// The handler types moved to the port file (pluggable-core T048); re-exported
+// here so existing `from './nats-event-bus'` imports keep resolving.
+export type { DurableEventHandler, EventHandler } from './event-bus';
 
 /** Name of the JetStream stream that retains all internal domain events. */
 const STREAM_NAME = 'LANDFALL_EVENTS';
@@ -46,6 +43,40 @@ const STREAM_NAME = 'LANDFALL_EVENTS';
  */
 const STREAM_SUBJECTS = ['landfall.events.>', 'landfall.audit'];
 
+const NANOS_PER_MS = 1_000_000;
+
+/**
+ * How long the stream keeps a message. It is a transport, not the record of
+ * truth (the timeline and the outbox rows are), so it only needs to cover a
+ * worker being down for a while; without a limit it grew forever.
+ */
+const STREAM_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Window in which JetStream drops a re-publish of the same `msgID`. The outbox
+ * relay publishes with the event id, so a pass that published and then failed
+ * to mark its rows is deduplicated server-side when the rows are sent again.
+ */
+const STREAM_DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Delivery attempts before JetStream stops redelivering a reactor message.
+ * Without a cap, a message whose handler always throws was redelivered forever.
+ */
+export const REACTOR_MAX_DELIVER = 5;
+
+/**
+ * Durable job consumers stay unlimited (`-1`) unless the caller passes
+ * `maxDeliver`. They leave a job unacked ON PURPOSE while its work is in
+ * flight or its infrastructure is down (the diagnosis consumer returns without
+ * acking, it does not throw), so a cap would silently drop a job after a long
+ * enough outage.
+ */
+export const DURABLE_MAX_DELIVER = -1;
+
+/** Delay between reconnect attempts. Reconnection itself never gives up. */
+const RECONNECT_WAIT_MS = 2000;
+
 /**
  * NATS JetStream-backed internal event bus.
  *
@@ -55,24 +86,39 @@ const STREAM_SUBJECTS = ['landfall.events.>', 'landfall.audit'];
  * handlers must be idempotent.
  */
 @Injectable()
-export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
+export class NatsEventBus implements EventBus, OnModuleInit, OnModuleDestroy {
+  readonly name = 'nats';
   private readonly logger = new Logger(NatsEventBus.name);
   private readonly codec: Codec<DomainEvent> = JSONCodec<DomainEvent>();
 
   private connection?: NatsConnection;
   private js?: JetStreamClient;
+  private draining = false;
 
   constructor(private readonly config: AppConfigService) {}
 
   async onModuleInit(): Promise<void> {
-    this.connection = await connect({ servers: this.config.natsUrl });
+    // The client's default is 10 reconnect attempts 2s apart, after which the
+    // connection closes for good and the process keeps running with a dead
+    // bus. Reconnect for as long as the process lives instead.
+    this.connection = await connect({
+      servers: this.config.natsUrl,
+      maxReconnectAttempts: -1,
+      reconnectTimeWait: RECONNECT_WAIT_MS,
+    });
+    this.watchStatus(this.connection);
     this.js = this.connection.jetstream();
     await this.ensureStream();
     this.logger.log(`Connected to NATS JetStream at ${this.config.natsUrl}`);
   }
 
+  capabilities(): EventBusCapabilities {
+    return { durable: true };
+  }
+
   async onModuleDestroy(): Promise<void> {
     if (this.connection) {
+      this.draining = true;
       await this.connection.drain();
       this.logger.log('Drained NATS connection');
     }
@@ -84,7 +130,9 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
    */
   async publish(subject: string, event: DomainEvent): Promise<void> {
     const js = this.requireJetStream();
-    await js.publish(subject, this.codec.encode(event));
+    // msgID = event id: a re-publish of the same event inside the stream's
+    // duplicate window is dropped by the server (at-least-once relay passes).
+    await js.publish(subject, this.codec.encode(event), { msgID: event.id });
   }
 
   /**
@@ -103,6 +151,7 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
     opts.deliverNew();
     opts.ackExplicit();
     opts.manualAck();
+    opts.maxDeliver(REACTOR_MAX_DELIVER);
     opts.callback((err, msg) => {
       void this.dispatch(handler, subject, err, msg);
     });
@@ -136,42 +185,55 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
    */
   async subscribeDurable(
     filterSubject: string,
-    options: {
-      durableName: string;
-      ackWaitMs: number;
-      handler: DurableEventHandler;
-    },
+    options: DurableSubscribeOptions,
   ): Promise<void> {
     const { durableName, ackWaitMs, handler } = options;
+    const maxDeliver = options.maxDeliver ?? DURABLE_MAX_DELIVER;
     const jsm: JetStreamManager =
       await this.requireConnection().jetstreamManager();
+    // JetStream takes nanoseconds; the public API of this method stays in ms
+    // like every other timeout in this codebase.
+    const ackWait = ackWaitMs * NANOS_PER_MS;
     try {
       await jsm.consumers.add(STREAM_NAME, {
         durable_name: durableName,
         ack_policy: AckPolicy.Explicit,
         deliver_policy: DeliverPolicy.All,
-        // JetStream takes nanoseconds; the public API of this method stays in
-        // ms like every other timeout in this codebase.
-        ack_wait: ackWaitMs * 1_000_000,
+        ack_wait: ackWait,
+        max_deliver: maxDeliver,
         filter_subject: filterSubject,
       });
     } catch (error) {
       // Same posture as ensureStream: creation is idempotent for an identical
       // config, and a pre-existing durable surfaces as an error on some
-      // servers. Binding below still works either way; a genuinely
-      // misconfigured durable fails loudly there instead.
+      // servers. Bring the mutable settings of an existing durable up to date
+      // (a durable created before max_deliver existed would otherwise keep
+      // redelivering forever); binding below still fails loudly on a
+      // genuinely misconfigured durable.
       this.logger.warn(
         `consumers.add(${durableName}) — assuming durable already exists: ${
           (error as Error).message
         }`,
       );
+      try {
+        await jsm.consumers.update(STREAM_NAME, durableName, {
+          ack_wait: ackWait,
+          max_deliver: maxDeliver,
+        });
+      } catch (updateError) {
+        this.logger.warn(
+          `consumers.update(${durableName}) failed; keeping its existing settings: ${
+            (updateError as Error).message
+          }`,
+        );
+      }
     }
 
     const js = this.requireJetStream();
     const consumer = await js.consumers.get(STREAM_NAME, durableName);
     await consumer.consume({
       callback: (msg: JsMsg) => {
-        void this.dispatchDurable(handler, filterSubject, msg);
+        void this.dispatchDurable(handler, filterSubject, msg, maxDeliver);
       },
     });
     this.logger.log(
@@ -183,6 +245,7 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
     handler: DurableEventHandler,
     filterSubject: string,
     msg: JsMsg,
+    maxDeliver = DURABLE_MAX_DELIVER,
   ): Promise<void> {
     try {
       let acked = false;
@@ -195,11 +258,9 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
         }
       });
     } catch (handlerError) {
-      // No ack on error → redelivery after ackWait (at-least-once).
-      this.logger.error(
-        `Durable handler failed for ${filterSubject} (seq ${msg.seq}); will be redelivered`,
-        handlerError as Error,
-      );
+      // No ack on error → redelivery after ackWait (at-least-once), until
+      // max_deliver is reached.
+      this.logFailedDelivery(filterSubject, msg, maxDeliver, handlerError);
     }
   }
 
@@ -213,7 +274,15 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
    * deadline and reports the reason.
    */
   async assertReachable(): Promise<void> {
-    await this.requireConnection().flush();
+    try {
+      await this.requireConnection().flush();
+    } catch (error) {
+      if (error instanceof EventBusUnavailableError) throw error;
+      throw new EventBusUnavailableError(
+        `NATS at ${this.config.natsUrl} did not answer: ${(error as Error).message}`,
+        { cause: error },
+      );
+    }
   }
 
   /** Ensures the JetStream stream backing all subjects exists (idempotent). */
@@ -226,16 +295,77 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
         subjects: STREAM_SUBJECTS,
         retention: RetentionPolicy.Limits,
         storage: StorageType.File,
+        max_age: STREAM_MAX_AGE_MS * NANOS_PER_MS,
+        duplicate_window: STREAM_DUPLICATE_WINDOW_MS * NANOS_PER_MS,
       });
     } catch (error) {
       // `streams.add` is idempotent for an identical config, but a pre-existing
       // stream with the same subjects surfaces as an error on some servers.
+      // Apply the limits to a stream created before they existed.
       this.logger.warn(
         `ensureStream(${STREAM_NAME}) — assuming stream already exists: ${
           (error as Error).message
         }`,
       );
+      try {
+        await jsm.streams.update(STREAM_NAME, {
+          max_age: STREAM_MAX_AGE_MS * NANOS_PER_MS,
+          duplicate_window: STREAM_DUPLICATE_WINDOW_MS * NANOS_PER_MS,
+        });
+      } catch (updateError) {
+        this.logger.warn(
+          `streams.update(${STREAM_NAME}) failed; keeping its existing limits: ${
+            (updateError as Error).message
+          }`,
+        );
+      }
     }
+  }
+
+  /**
+   * Logs connection state changes, and shouts if the connection closes while
+   * this process still needs it. With unlimited reconnects that only happens
+   * on a fatal error (e.g. auth); readiness then reports NATS down.
+   */
+  private watchStatus(connection: NatsConnection): void {
+    void (async () => {
+      for await (const status of connection.status()) {
+        if (status.type === 'disconnect' || status.type === 'reconnect') {
+          this.logger.warn(`NATS ${status.type} (${String(status.data)})`);
+        }
+      }
+    })().catch(() => undefined);
+    void connection
+      .closed()
+      .then((error) => {
+        if (this.draining) return;
+        this.logger.error(
+          `NATS connection closed and will not reconnect${error ? `: ${error.message}` : ''}`,
+        );
+      })
+      .catch(() => undefined);
+  }
+
+  private logFailedDelivery(
+    subject: string,
+    msg: JsMsg,
+    maxDeliver: number,
+    error: unknown,
+  ): void {
+    const attempt = msg.info?.redeliveryCount ?? 1;
+    if (maxDeliver > 0 && attempt >= maxDeliver) {
+      this.logger.error(
+        `Handler failed for ${subject} (seq ${msg.seq}) on attempt ${attempt}/${maxDeliver}; ` +
+          'JetStream will not redeliver it again',
+        error as Error,
+      );
+      return;
+    }
+    const of = maxDeliver > 0 ? `/${maxDeliver}` : '';
+    this.logger.error(
+      `Handler failed for ${subject} (seq ${msg.seq}) on attempt ${attempt}${of}; will be redelivered`,
+      error as Error,
+    );
   }
 
   private async dispatch(
@@ -255,24 +385,22 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
       await handler(this.codec.decode(msg.data));
       msg.ack();
     } catch (handlerError) {
-      // Leave unacked → JetStream redelivers (at-least-once).
-      this.logger.error(
-        `Handler failed for ${subject}; message will be redelivered`,
-        handlerError as Error,
-      );
+      // Leave unacked → JetStream redelivers (at-least-once), until
+      // REACTOR_MAX_DELIVER is reached.
+      this.logFailedDelivery(subject, msg, REACTOR_MAX_DELIVER, handlerError);
     }
   }
 
   private requireJetStream(): JetStreamClient {
     if (!this.js) {
-      throw new Error('NatsEventBus is not connected (onModuleInit not run)');
+      throw new EventBusUnavailableError('NatsEventBus is not connected (onModuleInit not run)');
     }
     return this.js;
   }
 
   private requireConnection(): NatsConnection {
     if (!this.connection) {
-      throw new Error('NatsEventBus is not connected (onModuleInit not run)');
+      throw new EventBusUnavailableError('NatsEventBus is not connected (onModuleInit not run)');
     }
     return this.connection;
   }

@@ -61,6 +61,17 @@ describe('GithubWebhookController (feature 20260818, T005/T015/T031)', () => {
     expect(result).toEqual({ status: 'created', incidentId: 'inc-1', workspaceUrl: '/o/acme/incidents/inc-1' });
   });
 
+  it('M2 REGRESSION (senior design review): a suppressed outcome is reported as "suppressed", never misread as "duplicate" by the two-way ternary this used to be', async () => {
+    const store = makeStore({ enabledEventTypes: ['code_scanning_alert'] });
+    const triggers = { ingest: jest.fn().mockResolvedValue({ status: 'suppressed', httpStatus: 200 }) };
+    const githubAppAuth = { evict: jest.fn() };
+    const controller = new GithubWebhookController(store as never, triggers as never, githubAppAuth as never);
+
+    const result = await controller.ingest(baseRequest());
+
+    expect(result).toEqual({ status: 'suppressed' });
+  });
+
   it('an event type not enabled for this connection is accepted and ignored — GitHub did nothing wrong', async () => {
     const store = makeStore({ enabledEventTypes: [] }); // nothing enabled
     const triggers = { ingest: jest.fn() };

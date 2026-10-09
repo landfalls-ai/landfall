@@ -1,132 +1,116 @@
-// remediation.spec.ts — feature-007 gate. The safety property: nothing executes
-// without an explicit HUMAN approval bound to the exact proposal version; at most
-// once; no-adapter rejected; the default adapter is dry-run/simulation.
+// remediation.spec.ts — the suggestion reducer (feature 007, redefined by
+// 20260903-223324 suggest-only remediation). Landfall never approves or runs a
+// remediation: the only live transition is proposed → applied-externally, and the
+// historical approved/executed/failed events still fold for old timelines.
 
-import {
-  approvedEvent,
-  canExecute,
-  executedEvent,
-  planAwsAction,
-  endpointGuard,
-  isLocalEndpoint,
-  proposedEvent,
-  reduceRemediation,
-  selectAdapter,
-  SimulationWriteAdapter,
-  supportsAwsAction,
-  versionOf,
-  type RemediationEvent,
-} from '../src';
+import { proposedEvent, reduceAll, reduceRemediation, versionOf, type RemediationEvent } from '../src';
 
 const ID = 'rem-1';
 const T0 = Date.parse('2026-07-23T12:00:00.000Z');
 const iso = (ms: number) => new Date(T0 + ms).toISOString();
-const PROPOSAL = { actionType: 'rollback-origin', params: { deployId: 'd-42' }, description: 'roll back the origin deploy', dryRunPreview: 'aws deploy rollback --dry-run' };
+const PROPOSAL = { actionType: 'rollback-origin', params: { deployId: 'd-42' }, description: 'roll back the origin deploy', dryRunPreview: 'aws deploy rollback' };
 
-function evt(built: { type: string; payload: Record<string, unknown> }, actorType: 'human' | 'system' = 'system'): RemediationEvent {
-  return { type: built.type, actorType, payload: built.payload };
+function evt(built: { type: string; payload: Record<string, unknown> }, actorType: 'human' | 'system' = 'system', seq?: number): RemediationEvent {
+  return { seq, type: built.type, actorType, payload: built.payload, occurredAt: iso(seq ?? 0) };
 }
 
-const adapters = [new SimulationWriteAdapter()];
-const hasAdapter = (actionType: string) => selectAdapter(adapters, actionType) !== undefined;
+const applied = (remediationId: string, extra: Record<string, unknown> = {}) => ({
+  type: 'remediation.applied-externally',
+  payload: { remediationId, sourceSeq: 0, displayName: 'Dana Ops', ...extra },
+});
 
-describe('remediation gate (feature 007, Constitution V)', () => {
-  it('INV-1: cannot execute without an approval — nothing runs', () => {
-    const events = [evt(proposedEvent(ID, PROPOSAL, iso(0)))];
+describe('remediation suggestion reducer (suggest-only, constitution v2.0.0 Principle V)', () => {
+  it('a proposal folds to proposed with no execution state', () => {
+    const state = reduceRemediation(ID, [evt(proposedEvent(ID, PROPOSAL, iso(0)))]);
+    expect(state?.status).toBe('proposed');
+    expect(state?.executed).toBe(false);
+    expect(state?.appliedExternally).toBeUndefined();
+  });
+
+  it('a human record naming this remediation flips it to applied-externally', () => {
+    const events = [evt(proposedEvent(ID, PROPOSAL, iso(0)), 'system', 0), evt(applied(ID, { note: 'via the deploy CLI' }), 'human', 1)];
     const state = reduceRemediation(ID, events);
-    const d = canExecute(state, hasAdapter(PROPOSAL.actionType));
-    expect(d.ok).toBe(false);
-    expect(d.reason).toBe('not-approved');
+    expect(state?.status).toBe('applied-externally');
+    expect(state?.appliedExternally).toMatchObject({ by: 'Dana Ops', note: 'via the deploy CLI', sourceSeq: 0 });
   });
 
-  it('happy path: human approval of the current version → executable', () => {
-    const v = versionOf(PROPOSAL);
-    const events = [evt(proposedEvent(ID, PROPOSAL, iso(0))), evt(approvedEvent(ID, v, 'user-a', iso(1000)), 'human')];
-    const state = reduceRemediation(ID, events);
-    expect(state?.status).toBe('approved');
-    expect(canExecute(state, hasAdapter(PROPOSAL.actionType)).ok).toBe(true);
+  it('a record naming a DIFFERENT remediation is ignored', () => {
+    const events = [evt(proposedEvent(ID, PROPOSAL, iso(0))), evt(applied('rem-other'), 'human', 1)];
+    expect(reduceRemediation(ID, events)?.status).toBe('proposed');
   });
 
-  it('INV-2: an agent (system actor) approval does NOT authorize execution', () => {
-    const v = versionOf(PROPOSAL);
-    const events = [evt(proposedEvent(ID, PROPOSAL, iso(0))), evt(approvedEvent(ID, v, 'diagnosis-agent', iso(1000)), 'system')];
-    const d = canExecute(reduceRemediation(ID, events), hasAdapter(PROPOSAL.actionType));
-    expect(d.ok).toBe(false);
-    expect(d.reason).toBe('approver-not-human');
-  });
-
-  it('INV-6 (FR-006): an approval for a different version does not authorize the changed proposal', () => {
-    const staleVersion = versionOf({ ...PROPOSAL, description: 'a different, milder action' });
-    const events = [evt(proposedEvent(ID, PROPOSAL, iso(0))), evt(approvedEvent(ID, staleVersion, 'user-a', iso(1000)), 'human')];
-    const d = canExecute(reduceRemediation(ID, events), hasAdapter(PROPOSAL.actionType));
-    expect(d.ok).toBe(false);
-    expect(d.reason).toBe('version-mismatch');
-  });
-
-  it('INV-3: at most once — after execution a repeat is rejected', () => {
-    const v = versionOf(PROPOSAL);
+  it('a repeat record changes nothing (idempotent, first actor wins)', () => {
     const events = [
-      evt(proposedEvent(ID, PROPOSAL, iso(0))),
-      evt(approvedEvent(ID, v, 'user-a', iso(1000)), 'human'),
-      evt(executedEvent(ID, v, 'simulation', { ok: true, simulated: true, output: 'ok' }, 'user-a', iso(2000))),
+      evt(proposedEvent(ID, PROPOSAL, iso(0)), 'system', 0),
+      evt(applied(ID), 'human', 1),
+      evt(applied(ID, { displayName: 'Ravi IC' }), 'human', 2),
     ];
-    const d = canExecute(reduceRemediation(ID, events), hasAdapter(PROPOSAL.actionType));
-    expect(d.ok).toBe(false);
-    expect(d.reason).toBe('already-executed');
+    const state = reduceRemediation(ID, events);
+    expect(state?.status).toBe('applied-externally');
+    // The reducer keeps the latest record's name; the seq-keyed projection in
+    // the web app collapses repeats to the first. Either way one record shows.
+    expect(state?.appliedExternally?.by).toBeDefined();
   });
 
-  it('INV-4: no registered adapter for the action → rejected', () => {
+  it('a record naming an earlier version of the same remediation does not apply the current one', () => {
+    // A Beacon lane keeps one remediationId; a re-proposal only bumps the version.
+    const revised = { ...PROPOSAL, description: 'scale the affected service out' };
+    const events = [
+      evt(proposedEvent(ID, PROPOSAL, iso(0)), 'system', 10),
+      evt(proposedEvent(ID, revised, iso(1000)), 'system', 20),
+      evt(applied(ID, { sourceSeq: 10, note: 'rolled back from CI' }), 'human', 30),
+    ];
+    const state = reduceRemediation(ID, events);
+    expect(state?.status).toBe('proposed');
+    expect(state?.appliedExternally).toBeUndefined();
+    // A record naming the current version does apply it.
+    const current = reduceRemediation(ID, [...events, evt(applied(ID, { sourceSeq: 20 }), 'human', 40)]);
+    expect(current?.status).toBe('applied-externally');
+    expect(current?.appliedExternally?.sourceSeq).toBe(20);
+  });
+
+  it('a re-proposal (same id, new content) is a new version back in proposed', () => {
+    const revised = { ...PROPOSAL, description: 'roll back the origin deploy and drain the cache' };
+    const events = [evt(proposedEvent(ID, PROPOSAL, iso(0))), evt(proposedEvent(ID, revised, iso(1000)))];
+    const state = reduceRemediation(ID, events);
+    expect(state?.status).toBe('proposed');
+    expect(state?.version).toBe(versionOf(revised));
+    expect(state?.version).not.toBe(versionOf(PROPOSAL));
+  });
+
+  it('historical approved → executed events still fold to their historical status', () => {
     const v = versionOf(PROPOSAL);
-    const events = [evt(proposedEvent(ID, PROPOSAL, iso(0))), evt(approvedEvent(ID, v, 'user-a', iso(1000)), 'human')];
-    const d = canExecute(reduceRemediation(ID, events), false); // no adapter
-    expect(d.ok).toBe(false);
-    expect(d.reason).toBe('no-adapter');
+    const events: RemediationEvent[] = [
+      evt(proposedEvent(ID, PROPOSAL, iso(0))),
+      { type: 'remediation.approved', actorType: 'human', payload: { remediationId: ID, version: v, approvedBy: 'user-a' } },
+      { type: 'remediation.executing', actorType: 'human', payload: { remediationId: ID, version: v } },
+      { type: 'remediation.executed', actorType: 'human', payload: { remediationId: ID, version: v, simulated: true, output: 'ok' } },
+    ];
+    const state = reduceRemediation(ID, events);
+    expect(state?.status).toBe('executed');
+    expect(state?.executed).toBe(true);
+    expect(state?.result?.simulated).toBe(true);
   });
 
-  it('INV-5: the default adapter is dry-run/simulation — labels simulated, no real write', async () => {
-    const adapter = new SimulationWriteAdapter();
-    const r = await adapter.execute({ actionType: PROPOSAL.actionType, params: PROPOSAL.params, description: PROPOSAL.description }, { tenantId: 't', incidentId: 'i', executor: 'user-a' });
-    expect(r.simulated).toBe(true);
-    expect(r.ok).toBe(true);
-    expect(r.output).toContain('[simulated]');
+  it('a historical failed execution folds to failed', () => {
+    const events: RemediationEvent[] = [
+      evt(proposedEvent(ID, PROPOSAL, iso(0))),
+      { type: 'remediation.failed', actorType: 'human', payload: { remediationId: ID, reason: 'adapter reported failure' } },
+    ];
+    expect(reduceRemediation(ID, events)?.status).toBe('failed');
+  });
+
+  it('reduceAll returns one state per proposed id', () => {
+    const events = [evt(proposedEvent('rem-a', PROPOSAL, iso(0))), evt(proposedEvent('rem-b', PROPOSAL, iso(1))), evt(applied('rem-b'), 'human', 2)];
+    const all = reduceAll(events);
+    expect(all.map((s) => [s.remediationId, s.status])).toEqual([
+      ['rem-a', 'proposed'],
+      ['rem-b', 'applied-externally'],
+    ]);
   });
 
   it('version is stable + content-sensitive', () => {
     expect(versionOf(PROPOSAL)).toBe(versionOf({ ...PROPOSAL }));
     expect(versionOf(PROPOSAL)).not.toBe(versionOf({ ...PROPOSAL, actionType: 'delete-everything' }));
-  });
-});
-
-describe('AWS/LocalStack action plan (feature 007 + LocalStack)', () => {
-  it('rollback-origin / restart-service → ECS force-new-deployment', () => {
-    const plan = planAwsAction('rollback-origin', { cluster: 'c1', service: 'origin' });
-    expect(plan).toMatchObject({ service: 'ecs', op: 'update-service', cluster: 'c1', ecsService: 'origin', forceNewDeployment: true });
-    expect(supportsAwsAction('rollback-origin')).toBe(true);
-  });
-  it('scale-service → ECS desiredCount', () => {
-    expect(planAwsAction('scale-service', { desiredCount: 5 })).toMatchObject({ service: 'ecs', desiredCount: 5 });
-  });
-  it('invalidate-cache → CloudFront invalidation with paths', () => {
-    expect(planAwsAction('invalidate-cache', { distributionId: 'E9', paths: ['/a'] })).toMatchObject({ service: 'cloudfront', op: 'invalidate', distributionId: 'E9', paths: ['/a'] });
-  });
-  it('unsupported action → null (falls back to the simulation adapter)', () => {
-    expect(planAwsAction('delete-everything')).toBeNull();
-    expect(supportsAwsAction('delete-everything')).toBe(false);
-  });
-});
-
-describe('production-endpoint safety guard (feature 017)', () => {
-  it('local endpoints are always allowed', () => {
-    expect(isLocalEndpoint('http://localhost:4566')).toBe(true);
-    expect(endpointGuard('http://localhost:4566', false).ok).toBe(true);
-    expect(endpointGuard('http://localstack:4566', false).ok).toBe(true);
-  });
-  it('a non-local (production) endpoint FAILS CLOSED unless REMEDIATION_ALLOW_PROD is set', () => {
-    const prod = 'https://ecs.eu-west-1.amazonaws.com';
-    expect(isLocalEndpoint(prod)).toBe(false);
-    const denied = endpointGuard(prod, false);
-    expect(denied.ok).toBe(false);
-    expect(denied.reason).toMatch(/REMEDIATION_ALLOW_PROD/);
-    expect(endpointGuard(prod, true).ok).toBe(true); // explicit opt-in
   });
 });

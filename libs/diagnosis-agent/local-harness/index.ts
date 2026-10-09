@@ -11,13 +11,29 @@ import type { Scenario } from '@landfall/simulation';
 
 import { bootstrap, CORE_API_BASE_URL, type Session } from './bootstrap';
 import { releaseLock } from './lock';
-import { runInvestigationCheck } from './checks/investigation';
-import { runDashboardWidgetsCheck, runDashboardLiveUpdateCheck } from './checks/dashboard';
+import { runDiscoveryCoverageCheck, runInvestigationCheck } from './checks/investigation';
+import { runDashboardWidgetsCheck, runDashboardLiveUpdateCheck, runCanvasV3WidgetsCheck, runWidgetWindowRequeryCheck } from './checks/dashboard';
 import { runChatReplyCheck } from './checks/chat';
+// specs/20260921-101054-war-room-chat-context (T025, US1): the run-progress row and
+// the confidence wire contract, both read off the completed timeline.
+import { runRunProgressCheck } from './checks/run-progress';
+import { runNoPercentageCheck } from './checks/no-percentage';
 import { joinAsInvestigator } from './mcp-investigator';
 import { runInvestigatorReadsFindingsCheck, runInvestigatorContributionVisibleCheck } from './checks/collaboration';
 import { runOrgMemorySequence } from './checks/org-memory';
+// specs/20260921-101054-war-room-chat-context (T058b, US4): the related-card
+// check, run after org-memory so the org already has at least one resolved
+// prior incident on the books.
+import { runRelatedCardCheck } from './checks/related-card';
+import { runArchitectureMapCheck } from './checks/architecture-map';
+// 20260906-204144-data-source-sdk (US6, T070): the fake-source path, under --with-fake-source.
+import { runSdkChecks } from './checks/sdk';
 import { formatLedger, writeReport, allPassed, type Check, type Run } from './report';
+
+/** 20260906-204144-data-source-sdk (T070): per-run switches from the command line. */
+interface RunOptions {
+  withFakeSource: boolean;
+}
 
 function flag(args: string[], name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`${name}=`));
@@ -77,13 +93,37 @@ async function materializeAndTrigger(
 }
 
 /** Run every check for one scenario against a fresh incident. */
-async function runScenarioChecks(session: Session, scenarioKey: string): Promise<Check[]> {
+async function runScenarioChecks(session: Session, scenarioKey: string, options: RunOptions): Promise<Check[]> {
   const { incidentId, scenario } = await materializeAndTrigger(session, scenarioKey);
   const checks: Check[] = [];
+
+  // 20260906-204144-data-source-sdk (US6, T070, SC-007): with the fake source connected,
+  // the SDK path runs on this incident before the investigation: discovery of both kinds,
+  // a range read, a widget shaped through the plugin's own adapters, and a joining agent's
+  // catalog read. Additive: every existing check below still runs against LocalStack.
+  if (options.withFakeSource) {
+    checks.push(...(await isolated('sdk-fake-source', () => runSdkChecks(session.accessToken, session.orgSlug, incidentId))));
+  }
 
   checks.push(
     ...(await isolated('investigation-concluded', () =>
       runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, scenarioKey),
+    )),
+  );
+
+  // specs/20260921-101054-war-room-chat-context (T025): an `agent.step` landed inside
+  // the run, and every hypothesis's confidence is a 0..1 number on the wire.
+  checks.push(
+    ...(await isolated('run-progress-row', () => runRunProgressCheck(session.accessToken, session.orgSlug, incidentId))),
+  );
+  checks.push(
+    ...(await isolated('no-percentage-rendered', () => runNoPercentageCheck(session.accessToken, session.orgSlug, incidentId))),
+  );
+
+  // 20260906-204144-data-source-sdk (T039, SC-001): on the completed timeline.
+  checks.push(
+    ...(await isolated('discovery-reaches-declared-kinds', () =>
+      runDiscoveryCoverageCheck(session.accessToken, session.orgSlug, incidentId),
     )),
   );
 
@@ -96,6 +136,18 @@ async function runScenarioChecks(session: Session, scenarioKey: string): Promise
     ...(await isolated('dashboard-live-update', () =>
       runDashboardLiveUpdateCheck(session.accessToken, session.orgSlug, incidentId),
     )),
+  );
+
+  // Feature 20260904-130050 (FR-028): only scenarios that expect a geo widget
+  // (today: cloudfront-5xx) carry the canvas-v3 expectation; every scenario gets
+  // the windowed re-query check because every query-backed widget must honor it.
+  if ((scenario.expectedWidgetKinds ?? []).includes('geo')) {
+    checks.push(
+      ...(await isolated('canvas-v3-widgets', () => runCanvasV3WidgetsCheck(session.accessToken, session.orgSlug, incidentId))),
+    );
+  }
+  checks.push(
+    ...(await isolated('widget-window-requery', () => runWidgetWindowRequeryCheck(session.accessToken, session.orgSlug, incidentId))),
   );
 
   checks.push(
@@ -138,15 +190,17 @@ async function main(): Promise<void> {
     throw new Error(`Unknown scenario "${requestedScenario}". Available: ${Object.keys(SCENARIOS).join(', ')}`);
   }
   const scenarioKeys = requestedScenario ? [requestedScenario] : Object.keys(SCENARIOS);
+  // 20260906-204144-data-source-sdk (T070): opt-in; core-api must run under LANDFALL_FAKE_SOURCE=1.
+  const options: RunOptions = { withFakeSource: args.includes('--with-fake-source') };
 
-  const session = await bootstrap();
+  const session = await bootstrap({ withFakeSource: options.withFakeSource });
   const runId = `run-${Date.now()}`;
   const startedAt = new Date().toISOString();
   const allChecks: Check[] = [];
 
   for (const scenarioKey of scenarioKeys) {
     process.stdout.write(`\n=== scenario: ${scenarioKey} ===\n`);
-    const checks = await runScenarioChecks(session, scenarioKey);
+    const checks = await runScenarioChecks(session, scenarioKey, options);
     allChecks.push(...checks);
     process.stdout.write(`${formatLedger(checks)}\n`);
   }
@@ -164,6 +218,35 @@ async function main(): Promise<void> {
   });
   allChecks.push(...orgMemoryChecks);
   process.stdout.write(`${formatLedger(orgMemoryChecks)}\n`);
+
+  // specs/20260921-101054-war-room-chat-context (T058b, US4): its own fresh
+  // investigation, same shape as the org-memory sequence above — by now the
+  // org has at least one resolved prior incident (org-memory's first run) for
+  // the retriever to have a real chance of matching against.
+  process.stdout.write(`\n=== related-card (db-pool-exhaustion) ===\n`);
+  const relatedCardChecks = await isolated('related-card-present', async () => {
+    const { incidentId } = await materializeAndTrigger(session, 'db-pool-exhaustion');
+    await runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, 'db-pool-exhaustion');
+    return runRelatedCardCheck(session.accessToken, session.orgSlug, incidentId);
+  });
+  allChecks.push(...relatedCardChecks);
+  process.stdout.write(`${formatLedger(relatedCardChecks)}\n`);
+
+  // specs/20260825-architecture-map (T035): its own dedicated section, same
+  // shape as the org-memory sequence above — a single fresh investigation is
+  // enough here (unlike org-memory's two-run need, nothing has to be learned
+  // from a first run before seeding).
+  process.stdout.write(`\n=== architecture map (T035) ===\n`);
+  const architectureMapChecks = await isolated('architecture-map-surfaced', () =>
+    runArchitectureMapCheck(session.accessToken, session.orgSlug, 'db-pool-exhaustion', async (key, orgSlug) => {
+      void orgSlug;
+      const { incidentId } = await materializeAndTrigger(session, key);
+      await runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, key);
+      return { incidentId };
+    }),
+  );
+  allChecks.push(...architectureMapChecks);
+  process.stdout.write(`${formatLedger(architectureMapChecks)}\n`);
 
   const run: Run = {
     runId,

@@ -13,10 +13,10 @@
 // SAME seq is a separate failure mode (two distinct logical writes, not a
 // retry) and is handled by the existing seq-conflict retry loop, now living
 // here instead of in EdgeService.
-import { Injectable, Logger, NotFoundException, OnModuleDestroy } from '@nestjs/common';
-import { Redis } from 'ioredis';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { Redis } from 'ioredis';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
-import { AppConfigService } from '@landfall/config';
+import { REDIS_CLIENT } from '@landfall/kv';
 import {
   ContextDriverConflictError,
   ContextDriverNotFoundError,
@@ -30,6 +30,7 @@ import {
 } from '@landfall/cxi';
 import { IncidentsService } from '../incidents/incidents.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { errorMessage } from '../common/error-message';
 
 const presenceKey = (tenantId: string, incidentId: string): string => `presence:${tenantId}:${incidentId}`;
 
@@ -58,13 +59,12 @@ function toDriverEvent(e: { seq?: number | bigint; type?: string; actorType?: st
 }
 
 @Injectable()
-export class PostgresContextDriver implements ContextDriver, OnModuleDestroy {
+export class PostgresContextDriver implements ContextDriver {
   readonly name = 'postgres';
   private readonly logger = new Logger(PostgresContextDriver.name);
-  private client?: Redis;
 
   constructor(
-    private readonly config: AppConfigService,
+    @Inject(REDIS_CLIENT) private readonly client: Redis | null,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly realtime: RealtimePublisher,
@@ -76,22 +76,20 @@ export class PostgresContextDriver implements ContextDriver, OnModuleDestroy {
 
   // ---- presence — near-verbatim extraction of room-state.port.ts's Redis code (research.md R4) ----
 
-  /** Lazy connection — see `SloBurnRateCache`'s identical rationale. */
+  /**
+   * The process's shared `REDIS_CLIENT` (pluggable-core T045). The RAW client
+   * rather than the `KeyValueStore` port because presence is a Redis HASH —
+   * one field per (human, agent) pair, written concurrently by every
+   * heartbeat — and the port has no hash operations; a get/modify/set of one
+   * JSON blob would lose concurrent heartbeats. `KV_STORE=memory` provides no
+   * client: presence then fails closed here, naming the selector, and the two
+   * best-effort callers below degrade exactly as they do on a Redis outage.
+   */
   private get redis(): Redis {
     if (!this.client) {
-      this.client = new Redis(this.config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
-      this.client.on('error', (e) => this.logger.warn(`postgres-context-driver redis error: ${e.message}`));
+      throw new Error('edge presence needs the shared Redis client, but KV_STORE=memory provides none');
     }
     return this.client;
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    if (!this.client) return;
-    try {
-      await this.client.quit();
-    } catch {
-      /* shutting down anyway */
-    }
   }
 
   /**
@@ -113,7 +111,7 @@ export class PostgresContextDriver implements ContextDriver, OnModuleDestroy {
       await this.redis.hset(presenceKey(scope.tenantId, scope.incidentId), presenceField(record.humanActorId, record.agentInstanceId), JSON.stringify(stored));
       await this.redis.expire(presenceKey(scope.tenantId, scope.incidentId), Math.max(24 * 60 * 60, Math.ceil(ttlMs / 1000)));
     } catch (e) {
-      this.logger.warn(`presence write failed for ${scope.incidentId}: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`presence write failed for ${scope.incidentId}: ${errorMessage(e)}`);
     }
   }
 
@@ -122,7 +120,7 @@ export class PostgresContextDriver implements ContextDriver, OnModuleDestroy {
     try {
       raw = await this.redis.hgetall(presenceKey(scope.tenantId, scope.incidentId));
     } catch (e) {
-      this.logger.warn(`presence read failed for ${scope.incidentId}, treating as unknown: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`presence read failed for ${scope.incidentId}, treating as unknown: ${errorMessage(e)}`);
       return [];
     }
     const now = Date.now();

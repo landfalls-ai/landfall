@@ -12,31 +12,40 @@
 // same directory (e.g. edge-context-frame-grpc-boot.integration-spec.ts)
 // rather than paying the cost of two full HTTP stacks for a claim that is
 // really about the storage layer, not routing.
+import type { Redis } from 'ioredis';
 import { startRedis, type StartedRedis } from '@landfall/testing';
+import { createRedisClient } from '../../src/kv/redis-client.provider';
 import { RedisThrottlerStorage } from '../../src/rate-limit/redis-throttler-storage';
 import type { AppConfigService } from '@landfall/config';
 
 jest.setTimeout(60_000);
 
-function makeConfig(redisUrl: string, nodeEnv = 'test'): AppConfigService {
-  return { redisUrl, nodeEnv } as unknown as AppConfigService;
+function makeConfig(nodeEnv = 'test'): AppConfigService {
+  return { nodeEnv } as unknown as AppConfigService;
 }
 
 describe('RedisThrottlerStorage — multi-instance (SC-005)', () => {
   let redis: StartedRedis;
+  // Two "replicas" — two processes — means two clients, one per instance,
+  // exactly the shape `REDIS_CLIENT` gives each process (pluggable-core R9).
+  let clientA: Redis;
+  let clientB: Redis;
 
   beforeAll(async () => {
     redis = await startRedis();
+    clientA = createRedisClient(redis.redisUrl);
+    clientB = createRedisClient(redis.redisUrl);
   });
 
   afterAll(async () => {
+    await Promise.allSettled([clientA?.quit(), clientB?.quit()]);
     await redis.stop();
   });
 
   it('enforces ONE combined budget across two instances sharing an explicit key prefix', async () => {
     const sharedPrefix = `sc005-${Date.now()}`;
-    const instanceA = new RedisThrottlerStorage(makeConfig(redis.redisUrl), sharedPrefix);
-    const instanceB = new RedisThrottlerStorage(makeConfig(redis.redisUrl), sharedPrefix);
+    const instanceA = new RedisThrottlerStorage(clientA, makeConfig(), sharedPrefix);
+    const instanceB = new RedisThrottlerStorage(clientB, makeConfig(), sharedPrefix);
 
     const limit = 5;
     const ttl = 60_000;
@@ -60,8 +69,8 @@ describe('RedisThrottlerStorage — multi-instance (SC-005)', () => {
   });
 
   it('two DEFAULT-constructed instances (no explicit prefix) do NOT share a budget under NODE_ENV=test', async () => {
-    const instanceA = new RedisThrottlerStorage(makeConfig(redis.redisUrl, 'test'));
-    const instanceB = new RedisThrottlerStorage(makeConfig(redis.redisUrl, 'test'));
+    const instanceA = new RedisThrottlerStorage(clientA, makeConfig('test'));
+    const instanceB = new RedisThrottlerStorage(clientB, makeConfig('test'));
 
     const recordA = await instanceA.increment('client-x', 60_000, 5, 0, 'default');
     const recordB = await instanceB.increment('client-x', 60_000, 5, 0, 'default');

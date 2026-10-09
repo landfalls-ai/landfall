@@ -25,7 +25,7 @@ export const GOLDEN_PATH_STEPS: readonly EventName[] = [
   'signup.completed',
   'org.created',
   'incident.created',
-  'agent_action.approved',
+  'remediation.applied_externally',
 ] as const;
 
 export interface StepTransition {

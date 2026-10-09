@@ -11,11 +11,19 @@
 //
 // Redis, not Postgres: high churn, a 10-minute lifetime, a natural TTL, and a
 // Redis outage failing sign-in CLOSED is the correct behaviour anyway.
+//
+// Pluggable-core T045: on the process's shared `REDIS_CLIENT` rather than a
+// private socket, and on the RAW client rather than the `KeyValueStore` port
+// because `redeem` is one atomic `GETDEL` — the port has no read-and-delete,
+// and a get-then-del pair is exactly the replay race this record exists to
+// close. Under `KV_STORE=memory` there is no client; both operations then
+// fail closed (503) naming the selector, never a silent in-process fallback.
 
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import Redis from 'ioredis';
-import { AppConfigService } from '@landfall/config';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '@landfall/kv';
+import { errorMessage } from '../common/error-message';
 
 /** How long a sign-in may take to complete. */
 export const SIGN_IN_STATE_TTL_SECONDS = 600;
@@ -46,19 +54,12 @@ export interface SignInState {
 @Injectable()
 export class SignInStateStore {
   private readonly logger = new Logger(SignInStateStore.name);
-  private client: Redis | undefined;
 
-  constructor(private readonly config: AppConfigService) {}
+  constructor(@Inject(REDIS_CLIENT) private readonly client: Redis | null) {}
 
   private redis(): Redis {
     if (!this.client) {
-      this.client = new Redis(this.config.redisUrl, {
-        maxRetriesPerRequest: 2,
-        lazyConnect: false,
-      });
-      this.client.on('error', (error) => {
-        this.logger.warn(`sign-in state store: ${error.message}`);
-      });
+      throw new Error('sign-in state store needs the shared Redis client, but KV_STORE=memory provides none');
     }
     return this.client;
   }
@@ -86,7 +87,7 @@ export class SignInStateStore {
       );
     } catch (error) {
       this.logger.error(
-        `could not write sign-in state: ${error instanceof Error ? error.message : String(error)}`,
+        `could not write sign-in state: ${errorMessage(error)}`,
       );
       throw new ServiceUnavailableException({ error: 'unavailable' });
     }
@@ -108,7 +109,7 @@ export class SignInStateStore {
       raw = await this.redis().getdel(KEY_PREFIX + handle);
     } catch (error) {
       this.logger.error(
-        `could not redeem sign-in state: ${error instanceof Error ? error.message : String(error)}`,
+        `could not redeem sign-in state: ${errorMessage(error)}`,
       );
       throw new ServiceUnavailableException({ error: 'unavailable' });
     }
@@ -118,9 +119,5 @@ export class SignInStateStore {
     } catch {
       return null;
     }
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    await this.client?.quit().catch(() => undefined);
   }
 }

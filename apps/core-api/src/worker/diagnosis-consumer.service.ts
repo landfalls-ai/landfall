@@ -1,9 +1,9 @@
 // diagnosis-consumer.service.ts — 20260825-service-extraction-roadmap US1:
 // the background worker's durable queue consumer for investigation runs
 // (contracts/diagnosis-job.md).
-import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { NatsEventBus, type DomainEvent } from '@landfall/events';
+import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { DIAGNOSIS_RUN_REQUESTED, type DiagnosisRunRequested } from '../diagnosis/diagnosis-launcher';
 import { DiagnosisService } from '../diagnosis/diagnosis.service';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -73,7 +73,7 @@ export class DiagnosisConsumerService implements OnModuleInit {
 
   constructor(
     private readonly config: AppConfigService,
-    private readonly bus: NatsEventBus,
+    @Inject(EVENT_BUS) private readonly bus: EventBus,
     private readonly diagnosis: DiagnosisService,
     private readonly incidents: IncidentsService,
   ) {}
@@ -127,7 +127,7 @@ export class DiagnosisConsumerService implements OnModuleInit {
         );
         return;
       }
-      await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy);
+      await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy, job.focus ? { focus: job.focus } : {});
       ack();
       this.logger.log(`run finished for incident ${job.incidentId} (org ${job.slug})`);
     } catch (e) {
@@ -136,7 +136,7 @@ export class DiagnosisConsumerService implements OnModuleInit {
           const recovered = await this.diagnosis.recoverAbandonedRun(job.slug, job.incidentId, staleAfterMs);
           if (recovered) {
             try {
-              await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy);
+              await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy, job.focus ? { focus: job.focus } : {});
             } catch (again) {
               if (!(again instanceof ConflictException)) {
                 // Non-conflict = the CLAIM infra failed post-recovery

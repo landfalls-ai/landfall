@@ -272,7 +272,7 @@ describe('OrgSignInService — an unknown slug is indistinguishable (SC-011)', (
     const b = JSON.stringify(await unknown.service.methodsFor('no-such-org-9f2c'));
 
     expect(b).toBe(a);
-    expect(b).toBe('{"methods":[{"kind":"password"}]}');
+    expect(b).toBe('{"methods":[{"kind":"password"}],"federationAvailable":true}');
   });
 
   it('does the SAME AMOUNT OF WORK — same query count, order and shape', async () => {
@@ -310,6 +310,7 @@ describe('OrgSignInService — an unknown slug is indistinguishable (SC-011)', (
     const { service } = harness({});
     await expect(service.methodsFor('whatever')).resolves.toEqual({
       methods: [{ kind: 'password' }],
+      federationAvailable: true,
     });
   });
 });
@@ -337,7 +338,7 @@ describe('OrgSignInService — fail closed (SC-003, FR-003)', () => {
     });
 
     // ...and nowhere the caller can see it.
-    expect(JSON.stringify(view)).toBe('{"methods":[]}');
+    expect(JSON.stringify(view)).toBe('{"methods":[],"federationAvailable":true}');
     errors.mockRestore();
   });
 });

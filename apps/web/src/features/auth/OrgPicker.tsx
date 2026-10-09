@@ -25,7 +25,7 @@
 // precedence is enforced in `OnboardingFlow`, not here.
 
 import React, { useState } from 'react';
-import { Button } from '../../ds';
+import { Button } from '@landfall/warroom-ui';
 import { forgetOrg, listRecalledOrgs, type RecalledOrg } from './orgRecall';
 
 /**

@@ -9,7 +9,7 @@
 // the port actually invoked — the mock's received `source` argument, not the
 // return shape, because the bug this feature fixes was a call that looked right
 // and went somewhere else.
-import { PluginRegistry, type ConnectedPlugin, type RawResult, type TenantContext } from '@landfall/signals';
+import { FakeSourcePlugin as FakeKindSource, PluginRegistry, type ConnectedPlugin, type RawResult, type SourceKind, type SourcePlugin, type TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
 import { FakeSourcePlugin } from '../signals/test-fixtures/fake-plugin';
 import { buildLiveScope, buildLiveDataPorts } from './live-data';
@@ -17,24 +17,28 @@ import { buildLiveScope, buildLiveDataPorts } from './live-data';
 const TENANT: TenantContext = { tenantId: 'tenant-acme', actorId: 'diagnosis-agent' };
 const INCIDENT_ID = 'inc-cf-5xx-001';
 
-/** An operation descriptor with the advisory fields the registry always carries. */
-const op = (operation: string) => ({ operation, description: `${operation} (test)`, params: {} });
+/** An operation descriptor with the advisory fields the registry always carries
+ * (20260906-204144-data-source-sdk: `kind` is required on every descriptor). */
+const op = (operation: string, kind: SourceKind = 'metrics') => ({ operation, kind, description: `${operation} (test)`, params: {} });
 
 /** The CloudWatch connection as the registry reports it (feature 002 shape). */
 const CLOUDWATCH: ConnectedPlugin = {
   source: 'cloudwatch',
-  operations: [op('getMetricStatistics'), op('filterLogEvents')],
+  operations: [op('getMetricStatistics'), op('filterLogEvents', 'logs')],
+  kinds: ['metrics', 'logs'],
 };
 
 /** The Datadog connection — a different source with its OWN operation vocabulary. */
 const DATADOG: ConnectedPlugin = {
   source: 'datadog',
-  operations: [op('queryMetrics'), op('listLogs')],
+  operations: [op('queryMetrics'), op('listLogs', 'logs')],
+  kinds: ['metrics', 'logs'],
 };
 
 interface SignalsDouble {
   service: SignalsService;
   listPlugins: jest.Mock<Promise<ConnectedPlugin[]>, [string]>;
+  incidentCatalog: jest.Mock<Promise<ConnectedPlugin[]>, [string, string]>;
   invoke: jest.Mock<
     Promise<RawResult>,
     [string, string, Record<string, unknown>, TenantContext, (string | undefined)?]
@@ -42,7 +46,7 @@ interface SignalsDouble {
 }
 
 /**
- * A `SignalsService` stand-in exposing only the two methods the live ports use.
+ * A `SignalsService` stand-in exposing only the methods the live ports use.
  * Cast rather than mocked wholesale so a change to either signature breaks this
  * file at compile time instead of silently passing against a stale shape.
  */
@@ -63,7 +67,10 @@ function signalsDouble(plugins: ConnectedPlugin[], raw: unknown = { ok: true }):
       raw,
     }),
   );
-  return { service: { listPlugins, invoke } as unknown as SignalsService, listPlugins, invoke };
+  // The room's catalog (`incidentCatalog`) is the organization's listing narrowed by what the room
+  // attached; this double has no room, so it is the listing itself.
+  const incidentCatalog = jest.fn(async (tenantId: string, _incidentId: string) => listPlugins(tenantId));
+  return { service: { listPlugins, incidentCatalog, invoke } as unknown as SignalsService, listPlugins, incidentCatalog, invoke };
 }
 
 /** The operation names one capability advertises. */
@@ -90,13 +97,26 @@ describe('buildLiveScope — the run scope is a per-source capability catalog de
     expect(signals.listPlugins).toHaveBeenCalledWith(TENANT.tenantId);
   });
 
+  // Found on production 2026-10-04: a room scoped to one cluster and one database still sent Beacon to
+  // every connection the organization had (a GitHub code search then overflowed the model's context).
+  it('(a.0) in a room, the scope is the room\'s catalog: what the room attached narrows what Beacon is offered', async () => {
+    const signals = signalsDouble([DATADOG, CLOUDWATCH]);
+    signals.incidentCatalog.mockResolvedValueOnce([DATADOG]);
+
+    const scope = await buildLiveScope(signals.service, TENANT, INCIDENT_ID);
+
+    expect(signals.incidentCatalog).toHaveBeenCalledWith(TENANT.tenantId, INCIDENT_ID);
+    expect(sourcesOf(scope)).toEqual(['datadog']);
+  });
+
   it('(a.i — 079 FR-002) descriptor docs ride the capability VERBATIM (description + params)', async () => {
     const descriptor = {
       operation: 'query',
+      kind: 'logs' as const,
       description: 'Coralogix DataPrime/Lucene query — run a query against Coralogix log data.',
       params: { query: 'DataPrime or Lucene query string', syntax: "optional: 'dataprime' | 'lucene'" },
     };
-    const signals = signalsDouble([{ source: 'coralogix', operations: [descriptor] }]);
+    const signals = signalsDouble([{ source: 'coralogix', operations: [descriptor], kinds: ['logs'] }]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
 
@@ -151,7 +171,7 @@ describe('buildLiveScope — the run scope is a per-source capability catalog de
     // Same organization, but the plugin advertises only one of the two reads. The
     // scenario still resolves — that is what "additive bootstrap" has to mean, or
     // the canonical path breaks the first time a plugin's listing changes.
-    const signals = signalsDouble([{ source: 'cloudwatch', operations: [op('getMetricStatistics')] }]);
+    const signals = signalsDouble([{ source: 'cloudwatch', operations: [op('getMetricStatistics')], kinds: ['metrics'] }]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
 
@@ -256,6 +276,7 @@ describe('discover port — a configured source answers with its OWN raw respons
 function registryBackedSignals(registry: PluginRegistry): SignalsService {
   return {
     listPlugins: async (_tenantId: string) => registry.list(),
+    incidentCatalog: async (_tenantId: string, _incidentId: string) => registry.list(),
     invoke: async (
       source: string,
       operation: string,
@@ -574,5 +595,100 @@ describe('query port — a read goes to the source it names, not to a hardcoded 
 
     expect(result).toEqual({ error: 'no such resource: cloudfront/typo' });
     expect(signals.invoke).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 20260906-204144-data-source-sdk (T034): the KIND-based discovery ports. The agent asks
+// for a source's canonical `metrics.list` / `logs.streams`; the port resolves the plugin
+// through `SignalsService.pluginFor`, checks the capability, and refuses with the kinds
+// the catalog declares when it is absent. The canonical call is audited through
+// `invokeCanonical` (asserted here by the mock receiving the envelope's native operation).
+// ---------------------------------------------------------------------------
+
+interface KindSignalsDouble {
+  service: SignalsService;
+  pluginFor: jest.Mock;
+  invokeCanonical: jest.Mock;
+}
+
+function kindSignalsDouble(plugins: ConnectedPlugin[], plugin: SourcePlugin | undefined, reason = 'not-configured: nope'): KindSignalsDouble {
+  const listPlugins = jest.fn(async (_tenantId: string) => plugins);
+  const pluginFor = jest.fn(async (_ctx: TenantContext, _source: string) => (plugin ? { plugin } : { reason }));
+  const invokeCanonical = jest.fn(
+    async (_source: string, _operation: string, _ctx: TenantContext, run: () => Promise<RawResult>, _incidentId?: string) => run(),
+  );
+  const incidentCatalog = jest.fn(async (tenantId: string, _incidentId: string) => listPlugins(tenantId));
+  return { service: { listPlugins, incidentCatalog, pluginFor, invokeCanonical } as unknown as SignalsService, pluginFor, invokeCanonical };
+}
+
+const FAKE: ConnectedPlugin = { source: 'fake', operations: new FakeKindSource().operations(), kinds: ['metrics', 'logs'] };
+
+describe('kind-based discovery ports (20260906-204144-data-source-sdk, T034)', () => {
+  it('metrics.list resolves the plugin, calls its canonical metrics.list and audits the native operation', async () => {
+    const signals = kindSignalsDouble([FAKE], new FakeKindSource({ seed: 'ports' }));
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const result = (await ports.metrics.list(null, { source: 'fake', match: 'latency', connection: 'c1' })) as RawResult;
+
+    // The plugin is resolved FOR THIS ROOM (demo sandbox, R2); the capability call and its audit keep the caller's context.
+    expect(signals.pluginFor).toHaveBeenCalledWith({ ...TENANT, connectionId: 'c1', incidentId: INCIDENT_ID }, 'fake');
+    expect(signals.invokeCanonical).toHaveBeenCalledWith('fake', 'metrics.list', { ...TENANT, connectionId: 'c1' }, expect.any(Function), INCIDENT_ID);
+    // The plugin picked its own native operation and the filter reached it in its vocabulary.
+    expect(result.operation).toBe('listMetrics');
+    expect(result.raw).toEqual({ status: 'success', data: ['fake_latency_ms'] });
+  });
+
+  it('logs.streams resolves the plugin and calls its canonical logs.streams with the prefix', async () => {
+    const signals = kindSignalsDouble([FAKE], new FakeKindSource({ seed: 'ports' }));
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const result = (await ports.logs.streams(null, { source: 'fake', prefix: 'edge' })) as RawResult;
+
+    expect(signals.pluginFor).toHaveBeenCalledWith({ ...TENANT, incidentId: INCIDENT_ID }, 'fake');
+    expect(result.operation).toBe('listStreams');
+    expect((result.raw as { streams: Array<{ name: string }> }).streams.map((s) => s.name)).toEqual(['edge-proxy']);
+  });
+
+  // specs/20261003-030000-mysql-signals: an involvement-gated source (a cluster, a MySQL agent's
+  // databases) is read only for its incident, so the plugin's own canonical call must carry it.
+  // Found live: Beacon's metrics.list on an involved cluster was refused as "names no incident".
+  it('hands the incident to the plugin on a canonical call, not only to the audit', async () => {
+    const seen: TenantContext[] = [];
+    const recording = new FakeKindSource({ seed: 'ctx' });
+    const original = recording.metrics.list.bind(recording.metrics);
+    recording.metrics.list = async (filter, ctx) => {
+      seen.push(ctx);
+      return original(filter, ctx);
+    };
+    const signals = kindSignalsDouble([FAKE], recording);
+    await buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID).metrics.list(null, { source: 'fake' });
+    expect(seen[0]?.incidentId).toBe(INCIDENT_ID);
+  });
+
+  it('refuses with kind-not-declared, naming the catalog kinds, when the plugin has no capability for the kind', async () => {
+    const changesOnly: SourcePlugin = {
+      source: 'github',
+      operations: () => [op('searchCode', 'changes'), op('listCommits', 'changes')],
+      invoke: async () => { throw new Error('never'); },
+    };
+    const signals = kindSignalsDouble([{ source: 'github', operations: changesOnly.operations(), kinds: ['changes'] }], changesOnly);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    expect(await ports.metrics.list(null, { source: 'github' })).toEqual({ error: 'kind-not-declared: github declares changes (no canonical metrics capability)' });
+    expect(await ports.logs.streams(null, { source: 'github' })).toEqual({ error: 'kind-not-declared: github declares changes (no canonical logs capability)' });
+    expect(signals.invokeCanonical).not.toHaveBeenCalled();
+  });
+
+  it('refuses an UNCONFIGURED source before resolving any plugin, and passes a resolver refusal through', async () => {
+    const unconfigured = kindSignalsDouble([FAKE], new FakeKindSource());
+    const ports = buildLiveDataPorts(unconfigured.service, TENANT, INCIDENT_ID);
+    expect(await ports.metrics.list(null, { source: 'datadog' })).toEqual({ error: 'not-configured: this organization has no "datadog" connection' });
+    expect(unconfigured.pluginFor).not.toHaveBeenCalled();
+
+    const refused = kindSignalsDouble([FAKE], undefined, 'invalid-config: fake connection is unusable');
+    const refusedPorts = buildLiveDataPorts(refused.service, TENANT, INCIDENT_ID);
+    expect(await refusedPorts.logs.streams(null, { source: 'fake' })).toEqual({ error: 'invalid-config: fake connection is unusable' });
+    expect(refused.invokeCanonical).not.toHaveBeenCalled();
   });
 });

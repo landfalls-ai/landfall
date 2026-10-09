@@ -36,10 +36,11 @@ const NEXT_STEP_HINTS: Record<string, string> = {
     'order: whether the workspace/dashboard entry point is reachable, the first-run guided demo ' +
     'gate (feature 036), recent changes to incident creation, and whether the org dashboard is ' +
     'surfacing a clear "start" affordance.',
-  'incident.created>agent_action.approved':
-    'Incidents are being created but no agent-proposed action is being approved. Check, in order: ' +
-    'whether the diagnosis agent is starting and proposing anything at all, recent changes to the ' +
-    'approval UI, and whether approvals are erroring silently.',
+  'incident.created>remediation.applied_externally':
+    'Incidents are being created but no suggested remediation is being recorded as applied. Check, in order: ' +
+    'whether Beacon or any agent in the room is suggesting anything at all, recent changes to the ' +
+    'canvas Suggestions section and the chat suggestion rows (their "Record as applied" form), and ' +
+    'whether the applied-externally append is being refused (a 400 names a record whose sourceSeq is not a suggestion).',
 };
 
 function suggestedNextStep(result: DetectResult): string {

@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "outDir": "../../dist/out-tsc",
+    "noEmit": true
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "electron.vite.config.ts",
+    // The panel renders `@landfall/warroom-ui`, which imports `.svg`/`.css`
+    // assets. Those need an AMBIENT declaration in the program, and the lib
+    // already ships one — pulled in here rather than copied, because two
+    // declarations of `*.svg` in one workspace are two things to drift. The lib
+    // cannot rely on `vite/client` for it: it is consumed by two hosts with two
+    // separate Vite builds (see that file's own header).
+    "../../libs/warroom-ui/src/assets.d.ts",
+    "../../libs/org-ui/src/assets.d.ts"
+  ]
+}

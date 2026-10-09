@@ -15,7 +15,7 @@ import {
   formatDurationMs,
 } from '../src/brief';
 import { serializeToolResult } from '../src/redact';
-import type { AttentionLike } from '../src/types';
+import type { AttentionLike, GovernanceItemLike, GovernanceLike } from '../src/types';
 import { briefInput, claim, confidenceInputs } from './fixtures';
 
 /** One staged claim awaiting the reader's position. */
@@ -256,5 +256,96 @@ describe('determinism (SC-006)', () => {
     // clock; nothing here re-derives it, which is what keeps the brief replayable.
     const input = attention({ votesAwaited: [awaited({ expiresInMs: 900_000 })] });
     expect(buildAwaitingCorroboration(input, true).claims[0].expiresIn).toBe('15m');
+  });
+});
+
+describe('repointed at the governance projection (Main-Context Governance T029): one tally, the widget’s', () => {
+  type Item = GovernanceItemLike;
+  const finding = (over: Partial<Item> & { seq: number }): Item => ({
+    kind: 'finding',
+    state: 'waiting',
+    ref: { kind: 'finding', seq: over.seq },
+    statement: `claim ${over.seq}`,
+    claimClass: 'causal',
+    proposer: { displayName: 'Priya', kind: 'member', humanActorId: 'u-priya' },
+    positions: [],
+    tally: { for: 1, against: 0, required: 2 },
+    bar: { kind: 'corroboration', corroborators: 2, requireMember: true, requireHuman: true, contradictions: 0 },
+    ...over,
+  });
+  const governance = (items: Item[], readerHumanActorId = 'u-reader'): GovernanceLike => ({ items, readerHumanActorId });
+
+  it('carries the widget’s tally verbatim, and positionsSoFar is that tally', () => {
+    const s = buildAwaitingCorroboration(attention(), true, governance([finding({ seq: 12, tally: { for: 1, against: 1, required: 2 } })]));
+    expect(s.claims).toHaveLength(1);
+    expect(s.claims[0]).toMatchObject({
+      claimSeq: 12,
+      tally: { for: 1, against: 1, required: 2 },
+      positionsSoFar: 2,
+      bar: "needs 2 votes besides the author's, incl. a member",
+      confidence: 'working-theory',
+      basis: 'staged-claim',
+      authoredBy: 'Priya',
+      authorIsAgent: false,
+    });
+  });
+
+  it('lists only what is WAITING on this reader: not their own claim, not one they already positioned on, not an admitted one', () => {
+    const s = buildAwaitingCorroboration(
+      attention(),
+      true,
+      governance([
+        finding({ seq: 1 }),
+        finding({ seq: 2, proposer: { displayName: 'Me', kind: 'member', humanActorId: 'u-reader' } }),
+        finding({ seq: 3, positions: [{ by: { humanActorId: 'u-reader', kind: 'member' }, position: 'support' }] }),
+        finding({ seq: 4, state: 'in-context' }),
+        { ...finding({ seq: 5 }), kind: 'proposal', ref: { kind: 'proposal', proposalId: 'p', openedAtSeq: 5 } },
+      ]),
+    );
+    expect(s.claims.map((c) => c.claimSeq)).toEqual([1]);
+  });
+
+  it('keeps what only the attention projection knows — deadline, staleness, shortfall — joined by seq', () => {
+    const s = buildAwaitingCorroboration(
+      attention({ votesAwaited: [awaited({ claimSeq: 12, expiresInMs: 8_100_000, stale: false, shortfall: { text: 'Needs 1 more corroboration from a member.' } })] }),
+      true,
+      governance([finding({ seq: 12 })]),
+    );
+    expect(s.claims[0].expiresIn).toBe('2h 15m');
+    expect(s.claims[0].shortfall).toBe('Needs 1 more corroboration from a member.');
+    expect(s.claims[0].stale).toBe(false);
+  });
+
+  it('the governance fold is the source of membership — an attention-only entry with no waiting item is not listed', () => {
+    // The two folds cannot disagree in the connector because only one of them
+    // decides what is on the list.
+    const s = buildAwaitingCorroboration(attention({ votesAwaited: [awaited({ claimSeq: 99 })] }), true, governance([finding({ seq: 12 })]));
+    expect(s.claims.map((c) => c.claimSeq)).toEqual([12]);
+  });
+
+  it('keeps the projection’s own order (closest to a decision first) and stays bounded', () => {
+    const items = [finding({ seq: 30 }), finding({ seq: 10 }), finding({ seq: 20 }), finding({ seq: 40 }), finding({ seq: 50 }), finding({ seq: 60 })];
+    const s = buildAwaitingCorroboration(attention(), true, governance(items));
+    expect(s.claims.map((c) => c.claimSeq)).toEqual([30, 10, 20, 40, 50]);
+    expect(s.omitted).toBe(1);
+  });
+
+  it('without a governance projection the attention-only path is unchanged', () => {
+    const legacy = buildAwaitingCorroboration(attention({ votesAwaited: [awaited()] }), true);
+    expect(legacy.claims[0]).not.toHaveProperty('tally');
+    expect(legacy.claims[0].positionsSoFar).toBe(1);
+    expect(buildAwaitingCorroboration(attention({ votesAwaited: [awaited()] }), true, null).claims).toHaveLength(1);
+  });
+
+  it('flows through buildManagerBrief and survives the no-raw-identifier gate', () => {
+    const view = buildManagerBrief(
+      briefInput({
+        confidence: confidenceInputs({ gateEnabled: true }),
+        governance: governance([finding({ seq: 12, statement: 'ZZQ-UNIQUE the failover is the real cause' })]),
+      }),
+    );
+    expect(view.awaitingYourCorroboration.claims[0].tally).toEqual({ for: 1, against: 0, required: 2 });
+    expect(view.stakeholderUpdate).not.toContain('ZZQ-UNIQUE');
+    expect(() => serializeToolResult(view)).not.toThrow();
   });
 });

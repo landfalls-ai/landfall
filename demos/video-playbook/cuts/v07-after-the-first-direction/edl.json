@@ -1,0 +1,38 @@
+{
+ "id": "v07-after-the-first-direction",
+ "voice": "af_heart",
+ "posterAt": 26.0,
+ "posterNote": "QA: build_video.py ignores posterAt and always takes the poster at 8 s, which is the hook slide with its AI SRE box. The entry forbids AI SRE in the thumbnail. After any rebuild, take the poster again: ffmpeg -v error -y -ss 26.0 -i <final mp4> -frames:v 1 <final>.poster.png (the Codex story with its label).",
+ "segments": [
+  {"kind": "slide", "html": "slides/v07-hook.html", "dur": 12.15,
+   "vo": [{"at": 0.5, "text": "Your AI SRE hands you the first direction. Then the incident splits across Slack, Teams, Zoom, DMs, and every responder's own agent. Who checks their claims?"}]},
+  {"kind": "footage", "stream": "bj3", "from": "22:08:30.5", "to": "22:08:37.125", "speed": 1.0,
+   "crop": [330, 0, 1582, 890],
+   "vo": [{"at": 0.5, "text": "Keep your AI SRE. Landfall is the neutral room for what comes after."}]},
+  {"kind": "footage", "stream": "bj3", "from": "22:08:48.0", "to": "22:08:51.4", "speed": 1.0,
+   "crop": [340, 1106, 960, 540],
+   "overlays": [
+    {"type": "box", "x": 560, "y": 144, "w": 388, "h": 58, "color": "#3ddbd9", "from": 0.3},
+    {"type": "box", "x": 494, "y": 306, "w": 542, "h": 66, "color": "#3ddbd9", "from": 1.3},
+    {"type": "label", "text": "Claude Code's finding, confirmed by the other seat", "x": 1060, "y": 321, "from": 1.3}
+   ]},
+  {"kind": "footage", "stream": "bj3", "from": "22:09:01.0", "to": "22:09:07.3", "speed": 1.0,
+   "crop": [340, 1166, 960, 540],
+   "vo": [{"at": -2.9, "text": "Here, two seats. One ran Claude Code. The other ran Codex. Each agent's finding waited until the other seat confirmed it."}],
+   "overlays": [
+    {"type": "box", "x": 563, "y": 146, "w": 384, "h": 58, "color": "#a6c8ff", "from": 0.3},
+    {"type": "box", "x": 494, "y": 308, "w": 434, "h": 66, "color": "#a6c8ff", "from": 2.6},
+    {"type": "label", "text": "Codex's finding, confirmed by the other seat", "x": 952, "y": 323, "from": 2.6}
+   ]},
+  {"kind": "footage", "stream": "bj3", "from": "22:09:07.3", "to": "22:09:18.15", "speed": 1.0,
+   "crop": [344, 1020, 1500, 844],
+   "vo": [{"at": 0.5, "text": "One rule for every responder's agent, whatever the vendor: its findings reach other people's agents only once accepted into the shared context."}],
+   "overlays": [
+    {"type": "box", "x": 304, "y": 477, "w": 526, "h": 44, "color": "#3ddbd9", "from": 0.6},
+    {"type": "box", "x": 304, "y": 529, "w": 880, "h": 44, "color": "#3ddbd9", "from": 5.4},
+    {"type": "label", "text": "Then it reached both agents", "x": 1204, "y": 533, "from": 5.4}
+   ]},
+  {"kind": "slide", "html": "slides/v07-end.html", "dur": 7.5,
+   "vo": [{"at": 0.5, "text": "Landfall. The shared context layer for live incidents."}]}
+ ]
+}

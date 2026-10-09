@@ -28,8 +28,10 @@ function grep(dirs: string[], pattern: RegExp): Array<{ file: string; line: stri
       const text = readFileSync(file, 'utf8');
       for (const line of text.split('\n')) {
         const trimmed = line.trim();
-        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue;
-        if (pattern.test(line)) hits.push({ file: file.slice(REPO_ROOT.length + 1), line: trimmed });
+        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*'))
+          continue;
+        if (pattern.test(line))
+          hits.push({ file: file.slice(REPO_ROOT.length + 1), line: trimmed });
       }
     }
   }
@@ -54,12 +56,18 @@ const APP_DIRS = ['apps/core-api/src', 'libs/voice/src'];
 
 describe('SC-007 — no presigned URL, public object, or bucket-policy call anywhere in the feature', () => {
   it('references no S3 presigning API', () => {
-    const hits = grep(RECORDING_DIRS, /getSignedUrl|S3RequestPresigner|createPresignedPost|@aws-sdk\/s3-request-presigner/);
+    const hits = grep(
+      RECORDING_DIRS,
+      /getSignedUrl|S3RequestPresigner|createPresignedPost|@aws-sdk\/s3-request-presigner/,
+    );
     expect(hits).toEqual([]);
   });
 
   it('sets no object ACL and touches no bucket policy or lifecycle configuration', () => {
-    const hits = grep(RECORDING_DIRS, /PutBucketPolicyCommand|PutBucketLifecycleConfigurationCommand|PutBucketAclCommand|ACL\s*:/);
+    const hits = grep(
+      RECORDING_DIRS,
+      /PutBucketPolicyCommand|PutBucketLifecycleConfigurationCommand|PutBucketAclCommand|ACL\s*:/,
+    );
     expect(hits).toEqual([]);
   });
 
@@ -95,31 +103,64 @@ describe('SC-011 — exactly one ObjectStore binding exists across the applicati
   });
 
   it('no real media/STT credential env var is read anywhere in the recording path', () => {
-    const hits = grep(RECORDING_DIRS, /process\.env\.(DEEPGRAM_|ASSEMBLYAI_|AWS_TRANSCRIBE_|GOOGLE_SPEECH_|OPENAI_API_KEY|LIVEKIT_)/);
+    const hits = grep(
+      RECORDING_DIRS,
+      /process\.env\.(DEEPGRAM_|ASSEMBLYAI_|AWS_TRANSCRIBE_|GOOGLE_SPEECH_|OPENAI_API_KEY|LIVEKIT_)/,
+    );
     expect(hits).toEqual([]);
   });
 
-  it('imports no real STT/media provider SDK anywhere in the app or the voice lib', () => {
-    const hits = grep(APP_DIRS, /from\s+['"](@aws-sdk\/client-transcribe|@deepgram\/sdk|assemblyai|@google-cloud\/speech|openai|livekit-server-sdk)['"]/);
-    expect(hits).toEqual([]);
+  it('imports no real STT/media provider SDK anywhere in the app or the voice lib, except the media/egress adapters behind their ports', () => {
+    // 2026-09-14 (real voice adapters): the SFU token signer is the ONE place
+    // a media SDK may be imported, and it is chosen by VOICE_MEDIA_PROVIDER,
+    // never by a credential's presence; the default stays the simulated
+    // adapter. The speech engine deliberately has no SDK at all (a multipart
+    // POST over fetch), so the STT half of this list stays absolute.
+    // 2026-09-19 (all-participants recording): a second file joins the
+    // allow-list — livekit-egress.adapter.ts, the ONE place the recording
+    // path may import the same SDK, behind the EgressAdapter port
+    // (libs/voice/src/egress.ts), same "chosen by config" rule.
+    const hits = grep(
+      APP_DIRS,
+      /from\s+['"](@aws-sdk\/client-transcribe|@deepgram\/sdk|assemblyai|@google-cloud\/speech|openai|livekit-server-sdk)['"]/,
+    );
+    expect(hits.map((h) => h.file).sort()).toEqual([
+      'apps/core-api/src/voice/livekit-egress.adapter.ts',
+      'apps/core-api/src/voice/livekit-media.adapter.ts',
+    ]);
   });
 });
 
 describe('GR-001 — audio bytes are DATA: never interpreted, transcribed, or reaching an agent/STT path', () => {
   it('recording.ts performs no interpretation of chunk bytes beyond size/type/key derivation', () => {
     const source = readFileSync(resolve(REPO_ROOT, 'libs/voice/src/recording.ts'), 'utf8');
-    expect(source).not.toMatch(/anthropic|Anthropic|from\s+['"](@anthropic-ai|axios|node-fetch|undici)/);
+    expect(source).not.toMatch(
+      /anthropic|Anthropic|from\s+['"](@anthropic-ai|axios|node-fetch|undici)/,
+    );
     expect(source).not.toMatch(/\bfetch\s*\(/);
   });
 
+  // 2026-09-14: audio now reaches ONE consumer, the `AudioSttAdapter` port,
+  // through `VoiceService.transcribeRecording` — a member's explicit request,
+  // never a side effect of capture — and still never an agent path. The
+  // text-utterance ports below keep their rule.
   it('no decoded audio buffer/chunk variable is passed to an SttAdapter, StreamingSttAdapter, or an agent service', () => {
-    const hits = grep(RECORDING_DIRS, /\b(SttAdapter|StreamingSttAdapter|DiagnosisAgent|ChatReaction)\b[^\n]*\b(bytes|dataBase64)\b/);
+    const hits = grep(
+      RECORDING_DIRS,
+      /\b(SttAdapter|StreamingSttAdapter|DiagnosisAgent|ChatReaction)\b[^\n]*\b(bytes|dataBase64)\b/,
+    );
     expect(hits).toEqual([]);
   });
 
   it('the new capture/retention services never assign a value to VoiceProvenance.recordingKey (the hook stays unpopulated by this feature)', () => {
-    const newFiles = new Set(['voice-recording.service.ts', 'voice-retention.service.ts', 'recording.ts']);
-    const hits = grep(RECORDING_DIRS, /recordingKey\s*:/).filter((h) => newFiles.has(h.file.split('/').pop() ?? ''));
+    const newFiles = new Set([
+      'voice-recording.service.ts',
+      'voice-retention.service.ts',
+      'recording.ts',
+    ]);
+    const hits = grep(RECORDING_DIRS, /recordingKey\s*:/).filter((h) =>
+      newFiles.has(h.file.split('/').pop() ?? ''),
+    );
     expect(hits).toEqual([]);
   });
 });

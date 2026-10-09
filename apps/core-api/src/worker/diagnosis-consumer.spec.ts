@@ -72,7 +72,7 @@ describe('DiagnosisConsumerService.onJob — ack discipline', () => {
     const { svc, executeRun } = makeService({ timeline: [] });
     const ack = jest.fn();
     await svc.onJob(jobEvent(), ack);
-    expect(executeRun).toHaveBeenCalledWith('org', 'i1', 'test');
+    expect(executeRun).toHaveBeenCalledWith('org', 'i1', 'test', {});
     expect(ack).toHaveBeenCalledTimes(1);
   });
 

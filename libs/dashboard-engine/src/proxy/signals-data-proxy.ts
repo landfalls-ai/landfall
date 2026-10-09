@@ -9,20 +9,23 @@
 // `cloudfront/5xxErrorRate`) into the concrete provider params a live source
 // actually needs (CloudWatch Namespace/MetricName/Dimensions/window). Without it
 // the module can only pass `{resource}`, which real CloudWatch cannot answer — so
-// an agent-built widget never resolves live data. For a `metric` mapping the
-// returned Datapoints are normalized (statistic → `Value`, sorted by time) so the
-// host's numeric extraction + transform work unchanged. A resource the hook does
-// not recognize (or no hook) passes through exactly as before.
+// an agent-built widget never resolves live data. A resource the hook does not
+// recognize (or no hook) passes through exactly as before.
+//
+// 20260906-204144-data-source-sdk (research R3): the proxy no longer rewrites a
+// metric answer (it used to normalize CloudWatch statistics to `{Value}`); the
+// payload passes through raw and the source's own `toSeries` shapes it host-side.
+// `ResolvedResource.kind` is the `SourceKind` vocabulary and serves provenance only.
 
-import type { PluginRegistry } from '@landfall/signals';
+import { applyWindow, windowDescriptorFor, type PluginRegistry, type SourceKind } from '@landfall/signals';
 import type { CallerContext, DataProxy, Invocation, RawData } from '../ports/ports';
 
 /** How the host maps a scope-resource key to a concrete live provider call. */
 export interface ResolvedResource {
   operation: string;
   params: Record<string, unknown>;
-  /** `metric` → normalize Datapoints to `{Value}` sorted by time; `log` → pass raw. */
-  kind: 'metric' | 'log';
+  /** Which kind of read this is (`metrics`, `logs`, ...); provenance only, the raw passes through untouched. */
+  kind: SourceKind;
 }
 
 export type ResourceResolver = (invocation: Invocation) => ResolvedResource | null;
@@ -36,7 +39,14 @@ export class SignalsDataProxy implements DataProxy {
   async fetch(ctx: CallerContext, invocation: Invocation): Promise<RawData> {
     const mapped = this.resolveResource?.(invocation) ?? null;
     const operation = mapped?.operation ?? invocation.operation;
-    const params = mapped?.params ?? invocation.params;
+    // 20260904-130050: the host's window OVERWRITES the provider's time params on the
+    // generic route (the canonical resolver already read `invocation.window`); it is
+    // applied here, after the resource key is stripped, so a module can never widen
+    // a read past what the viewer chose. `resource` is a scope key, not a provider
+    // param: it is dropped before the SDK sees the params.
+    const { resource: _resource, ...rest } = invocation.params as { resource?: unknown } & Record<string, unknown>;
+    void _resource;
+    const params = mapped?.params ?? (invocation.window ? applyWindow(windowDescriptorFor(invocation.source, operation), rest, invocation.window) : rest);
 
     const res = (await this.registry.invoke(
       invocation.source,
@@ -51,20 +61,10 @@ export class SignalsDataProxy implements DataProxy {
         tenantId: ctx.tenantId,
         actorId: ctx.actorId,
         ...(ctx.connectionId ? { connectionId: ctx.connectionId } : {}),
+        ...(ctx.accountId ? { accountId: ctx.accountId } : {}),
+        ...(ctx.incidentId ? { incidentId: ctx.incidentId } : {}),
       },
     )) as RawData;
-
-    if (mapped?.kind === 'metric') {
-      const raw = res.raw as { Datapoints?: Array<Record<string, unknown>> } | undefined;
-      const points = (raw?.Datapoints ?? [])
-        .slice()
-        .sort((a, b) => String(a.Timestamp ?? '').localeCompare(String(b.Timestamp ?? '')))
-        .map((d) => ({
-          Timestamp: d.Timestamp,
-          Value: Number(d.Average ?? d.Sum ?? d.Maximum ?? d.Minimum ?? d.Value ?? 0),
-        }));
-      return { ...res, raw: { Datapoints: points } };
-    }
     return res;
   }
 }

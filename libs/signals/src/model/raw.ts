@@ -56,7 +56,54 @@ export interface OperationDescriptor {
   description: string;
   /** Brief per-param hints (`paramName` → hint), advisory only. */
   params: Record<string, string>;
+  /**
+   * 20260906-204144-data-source-sdk (research R1): what KIND of signal this operation
+   * reads. Required, so a consumer never has to infer it from the payload shape (the
+   * failure mode that made Loki's `streams` result a special case in the widget
+   * planner). Declared by the plugin, next to the vendor knowledge it describes.
+   */
+  kind: SourceKind;
+  /**
+   * 20260906-204144-data-source-sdk: marks the native operation that backs one of the
+   * kind's canonical calls (`metrics.list`/`metrics.range`, `logs.streams`/`logs.range`),
+   * so prompts and codegen can prefer it. Only meaningful on a plugin that implements
+   * that kind's capability object (`plugins/kinds.ts`).
+   */
+  canonical?: 'list' | 'range' | 'streams';
+  /** Feature 20260904-130050: how this operation names its time-range params, when it
+   * takes a window. 20260906-204144-data-source-sdk: populated from the plugin's own
+   * `static readonly WINDOWS` table (registered through `model/window.ts`). */
+  window?: import('./window').WindowSpec;
+  /**
+   * 604-aws-iam-onboarding (senior design review S2): the exact AWS IAM action(s) this
+   * operation requires, declared by the plugin next to the vendor knowledge it already
+   * owns. Optional — meaningless (and never set) for a non-AWS plugin. Lets a permission-
+   * policy generator and its drift test read a plugin's real IAM footprint directly,
+   * instead of string-matching an unrelated field (like a LocalStack-support label in
+   * `description`) as a proxy for it.
+   */
+  iamActions?: string[];
+  /**
+   * 604-aws-iam-onboarding (senior design review S1/S2): which permission-policy tier this
+   * operation's `iamActions` belong in. `'core'` (always granted), `'architecture-map'`
+   * (powers a specific shipped, default-on Landfall capability — declining it silently
+   * breaks that capability), or `'optional'` (genuinely optional, used opportunistically).
+   * Optional — absent/meaningless for a non-AWS plugin; defaults to `'core'` when a plugin
+   * that does set `iamActions` omits it.
+   */
+  permissionTier?: 'core' | 'architecture-map' | 'optional';
 }
+
+/**
+ * 20260906-204144-data-source-sdk (research R1): the closed vocabulary of signal kinds a
+ * source can advertise. `metrics` and `logs` have canonical capability objects
+ * (`plugins/kinds.ts`); `changes` (deploys, commits, CloudTrail) and `chat` (Buzz) are
+ * descriptor-only kinds today.
+ */
+export type SourceKind = 'metrics' | 'logs' | 'changes' | 'chat';
+
+/** Every valid {@link SourceKind}, for validation (conformance, `kinds.spec.ts`). */
+export const SOURCE_KINDS: readonly SourceKind[] = ['metrics', 'logs', 'changes', 'chat'];
 
 /**
  * The minimal tenant/caller context every plugin invocation is scoped to and
@@ -89,4 +136,13 @@ export interface TenantContext {
    * `connectionId` above, and it rides the context for the same reason.
    */
   accountId?: string;
+  /**
+   * Demo sandbox (specs/20261002-124029-practice-rooms): the incident room this
+   * read is made FOR, when the caller knows it. Only resolution reads it: a room
+   * that has its own scoped connection (a demo room's sandbox) reads through that
+   * connection and no other. For every other incident, which is every real one, a
+   * read resolves exactly as it does without this field. Like the two fields above
+   * it rides the context, never `params`.
+   */
+  incidentId?: string;
 }

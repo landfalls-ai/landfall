@@ -1,11 +1,7 @@
 // tracks.spec.ts — dual-track projection gate (feature 027). Latest-supersedes per
 // lane, honest `none` sentinels, distinct ids, independent supersession, and the
 // incident-close freeze (contracts/dual-track.md §1 invariants 1,2,7,8).
-import {
-  approvedEvent,
-  versionOf,
-  type RemediationEvent,
-} from '@landfall/remediation';
+import { versionOf, type RemediationEvent } from '@landfall/remediation';
 import {
   buildFastStabilization,
   buildProductionMitigation,
@@ -87,15 +83,37 @@ describe('projectTracks (feature 027)', () => {
     expect(t.history.filter((h) => h.track === 'production-mitigation')).toHaveLength(0);
   });
 
-  it('current-lane lifecycle status reflects a human approval (reused 007 reducer)', () => {
+  it('current-lane lifecycle status reflects a HISTORICAL human approval (old timelines, reused 007 reducer)', () => {
     const fast = fastInput();
     const v = versionOf({ actionType: fast.actionType, params: fast.params, description: fast.description });
     const events: RemediationEvent[] = [
       proposalEvent(fast, 0),
-      { seq: 1, type: approvedEvent('rem_fast', v, 'user-a', at()).type, actorType: 'human', payload: approvedEvent('rem_fast', v, 'user-a', at()).payload },
+      { seq: 1, type: 'remediation.approved', actorType: 'human', payload: { remediationId: 'rem_fast', version: v, approvedBy: 'user-a', at: at() } },
     ];
     const t = projectTracks(events, true);
     expect(t.fast.status).toBe('approved');
+  });
+
+  it('applied-externally on the fast lane leaves the mitigation proposed (suggest-only remediation)', () => {
+    const events: RemediationEvent[] = [
+      proposalEvent(fastInput(), 0),
+      proposalEvent(mitInput(), 1),
+      { seq: 2, type: 'remediation.applied-externally', actorType: 'human', payload: { remediationId: 'rem_fast', sourceSeq: 0, displayName: 'Dana Ops' } },
+    ];
+    const t = projectTracks(events, true);
+    expect(t.fast.status).toBe('applied-externally');
+    expect(t.mitigation.status).toBe('proposed');
+  });
+
+  it('a record naming a replaced version of the fast lane does not mark the current version applied', () => {
+    const events: RemediationEvent[] = [
+      proposalEvent(fastInput(), 0),
+      proposalEvent(fastInput('rem_fast', 'Scale the affected service out'), 5),
+      { seq: 6, type: 'remediation.applied-externally', actorType: 'human', payload: { remediationId: 'rem_fast', sourceSeq: 0, displayName: 'Dana Ops' } },
+    ];
+    const t = projectTracks(events, true);
+    expect(t.fast.seq).toBe(5);
+    expect(t.fast.status).toBe('proposed');
   });
 
   it('INV-7: incidentOpen===false → last proposals unchanged + frozen flag (FR-011)', () => {

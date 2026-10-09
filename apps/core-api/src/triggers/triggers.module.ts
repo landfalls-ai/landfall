@@ -15,10 +15,20 @@ import {
   SimilarIncidentsController,
 } from './multi-source.controller';
 import { IntegrationsModule } from '../integrations/integrations.module';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state for the
+// remote source's trigger door; a leaf module, so no new edge in the cycle-prone graph.
+import { SourceInstallModule } from '../marketplace/source-install.module';
 import { PagerDutyWebhookController } from './pagerduty.controller';
 import { PagerDutyWebhookService } from './pagerduty.service';
 import { PagerDutySignatureGuard } from './pagerduty-signature.guard';
 import { PagerDutyWebhookSecrets } from './pagerduty-secrets';
+// 641-cortex-xdr-integration: Cortex XDR's own per-tenant webhook signing
+// secret, resolved the same way PagerDuty's is (an ordinary per-tenant
+// integration secret via ConfigStore, cached 60s) — no controller/guard
+// subclass of its own, since it goes through the generic
+// `TriggerProviderController`/`TriggerWebhookGuard` path (research.md
+// Decision 7, M4/M5).
+import { CortexXdrWebhookSecrets } from './cortex-xdr-secrets';
 import { WebhookRejectionAudit } from './webhook-rejection-audit';
 import { OpsgenieWebhookController } from './opsgenie-webhook.controller';
 import { OpsgenieWebhookGuard } from './opsgenie-webhook.guard';
@@ -28,6 +38,21 @@ import { GithubWebhookSignatureGuard } from './github-webhook-signature.guard';
 import { GithubTriggerService } from './github.service';
 import { AlertmanagerWebhookController } from './alertmanager-webhook.controller';
 import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
+import { BuzzWebhookController } from './buzz-webhook.controller';
+import { BuzzWebhookGuard } from './buzz-webhook.guard';
+import { TriggerProviderRegistry, defaultTriggerProviderRegistry } from './registry';
+import { TriggerWebhookGuard } from './trigger-webhook.guard';
+import { TriggerProviderController } from './triggers-provider.controller';
+// specs/20260910-222116-maintenance-suppression-windows (epic #201): the suppression check
+// TriggersService.ingest() calls at its guarded entry point (research.md R4) — a sibling module,
+// imported here for MaintenanceWindowsService injection alone, the same shape IntegrationsModule
+// is imported for CONFIG_STORE.
+import { MaintenanceWindowsModule } from '../maintenance-windows/maintenance-windows.module';
+// 195-paging-sync: PagingLinkService (room-link-note drafting, T028/T042) lives
+// in CommsModule. One-directional — CommsModule imports only IncidentsModule/
+// IntegrationsModule, neither of which imports TriggersModule, so this creates
+// no cycle (unlike DiagnosisModule below, which genuinely needs `forwardRef`).
+import { CommsModule } from '../comms/comms.module';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -52,6 +77,9 @@ import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
     IncidentsModule,
     AuditModule,
     IntegrationsModule,
+    SourceInstallModule,
+    MaintenanceWindowsModule,
+    CommsModule,
     forwardRef(() => DiagnosisModule),
   ],
   controllers: [
@@ -79,8 +107,26 @@ import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
     // guard's only way to resolve a tenant is a stored secret hash, and no organization has one
     // by default.
     AlertmanagerWebhookController,
+    // 20260905-104436-buzz-acp-integration (US4). Registering the controller is what makes
+    // `POST /triggers/buzz/:slug` exist. Like Opsgenie's and Alertmanager's routes it is inert
+    // until an organization issues itself a Buzz trigger secret — the guard's only way to
+    // resolve a tenant is a stored secret hash, and no organization has one by default.
+    BuzzWebhookController,
+    // pluggable-core US4 (research.md R17). `POST /triggers/<provider>[/<slug>]`
+    // for EVERY registered `TriggerProvider`, guarded by the one generic
+    // `TriggerWebhookGuard`. Registered LAST on purpose: Express matches routes
+    // in registration order, so the per-provider controllers above keep
+    // answering their own URLs for the compatibility release, and this one
+    // answers the same URLs' generic spelling plus the providers that have no
+    // controller of their own (Grafana, and the ingest-token family by name).
+    TriggerProviderController,
   ],
   providers: [
+    // The registry of shipped providers — a plain object, provided under its
+    // class token so injected code and the hand-constructed thin guards hold
+    // the SAME instance.
+    { provide: TriggerProviderRegistry, useValue: defaultTriggerProviderRegistry() },
+    TriggerWebhookGuard,
     TriggersService,
     MultiSourceTriggersService,
     IngestTokenGuard,
@@ -94,6 +140,8 @@ import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
     GithubWebhookSignatureGuard,
     GithubTriggerService,
     AlertmanagerWebhookGuard,
+    BuzzWebhookGuard,
+    CortexXdrWebhookSecrets,
   ],
   // Exported for EdgeModule's join-before-create resolver (story #192, task
   // #235), which opens a provisional incident through the SAME ingest path

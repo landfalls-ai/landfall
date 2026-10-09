@@ -66,6 +66,7 @@ export class SentryPlugin implements SourcePlugin {
     return [
       {
         operation: 'listIssues',
+        kind: 'logs',
         description: 'Sentry project issues — GET /api/0/projects/{org}/{project}/issues/ (raw Sentry response array).',
         params: {
           projectSlug: "Sentry project slug (defaults to the connection's configured default project)",
@@ -78,6 +79,7 @@ export class SentryPlugin implements SourcePlugin {
       },
       {
         operation: 'listIssueEvents',
+        kind: 'logs',
         description:
           "Sentry issue error events — GET /api/0/organizations/{org}/issues/{issueId}/events/ (raw Sentry response array; stack traces/tags/breadcrumbs, not performance/tracing data). full=true returns the complete event payload, which can include request/user context (PII) — returned verbatim, not filtered.",
         params: {

@@ -5,24 +5,28 @@
 // of heavy setup this file avoids), isolating just the NEW contextHint
 // assembly logic in listFor()/contextHintFor().
 import { TenantPluginRegistry } from './tenant-plugin-registry';
+import { createDefaultSourceFactoryRegistry } from '@landfall/signals';
 import type { TenantCredentialResolver } from './tenant-credential-resolver';
 import type { ConfigStore } from '@landfall/integrations';
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111';
 
 function githubOperations() {
-  return [{ operation: 'searchCode', description: 'x', params: {} }];
+  return [{ operation: 'searchCode', kind: 'changes' as const, description: 'x', params: {} }];
 }
 
 function makeFakes(repoMappings: Array<{ service: string; owner: string; repo: string }> | undefined) {
   const resolver = {
+    // pluggable-core US4: the hint text lives on the source factories; the registry looks
+    // the factory up through the resolver.
+    factories: createDefaultSourceFactoryRegistry(),
     configuredConnections: jest.fn().mockResolvedValue([{ source: 'github', connectionId: 'default' }]),
     resolve: jest.fn().mockResolvedValue({
       status: 'ok',
       source: 'github',
       integrationId: 'github',
       connectionId: 'default',
-      registry: { list: () => [{ source: 'github', operations: githubOperations() }] },
+      registry: { list: () => [{ source: 'github', operations: githubOperations(), kinds: ['changes'] }] },
     }),
   } as unknown as TenantCredentialResolver;
   const store = {
@@ -68,13 +72,14 @@ describe('TenantPluginRegistry.listFor — contextHint assembly (feature 2026081
 
   it('a non-GitHub source never gets a contextHint (the mechanism is generic but only GitHub populates it today)', async () => {
     const resolver = {
+      factories: createDefaultSourceFactoryRegistry(),
       configuredConnections: jest.fn().mockResolvedValue([{ source: 'cloudwatch', connectionId: 'default' }]),
       resolve: jest.fn().mockResolvedValue({
         status: 'ok',
         source: 'cloudwatch',
         integrationId: 'aws',
         connectionId: 'default',
-        registry: { list: () => [{ source: 'cloudwatch', operations: [] }] },
+        registry: { list: () => [{ source: 'cloudwatch', operations: [], kinds: [] }] },
       }),
     } as unknown as TenantCredentialResolver;
     const store = { get: jest.fn() } as unknown as ConfigStore;

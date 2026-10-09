@@ -1,6 +1,9 @@
 import { writeFileSync } from 'node:fs';
 import { buildModel } from './src/model.mjs';
+import { modelConfigFromEnv } from './src/model-config-from-env.mjs';
 import { runScenario, SCENARIO } from './src/scenario.mjs';
+
+const modelConfig = modelConfigFromEnv();
 
 const OUT = process.env.CAPTURE_OUT ?? '/tmp/agent-session.json';
 const timeline = [];
@@ -14,10 +17,10 @@ const onNarrate = (e) => {
   if (e.kind === 'hypothesis') timeline.push({ t: at(), kind: 'hypothesis', statement: e.statement, confidence: e.confidence, evidence: e.evidence });
   if (e.kind === 'proposal') timeline.push({ t: at(), kind: 'proposal', description: e.description, dryRunPreview: e.dryRunPreview, status: e.status });
 };
-const out = await runScenario(buildModel(), { onNarrate });
+const out = await runScenario(buildModel(modelConfig), { onNarrate });
 const finalText = out.result?.message?.content?.map?.((c) => c.text).filter(Boolean).join(' ') ?? '';
 writeFileSync(OUT, JSON.stringify({
-  model: process.env.OLLAMA_MODEL ?? 'qwen3-coder:30b',
+  model: modelConfig.label,
   incident: SCENARIO.ctx.incidentId, entity: SCENARIO.ctx.entityHint,
   wallMs: out.wallMs, timeline, finalText,
   counts: { queries: out.queries.length, findings: out.findings.length, widgets: out.widgets.length, hypotheses: out.hypotheses.length, proposals: out.proposals.length, denials: out.denials.length },

@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -94,6 +95,86 @@ export class SignalsController {
     return { plugins: await this.signals.listPlugins(tenantId) };
   }
 
+  /**
+   * 20260906-204144-data-source-sdk (T019, User Story 1; research R4;
+   * contracts/platform-api.md): the incident-scoped catalog for a JOINING
+   * agent (Edge tool server, hosted connector, CLI follow-up).
+   *
+   * `GET /o/:slug/plugins` above stays for humans and the web. This route
+   * exists because a joining agent authenticates with an edge session, and
+   * `PoliciesGuard` short-circuits an edge session ONLY on a route that
+   * carries the session's own `:id`. That short-circuit also means a war-room
+   * guest or a revoked instance would reach this handler, so it applies the
+   * SAME two checks `invoke` below applies, in the same order, with the same
+   * audit and timeline denial records: a live `SignalsProxyGrant` for an edge
+   * caller (`agentInstanceId` is required, as a query param on a GET), then
+   * `isIncidentOpen` for every caller. The denial is recorded with the
+   * pseudo operation `catalog` under source `*` so a reviewer finds "listed
+   * the catalog" beside "read from a source" in one place.
+   */
+  @Get('incidents/:id/plugins')
+  async listIncidentPlugins(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Query('agentInstanceId') agentInstanceId: string | undefined,
+    @Req() req: SessionRequest,
+  ): Promise<ConnectedPlugin[]> {
+    const { ctx } = await this.signals.resolveContext(slug, id, req.user!.sub);
+    const CATALOG_SOURCE = '*';
+    const CATALOG_OPERATION = 'catalog';
+
+    const attribution: CallAttribution | undefined =
+      req.user!.edge && typeof agentInstanceId === 'string' && agentInstanceId !== ''
+        ? { agentInstanceId }
+        : undefined;
+
+    if (req.user!.edge) {
+      const live =
+        !!attribution &&
+        (await this.signalsProxyGrants.isLive(ctx.tenantId, id, req.user!.sub, attribution.agentInstanceId));
+      if (!live) {
+        await this.signals.recordDenied(ctx, CATALOG_SOURCE, CATALOG_OPERATION, {}, 'no-live-grant', id, attribution);
+        await this.signals.appendDeniedTimelineEvent(slug, id, {
+          humanActorId: ctx.actorId,
+          agentInstanceId: attribution?.agentInstanceId,
+          source: CATALOG_SOURCE,
+          operation: CATALOG_OPERATION,
+          reason: 'no-live-grant',
+        });
+        throw outOfScope();
+      }
+    }
+
+    if (!(await isIncidentOpen(this.prisma, ctx.tenantId, id))) {
+      // Same synchronous sweep as `invoke`: the first call that discovers the
+      // incident is resolved durably revokes every grant for it.
+      await this.signalsProxyGrants.revokeAllForIncident(ctx.tenantId, id);
+      await this.signals.recordDenied(ctx, CATALOG_SOURCE, CATALOG_OPERATION, {}, 'incident-not-open', id, attribution);
+      await this.signals.appendDeniedTimelineEvent(slug, id, {
+        humanActorId: ctx.actorId,
+        agentInstanceId: attribution?.agentInstanceId,
+        source: CATALOG_SOURCE,
+        operation: CATALOG_OPERATION,
+        reason: 'incident-not-open',
+      });
+      throw outOfScope();
+    }
+
+    // The bare array, per contracts/platform-api.md; the human route above
+    // keeps its `{ plugins }` envelope for the web client that already reads it.
+    //
+    // specs/20260921-101054-war-room-chat-context (T041, FR-024): when the
+    // room has attached one or more sources, THIS incident's catalog is those
+    // integrations' entries only (one named connection's, when the attachment
+    // names one); with none attached it is the whole catalog. The org route
+    // above stays unfiltered (it is not incident-scoped). The bare-array
+    // contract (`signals-catalog-route.integration-spec.ts` asserts it, and the
+    // Go CLI and the Edge daemon both parse it) leaves no place to ride the
+    // window on this response; agents read the window from `get_brief`'s
+    // `attachments` instead.
+    return this.signals.incidentCatalog(ctx.tenantId, id);
+  }
+
   @Post('incidents/:id/plugins/:source/invoke')
   async invoke(
     @Param('slug') slug: string,
@@ -162,16 +243,47 @@ export class SignalsController {
       throw outOfScope();
     }
 
+    // The room's scope (the sources people attached to it) applies to the
+    // read exactly as it applies to the catalog above, so a source the
+    // catalog does not list cannot be read by naming it anyway. A refusal is
+    // answered in the same `partial` + `error` envelope an unconfigured or
+    // uninstalled source already gets from `TenantPluginRegistry.invoke`,
+    // not a 403: it is a catalog-shaped "not available here", not an
+    // authorization failure, and the envelope is what every client (the Edge
+    // daemon, the Go CLI) already hands the agent verbatim, so the reason
+    // reaches it in words. It is audited as a denial; no timeline event,
+    // because it is the agent's own wrong turn, not something the room has
+    // to act on. A source the organization never connected (or a connection
+    // it does not have) is never refused on scope grounds, since nobody could
+    // attach it: the read goes on and the credential resolver refuses it in
+    // its own words, exactly as in a room with nothing attached.
+    const params = body.params ?? {};
+    const scoped = await this.signals.checkIncidentRead(ctx, id, source, body.connectionId);
+    if (!scoped.allowed) {
+      await this.signals.recordDenied(ctx, source, body.operation, params, scoped.code, id, attribution);
+      return {
+        source,
+        operation: body.operation,
+        params,
+        fetchedAt: new Date().toISOString(),
+        raw: undefined,
+        partial: true,
+        error: scoped.reason,
+      };
+    }
+
     return this.signals.invoke(
       source,
       body.operation,
-      body.params ?? {},
+      params,
       // The connection (and, 079, the member account) ride on the CONTEXT,
       // never in `params` — params are passed verbatim to the provider SDK, so
-      // a scoping decision must not travel in them (research D2).
+      // a scoping decision must not travel in them (research D2). When the
+      // room attached exactly one connection for this source's integration
+      // and the caller named none, the read goes to that one.
       {
         ...ctx,
-        ...(body.connectionId ? { connectionId: body.connectionId } : {}),
+        ...(scoped.connectionId ? { connectionId: scoped.connectionId } : {}),
         ...(body.accountId ? { accountId: body.accountId } : {}),
       },
       id,

@@ -11,6 +11,11 @@ const config: Config = {
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
   },
+  // The in-memory adapter imports `assertNotProduction` from @landfall/config;
+  // resolve it to source so ts-jest compiles it inline (same as @landfall/kv).
+  moduleNameMapper: {
+    '^@landfall/config$': '<rootDir>/../config/src/index.ts',
+  },
   testTimeout: 10_000,
   forceExit: true,
 };

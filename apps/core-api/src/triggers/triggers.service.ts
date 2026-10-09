@@ -1,25 +1,45 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { Prisma, PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
+import { DEFAULT_RESOLVED_STATUSES } from '@landfall/org-metrics';
 import {
   TRIGGER_EVENT_TYPES,
   type ExternalTriggerRef,
   type IncidentTriggeredPayload,
+  type TriggerIgnoredReason,
+  type TriggerRecoveredPayload,
+  type TriggerRepeatedPayload,
   type SeverityProposedPayload,
   type TriggerResult,
+  type CategorySuggestedPayload,
+  suggestCategoryForSource,
+  entityKey,
 } from '@landfall/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DiagnosisLauncher } from '../diagnosis/diagnosis-launcher';
 import { normalizeManual } from './normalize';
+import { toOpsgenieTrigger } from './providers/opsgenie.provider';
+import { remoteConnectionIdOf } from './providers/remote.provider';
 import { resolveTrigger } from './resolve';
+import type { ConfigStore } from '@landfall/integrations';
+import { CONFIG_STORE } from '../integrations/config-store.token';
+// 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state and the
+// source-name to integration-id map the install rows are keyed by.
+import { SourceInstallService } from '../marketplace/source-install.service';
+import { SOURCE_TO_INTEGRATION } from '../signals/tenant-credential-resolver';
 import type {
   NormalizedOpsgenieAction,
   NormalizedTrigger,
 } from './triggers.types';
 import type { TriggerOrg } from './ingest-token.guard';
 import { OpsgenieLinkService } from './opsgenie-link.service';
+// specs/20260910-222116-maintenance-suppression-windows (epic #201, M1/M4): the maintenance-
+// window suppression check, gated on an explicit `suppressible` argument each caller states —
+// NEVER on `IngestPath` (see the M1 note further down, and research.md R2).
+import { MaintenanceWindowsService } from '../maintenance-windows/maintenance-windows.service';
+import { errorMessage } from '../common/error-message';
 
 /**
  * How the trigger was admitted — an ingest token, a user session, or (feature
@@ -48,7 +68,24 @@ export type IngestPath =
   // Alertmanager `webhook_configs` receiver — Opsgenie's exact shape (a static header, since
   // Alertmanager cannot compute an HMAC), and a DIFFERENT credential from `opsgenie`'s: it admits
   // Alertmanager payloads only, never the general ingest surface or Opsgenie's own webhook.
-  | 'alertmanager';
+  | 'alertmanager'
+  // 20260905-104436-buzz-acp-integration (US4). A per-organization shared secret presented by
+  // that org's own Buzz workflow `call_webhook` step — again Opsgenie's shape (a static header;
+  // Buzz cannot sign) and again a DIFFERENT credential: it admits Buzz workflow bodies on
+  // `POST /triggers/buzz/:slug` only.
+  | 'buzz'
+  // pluggable-core US4 (research.md R17). Grafana's webhook contact point presents a static
+  // header (Opsgenie's shape; a contact point cannot sign a body) on the generic
+  // `POST /triggers/grafana` route. Until a dedicated secret column exists the header carries
+  // the organization's ingest token — see `providers/grafana.provider.ts`'s header.
+  | 'grafana'
+  // specs/20260825-vendor-status-watch (senior design review, M4): which CREDENTIAL PATH
+  // admitted the trigger, not which source it came from (that is `normalized.source`, already
+  // 'vendor-status' via `INTERNAL_TRIGGER_SOURCES`). A background poller inside Landfall has no
+  // credential path at all — unlike `manual`/`edge-investigation` above, which both stamp
+  // 'session' because a human's own session admitted them. 'internal' is reusable by any future
+  // poller-originated internal source without inventing a new member each time.
+  | 'internal';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -72,6 +109,21 @@ export class TriggersService {
     private readonly config: AppConfigService,
     private readonly diagnosis: DiagnosisLauncher,
     private readonly opsgenieLinks: OpsgenieLinkService,
+    // 20260906-204144-data-source-sdk (research R7): the org's integration connections, read
+    // to attribute a remote source's trigger to a connection that exists and is healthy.
+    // Optional so the spec files that construct this class positionally are untouched; absent
+    // means a remote trigger is refused (fail closed), never admitted unchecked.
+    @Optional() @Inject(CONFIG_STORE) private readonly configStore?: ConfigStore,
+    // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state. Optional
+    // for the same reason; absent means every source counts as installed (`resolveInstalled`).
+    @Optional() private readonly installs?: SourceInstallService,
+    // specs/20260910-222116-maintenance-suppression-windows (epic #201). Optional for the same
+    // reason `configStore`/`installs` are — a spec file constructing this class positionally
+    // keeps compiling. Absent means the suppression FEATURE isn't wired up (fail-open on the
+    // feature, not on any security-relevant check — the opposite fail direction from
+    // `assertRemoteConnection`'s fail-closed credential check above, because an absent service
+    // here means "this feature isn't wired up," not "an unproven credential was presented").
+    @Optional() private readonly maintenanceWindows?: MaintenanceWindowsService,
   ) {}
 
   /**
@@ -203,12 +255,509 @@ export class TriggersService {
     return { secret: rawSecret };
   }
 
-  /** Ingest an automated (ingest-token) trigger and seed an incident. */
+  /**
+   * (Re)issue the per-organization Buzz trigger shared secret (feature
+   * 20260905-104436-buzz-acp-integration, US4). Audited as
+   * `trigger.buzz_webhook_secret.issued`.
+   *
+   * Mirrors {@link issueOpsgenieWebhookSecret} EXACTLY — same 32 random bytes,
+   * same SHA-256-hash-only-persisted shape, same one-time raw return, same
+   * overwrite-with-no-dual-valid-window re-issue — because the credential model
+   * is Opsgenie's (research.md R6): a Buzz workflow's `call_webhook` can present
+   * a static header but cannot compute an HMAC. A DIFFERENT credential from
+   * every other webhook secret, deliberately: rotating one never revokes another,
+   * and this one admits Buzz workflow bodies on `POST /triggers/buzz/:slug` only.
+   */
+  async issueBuzzWebhookSecret(
+    actorUserId: string,
+    slug: string,
+  ): Promise<{ secret: string }> {
+    const org = await this.resolveOrgBySlug(slug);
+    const rawSecret = randomBytes(32).toString('hex');
+    const secretHash = createHash('sha256').update(rawSecret).digest('hex');
+
+    await withTenant(this.prisma, org.id, (tx) =>
+      tx.organization.update({
+        where: { id: org.id },
+        data: { buzzWebhookSecretHash: secretHash },
+      }),
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'human',
+      actorId: actorUserId,
+      action: 'trigger.buzz_webhook_secret.issued',
+      targetType: 'organization',
+      targetId: org.id,
+      outcome: 'allowed',
+    });
+
+    // The ONLY time the raw secret exists outside the caller's response — never
+    // logged, never audited by value, never read back.
+    return { secret: rawSecret };
+  }
+
+  /**
+   * Ingest an automated (ingest-token) trigger: open, attach, record, or ignore
+   * (20260904-090804, alert dedup and recovery).
+   *
+   * A source that states no alert identity (`normalized.externalRef` absent —
+   * every automated source but Datadog and CloudWatch today) opens an incident
+   * exactly as before. For the two that do, the DECISION runs in one short
+   * tenant transaction ({@link decideForExternalRef}: advisory lock, open-room
+   * lookup, replay check) and the WRITE runs after it — the same split
+   * `PagerDutyWebhookService.decide()` makes. Holding the lock across
+   * {@link ingest} would time out Prisma's 5 s interactive transaction while
+   * the room was already created elsewhere, and the provider's retry would then
+   * open the duplicate this feature exists to prevent.
+   *
+   * KNOWN RESIDUAL RACE, recorded rather than papered over (same posture as
+   * `ingestAlertmanager` and `PagerDutyWebhookService.decide`): between this
+   * decision's "no open room" and `ingest()` appending the `incident.triggered`
+   * entry a later decision finds, a second FIRST delivery for the same alert can
+   * also decide to open. Datadog re-notifies minutes apart and CloudWatch sends
+   * one message per state change, so the window is not reached in practice;
+   * closing it fully means appending the seed events inside the create
+   * transaction, a refactor of `ingest()` deliberately out of this feature's
+   * scope. A REPLAYED delivery (same provider-supplied delivery id) never opens
+   * twice: that is the check the lock does cover.
+   *
+   * A recovery never resolves the room. A provider saying its alert recovered is
+   * a fact about the provider; closing the war room is a human's decision — the
+   * rule `PagerDutyWebhookService.appendFollowUp` already records.
+   */
   async ingestAutomated(
     normalized: NormalizedTrigger,
     org: TriggerOrg,
   ): Promise<TriggerResult> {
-    return this.ingest(normalized, org, normalized.source, 'token');
+    if (normalized.source === 'remote') {
+      await this.assertRemoteConnection(normalized, org);
+    }
+    return this.ingestIdentityBearing(normalized, org, 'token');
+  }
+
+  /**
+   * 20260906-204144-data-source-sdk (research R7): a remote source's trigger is
+   * admitted only for a connection this organization has configured, installed
+   * and last saw healthy; anything else is 422 with a `trigger.rejected` audit
+   * row (the ingest guard's own shape), so an incident is never attributed to a
+   * connection that does not exist or has gone dark. `normalizeAutomated` is
+   * pure and has no tenant, which is why the check lives here.
+   */
+  private async assertRemoteConnection(normalized: NormalizedTrigger, org: TriggerOrg): Promise<void> {
+    const connectionId = remoteConnectionIdOf(normalized);
+    const reject = async (reason: string): Promise<never> => {
+      await this.auditRejection(org.id, reason, connectionId);
+      throw new UnprocessableEntityException(`Remote source trigger refused: ${reason}`);
+    };
+    if (!connectionId) return reject('no connection id');
+    if (!this.configStore) return reject('connection lookup unavailable');
+    const connection = await this.configStore.get(org.id, 'remote-source', connectionId);
+    if (!connection?.configured) return reject(`no configured remote-source connection "${connectionId}"`);
+    if (!(await this.isSourceInstalled(org.id, 'remote'))) return reject('the remote source is not installed for this organization');
+    if (connection.lastHealthStatus !== 'connected') {
+      return reject(`remote-source connection "${connectionId}" is not healthy (last health: ${connection.lastHealthStatus ?? 'never checked'})`);
+    }
+  }
+
+  /**
+   * Install-state hook (20260906-204144-data-source-sdk, data-model §3, T066): whether the
+   * organization has the source installed from the marketplace. `source` is the signals
+   * source name (`remote`); the install rows are keyed by integration id (`remote-source`),
+   * so the map translates. Without the service (a positional construction in a spec) every
+   * source counts as installed, the same default `resolveInstalled()` gives a row-less org.
+   */
+  protected async isSourceInstalled(tenantId: string, source: string): Promise<boolean> {
+    if (!this.installs) return true;
+    return this.installs.isInstalled(tenantId, SOURCE_TO_INTEGRATION[source] ?? source);
+  }
+
+  /** Best-effort `trigger.rejected` audit row, the ingest guard's own shape (never blocks the 422). */
+  private async auditRejection(tenantId: string, reason: string, connectionId?: string): Promise<void> {
+    try {
+      await this.audit.record({
+        tenantId,
+        actorType: 'system',
+        actorId: 'trigger-ingest',
+        action: 'trigger.rejected',
+        targetType: 'trigger',
+        targetId: null,
+        outcome: 'denied',
+        metadata: { reason, source: 'remote', ...(connectionId ? { connectionId } : {}) },
+      });
+    } catch (error) {
+      this.logger.warn(`Failed to audit trigger rejection: ${errorMessage(error)}`);
+    }
+  }
+
+  /**
+   * Seed an incident from an authenticated Buzz workflow delivery (feature
+   * 20260905-104436-buzz-acp-integration, US4, FR-019). The SAME open / attach /
+   * repeat decision as {@link ingestAutomated} — `normalizeBuzz` always states an
+   * `externalRef` (the Buzz message id) with a DERIVED delivery id, so a second
+   * delivery for the same message attaches to the open room as a repeat and a
+   * new message opens a room — with `ingest: 'buzz'` on the seed event so the
+   * credential path is recorded truthfully. The Story 3 reactor keys its
+   * in-thread reply on that seed event; nothing here posts back to Buzz.
+   *
+   * `channelId`/`messageId`/`authorPubkey`/`emoji` ride on the seed payload as
+   * `buzz: {…}` (contracts/buzz-trigger-webhook.md) so the reactor needs no
+   * second lookup to find the thread.
+   */
+  async ingestBuzz(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+  ): Promise<TriggerResult> {
+    const raw = normalized.rawPayload;
+    const buzz = {
+      channelId: typeof raw['channel_id'] === 'string' ? raw['channel_id'] : '',
+      messageId: normalized.externalRef?.id ?? '',
+      authorPubkey:
+        typeof raw['author_pubkey'] === 'string'
+          ? raw['author_pubkey']
+          : typeof raw['author'] === 'string'
+            ? raw['author']
+            : '',
+      ...(typeof raw['emoji'] === 'string' ? { emoji: raw['emoji'] } : {}),
+    };
+    return this.ingestIdentityBearing(normalized, org, 'buzz', { buzz });
+  }
+
+  /**
+   * Seed an incident from an authenticated Grafana alerting delivery on the
+   * generic provider route (pluggable-core US4). The SAME open / attach /
+   * repeat / recovery decision as {@link ingestAutomated} — `normalizeGrafana`
+   * always states an `externalRef` (the alert group, else the rule) with a
+   * DERIVED delivery id — with `ingest: 'grafana'` on the seed event so the
+   * credential path is recorded truthfully.
+   */
+  async ingestGrafana(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+  ): Promise<TriggerResult> {
+    return this.ingestIdentityBearing(normalized, org, 'grafana');
+  }
+
+  /**
+   * Seed an incident from the vendor-status watch poller's own match decision
+   * (specs/20260825-vendor-status-watch). Senior design review M2 fix: the
+   * ORIGINAL draft called {@link ingest} directly here, which unconditionally
+   * opens a new incident with no dedup lookup at all — every poll of a
+   * still-open advisory would have opened ANOTHER incident forever, and a
+   * vendor's own "resolved" update would never have produced
+   * `trigger.recovered`. `decideForExternalRef`'s open/attach/repeat/recovery
+   * decision lives ONLY inside {@link ingestIdentityBearing}, so this is a
+   * one-line wrapper over it — the SAME method `ingestAutomated`/`ingestBuzz`/
+   * `ingestGrafana` already funnel through.
+   *
+   * `ingestIdentityBearing` is a private method of THIS class; `TypeScript`
+   * privacy is class-scoped, so a sibling method needs no visibility change to
+   * call it.
+   *
+   * The caller (`VendorStatusPollJob`) is responsible for setting
+   * `normalized.externalRef` ({@link ExternalTriggerRef} with ALL of `system:
+   * 'vendor-status'`, `id: '<provider>:<providerAdvisoryId>'`, `deliveryId:
+   * '<provider>:<providerAdvisoryId>:<providerUpdatedAtIso>'` — M3, all three
+   * are required by the schema), `normalized.deliveryIdSource = 'provider'`
+   * (so the replay check actually runs), and `normalized.kind` (`'trigger'`
+   * for an open/still-open match, `'recovery'` for a vendor's own `resolved`
+   * status update).
+   *
+   * `humanInitiated` (specs/20260910-222116-maintenance-suppression-windows, M1, REQUIRED — no
+   * default): this is the ONE method shared by a genuinely human caller
+   * (`VendorStatusService.declare()`, the FR-012 "Declare incident" button, session-authenticated
+   * and audited `actorType: 'human'`) and the automated poller (`VendorStatusPollJob`), and both
+   * have always stamped the SAME `ingestPath: 'internal'` — `IngestPath` records which credential
+   * admitted the trigger, never who initiated it, so it cannot discriminate the two callers here.
+   * `declare()` MUST pass `true`; the poller MUST pass `false`. No default is given deliberately,
+   * so a future caller cannot inherit a silently-wrong value.
+   */
+  async ingestVendorStatus(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    humanInitiated: boolean,
+  ): Promise<TriggerResult> {
+    return this.ingestIdentityBearing(normalized, org, 'internal', undefined, !humanInitiated);
+  }
+
+  /**
+   * Seed/append/recover an incident from a heartbeat's own silence or resumed ping
+   * (specs/067-heartbeat-sweep, epic #199). Byte-for-byte the same shape as {@link
+   * ingestVendorStatus} — the open/attach/repeat/recovery decision lives entirely inside
+   * {@link ingestIdentityBearing}, so this is a one-line wrapper over it.
+   *
+   * Callers: `HeartbeatSweepJob.run()` (`kind: 'trigger'`, for a heartbeat found silent) and
+   * sibling story #224's `HeartbeatsService.recordPing()` (`kind: 'recovery'`, called
+   * UNCONDITIONALLY on every successful ping — `ingestIdentityBearing`'s own no-open-episode
+   * no-op already satisfies FR-006, so `recordPing()` needs no pre-check).
+   *
+   * `humanInitiated` is always `false` for both of today's callers (research.md R3) — carried for
+   * the same reason `ingestVendorStatus` carries it: a future human-initiated heartbeat action
+   * (not in this spec's scope) could pass `true` and thereby be exempt from maintenance-window
+   * suppression, the same way a human's action already is for vendor-status.
+   */
+  async ingestHeartbeatSilence(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    humanInitiated: boolean,
+  ): Promise<TriggerResult> {
+    return this.ingestIdentityBearing(normalized, org, 'internal', undefined, !humanInitiated);
+  }
+
+  /**
+   * The shared open / attach / repeat / recovery decision for a delivery that
+   * states an alert identity (20260904-090804), parameterized on the credential
+   * path recorded on the seed event and on any extra provenance the source
+   * wants stamped onto `incident.triggered`. `ingestAutomated` and `ingestBuzz`
+   * are the two callers; the body is unchanged from the original
+   * `ingestAutomated`.
+   */
+  private async ingestIdentityBearing(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    ingestPath: IngestPath,
+    extraTriggeredPayload?: Record<string, unknown>,
+    // specs/20260910-222116-maintenance-suppression-windows (epic #201, M1). Default `true` —
+    // every existing caller of this method (`ingestAutomated`, `ingestBuzz`, `ingestGrafana`) is
+    // unconditionally automated; only `ingestVendorStatus` passes a computed value, since it is
+    // the one caller shared by a human (`VendorStatusService.declare()`) and the automated poller.
+    suppressible = true,
+  ): Promise<TriggerResult> {
+    const ref = normalized.externalRef;
+    // The two `ingest` call shapes below stay byte-for-byte what `ingestAutomated`
+    // always passed when there is no extra payload AND `suppressible` is the default `true`
+    // (`triggers.service.dedup.spec.ts` asserts the exact argument lists for exactly those
+    // callers) — the trailing `suppressible` argument is appended only when a caller (today, only
+    // `ingestVendorStatus`) states a non-default value.
+    if (!ref) {
+      if (suppressible === true) {
+        return extraTriggeredPayload
+          ? this.ingest(normalized, org, normalized.source, ingestPath, true, undefined, undefined, extraTriggeredPayload)
+          : this.ingest(normalized, org, normalized.source, ingestPath);
+      }
+      return extraTriggeredPayload
+        ? this.ingest(normalized, org, normalized.source, ingestPath, true, undefined, undefined, extraTriggeredPayload, suppressible)
+        : this.ingest(normalized, org, normalized.source, ingestPath, true, undefined, undefined, undefined, suppressible);
+    }
+    const kind = normalized.kind ?? 'trigger';
+    const decision = await this.decideForExternalRef(org.id, ref, normalized.deliveryIdSource === 'provider');
+
+    if (decision.replay && decision.existingIncidentId) {
+      return kind === 'trigger'
+        ? this.followUpResult(normalized, org, decision.existingIncidentId, 'attached')
+        : this.ignoredResult(normalized, org, 'replay');
+    }
+
+    if (!decision.existingIncidentId) {
+      if (kind === 'trigger') {
+        if (suppressible === true) {
+          return extraTriggeredPayload
+            ? this.ingest(normalized, org, normalized.source, ingestPath, true, ref, undefined, extraTriggeredPayload)
+            : this.ingest(normalized, org, normalized.source, ingestPath, true, ref);
+        }
+        return extraTriggeredPayload
+          ? this.ingest(normalized, org, normalized.source, ingestPath, true, ref, undefined, extraTriggeredPayload, suppressible)
+          : this.ingest(normalized, org, normalized.source, ingestPath, true, ref, undefined, undefined, suppressible);
+      }
+      return this.ignoredResult(normalized, org, 'no-open-incident');
+    }
+
+    const incidentId = decision.existingIncidentId;
+    if (kind === 'recovery') {
+      const payload: TriggerRecoveredPayload = {
+        source: normalized.source,
+        externalRef: ref,
+        occurredAt: normalized.occurredAt,
+        message: normalized.rawSummary,
+        ...(normalized.severityHints.state ? { state: normalized.severityHints.state } : {}),
+      };
+      await this.appendFollowUpAtNextSeq(org, incidentId, TRIGGER_EVENT_TYPES.TRIGGER_RECOVERED, { ...payload }, normalized.source);
+      await this.recordFollowUp(org, incidentId, normalized, 'recovered');
+      return this.followUpResult(normalized, org, incidentId, 'recorded');
+    }
+
+    const payload: TriggerRepeatedPayload = {
+      source: normalized.source,
+      externalRef: ref,
+      occurredAt: normalized.occurredAt,
+      message: normalized.rawSummary,
+      kind: kind === 'no-data' ? 'no-data' : 'repeat',
+      ...(normalized.severityHints.state ? { state: normalized.severityHints.state } : {}),
+    };
+    await this.appendFollowUpAtNextSeq(org, incidentId, TRIGGER_EVENT_TYPES.TRIGGER_REPEATED, { ...payload }, normalized.source);
+    await this.recordFollowUp(org, incidentId, normalized, payload.kind);
+    return this.followUpResult(normalized, org, incidentId, kind === 'trigger' ? 'attached' : 'recorded');
+  }
+
+  /**
+   * The decision transaction for an identity-bearing delivery. Serialized per
+   * `(tenant, alert identity)` by a transaction-scoped advisory lock; finds the
+   * newest incident whose trigger entry carries this identity and whose status
+   * is neither resolved (the metrics fold's vocabulary) nor archived; then, only
+   * for a provider-supplied delivery id, checks whether that delivery was
+   * already recorded on the room (trigger entry, repeat, or recovery).
+   *
+   * The explicit `tenant_id` predicate is not redundant with RLS (see
+   * `findAlertmanagerIncidentByGroupKey`'s note).
+   */
+  private async decideForExternalRef(
+    tenantId: string,
+    ref: ExternalTriggerRef,
+    providerDeliveryId: boolean,
+  ): Promise<{ existingIncidentId: string | null; replay: boolean }> {
+    const endedStatuses = [...DEFAULT_RESOLVED_STATUSES, 'archived'].map((x) => x.toLowerCase());
+    return withTenant(this.prisma, tenantId, async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`trigger:${tenantId}:${ref.id}`}))`;
+      const rows = await tx.$queryRaw<Array<{ incident_id: string }>>(
+        Prisma.sql`
+          SELECT e.incident_id
+          FROM timeline_events e
+          JOIN incidents i ON i.id = e.incident_id
+          WHERE e.tenant_id = ${tenantId}::uuid
+            AND e.type = 'incident.triggered'
+            AND e.payload->'externalRef'->>'system' = ${ref.system}
+            AND e.payload->'externalRef'->>'id' = ${ref.id}
+            AND (i.status IS NULL OR lower(i.status) NOT IN (${Prisma.join(endedStatuses)}))
+          ORDER BY e.occurred_at DESC
+          LIMIT 1
+        `,
+      );
+      const existingIncidentId = rows.length > 0 ? rows[0].incident_id : null;
+      if (!existingIncidentId || !providerDeliveryId) {
+        return { existingIncidentId, replay: false };
+      }
+      const replayRows = await tx.$queryRaw<Array<{ one: number }>>(
+        Prisma.sql`
+          SELECT 1 AS one
+          FROM timeline_events e
+          WHERE e.tenant_id = ${tenantId}::uuid
+            AND e.incident_id = ${existingIncidentId}::uuid
+            AND e.type IN ('incident.triggered', 'trigger.repeated', 'trigger.recovered')
+            AND e.payload->'externalRef'->>'deliveryId' = ${ref.deliveryId}
+          LIMIT 1
+        `,
+      );
+      return { existingIncidentId, replay: replayRows.length > 0 };
+    });
+  }
+
+  /**
+   * Append a follow-up (repeat, recovery, PagerDuty escalation/resolution) at
+   * the next free seq, retrying the optimistic-concurrency 409
+   * `IncidentsService.appendSystemEvent` raises when another writer took it.
+   * One copy, shared with `PagerDutyWebhookService` (20260904-090804); same
+   * three-attempt bound as feature 040's `SelfMonService.appendAtNextSeq`.
+   */
+  async appendFollowUpAtNextSeq(
+    org: TriggerOrg,
+    incidentId: string,
+    type: string,
+    payload: Record<string, unknown>,
+    actorId: string,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await this.incidents.appendSystemEvent(
+          org.slug,
+          incidentId,
+          { type, expectedSeq: await this.nextSeq(org.id, incidentId), payload },
+          actorId,
+        );
+        return;
+      } catch (error) {
+        const conflict =
+          error instanceof ConflictException ||
+          (error instanceof Error && /expectedSeq stale/i.test(error.message));
+        if (!conflict || attempt === 2) {
+          throw error;
+        }
+      }
+    }
+  }
+
+  /** The next timeline sequence number for an incident (optimistic concurrency). */
+  private async nextSeq(tenantId: string, incidentId: string): Promise<number> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.timelineEvent.aggregate({
+        where: { incidentId, tenantId },
+        _max: { seq: true },
+      }),
+    );
+    const max = rows._max.seq;
+    return max === null || max === undefined ? 0 : Number(max) + 1;
+  }
+
+  private async recordFollowUp(
+    org: TriggerOrg,
+    incidentId: string,
+    normalized: NormalizedTrigger,
+    kind: 'repeat' | 'no-data' | 'recovered',
+  ): Promise<void> {
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'system',
+      actorId: normalized.source,
+      action: 'trigger.followed-up',
+      targetType: 'incident',
+      targetId: incidentId,
+      outcome: 'allowed',
+      metadata: { source: normalized.source, kind, externalRef: normalized.externalRef ?? null },
+    });
+  }
+
+  private followUpResult(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    incidentId: string,
+    outcome: 'attached' | 'recorded',
+  ): TriggerResult {
+    const { entity, proposedSeverity } = resolveTrigger(normalized);
+    return {
+      outcome,
+      incidentId,
+      tenantId: org.id,
+      entity: { kind: entity.kind, id: entity.id },
+      proposedSeverity,
+      workspaceUrl: `${this.config.webBaseUrl}/o/${org.slug}/incidents/${incidentId}`,
+    };
+  }
+
+  private ignoredResult(normalized: NormalizedTrigger, org: TriggerOrg, reason: TriggerIgnoredReason): TriggerResult {
+    const { entity, proposedSeverity } = resolveTrigger(normalized);
+    this.logger.debug(`Trigger (${normalized.source}) ignored for tenant ${org.id}: ${reason}`);
+    return {
+      outcome: 'ignored',
+      reason,
+      incidentId: '',
+      tenantId: org.id,
+      entity: { kind: entity.kind, id: entity.id },
+      proposedSeverity,
+      workspaceUrl: '',
+    };
+  }
+
+  /**
+   * specs/20260910-222116-maintenance-suppression-windows (epic #201). Mirrors
+   * {@link ignoredResult}'s shape exactly — `incidentId: ''`, `workspaceUrl: ''` — every caller of
+   * a trigger-ingest method MUST branch on `outcome === 'suppressed'` explicitly rather than
+   * assume "the call returned" means "opened" (senior design review M2).
+   */
+  private suppressedResult(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    entity: { kind: string; id: string },
+    proposedSeverity: string,
+  ): TriggerResult {
+    this.logger.debug(`Trigger (${normalized.source}) suppressed by an active maintenance window for tenant ${org.id}`);
+    return {
+      outcome: 'suppressed',
+      incidentId: '',
+      tenantId: org.id,
+      entity: { kind: entity.kind, id: entity.id },
+      proposedSeverity,
+      workspaceUrl: '',
+    };
   }
 
   /**
@@ -239,7 +788,10 @@ export class TriggersService {
     actorUserId: string,
   ): Promise<TriggerResult> {
     const org = await this.resolveOrgBySlug(slug);
-    return this.ingest(normalized, org, actorUserId, 'session', false);
+    // M1: `suppressible: false`, explicit — a human declaring a local investigation is never
+    // suppressed by a maintenance window (FR-008/SC-005), stated here rather than inferred from
+    // `ingestPath: 'session'` alone.
+    return this.ingest(normalized, org, actorUserId, 'session', false, undefined, undefined, undefined, false);
   }
 
   /**
@@ -380,7 +932,7 @@ export class TriggersService {
     org: TriggerOrg,
     groupKey: string,
     externalRef: ExternalTriggerRef,
-  ): Promise<{ outcome: 'opened' | 'attached'; incidentId: string; workspaceUrl: string }> {
+  ): Promise<{ outcome: 'opened' | 'attached' | 'suppressed'; incidentId: string; workspaceUrl: string }> {
     const existingIncidentId = await this.findAlertmanagerIncidentByGroupKey(org.id, groupKey);
     if (existingIncidentId !== null) {
       return {
@@ -391,7 +943,11 @@ export class TriggersService {
     }
 
     const result = await this.ingest(normalized, org, 'alertmanager', 'alertmanager', true, externalRef);
-    return { outcome: 'opened', incidentId: result.incidentId, workspaceUrl: result.workspaceUrl };
+    // M2 (senior design review): an earlier draft hardcoded `outcome: 'opened'` here regardless
+    // of what `result.outcome` actually said — a suppressed call would have reported `'opened'`
+    // with an empty `incidentId` and a malformed `workspaceUrl` ending `/incidents/`. Branch on
+    // the real outcome instead.
+    return { outcome: result.outcome === 'suppressed' ? 'suppressed' : 'opened', incidentId: result.incidentId, workspaceUrl: result.workspaceUrl };
   }
 
   /**
@@ -425,6 +981,40 @@ export class TriggersService {
     return rows.length > 0 ? rows[0].incident_id : null;
   }
 
+  /**
+   * Open a Demo sandbox room (specs/20261002-124029-practice-rooms) from the alert
+   * its scenario raises. A thin wrapper over {@link ingest}, the same core every
+   * other entry point ends in, so a demo room is a real incident with a real
+   * `incident.triggered` at seq 0. It is its own entry point for three reasons:
+   *
+   *   - NOT `ingestAutomated`: that one is suppressible, so a maintenance window
+   *     could swallow a demo a person just asked for (`suppressible: false` here),
+   *     and it runs the dedup decision, which a demo has no use for (the alarm ARN
+   *     carries the run's own account id, so it could never match a real alarm).
+   *   - Beacon is not started here. The caller marks the room as a demo first and
+   *     launches the investigation itself, whatever `DIAGNOSIS_AUTOSTART` says.
+   *   - `afterCreate` runs INSIDE the incident's creation transaction, which is
+   *     where the caller points its room-scoped connection at the new incident, so
+   *     that connection exists from the instant the incident does.
+   *
+   * `marker` is merged onto the seq-0 `incident.triggered` payload (additive only,
+   * like Buzz's provenance: it can never override a field the schema names). The
+   * caller passes `{ synthetic: true, practice: { runId } }`, so the room reads as
+   * a demo from its first event and no reactor woken by that event can send
+   * anything outside the product before `demo.marked` lands.
+   *
+   * The actor is the alert's source and the credential path is `internal`: no
+   * token or session admitted this trigger, the product raised it itself.
+   */
+  async ingestPractice(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    afterCreate: (incidentId: string, tx: Prisma.TransactionClient) => Promise<unknown>,
+    marker?: Record<string, unknown>,
+  ): Promise<TriggerResult> {
+    return this.ingest(normalized, org, normalized.source, 'internal', false, normalized.externalRef, afterCreate, marker, false);
+  }
+
   /** Ingest a manual (session) trigger and seed an incident. */
   async ingestManual(
     body: Parameters<typeof normalizeManual>[0],
@@ -433,7 +1023,10 @@ export class TriggersService {
   ): Promise<TriggerResult> {
     const org = await this.resolveOrgBySlug(slug);
     const normalized = normalizeManual(body);
-    return this.ingest(normalized, org, actorUserId, 'session');
+    // M1: `suppressible: false`, explicit — a member's manual trigger is never suppressed by a
+    // maintenance window (FR-008/SC-005), stated here rather than inferred from
+    // `ingestPath: 'session'` alone.
+    return this.ingest(normalized, org, actorUserId, 'session', true, undefined, undefined, undefined, false);
   }
 
   /**
@@ -452,30 +1045,102 @@ export class TriggersService {
       incidentId: string,
       tx: Prisma.TransactionClient,
     ) => Promise<unknown>,
+    /**
+     * Source-specific provenance merged onto the `incident.triggered` payload
+     * (feature 20260905-104436-buzz-acp-integration: `buzz: {channelId,
+     * messageId, authorPubkey, emoji}`). Additive only — it can never override
+     * a field the schema names, because the schema's fields are spread LAST.
+     */
+    extraTriggeredPayload?: Record<string, unknown>,
+    /**
+     * specs/20260910-222116-maintenance-suppression-windows (epic #201, story #230). Default
+     * `true` — every existing automated call site is unconditionally suppressible; the human
+     * callers (`ingestManual`, `ingestEdgeInvestigation`) and `ingestVendorStatus`'s
+     * `humanInitiated`-derived call pass `false` explicitly.
+     *
+     * SENIOR DESIGN REVIEW M1 (feature-blocking): the first draft of this gate keyed on
+     * `ingest !== 'session'` instead of a dedicated parameter. That is wrong on this codebase's
+     * own terms — `IngestPath`'s doc comment above states plainly it records WHICH CREDENTIAL
+     * admitted a trigger, never who/what initiated it, and `ingestVendorStatus` proves the gap
+     * concretely: it is called by both a human (`VendorStatusService.declare()`, the FR-012
+     * "Declare incident" button) and the automated poller, and both have always stamped the SAME
+     * `ingestPath: 'internal'`. Gating on `ingestPath` would have silently suppressed a human
+     * clicking "Declare incident" during an active window. `suppressible` is threaded explicitly
+     * by every caller instead — see each call site's own comment for why it passes what it does.
+     */
+    suppressible = true,
   ): Promise<TriggerResult> {
-    const { entity, proposedSeverity, severityBasis } =
+    const { entity, entityDerived, proposedSeverity, severityBasis } =
       resolveTrigger(normalized);
+
+    // Maintenance-window suppression (epic #201, story #230). `this.maintenanceWindows` is
+    // `@Optional()` (research.md R4) — absent means every trigger opens exactly as it does today
+    // (fail-open on the suppression FEATURE, matching how `configStore`/`installs` already
+    // default when absent).
+    if (suppressible && this.maintenanceWindows) {
+      const matched = await this.maintenanceWindows.isSuppressed(org.id, {
+        source: normalized.source,
+        entityId: entity.id,
+      });
+      if (matched.length > 0) {
+        await this.maintenanceWindows.recordSuppressed(org.id, matched, {
+          source: normalized.source,
+          entityKind: entity.kind,
+          entityId: entity.id,
+          rawSummary: normalized.rawSummary,
+          occurredAt: normalized.occurredAt,
+        });
+        return this.suppressedResult(normalized, org, entity, proposedSeverity);
+      }
+    }
 
     // `afterCreate` (story #207) runs INSIDE the incident-creation transaction,
     // so a caller's own row commits with the incident or not at all. Without it
     // the call is exactly what it has always been — one `incidents.create()`,
     // owning its own transaction — so no existing trigger path changes.
+    // A Demo sandbox room says so on its seq-0 alert (`ingestPractice`); the create
+    // is told too, so `incident.created` reports `is_demo: true`. Every other caller
+    // reaches `create` with exactly the arguments it always did.
+    const synthetic = extraTriggeredPayload?.['synthetic'] === true;
     const incident = afterCreate
       ? await withTenant(this.prisma, org.id, async (tx) => {
-          const created = await this.incidents.create(org.slug, actorId, tx, 'trigger');
+          const created = synthetic
+            ? await this.incidents.create(org.slug, actorId, tx, 'trigger', undefined, true)
+            : await this.incidents.create(org.slug, actorId, tx, 'trigger');
           await afterCreate(created.id, tx);
           return created;
         })
       : await this.incidents.create(org.slug, actorId, undefined, 'trigger');
 
     // `incident.triggered` is the incident's first timeline event (seq 0).
+    // 20260921-112107 (research R1, FR-003). The FULL resolved entity — `kind`
+    // verbatim (nothing flattens it any more), `relations` when the provider
+    // resolved a chain (this line used to write `{kind, id}` only, which is
+    // where the ALB → service chain was lost), `label` when it has one — and
+    // `entityKey` ONLY when the entity came from a real hint with a non-empty
+    // id. A title placeholder (`{ kind: 'unknown', id: title }`) keeps its
+    // display shape on the wire but never forms a key, so it can never reach
+    // a resource page.
+    const hasKey = entityDerived === 'hint' && entity.id.trim().length > 0;
     const triggeredPayload: IncidentTriggeredPayload = {
       source: normalized.source,
       title: normalized.title,
-      entity: { kind: entity.kind, id: entity.id },
+      entity: {
+        kind: entity.kind,
+        id: entity.id,
+        ...(entity.label ? { label: entity.label } : {}),
+        ...(entity.relations && entity.relations.length > 0
+          ? { relations: entity.relations.map((r) => ({ kind: r.kind, id: r.id })) }
+          : {}),
+      },
+      ...(hasKey ? { entityKey: entityKey(entity) } : {}),
       rawSummary: normalized.rawSummary,
       ingest,
       ...(externalRef ? { externalRef } : {}),
+      // specs/20260921-101054-war-room-chat-context (FR-026): the provider's
+      // runbook/dashboard/alert links, already http(s)-only and capped by
+      // `normalizeTriggerLinks`; omitted (not `[]`) when the source found none.
+      ...(normalized.links?.length ? { links: normalized.links } : {}),
     };
     await this.incidents.appendSystemEvent(
       org.slug,
@@ -483,7 +1148,7 @@ export class TriggersService {
       {
         type: TRIGGER_EVENT_TYPES.INCIDENT_TRIGGERED,
         expectedSeq: 0,
-        payload: { ...triggeredPayload },
+        payload: { ...(extraTriggeredPayload ?? {}), ...triggeredPayload },
       },
       actorId,
     );
@@ -503,6 +1168,45 @@ export class TriggersService {
       },
       actorId,
     );
+
+    // `category.suggested` (seq 2) — 639-incident-classification (FR-002/
+    // FR-005). Omitted entirely when the source has no mapped category
+    // (FR-004: absence of an event, not a null-payload event) — the literal
+    // `2` is illustrative of "the next seq after severity.proposed", not a
+    // global invariant; `expectedSeq` is enforced per-append against the
+    // incident's actual tail, so a future event lands wherever the tail
+    // actually is regardless of whether this one fired.
+    //
+    // S3 (senior design review): wrapped non-fatally. This classification
+    // carries no information the incident actually needs to exist — a 409/
+    // failure here must never abort ingest of a REAL alert (whose row and
+    // `incident.triggered`/`severity.proposed` already committed above) or
+    // 500 the provider's webhook over a badge. A logged skip is enough;
+    // the incident simply stays unclassified, exactly as if the source had
+    // no mapping at all.
+    const suggestedCategory = suggestCategoryForSource(normalized.source);
+    if (suggestedCategory) {
+      const categoryPayload: CategorySuggestedPayload = {
+        category: suggestedCategory,
+        source: normalized.source,
+      };
+      try {
+        await this.incidents.appendSystemEvent(
+          org.slug,
+          incident.id,
+          {
+            type: TRIGGER_EVENT_TYPES.CATEGORY_SUGGESTED,
+            expectedSeq: 2,
+            payload: { ...categoryPayload },
+          },
+          actorId,
+        );
+      } catch (e) {
+        this.logger.warn(
+          `category.suggested append failed for incident ${incident.id} (non-fatal, incident stays unclassified): ${(e as Error).message}`,
+        );
+      }
+    }
 
     await this.audit.record({
       tenantId: org.id,
@@ -534,6 +1238,7 @@ export class TriggersService {
     }
 
     return {
+      outcome: 'opened',
       incidentId: incident.id,
       tenantId: org.id,
       entity: { kind: entity.kind, id: entity.id },
@@ -555,36 +1260,3 @@ export class TriggersService {
   }
 }
 
-/**
- * `NormalizedOpsgenieAction` → the {@link NormalizedTrigger} the shared ingest
- * core speaks (story #207, task #390).
- *
- * A deliberately thin, total mapping. Note what it does NOT do: it re-derives
- * nothing. `normalizeOpsgenie` already decided what the title, entity hint and
- * severity bucket are; re-reading `alert.priority` here would put the
- * Opsgenie-priority→severity table in two places, and two copies of a mapping
- * table drift. `resolveSeverity`'s `opsgenie` arm translates the bucket this
- * carries into the timeline's own `sev1..sev4` vocabulary, exactly as the
- * `pagerduty` arm translates `pdSeverity`'s.
- *
- * `occurredAt` is when LANDFALL received the delivery, not when the underlying
- * condition started: Opsgenie's action payload does not carry the alert's
- * `createdAt`, and inventing a more precise-looking timestamp than we have
- * would be a false claim on a timeline whose whole contract is provenance.
- */
-function toOpsgenieTrigger(
-  normalized: NormalizedOpsgenieAction,
-): NormalizedTrigger {
-  return {
-    source: 'opsgenie',
-    title: normalized.title,
-    occurredAt: normalized.receivedAt,
-    // One hint, verbatim: `service:checkout-service` resolves to that service,
-    // while a bare tag like `prod` deliberately does not resolve to anything —
-    // the honest outcome the normalizer's own header calls out.
-    entityHints: [normalized.entity],
-    severityHints: { priority: normalized.severity },
-    rawSummary: `Opsgenie alert (${normalized.signal}): ${normalized.title}`,
-    rawPayload: normalized.raw,
-  };
-}

@@ -1,16 +1,27 @@
 // edge-context-enforcement.integration-spec.ts — story #198 GATE (Testcontainers:
-// real Postgres + NATS + Redis + OpenFGA, and the REAL `landfall serve` binary).
+// real Postgres + NATS + Redis + OpenFGA).
 //
 // #246 made `GET /o/:slug/incidents/:id/events` filter for edge-scoped
 // principals, and its unit spec proves the endpoint routes each principal to the
 // right projection. This spec proves the thing that actually matters to a war
-// room: that the tools an edge agent CALLS — `get_updates`, `get_brief`,
-// `read_timeline` — cannot see content the room voted wrong. Those tools are the
-// reason the defect existed at all, so they are what this asserts against, over
-// the same spawned bridge process feature 021's gate uses.
+// room: that the reads an edge agent MAKES — `get_updates`, `get_brief`,
+// `read_timeline` — cannot see content the room voted wrong. Those reads are the
+// reason the defect existed at all, so they are what this asserts against.
+//
+// NO CLI PROCESS ANY MORE (2026-09-03). This spec used to spawn the real
+// `landfall serve` binary over stdio MCP (`mcp-bridge.ts`) so the three tools
+// were exercised through the artifact a customer installs. That binary was the
+// pre-rewrite NODE CLI (`landfall-cli#v0.1.1`); the CLI has been Go since
+// v0.6.0, the Node implementation was deleted upstream, and the pin never learned
+// the short `/j/<code>` share link (`893d76c9`), so it refused every join and
+// this gate had been silently red. All three tools are thin wrappers over ONE
+// route — `GET …/events` with the edge bearer (`get_updates` adds `?sinceSeq=`,
+// `get_brief` is a type histogram over the same rows) — so the property is
+// asserted on that route directly, through `edge-join.ts`. The MCP tool
+// surface itself is the Go CLI repo's own tests' job.
 //
 // Three properties, one per acceptance criterion on the ticket:
-//   1. an item flagged and voted to quarantine is absent from all three tools
+//   1. an item flagged and voted to quarantine is absent from all three reads
 //      from the NEXT read onward, while an unflagged sibling stays visible
 //   2. with the admission gate on, another participant's staged-unadmitted claim
 //      is absent from those same reads, while the AUTHOR's own staged claim
@@ -27,7 +38,7 @@ import request from 'supertest';
 import type { TimelineEvent } from '@landfall/contracts';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
-import { baseUrlOf, McpProcess } from './mcp-bridge';
+import { edgeTimeline, joinEdgeAgent, typeHistogram, type EdgeSession } from './edge-join';
 
 /** Distinctive, greppable bodies — the assertions are substring searches. */
 const WRONG_FINDING = 'ZZWRONG stale log from a different incident';
@@ -40,10 +51,8 @@ describe('edge context enforcement (story #198) — quarantined and unadmitted c
 
   let stack: IntegrationStack;
   let server: ReturnType<IntegrationStack['app']['getHttpServer']>;
-  let baseUrl: string;
   let token: string;
   const slug = 'edge-enforce-org';
-  const bridges: McpProcess[] = [];
 
   beforeAll(async () => {
     // Product-level switch for criterion 2; the tenant flag is turned on through
@@ -53,11 +62,7 @@ describe('edge context enforcement (story #198) — quarantined and unadmitted c
     process.env.CHAT_REACTION_ENABLED = 'false';
 
     stack = await startStack();
-    // The bridge is a real child process talking HTTP, so the app has to be on a
-    // real socket — `startStack` only calls `init()`.
-    await stack.app.listen(0, '127.0.0.1');
     server = stack.app.getHttpServer();
-    baseUrl = baseUrlOf(stack.app);
 
     token = await onboardUser(stack.app, 'edge-enforce-owner@example.com');
     await request(server)
@@ -69,7 +74,6 @@ describe('edge context enforcement (story #198) — quarantined and unadmitted c
   }, 300_000);
 
   afterAll(async () => {
-    await Promise.all(bridges.map((b) => b.stop()));
     await stack?.stop();
     delete process.env.ADMISSION_GATE_ENABLED;
     delete process.env.CHAT_REACTION_ENABLED;
@@ -160,54 +164,53 @@ describe('edge context enforcement (story #198) — quarantined and unadmitted c
     return (await request(server).get(`/o/${slug}/incidents/${id}/claims`).set(auth()).expect(200)).body;
   }
 
-  /** Join the incident with a REAL `landfall serve` process over a fresh magic link. */
-  async function joinBridge(id: string, label: string): Promise<McpProcess> {
-    const link = await request(server)
-      .post(`/o/${slug}/incidents/${id}/edge/share-link`)
-      .set(auth())
-      .send({})
-      .expect(201);
-    const bridge = await McpProcess.start({
-      LANDFALL_LINK: link.body.shareUrl as string,
-      LANDFALL_BASE_URL: baseUrl,
-      LANDFALL_AGENT_LABEL: label,
-    });
-    bridges.push(bridge);
-    return bridge;
+  /** Join the incident as an edge agent over a fresh short link (`edge-join.ts`). */
+  function joinEdge(id: string, label: string): Promise<EdgeSession> {
+    return joinEdgeAgent(server, { slug, incidentId: id, memberToken: token, label });
   }
 
-  /** `get_brief` answers with a type histogram (`type×n`) — read one count out. */
-  function briefCount(brief: string, type: string): number {
-    const m = new RegExp(`${type.replace(/\./g, '\\.')}×(\\d+)`).exec(brief);
-    return m ? Number(m[1]) : 0;
+  // ---- the three edge reads, each over the ONE route the tools wrap ---------
+
+  /** `read_timeline`: the full filtered stream, as rows. */
+  const readTimeline = (id: string, s: EdgeSession) => edgeTimeline(server, slug, id, s);
+  /** `get_updates`: the delta after a cursor. */
+  const getUpdates = (id: string, s: EdgeSession, sinceSeq: number) => edgeTimeline(server, slug, id, s, { sinceSeq });
+  /** `get_brief`'s `type×n` histogram — read one count out. */
+  async function briefCount(id: string, s: EdgeSession, type: string): Promise<number> {
+    return typeHistogram(await readTimeline(id, s))[type] ?? 0;
   }
+
+  /** Substring semantics over the whole row set, so a leak through ANY field
+   * (text, statement, a nested provenance quote…) fails, not just the one
+   * the fixture happens to put the body in. */
+  const asText = (rows: TimelineEvent[]) => JSON.stringify(rows);
 
   it('criterion 1: a quarantined item is absent from get_updates / get_brief / read_timeline', async () => {
     const id = await openIncident('CloudFront 5xx — quarantine at the edge');
     const wrongSeq = await postAgentFinding(id, WRONG_FINDING);
     await postAgentFinding(id, KEPT_FINDING);
 
-    const bridge = await joinBridge(id, 'Claude Code');
+    const edge = await joinEdge(id, 'Claude Code');
 
     // Baseline: with nothing flagged, the edge sees both findings.
-    expect(await bridge.call('read_timeline')).toContain(WRONG_FINDING);
-    expect(briefCount(await bridge.call('get_brief'), 'agent.finding')).toBe(2);
+    expect(asText(await readTimeline(id, edge))).toContain(WRONG_FINDING);
+    expect(await briefCount(id, edge, 'agent.finding')).toBe(2);
 
     await quarantine(id, wrongSeq);
 
-    // From the NEXT read onward, all three tools are blind to it — and the
+    // From the NEXT read onward, all three reads are blind to it — and the
     // unflagged sibling is untouched, so this is exclusion and not an outage.
-    const timelineText = await bridge.call('read_timeline');
+    const timelineText = asText(await readTimeline(id, edge));
     expect(timelineText).not.toContain(WRONG_FINDING);
     expect(timelineText).toContain(KEPT_FINDING);
 
     // sinceSeq -1 replays the whole stream through the delta read, so the result
-    // is the filter's doing rather than the session cursor having moved past it.
-    const updates = await bridge.call('get_updates', { sinceSeq: -1 });
+    // is the filter's doing rather than a cursor having moved past it.
+    const updates = asText(await getUpdates(id, edge, -1));
     expect(updates).not.toContain(WRONG_FINDING);
     expect(updates).toContain(KEPT_FINDING);
 
-    expect(briefCount(await bridge.call('get_brief'), 'agent.finding')).toBe(1);
+    expect(await briefCount(id, edge, 'agent.finding')).toBe(1);
 
     // Hide-not-delete (FR-018): the row is still on the timeline the room reads.
     expect((await webTimeline(id)).some((e) => e.seq === wrongSeq)).toBe(true);
@@ -243,27 +246,28 @@ describe('edge context enforcement (story #198) — quarantined and unadmitted c
     expect(admitted).not.toContain(mineSeq);
     expect(admitted).not.toContain(theirsSeq);
 
-    const bridge = await joinBridge(id, 'Codex');
+    const edge = await joinEdge(id, 'Codex');
 
-    const timelineText = await bridge.call('read_timeline');
+    const rows = await readTimeline(id, edge);
+    const timelineText = asText(rows);
     expect(timelineText).not.toContain(OTHER_CLAIM);
     expect(timelineText).toContain(OWN_CLAIM);
 
     // FR-017: `staged` is the ONLY field the filter adds — a neutral marker,
     // never an endorsement, so admission changes visibility and not authority.
-    const rows = JSON.parse(timelineText) as Array<Record<string, unknown>>;
-    const own = rows.find((r) => r['seq'] === mineSeq)!;
+    const own = rows.find((r) => r.seq === mineSeq) as unknown as Record<string, unknown>;
+    expect(own).toBeDefined();
     const snapshotRow = (await webTimeline(id)).find((e) => e.seq === mineSeq)!;
     expect(Object.keys(own).sort()).toEqual([...Object.keys(snapshotRow), 'staged'].sort());
     expect(own['staged']).toBe(true);
 
-    // `formatEvent` renders a claim's `statement` blank (an unrelated bridge
-    // defect, tracked as #218), so the delta read is asserted on identity.
-    const updates = await bridge.call('get_updates', { sinceSeq: -1 });
-    expect(updates).not.toContain(`#${theirsSeq} claim.staged`);
-    expect(updates).toContain(`#${mineSeq} claim.staged`);
+    // The delta read is asserted on identity (seq + type), the same rows the
+    // full read filtered, through the `sinceSeq` path.
+    const updates = await getUpdates(id, edge, -1);
+    expect(updates.some((e) => e.seq === theirsSeq)).toBe(false);
+    expect(updates.some((e) => e.seq === mineSeq && e.type === 'claim.staged')).toBe(true);
 
-    expect(briefCount(await bridge.call('get_brief'), 'claim.staged')).toBe(1);
+    expect(await briefCount(id, edge, 'claim.staged')).toBe(1);
   });
 
   it('criterion 3: the web session GET /events is byte-identical to its pre-filter snapshot', async () => {
@@ -288,6 +292,12 @@ describe('edge context enforcement (story #198) — quarantined and unadmitted c
 
     await quarantine(id, wrongSeq);
     expect((await claimsView(id)).admittedSeqs).not.toContain(theirsSeq);
+
+    // An edge read in between — the filter has now actually run against this
+    // incident, so the web read below is compared AFTER it, not just after the
+    // quarantine vote.
+    const edge = await joinEdge(id, 'Claude Code');
+    expect(asText(await readTimeline(id, edge))).not.toContain(WRONG_FINDING);
 
     const after = await webTimeline(id);
 

@@ -17,16 +17,20 @@
 // is a membership decision about shared context; it is NOT approval (FR-020),
 // and the cleanest way to keep that true is for this service to be structurally
 // incapable of touching approval state.
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   admittedEvent,
+  autonomousModeDisabledEvent,
+  autonomousModeEnabledEvent,
   buildConsideredNotAdmitted,
   CLAIM_EVENT_TYPES,
   demotedEvent,
   KIND_POLICIES,
+  onAuthorsSide,
   policyTightenedEvent,
   positionEvent,
   projectClaims,
+  splitStatement,
   stagedEvent,
   voterKey,
   withdrawnEvent,
@@ -38,6 +42,8 @@ import {
   type ProvenanceRef,
   type VettingEvent,
 } from '@landfall/vetting';
+import { AUTHORIZER, orgObject, userSubject, type Authorizer } from '@landfall/auth';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import {
   AdmissionGateService,
@@ -47,6 +53,63 @@ import {
 import { ParticipantActorService } from './participant-actor.service';
 
 const ADMISSION_ACTOR = 'admission-service';
+
+/** The refusal an admin sees when direct admission is off for their
+ * organization (feature 20260904-095747, D2 / FR-009, `contracts/admin-admit.md`).
+ * Names the setting so the reader knows where to turn it back on. */
+export const ADMIN_ADMIT_OFF_MESSAGE = 'Direct admission by admins is off for this organization (Settings → Governance)';
+
+/** The refusal a non-admin sees on an admit decision, through EITHER route
+ * (feature 20260904-095747, D2: "non-admins never see it"). */
+export const ADMIN_ADMIT_FORBIDDEN_MESSAGE = 'admitting an item directly is reserved for an organization admin';
+// Feature 20260920-132909 (US2): enabling is the bar-WEAKENING direction (the
+// same tier as override({decision:'admit'})); disabling only ever restores
+// the stricter default and needs no admin check, mirroring tighten()'s own
+// loosen-vs-tighten asymmetry.
+export const AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE = 'turning on autonomous mode is reserved for an organization admin';
+
+/** The refusal a person sees voting on a claim their own agent posted.
+ * Posting a finding already counts as its author's vote (2026-09-28 rule,
+ * `libs/vetting/src/governance.ts`); a second vote from the same side is
+ * never counted by `decideAdmission`, so the server says so instead of
+ * recording it and answering 2xx. */
+export const OWN_AGENT_VOTE_MESSAGE = 'Your agent posted this, so it already counts as your vote. It needs a vote from someone other than you.';
+
+/** The same refusal, worded for the author voting on its own claim: the
+ * authoring agent instance, or a person on a claim they staged by hand. */
+export const AUTHOR_VOTE_MESSAGE = 'Posting this already counted as your vote. It needs a vote from someone other than you.';
+/** @deprecated kept for existing importers; the same text as `AUTHOR_VOTE_MESSAGE`. */
+export const AUTHOR_AGENT_VOTE_MESSAGE = AUTHOR_VOTE_MESSAGE;
+
+/** The refusal an agent sees voting on a claim the person it acts for staged
+ * by hand (2026-09-29). The agent votes for that person, whose post already
+ * counted, so the claim still needs someone else. */
+export const OWN_PERSON_VOTE_MESSAGE = 'The person you act for posted this, so it already counts as their vote. It needs a vote from someone other than them.';
+
+/**
+ * Whether `voter`'s position on a claim by `author` is a second vote from the
+ * author's side, which `decideAdmission` never counts (FR-007: any second vote
+ * by the author is refused). The side is `onAuthorsSide`, the one rule the
+ * bar, the tally, the brief and the record all count by:
+ *   - the author itself: the same voter key, whether the author is the
+ *     authoring agent instance or a person who staged it by hand;
+ *   - a person (non-agent) voting on a claim the agent acting for them posted;
+ *   - an agent voting on a claim the person it acts for staged by hand
+ *     (2026-09-29).
+ * A sibling agent of the same person (another instance) is NOT the author of
+ * an agent's claim and stays allowed, as does anyone else.
+ */
+export function isAuthorsOwnVote(voter: ActorRef, author: ActorRef | undefined): boolean {
+  return onAuthorsSide(voter, author);
+}
+
+/** The refusal text for a vote `isAuthorsOwnVote` refuses. */
+export function authorsOwnVoteMessage(voter: ActorRef, author: ActorRef): string {
+  if (voterKey(voter) === voterKey(author)) return AUTHOR_VOTE_MESSAGE;
+  if (author.kind === 'agent' && voter.kind !== 'agent') return OWN_AGENT_VOTE_MESSAGE;
+  if (author.kind !== 'agent' && voter.kind === 'agent') return OWN_PERSON_VOTE_MESSAGE;
+  return AUTHOR_VOTE_MESSAGE;
+}
 
 // The gate resolution itself moved to AdmissionGateService — see that file's
 // header for why. Re-exported here so existing importers are unaffected.
@@ -60,6 +123,11 @@ export class AdmissionService {
     private readonly incidents: IncidentsService,
     private readonly gate: AdmissionGateService,
     private readonly participants: ParticipantActorService,
+    // Both from GLOBAL modules (AuthModule, PersistenceModule), so no module
+    // import is added and the EdgeModule ring `edge.module.ts` documents is
+    // untouched. Used only by `assertOrgAdmin` below.
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
+    private readonly prisma: PrismaService,
   ) {}
 
   // ---- effective policy -------------------------------------------------
@@ -77,24 +145,58 @@ export class AdmissionService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { claimClass?: string; statement?: string; provenance?: ProvenanceRef[]; descriptorRef?: string; contradicts?: number[]; agentInstanceId?: string },
-  ): Promise<{ ok: true; claimSeq: number; state: string }> {
+    body: {
+      claimClass?: string;
+      statement?: string;
+      provenance?: ProvenanceRef[];
+      descriptorRef?: string;
+      contradicts?: number[];
+      confidence?: number;
+      agentInstanceId?: string;
+      /** Feature 20260904-095747 (FR-006): reuse a still-staged claim by the
+       * same author with the identical statement instead of staging twice. */
+      reuseIfStaged?: boolean;
+    },
+  ): Promise<{ ok: true; claimSeq: number; state: string; reused?: true }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
-    const statement = sanitizeText(body.statement, 2000);
+    // Spec 20260929-230000: the one-line statement (checks, reuse, class) and,
+    // in the event, the as-written text beside it (`splitStatement`, applied by
+    // `stagedEvent` from the raw input so its line breaks survive).
+    const raw = String(body.statement ?? '');
+    const { statement } = splitStatement(raw);
     if (!statement) throw new BadRequestException('statement required');
 
     const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    if (body.reuseIfStaged) {
+      const sameAuthor = (a: { humanActorId?: string; agentInstanceId?: string; kind?: string }): boolean =>
+        a.kind === actor.kind && a.humanActorId === actor.humanActorId && (a.agentInstanceId ?? '') === (actor.agentInstanceId ?? '');
+      const existing = projectClaims(tl as unknown as VettingEvent[], { gateEnabled: true }).claims.find(
+        (c) => c.state === 'staged' && c.statement === statement && sameAuthor(c.author),
+      );
+      if (existing) return { ok: true, claimSeq: existing.seq, state: 'staged', reused: true };
+    }
+    const provenance = sanitizeProvenance(body.provenance);
     const ev = stagedEvent(
       {
         // FR-018 / research.md D11: an ABSENT class is inferred CONSERVATIVELY —
         // never lower than the text supports — so an agent cannot obtain an
         // observation's cheap bar simply by omitting the field.
         claimClass: inferClass(body.claimClass, statement),
-        statement,
-        provenance: sanitizeProvenance(body.provenance),
+        statement: raw,
+        provenance,
+        // Feature 20260920-132909 (US1): computed ONCE, here, against the full
+        // raw timeline this method already fetched — never re-derived on a
+        // later read (a downstream, possibly-filtered events array would give
+        // a different answer; see data-model.md's "Tool-error taint" section).
+        taintedByToolError: computeToolErrorTaint(provenance, tl as unknown as VettingEvent[]),
         ...(body.descriptorRef ? { descriptorRef: sanitizeText(body.descriptorRef, 200) } : {}),
         contradicts: (body.contradicts ?? []).map(Number).filter((n) => Number.isFinite(n)),
+        // Main-Context Governance FR-004: the proposer's stated confidence rides
+        // the staged payload (clamped to [0,1] by `stagedEvent`) and is never
+        // read by `decideAdmission` — the evidence lattice stays the room's
+        // derived answer, and the two are shown as separate labeled values.
+        ...(typeof body.confidence === 'number' && Number.isFinite(body.confidence) ? { confidence: body.confidence } : {}),
         actor,
       },
       new Date().toISOString(),
@@ -116,9 +218,16 @@ export class AdmissionService {
   ): Promise<{ ok: true; state: string }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
-    this.assertClaim(tl, claimSeq);
+    const staged = this.assertClaim(tl, claimSeq);
     const position: Position = body.position === 'contest' ? 'contest' : 'corroborate';
     const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    // `decideAdmission` excludes a vote by the claim's author and by the human
+    // an agent-authored claim's agent acts for. Recording such a vote and
+    // answering 2xx told the voter it counted when it never could, so the
+    // same two cases are refused here, before anything is appended. The
+    // counting rule itself is unchanged; this only stops the silent no-op.
+    const author = this.claimAuthor(tl, staged);
+    if (isAuthorsOwnVote(actor, author)) throw new ConflictException(authorsOwnVoteMessage(actor, author));
     const ev = positionEvent({ claimSeq, position, reason: sanitizeText(body.reason, 500), actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     const projection = await this.reconcile(slug, incidentId);
@@ -164,13 +273,99 @@ export class AdmissionService {
     // controller"; an incident-scoped edge session is exactly that, so the
     // assumption is now an assertion.
     this.participants.assertHumanDecision(actor, 'overriding an admission decision');
+    const reason = sanitizeText(body.reason, 500);
+    if (body.decision === 'admit') {
+      // Feature 20260904-095747 (D2): an admit is an ADMIN decision, through
+      // either route. The dedicated `/admit` route declares it
+      // (`@RequirePermission('admin')`); the legacy `/override {admit}` route
+      // carries only the class-level `member` requirement, so the same
+      // relation is asserted HERE, where both routes meet, and a plain member
+      // is refused with the 403 the guard would have given. Role first, then
+      // the setting: a member learns nothing about the org's configuration.
+      await this.assertOrgAdmin(slug, humanActorId);
+      // Feature 20260904-095747 (D2, FR-009): direct admission is an ORG
+      // SETTING, default on. The check lives HERE, not only on the dedicated
+      // `/admit` route, so the legacy `/override {admit}` path cannot bypass
+      // it. Read through the gate service (Prisma + RLS) rather than
+      // OrganizationsService, which would close a module cycle (research R2).
+      if (!(await this.gate.adminAdmitEnabled(slug))) {
+        throw new ConflictException(ADMIN_ADMIT_OFF_MESSAGE);
+      }
+      // Spec edge case: an admit racing a corroboration that already met the
+      // bar enters ONCE, with whichever write landed first. A claim whose
+      // latest decision is already `claim.admitted` is left as it is — no
+      // second entry, no second reason.
+      if (this.latestDecisionType(tl, claimSeq) === CLAIM_EVENT_TYPES.admitted) {
+        return { ok: true, state: 'admitted' };
+      }
+    }
     const at = new Date().toISOString();
     const ev =
       body.decision === 'admit'
-        ? admittedEvent({ claimSeq, trigger: 'human-override', actor }, at)
-        : demotedEvent({ claimSeq, trigger: 'human-override', shortfall: { text: sanitizeText(body.reason, 500) || 'Demoted by a human override.', missing: {} }, actor }, at);
+        ? admittedEvent({ claimSeq, trigger: 'human-override', actor, ...(reason ? { reason } : {}) }, at)
+        : demotedEvent({ claimSeq, trigger: 'human-override', shortfall: { text: reason || 'Demoted by a human override.', missing: {} }, actor }, at);
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     return { ok: true, state: body.decision === 'admit' ? 'admitted' : 'staged' };
+  }
+
+  /**
+   * ENABLE autonomous mode (feature 20260920-132909, US2, FR-005/FR-007): a
+   * human explicitly, durably turns on agent-only admission of plain
+   * `observation` claims for this room. Never inferred from activity, timing,
+   * or presence — this is the only way it turns on. Bar-WEAKENING, so it
+   * gets the SAME guard tier as `override({decision:'admit'})` above
+   * (`assertHumanDecision` + `assertOrgAdmin`) — an edge session that omits
+   * `agentInstanceId` resolves to `kind: 'member'` and would pass a bare
+   * human check, but can never satisfy `admin`, closing the residual
+   * `ParticipantActorService` documents. Reconciling immediately after the
+   * toggle (rather than leaving it for the next unrelated write) makes any
+   * ALREADY-qualifying staged claim admit durably and attributedly in this
+   * same call — the deliberate, honest effect of the toggle, not a silent
+   * side effect discovered on a later read.
+   */
+  async enableAutonomousMode(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { reason?: string; agentInstanceId?: string },
+  ): Promise<{ ok: true }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertOpen(tl, slug);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    this.participants.assertHumanDecision(actor, 'turning on autonomous mode');
+    await this.assertOrgAdmin(slug, humanActorId, AUTONOMOUS_MODE_ENABLE_FORBIDDEN_MESSAGE);
+    const reason = sanitizeText(body.reason, 500);
+    const ev = autonomousModeEnabledEvent({ actor, ...(reason ? { reason } : {}) }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.reconcile(slug, incidentId);
+    return { ok: true };
+  }
+
+  /**
+   * DISABLE autonomous mode. Any human/member may do this regardless of admin
+   * status — disabling only ever restores the stricter default, the same
+   * loosen-vs-tighten asymmetry `tighten()` already establishes. Gated on
+   * `assertOpen` like `tighten()` (an engagement-wide policy toggle, not a
+   * per-claim correction like `override()`, which deliberately isn't).
+   * Reconciling here is a no-op for anything already durably admitted (the
+   * sticky mechanism — `liveAdmitEvent` never re-derives from a live
+   * recomputation once a `claim.admitted` event exists) and correctly drops
+   * anything that was only ever a live, not-yet-reconciled computation.
+   */
+  async disableAutonomousMode(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { agentInstanceId?: string },
+  ): Promise<{ ok: true }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertOpen(tl, slug);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    this.participants.assertHumanDecision(actor, 'turning off autonomous mode');
+    const ev = autonomousModeDisabledEvent({ actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.reconcile(slug, incidentId);
+    return { ok: true };
   }
 
   /** Per-engagement policy tightening (FR-030). STRICTER ONLY — a loosening
@@ -199,9 +394,21 @@ export class AdmissionService {
   /** The claims projection for this engagement (FR-022). Every participant in the
    * response is a displayName/kind — never a raw id (FR-024). */
   async getClaims(slug: string, incidentId: string) {
-    const projection = await this.project(slug, incidentId);
+    const tl = await this.timeline(slug, incidentId);
+    const projection = await this.projectFrom(tl, slug);
+    // Main-Context Governance FR-004/FR-005: the STATED confidence lives on the
+    // `claim.staged` payload and is deliberately not part of the lib's `Claim`
+    // (admission never reads it). Surface it next to — never merged into — the
+    // derived evidence level, under the same `statedConfidence` name the
+    // governance projection uses for the same value.
+    const stated = new Map<number, number>();
+    for (const e of tl) {
+      if (e.type !== CLAIM_EVENT_TYPES.staged || typeof e.seq !== 'number') continue;
+      const c = e.payload['confidence'];
+      if (typeof c === 'number' && Number.isFinite(c)) stated.set(e.seq, c);
+    }
     return {
-      claims: projection.claims,
+      claims: projection.claims.map((c) => (stated.has(c.seq) ? { ...c, statedConfidence: stated.get(c.seq) } : c)),
       admittedSeqs: projection.admittedSeqs,
       staleSeqs: projection.staleSeqs,
       pendingStagedCount: projection.claims.filter((c) => c.state === 'staged').length,
@@ -213,6 +420,8 @@ export class AdmissionService {
       mode: projection.mode,
       wouldExcludeSeqs: projection.wouldExcludeSeqs,
       policy: projection.policy,
+      // Feature 20260920-132909 (US2/FR-011): always visible, never hidden.
+      isAutonomousModeOn: projection.isAutonomousModeOn,
     };
   }
 
@@ -241,7 +450,12 @@ export class AdmissionService {
   // ---- internals --------------------------------------------------------
 
   private async project(slug: string, incidentId: string, over?: { engagementOpen?: boolean }): Promise<ClaimsProjection> {
-    const tl = await this.timeline(slug, incidentId);
+    return this.projectFrom(await this.timeline(slug, incidentId), slug, over);
+  }
+
+  /** `project()` over an already-loaded timeline, for a read that also needs
+   * the raw events (so it is one timeline read, not two that could disagree). */
+  private async projectFrom(tl: VettingEvent[], slug: string, over?: { engagementOpen?: boolean }): Promise<ClaimsProjection> {
     const gate = await this.effectiveGate(slug);
     return projectClaims(tl, {
       policy: gate.policy,
@@ -298,6 +512,20 @@ export class AdmissionService {
     return best?.type;
   }
 
+  /** A claim's author, derived exactly as the projection (and so the
+   * admission decision) derives it, with the staged payload as a fallback. */
+  private claimAuthor(tl: VettingEvent[], staged: VettingEvent): ActorRef {
+    const projected = projectClaims(tl, { gateEnabled: true }).claims.find((c) => c.seq === staged.seq)?.author;
+    if (projected) return projected;
+    const p = staged.payload ?? {};
+    return {
+      humanActorId: String(p['humanActorId'] ?? ''),
+      agentInstanceId: String(p['agentInstanceId'] ?? ''),
+      displayName: String(p['displayName'] ?? ''),
+      kind: p['kind'] as ActorRef['kind'],
+    };
+  }
+
   private assertClaim(tl: VettingEvent[], claimSeq: number): VettingEvent {
     if (!Number.isFinite(claimSeq)) throw new BadRequestException('claimSeq required');
     const staged = tl.find((e) => e.seq === claimSeq && e.type === CLAIM_EVENT_TYPES.staged);
@@ -309,6 +537,22 @@ export class AdmissionService {
     if (!projectClaims(tl, { gateEnabled: true }).engagementOpen) {
       throw new ConflictException('engagement is closed; admission is frozen');
     }
+  }
+
+  /**
+   * The SAME check `PoliciesGuard` runs for `@RequirePermission('admin',
+   * { objectType: 'organization' })`: the caller's `user:<id>` subject must
+   * hold the `admin` relation on `organization:<tenantId>` in OpenFGA. The org
+   * owner is written as FGA `admin` at creation, so "owner or admin" is this
+   * one relation, and an invited `responder`/member is not. Default-deny: an
+   * unknown slug, a guest subject (no tuple) or an FGA error all refuse.
+   */
+  private async assertOrgAdmin(slug: string, humanActorId: string, message: string = ADMIN_ADMIT_FORBIDDEN_MESSAGE): Promise<void> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    const allowed = tenantId
+      ? await this.authz.check(userSubject(humanActorId), 'admin', orgObject(tenantId))
+      : false;
+    if (!allowed) throw new ForbiddenException(message);
   }
 
   /**
@@ -403,6 +647,25 @@ function sanitizeProvenance(raw: unknown): ProvenanceRef[] {
       ...(Number.isFinite(Number(o['sourceSeq'])) ? { sourceSeq: Number(o['sourceSeq']) } : {}),
       quote: sanitizeText(o['quote'], 300),
     };
+  });
+}
+
+/**
+ * Feature 20260920-132909 (US1): does any provenance entry cite a timeline
+ * event whose payload is marked `toolError: true`? Called ONCE, at
+ * claim-staging time, against the full raw timeline this method already
+ * fetched — the result is stamped onto the claim's own `claim.staged`
+ * payload (`stagedEvent`'s `taintedByToolError` input) and never re-derived
+ * later. Producer-agnostic by construction: it doesn't care whether the
+ * cited event is Beacon's own `agent.hypothesis.raised` or an external
+ * harness agent's self-reported `edge.finding`/`edge.hypothesis` — both set
+ * the identical `toolError` field name.
+ */
+function computeToolErrorTaint(provenance: readonly ProvenanceRef[], timelineEvents: readonly VettingEvent[]): boolean {
+  return provenance.some((p) => {
+    if (p.sourceSeq === undefined) return false;
+    const event = timelineEvents.find((e) => e.seq === p.sourceSeq);
+    return (event?.payload as Record<string, unknown> | undefined)?.['toolError'] === true;
   });
 }
 

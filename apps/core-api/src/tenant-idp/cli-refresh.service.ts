@@ -25,6 +25,8 @@ interface ChainRow {
   sgen: number | null;
   refreshTokenHash: string;
   previousRefreshHash: string | null;
+  /** When the chain last rotated (or null if it never has). */
+  lastUsedAt: Date | null;
   revokedAt: Date | null;
 }
 
@@ -85,11 +87,17 @@ export class CliRefreshService {
    *     WHOLE CHAIN IS REVOKED here, as a side effect of resolving it — by
    *     the time the caller sees this outcome, the damage containment has
    *     already happened.
+   *   • `{ chain, retried: true }` — the token the chain rotated away from
+   *     within the last CLI_REFRESH_REUSE_GRACE_SECONDS: a client retrying
+   *     after it lost the response that carried its new token. Rotates from
+   *     the chain's CURRENT state like any refresh, so the replaced token is
+   *     then unknown, and a later replay of the token this one would have
+   *     been is still reuse. Not revoked.
    *   • `null`             — unknown, expired, or already-revoked.
    */
   async resolveRefreshToken(
     rawToken: string,
-  ): Promise<{ chain: ChainRow } | { reused: true; chain: ChainRow } | null> {
+  ): Promise<{ chain: ChainRow; retried?: true } | { reused: true; chain: ChainRow } | null> {
     const digest = hashRefreshToken(rawToken);
 
     const current = await this.prisma.cliRefreshChain.findFirst({
@@ -104,6 +112,19 @@ export class CliRefreshService {
       where: { previousRefreshHash: digest, revokedAt: null },
     });
     if (replayed) {
+      const graceMs = this.config.cliRefreshReuseGraceSeconds * 1000;
+      const rotatedAt = replayed.lastUsedAt?.getTime();
+      if (
+        graceMs > 0 &&
+        rotatedAt !== undefined &&
+        Date.now() - rotatedAt <= graceMs &&
+        replayed.expiresAt.getTime() > Date.now()
+      ) {
+        this.logger.log(
+          `CLI refresh token replayed ${Date.now() - rotatedAt}ms after rotation on chain ${replayed.id}; treating it as a retry`,
+        );
+        return { chain: replayed, retried: true };
+      }
       this.logger.warn(
         `CLI refresh-token reuse detected on chain ${replayed.id}; revoking the whole chain`,
       );
@@ -124,6 +145,7 @@ export class CliRefreshService {
     const resolved = await this.resolveRefreshToken(rawToken);
     if (!resolved || 'reused' in resolved) return null;
     const chain = resolved.chain;
+    const retried = resolved.retried === true;
 
     // No session exists at refresh time (that's the whole point) — the
     // email SessionIssuer needs to sign a new token has to be resolved from
@@ -172,17 +194,26 @@ export class CliRefreshService {
     // refreshing — silently breaking every subsequent authenticated call
     // once the JWT itself actually expired, an hour later).
     const refreshChainExpiresAt = new Date(Date.now() + this.config.cliRefreshTokenTtlSeconds * 1000);
-    await this.prisma.cliRefreshChain.update({
-      where: { id: chain.id },
-      data: {
-        refreshTokenHash: hashRefreshToken(raw),
-        // Keep the digest being replaced, so a replay of it is DETECTABLE.
-        previousRefreshHash: chain.refreshTokenHash,
-        sgen: nextSgen,
-        lastUsedAt: new Date(),
-        expiresAt: refreshChainExpiresAt,
-      },
-    });
+    // Conditional on the hash this refresh resolved against, so two refreshes
+    // racing on one token cannot both rotate: the loser matches no row and is
+    // refused (P2025) instead of walking away with a pair the winner has
+    // already replaced.
+    try {
+      await this.prisma.cliRefreshChain.update({
+        where: { id: chain.id, refreshTokenHash: chain.refreshTokenHash, revokedAt: null },
+        data: {
+          refreshTokenHash: hashRefreshToken(raw),
+          // Keep the digest being replaced, so a replay of it is DETECTABLE.
+          previousRefreshHash: chain.refreshTokenHash,
+          sgen: nextSgen,
+          lastUsedAt: new Date(),
+          expiresAt: refreshChainExpiresAt,
+        },
+      });
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2025') return null;
+      throw e;
+    }
 
     await this.audit
       .record({
@@ -193,7 +224,7 @@ export class CliRefreshService {
         targetType: 'cli_refresh_chain',
         targetId: chain.id,
         outcome: 'allowed',
-        metadata: {},
+        metadata: retried ? { retried: true } : {},
       })
       .catch(() => undefined);
 

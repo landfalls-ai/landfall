@@ -20,47 +20,16 @@ function config(overrides: Partial<LokiPluginConfig> = {}): LokiPluginConfig {
 const CTX = { tenantId: 't', actorId: 'a' };
 
 describe('LokiPlugin (20260821-160438-loki)', () => {
-  it('advertises exactly describeLogGroups, queryRange, queryInstant, listLabels — and describeLogGroups MUST keep that exact name (discover_log_groups hardcodes it)', () => {
-    const ops = new LokiPlugin(config()).operations().map((o) => o.operation);
-    expect(ops).toEqual(['describeLogGroups', 'queryRange', 'queryInstant', 'listLabels']);
+  it('advertises exactly queryRange, queryInstant, listLabels, every one kind: logs (20260906-204144-data-source-sdk)', () => {
+    const descriptors = new LokiPlugin(config()).operations();
+    expect(descriptors.map((o) => o.operation)).toEqual(['queryRange', 'queryInstant', 'listLabels']);
+    expect(descriptors.every((o) => o.kind === 'logs')).toBe(true);
   });
 
-  it('describeLogGroups: raw pass-through against /loki/api/v1/label/container/values by default', async () => {
-    let capturedUrl = '';
-    const fetchImpl = (async (url: string) => {
-      capturedUrl = url;
-      return jsonResponse(200, { status: 'success', data: ['landfall-core-api-1', 'landfall-otel-collector-1'] });
-    }) as unknown as typeof fetch;
-    const plugin = new LokiPlugin(config(), fetchImpl);
-
-    const result = await plugin.invoke('describeLogGroups', {}, CTX);
-
-    expect(result.source).toBe('loki');
-    expect(capturedUrl).toBe('http://loki:3100/loki/api/v1/label/container/values');
-    expect(result.raw).toEqual({ status: 'success', data: ['landfall-core-api-1', 'landfall-otel-collector-1'] });
-  });
-
-  it('describeLogGroups: reads logGroupNamePrefix (research.md R5 — NOT label, the param discover_log_groups actually sends) and filters by it', async () => {
-    const fetchImpl = (async () =>
-      jsonResponse(200, { status: 'success', data: ['landfall-core-api-1', 'landfall-otel-collector-1', 'landfall-prometheus-1'] })) as unknown as typeof fetch;
-    const plugin = new LokiPlugin(config(), fetchImpl);
-
-    const result = await plugin.invoke('describeLogGroups', { logGroupNamePrefix: 'landfall-core' }, CTX);
-
-    expect(result.raw).toEqual({ status: 'success', data: ['landfall-core-api-1'] });
-  });
-
-  it('describeLogGroups: accepts an explicit label for a query_metric caller wanting a label other than container', async () => {
-    let capturedUrl = '';
-    const fetchImpl = (async (url: string) => {
-      capturedUrl = url;
-      return jsonResponse(200, { status: 'success', data: ['landfall'] });
-    }) as unknown as typeof fetch;
-    const plugin = new LokiPlugin(config(), fetchImpl);
-
-    await plugin.invoke('describeLogGroups', { label: 'job' }, CTX);
-
-    expect(capturedUrl).toBe('http://loki:3100/loki/api/v1/label/job/values');
+  it('the CloudWatch-shaped describeLogGroups alias is gone: not advertised, and invoking it throws like any unknown operation', async () => {
+    const plugin = new LokiPlugin(config());
+    expect(plugin.operations().map((o) => o.operation)).not.toContain('describeLogGroups');
+    await expect(plugin.invoke('describeLogGroups', {}, CTX)).rejects.toThrow(/Unknown loki operation/);
   });
 
   it('queryRange: forwards logql/start/end/limit/direction against /loki/api/v1/query_range', async () => {

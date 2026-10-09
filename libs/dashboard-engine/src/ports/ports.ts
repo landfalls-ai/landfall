@@ -14,6 +14,14 @@ export interface CallerContext {
    * widget reads. Comes from the SIGNED, DURABLE descriptor — like `tenantId`,
    * never from module input, and never re-inferred at render time. */
   connectionId?: string;
+  /** Feature 20260904-130050: the member account under a management connection,
+   * from the SIGNED `scope.query.account` — never from module input. */
+  accountId?: string;
+  /** specs/20261003-030000-mysql-signals: the incident whose room the widget is rendered in,
+   * set server-side from the route (never from module input). A source that is read only for
+   * an incident it is involved in (a Kubernetes cluster, a MySQL agent's databases) needs it;
+   * every other source ignores it. */
+  incidentId?: string;
 }
 
 /**
@@ -36,6 +44,9 @@ export interface Invocation {
   source: string;
   operation: string;
   params: Record<string, unknown>;
+  /** Feature 20260904-130050: the bounded window the host resolved for this render;
+   * the proxy writes it into the provider's own time params (`applyWindow`). */
+  window?: { fromMs: number; toMs: number };
 }
 
 /**
@@ -52,6 +63,10 @@ export interface WidgetIntent {
   type: string;
   title?: string;
   question: string;
+  /** Feature 20260904-130050: the module name the template compiles under. The
+   * build pipeline derives `moduleId` from it, so it MUST be unique per widget
+   * (the widget id) — two same-title widgets used to share one module. */
+  name?: string;
 }
 
 /** Source the pipeline compiles+validates+signs. `wat` for now (research D10 open). */
@@ -69,8 +84,13 @@ export interface CodeGenerator {
   generate(intent: WidgetIntent, priorError?: string): Promise<GeneratedCode>;
 }
 
-/** Where per-execution audit records are emitted (feature-001 audit in production). */
-export interface AuditSink {
+/**
+ * Where per-execution RENDER audit records are emitted (feature-001 audit in
+ * production). Pluggable-core R22 renamed this from `AuditSink`: the platform's
+ * hash-chained audit port of that name now lives in `@landfall/observability`
+ * (`AUDIT_SINK`); this one is the sandbox host's per-render provenance line.
+ */
+export interface RenderAuditSink {
   record(entry: ExecutionAudit): void;
 }
 

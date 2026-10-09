@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { AppConfigService } from '@landfall/config';
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
-import { DiagnosisService } from './diagnosis.service';
+import { DiagnosisService, type RunStartOptions } from './diagnosis.service';
 
 /** Event type carried by the job envelope (consumed, never projected to UI). */
 export const DIAGNOSIS_RUN_REQUESTED = 'diagnosis.run.requested';
@@ -40,6 +40,16 @@ export interface DiagnosisRunRequested {
   incidentId: string;
   requestedBy: string;
   requestedAt: string;
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-027): the starter's
+   * suspicion line, carried so the queue path can record it on
+   * `agent.run.started` exactly as the inline path does. Optional and
+   * additive; a job without it (every pre-existing envelope) is unchanged.
+   * The consumer (`worker/diagnosis-consumer.service.ts`) hands it to
+   * `executeRun` as `{ focus }`; a job without it falls back to the newest
+   * un-consumed `steer.recorded`.
+   */
+  focus?: string;
 }
 
 @Injectable()
@@ -57,16 +67,20 @@ export class DiagnosisLauncher {
    * Launch an investigation for `slug`/`incidentId` on behalf of `actor`.
    * `tenantId` may be passed when the caller already holds it (the trigger
    * pipeline does); otherwise it is resolved from the slug — through
-   * `resolveTenantIdBySlug`, since a bare slug read 404s under RLS.
+   * `resolveTenantIdBySlug`, since a bare slug read 404s under RLS. `opts`
+   * (FR-027) carries the human endpoint's optional `{ focus }`.
    */
   async launch(
     slug: string,
     incidentId: string,
     actor: string,
     tenantId?: string,
+    opts: RunStartOptions = {},
   ): Promise<{ status: string; incidentId: string }> {
+    const focus = (opts.focus ?? '').trim();
+    const runOpts: RunStartOptions = focus ? { focus } : {};
     if (this.config.diagnosisExecution !== 'queue') {
-      return this.diagnosis.startRun(slug, incidentId, actor);
+      return this.diagnosis.startRun(slug, incidentId, actor, runOpts);
     }
 
     try {
@@ -84,7 +98,7 @@ export class DiagnosisLauncher {
         actorType: 'system',
         actorId: actor,
         // Shape: DiagnosisRunRequested (the consumer's contract).
-        payload: { tenantId: tenant, slug, incidentId, requestedBy: actor, requestedAt },
+        payload: { tenantId: tenant, slug, incidentId, requestedBy: actor, requestedAt, ...(focus ? { focus } : {}) },
         occurredAt: requestedAt,
       };
       // outbox_events is FORCE RLS — the write must happen inside the
@@ -96,7 +110,7 @@ export class DiagnosisLauncher {
       this.logger.warn(
         `diagnosis enqueue failed (${(e as Error).message}) — falling back to inline execution`,
       );
-      return this.diagnosis.startRun(slug, incidentId, actor);
+      return this.diagnosis.startRun(slug, incidentId, actor, runOpts);
     }
   }
 }

@@ -1,4 +1,161 @@
 <!--
+SYNC IMPACT REPORT (v2.3.0, 2026-10-03)
+Version change: 2.2.1 to 2.3.0
+Bump rationale: MINOR. Materially expanded guidance under Platform Constraints (a third permitted Go
+case) and under Principle VI's distribution exception; no principle added, removed or redefined.
+Raised by specs/20261003-020000-k8s-cluster-agent (operator direction, 2026-10-03: build the Kubernetes
+and MySQL agents first, from public tools).
+
+1. Platform Constraints, Stack: Go gains a third permitted case, (c) an agent a customer installs into
+   their own infrastructure, built as a distribution of a CNCF project in that project's language. The
+   Landfall agent is an OpenTelemetry Collector distribution (OCB): the Collector, its receivers and its
+   extension model are Go, and the operator directed that collection reuse upstream components rather
+   than new code. The server side stays TypeScript, and the agent speaks a published protocol
+   (specs/20261003-020000-k8s-cluster-agent/contracts/agent-protocol.md).
+2. Principle VI, the distribution exception: the agent is the third standing case
+   (`landfalls-ai/landfall-cluster-agent`). It may start private and becomes public when it is
+   distributed.
+
+Templates checked: plan-template.md (Constitution Check rows unchanged), spec-template.md,
+tasks-template.md: no change needed. Runtime guidance: CLAUDE.md is updated when the agent ships.
+-->
+
+<!--
+SYNC IMPACT REPORT (v2.2.1, 2026-09-19)
+Version change: 2.2.0 → 2.2.1
+Bump rationale: PATCH — records an accepted deviation, no principle added, removed or
+redefined. Raised by specs/20260919-voice-passive-presence (operator directive).
+
+1. Platform Constraints gains "ACCEPTED DEVIATION from Principle II — voice recording has no
+   per-call consent step". Voice is redesigned as a human-to-human channel first: joining is a
+   single click with no dialog, and background audio capture for later, post-investigation STT
+   starts automatically once two or more people are in the room. The prior explicit
+   `consent === true` gate (`checkRecordingConsent`, GR-002) — justified under Principle II's
+   default-deny requirement — was removed at the operator's direction rather than replaced with
+   an equivalent always-on authorization event, so this is recorded as a deviation, not a
+   redefinition of Principle II itself.
+
+Templates checked: plan-template.md (Constitution Check rows unchanged), spec-template.md,
+tasks-template.md — no change needed. Runtime guidance: CLAUDE.md unchanged (this feature's
+own spec directory carries its record, per CLAUDE.md's own no-per-plan-update rule).
+-->
+
+<!--
+SYNC IMPACT REPORT (v2.2.0, 2026-09-06)
+Version change: 2.1.0 → 2.2.0
+Bump rationale: MINOR — materially expanded guidance under Platform Constraints; no principle
+added, removed or redefined. Raised by feature 20260906-204144-data-source-sdk (research R2).
+
+1. Platform Constraints gains "Raw telemetry on the wire, shaping owned by the source". Feature
+   002's clarification ("RAW, not normalized") and feature 013's owner directive ("RAW never
+   normalized") were read by later features as forbidding any common shape, so five platform
+   files grew their own per-vendor response parsers (widget planner, data proxy, watcher, live
+   metrics, generated widget code) — exactly the brittleness those clarifications meant to
+   prevent, moved one layer up. The constraint now states the property that was actually wanted
+   (a provider format change cannot break the platform) and the shape that preserves it: every
+   read still returns the provider payload verbatim; a source MAY offer an optional shape adapter
+   that it owns; a consumer MUST fall back to the raw payload when the adapter is absent, returns
+   nothing, or throws. This supersedes the 002/013 clarifications where they read as a ban on
+   source-owned shaping; it does not permit a mandatory normalized model.
+
+Templates checked: plan-template.md (Constitution Check rows unchanged), spec-template.md,
+tasks-template.md — no change needed. Runtime guidance: CLAUDE.md unchanged.
+-->
+
+<!--
+SYNC IMPACT REPORT (v2.1.0, 2026-09-05)
+Version change: 2.0.0 → 2.1.0
+Bump rationale: MINOR — materially expanded guidance in four places, no principle added,
+removed or redefined. Raised by a full audit of this file against the live source
+(2026-09-05), which found four places where the constitution described something the code
+has not done for weeks. A constitution that is wrong about the system it governs cannot
+gate a plan: each of these had already been worked around per-feature rather than fixed
+here, which is the signal to fix it here.
+
+1. Principle VI (monorepo) now names the distribution exception instead of forcing every
+   CLI-touching plan to re-record the same deviation. The old text required "the CLI" to
+   live in the monorepo; it has not since feature 050 (2026-08-03). Three separate plans
+   have now taken the identical deviation on the identical reasoning — feature 050
+   ("Violated, deliberately and explicitly," reasoned on repo visibility: a `brew install`-able
+   artifact needs an unauthenticated-readable repo, which a private monorepo cannot be),
+   specs/20260822-golang-cli-rewrite (which prompted v1.5.0's Go carve-out), and
+   specs/20260905-104436-buzz-acp-integration (whose Constitution Check reads "PASS with one
+   recorded exception" for the Buzz persona pack, citing 050 as precedent). A deviation taken
+   three times on the same reasoning is guidance, not an exception. The carve-out is
+   deliberately bounded to artifacts a third party installs or consumes directly, and is NOT
+   a general license to split services out of the monorepo.
+2. Principle III (scale) now states the design obligation it can actually gate, and the
+   single-instance production topology is recorded as an accepted deviation under Platform
+   Constraints rather than left as an unacknowledged violation. The old text required the
+   system to "run as multiple replicas behind a load balancer and survive the loss of any
+   single instance" — production (`deploy/aws/envs/dev`, promoted to production per feature
+   092) is one EC2 instance running Docker Compose, with Postgres, Redis, NATS, OpenFGA,
+   Keycloak and LocalStack colocated on it. The design properties the principle exists to
+   protect ARE honoured: role-scoped workers claim work under `pg_advisory_xact_lock`, no
+   correctness state is held in process, and the same images run unchanged as multiple
+   replicas on the Kubernetes and Fly paths. What was false was the deployment claim, not
+   the design claim, so the deployment claim moves to where deployment facts belong.
+3. Platform Constraints no longer names Kubernetes as "the" runtime. Kubernetes is a
+   supported target (`deploy/helm/landfall`, `deploy/argocd/`, feature 010) that nothing
+   currently deploys from; `deploy/DEPLOY.md` has listed it as path B behind Vercel+Fly since
+   the rebrand, and the live path is neither. Listing an aspirational runtime as a binding
+   constraint made every deployment-touching plan check itself against a target it was not
+   building for.
+4. Platform Constraints records that billing/payments work is frozen by standing operator
+   directive (2026-08-19). The adopt-don't-build guidance was correct and stays, but with no
+   note of the freeze a future plan could propose billing work in good faith and pass its
+   Constitution Check while doing exactly what the directive forbids. The shipped Stripe
+   integration in core-api's `BillingModule` stays as-is; `STRIPE_SECRET_KEY` is not set in
+   any deployed environment.
+
+Templates & docs reviewed for consistency (v2.1.0):
+  ✅ .specify/templates/plan-template.md — UPDATED. Its Constitution Check section was the
+     placeholder "[Gates determined based on constitution file]" while every real plan since
+     v1.2.0 has written a full principle-by-principle table with per-principle evidence (see
+     specs/20260905-104436-buzz-acp-integration/plan.md for the mature form). The template now
+     carries that table — seven principles plus the five Integration Definition-of-Done items —
+     so the gate is a checklist rather than something each author reconstructs.
+  ✅ specs/030-mobile-mcp-access/spec.md — the house pattern for marking a superseded spec
+     (a ⛔ banner at line 1). Applied in the same pass to specs/007-remediation-execution and
+     specs/049-cli-mcp-harness-installer, whose requirements now contradict shipped code.
+  ✅ README.md — its "Remediate under approval" bullet still described the approval-gated
+     executor v2.0.0 removed; corrected in the same pass. v2.0.0's own sync list covered
+     PRODUCT_PLAN.md, PROJECT_GOALS.md and CLAUDE.md but missed README.md, the repo's front
+     door.
+Known gap, recorded rather than silently ignored: PRODUCT_PLAN.md §5's Phase-3 security
+catalog still describes approval-gated containment actions (isolate host, revoke sessions,
+rotate credentials, block IPs), which contradicts its own Decision 3. That file has
+substantial uncommitted positioning work in flight at the time of this amendment, so the two
+lines are corrected but deliberately left for the operator to commit with the rest of that
+work rather than split across two authors' changes.
+-->
+
+<!--
+SYNC IMPACT REPORT (v2.0.0, 2026-09-03)
+Version change: 1.5.0 → 2.0.0
+Bump rationale: MAJOR — Principle V is REDEFINED (operator directive, 2026-09-03, recorded in
+specs/20260903-223324-suggest-only-remediation-quiet-widgets). It used to read "agents propose;
+humans approve" with "an explicit human approval gate with a dry-run preview before execution",
+which describes an approve-then-execute lane Landfall shipped as scaffolding (feature 007's
+executor, 027's dual-track approvals, 102's approval analytics) and never ran for real: every
+"execution" was a simulation. The product's stance is incident context and diagnosis, not
+execution. The principle now says agents SUGGEST and humans APPLY OUTSIDE LANDFALL: Landfall
+records a suggestion and a human's statement that it was applied externally, and offers no way
+to approve or run a change. This is a stricter posture (no execution at all), not a weaker one,
+but it is a redefinition of what the principle governs, hence MAJOR under the versioning rule.
+The one approval that remains is the comms gate: a stakeholder update drafted by an agent is
+sent only after a human approves it, unchanged.
+Templates & docs reviewed for consistency (v2.0.0):
+  ✅ .specify/templates/plan-template.md — Constitution Check gate reads this file directly;
+     no structural edit required.
+  ✅ PRODUCT_PLAN.md, PROJECT_GOALS.md, CLAUDE.md — approval-gate sentences reworded in the
+     same change (research R7 of the feature above).
+  ✅ Docs site (apps/docs) and the investigating agent's default instructions — reworded by
+     the same feature (its FR-009, FR-018).
+Known gap, recorded rather than silently ignored: the released `landfall` CLI (v0.7.3) still
+ships `landfall remediation approve`; the server answers it with 410 Gone and a clear message
+until the follow-up change in `landfalls-ai/landfall-cli` removes the command.
+
 SYNC IMPACT REPORT (v1.5.0, 2026-08-23)
 Version change: 1.4.1 → 1.5.0
 Bump rationale: MINOR — materially expanded guidance: broadens the Platform Constraints &
@@ -253,9 +410,13 @@ organizations; a single isolation or authorization failure is catastrophic to tr
 Services MUST be **stateless** with respect to correctness; all durable and shared state lives in
 external stores so any instance can serve any request. Inter-service and agent work MUST use
 **asynchronous messaging** that buffers under load rather than synchronous fan-out. The system
-MUST run as multiple replicas behind a load balancer and survive the loss of any single instance
-without losing committed state. The **multi-tenant boundary MUST be designed in** even while
-operating for a single tenant. No single-node assumptions are permitted.
+MUST be **able** to run as multiple replicas behind a load balancer without losing committed
+state — every process MUST be safe to run N-up (concurrent work claimed under a lock or a
+queue, never by in-process bookkeeping), and no code path may assume it is the only instance.
+The **multi-tenant boundary MUST be designed in** even while operating for a single tenant. No
+single-node assumptions are permitted **in the code**; how many instances a given environment
+actually runs is a deployment decision recorded under Platform Constraints, not a licence to
+write code that would break if that number changed.
 
 **Rationale**: Retrofitting horizontal scale, async buffering, or tenancy is a rewrite; building
 them in is cheap only at the start.
@@ -272,22 +433,39 @@ audit entry** with actor, action, target, tenant, and outcome. Every agent claim
 **Rationale**: Replay, audit-for-free, and postmortem-for-free depend on the log being
 authoritative; provenance is what makes an agentic system trustworthy.
 
-### V. Human-in-the-Loop for State-Changing Actions
+### V. Human-in-the-Loop: Agents Suggest, Humans Apply
 
-Agents and automation **propose**; humans **approve**. Every state-changing action (rollback,
-scale, failover, flag flip, cache invalidation, containment, plan change, etc.) MUST pass through
-an explicit human **approval gate with a dry-run preview** before execution. Automation MUST NOT
-write to production or mutate tenant state unattended. Access to external systems MUST be
-proxied, least-privilege, and auditable; actions MUST be reversible-by-design wherever possible.
-(Tiered auto-execute for well-worn, low-risk runbooks is a future, explicitly-governed exception,
-not a default.)
+Agents and automation **suggest**; humans **apply, outside Landfall**. Landfall records a
+remediation as a suggestion (what to change, its blast radius, how to undo it, the evidence it
+rests on) and records a human's statement that it was applied externally. Landfall MUST NOT offer
+a way to approve or run a change, and automation MUST NOT write to production or mutate tenant
+state, attended or not. Access to external systems is read-only, proxied, least-privilege, and
+auditable. The one approval that exists is the comms gate: a stakeholder update drafted by an
+agent is sent only after a human approves it.
 
-**Rationale**: Trust in an agentic incident tool is front-loaded; unattended writes forfeit it.
+**Rationale**: Landfall's product is the shared incident picture, not a runbook executor. Trust in
+an agentic incident tool is front-loaded; a control that promises execution the product does not
+perform forfeits it as surely as an unattended write would.
 
 ### VI. Monorepo & Framework Discipline (NestJS)
 
-All backend services, the frontend, the CLI, shared contracts, and infrastructure configuration
-MUST live in **one monorepo**. Each deployable service MUST be a **NestJS (TypeScript)** app with
+All backend services, the frontend, shared contracts, and infrastructure configuration MUST live
+in **one monorepo**.
+
+**The distribution exception** (v2.1.0): an artifact whose *consumer installs or runs it
+directly* — an end-user CLI binary, a package published to a third-party registry or extension
+marketplace — MAY live in its own public repository when the monorepo's visibility genuinely
+prevents distribution. `landfalls-ai/landfall-cli` is the standing case (feature 050: a
+`brew install`-able artifact needs an unauthenticated-readable repo, which a private monorepo
+cannot be); the Buzz persona pack is the second. The Landfall agent (`landfalls-ai/landfall-cluster-agent`, v2.3.0),
+which customers install into their own clusters with Helm, is the third; it may start private and is made
+public when it is distributed. This is deliberately narrow. It is **not** a
+licence to extract a service, a library the monorepo itself imports, or anything whose only
+consumer is Landfall — those stay in the monorepo, and a plan proposing otherwise still owes a
+Complexity Tracking justification. Any such repository MUST carry the identity rules in
+`CLAUDE.md` and is changed by its own PR, sequenced after the monorepo change it depends on.
+
+Each deployable service MUST be a **NestJS (TypeScript)** app with
 shared code in monorepo libraries. Teams MUST use the framework's building blocks — Guards
 (authn/authz), Interceptors (audit/tracing), Pipes (validation), typed configuration, CQRS for
 the event-sourced core, health checks, rate limiting, and generated OpenAPI — rather than
@@ -312,15 +490,61 @@ specs, authoritative contracts, and continuous evals.
 ## Platform Constraints & Standards
 
 - **Stack**: TypeScript/NestJS services; React frontend; PostgreSQL (event store + projections,
-  tenant-isolated via row-level security) + Redis/Valkey + pgvector; Kubernetes runtime. Go is
-  permitted for two, and only two, cases: (a) a narrow, profiled hot-path service, or (b) a
+  tenant-isolated via row-level security) + Redis/Valkey + pgvector; containerised services. Go is
+  permitted for three, and only three, cases: (a) a narrow, profiled hot-path service, or (b) a
   distributed single-binary CLI tool an end user installs and runs directly (v1.5.0) — e.g.
-  `landfall-cli`, where a static binary with no runtime dependency is itself the point. Neither
-  case is a license for general-purpose backend or infrastructure code in Go.
+  `landfall-cli`, where a static binary with no runtime dependency is itself the point, or (c) an
+  agent a customer installs into their own infrastructure, built as a distribution of a CNCF
+  project in that project's language (v2.3.0), for example the Landfall agent, an OpenTelemetry
+  Collector distribution whose collection is done by upstream components; Landfall's server side
+  stays TypeScript and the agent speaks a published protocol. None of these cases is a license
+  for general-purpose backend or infrastructure code in Go.
+- **Deployment targets, and the live one** (v2.1.0): the same images MUST run unchanged on every
+  supported target. Three exist — Kubernetes (`deploy/helm/landfall` + `deploy/argocd/`, feature
+  010), Vercel + Fly.io (`deploy/fly/`), and AWS EC2 under Docker Compose (`deploy/aws/`). Only
+  the third is live. Do not write a plan that assumes Kubernetes is running: it is a supported
+  target that nothing currently deploys from, and `deploy/DEPLOY.md` is the current map.
+- **ACCEPTED DEVIATION from Principle III — production runs on one instance** (v2.1.0). The
+  environment named `dev` (`deploy/aws/envs/dev`, promoted to production per feature 092:
+  `app.landfalls.ai`, `api.landfalls.ai`) is a **single EC2 instance running Docker Compose**,
+  with Postgres, Redis, NATS, OpenFGA, Keycloak and LocalStack colocated on the same box. It has
+  no load balancer and does not survive the loss of that instance. This is accepted on the same
+  grounds as the unattended-deploy risk in `specs/OPEN-WORK.md` — small, mostly-operator traffic
+  against an evaluation budget — and is retired by the same fix, a real environment separation.
+  **It changes nothing about what the code may assume**: Principle III's N-up requirement is
+  binding regardless, which is why the role-scoped workers (`BACKGROUND_ROLES`) claim work under
+  `pg_advisory_xact_lock` rather than by being the only process. A plan MUST NOT cite this
+  deviation to justify in-process state, a singleton assumption, or a missing lock.
+- **ACCEPTED DEVIATION from Principle II — voice recording has no per-call consent step**
+  (v2.2.1, `specs/20260919-voice-passive-presence/`, operator directive). Voice exists to
+  connect humans during an incident, not to transcribe them: clicking the mic joins the
+  conversation directly, with no confirmation dialog, and the war room's only voice UI is who's
+  connected and who's speaking. Speech-to-text is secondary and fully automatic — no live
+  captions, and background audio capture for a later, post-investigation transcript starts the
+  moment two or more people are in the room, with no consent checkbox or other per-call human
+  authorization step (`checkRecordingConsent`/GR-002, which used to reject a recording without
+  an explicit `consent === true`, was removed; see `libs/voice/src/media.ts`). This is a real
+  deviation from Principle II's "every protected action MUST... default to deny," not a
+  redefinition of it — a plan MUST NOT cite this entry to justify skipping authorization checks
+  anywhere else, and any UI that later surfaces or exports a recording/transcript to a party
+  outside the incident's own members still needs its own authorization check.
 - **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
   authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
   stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
   OpenTelemetry + Prometheus/Grafana. Specific choices are recorded per-feature in `research.md`.
+- **Billing/payments work is FROZEN** (standing operator directive, 2026-08-19). The adopt-don't-
+  build guidance above still describes how billing was built, and core-api's `BillingModule`
+  (Stripe) stays as shipped — but **no new billing or payment-gateway feature may be specced,
+  planned or implemented**, and any ticket asking for one is closed on sight rather than
+  triaged. `STRIPE_SECRET_KEY` is not set in any deployed environment. A plan that proposes
+  billing work does not pass its Constitution Check by citing the adopt rule.
+- **Raw telemetry on the wire, shaping owned by the source** (v2.2.0): a telemetry read returns
+  the provider's payload verbatim inside the provenance envelope; the platform MUST NOT require a
+  normalized model to function. A source MAY offer an optional shape adapter (a series or log-entry
+  view of its own payload) that lives with the source, never in a platform consumer; every consumer
+  MUST fall back to the raw payload when the adapter is absent, returns nothing, or throws. This
+  supersedes the feature 002 and 013 clarifications where they were read as forbidding any
+  source-owned shape.
 - **Generic-core discipline**: no org-specific or single-tenant assumptions may leak into core;
   the integration layer and UI/dashboard contract stay portable and tenant-agnostic.
 - **Compliance readiness**: the audit trail, RBAC, approvals, and isolation are designed to
@@ -410,4 +634,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 1.5.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-23
+**Version**: 2.3.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-03

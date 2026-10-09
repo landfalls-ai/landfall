@@ -15,19 +15,23 @@
 // mode.
 //
 // `AuditService` is constructed the same way for the same reason: its only
-// dependency is `PrismaService`, which is already in hand, and routing this one
-// write through Nest's injector would buy nothing but twenty module edits.
+// dependency is its sink, and a `PostgresAuditSink` needs nothing but the
+// `PrismaService` already in hand (pluggable-core T114 made the service
+// delegate to a sink; this one write stays on the Postgres chain regardless of
+// the `AUDIT_SINK` selector). Routing it through Nest's injector would buy
+// nothing but twenty module edits.
 
 import { Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
-import { AuditService } from '@landfall/observability';
+import { AuditService, PostgresAuditSink } from '@landfall/observability';
 import {
   decideKeycloakOrgAcceptance,
   type KeycloakOrgAcceptance,
   type KeycloakOrgAuthorizer,
   type KeycloakOrgFacts,
 } from '@landfall/auth';
+import { errorMessage } from '../common/error-message';
 
 /**
  * The audit action recorded on every use of FR-049's deprecated broker path.
@@ -47,7 +51,7 @@ export class KeycloakPersonnelGate {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
   ) {
-    this.audit = new AuditService(prisma);
+    this.audit = new AuditService(new PostgresAuditSink(prisma));
   }
 
   /** The {@link KeycloakOrgAuthorizer} to pass to `verifyLandfallToken`. */
@@ -169,7 +173,7 @@ export class KeycloakPersonnelGate {
       })
       .catch((error: unknown) => {
         this.logger.error(
-          `failed to audit ${entry.action}: ${error instanceof Error ? error.message : String(error)}`,
+          `failed to audit ${entry.action}: ${errorMessage(error)}`,
         );
       });
   }

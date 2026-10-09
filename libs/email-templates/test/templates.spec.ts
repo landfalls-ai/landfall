@@ -5,6 +5,7 @@
 
 import {
   incidentInviteEmail,
+  incidentPageEmail,
   incidentResolvedEmail,
   integrationStaleEmail,
   invitationAcceptedEmail,
@@ -396,5 +397,80 @@ describe('lifecycle context', () => {
     });
     expect(email.html).not.toContain('<script>');
     expect(email.html).toContain('&lt;script&gt;');
+  });
+});
+
+// --- incidentPageEmail (epic #197, notification channel breadth) -----------
+// Body-driven by design (senior design review finding M1): the template takes
+// the single already-composed plain-text page body, never separate
+// severity/entity/impact/responderName/role/dashboardUrl/onboardingSnippet/
+// ackUrl fields — see incident-page.ts's own doc comment for why.
+describe('incidentPageEmail', () => {
+  const MINIMAL_BODY = 'You are on-call (primary) and have been paged.\nDashboard: https://app.example/o/acme/incidents/inc123';
+
+  it('renders all three RenderedEmail parts non-empty for a minimal body', () => {
+    const email = incidentPageEmail({ body: MINIMAL_BODY });
+    expect(email.subject.length).toBeGreaterThan(0);
+    expect(email.text.length).toBeGreaterThan(0);
+    expect(email.html.length).toBeGreaterThan(0);
+    expect(email.text).toContain(MINIMAL_BODY.split('\n')[0]);
+  });
+
+  it('has a fixed, non-UUID, non-incident-identifying subject', () => {
+    const email = incidentPageEmail({ body: MINIMAL_BODY });
+    expect(email.subject).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i); // no UUID shape
+    expect(email.subject.toLowerCase()).toContain('on-call');
+  });
+
+  it('does NOT double-escape a body already pre-escaped by escapeUntrusted() (research.md S2 regression)', () => {
+    // Shaped exactly the way libs/oncall/src/paging.ts's escapeUntrusted()
+    // actually produces it: a hostile severity/entity/impact turned into
+    // &amp;/&lt;/&gt; upstream, BEFORE this template ever sees it.
+    const preEscapedBody = [
+      'You are on-call (primary) and have been paged.',
+      '[SEV-2] Incident on &lt;script&gt;alert(1)&lt;/script&gt; — a &amp; b &gt; c.',
+      'Dashboard: https://app.example/o/acme/incidents/inc123',
+    ].join('\n');
+    const email = incidentPageEmail({ body: preEscapedBody });
+
+    // The already-escaped entities must appear EXACTLY ONCE encoded, never
+    // double-encoded (&amp;amp;, &amp;lt;, &amp;gt; must never appear).
+    expect(email.html).not.toContain('&amp;amp;');
+    expect(email.html).not.toContain('&amp;lt;');
+    expect(email.html).not.toContain('&amp;gt;');
+    // The escaped tag must still read as inert markup, never as a live tag.
+    expect(email.html).not.toContain('<script>alert(1)</script>');
+    expect(email.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+
+  it('preserves a multi-line body\'s line breaks via white-space:pre-wrap, not a <br> transform', () => {
+    const multiline = 'Line one.\nLine two.\nLine three.';
+    const email = incidentPageEmail({ body: multiline });
+
+    expect(email.html).toContain('white-space:pre-wrap');
+    // The raw newlines are still present in the HTML source (CSS renders
+    // them, no string transform replaced them with <br> tags).
+    expect(email.html).toContain('Line one.\nLine two.\nLine three.');
+    expect(email.html).not.toContain('<br>');
+    // The text part preserves the body's own lines exactly.
+    expect(email.text).toContain('Line one.');
+    expect(email.text).toContain('Line two.');
+    expect(email.text).toContain('Line three.');
+  });
+
+  it('omitting renderText\'s url/urlLabel produces no dangling "undefined" fragments', () => {
+    const email = incidentPageEmail({ body: MINIMAL_BODY });
+    expect(email.text).not.toContain('undefined');
+  });
+});
+
+// --- renderText's now-optional url/urlLabel (Phase 2 foundational change) --
+describe('renderText backward compatibility (url/urlLabel now optional)', () => {
+  it('every existing caller (which passes both) is unaffected', () => {
+    // incidentInviteEmail is renderText's original caller; its text part must
+    // still carry the URL block exactly as before.
+    const email = incidentInviteEmail({ shareUrl: SHARE_URL, expiresInMinutes: 15 });
+    expect(email.text).toContain('Open the war room:');
+    expect(email.text).toContain(SHARE_URL);
   });
 });

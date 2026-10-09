@@ -18,6 +18,7 @@ import {
   ONCALL_EVENT_TYPES,
   acknowledgedEvent,
   buildPagingNotification,
+  chainIdentity,
   channelBoundEvent,
   dueHandoffWarning,
   handoffOccurredEvent,
@@ -38,19 +39,26 @@ import {
   type HandoffRecord,
   type HandoffWarning,
   type EscalationChainSource,
+  type EscalationLevel,
   type JoinState,
   type OnCallResolution,
   type OnCallResponder,
   type ScheduleResolution,
 } from '@landfall/oncall';
-import type { PdScheduleResult, PdScheduleShift } from '@landfall/integrations';
+import { ProviderNotConfiguredError, type PdScheduleResult, type PdScheduleShift } from '@landfall/integrations';
 import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isSyntheticTimeline } from '../incidents/incident-events';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
 import { EdgeShareService } from '../edge/edge-share.service';
 import { AckTicketService } from './ack-ticket.service';
+import {
+  ChatBridgeBindingService,
+  type BridgeApprovalStatus,
+  type ChatBridgeBinding,
+} from '../triggers/chat-bridge-binding.service';
 import { presenceFromTimeline } from './oncall-presence';
 
 /** Handoff-warning window when the org hasn't set one (spec.md Clarification —
@@ -91,6 +99,11 @@ export class OnCallService {
     // OrganizationsModule import edge — the same shape `agent-definition.service.ts`
     // already established for reading org-level tenant configuration.
     private readonly prisma: PrismaService,
+    // Landfall Edge US8: the derived chat-channel → incident index and its
+    // standing approval. Injected here rather than reached from a controller
+    // because the bind path DEFAULTS its channel from `oncall.channel.bound`,
+    // which is this service's own timeline fold.
+    private readonly chatBridge: ChatBridgeBindingService,
   ) {}
 
   /** Timeline as the projection input shape used by the libs/oncall folds.
@@ -132,13 +145,13 @@ export class OnCallService {
     } else {
       const query = `GET /oncalls?${(args.escalationPolicyIds ?? []).map((id) => `escalation_policy_ids[]=${id}`).join('&') || (args.serviceIds ?? []).map((id) => `service_ids[]=${id}`).join('&')}`;
       try {
-        const read = await this.integrations.readOnCall(slug, { escalationPolicyIds: args.escalationPolicyIds, serviceIds: args.serviceIds });
-        if (!read) {
-          resolution = { outcome: 'lookup-failed', responders: [], serviceRef, query, at, detail: 'pagerduty not configured for tenant (simulation)' };
-        } else {
-          const responders = await this.mapResponders(slug, read.responders, query);
-          resolution = { outcome: read.outcome, responders, serviceRef, query, at };
-        }
+        // pluggable-core US4: the tenant's on-call READ port. An unconfigured
+        // provider throws a named error, which the catch below records as an
+        // honest lookup-failed — never a fabricated responder.
+        const port = await this.integrations.onCallReadPort(slug);
+        const read = await port.readOnCall({ escalationPolicyIds: args.escalationPolicyIds, serviceIds: args.serviceIds });
+        const responders = await this.mapResponders(slug, read.responders, query);
+        resolution = { outcome: read.outcome, responders, serviceRef, query, at };
       } catch (e) {
         resolution = { outcome: 'lookup-failed', responders: [], serviceRef, query, at, detail: (e as Error).message };
       }
@@ -186,7 +199,11 @@ export class OnCallService {
       let slackHandle: string | undefined;
       let slackReachable: OnCallResponder['slackReachable'] = 'unmatched';
       if (realEgress && r.email) {
-        const match = await this.integrations.lookupSlackUser(slug, r.email).catch(() => undefined);
+        const email = r.email;
+        const match = await this.integrations
+          .chatPort(slug, 'slack')
+          .then((chat) => chat.lookupUser(email))
+          .catch(() => undefined);
         if (match?.userRef) { slackHandle = match.userRef; slackReachable = 'reachable'; }
       } else if (r.email) {
         // simulation: target the (real) email as a clearly-simulated DM handle.
@@ -238,7 +255,11 @@ export class OnCallService {
     // protection and mislabel a real outage as "no default configured").
     let query = '';
     try {
-      const policyIds = args?.escalationPolicyIds?.length ? args.escalationPolicyIds : await this.integrations.pagerDutyDefaultEscalationPolicyIds(slug);
+      // pluggable-core US4: the tenant's on-call READ port; resolving it can
+      // throw too (a configured-but-unavailable provider), which lands in the
+      // same catch as an honest lookup-failed naming the provider.
+      const port = await this.integrations.onCallReadPort(slug);
+      const policyIds = args?.escalationPolicyIds?.length ? args.escalationPolicyIds : await port.defaultEscalationPolicyIds();
 
       if (!policyIds || policyIds.length === 0) {
         resolution = {
@@ -252,10 +273,10 @@ export class OnCallService {
         };
       } else {
         query = `GET /escalation_policies?${policyIds.map((id) => `ids[]=${id}`).join('&')}`;
-        const policies = await this.integrations.readEscalationPolicy(slug, { policyIds });
-        if (!policies) {
-          resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
-        } else {
+        // An unconfigured provider throws `OnCallProviderNotConfiguredError` here
+        // (the port never answers `undefined`), caught below as lookup-failed.
+        const policies = await port.readEscalationPolicy({ policyIds });
+        {
           // Every schedule id feeding the earliest escalation LEVEL that has at
           // least one (spec.md Clarification: one merged picture per level — the
           // single most time-urgent boundary across whichever schedules feed
@@ -273,7 +294,7 @@ export class OnCallService {
           if (scheduleIds.length === 0) {
             resolution = { outcome: 'no-coverage', scheduleRef: '', current: null, next: null, query, at, detail: 'configured escalation policy has no schedule-backed level' };
           } else {
-            const scheduleResults = await this.integrations.readSchedules(slug, { scheduleIds });
+            const scheduleResults = await port.readSchedules({ scheduleIds });
             resolution = await this.mergeScheduleResults(slug, scheduleIds, scheduleResults, query, at);
           }
         }
@@ -355,6 +376,17 @@ export class OnCallService {
   /** OCC append of `oncall.schedule.resolved`; lookupSeq is set to the landing seq
    * (mirrors `appendResolvedEvent`). */
   private async appendScheduleResolvedEvent(slug: string, incidentId: string, resolution: Omit<ScheduleResolution, 'lookupSeq'>): Promise<number> {
+    // 2026-09-28: append only when the answer CHANGED. Every viewer's on-call
+    // panel mount (and the handoff sweep) re-resolves, so an unchanged schedule
+    // used to add one identical row every few minutes to an open room (room 160
+    // gathered seven in an afternoon), each one waking every agent's hooks.
+    // The latest resolution stands until the picture itself moves; `at` and
+    // `query` are when and how we asked, not what we learned.
+    const existing = await this.timeline(slug, incidentId);
+    if (existing.some((e) => e.type === ONCALL_EVENT_TYPES.scheduleResolved)) {
+      const latest = projectScheduleResolution(existing);
+      if (sameScheduleAnswer(latest, resolution)) return latest.lookupSeq;
+    }
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
@@ -383,6 +415,48 @@ export class OnCallService {
     const warningMinutes = await this.handoffWarningMinutes(slug);
     const handoffWarning = dueHandoffWarning(resolution, warningMinutes, new Date().toISOString());
     return { resolution, handoffWarning };
+  }
+
+  // ---- epic #640 (classification-aware routing), story #645 ----
+
+  /**
+   * Resolve the escalation policy, if any, the tenant has mapped `category`
+   * onto, into ready-to-page levels — per contracts/category-escalation-
+   * routing-contract.md §2 (senior design review M2, research.md R0).
+   *
+   * Contract:
+   *  - Returns `undefined` (never throws for this expected case) when: the
+   *    tenant's on-call provider has no entry for `category`; or the mapped
+   *    policy resolves to zero usable levels.
+   *  - Throws for a genuine unexpected failure (secrets-backend outage,
+   *    transport error, an unavailable provider) — `EscalationSweepService`
+   *    (the only real caller) catches this the same way it already catches
+   *    any per-incident sweep failure, treating it identically to `undefined`
+   *    for that tick (research.md R5).
+   *  - Never fabricates a responder or a level: every returned
+   *    `EscalationLevel` traces to a real, live-resolved PagerDuty
+   *    escalation-policy level, widened through the same `mapResponders`
+   *    every other PagerDuty-sourced chain in this service already uses.
+   *  - `providerId` is whichever provider actually answered (`port.
+   *    providerId`) — never a `'pagerduty'` literal type (senior review nit).
+   */
+  async resolveCategoryEscalationPolicy(
+    slug: string,
+    category: string,
+  ): Promise<{ policyRef: string; providerId: string; levels: EscalationLevel[] } | undefined> {
+    const port = await this.integrations.onCallReadPort(slug);
+    const policyId = await port.categoryEscalationPolicyId(category);
+    if (!policyId) return undefined;
+
+    const [result] = await port.readEscalationPolicy({ policyIds: [policyId] });
+    const rawLevels = (result?.levels ?? []).filter((l) => l.responders.length > 0);
+    if (rawLevels.length === 0) return undefined;
+
+    const query = `GET /escalation_policies/${policyId}`;
+    const levels: EscalationLevel[] = await Promise.all(
+      rawLevels.map(async (l) => ({ level: l.level, responders: await this.mapResponders(slug, l.responders, query) })),
+    );
+    return { policyRef: policyId, providerId: port.providerId, levels };
   }
 
   /** `Organization.onCallHandoffWarningMinutes ?? 30` (research.md R7) — never a
@@ -711,14 +785,27 @@ export class OnCallService {
       resolutionSeq: number;
       chainSource: EscalationChainSource;
       policyRef: string;
+      /** pluggable-core US4: which on-call provider owns `policyRef` (absent for a fallback chain). */
+      providerId?: string;
       approvedByUserId: string;
       standingApprovalVersion: string;
     },
   ): Promise<{ status: 'drafted-only' | 'sent' | 'rejected' | 'failed'; messageId: string; reason?: string }> {
-    const idempotencyKey = escalationIdempotencyKey(incidentId, args.responder.responderId, args.resolutionSeq, args.level);
+    // Epic #640, senior design review M1: the idempotency key gains a chain
+    // identity suffix ONLY for a `provider-policy` page — never for
+    // `org-fallback`, the only chain source any incident has ever actually
+    // used before this feature (research.md R2), so this fix cannot change
+    // the key format of an already-in-flight incident's escalation at deploy
+    // time. Without this, a responder at level 1 of BOTH the default chain
+    // and a category-mapped chain would collide on the same key.
+    const chainId =
+      args.chainSource === 'provider-policy'
+        ? chainIdentity({ source: args.chainSource, policyRef: args.policyRef, providerId: args.providerId })
+        : undefined;
+    const idempotencyKey = escalationIdempotencyKey(incidentId, args.responder.responderId, args.resolutionSeq, args.level, chainId);
 
     const state = (await this.incidents.getState(slug, incidentId).catch(() => ({}))) as {
-      state?: { severity?: string | null; entity?: string | null; impact?: string | null };
+      state?: { severity?: string | null; entity?: string | null; impact?: string | null; category?: string | null; categoryConfirmed?: boolean };
     };
     const notice = {
       severity: state?.state?.severity ?? undefined,
@@ -732,11 +819,21 @@ export class OnCallService {
       .mintAckLink(slug, incidentId, args.responder.responderId, args.resolutionSeq)
       .catch(() => undefined);
 
+    // Epic #640, FR-009/research.md R6: state which policy/team this page
+    // targeted and why, but ONLY when it was actually resolved via a
+    // human-confirmed category mapping — no new plumbing (reuses the
+    // `getState()` call above, already made for `notice`).
+    const routedPolicy =
+      args.chainSource === 'provider-policy' && state?.state?.categoryConfirmed && state?.state?.category
+        ? { chainSource: args.chainSource, policyRef: args.policyRef, category: state.state.category }
+        : undefined;
+
     const page = buildPagingNotification({
       incidentId,
       responder: args.responder,
       resolutionSeq: args.resolutionSeq,
       notice,
+      routedPolicy,
       dashboardUrl,
       onboardingSnippet,
       ackUrl,
@@ -779,7 +876,7 @@ export class OnCallService {
         onboardingSnippet: page.onboardingSnippet,
         slackReachable: args.responder.slackReachable,
         escalationLevel: args.level,
-        chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined },
+        chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined, ...(args.providerId ? { providerId: args.providerId } : {}) },
         standingApprovalVersion: args.standingApprovalVersion,
       };
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
@@ -816,6 +913,7 @@ export class OnCallService {
       args.chainSource,
       args.policyRef,
       new Date().toISOString(),
+      args.providerId,
     );
     await this.appendOcc(slug, incidentId, pagedEvent.type, pagedEvent.payload);
 
@@ -828,14 +926,27 @@ export class OnCallService {
    * simulated channel ref. Idempotent — returns the existing binding if present.
    */
   async ensureChannel(slug: string, incidentId: string): Promise<{ channelRef: string; created: boolean }> {
-    const existing = projectChannelMirror(await this.timeline(slug, incidentId), await this.isOpen(slug, incidentId));
+    const timeline = await this.timeline(slug, incidentId);
+    const existing = projectChannelMirror(timeline, await this.isOpen(slug, incidentId));
     if (existing) return { channelRef: existing.channelRef, created: existing.created };
 
     let channelRef: string;
     let created: boolean;
-    const real = await this.integrations.isRealEgress(slug).catch(() => false);
+    // A demo room (specs/20261002-124029-practice-rooms, FR-026) never creates a
+    // real channel in the organization's workspace: it binds the same simulated
+    // ref an organization without real egress gets, so the flow can still be
+    // walked through and nothing leaves the product.
+    const real = isSyntheticTimeline(timeline) ? false : await this.integrations.isRealEgress(slug).catch(() => false);
     if (real) {
-      const ensured = await this.integrations.ensureSlackChannel(slug, { incidentId });
+      // pluggable-core US4: the tenant's Slack chat port. "Not configured" binds a
+      // simulated ref as before; any other failure (a real Slack API error) still
+      // propagates, exactly as `ensureSlackChannel` did.
+      let ensured: { channelRef: string; created: boolean } | undefined;
+      try {
+        ensured = await (await this.integrations.chatPort(slug, 'slack')).ensureChannel({ incidentId });
+      } catch (e) {
+        if (!(e instanceof ProviderNotConfiguredError)) throw e;
+      }
       if (ensured) ({ channelRef, created } = ensured);
       else { channelRef = `sim-inc-${incidentId}`; created = true; }
     } else {
@@ -844,6 +955,114 @@ export class OnCallService {
     }
     await this.appendOcc(slug, incidentId, channelBoundEvent(channelRef, created, new Date().toISOString()).type, { channelRef, created, at: new Date().toISOString() });
     return { channelRef, created };
+  }
+
+  // ---- Landfall Edge US8: the chat bridge's configuration surface ----
+
+  /**
+   * Bind this incident's chat channel as a BRIDGE (Landfall Edge US8, T195/T200).
+   *
+   * ⚠️ THIS IS A SEPARATE, EXPLICIT DECISION FROM {@link ensureChannel}, and the
+   * separation is deliberate. Ensuring a channel is Landfall creating a place to
+   * post a status; bridging is an organization deciding that INDIVIDUAL
+   * incident entries — and, optionally, VOTES from that channel — flow between
+   * the room and a customer workspace. Auto-bridging whatever channel happened
+   * to be ensured would opt every existing feature-028 customer into a
+   * behaviour they never asked for, silently, on their next incident.
+   *
+   * The channel DEFAULTS to the one `oncall.channel.bound` already names, so the
+   * common path is one decision rather than a channel id to copy — this is the
+   * "generalize the binding lookup so it is not exclusively `oncall.channel.
+   * bound`" half of T195: the event still seeds the binding, and the index is
+   * what an inbound delivery resolves by.
+   *
+   * ⚠️ `workspaceRef` IS REQUIRED AND IS NOT GUESSED. Chat channel ids are
+   * issued per workspace, so a binding without one cannot be matched against an
+   * inbound payload that carries the real workspace id — the vote would resolve
+   * to nothing, on every click, with nothing failing. The setup guide tells the
+   * admin where to find it.
+   */
+  async bindChatBridge(
+    slug: string,
+    incidentId: string,
+    args: { workspaceRef: string; channelRef?: string; inboundVotesEnabled?: boolean },
+  ): Promise<ChatBridgeBinding> {
+    const workspaceRef = (args.workspaceRef ?? '').trim();
+    if (!workspaceRef) {
+      throw new ForbiddenException(
+        'a chat bridge needs the workspace id its channel belongs to — without it an inbound vote resolves to nothing',
+      );
+    }
+    const tenantId = await this.tenantId(slug);
+    const bound = projectChannelMirror(await this.timeline(slug, incidentId), await this.isOpen(slug, incidentId));
+    const channelRef = (args.channelRef ?? '').trim() || bound?.channelRef || '';
+    if (!channelRef) {
+      throw new ForbiddenException(
+        'no channel is bound to this incident yet — ensure the channel first, or name one explicitly',
+      );
+    }
+    return this.chatBridge.bind(tenantId, incidentId, {
+      channelRef,
+      workspaceRef,
+      inboundVotesEnabled: args.inboundVotesEnabled ?? false,
+      provider: 'slack',
+    });
+  }
+
+  /** The binding and whether its standing approval is currently valid. Member-readable:
+   * "will entries post by themselves, or wait for someone?" is a fact about the room. */
+  async chatBridgeStatus(
+    slug: string,
+    incidentId: string,
+  ): Promise<{ binding: ChatBridgeBinding | null; approval: BridgeApprovalStatus }> {
+    const tenantId = await this.tenantId(slug);
+    const binding = await this.chatBridge.findForIncident(tenantId, incidentId);
+    return {
+      binding,
+      approval: binding ? this.chatBridge.approvalStatus(binding) : { valid: false, reason: 'no-approval' },
+    };
+  }
+
+  /**
+   * Grant the standing approval that lets bridged entries post without a
+   * per-message click (Principle V; feature 056's mechanism).
+   *
+   * The version is computed SERVER-SIDE from the stored binding at request time
+   * and never accepted from the caller — the same stale-body TOCTOU
+   * `EscalationApprovalService.grant` refuses.
+   */
+  async grantChatBridgeApproval(slug: string, incidentId: string, actorUserId: string): Promise<ChatBridgeBinding> {
+    const tenantId = await this.tenantId(slug);
+    const binding = await this.chatBridge.findForIncident(tenantId, incidentId);
+    if (!binding) throw new ForbiddenException('no chat bridge is bound to this incident');
+    const displayName = await this.resolveActorName(actorUserId);
+    return this.chatBridge.grantApproval(tenantId, binding.externalId, { userId: actorUserId, displayName });
+  }
+
+  /** Revoke it. Idempotent; the BINDING survives, and entries go back to being
+   * drafted for a human — which is the safe state, not an outage. */
+  async revokeChatBridgeApproval(slug: string, incidentId: string): Promise<ChatBridgeBinding | null> {
+    const tenantId = await this.tenantId(slug);
+    const binding = await this.chatBridge.findForIncident(tenantId, incidentId);
+    if (!binding) return null;
+    return this.chatBridge.revokeApproval(tenantId, binding.externalId);
+  }
+
+  /** Resolved server-side against `User.displayName ?? User.email` — never a
+   * client's claim about itself. `EscalationApprovalService.resolveActorName`'s
+   * shape; a standing approval that could not name its approver would be a
+   * standing approval nobody granted. */
+  private async resolveActorName(actorUserId: string): Promise<string> {
+    const user = await this.prisma.user
+      .findUnique({ where: { id: actorUserId }, select: { displayName: true, email: true } })
+      .catch(() => null);
+    return user?.displayName?.trim() || user?.email?.split('@')[0] || actorUserId;
+  }
+
+  private async tenantId(slug: string): Promise<string> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new ForbiddenException(`unknown organization "${slug}"`);
+    return tenantId;
   }
 
   // ---- appends (optimistic-concurrency, system actor) ----
@@ -862,4 +1081,22 @@ export class OnCallService {
     }
     throw new ConflictException('could not append oncall event after retries');
   }
+}
+
+/** Whether two schedule resolutions say the same thing: outcome, schedule,
+ * detail and who is on call (current and next shift, responders and times).
+ * When and how the lookup ran (`at`, `query`, `lookupSeq`) is ignored. */
+export function sameScheduleAnswer(
+  a: Omit<ScheduleResolution, 'lookupSeq'>,
+  b: Omit<ScheduleResolution, 'lookupSeq'>,
+): boolean {
+  const shift = (s: ScheduleResolution['current']) =>
+    s ? { startsAt: s.startsAt, endsAt: s.endsAt, responders: s.responders.map((r) => r.responderId).sort() } : null;
+  return (
+    a.outcome === b.outcome &&
+    a.scheduleRef === b.scheduleRef &&
+    (a.detail ?? '') === (b.detail ?? '') &&
+    JSON.stringify(shift(a.current)) === JSON.stringify(shift(b.current)) &&
+    JSON.stringify(shift(a.next)) === JSON.stringify(shift(b.next))
+  );
 }

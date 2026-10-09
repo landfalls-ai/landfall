@@ -35,6 +35,24 @@ export interface Scope {
   /** What the agent inferred `connectionId` FROM, so a wrong inference can be
    * diagnosed rather than merely observed (FR-042). Provenance only. */
   connectionEvidence?: string;
+  /**
+   * Feature 20260904-130050 (canvas widgets v3): the widget's own read — the
+   * provider params the agent used, its default window and labeling hint — signed
+   * with the rest of the scope. The host merges `params` under the descriptor's
+   * `resource` at fetch time and the viewer's window overwrites the provider's
+   * time params (never the other way round), so a module still only names what
+   * it was signed for. Absent on pre-v3 modules: they resolve through the
+   * canonical resource catalog exactly as before.
+   */
+  query?: WidgetQueryScope;
+}
+
+/** The signed read behind a query-backed widget (data-model.md, WidgetQuery). */
+export interface WidgetQueryScope {
+  params?: Record<string, unknown>;
+  account?: string;
+  window?: { lookback: string } | { from: string; to: string };
+  groupBy?: string;
 }
 
 /** The manifest as signed (everything except the signature). */

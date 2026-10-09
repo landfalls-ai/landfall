@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import {
   DEFAULT_SYSTEM_ROLE_KEYS,
@@ -7,8 +7,9 @@ import {
   withTenant,
   type DbClient,
 } from '@landfall/persistence';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
+import type { ScimGroupRoleMappingView } from '@landfall/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { ScimOrg } from './scim-token.guard';
 import {
@@ -28,9 +29,8 @@ import {
   type ScimUserResource,
 } from './scim.types';
 import { recordUserIdentity, scimIssuer } from '../tenant-idp/identity-dual-write';
+import { ADMIN_ROLE_KEYS } from '../organizations/org-admin';
 
-/** Role keys that map to the OpenFGA `admin` relation (vs. plain `member`). */
-const ADMIN_ROLE_KEYS = new Set(['owner', 'admin']);
 
 /** Role granted to a SCIM member whose group(s) map to nothing known. */
 const DEFAULT_ROLE_KEY = 'responder';
@@ -56,17 +56,9 @@ interface MembershipRecord {
  */
 @Injectable()
 export class ScimService {
-  /**
-   * Per-org group→role mapping (group displayName lowercased → Role key).
-   * Kept in-memory and minimal for now.
-   * TODO(US6): persist group→role mappings (e.g. an `org_scim_group_roles`
-   * table) so mappings survive restarts and are configurable via the API.
-   */
-  private readonly groupRoleMap = new Map<string, Map<string, string>>();
-
   constructor(
     private readonly prisma: PrismaService,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
   ) {}
@@ -149,8 +141,6 @@ export class ScimService {
       throw scimError(400, 'userName or emails is required', 'invalidValue');
     }
 
-    const roleKey = this.resolveRoleKey(org.id, payload.groups);
-
     // Users are not tenant-scoped; upsert by email (mirrors invitations/accept).
     const user = await this.prisma.user.upsert({
       where: { email },
@@ -203,6 +193,10 @@ export class ScimService {
       this.prisma,
       org.id,
       async (tx) => {
+        // Resolved FIRST, inside this transaction: a lookup failure (S1) then
+        // aborts before the membership.upsert below ever runs, so a transient
+        // DB blip can never silently downgrade a user to the default role.
+        const roleKey = await this.resolveRoleKey(tx, org.id, payload.groups);
         const role = await this.resolveRole(tx, org.id, roleKey);
         await tx.membership.upsert({
           where: { tenantId_userId: { tenantId: org.id, userId: user.id } },
@@ -320,11 +314,6 @@ export class ScimService {
       throw scimError(404, `User not found: ${id}`);
     }
 
-    const nextRoleKey =
-      nextGroups !== undefined
-        ? this.resolveRoleKey(org.id, nextGroups)
-        : undefined;
-
     const effectiveRoleKey = await withTenant(
       this.prisma,
       org.id,
@@ -334,7 +323,11 @@ export class ScimService {
           data.status = 'active';
         }
         let roleKey = record.roleKey;
-        if (nextRoleKey !== undefined) {
+        if (nextGroups !== undefined) {
+          // Resolved FIRST, inside this transaction — same fail-closed
+          // reasoning as provisionUser (S1): a lookup failure aborts before
+          // the membership.update below.
+          const nextRoleKey = await this.resolveRoleKey(tx, org.id, nextGroups);
           const role = await this.resolveRole(tx, org.id, nextRoleKey);
           data.roleId = role.id;
           roleKey = role.key;
@@ -350,7 +343,7 @@ export class ScimService {
     );
 
     // If the role changed, rewrite the tuple: drop the old relation, add the new.
-    if (nextRoleKey !== undefined && effectiveRoleKey !== record.roleKey) {
+    if (nextGroups !== undefined && effectiveRoleKey !== record.roleKey) {
       await this.clearOrgTuples(org.id, record.userId);
     }
     await this.writeMemberTuple(org.id, record.userId, effectiveRoleKey);
@@ -447,20 +440,32 @@ export class ScimService {
   // --------------------------------------------------------------------------
 
   /**
-   * Registers/updates a group→role mapping for `org` and echoes the group back.
-   * Minimal by design: the mapping is stored in-memory keyed by the group
-   * displayName, and a group named after a Landfall role maps to that role.
-   * TODO(US6): persist group→role mappings and support membership sync.
+   * Echoes a SCIM Group resource back to the identity provider's `POST`/`PATCH
+   * /Groups` push. Deliberately a PURE PROTOCOL ECHO with no side effect on
+   * this feature's durable group→role mapping (`scimGroupRoleMapping`
+   * — senior design review M1, 2026-09-11, CRITICAL fix):
+   *
+   * An earlier design had this method upsert a naming-convention-derived role
+   * into the durable table on every call. That was a real privilege-demotion
+   * bug: a real IdP pushes its FULL group roster on every scheduled sync
+   * regardless of whether anything changed, so the very next routine sync
+   * after an admin explicitly mapped a group (e.g. "platform-admins" → admin
+   * via the settings panel) would have silently overwritten that mapping back
+   * to whatever `roleKeyForGroupName` produces (typically the `responder`
+   * default) — a permanent, invisible demotion of everyone in that group,
+   * audited only as `actorType: 'system'`.
+   *
+   * The naming convention itself is preserved, but ONLY as an unpersisted,
+   * in-request fallback inside {@link resolveRoleKey} (FR-011) — it was never
+   * meant to become a stored row. The durable table's only writer/eraser is
+   * the admin-facing `setGroupRoleMapping`/`removeGroupRoleMapping` below,
+   * both of which always carry a human `actorId`.
    */
   upsertGroup(org: ScimOrg, payload: ScimGroupPayload): Record<string, unknown> {
     const displayName = payload.displayName?.trim();
     if (!displayName) {
       throw scimError(400, 'displayName is required', 'invalidValue');
     }
-    const roleKey = this.roleKeyForGroupName(displayName);
-    const perOrg = this.groupRoleMap.get(org.id) ?? new Map<string, string>();
-    perOrg.set(displayName.toLowerCase(), roleKey);
-    this.groupRoleMap.set(org.id, perOrg);
 
     const id = randomUUID();
     return {
@@ -472,6 +477,137 @@ export class ScimService {
         location: `${this.scimBase(org)}/Groups/${id}`,
       },
     };
+  }
+
+  // --------------------------------------------------------------------------
+  // 594-scim-onboarding (#597) — admin-facing durable group→role mappings.
+  // This is the ONLY writer/eraser of `scimGroupRoleMapping` — see the
+  // `upsertGroup` doc comment above for why that is load-bearing.
+  // --------------------------------------------------------------------------
+
+  /** Lists every group→role mapping configured for `slug`, ordered by group name. */
+  async listGroupRoleMappings(slug: string): Promise<ScimGroupRoleMappingView[]> {
+    const org = await this.resolveOrgBySlug(slug);
+    const rows = await withTenant(this.prisma, org.id, (tx) =>
+      tx.scimGroupRoleMapping.findMany({
+        where: { tenantId: org.id },
+        orderBy: { groupName: 'asc' },
+      }),
+    );
+    const displayNameById = await this.resolveDisplayNames(
+      rows.map((r) => r.updatedBy).filter((id): id is string => id !== null),
+    );
+    return rows.map((row) => ({
+      groupName: row.groupName,
+      roleKey: row.roleKey,
+      updatedAt: row.updatedAt.toISOString(),
+      updatedBy: row.updatedBy ? (displayNameById.get(row.updatedBy) ?? null) : null,
+    }));
+  }
+
+  /**
+   * Creates or updates a group→role mapping. `groupName` is normalized
+   * (trimmed + lowercased) before matching/storing (FR-012). Audited as
+   * `scim.group_role_mapping.set` with a human actor.
+   */
+  async setGroupRoleMapping(
+    actorUserId: string,
+    slug: string,
+    groupName: string,
+    roleKey: string,
+  ): Promise<ScimGroupRoleMappingView> {
+    const org = await this.resolveOrgBySlug(slug);
+    const normalized = groupName.trim().toLowerCase();
+    const normalizedRoleKey = roleKey.trim();
+    if (!normalized) {
+      throw new BadRequestException('groupName must not be empty');
+    }
+    if (!normalizedRoleKey) {
+      throw new BadRequestException('roleKey is required');
+    }
+
+    const row = await withTenant(this.prisma, org.id, (tx) =>
+      tx.scimGroupRoleMapping.upsert({
+        where: { tenantId_groupName: { tenantId: org.id, groupName: normalized } },
+        update: { roleKey: normalizedRoleKey, updatedBy: actorUserId },
+        create: {
+          tenantId: org.id,
+          groupName: normalized,
+          roleKey: normalizedRoleKey,
+          createdBy: actorUserId,
+          updatedBy: actorUserId,
+        },
+      }),
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'human',
+      actorId: actorUserId,
+      action: 'scim.group_role_mapping.set',
+      targetType: 'scim_group_role_mapping',
+      targetId: row.id,
+      outcome: 'allowed',
+      metadata: { groupName: normalized, roleKey: normalizedRoleKey },
+    });
+
+    const displayNameById = await this.resolveDisplayNames([actorUserId]);
+    return {
+      groupName: row.groupName,
+      roleKey: row.roleKey,
+      updatedAt: row.updatedAt.toISOString(),
+      updatedBy: displayNameById.get(actorUserId) ?? null,
+    };
+  }
+
+  /**
+   * Removes a group→role mapping. Idempotent — deleting an absent mapping is
+   * not an error (matches this codebase's general idempotent-delete
+   * convention). Audited as `scim.group_role_mapping.removed`.
+   */
+  async removeGroupRoleMapping(
+    actorUserId: string,
+    slug: string,
+    groupName: string,
+  ): Promise<void> {
+    const org = await this.resolveOrgBySlug(slug);
+    const normalized = groupName.trim().toLowerCase();
+    await withTenant(this.prisma, org.id, (tx) =>
+      tx.scimGroupRoleMapping.deleteMany({
+        where: { tenantId: org.id, groupName: normalized },
+      }),
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'human',
+      actorId: actorUserId,
+      action: 'scim.group_role_mapping.removed',
+      targetType: 'scim_group_role_mapping',
+      outcome: 'allowed',
+      metadata: { groupName: normalized },
+    });
+  }
+
+  /**
+   * Resolves a batch of user ids to display names (`displayName ?? email's
+   * local part`), the exact pattern `tenant-idp.service.ts` uses for
+   * `testedBy` (024/031: no raw identifier ever reaches a human).
+   */
+  private async resolveDisplayNames(
+    userIds: string[],
+  ): Promise<Map<string, string>> {
+    const unique = [...new Set(userIds)];
+    if (unique.length === 0) {
+      return new Map();
+    }
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, displayName: true, email: true },
+    });
+    return new Map(
+      users.map((u) => [u.id, u.displayName ?? u.email.split('@')[0]]),
+    );
   }
 
   // --------------------------------------------------------------------------
@@ -549,25 +685,58 @@ export class ScimService {
   }
 
   /**
-   * Derives the Landfall role key from a SCIM user's group(s), honoring any per-org
-   * mapping, then a group named after a system role, else the default role.
+   * Derives the Landfall role key from a SCIM user's group(s): an explicit
+   * admin-configured mapping (durable, `scimGroupRoleMapping`) wins; else a
+   * group named after a system role (the `roleKeyForGroupName` convention,
+   * unpersisted); else continue to the next group; falling through every
+   * group yields the default role. Preserves the exact precedence order the
+   * old in-memory implementation used (FR-010/FR-011).
+   *
+   * Runs INSIDE the caller's existing `withTenant` transaction (`tx`, S2) —
+   * exactly one `findMany` covers every candidate group name, rather than one
+   * lookup per group. If the lookup itself throws, this re-throws a SCIM-
+   * shaped `503` (S1) BEFORE the caller's subsequent membership write, so a
+   * transient DB blip can never silently downgrade a user to the default role.
    */
-  private resolveRoleKey(
+  private async resolveRoleKey(
+    tx: DbClient,
     tenantId: string,
     groups: ScimGroupRef[] | undefined,
-  ): string {
+  ): Promise<string> {
     if (!groups || groups.length === 0) {
       return DEFAULT_ROLE_KEY;
     }
-    const perOrg = this.groupRoleMap.get(tenantId);
-    for (const group of groups) {
-      const name = (group.display ?? group.displayName ?? group.value ?? '')
-        .toString()
-        .trim();
-      if (!name) {
-        continue;
-      }
-      const mapped = perOrg?.get(name.toLowerCase());
+    const names = groups
+      .map((group) =>
+        (group.display ?? group.displayName ?? group.value ?? '')
+          .toString()
+          .trim()
+          .toLowerCase(),
+      )
+      .filter((name): name is string => name.length > 0);
+    if (names.length === 0) {
+      return DEFAULT_ROLE_KEY;
+    }
+
+    let mappedByName: Map<string, string>;
+    try {
+      const rows = await tx.scimGroupRoleMapping.findMany({
+        where: { tenantId, groupName: { in: names } },
+        select: { groupName: true, roleKey: true },
+      });
+      mappedByName = new Map(rows.map((r) => [r.groupName, r.roleKey]));
+    } catch {
+      // Fail closed (S1): never let this land on a raw 500 or, worse, a
+      // silent fallback to the default role. A real IdP's own retry logic
+      // handles a 503.
+      throw scimError(
+        503,
+        'SCIM role mapping lookup is temporarily unavailable; retry.',
+      );
+    }
+
+    for (const name of names) {
+      const mapped = mappedByName.get(name);
       if (mapped) {
         return mapped;
       }
@@ -596,11 +765,11 @@ export class ScimService {
       roleKey !== undefined && ADMIN_ROLE_KEYS.has(roleKey)
         ? 'admin'
         : 'member';
-    await this.openfga.writeTuples([
+    await this.authz.writeTuples([
       {
-        user: this.openfga.userSubject(userId),
+        user: userSubject(userId),
         relation,
-        object: this.openfga.orgObject(tenantId),
+        object: orgObject(tenantId),
       },
     ]);
   }
@@ -614,12 +783,12 @@ export class ScimService {
     tenantId: string,
     userId: string,
   ): Promise<void> {
-    const object = this.openfga.orgObject(tenantId);
-    const subject = this.openfga.userSubject(userId);
-    await this.openfga.deleteTuples([
+    const object = orgObject(tenantId);
+    const subject = userSubject(userId);
+    await this.authz.deleteTuples([
       { user: subject, relation: 'member', object },
     ]);
-    await this.openfga.deleteTuples([
+    await this.authz.deleteTuples([
       { user: subject, relation: 'admin', object },
     ]);
   }

@@ -1,0 +1,9 @@
+# Build output lives next to each EDL; only the EDL and its slides are the record.
+*/work/
+*/draft/
+*/chk/
+*/probe/
+*/src/
+*.mp4
+*.png
+*.wav

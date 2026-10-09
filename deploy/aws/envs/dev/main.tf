@@ -248,6 +248,17 @@ resource "random_password" "dev_service_login_token" {
   special = false
 }
 
+# 2026-09-14 real voice adapters — the API secret livekit-server signs room tokens with
+# AND the one core-api uses to build them. `special = false` because this value rides
+# inside the compose template's `LIVEKIT_KEYS: "$${LIVEKIT_API_KEY}: $${LIVEKIT_API_SECRET}"`
+# interpolation (docker-compose.yml.tftpl) — a YAML/shell-special character there would
+# corrupt that one-line "key: secret" pair rather than fail loudly. 40 chars: LiveKit's own
+# server logs "secret is too short" under 32, observed live at exactly 32.
+resource "random_password" "livekit_api_secret" {
+  length  = 40
+  special = false
+}
+
 locals {
   # ── Two roles, deliberately ────────────────────────────────────────────────────────
   # The application connects as `landfall_app`: NOSUPERUSER, NOBYPASSRLS, DML only.
@@ -290,13 +301,20 @@ module "secrets" {
     AWS_ACCESS_KEY_ID     = var.sandbox_worker_aws_access_key_id
     AWS_SECRET_ACCESS_KEY = var.sandbox_worker_aws_secret_access_key
     PUBLIC_BASE_URL       = "https://api-dev.landfalls.ai"
-    WEB_BASE_URL          = "https://dev.landfalls.ai"
-    # Real production bug (2026-08-21): app.landfalls.ai is the web CloudFront
-    # distribution's OTHER alias (see `additional_aliases` below) for this SAME
-    # deployed app — a user landing there (the friendlier-looking domain) got
-    # silently CORS-rejected on login, because WEB_BASE_URL alone can only ever
-    # express one allowed web origin. Additive, never a replacement for it.
-    ADDITIONAL_CORS_ORIGINS = "https://app.landfalls.ai"
+    # 2026-10-03, operator decision: this environment IS production (there is no
+    # separate dev environment, to save money), so the address it gives people is
+    # app.landfalls.ai. Every link the API writes uses this value: invitations,
+    # password resets, room links in pages and alerts, the connector's consent
+    # screen, the links inside a second brain vault. It was dev.landfalls.ai
+    # until then, which put a "dev" address in front of every invited person.
+    WEB_BASE_URL = "https://app.landfalls.ai"
+    # dev.landfalls.ai is the web CloudFront distribution's primary name and
+    # still serves this SAME app (see `domain_name` below), so it stays an
+    # allowed origin. Real production bug (2026-08-21), the other way round: a
+    # user on the host that was NOT the web base was silently CORS-rejected on
+    # login, because WEB_BASE_URL alone can only express one allowed web origin.
+    # Additive, never a replacement for it.
+    ADDITIONAL_CORS_ORIGINS = "https://dev.landfalls.ai"
     # Backfilled 2026-08-21 — see variables.tf's own comment on these four.
     GITHUB_APP_ID             = var.github_app_id
     GITHUB_APP_PRIVATE_KEY    = var.github_app_private_key
@@ -384,10 +402,41 @@ module "secrets" {
     # "local.all_secrets will be known only after apply". The secrets module's own header
     # says exactly this, and reserves `generated_values` for the unfiltered case.
     MCP_GATEWAY_ENABLED = "true"
+    # Customer federation (feature 043/104: own identity provider, domain
+    # claims, SSO policy). The flag mounts the routes for the whole deployment;
+    # WHICH organization may use them is the `sso` entitlement on its plan
+    # (billing/entitlements.guard.ts): today only the `team` plan carries it,
+    # so only the landfalls organization can configure a provider (operator
+    # decision 2026-09-04). A starter organization gets the plan-upgrade
+    # refusal, never a form that 404s.
+    TENANT_IDP_ENABLED = "true"
     # ChatGPT capability aliases stay OFF until live verification (US5) shows
     # that client actually needs them — adding capability surface speculatively
     # is the opposite of what a public endpoint wants.
     MCP_CHATGPT_COMPAT = "false"
+
+    # 2026-09-14 real voice adapters (specs/20260914-real-voice-adapters/plan.md) —
+    # the war room's voice conversation, carried by a self-hosted LiveKit SFU
+    # (module.app_instance's docker-compose.yml.tftpl `livekit` service). Both
+    # default to the simulated token/mock engine in every OTHER environment (tests,
+    # CI, the autopilot); this is the one place a real media credential is set.
+    # LIVEKIT_API_SECRET is NOT here — it is a `random_password`, so it lives in
+    # `generated_values` below for the same reason MCP_TOKEN_SECRET does (this map
+    # is filtered by value, and that filter must only ever see plan-time-known
+    # values).
+    VOICE_MEDIA_PROVIDER = "livekit"
+    # Caddyfile.tftpl's `/rtc/*` handle_path proxies this path to the livekit container's
+    # signaling port with `/rtc` stripped, because livekit-client appends its own
+    # `/rtc`, `/rtc/v1` and `/rtc/validate` to this URL's path; the actual media
+    # (RTP over ICE) never crosses Caddy — it reaches the instance directly on the
+    # ports network.aws_security_group.app_instance opens for exactly that.
+    LIVEKIT_URL = "wss://api-dev.landfalls.ai/rtc"
+    # core-api's own calls to LiveKit (Egress, the voice recording) go over the
+    # compose network, never through Caddy: the server SDK drops LIVEKIT_URL's
+    # `/rtc` path, so on the public URL it reached core-api's 404 instead of
+    # LiveKit and no recording ever started (2026-09-27).
+    LIVEKIT_API_URL = "http://livekit:7880"
+    LIVEKIT_API_KEY = "landfall"
 
     # Feature 044 — Keycloak for LANDFALL STAFF ONLY. Empty strings when the
     # instance is disabled, and the secrets module DROPS empty values outright,
@@ -450,6 +499,9 @@ module "secrets" {
     REDIS_URL       = module.cache.redis_url
     NATS_URL        = "nats://nats:4222"
     OPENFGA_API_URL = "http://openfga:8080"
+    # See VOICE_MEDIA_PROVIDER's comment above — generated because it's a
+    # random_password attribute, unknown before apply.
+    LIVEKIT_API_SECRET = random_password.livekit_api_secret.result
   }
 }
 
@@ -622,6 +674,11 @@ module "app_instance" {
   # is untouched by this change.
   containerized_db  = false
   use_managed_cache = true
+  # 2026-09-20 (specs/20260919-voice-passive-presence): the bare `host:port` LiveKit's
+  # REDIS_HOST env var and Egress's config-body need — module.cache's own redis_url output
+  # is a full `redis://...` URL (core-api's REDIS_URL shape), not this shape, and this
+  # module has no direct dependency on module.cache to compute it itself.
+  redis_host_port = "${module.cache.endpoint}:${module.cache.port}"
   # Dev keeps the landfall_app/landfall least-privilege role split even on RDS (RLS enforcement
   # — see the "Two roles, deliberately" comment above; prod does NOT set this, since prod
   # connects as the master user directly and has nothing to rotate). See
@@ -726,6 +783,47 @@ module "static_site_docs" {
   route53_zone_id    = data.terraform_remote_state.shared.outputs.zone_id
 }
 
+# ---- Static site: Landfall Edge distribution (apps/edge) ----
+#
+# Landfall Edge T138 / FR-041, FR-048. Not a website: this is the download and
+# update origin an MDM points at. It serves, from one bucket behind one
+# distribution:
+#
+#   LandfallEdge-<version>.pkg   the signed, notarized MDM installer
+#   manifest.plist               the ManifestURL an MDM's InstallEnterpriseApplication fetches
+#   version-manifest.json        the single source of truth for "current"
+#                                (apps/edge/build/version-manifest.json)
+#   appcast.xml                  Sparkle 2 — unmanaged/BYO machines only
+#   *.mobileconfig               the two MDM configuration profiles
+#
+# WHY ITS OWN INSTANTIATION rather than a path under docs or web: an MDM fetches
+# these unauthenticated, from a whole fleet, on a schedule, and the cache
+# behaviour a package download wants is not the one a SPA wants. A separate
+# distribution also means a bad deploy here cannot take the app or the docs down.
+#
+# ⚠️ THE TRAP THIS REPO HAS ALREADY PAID FOR ONCE. CLAUDE.md records that the
+# marketing site shipped gated behind MARKETING_DEPLOY_ENABLED until the deploy
+# role's S3/CloudFront grant was actually applied — the bucket and distribution
+# existed and the pipeline that was supposed to publish to them could not. The
+# grant is added to module.deploy_role below IN THE SAME CHANGE for exactly that
+# reason.
+#
+# Apply with `terraform apply -target=module.static_site_edge_dl -target=module.deploy_role`,
+# after a `terraform plan` confirming the plan touches ONLY those two: per
+# deploy/aws/README.md and CLAUDE.md, an untargeted apply re-runs a local Docker
+# build and ECR push whenever app_source_revision has drifted from state, which
+# it has after almost any merge to dev.
+module "static_site_edge_dl" {
+  source      = "../../modules/static_site"
+  environment = "dev"
+  site_name   = "edge-dl"
+  # Environment-NEUTRAL, unlike dev.landfalls.ai / docs-dev.landfalls.ai. This
+  # URL is baked into MDM configuration on every managed machine in a customer's
+  # fleet; a name a later promotion would change is a name that strands them.
+  domain_name     = "edge-dl.landfalls.ai"
+  route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
+}
+
 # ---- DNS record for the API (points at the app instance's stable Elastic IP) ----
 
 module "dns_record_api" {
@@ -799,6 +897,12 @@ module "deploy_role" {
 
   docs_bucket_arn                 = module.static_site_docs.bucket_arn
   docs_cloudfront_distribution_id = module.static_site_docs.distribution_id
+
+  # Landfall Edge's download/update origin (T138). Applied in the SAME change as
+  # the bucket above — see that module's comment for the marketing-site trap this
+  # avoids repeating.
+  edge_bucket_arn                 = module.static_site_edge_dl.bucket_arn
+  edge_cloudfront_distribution_id = module.static_site_edge_dl.distribution_id
 
   # The apex marketing site (landfalls.ai). LITERALS, not module outputs: the
   # bucket + distribution live in envs/prod's static_site_marketing, but the

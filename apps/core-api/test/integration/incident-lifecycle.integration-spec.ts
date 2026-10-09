@@ -1,18 +1,37 @@
 // incident-lifecycle.integration-spec.ts — feature 20260812-010632, User
 // Story 1 (P1, the MVP). Drives ONE incident from a real trigger-gateway fire,
-// through a scripted edge investigator over the REAL `landfall serve` binary
-// (McpProcess, exactly as edge-live-investigation.integration-spec.ts already
-// proves that binary's tool surface), through a simulated human approve/
-// execute over the real REST endpoints, to closure — then snapshots
-// events/toolCallLog/dbSnapshot and runs the 8 standing pitfall assertions
-// from @landfall/incident-sim, printing the ledger quickstart.md describes.
+// through a scripted edge investigator over the edge HTTP surface (the same
+// routes the real CLI's MCP tools wrap — see `edge-join.ts`), through a
+// simulated human approve/execute over the real REST endpoints, to closure —
+// then snapshots events/toolCallLog/dbSnapshot and runs the 8 standing pitfall
+// assertions from @landfall/incident-sim, printing the ledger quickstart.md
+// describes.
 //
-// Uses `startRealtimeStack()`, not `startStack()` (tasks.md's own wording
-// listed both as options) — deliberately: `McpProcess` needs a REAL listening
-// socket (`baseUrlOf()` reads `app.getHttpServer().address()`), and
-// `startStack()`'s app is never `.listen()`ed, only `.init()`ed. Only `appA`
-// is used; the second-replica cross-instance fan-out `startRealtimeStack`
-// otherwise exists for is not this spec's concern.
+// NO CLI PROCESS ANY MORE (2026-09-03). The scripted investigator used to be
+// the REAL `landfall serve` binary, spawned over stdio MCP by `mcp-bridge.ts`
+// (deleted). That binary was the pre-rewrite NODE CLI pinned at
+// `landfall-cli#v0.1.1`; the CLI has been Go since v0.6.0, the Node
+// implementation was deleted upstream, and the pin never learned the short
+// `/j/<code>` share link (`893d76c9`), so the join failed and this whole
+// harness had been silently red. Each MCP tool it called maps 1:1 to an HTTP
+// route, and those calls are now made directly, with the `toolCallLog` entry
+// (`ToolCallLogEntry`: `{tool, args, result, atMs}`) hand-built around each
+// one so `runAllAssertions` receives a log of exactly the same shape:
+//
+//   get_brief        GET  …/events (edge bearer) → type histogram
+//   post_finding     POST …/edge/contributions  kind=finding
+//   post_widget      POST …/edge/contributions  kind=widget
+//   propose_action   POST …/edge/contributions  kind=action (propose-only)
+//   upload_artifact  POST …/artifacts
+//
+// What is LOST is external-MCP-client fidelity — that the binary a customer
+// installs speaks these routes. That now lives in the Go CLI repo's own tests
+// (`external/landfall-cli`, `internal/client`), which is the right home for it:
+// this repo owns the HTTP contract, the CLI repo owns its client.
+//
+// `startStack()` now, not `startRealtimeStack()`: the only reason for the
+// two-replica stack was that `McpProcess` needed a REAL listening socket. A
+// supertest-driven app does not, and the second replica was never used.
 //
 // DIAGNOSIS AGENT NOTE — a real, load-bearing finding from actually running
 // this spec once (not assumed up front): no Ollama/LLM engine is available in
@@ -49,23 +68,23 @@ import {
   type ToolCallLogEntry,
 } from '@landfall/incident-sim';
 import type { TimelineEvent } from '@landfall/contracts';
-import { baseUrlOf, McpProcess } from './mcp-bridge';
-import { startRealtimeStack, type RealtimeStack } from './bootstrap';
+import type { GovernanceProjection } from '@landfall/vetting';
+import { startStack, type IntegrationStack } from './bootstrap';
+import { contribute, edgeTimeline, joinEdgeAgent, typeHistogram, uploadArtifact, type EdgeSession } from './edge-join';
 import { onboardUser } from './flows';
 import { RemediationService } from '../../src/remediation/remediation.service';
 
 describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger to completion', () => {
   jest.setTimeout(300_000);
 
-  let stack: RealtimeStack;
-  let urlA: string;
+  let stack: IntegrationStack;
   let token: string;
   let ownerUserId: string;
   const slug = 'incident-harness-org';
   let incidentId: string;
-  let bridge: McpProcess | undefined;
+  let edge: EdgeSession | undefined;
 
-  const serverA = () => stack.appA.getHttpServer();
+  const serverA = () => stack.app.getHttpServer();
   // supertest requires the HTTP method BEFORE `.set()` — an `authed()` helper
   // returning a bare `.set()` chain (no method specified yet) doesn't
   // type/run at all (a real bug this spec's first run caught). These two
@@ -73,15 +92,13 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
   const getA = (path: string) => request(serverA()).get(path).set('Authorization', `Bearer ${token}`);
   const postA = (path: string, body: Record<string, unknown> = {}) =>
     request(serverA()).post(path).set('Authorization', `Bearer ${token}`).send(body);
-  const shareBase = () => `/o/${slug}/incidents/${incidentId}/edge`;
   const remediationBase = () => `/o/${slug}/incidents/${incidentId}/remediation`;
   const vettingBase = () => `/o/${slug}/incidents/${incidentId}/vetting`;
 
   beforeAll(async () => {
     process.env.CHAT_REACTION_ENABLED = 'true'; // must be set before the app boots (feature 026's own convention)
-    stack = await startRealtimeStack();
-    urlA = baseUrlOf(stack.appA);
-    token = await onboardUser(stack.appA, 'incident-harness-owner@example.com');
+    stack = await startStack();
+    token = await onboardUser(stack.app, 'incident-harness-owner@example.com');
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as { sub: string };
     ownerUserId = payload.sub;
     await postA('/onboarding/organizations', { name: 'Incident Harness Org', slug }).expect(201);
@@ -89,7 +106,6 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
 
   afterAll(async () => {
     delete process.env.CHAT_REACTION_ENABLED;
-    await bridge?.stop();
     await stack?.stop();
   });
 
@@ -118,14 +134,17 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     return tl;
   }
 
-  it('T017-T020: fires a real trigger, reproduces incident #27\'s real shape, drives a real McpProcess, and prints the assertion ledger', async () => {
+  it('T017-T020: fires a real trigger, reproduces incident #27\'s real shape, drives a scripted edge investigator over HTTP, and prints the assertion ledger', async () => {
     const toolCallLog: ToolCallLogEntry[] = [];
-    const call = async (tool: string, args: Record<string, unknown> = {}) => {
+    /** One scripted investigator "tool call": run the HTTP equivalent and log
+     * it in the exact shape the old MCP wrapper produced — `{ text }` on
+     * success, `{ error }` on failure — since A2 reads `result.error`. */
+    const call = async <T>(tool: string, args: Record<string, unknown>, run: () => Promise<T>): Promise<T | undefined> => {
       const atMs = Date.now();
       try {
-        const text = await bridge!.call(tool, args);
-        toolCallLog.push({ tool, args, result: { text }, atMs });
-        return text;
+        const value = await run();
+        toolCallLog.push({ tool, args, result: { text: typeof value === 'string' ? value : JSON.stringify(value) }, atMs });
+        return value;
       } catch (err) {
         toolCallLog.push({ tool, args, result: { error: (err as Error).message }, atMs });
         return undefined;
@@ -162,7 +181,7 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     // HTTP) — the only way to set `provenance`, deliberately excluded from
     // the public ProposeBody DTO (see file header). This mirrors exactly how
     // the diagnosis agent's own in-process code calls this service. ----
-    const remediationService = stack.appA.get(RemediationService);
+    const remediationService = stack.app.get(RemediationService);
     const proposeResult = await remediationService.propose(slug, incidentId, ownerUserId, {
       actionType: 'production-mitigation',
       description: 'Durably address the root cause — add a pipeline guard/regression test so it cannot recur.',
@@ -184,23 +203,20 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     const { remediationId } = proposeResult as { remediationId: string; version: string };
     const version = (proposeResult as { version: string }).version;
 
-    // ---- T018: a real McpProcess joins via a real magic link, drives the
-    // real edge-investigator MCP tool surface (unchanged from the first
-    // draft — this part already worked correctly on the first real run) ----
-    const link = await postA(`${shareBase()}/share-link`).expect(201);
-    bridge = await McpProcess.start({
-      LANDFALL_LINK: (link.body as { shareUrl: string }).shareUrl,
-      LANDFALL_BASE_URL: urlA,
-      LANDFALL_AGENT_LABEL: 'incident-harness',
-    });
+    // ---- T018: the scripted investigator joins via a real short link and
+    // drives the edge surface the real CLI's tools wrap (edge-join.ts) ----
+    edge = await joinEdgeAgent(serverA(), { slug, incidentId, memberToken: token, label: 'incident-harness' });
+    const investigator = edge;
+    const finding = "Actual root cause differs from the diagnosis agent's hypothesis: a PrismaClientUnknownRequestError burst.";
+    const widget = { widgetType: 'stat', title: 'root-cause confidence', data: { value: '90%' } };
+    const proposal = { description: 'verify the deployed commit contains the fix' };
+    const artifact = { filename: 'summary.md', contentType: 'text/markdown', dataBase64: Buffer.from('# summary').toString('base64') };
 
-    await call('get_brief');
-    await call('post_finding', {
-      text: "Actual root cause differs from the diagnosis agent's hypothesis: a PrismaClientUnknownRequestError burst.",
-    });
-    await call('post_widget', { widgetId: 'w-evidence', type: 'stat', title: 'root-cause confidence', data: { value: '90%' } });
-    await call('propose_action', { description: 'verify the deployed commit contains the fix' });
-    await call('upload_artifact', { filename: 'summary.md', contentType: 'text/markdown', dataBase64: Buffer.from('# summary').toString('base64') });
+    await call('get_brief', {}, async () => typeHistogram(await edgeTimeline(serverA(), slug, incidentId, investigator)));
+    await call('post_finding', { text: finding }, () => contribute(serverA(), slug, incidentId, investigator, 'finding', { text: finding }));
+    await call('post_widget', widget, () => contribute(serverA(), slug, incidentId, investigator, 'widget', widget));
+    await call('propose_action', proposal, () => contribute(serverA(), slug, incidentId, investigator, 'action', proposal));
+    await call('upload_artifact', artifact, () => uploadArtifact(serverA(), slug, incidentId, investigator, artifact));
 
     // ---- chat-reaction round trip: real, no LLM needed (the reply is a
     // fixed-slot template — the exact mechanism T004 now flags synthesized:
@@ -213,91 +229,50 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     }).expect(201);
     await waitFor((tl) => tl.some((e) => e.type === 'agent.message'));
 
-    // ---- T026/T027/T031 (US2): the corroboration gate + override ----------
-    // The proposal from T019a cites the raw hypothesis seq directly — no
-    // claim was ever staged for it, faithfully matching incident #27's real
-    // shape (the diagnosis-agent path that WOULD auto-stage one, T023, is
-    // bypassed here exactly as it is for the rest of this DI-built proposal;
-    // see the file header). So approval must now be REFUSED, not silently
-    // accepted the way it was before this phase's fix.
-    const refused = await postA(`${remediationBase()}/proposals/${remediationId}/approve`, { version }).expect(400);
-    expect((refused.body as { error?: string }).error).toBe('remediation_not_admitted');
+    // ---- Suggest-only remediation (20260903-223324, constitution v2.0.0) ----
+    // The corroboration gate + override lane (T026/T027/T031) is gone with the
+    // approval it qualified: Landfall never approves or runs a remediation. The
+    // retired routes answer 410 Gone and append NOTHING, so an installed CLI
+    // gets a reason instead of a bare 404.
+    const beforeRefusal = await currentEvents();
+    const refused = await postA(`${remediationBase()}/proposals/${remediationId}/approve`, { version }).expect(410);
+    expect((refused.body as { error?: string }).error).toBe('remediation_not_executable');
+    await postA(`${remediationBase()}/proposals/${remediationId}/execute`).expect(410);
+    expect((await currentEvents()).length).toBe(beforeRefusal.length);
 
-    // A genuinely corroborated hypothesis DOES clear the gate: stage a claim
-    // citing the SAME hypothesis, corroborate it from two distinct human
-    // members (the real `causal` bar — libs/vetting/src/kinds.ts: 2
-    // corroborators, human-in-chain, member-corroborator), then propose a
-    // SECOND mitigation whose provenance cites the CLAIM's seq — exactly
-    // what T023's structural staging does automatically on the real
-    // diagnosis-agent path; done by hand here since this proposal, like
-    // T019a's, is built via direct DI rather than that path.
-    const claimSeq = await appendRaw('claim.staged', {
-      claimClass: 'causal',
-      statement: 'root cause hypothesis',
+    // A second suggestion citing the same hypothesis is just another suggestion:
+    // no gate, no bar, nothing to override.
+    const second = await remediationService.propose(slug, incidentId, ownerUserId, {
+      actionType: 'production-mitigation',
+      description: 'Durably address the root cause.',
+      dryRunPreview: 'Would apply durable fix outside Landfall.',
+      track: 'production-mitigation',
+      kind: 'action',
       provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote: 'CloudFront/log group configuration' }],
-      humanActorId: 'claim-author',
-      kind: 'member',
-    });
-    await appendRaw('claim.corroborated', { claimSeq, humanActorId: 'corroborator-1', kind: 'member' });
-    await appendRaw('claim.corroborated', { claimSeq, humanActorId: 'corroborator-2', kind: 'member' });
+    } as Parameters<RemediationService['propose']>[3]);
+    const { remediationId: secondId } = second as { remediationId: string };
 
-    const corroborated = await remediationService.propose(slug, incidentId, ownerUserId, {
-      actionType: 'production-mitigation',
-      description: 'Durably address the now-corroborated root cause.',
-      dryRunPreview: 'Would apply durable fix (dry-run; no real write).',
-      track: 'production-mitigation',
-      kind: 'action',
-      provenance: [{ sourceType: 'hypothesis', sourceSeq: claimSeq, quote: 'CloudFront/log group configuration' }],
-    } as Parameters<RemediationService['propose']>[3]);
-    const { remediationId: corroboratedId, version: corroboratedVersion } = corroborated as { remediationId: string; version: string };
-    await postA(`${remediationBase()}/proposals/${corroboratedId}/approve`, { version: corroboratedVersion }).expect(202);
-    await postA(`${remediationBase()}/proposals/${corroboratedId}/execute`).expect(202);
-
-    // A genuinely solo responder (no one else to corroborate) is not
-    // deadlocked by the gate: the audited, per-approval-only override still
-    // lets them act — never silently, and never through an MCP tool (T027,
-    // Constitution Principle V) — this REST call is the same path a
-    // human-typed CLI subcommand hits (contracts §1/§2, cross-repo T030).
-    const soloHypSeq = await appendRaw('agent.hypothesis.raised', {
-      statement: 'a second, structurally uncorroboratable hypothesis (solo on-call)',
-      confidence: 0.4,
-    });
-    const solo = await remediationService.propose(slug, incidentId, ownerUserId, {
-      actionType: 'production-mitigation',
-      description: 'Address the uncorroborated hypothesis under time pressure.',
-      dryRunPreview: 'Would apply durable fix (dry-run; no real write).',
-      track: 'production-mitigation',
-      kind: 'action',
-      provenance: [{ sourceType: 'hypothesis', sourceSeq: soloHypSeq, quote: 'solo on-call hypothesis' }],
-    } as Parameters<RemediationService['propose']>[3]);
-    const { remediationId: soloId, version: soloVersion } = solo as { remediationId: string; version: string };
-    await postA(`${remediationBase()}/proposals/${soloId}/approve`, { version: soloVersion }).expect(400);
-    const overridden = await postA(`${remediationBase()}/proposals/${soloId}/approve`, {
-      version: soloVersion,
-      override: { reason: 'solo on-call, corroboration bar unreachable with 1 human + 1 agent in room' },
-    }).expect(202);
-    expect(overridden.status).toBe(202);
-    // A second proposal citing the SAME still-unadmitted claim does not
-    // inherit the override — per-approval-only (2026-08-12 clarification).
-    const soloAgain = await remediationService.propose(slug, incidentId, ownerUserId, {
-      actionType: 'production-mitigation',
-      description: 'A second action citing the same uncorroborated hypothesis.',
-      dryRunPreview: 'Would apply durable fix (dry-run; no real write).',
-      track: 'production-mitigation',
-      kind: 'action',
-      provenance: [{ sourceType: 'hypothesis', sourceSeq: soloHypSeq, quote: 'solo on-call hypothesis' }],
-    } as Parameters<RemediationService['propose']>[3]);
-    const { remediationId: soloAgainId, version: soloAgainVersion } = soloAgain as { remediationId: string; version: string };
-    await postA(`${remediationBase()}/proposals/${soloAgainId}/approve`, { version: soloAgainVersion }).expect(400);
+    // The one live transition: a human records that they applied it outside
+    // Landfall, through the ordinary human-only append route.
+    await postA(`/o/${slug}/incidents/${incidentId}/events`, {
+      type: 'remediation.applied-externally',
+      expectedSeq: await nextSeq(),
+      payload: { sourceSeq: beforeRefusal.find((e) => e.type === 'remediation.proposed')?.seq ?? 0, remediationId, note: 'rolled back from the deploy console' },
+    }).expect(201);
+    const suggestions = (await getA(`${remediationBase()}/proposals`).expect(200)).body as { items: Array<{ remediationId: string; status: string }> };
+    expect(suggestions.items.find((i) => i.remediationId === remediationId)?.status).toBe('applied-externally');
+    expect(suggestions.items.find((i) => i.remediationId === secondId)?.status).toBe('proposed');
 
     // ---- T039-T042/T045 (US4): the divergence projection, live ------------
-    // The bridge's own agentInstanceId, resolved from its real join event —
-    // never hand-supplied (matches how a real edge investigator would only
-    // ever know its own id from the server that issued it).
+    // The investigator's own agentInstanceId, resolved from its real join
+    // event — never hand-supplied (matches how a real edge investigator would
+    // only ever know its own id from the server that issued it) — and
+    // cross-checked against what the join response handed back.
     const preDivergenceEvents = await currentEvents();
     const joined = preDivergenceEvents.find((e) => e.type === 'edge.participant.joined');
     const bridgeAgentInstanceId = (joined?.payload as { agentInstanceId?: string } | undefined)?.agentInstanceId;
     expect(bridgeAgentInstanceId).toBeTruthy();
+    expect(bridgeAgentInstanceId).toBe(investigator.agentInstanceId);
 
     // A genuinely admitted causal claim citing a query-shaped resource — the
     // room's established direction (data-model.md §5).
@@ -374,5 +349,57 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
       expect(r.verdict === 'pass' || r.verdict === 'fail').toBe(true);
       expect(r.evidence.seq !== undefined || r.evidence.dbRow !== undefined).toBe(true);
     }
+  });
+
+  // Feature 20260904-095747 (main-context integrity), US5 / FR-021, T043:
+  // the OTHER way an incident comes to exist. The trigger path above declares
+  // through its own `incident.triggered`; a hand-declared incident (the web's
+  // `POST /o/:slug/incidents`, no body) used to have NO first event at all, so
+  // its governance view carried no `status.declaredAt` and no "Incident
+  // declared" point. `IncidentsService.create()` now appends `incident.opened`
+  // at seq 0, as the declaring human, inside the creating transaction.
+  it('T043 (US5): a web-declared incident is declared — governance carries declaredAt and a declared transition; the trigger path is unchanged', async () => {
+    const declared = await postA(`/o/${slug}/incidents`).expect(201);
+    const declaredId = declared.body.id as string;
+    expect(declaredId).toBeTruthy();
+
+    // The declaration is the incident's FIRST event, attributed to the human
+    // who declared it, with the per-org number stamped in (feature 031).
+    const timeline = (await getA(`/o/${slug}/incidents/${declaredId}/events`).expect(200)).body as TimelineEvent[];
+    expect(timeline.length).toBeGreaterThanOrEqual(1);
+    const first = timeline[0]!;
+    expect(first.seq).toBe(0);
+    expect(first.type).toBe('incident.opened');
+    expect(first.actorType).toBe('human');
+    expect(first.actorId).toBe(ownerUserId);
+    expect((first.payload as { number?: number }).number).toBe(declared.body.number);
+    // The fold sets the projected status from the declaration (incident-events.ts).
+    const state = (await getA(`/o/${slug}/incidents/${declaredId}/state`).expect(200)).body as { state: { status: string | null } };
+    expect(state.state.status).toBe('open');
+
+    // The governance projection derives both from that event (governance.ts).
+    const view = (await getA(`/o/${slug}/incidents/${declaredId}/governance`).expect(200)).body as GovernanceProjection;
+    expect(view.status.declaredAt).toBe(first.occurredAt);
+    const declaredTransitions = view.transitions.filter((t) => t.kind === 'declared');
+    expect(declaredTransitions).toHaveLength(1);
+    expect(declaredTransitions[0]).toMatchObject({ seq: 0, at: first.occurredAt, kind: 'declared', label: 'Incident declared' });
+
+    // A second `incident.opened` from a client (the web's LiveIncident dev
+    // surface, or an older client that still declares itself) is not a 409
+    // at the NEXT seq and does not re-declare: the first wins.
+    await postA(`/o/${slug}/incidents/${declaredId}/events`, { type: 'incident.opened', expectedSeq: 1, payload: { title: 'Declared from the web' } }).expect(201);
+    const again = (await getA(`/o/${slug}/incidents/${declaredId}/governance`).expect(200)).body as GovernanceProjection;
+    expect(again.status.declaredAt).toBe(first.occurredAt);
+    expect(again.transitions.filter((t) => t.kind === 'declared')).toHaveLength(1);
+
+    // The trigger-created incident from the harness above: still exactly one
+    // declaration, from `incident.triggered` at seq 0 — no `incident.opened`
+    // was added in front of it.
+    const triggered = (await getA(`/o/${slug}/incidents/${incidentId}/events`).expect(200)).body as TimelineEvent[];
+    expect(triggered[0]?.type).toBe('incident.triggered');
+    expect(triggered.some((e) => e.type === 'incident.opened')).toBe(false);
+    const triggeredView = (await getA(`/o/${slug}/incidents/${incidentId}/governance`).expect(200)).body as GovernanceProjection;
+    expect(triggeredView.status.declaredAt).toBe(triggered[0]?.occurredAt);
+    expect(triggeredView.transitions.filter((t) => t.kind === 'declared')).toHaveLength(1);
   });
 });

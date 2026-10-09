@@ -49,7 +49,10 @@ export const SERVER_EVENT_NAMES = [
   'widget.rendered',
   // Actions whose true properties only the server knows (US2 + US4): the
   // browser hardcoded `dry_run: true` and `count: 1` at the call site.
-  'agent_action.approved',
+  // 20260903-223324 (suggest-only remediation): agent_action.approved is gone
+  // with the approval lane; a member recording that a suggestion was applied
+  // outside Landfall is the event that replaces it in the funnel.
+  'remediation.applied_externally',
   'invite.sent',
   // Activation (2026-08-17 analytics fix). For an incident-response product,
   // connecting a telemetry source is the moment a signup becomes a user, and
@@ -57,6 +60,26 @@ export const SERVER_EVENT_NAMES = [
   // use, neither was recorded anywhere before this.
   'integration.connected',
   'edge_agent.joined',
+  // War-room chat context (feature 20260921-101054, research R3 item 9). Each
+  // is folded from its own timeline event in `map-timeline-event.ts` so the
+  // new vocabulary is not silently dropped. Properties are closed vocabularies,
+  // counts and booleans only: never a label, a focus, a fact or a title.
+  'warroom.context_attached', // timeline `context.attached`
+  'warroom.context_detached', // timeline `context.detached`
+  'warroom.beacon_steered', // timeline `steer.recorded`
+  'warroom.beacon_listening_changed', // timeline `beacon.listening.changed`
+  'warroom.reaction_set', // timeline `chat.reaction`
+  'agent.step_posted', // timeline `agent.step`
+  'memory.proposed', // timeline `memory.proposed`
+  'memory.proposal_decided', // timeline `memory.proposal.decided`
+  'related.suggested', // timeline `related.suggested`
+  'related.judged', // timeline `related.judged`
+  'changes.observed', // timeline `changes.observed`
+  'repo.mapping_confirmed', // timeline `repo.mapping.confirmed`
+  // specs/20261002-second-brain-learning-cycle: what the organization memory
+  // learned from one close of an incident. Server-owned by construction (the
+  // learning pass appends it in-process; no client can post one).
+  'memory.learned', // timeline `memory.learned`
 ] as const;
 
 export type ServerEventName = (typeof SERVER_EVENT_NAMES)[number];
@@ -96,22 +119,28 @@ export type SignupFailureReason =
 export type AuthorKind = 'human' | 'agent' | 'system';
 
 import type { DurationBand } from './duration-band';
+import { CAMPAIGN_KEYS, type CampaignCodes } from './browser-posture';
 
 export interface ServerEventPropsMap {
   'signin.attempted': { method: AuthMethod };
   'signin.succeeded': { method: AuthMethod };
   'signin.failed': { method: AuthMethod; reason: SigninFailureReason };
-  'signup.completed': { method: AuthMethod };
+  // Paid-test measurement (2026-10-06, M5): the campaign codes stored with the
+  // account at registration (`users.signup_campaign`), so a paid click is tied
+  // to an account by events an ad blocker cannot drop. Validated codes only
+  // (`sanitizeCampaign`), absent when the registration carried none.
+  'signup.completed': { method: AuthMethod } & CampaignCodes;
   'signup.failed': { method: AuthMethod; reason: SignupFailureReason };
-  'org.created': { source: 'onboarding' | 'manual' };
+  // The owner's stored campaign codes, as on `signup.completed`.
+  'org.created': { source: 'onboarding' | 'manual' } & CampaignCodes;
   'incident.created': { source: 'manual' | 'trigger' | 'demo'; is_demo: boolean };
   'incident.resolved': { duration_band: DurationBand; is_demo: boolean };
   'warroom.message_posted': { author_kind: AuthorKind; is_demo: boolean };
   'agent.finding_posted': { is_demo: boolean };
   'widget.rendered': { is_demo: boolean };
-  'agent_action.approved': {
-    track: 'fast-stabilization' | 'production-mitigation' | 'other';
-    dry_run: boolean;
+  'remediation.applied_externally': {
+    /** Whether the member attached a note (what they did / where). */
+    with_note: boolean;
   };
   'invite.sent': { count: number };
   // `provider` is a registry id ('aws', 'datadog', ...), a closed server-side
@@ -121,7 +150,32 @@ export interface ServerEventPropsMap {
   // Folded from the timeline's own `edge.participant.joined`, zero UI call
   // sites, same as every other war-room event (see map-timeline-event.ts).
   'edge_agent.joined': { is_demo: boolean };
+  // Feature 20260921-101054. `kind`/`decision`/`verdict`/`mapping_status`/
+  // `origin` are the closed vocabularies of contracts/events.md, normalized to
+  // 'unknown' when a payload carries something else; never free text.
+  'warroom.context_attached': { kind: AttachmentKind; is_demo: boolean };
+  'warroom.context_detached': { is_demo: boolean };
+  'warroom.beacon_steered': { from_chat: boolean; is_demo: boolean };
+  'warroom.beacon_listening_changed': { listening: boolean; is_demo: boolean };
+  'warroom.reaction_set': { kind: ReactionKind; removed: boolean; is_demo: boolean };
+  'agent.step_posted': { is_demo: boolean };
+  'memory.proposed': { fact_count: number; origin: MemoryProposalOrigin; is_demo: boolean };
+  'memory.proposal_decided': { decision: MemoryProposalDecision; with_expiry: boolean; is_demo: boolean };
+  'related.suggested': { candidate_count: number; is_demo: boolean };
+  'related.judged': { verdict: RelatedVerdict; is_demo: boolean };
+  'changes.observed': { commit_count: number; pull_count: number; mapping_status: MappingStatus; is_demo: boolean };
+  'repo.mapping_confirmed': { is_demo: boolean };
+  /** Counts and one closed vocabulary only: never a lesson's words. */
+  'memory.learned': { lesson_count: number; improvement_count: number; generated_by: LearningGeneratedBy; is_demo: boolean };
 }
+
+export type AttachmentKind = 'repo' | 'component' | 'source' | 'window' | 'artifact' | 'past_incident' | 'unknown';
+export type ReactionKind = 'on_it' | 'confirmed' | 'ruled_out' | 'pin' | 'unknown';
+export type MemoryProposalOrigin = 'resolution' | 'agent' | 'unknown';
+export type MemoryProposalDecision = 'accepted' | 'edited' | 'rejected' | 'unknown';
+export type RelatedVerdict = 'related' | 'not_related' | 'unknown';
+export type MappingStatus = 'confirmed' | 'pending-confirmation' | 'manual' | 'attached' | 'unknown';
+export type LearningGeneratedBy = 'model' | 'fallback' | 'unknown';
 
 export type AllowedServerProps<E extends ServerEventName> = ServerEventPropsMap[E];
 
@@ -133,16 +187,29 @@ export const SERVER_EVENT_PROPS: Record<ServerEventName, readonly string[]> = {
   'signin.attempted': ['method'],
   'signin.succeeded': ['method'],
   'signin.failed': ['method', 'reason'],
-  'signup.completed': ['method'],
+  'signup.completed': ['method', ...CAMPAIGN_KEYS],
   'signup.failed': ['method', 'reason'],
-  'org.created': ['source'],
+  'org.created': ['source', ...CAMPAIGN_KEYS],
   'incident.created': ['source', 'is_demo'],
   'incident.resolved': ['duration_band', 'is_demo'],
   'warroom.message_posted': ['author_kind', 'is_demo'],
   'agent.finding_posted': ['is_demo'],
   'widget.rendered': ['is_demo'],
-  'agent_action.approved': ['track', 'dry_run'],
+  'remediation.applied_externally': ['with_note'],
   'invite.sent': ['count'],
   'integration.connected': ['provider', 'auth_mode'],
   'edge_agent.joined': ['is_demo'],
+  'warroom.context_attached': ['kind', 'is_demo'],
+  'warroom.context_detached': ['is_demo'],
+  'warroom.beacon_steered': ['from_chat', 'is_demo'],
+  'warroom.beacon_listening_changed': ['listening', 'is_demo'],
+  'warroom.reaction_set': ['kind', 'removed', 'is_demo'],
+  'agent.step_posted': ['is_demo'],
+  'memory.proposed': ['fact_count', 'origin', 'is_demo'],
+  'memory.proposal_decided': ['decision', 'with_expiry', 'is_demo'],
+  'related.suggested': ['candidate_count', 'is_demo'],
+  'related.judged': ['verdict', 'is_demo'],
+  'changes.observed': ['commit_count', 'pull_count', 'mapping_status', 'is_demo'],
+  'repo.mapping_confirmed': ['is_demo'],
+  'memory.learned': ['lesson_count', 'improvement_count', 'generated_by', 'is_demo'],
 };

@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "main": "src/index.mjs",
+  "types": "src/index.d.mts",
   "dependencies": {
+    "@landfall/widget-catalog": "workspace:*",
     "@strands-agents/sdk": "^1.10.0",
     "openai": "^6.45.0",
-    "zod": "^4.1.12"
+    "zod": "^4.1.12",
+    "@anthropic-ai/sdk": "^0.109.1"
   },
   "type": "module",
   "exports": {

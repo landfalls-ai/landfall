@@ -1,0 +1,6 @@
+{
+  "$comment": "The control plane a packaged Landfall Edge talks to (specs/20260914-090029-edge-desktop-parity, T007; contracts/self-install.md §1). Shipped inside the bundle at Contents/Resources/edge-config.json via electron-builder's extraResources and read by the daemon as the LOWEST-priority source: constructor options win, then LANDFALL_API_BASE / LANDFALL_WEB_BASE from the environment, then this file. It exists because nothing else set these — not the MDM plist, not the DMG's self-registered plist, not the release workflow — so every packaged install threw 'Set LANDFALL_WEB_BASE' on its first sign-in click (review finding 01, 2026-09-14). An MDM overrides it with a managed preference; a developer overrides it with the environment.",
+  "apiBase": "https://api.landfalls.ai",
+  "webBase": "https://app.landfalls.ai",
+  "updateFeed": "https://edge-dl.landfalls.ai"
+}

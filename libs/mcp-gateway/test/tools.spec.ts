@@ -4,6 +4,8 @@
 import {
   ACK_TOOL,
   ALIAS_TOOLS,
+  BRAIN_PROMPTS,
+  CONNECTOR_INSTRUCTIONS,
   LOCAL_BRIDGE_WRITE_TOOLS,
   READ_TOOLS,
   catalogFor,
@@ -13,6 +15,8 @@ import {
 } from '../src/tools';
 
 const READ_NAMES = [
+  // 20260904-130050: the static widget catalog, first and incident-less.
+  'describe_widget_types',
   'list_incidents',
   'get_incident_status',
   'get_investigation_summary',
@@ -27,19 +31,90 @@ const READ_NAMES = [
   'list_closed_incidents',
   'query_org_memory',
   'get_org_memory_summary',
+  // 20260906-204144-data-source-sdk: the incident's source catalog and one
+  // read against it. Read-only, incident-scoped sessions only.
+  'get_signal_catalog',
+  'query_signals',
+  // specs/20261002-second-brain-vault: the second brain's pages. Four reads,
+  // organization-wide grants only, named here as consciously as the rest.
+  'brain_index',
+  'brain_search',
+  'brain_read',
+  'brain_recent_changes',
 ];
 
 /** Capabilities that take no `incident` argument — they are organization-level. */
 const INCIDENT_LESS = new Set([
+  'describe_widget_types',
   'list_incidents',
   'list_closed_incidents',
   'query_org_memory',
   'get_org_memory_summary',
+  // 20260906-204144-data-source-sdk: pinned to the session's incident, so
+  // they take no reference argument.
+  'get_signal_catalog',
+  'query_signals',
+  // specs/20261002-second-brain-vault: organization-wide, named by page path.
+  'brain_index',
+  'brain_search',
+  'brain_read',
+  'brain_recent_changes',
 ]);
 
 describe('the advertised catalog', () => {
-  it('contains exactly the ten reads — no more, ever (invariant 1)', () => {
+  it('contains exactly the seventeen reads, no more, ever (invariant 1)', () => {
     expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES);
+    expect(READ_TOOLS).toHaveLength(17);
+  });
+
+  it('adds the four second brain reads as reads: read scope, read-only, no incident argument (specs/20261002-second-brain-vault)', () => {
+    const brain = READ_TOOLS.filter((t) => t.name.startsWith('brain_'));
+    expect(brain.map((t) => t.name)).toEqual(['brain_index', 'brain_search', 'brain_read', 'brain_recent_changes']);
+    for (const tool of brain) {
+      expect(tool.requiredScope).toBe('mcp:read');
+      expect(tool.readOnly).toBe(true);
+      expect(isReadOnlyTool(tool.name)).toBe(true);
+      expect(isKnownTool(tool.name)).toBe(true);
+      expect(tool.incidentScopedOnly).toBeUndefined();
+      expect(tool.alias).toBeUndefined();
+      expect(Object.keys(tool.inputSchema.properties)).not.toContain('incident');
+      expect(tool.description.length).toBeGreaterThan(60);
+    }
+    expect(toolByName('brain_search')!.inputSchema).toMatchObject({ required: ['query'], properties: { limit: { type: 'integer', minimum: 1, maximum: 20 } } });
+    expect(toolByName('brain_read')!.inputSchema).toMatchObject({ required: ['path'], properties: { offset: { type: 'integer', minimum: 0 }, maxChars: { type: 'integer', minimum: 1000, maximum: 80000 } } });
+    expect(toolByName('brain_recent_changes')!.inputSchema).toMatchObject({ properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } } });
+    // No argument is required: a bare call answers with the overview.
+    const index = toolByName('brain_index')!.inputSchema as { required?: string[]; properties: Record<string, unknown> };
+    expect(index.required).toBeUndefined();
+    expect(index.properties).toMatchObject({
+      folder: { type: 'string', enum: ['lessons', 'resources', 'incidents', 'improvements', 'notes', 'views', 'maps', 'skills'] },
+      limit: { type: 'integer', minimum: 1, maximum: 100 },
+      offset: { type: 'integer', minimum: 0 },
+    });
+  });
+
+  it('says in the descriptions that a listing and a page come in parts, and how to get the next one', () => {
+    for (const name of ['brain_index', 'brain_read'] as const) {
+      const text = toolByName(name)!.description;
+      expect(text).toContain('nextOffset');
+      expect(text).toContain('offset');
+    }
+    expect(toolByName('brain_index')!.description).not.toContain('every page');
+    expect(toolByName('brain_read')!.description).toContain('#^ev-5');
+    expect(CONNECTOR_INSTRUCTIONS).toContain('nextOffset');
+  });
+
+  it('offers three of the brain\'s skills as prompts, and tells a client how to use the brain', () => {
+    expect(BRAIN_PROMPTS).toEqual(['brain-query', 'brain-health', 'brain-review']);
+    for (const word of ['brain_index', 'brain_search', 'brain_read', 'brain_recent_changes', 'Cite the page path', 'does not know']) {
+      expect(CONNECTOR_INSTRUCTIONS).toContain(word);
+    }
+  });
+
+  it('flags exactly the two signal tools incidentScopedOnly (20260906-204144-data-source-sdk)', () => {
+    const flagged = [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS].filter((t) => t.incidentScopedOnly).map((t) => t.name);
+    expect(flagged).toEqual(['get_signal_catalog', 'query_signals']);
+    for (const name of flagged) expect(isReadOnlyTool(name)).toBe(true);
   });
 
   it('keeps feature 030\'s four names and their read-only character', () => {
@@ -108,7 +183,7 @@ describe('THE WRITE GATE (SC-007)', () => {
 });
 
 describe('catalogFor — what one session is shown', () => {
-  it('shows the seven reads to a read-only grant, and NOT the write (FR-036)', () => {
+  it('shows every read to a read-only grant, and NOT the write (FR-036)', () => {
     const names = catalogFor(['mcp:read']).map((t) => t.name);
     expect(names).toEqual(READ_NAMES);
     expect(names).not.toContain('acknowledge_incident');

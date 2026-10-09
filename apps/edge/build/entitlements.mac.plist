@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for Landfall Edge (T122).
+
+  ⚠️ THIS FILE IS AN ALLOW-LIST AND EVERY ENTRY IS A COST. Each entitlement
+  widens what a notarized, EDR-observed binary is permitted to do on a
+  responder's laptop, and `com.apple.security.cs.allow-jit` in particular is
+  half of what makes an Electron app look like something worth flagging
+  (T143). Nothing is here "because Electron apps usually have it".
+
+  ⚠️ AND `com.apple.security.get-task-allow` MUST NEVER APPEAR HERE. It is the
+  debug entitlement, it lets another process attach to and read this one's
+  memory, and notarization refuses a submission that carries it — LATE, after
+  the upload, with an error that does not name the entitlement. Its absence is
+  asserted by `apps/edge/test/us5-packaging.spec.ts`.
+-->
+<plist version="1.0">
+<dict>
+    <!--
+      Required. V8 compiles JavaScript to machine code at runtime, and the
+      hardened runtime refuses executable-writable pages without this. Electron
+      does not start without it.
+    -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+
+    <!--
+      Required by Electron's own framework layout: it maps pages the hardened
+      runtime treats as unsigned executable memory. Narrower than
+      `disable-executable-page-protection`, which is deliberately NOT here.
+    -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+
+    <!--
+      The daemon spawns third-party ACP adapter binaries (Phase 8) that carry
+      their own signatures and their own library needs. Without this, a child
+      process whose libraries are signed by somebody else is killed on launch —
+      which would surface as "Landfall cannot attach to Codex" with no further
+      explanation.
+
+      ⚠️ THIS IS THE SHAPE EDR PRODUCTS FLAG (T143): a JIT-enabled binary that
+      spawns subprocesses and opens sockets. It is not avoidable given what the
+      product does; what is required is that it be PREDICTABLE — a stable Team
+      ID, a published bundle identifier and a documented process tree, so a
+      customer's endpoint tooling can allowlist it deterministically rather than
+      by hash.
+    -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+
+    <!--
+      The daemon connects to the control plane over HTTPS and to a local Unix
+      socket. Requested explicitly rather than inherited.
+    -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+</dict>
+</plist>

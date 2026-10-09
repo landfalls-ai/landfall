@@ -52,8 +52,22 @@ locals {
     # — or just run a full `terraform apply` (see CLAUDE.md's guidance on
     # confirming `app_source_revision` isn't stale first).
     artifacts_bucket = aws_s3_bucket.artifacts.bucket
+    # 2026-09-20 (specs/20260919-voice-passive-presence): same reasoning as
+    # artifacts_bucket right above — Terraform-computed (an IAM role ARN,
+    # created by voice-egress.tf in this SAME module), not a secret, so it
+    # lands here rather than round-tripping through SSM. core-api passes
+    # this straight through to LiveKit's S3Upload.assumeRoleArn; it never
+    # holds or generates any S3 credential itself. Mirrored in
+    # user_data.sh.tftpl below per this file's own T037 sync-both-templates note.
+    voice_egress_s3_role_arn = aws_iam_role.egress_s3.arn
   })
   render_env_b64 = base64encode(local.render_env_script)
+
+  # 2026-09-20: the SAME staged-per-service rollout deploy-aws-dev.yml's `redeploy` job uses,
+  # shipped to the instance the same way render-env.sh is above (base64 in the SSM command,
+  # decoded to a file, run) — see the script's own header for why a shared file replaces what
+  # used to be two independently-drifting inline copies of this logic.
+  staged_rollout_b64 = filebase64("${var.repo_root}/deploy/aws/scripts/staged-service-rollout.sh")
 
   # The rendered body goes into ONE SSM parameter with a hard 8192-char ceiling (Advanced tier —
   # there is no larger tier). Comments in the .tftpl render into that value, and with feature 039's
@@ -69,18 +83,19 @@ locals {
     expose_postgres_port = var.expose_postgres_port # feature 044
     containerized_db     = var.containerized_db
     use_managed_cache    = var.use_managed_cache
+    redis_host_port      = var.redis_host_port
     bedrock_model_id     = var.bedrock_model_id
     # 20260823-grandbo-memory-architecture (research.md R11).
     bedrock_embedding_model_id = var.bedrock_embedding_model_id
     core_api_image             = "${aws_ecr_repository.app["core-api"].repository_url}:latest"
     # 20260825 US7: OTLP now crosses to the observability instance.
-    otel_collector_endpoint    = var.otel_collector_endpoint
-    sandbox_worker_image       = "${aws_ecr_repository.app["sandbox-worker"].repository_url}:latest"
-    keycloak_image             = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
-    caddy_image                = "${aws_ecr_repository.caddy.repository_url}:latest"
-    deploy_sandbox             = local.deploy_sandbox
-    log_group_prefix           = var.log_group_prefix # feature 039
-    aws_region                 = var.aws_region       # feature 039
+    otel_collector_endpoint = var.otel_collector_endpoint
+    sandbox_worker_image    = "${aws_ecr_repository.app["sandbox-worker"].repository_url}:latest"
+    keycloak_image          = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
+    caddy_image             = "${aws_ecr_repository.caddy.repository_url}:latest"
+    deploy_sandbox          = local.deploy_sandbox
+    log_group_prefix        = var.log_group_prefix # feature 039
+    aws_region              = var.aws_region       # feature 039
   })
 
   # Feature 044 — ONE `/auth/*` handler with ONE upstream. It renders when Keycloak runs as a
@@ -147,6 +162,9 @@ locals {
     # T037: mirrors render-env.sh.tftpl's own new line — see that file's copy
     # for the finding. Both must stay in sync per this file's own header note.
     artifacts_bucket = aws_s3_bucket.artifacts.bucket
+    # 2026-09-20 (specs/20260919-voice-passive-presence): mirrors
+    # render_env_script's own new line above, same T037 sync requirement.
+    voice_egress_s3_role_arn = aws_iam_role.egress_s3.arn
   })
 }
 
@@ -177,9 +195,9 @@ resource "terraform_data" "validate_keycloak_upstream" {
 # (`docker compose` choked on a bogus "_compose/caddyfile=<whole file>..." line). A sibling
 # `/landfall-compose/${environment}/*` namespace keeps the two concerns apart.
 resource "aws_ssm_parameter" "docker_compose" {
-  name  = "/landfall-compose/${var.environment}/docker-compose-yml"
-  type  = "String"
-  tier  = "Advanced"
+  name = "/landfall-compose/${var.environment}/docker-compose-yml"
+  type = "String"
+  tier = "Advanced"
   # 20260825-service-extraction-roadmap: gzip+base64, because comment-stripping
   # alone stopped being enough — the three extracted services pushed the
   # stripped template to ~9.2KB against Advanced tier's HARD 8192-char ceiling
@@ -268,6 +286,15 @@ resource "aws_instance" "app" {
   metadata_options {
     http_tokens   = "required" # IMDSv2 only
     http_endpoint = "enabled"
+    # 2026-09-20 (specs/20260919-voice-passive-presence): the default hop
+    # limit (1) is a well-known blocker for any containerized process (not
+    # host-networked) reaching IMDS — the request/response has to cross the
+    # docker bridge, one real network hop, which a limit of 1 doesn't survive.
+    # Needed for the new egress-s3 STS role assumption (voice-egress.tf) to
+    # discover its own base identity at all; raising it to 2 is the standard,
+    # documented fix and does not change what IMDS answers, only how many
+    # hops the response may cross.
+    http_put_response_hop_limit = 2
   }
 
   user_data                   = local.user_data_rendered
@@ -282,6 +309,17 @@ resource "aws_instance" "app" {
     Name        = "landfall-${var.environment}-app"
     environment = var.environment
     project     = "landfall"
+  }
+
+  # The AMI is looked up as "most recent" at plan time, so every Amazon Linux
+  # release would force a destroy-and-recreate of this instance on the next
+  # apply (seen 2026-09-04: a targeted production plan wanted to replace the
+  # Keycloak box, ami-0cb4805a67d37bd33 -> ami-0ac62d2d72afdce51). The lookup
+  # still picks the newest image for a NEW instance; an existing one keeps the
+  # image it booted from. Rotate deliberately with `terraform taint` or by
+  # removing this block for one apply.
+  lifecycle {
+    ignore_changes = [ami]
   }
 }
 
@@ -359,6 +397,22 @@ locals {
   # normal redeploy never bootstraps schema from nothing.
   redeploy_rds_role_rotation = "APPPW=$(aws ssm get-parameter --name /landfall/${var.environment}/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}); MIGURL=$(grep -m1 '^MIGRATION_DATABASE_URL=' .env | cut -d= -f2-); docker run --rm postgres:16 psql \"$MIGURL\" -v ON_ERROR_STOP=1 -q -c \"ALTER ROLE landfall_app LOGIN PASSWORD '$APPPW';\""
 
+  # 2026-09-05: a 2 GB swapfile for the t4g.small. A deploy that pulls two ~1 GB images and
+  # recreates five Node services wedged the host (SSM agent lost, API down until an EC2 reboot;
+  # specs/20260905-104436-buzz-acp-integration/incident-deploy-2026-09-05.md). Provisioned HERE,
+  # in the redeploy path, and deliberately NOT in user_data.sh.tftpl: user_data_replace_on_change
+  # would turn that edit into a full instance replacement on the next apply, and the routine
+  # redeploy never re-runs user_data, so the fix would not reach the running box at all (the
+  # BEDROCK_MODEL_ID comment above records the same trap). Idempotent: the swapfile added by hand
+  # during the incident is detected and left alone; fstab gets exactly one line.
+  # Separate statements, not an `&&` chain: under redeploy_commands' `set -e` a chain that
+  # short-circuits is exempt from errexit, so a failed fallocate (a full disk, which this box has
+  # reached before) would have been swallowed. A failure inside the `if` aborts the provisioner
+  # before the fstab line. The fstab check is its own statement AFTER the `if`, because "swap is
+  # active" and "fstab has the line" are independent facts: a swapfile enabled by hand (as on
+  # 2026-09-05) must still get persisted even though the creation branch is skipped.
+  redeploy_swap = "if ! swapon --show | grep -q '^/swapfile'; then fallocate -l 2G /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; swapon /swapfile; fi; grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab"
+
   redeploy_commands = concat(
     [
       "set -e",
@@ -378,12 +432,18 @@ locals {
       # 20260821-160438-loki — same three-fetch shape, steady-state redeploy needs it too.
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/promtail-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > promtail-config.yaml",
       # 20260822-124217-grafana — same two-fetch shape, steady-state redeploy needs it too.
+      local.redeploy_swap,
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
       "docker compose pull",
     ],
     var.containerized_db ? [local.redeploy_postgres_bootstrap] : [],
     var.rotate_rds_app_role ? [local.redeploy_rds_role_rotation] : [],
     [
+      # ⚠️ STAGED, NOT ALL AT ONCE (2026-09-05 outage; reproduced 2026-09-20 by this exact
+      # provisioner before this fix — see staged-service-rollout.sh's header). core-api first:
+      # its boot applies the migrations the other four expect.
+      "echo ${local.staged_rollout_b64} | base64 -d > staged-service-rollout.sh && chmod +x staged-service-rollout.sh",
+      "./staged-service-rollout.sh core-api trigger-ingest realtime-gateway background-worker sandbox-worker",
       "docker compose up -d --remove-orphans",
       # Second half of the restart-on-change pair above: fires only when the fetched Caddyfile
       # differs from what was on disk before this redeploy.
@@ -441,6 +501,16 @@ resource "null_resource" "redeploy_compose" {
     # 20260821-160438-loki — same reasoning as the four triggers above.
     promtail_config_hash = sha256(local.promtail_config_rendered)
     # 20260822-124217-grafana — same reasoning as the seven triggers above.
+    # 2026-09-05 — the swap command is part of redeploy_commands; without a trigger tied to it a
+    # targeted apply reports "no changes" and never sends it (caught in review on PR #2186).
+    swap_hash = sha256(local.redeploy_swap)
+    # 2026-09-20 — same rule, same failure shape: staged-service-rollout.sh's own content isn't
+    # tracked anywhere else, so a future edit to it (e.g. raising the retry budget) would report
+    # "0 changed" on the targeted apply this repo's CLAUDE.md documents for a config-only change,
+    # and the running instance would keep executing the stale script with no error surfaced
+    # (caught in review on this PR — the exact same gap the swap_hash comment above already
+    # names, reopened for the artifact this PR introduced).
+    staged_rollout_hash = sha256(local.staged_rollout_b64)
   }
 
   depends_on = [

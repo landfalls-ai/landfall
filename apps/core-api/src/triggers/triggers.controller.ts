@@ -5,8 +5,10 @@ import {
   Param,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { ServerResponse } from 'node:http';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   ManualTriggerSchema,
@@ -35,16 +37,23 @@ import { TriggersService } from './triggers.service';
 export class TriggerIngestController {
   constructor(private readonly triggers: TriggersService) {}
 
+  // 20260904-090804 (alert dedup and recovery): 201 only when a room was
+  // OPENED; a repeat that attached, a recovery that was recorded and an
+  // ignored delivery answer 200 — the `pagerduty.controller.ts` passthrough
+  // pattern, since the status depends on the decision.
   @Post()
-  @HttpCode(201)
+  @HttpCode(200)
   @UseGuards(IngestTokenGuard)
   async ingest(
     @Body() body: unknown,
     @Req() req: TriggerIngestRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
   ): Promise<TriggerResult> {
     // IngestTokenGuard guarantees req.triggerOrg is populated.
     const normalized = normalizeAutomated(body);
-    return this.triggers.ingestAutomated(normalized, req.triggerOrg!);
+    const result = await this.triggers.ingestAutomated(normalized, req.triggerOrg!);
+    response.statusCode = result.outcome === 'opened' ? 201 : 200;
+    return result;
   }
 }
 
@@ -105,6 +114,23 @@ export class TriggersController {
     @Req() req: SessionRequest,
   ): Promise<{ secret: string }> {
     return this.triggers.issueOpsgenieWebhookSecret(req.user!.sub, slug);
+  }
+
+  /**
+   * (Re)issue this org's Buzz trigger shared secret (owner/admin only — feature
+   * 20260905-104436-buzz-acp-integration, US4). Same guard/permission shape as
+   * `opsgenie-secret` above and for the same reason: this hands out a credential
+   * that can open an incident in this tenant. The raw value is returned exactly
+   * once; the team pastes it into their Buzz workflow's `call_webhook` header.
+   */
+  @Post('buzz-secret')
+  @HttpCode(200)
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
+  async issueBuzzWebhookSecret(
+    @Param('slug') slug: string,
+    @Req() req: SessionRequest,
+  ): Promise<{ secret: string }> {
+    return this.triggers.issueBuzzWebhookSecret(req.user!.sub, slug);
   }
 
   /**

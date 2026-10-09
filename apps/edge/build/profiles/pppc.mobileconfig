@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Privacy Preferences Policy Control (PPPC) profile for Landfall Edge (T128) —
+  the real SC-009 blocker.
+
+  ⚠️ THIS IS A TEMPLATE AND IT IS NOT DEPLOYABLE AS COMMITTED. Two placeholders,
+  and BOTH require T001:
+
+    __TEAM_ID__                 the Apple Team Identifier
+    __DESIGNATED_REQUIREMENT__  the output of `codesign -dr - "…/Landfall Edge.app"`
+                                on a SIGNED bundle. It cannot be written by hand,
+                                guessed, or derived from the bundle id: it is a
+                                code-requirement expression naming the signing
+                                certificate chain, and an unsigned bundle has
+                                none.
+
+  Render with `build/profiles/render.sh` once a signed bundle exists. A PPPC
+  payload whose `CodeRequirement` does not match the running binary is NOT a
+  no-op in the safe direction — it silently grants nothing, so the first
+  indication is a permission dialog appearing on a machine SC-009 promised would
+  need zero interactive input.
+
+  ── WHY A PROFILE AT ALL: A POSTINSTALL SCRIPT CANNOT GRANT TCC ────────────
+
+  There is no root-level way to write a TCC approval. Only a user clicking a
+  dialog, or an MDM-delivered PPPC profile, can. So SC-009's "zero interactive
+  input" is achievable ONLY where the customer's MDM is user-approved/supervised
+  AND this profile is deployed. That constraint is a property of macOS, not of
+  this design, and it is stated here rather than discovered during a pilot.
+
+  ── WHAT TCC SURFACE EDGE ACTUALLY NEEDS — SETTLED, AND DELIBERATELY SMALL ─
+
+  T128 requires this be settled rather than assumed, so:
+
+    NEEDED — SystemPolicyAppData. Edge reads and writes harness configuration.
+      Most of it (`~/.claude`, `~/.cursor`, `~/.codex`, `~/.codeium`) is NOT
+      TCC-protected and needs nothing. The exception is Claude Desktop, whose
+      config lives under `~/Library/Application Support/Claude/`, and recent
+      macOS releases have progressively brought other applications' data
+      directories under App Data protection. Requesting the narrow App Data
+      service rather than Full Disk Access is the difference between a profile a
+      security team will approve and one they will not.
+
+    NOT REQUESTED — SystemPolicyAllFiles (Full Disk Access). It is the blunt
+      instrument that would also cover the above, and asking a regulated buyer to
+      grant an incident-response agent unrestricted read of every file on a
+      responder's laptop is how this product gets refused at review. If App Data
+      proves insufficient on a specific macOS release, that is a finding to
+      record and re-argue, not a default to start from.
+
+    NOT REQUESTED — AppleEvents. Edge spawns ACP adapter binaries directly as
+      child processes; it does not drive other applications through scripting.
+      An AppleEvents entitlement would be requesting the ability to control other
+      apps, which is precisely the capability nobody wants an agentic tool to
+      have by default.
+
+    IMPOSSIBLE — ScreenCapture. PPPC can only DENY Screen Recording, never allow
+      it. Any capture design that came to depend on the screen would make SC-009
+      unachievable on that path, permanently and by Apple's design. Landfall
+      Edge's capture is hook- and ACP-based for other reasons, and this closes
+      the door on the alternative rather than leaving it ajar.
+-->
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadType</key>
+            <string>com.apple.TCC.configuration-profile-policy</string>
+            <key>PayloadIdentifier</key>
+            <string>ai.landfalls.edge.pppc</string>
+            <key>PayloadUUID</key>
+            <string>__PAYLOAD_UUID_INNER__</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>PayloadDisplayName</key>
+            <string>Landfall Edge — Privacy Preferences</string>
+            <key>PayloadDescription</key>
+            <string>Grants Landfall Edge access to AI coding-assistant configuration stored in other applications' data directories, so a managed install needs no per-machine approval.</string>
+            <key>PayloadOrganization</key>
+            <string>Landfall</string>
+
+            <key>Services</key>
+            <dict>
+                <key>SystemPolicyAppData</key>
+                <array>
+                    <dict>
+                        <key>Identifier</key>
+                        <string>ai.landfalls.edge</string>
+                        <key>IdentifierType</key>
+                        <string>bundleID</string>
+                        <!--
+                          From `codesign -dr - "/Applications/Landfall Edge.app"`
+                          on a SIGNED bundle. Regenerate whenever the signing
+                          certificate changes.
+                        -->
+                        <key>CodeRequirement</key>
+                        <string>__DESIGNATED_REQUIREMENT__</string>
+                        <!--
+                          `Authorization`, NOT the older `Allowed` boolean.
+                          Verified against apple/device-management's current
+                          `com.apple.TCC.configuration-profile-policy` schema
+                          (T142, 2026-08-31): `Allowed` is DEPRECATED in favour
+                          of `Authorization` from macOS 11, and FR-047's entire
+                          supported window is macOS 13+, so there is no release
+                          in scope that needs the old key. Allowed values are
+                          Allow / Deny / AllowStandardUserToSetSystemService.
+                        -->
+                        <key>Authorization</key>
+                        <string>Allow</string>
+                        <key>Comment</key>
+                        <string>Read/write AI harness configuration under other apps' Application Support (e.g. Claude Desktop). Team __TEAM_ID__.</string>
+                    </dict>
+                </array>
+            </dict>
+        </dict>
+    </array>
+
+    <key>PayloadDisplayName</key>
+    <string>Landfall Edge — Privacy Preferences Policy Control</string>
+    <key>PayloadIdentifier</key>
+    <string>ai.landfalls.edge.pppc.profile</string>
+    <key>PayloadOrganization</key>
+    <string>Landfall</string>
+    <key>PayloadScope</key>
+    <string>System</string>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>__PAYLOAD_UUID_OUTER__</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+    <key>PayloadRemovalDisallowed</key>
+    <false/>
+</dict>
+</plist>

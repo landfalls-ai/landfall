@@ -54,14 +54,17 @@ function usableLevels(levels: EscalationLevel[] | undefined): EscalationLevel[] 
  */
 export function buildEscalationChain(input: {
   policyRef?: string;
+  /** Which on-call provider `policyRef` belongs to; recorded as provenance. */
+  providerId?: string;
   policyLevels?: EscalationLevel[];
   orgFallback?: OnCallResponder[];
 }): EscalationChain {
   const fromPolicy = usableLevels(input.policyLevels);
   if (fromPolicy.length > 0) {
     return {
-      source: 'pagerduty-policy',
+      source: 'provider-policy',
       policyRef: input.policyRef ?? '',
+      ...(input.providerId ? { providerId: input.providerId } : {}),
       levels: fromPolicy.map((l, i) => ({ level: i + 1, responders: l.responders })),
     };
   }
@@ -79,6 +82,26 @@ export function buildEscalationChain(input: {
 }
 
 /**
+ * A stable identity for "which specific chain" (epic #640, senior design
+ * review M1 — research.md R0). `buildEscalationChain` renumbers ANY chosen
+ * chain's levels `1..N`, so two DIFFERENT chains (the org's default policy vs.
+ * a category-mapped policy, say) can both report "level 1" without being the
+ * same person's page. Distinct from mere `chain.source`: two `provider-policy`
+ * chains for two different policy ids are two different identities.
+ *
+ * A caller opts into chain-scoping by computing this and passing it to
+ * `attemptedEscalationLevels`/`resolveNextEscalation` explicitly — neither
+ * function derives it automatically from a `chain` argument, so every existing
+ * caller that never passes it keeps the exact old, chain-blind behavior.
+ */
+export function chainIdentity(
+  chain: { source?: EscalationChainSource; providerId?: string; policyRef?: string } | null | undefined,
+): string {
+  if (!chain) return 'none||';
+  return `${chain.source ?? 'none'}|${chain.providerId ?? ''}|${chain.policyRef ?? ''}`;
+}
+
+/**
  * Which chain levels have already been escalated to, folded from the timeline
  * (story #210 AC1: the timer derives from the timeline on every sweep, so it
  * survives a restart and cannot drift between replicas — there is no in-memory
@@ -93,12 +116,30 @@ export function buildEscalationChain(input: {
  * count as attempted for the CURRENT round. Omitted preserves the old
  * incident-wide fold (kept for callers, if any, that genuinely want that; the
  * sweep — the only real caller — always supplies it).
+ *
+ * `chainId` (added epic #640, senior design review M1 — research.md R0): when
+ * supplied, an event ALSO has to have been recorded against this exact chain
+ * identity (derived from its own `chainSource`/`policyRef`/`providerId`
+ * payload fields — already recorded there by `escalationPagedEvent`, no new
+ * field needed) to count as attempted. Without this, a mid-round chain switch
+ * (e.g. a category confirmed after the default chain already escalated once)
+ * would read the NEW chain's level 1 as "already attempted" merely because the
+ * OLD chain's level 1 — a different chain, coincidentally numbered the same —
+ * was paged. Omitted preserves the old, chain-blind fold.
  */
-export function attemptedEscalationLevels(events: OnCallEvent[], resolutionSeq?: number): number[] {
+export function attemptedEscalationLevels(events: OnCallEvent[], resolutionSeq?: number, chainId?: string): number[] {
   const seen = new Set<number>();
   for (const e of events ?? []) {
     if (e?.type !== ONCALL_EVENT_TYPES.escalationPaged) continue;
     if (resolutionSeq !== undefined && e.payload?.resolutionSeq !== resolutionSeq) continue;
+    if (chainId !== undefined) {
+      const eventChainId = chainIdentity({
+        source: e.payload?.chainSource as EscalationChainSource | undefined,
+        providerId: e.payload?.providerId as string | undefined,
+        policyRef: e.payload?.policyRef as string | undefined,
+      });
+      if (eventChainId !== chainId) continue;
+    }
     const level = e.payload?.level;
     if (typeof level === 'number' && Number.isInteger(level) && level > 0) {
       seen.add(level);
@@ -122,17 +163,28 @@ export function attemptedEscalationLevels(events: OnCallEvent[], resolutionSeq?:
  * only, so a prior round's already-paged levels never make a fresh round read as
  * `chain-exhausted` before it has escalated at all. The sweep (the only real
  * caller) always supplies this; omitted preserves the old incident-wide fold.
+ *
+ * `chainId` (added epic #640, senior design review M1 — research.md R0): when
+ * supplied, ALSO scopes `attemptedEscalationLevels` to events recorded against
+ * this exact chain identity (see `chainIdentity`) — the fix for a mid-round
+ * chain switch (a category confirmed mid-incident, say) silently skipping or
+ * wrongly exhausting the newly-selected chain. Never derived automatically
+ * from `chain` — a caller opts in by passing `chainIdentity(chain)` itself, so
+ * every existing call site that omits it keeps the exact old, chain-blind
+ * behavior (FR-002-equivalent byte-identity for every caller predating this).
  */
 export function resolveNextEscalation(
   chain: EscalationChain,
   events: OnCallEvent[] = [],
   resolutionSeq?: number,
+  chainId?: string,
 ): EscalationStep {
-  const attempted = attemptedEscalationLevels(events, resolutionSeq);
+  const attempted = attemptedEscalationLevels(events, resolutionSeq, chainId);
   const attemptedSet = new Set(attempted);
   const base = {
     chainSource: chain?.source ?? ('none' as EscalationChainSource),
     policyRef: chain?.policyRef ?? '',
+    ...(chain?.providerId ? { providerId: chain.providerId } : {}),
     attemptedLevels: attempted,
     totalLevels: chain?.levels?.length ?? 0,
   };

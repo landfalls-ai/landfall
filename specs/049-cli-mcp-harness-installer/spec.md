@@ -1,3 +1,34 @@
+> # ⛔ SUPERSEDED BY FEATURE 050 AND THE GO REWRITE — DO NOT IMPLEMENT THIS
+>
+> **Everything this spec installs, wires and ships no longer exists.** It targets
+> `libs/edge-bridge/bin/landfall.mjs`, a Node/TypeScript CLI inside this monorepo.
+> That directory is gone, and so is the language it was written in.
+>
+> **What replaced it, in two steps.**
+>
+> 1. `specs/050-extract-cli-homebrew/` moved the CLI out of the private monorepo
+>    into the public `landfalls-ai/landfall-cli`, because a `brew install`-able
+>    artifact cannot live in a repo nobody can read. 050's own text already calls
+>    this feature "now-superseded."
+> 2. `specs/20260822-golang-cli-rewrite/` rewrote it in **Go** (Cobra + Viper).
+>    The TypeScript implementation was deleted outright in `5e698b4`; Go has been
+>    the only implementation since `5ac3f55`. Constitution v1.5.0 widened the Go
+>    carve-out to cover exactly this case.
+>
+> **What this means for anyone reading 049 for guidance.** `landfall install`,
+> `landfall login` and `landfall uninstall` are real, shipped commands — but they
+> are Go source in another repository, reached here through the
+> `external/landfall-cli` submodule, and nothing in them is importable from this
+> monorepo. Verify their behavior against the submodule at its pinned commit or a
+> running binary, never against this document. A change to them is a separate PR
+> in `landfalls-ai/landfall-cli`, sequenced after whatever monorepo change it
+> depends on lands in `dev`.
+>
+> The spec below is kept unchanged as a point-in-time record of what was specified
+> and built, per the repo's rule that per-feature artifacts are history.
+
+---
+
 # Feature Specification: CLI-Driven MCP Harness Installer
 
 **Feature Branch**: `049-cli-mcp-harness-installer`

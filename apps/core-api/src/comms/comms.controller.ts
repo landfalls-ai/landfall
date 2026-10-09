@@ -2,9 +2,10 @@
 // send + inbound context. Same /o/:slug guard; approver/sender = req.user.sub (an
 // agent has no session → cannot approve/send). Outbound is simulation-only here.
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { OrgTenantId, PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { CommsService } from './comms.service';
+import { PagingLinkService } from './paging-link.service';
 
 interface DraftBody { channel: string; body?: string; kind?: string; milestone?: string; detail?: string; nextUpdateMins?: number; impact?: string }
 interface ApproveBody { version: string }
@@ -14,11 +15,39 @@ interface InboundBody { author: string; text: string; channel: string }
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class CommsController {
-  constructor(private readonly comms: CommsService) {}
+  constructor(
+    private readonly comms: CommsService,
+    private readonly pagingLinks: PagingLinkService,
+  ) {}
 
+  /** 195-paging-sync (T019): what this room is linked to, for the paging action
+   * buttons to know what to draft against. Member-readable (this controller's
+   * existing guard). Nulls when unlinked — no create-flow exception (M2/M3). */
+  @Get('paging-links')
+  async pagingLinks_(
+    @Param('slug') slug: string,
+    @OrgTenantId() tenantId: string,
+    @Param('incidentId') incidentId: string,
+  ) {
+    const [pagerDutyIncidentId, opsgenieAlertId] = await Promise.all([
+      this.pagingLinks.resolvePagerDutyIncidentId(slug, incidentId),
+      this.pagingLinks.resolveOpsgenieAlertId(tenantId, incidentId),
+    ]);
+    return { pagerDutyIncidentId, opsgenieAlertId };
+  }
+
+  /** The Comms tab's draft, built from the incident's state, plus whether the
+   * tab's channel is connected (`delivery`). `channel` defaults server-side. */
   @Get('status-update')
-  statusUpdate(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Query('impact') impact?: string, @Query('nextUpdateMins') nextUpdateMins?: string) {
-    return this.comms.statusUpdate(slug, incidentId, { impact, nextUpdateMins: nextUpdateMins ? Number(nextUpdateMins) : undefined });
+  statusUpdate(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Query('impact') impact?: string,
+    @Query('nextUpdateMins') nextUpdateMins?: string,
+    @Query('channel') channel?: string,
+  ) {
+    const mins = nextUpdateMins ? Number(nextUpdateMins) : undefined;
+    return this.comms.statusUpdate(slug, incidentId, { impact, nextUpdateMins: mins !== undefined && Number.isFinite(mins) ? mins : undefined, channel });
   }
 
   @Post('messages')

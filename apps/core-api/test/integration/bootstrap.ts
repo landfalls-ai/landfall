@@ -22,8 +22,18 @@ import {
   type StartedPostgres,
   type StartedRedis,
 } from '@landfall/testing';
+import { AUTHORIZER, OpenFgaService, type Authorizer } from '@landfall/auth';
 import { PrismaService } from '@landfall/persistence';
 import type { RedisIoAdapter } from '../../src/realtime/redis-io.adapter';
+import {
+  SLACK_WEBHOOK_BODY_LIMIT,
+  isSlackInteractivityRequest,
+} from '../../src/triggers/slack-body-limit';
+import {
+  BUZZ_WEBHOOK_BODY_LIMIT,
+  isBuzzWebhookFormRequest,
+  isBuzzWebhookJsonRequest,
+} from '../../src/triggers/buzz-body-limit';
 
 /** Repo root — three levels up from apps/core-api/test/integration. */
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
@@ -43,6 +53,59 @@ export const STRIPE_TEST_WEBHOOK_SECRET = 'whsec_integration_test_secret';
  * token can sign with the same key rather than reaching into the container.
  */
 export const WIDGET_TOKEN_TEST_SECRET = 'integration-test-widget-token-secret';
+
+/**
+ * Blocks until the booted app's authorizer has a usable OpenFGA store +
+ * model, or fails loudly.
+ *
+ * research.md R22: `OpenFgaService.onModuleInit()` makes exactly one attempt
+ * at ensuring its store/model and swallows a failure (logs and default-denies
+ * forever) rather than crashing boot — right for production, where OpenFGA
+ * being briefly unreachable must not take the whole app down. But it means a
+ * suite whose OpenFGA container was not yet accepting connections on that
+ * first attempt got a `storeId` that would *never* become set: every check
+ * for that organization's owner then 403s all-or-nothing for the life of the
+ * run, and retrying the check itself cannot recover — there is no tuple a
+ * ready store would find, because the tuple write against the not-ready store
+ * was itself best-effort and lost. `OpenFgaService.ready()` is the retry
+ * `onModuleInit` deliberately doesn't do; calling it here means `startStack`/
+ * `startRealtimeStack` simply do not hand back an app until authorization is
+ * actually usable, instead of every suite discovering the gap as a mysterious
+ * 403 (or, as `room-context.integration-spec.ts` did, working around it with
+ * its own create-and-probe retry).
+ *
+ * Resolved via the `AUTHORIZER` token — the exact object `OrganizationsService`
+ * (the owner-tuple writer) and `PoliciesGuard` (the checker) both get from
+ * `@Inject(AUTHORIZER)` — rather than `app.get(OpenFgaService)` directly.
+ * `AuthModule.forRoot()` is imported a second time by
+ * `apps/core-api/src/edge/cxi-grpc-server.module.ts`, and `app.get(Token, {
+ * strict: false })` searches the whole container rather than only the root
+ * module's resolution path; against this app's real module graph that was
+ * observed to non-deterministically return either compiled module's own
+ * `OpenFgaService` instance — two independent stores, waited-on and
+ * ready-per-instance, but not necessarily the one `AUTHORIZER` itself
+ * resolves to for a real request. Going through `AUTHORIZER` sidesteps the
+ * ambiguity entirely: whatever instance authorization actually runs through
+ * is the one this waits on.
+ *
+ * `AUTHORIZER` resolves to an `InMemoryAuthorizer` when `AUTHORIZER=memory`
+ * (`libs/auth/src/auth.module.ts`, `resolveAuthorizer`) — nothing to wait for
+ * there, since it has no async init.
+ */
+async function awaitAuthorizationReady(app: INestApplication): Promise<void> {
+  const authz = app.get<Authorizer>(AUTHORIZER);
+  const openfga = authz instanceof OpenFgaService ? authz : null;
+  if (!openfga) return;
+  try {
+    await openfga.ready(20_000);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `startStack(): OpenFGA authorization never became ready — ${message}. Every ` +
+        'org/incident permission check would default-deny for the life of this run.',
+    );
+  }
+}
 
 /** A fully booted integration stack: app + containers + a Prisma handle. */
 export interface IntegrationStack {
@@ -163,6 +226,18 @@ export async function startStack(
     // Point config at the containers BEFORE the Nest app (and its zod-validated
     // AppConfigModule) is constructed.
     process.env.NODE_ENV = 'test';
+    // The first-run demo seed (feature 036) is fire-and-forget at org
+    // creation. In CI it never runs (no `.env`); on a dev machine whose `.env`
+    // enables it, it races the suite's own first incident and prepends a demo
+    // incident to every organization — shifting every `{Org} N` number and
+    // every incident count a suite asserts (`incident-number`,
+    // `incident-metrics-rebuild`, `mcp-connector`). `.env` never overrides a
+    // variable already set, so this pins every suite to the CI branch.
+    process.env.FIRST_RUN_DEMO_ENABLED = 'false';
+    // Same reason: the admission gate is enforcing by default for every
+    // organization (migration 0053) and the suites are written against that
+    // shipped default; a dev `.env` that turns it off must not reach them.
+    process.env.ADMISSION_GATE_ENABLED = 'true';
     // Disable the OpenTelemetry SDK in integration tests: no exporter, no
     // instrumentation overhead, and no spans emitted to a (non-existent)
     // collector. Tracing must never break or slow the app when disabled.
@@ -260,7 +335,37 @@ export async function startStack(
     // Mirror main.ts: raise the JSON body limit so a near-5-MiB artifact
     // (feature 025) fits as a base64 body and reaches the server-side policy.
     app.useBodyParser('json', { limit: '12mb' });
+    // Mirror main.ts again (Landfall Edge US8): the Slack interactivity route's
+    // own FORM parser, registered before `init()` so it binds ahead of the
+    // default urlencoded parser Nest installs there. Registered here rather than
+    // left to the default because the inbound bridge's signature is computed
+    // over the EXACT request bytes, and "which parser claimed this request" is
+    // precisely what decides whether those bytes survive — a spec exercising the
+    // route under a parser the deployed app does not use would be proving
+    // something about the harness.
+    app.useBodyParser('urlencoded', {
+      limit: SLACK_WEBHOOK_BODY_LIMIT,
+      type: isSlackInteractivityRequest,
+      extended: false,
+    });
+    // Mirror main.ts once more (20260905-104436-buzz-acp-integration, US4): the
+    // Buzz workflow webhook route's two route-scoped parsers — JSON and form —
+    // registered here for the same reason the Slack one is: the spec must run
+    // under the parsers the deployed app uses, or it proves something about
+    // the harness.
+    app.useBodyParser('json', {
+      limit: BUZZ_WEBHOOK_BODY_LIMIT,
+      type: isBuzzWebhookJsonRequest,
+    });
+    app.useBodyParser('urlencoded', {
+      limit: BUZZ_WEBHOOK_BODY_LIMIT,
+      type: isBuzzWebhookFormRequest,
+      extended: false,
+    });
     await app.init();
+    // R22: do not hand the app back until authorization is actually usable —
+    // see awaitAuthorizationReady's doc comment.
+    await awaitAuthorizationReady(app);
 
     const prisma = app.get(PrismaService);
     const mailhogApiUrl = mail.apiUrl;
@@ -365,6 +470,18 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     ]);
 
     process.env.NODE_ENV = 'test';
+    // The first-run demo seed (feature 036) is fire-and-forget at org
+    // creation. In CI it never runs (no `.env`); on a dev machine whose `.env`
+    // enables it, it races the suite's own first incident and prepends a demo
+    // incident to every organization — shifting every `{Org} N` number and
+    // every incident count a suite asserts (`incident-number`,
+    // `incident-metrics-rebuild`, `mcp-connector`). `.env` never overrides a
+    // variable already set, so this pins every suite to the CI branch.
+    process.env.FIRST_RUN_DEMO_ENABLED = 'false';
+    // Same reason: the admission gate is enforcing by default for every
+    // organization (migration 0053) and the suites are written against that
+    // shipped default; a dev `.env` that turns it off must not reach them.
+    process.env.ADMISSION_GATE_ENABLED = 'true';
     process.env.OTEL_SDK_DISABLED = 'true';
     process.env.DATABASE_URL = pg.databaseUrl;
     process.env.NATS_URL = nats.natsUrl;
@@ -397,6 +514,10 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     const b = await bootInstance();
     apps.push(b.app);
     adapters.push(b.adapter);
+
+    // R22: each replica compiled its own DI container and so its own
+    // OpenFgaService instance — wait on both before handing the stack back.
+    await Promise.all([awaitAuthorizationReady(a.app), awaitAuthorizationReady(b.app)]);
 
     const containers = [pg, nats, fga, mail, redis];
     return {

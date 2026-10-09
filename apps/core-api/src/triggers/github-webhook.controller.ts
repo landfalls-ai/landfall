@@ -81,9 +81,15 @@ export class GithubWebhookController {
 
     const entityService = this.mappedService(body, config);
     const outcome = await this.triggers.ingest(org, trigger, deliveryId, body, entityService);
-    return outcome.status === 'created'
-      ? { status: 'created', incidentId: outcome.incidentId, workspaceUrl: outcome.workspaceUrl }
-      : { status: 'duplicate' };
+    // M2 (senior design review): a two-way ternary here would misreport a suppressed delivery as
+    // a duplicate — branch on all three statuses explicitly.
+    if (outcome.status === 'created') {
+      return { status: 'created', incidentId: outcome.incidentId, workspaceUrl: outcome.workspaceUrl };
+    }
+    if (outcome.status === 'suppressed') {
+      return { status: 'suppressed' };
+    }
+    return { status: 'duplicate' };
   }
 
   /**

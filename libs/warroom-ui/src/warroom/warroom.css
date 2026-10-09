@@ -1,0 +1,2423 @@
+/* War room — chat-left / canvas-right, per the design mockup. */
+
+/*
+ * Feature 048: the war room sits inside the persistent shell (`AppRail` +
+ * `.shell-main`, see shell.css) same as every other authenticated screen. On
+ * a normal in-flow page `.shell-main`'s `margin-left: var(--rail-width)`
+ * alone would do it, but `.wr-root` is a fixed, viewport-filling flex layout
+ * (it owns its own scroll regions for the chat/canvas panels), and a
+ * fixed-position element ignores an ancestor's margin entirely. So the same
+ * `--rail-width` variable is read directly here (bug #995: this used to be
+ * hardcoded to the rail's COLLAPSED width, 56px, so expanding the rail to its
+ * 196px labeled state left `.wr-root` under-offset and the fixed-position,
+ * higher-z-index rail rendered on top of the war-room header — LIVE badge and
+ * tabs cut off), on the same 720px breakpoint shell.css uses to turn the rail
+ * into a bottom bar — left offset above it, bottom offset below.
+ */
+.wr-root {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--rail-width, 56px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--t1);
+  transition: left 160ms ease;
+}
+@media (max-width: 720px) {
+  .wr-root {
+    left: 0;
+    bottom: 56px;
+  }
+}
+
+/* ---- header ---- */
+/* 2026-09-21: same height and gutter as `.ds-page-header` (ds.css), so the
+   incident header lands on the same baseline as every dashboard page's bar
+   and its content starts at the same x. Wraps (badges, controls) rather than
+   truncating, so `min-height` not `height`. */
+.wr-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  /* 20260921-101054 (FR-011, research R18): the header is a flex item of the
+     fixed-height `.wr-root` column with only a min-height, so when its
+     controls wrap to a second line the box shrinks back and that line paints
+     under `.wr-room`. Never let it shrink: the room below takes the rest. */
+  flex: none;
+  min-height: var(--page-header-h);
+  padding: 6px var(--page-pad-x);
+  border-bottom: 1px solid var(--hair);
+  background: var(--sf);
+}
+.wr-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--t3);
+}
+.wr-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--rd);
+  animation: wrPulse 1.5s ease-in-out infinite;
+}
+
+/* #1050 — the mic button's persistent "in the voice conversation" indicator. */
+.wr-mic-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.wr-mic-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--am);
+  border: 1.5px solid var(--sf);
+}
+.wr-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px; /* = .ds-page-title */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wr-title .wr-entity {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--t2);
+}
+/* 2026-09-28 (room copy and declare): the incident's name beside its id. The
+   id stays the bold part; the name is quieter and is the part that truncates. */
+.wr-title {
+  max-width: min(520px, 50vw);
+}
+.wr-title-name {
+  font-weight: 500;
+  color: var(--t2);
+}
+
+/* 2026-09-28: the severity chip. A badge that is also the control: decided
+   severities keep the badge tones, a trigger's proposal is dashed and neutral
+   (it is not a decision), and "Set severity" reads as an empty slot. */
+.wr-severity {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+button.wr-severity-chip {
+  cursor: pointer;
+  font-family: var(--font-display);
+}
+button.wr-severity-chip:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+button.wr-severity-chip:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.wr-severity-chip--proposed {
+  border-style: dashed;
+  border-color: var(--hair);
+  background: transparent;
+}
+.wr-severity-chip--unset {
+  border-style: dashed;
+  border-color: var(--hair);
+  background: transparent;
+  color: var(--t3);
+  font-weight: 600;
+}
+.wr-severity-pop {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--sf);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.wr-severity-item {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--t1);
+  cursor: pointer;
+}
+.wr-severity-item:hover:not(:disabled) {
+  background: var(--wl);
+}
+.wr-severity-item:disabled {
+  cursor: default;
+  color: var(--t3);
+}
+.wr-severity-item:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.wr-severity-error {
+  font-size: 11.5px;
+  color: var(--rd);
+}
+.wr-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--hair);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--t2);
+  white-space: nowrap;
+}
+.wr-header-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+/* "⚠ votes needed (n)" — task #251. The one piece of header chrome that says
+   something is waiting on YOU. Warning-toned rather than danger-toned on
+   purpose: it is a request for a position, not an alarm, and a war-room header
+   that cries wolf about pending votes stops being read. Rendered only when the
+   count is non-zero, so it never sits in the bar as furniture. */
+/* #1031: "Start investigation" refusal reason (e.g. a guided demo's
+   dual-connection gate not yet satisfied) — max-width so a long server
+   sentence wraps under the button instead of blowing out the header row. */
+.wr-start-error {
+  flex-basis: 100%;
+  max-width: 320px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--warn, #b7791f);
+}
+
+.wr-votes-needed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--warn, #b7791f);
+  background: color-mix(in srgb, var(--warn, #b7791f) 14%, transparent);
+  color: var(--warn, #b7791f);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wr-votes-needed:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn, #b7791f) 24%, transparent);
+}
+.wr-votes-needed:disabled {
+  cursor: default;
+}
+.wr-votes-needed:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+
+/* The receiving end of a badge click: a brief ring on the panel that was
+   scrolled into view, so the eye lands on the right card after the scroll.
+   Honours reduced-motion by dropping the animation, not the highlight. */
+.wr-attention-flash {
+  border-radius: 16px;
+  animation: wr-attention-pulse 1.6s ease-out 1;
+}
+@keyframes wr-attention-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn, #b7791f) 70%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-attention-flash {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--warn, #b7791f);
+  }
+}
+
+/* Design revision 2026-09-03: the elapsed clock is one mono value in the
+   actions cluster — no "ELAPSED" eyebrow above it. */
+.wr-elapsed {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--t2);
+  white-space: nowrap;
+}
+/* A run in progress / a concluded run: a status, not a button. */
+.wr-investigation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--t3);
+  white-space: nowrap;
+}
+.wr-investigation[data-state='running'] {
+  color: var(--t2);
+}
+
+/* Feature 048 — the incident id renders a shimmer skeleton instead of a
+   fallback string while `meta.loading` is true (see WarRoomPage). A fallback
+   like "Incident" reads exactly like a real (if terse) title; a skeleton
+   cannot be mistaken for one. */
+.wr-title-skeleton {
+  display: inline-block;
+  width: 96px;
+  height: 14px;
+  border-radius: 5px;
+  vertical-align: middle;
+  background: linear-gradient(90deg, var(--hair) 25%, var(--wl) 37%, var(--hair) 63%);
+  background-size: 400% 100%;
+  animation: wrTitleShimmer 1.4s ease-in-out infinite;
+}
+@keyframes wrTitleShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
+/* Feature 048 — compact, read-only presence glance in the header (distinct
+   from CrewFilter's clickable sub-tab chips, which stay in the room panel). */
+.wr-header-presence {
+  display: flex;
+  align-items: center;
+}
+.wr-header-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  margin-left: -7px;
+  box-shadow: 0 0 0 2px var(--sf);
+}
+.wr-header-avatar:first-child {
+  margin-left: 0;
+}
+.wr-header-avatar--more {
+  background: var(--wl);
+  border-color: var(--hair);
+  color: var(--t3);
+}
+
+/* Feature 048 — `Share ▾`, collapsing the former `↗ Share` / `›_ Share with
+   agent` / `⌁ Connect an assistant` trio into one menu (same handlers,
+   different trigger). */
+.wr-sharemenu {
+  position: relative;
+}
+.wr-sharemenu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--sf);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.wr-sharemenu-item {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--t1);
+  cursor: pointer;
+}
+.wr-sharemenu-item:hover {
+  background: var(--wl);
+}
+.wr-sharemenu-item:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+
+/* Secondary header items collapse first on narrow viewports; severity,
+   status and the primary action (plain `.wr-header` children, not inside this
+   cluster) always survive via `.wr-header`'s own flex-wrap. */
+@media (max-width: 640px) {
+  .wr-header-presence {
+    display: none;
+  }
+}
+
+/* ---- body split ---- */
+.wr-body {
+  display: flex;
+  /* Chat/presence on the RIGHT, agent-built canvas on the left: the room panel
+     is DOM-first so it stays the primary reading order for screen readers, and
+     row-reverse places it on the right visually. */
+  flex-direction: row-reverse;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* right room panel */
+.wr-room {
+  position: relative;
+  flex: 2 1 460px;
+  min-width: 380px;
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--hair);
+  background: var(--sf);
+}
+
+/* drag-to-resize handle on the panel's left edge (feature 024, US4) */
+.wr-resizer {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 5;
+  touch-action: none;
+}
+.wr-resizer::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: transparent;
+  transition: background 120ms;
+}
+.wr-resizer:hover::after,
+.wr-resizer--active::after {
+  background: var(--ac);
+}
+
+/* composer collapse affordance */
+.wr-collapse-btn {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t2);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+.wr-collapse-btn:hover {
+  color: var(--t1);
+  border-color: var(--ac);
+}
+.wr-room--collapsed {
+  flex: 0 0 56px;
+  min-width: 56px;
+  align-items: center;
+  padding: 12px 0;
+  cursor: pointer;
+  border: none;
+  background: var(--sf);
+  border-left: 1px solid var(--hair);
+  gap: 14px;
+}
+.wr-rail-text {
+  writing-mode: vertical-rl;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+
+/* presence strip — one line: title, live note, collapse */
+.wr-presence {
+  flex: none;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.wr-presence-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wr-room-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--t1);
+}
+.wr-room-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--t3);
+  white-space: nowrap;
+}
+.wr-room-note-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--t3);
+}
+.wr-room-note-dot--live {
+  background: var(--gn);
+}
+.wr-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 8px;
+}
+.wr-tile {
+  aspect-ratio: 1 / 0.82;
+  border-radius: 12px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  overflow: hidden;
+}
+.wr-tile--agent {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: var(--on-ac);
+}
+.wr-tile--agent .wr-tile-glyph {
+  font-size: 18px;
+}
+.wr-tile-initials {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 11px;
+  background: var(--acdim);
+  border: 1px solid var(--acbd);
+  color: var(--ac);
+}
+.wr-tile-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--t2);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wr-tile-cli {
+  font-family: var(--mono);
+  font-size: 9px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--gndim);
+  border: 1px solid var(--gnbd);
+  color: var(--gn);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* crew filter + activity summary */
+.wr-crew {
+  flex: none;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.wr-crew-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wr-crew-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--acdim);
+  color: var(--ac);
+  border: 1px solid var(--acbd);
+  transition:
+    background 120ms,
+    color 120ms;
+}
+.wr-crew-chip--active {
+  background: var(--ac2);
+  border-color: var(--ac2);
+  color: var(--on-ac);
+}
+/* small per-member avatar inside a crew chip (feature 024 — the compact
+   live-active icon that replaced the large presence tiles) */
+.wr-crew-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 8px;
+  line-height: 1;
+  flex: none;
+}
+.wr-activity {
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--t2);
+  line-height: 1.5;
+}
+.wr-subtab-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ac);
+}
+.wr-subtab-note button {
+  background: none;
+  border: none;
+  color: var(--ac);
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
+/* chat stream */
+.wr-stream {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.wr-sysline {
+  text-align: center;
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-sysline--success {
+  color: var(--gn);
+}
+.wr-sysline--warning {
+  color: var(--am);
+}
+.wr-sysline--danger {
+  color: var(--rd);
+}
+.wr-sysline--accent {
+  color: var(--ac);
+}
+/* 2026-09-28 (room copy and declare): the declarer's description under the
+   "declared this incident" line — what they wrote, in the reading colour. */
+.wr-sysline-detail {
+  display: block;
+  max-width: 520px;
+  margin: 4px auto 0;
+  font-size: 12px;
+  color: var(--t2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* ---- rows (20260921-101054-war-room-chat-context, FR-004..FR-008) ----
+   One anatomy for every author: a 26px avatar column and a main column, all
+   left-aligned. Who is talking is carried by the avatar's SHAPE (round for a
+   person, square for an agent) and the name's COLOUR (a participant hue for a
+   person and for their agent; `--ac` for Beacon and nobody else). The old
+   right-aligned, accent-filled human bubble is gone: alignment said nothing
+   a hue does not say better, and it broke the reading order.
+
+   `.wr-row` is ChatStream's slot wrapper around one row (it also carries
+   `.wr-row--cont` for a continued turn and `.wr-row--flash` for a jump);
+   `.wr-msg` is the grid inside it. */
+.wr-row {
+  min-width: 0;
+}
+.wr-msg {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  animation: wrIn 0.25s ease-out;
+}
+.wr-msg-main {
+  min-width: 0;
+  grid-column: 2;
+}
+.wr-msg-meta {
+  font-size: 11px;
+  color: var(--t3);
+  margin-bottom: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 2px;
+}
+.wr-msg-meta b {
+  color: var(--ac);
+}
+.wr-row-name {
+  font-weight: 700;
+}
+.wr-row-qualifier,
+.wr-row-time {
+  color: var(--t3);
+}
+/* The message body inside a row (NOT the page-level .wr-body flex split
+   above; the two used to share a name and the row body inherited
+   row-reverse, which put the chips in the avatar column). */
+.wr-msg-body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--t1);
+}
+
+/* "via <host>" — published from the host an external agent runs in (or, with
+   no host name, by an investigator's background bridge; war-room bridge SC-003).
+
+   Intentionally the quietest thing in the meta line. It is the SAME person
+   either way, so it has to read as a qualifier on the item; styling it like a
+   participant would imply two people where there is one. */
+.wr-via-bridge {
+  opacity: 0.65;
+  font-style: italic;
+}
+
+/* Avatars: one size, two shapes. */
+.wr-avatar {
+  grid-column: 1;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  overflow: hidden;
+}
+.wr-avatar--round {
+  border-radius: 999px;
+  color: #fff;
+  border-color: color-mix(in srgb, #000 12%, transparent);
+}
+.wr-avatar--square {
+  border-radius: 7px;
+  font-size: 11px;
+}
+/* Beacon: the mascot on the accent colour. Nothing else in the room is on
+   `--ac`, so the fill alone says "the house investigator". */
+.wr-avatar--beacon {
+  background: var(--ac);
+  border-color: var(--acbd);
+}
+.wr-avatar--beacon .ds-agentmark--avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* Chips (FR-006/FR-007): the confidence word and the citations, one row under
+   the headline. */
+.wr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 6px 0 2px;
+}
+.wr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--nudim);
+  color: var(--t2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.wr-chip-glyph {
+  font-size: 10px;
+  opacity: 0.8;
+}
+/* The ladder, semantic colours only (FR-005): neutral until context supports
+   it, amber when supported, green when validated, red when ruled out. */
+.wr-chip--conf {
+  font-weight: 600;
+}
+.wr-chip--conf-observation,
+.wr-chip--conf-pattern-match {
+  background: var(--nudim);
+  color: var(--t2);
+}
+.wr-chip--conf-supported {
+  background: var(--amdim);
+  border-color: var(--ambd);
+  color: var(--am);
+}
+.wr-chip--conf-validated {
+  background: var(--gndim);
+  border-color: var(--gnbd);
+  color: var(--gn);
+}
+.wr-chip--conf-ruled-out {
+  background: var(--rddim);
+  border-color: var(--rdbd);
+  color: var(--rd);
+  text-decoration: line-through;
+}
+/* A citation: a query (hover names it, click focuses it on the canvas), a
+   code permalink, an evidence resource, a memory entry. */
+.wr-chip--cite {
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: default;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.wr-chip--cite {
+  cursor: pointer;
+}
+a.wr-chip--cite {
+  cursor: pointer;
+}
+button.wr-chip--cite:hover,
+button.wr-chip--cite:focus-visible,
+a.wr-chip--cite:hover,
+a.wr-chip--cite:focus-visible {
+  border-color: var(--ac);
+  color: var(--ac);
+  outline: none;
+}
+.wr-chip--cite .ds-sourcebadge,
+.wr-chip--cite .ds-badge {
+  margin: 0;
+}
+
+/* The headline of a finding: the first paragraph, read first. */
+.wr-headline {
+  font-weight: 500;
+}
+.wr-headline > p {
+  margin: 0;
+}
+.wr-provenance {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--t3);
+}
+
+/* Fold (FR-008): past about twelve lines the rest sits in a native details. */
+.wr-fold-more > summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--t3);
+  padding: 2px 0;
+  user-select: none;
+}
+.wr-fold-more > summary::-webkit-details-marker {
+  display: none;
+}
+.wr-fold-more > summary:hover,
+.wr-fold-more > summary:focus-visible {
+  color: var(--ac);
+  outline: none;
+}
+.wr-fold-more:not([open]) .wr-fold-label--less,
+.wr-fold-more[open] .wr-fold-label--more {
+  display: none;
+}
+
+/* "how I got here" (FR-006): the run's queries under a finding, collapsed. */
+.wr-howigothere {
+  margin-top: 6px;
+}
+
+/* Markdown body (research R2): a chat row, not a document. */
+.wr-md {
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.wr-md > :first-child {
+  margin-top: 0;
+}
+.wr-md > :last-child {
+  margin-bottom: 0;
+}
+.wr-md p,
+.wr-md ul,
+.wr-md ol,
+.wr-md pre,
+.wr-md blockquote {
+  margin: 0 0 8px;
+}
+.wr-md ul,
+.wr-md ol {
+  padding-left: 20px;
+}
+.wr-md ul ul,
+.wr-md ol ol,
+.wr-md ul ol,
+.wr-md ol ul {
+  margin: 2px 0 0;
+}
+.wr-md li + li {
+  margin-top: 2px;
+}
+.wr-md code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--nudim);
+  border: 1px solid var(--hair);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.wr-md pre {
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.wr-md pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  white-space: pre;
+}
+.wr-md pre code[data-lang]::before {
+  content: attr(data-lang);
+  display: block;
+  margin-bottom: 4px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-md blockquote {
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--hair);
+  color: var(--t2);
+}
+.wr-md a {
+  color: var(--ac);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wr-md hr {
+  border: 0;
+  border-top: 1px solid var(--hair);
+  margin: 8px 0;
+}
+.wr-md-heading {
+  margin-bottom: 4px;
+}
+.wr-md-raw {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.wr-queryline {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  border: 1px solid var(--hair);
+  border-radius: 7px;
+  padding: 5px 9px;
+  color: var(--gn);
+}
+.wr-queryline--denied {
+  color: var(--rd);
+}
+.wr-mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+/* 20260903-223324 (US1) — one suggestion line per remediation suggestion */
+.wr-suggestion-line .wr-suggestion-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ac);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wr-suggestion-line .wr-suggestion-link:hover,
+.wr-suggestion-line .wr-suggestion-link:focus-visible {
+  color: var(--t1);
+}
+.wr-typing {
+  font-size: 12px;
+  color: var(--ac);
+  animation: wrPulse 1.4s ease-in-out infinite;
+}
+.wr-empty-stream {
+  color: var(--t3);
+  font-size: 13px;
+  text-align: center;
+  margin-top: 40px;
+}
+
+/* composer */
+.wr-composer {
+  flex: none;
+  border-top: 1px solid var(--hair);
+  padding: 12px 14px;
+}
+.wr-composer-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.wr-input {
+  flex: 1;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 10px 16px;
+  font-size: 13px;
+  color: var(--t1);
+  outline: none;
+  transition: border-color 120ms;
+  min-width: 0;
+}
+.wr-input:focus {
+  border-color: var(--ac);
+}
+.wr-input::placeholder {
+  color: var(--t3);
+}
+.wr-send {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: none;
+  background: var(--ac2);
+  color: var(--on-ac);
+  font-size: 15px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 120ms;
+}
+.wr-send:hover:not(:disabled) {
+  background: var(--ac2-hover);
+}
+.wr-send:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.wr-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+/* Feature 20260818-202035 (US2, T014, FR-005): persistent chat-guidance line —
+   one line under the input (design revision 2026-09-03): a hint chip and a
+   short sentence, wrapping on narrow panels. */
+.wr-composer-guidance {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--t3);
+}
+.wr-composer-guidance b {
+  color: var(--t2);
+}
+.wr-composer-guidance code {
+  font-family: inherit;
+  background: var(--wl);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+/* ---- canvas ---- */
+.wr-canvas {
+  flex: 3 1 640px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+/* Feature 048 — `Status page` / `Postmortem` / `Comms` as sub-tabs of THIS
+   incident (they used to be nav links inside the deleted side menu, which
+   framed them as places you leave the incident to reach). */
+/* .wr-subtabs / .wr-subtab styles moved to features/shared/subtabs.css —
+   the strip is shared with the doc pages now (IncidentSubTabs.tsx). */
+/* Design revision 2026-09-03: `.wr-canvas-head` is gone — the note and the
+   count ride the tab strip (`.wr-subtab-trailing`, subtabs.css). */
+.wr-canvas-sub {
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-canvas-count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--t3);
+}
+/* sub-investigation view (022) */
+.wr-canvas-back {
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  color: var(--ac);
+  cursor: pointer;
+}
+.wr-canvas-back:hover {
+  border-color: var(--acbd);
+}
+.wr-tile--clickable {
+  cursor: pointer;
+  font: inherit;
+  text-align: center;
+}
+.wr-tile--clickable:hover {
+  border-color: var(--acbd);
+}
+.wr-tile--selected {
+  border-color: var(--ac2);
+  box-shadow: 0 0 0 1px var(--ac2) inset;
+}
+/* The Context tab's column (design revision 2026-09-03): the timeline in the
+   canvas's place, centred at a reading width, scrolling on its own. */
+.wr-context {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--page-pad-y) var(--page-pad-x) 32px;
+}
+/* Fluid since 2026-09-21 (was a centred 760px column). */
+.wr-context-inner {
+  min-width: 0;
+}
+.wr-wall {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px var(--page-pad-x) 26px; /* same gutter as the header/tab strip */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 13px;
+  align-content: flex-start;
+}
+.wr-wall-empty {
+  flex: 1;
+  min-height: 320px;
+  display: grid;
+  place-items: center;
+  color: var(--t3);
+  border: 1.5px dashed var(--bd);
+  border-radius: 16px;
+  text-align: center;
+  font-size: 14px;
+}
+.wr-wall-empty small {
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+}
+/* Feature 048 — the empty canvas IS the call to action: "Start investigation"
+   used to live only in the (collapsed-by-default) side menu, invisible on
+   arrival, while this space just described what would eventually happen. */
+.wr-wall-empty-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--t1);
+}
+.wr-wall-empty-cta {
+  margin-top: 16px;
+}
+.wr-wall-empty-status {
+  margin-top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--ac);
+}
+
+/* hypothesis card */
+.wr-hypothesis-claim {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.35;
+  margin-top: 8px;
+}
+.wr-confidence {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-confidence-value {
+  font-family: var(--mono);
+  color: var(--ac);
+  margin-left: auto;
+}
+.wr-confidence-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  margin-top: 5px;
+  overflow: hidden;
+}
+.wr-confidence-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ac2), var(--ac));
+}
+.wr-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* agent activity lane */
+.wr-lane {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.7;
+  max-height: 180px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.wr-lane-line {
+  color: var(--t2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wr-lane-line--ok {
+  color: var(--gn);
+}
+.wr-lane-line--denied {
+  color: var(--rd);
+}
+/* feature 115 (US3): the "other investigators" section reads as secondary
+ * relative to the focused investigator's own primary-treatment trail. */
+.wr-lane-line--muted {
+  color: var(--t3);
+}
+.wr-other-investigator + .wr-other-investigator {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+.wr-other-investigator-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t2);
+  margin-bottom: 4px;
+}
+
+/* voice panel bits */
+.wr-voice-transcript {
+  margin-top: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.wr-voice-line {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 0;
+  color: var(--t2);
+}
+
+/* per-agent "joined the investigation" line (022) */
+.wr-joinline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  max-width: 92%;
+  padding: 7px 14px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--t1);
+  animation: wrJoinPop 0.4s ease-out;
+}
+.wr-joinline-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  animation: wrPulse 1.5s ease-in-out infinite;
+}
+.wr-joinline-badge {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 11px;
+}
+.wr-joinline-time {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--t3);
+}
+@keyframes wrJoinPop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* share-with-agent dialog (021) */
+.wr-share-hint {
+  font-size: 13px;
+  color: var(--t2);
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+.wr-share-error {
+  font-size: 12px;
+  color: var(--rd);
+  margin: 0 0 8px;
+}
+.wr-share-block {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--t1);
+  background: var(--bg2, rgba(127, 127, 127, 0.08));
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.25));
+  border-radius: 6px;
+  padding: 10px;
+  resize: vertical;
+}
+.wr-share-link {
+  font-size: 13px;
+  resize: none;
+}
+.wr-share-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 860px) {
+  .wr-room {
+    min-width: 300px;
+  }
+}
+
+/* feature 024 — guest marker on presence tiles / crew chips */
+.wr-guest-badge {
+  margin-left: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  color: var(--t3);
+  vertical-align: middle;
+}
+
+/* 20260903-223324 (US2) — the ONE widget-build indicator line in the chat stream */
+.wr-build-indicator {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--t2);
+}
+.wr-build-indicator__mark {
+  color: var(--ac);
+}
+.wr-build-indicator__mark--busy {
+  animation: wrPulse 1.2s ease-in-out infinite;
+}
+.wr-build-indicator__show {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ac);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wr-build-indicator__show:hover,
+.wr-build-indicator__show:focus-visible {
+  color: var(--t1);
+}
+
+/* feature 025 — shared artifacts: list rows + the sandboxed viewer */
+.wr-artifact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wr-artifact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--surface, transparent);
+  cursor: pointer;
+  color: inherit;
+}
+.wr-artifact-row:hover {
+  border-color: var(--ac);
+}
+.wr-artifact-avatar {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--hair);
+  color: var(--t2);
+}
+.wr-artifact-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.wr-artifact-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wr-artifact-sub {
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-artifact-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.wr-artifact-size {
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-artifact-mode {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-artifact-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: min(76vw, 820px);
+}
+.wr-artifact-viewer-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--t2);
+  flex-wrap: wrap;
+}
+.wr-artifact-type {
+  color: var(--t3);
+}
+.wr-artifact-frame {
+  width: 100%;
+  height: min(64vh, 560px);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: #fff;
+}
+.wr-artifact-image {
+  max-width: 100%;
+  max-height: min(64vh, 560px);
+  align-self: center;
+  border-radius: 10px;
+}
+.wr-artifact-text {
+  max-height: min(64vh, 560px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.wr-artifact-download {
+  align-self: flex-start;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ac);
+  color: var(--ac);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+/* Feature 029: per-message flag affordance + vetting panel.
+   2026-09-21 review (non-blocking): the flag button's own absolute
+   positioning (`.wr-flaggable > .wr-flag-btn`) is dead — since FR-016 the
+   flag button is one child of `.wr-row-actions` (stream.css), not a direct
+   child of `.wr-flaggable` any more, so that selector never matched. Only
+   `.wr-flaggable` itself (position: relative) is still load-bearing — see
+   stream.css's own comment on `.wr-row-actions`. */
+.wr-flaggable {
+  position: relative;
+}
+.wr-flag-btn:hover {
+  color: var(--rd, #e5484d);
+  border-color: var(--rd, #e5484d);
+}
+/* #253 shadow mode. Deliberately quiet and always visible (unlike the flag
+   button, which appears on hover): it is a standing annotation about how the
+   room WOULD behave, not an action anyone is being asked to take. It must not
+   read as a warning about this row's content — the row is admitted, and nothing
+   has been hidden from anyone. */
+.wr-shadow-badge {
+  display: inline-block;
+  margin: 2px 0 0 8px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px dashed var(--bd, #3a3a3a);
+  background: transparent;
+  color: var(--t2, #aaa);
+  cursor: help;
+}
+.wr-vetting {
+  margin-bottom: 10px;
+}
+
+/* ============================================================================
+   Feature 048 — the side menu is gone
+   ============================================================================
+   The side menu that used to live here (feature 031) is DELETED: everything
+   it held (severity/status/elapsed, Share/Voice/Start) moved into
+   `WarRoomHeader`, and account chrome moved to the persistent `AppRail`.
+   A container that exists only to hold things with nowhere else to live is
+   redundant once those things have a home.
+
+   `.ds-usericon` and `.ds-backbtn` used to be defined in this file. They are
+   now in `ds/ds.css`, where the components that use them live — `AppRail`
+   renders the user icon on every page, and a page that never imports
+   warroom.css was getting an unstyled icon. */
+
+/* ---------------------------------------------------------------------------
+   Feature 20260817-095429 — war-room review fixes (Landfall 51).
+   --------------------------------------------------------------------------- */
+
+/* FR-005: a run of agent.query rows as ONE expandable line */
+.wr-querygroup {
+  align-self: flex-start;
+  max-width: 100%;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  border: 1px solid var(--hair);
+  border-radius: 7px;
+  color: var(--gn);
+  background: var(--sf);
+}
+.wr-querygroup--denied {
+  color: var(--rd);
+}
+.wr-querygroup > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 5px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+.wr-querygroup > summary::-webkit-details-marker {
+  display: none;
+}
+.wr-querygroup-hint {
+  color: var(--t3);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-left: 4px;
+}
+.wr-querygroup[open] .wr-querygroup-hint::after {
+  content: ' ▴';
+}
+.wr-querygroup:not([open]) .wr-querygroup-hint::after {
+  content: ' ▾';
+}
+.wr-querygroup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 9px 8px;
+  max-height: 320px;
+  overflow: auto;
+}
+.wr-querygroup-body .wr-queryline {
+  align-self: stretch;
+  border: 0;
+  padding: 2px 0;
+}
+
+/* FR-006 / FR-021: template auto-reply, compact, never a bubble */
+.wr-autoreply {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  max-width: 92%;
+  font-size: 12.5px;
+  color: var(--t2);
+  padding: 6px 10px;
+  border-left: 2px dashed var(--bd);
+}
+.wr-autoreply-tag {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t3);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+.wr-autoreply-meta {
+  width: 100%;
+  font-size: 11px;
+  color: var(--t3);
+}
+
+/* 20260822-beacon-core-loop-hardening (Story 4, FR-008): room-visible cue that
+   a plain message wasn't addressed to Beacon by name — client-side only, no
+   timeline event, no change to whether Beacon actually replies. */
+.wr-not-directed {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--t3);
+  text-align: right;
+}
+
+/* FR-022: "answered by" links under a human question */
+.wr-answered-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  justify-content: flex-end;
+}
+.wr-answered-link {
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ac);
+  background: none;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 2px 9px;
+  cursor: pointer;
+}
+.wr-answered-link:hover,
+.wr-answered-link:focus-visible {
+  border-color: var(--ac);
+  outline: none;
+}
+.wr-row--flash {
+  animation: wrGlow 1.1s ease-out;
+}
+
+/* 2026-09-28: the canvas Suggestions section (SuggestionsCard). Its rows reuse
+   widgets.css's `.wg-suggestion-*`; its control and inline form live in
+   cards.css beside the room's other inline forms. */
+.wr-suggestions {
+  display: flex;
+  border-radius: 10px;
+}
+.wr-suggestions > .ds-card {
+  flex: 1;
+  min-width: 0;
+}
+.wr-suggestions--flash {
+  animation: wrGlow 1.1s ease-out;
+}
+.wr-suggestions-hint {
+  font-size: 12px;
+  margin: 2px 0 8px;
+}
+.wr-suggestion-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12.5px;
+}
+/* A chat suggestion row's own form sits under the line it belongs to. */
+.wr-suggestion-line-form {
+  margin-top: 6px;
+}
+
+/* FR-012: roster state on crew chips */
+.wr-crew-chip[data-state='away'] {
+  opacity: 0.75;
+}
+.wr-crew-chip[data-state='left'] {
+  opacity: 0.55;
+}
+.wr-crew-state {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t3);
+  margin-left: 5px;
+}
+
+/* FR-001: shared attribution */
+.lf-attribution b {
+  font-weight: 600;
+}
+.lf-attribution-tag,
+.lf-attribution-time {
+  color: var(--t3);
+}
+
+/* Sub-investigation notice (unknown ?sub=) */
+.wr-sub-notice {
+  font-size: 12.5px;
+  color: var(--t3);
+  padding: 6px var(--page-pad-x) 0;
+}
+
+/* FR-007: resolve / reopen control */
+.wr-resolve {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+.wr-resolve-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 280px;
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.wr-resolve-pop textarea {
+  font: inherit;
+  font-size: 12.5px;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  padding: 6px 8px;
+  resize: vertical;
+  min-height: 48px;
+}
+.wr-resolve-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.wr-resolve-error {
+  font-size: 12px;
+  color: var(--rd);
+}
+
+/* FR-015: card actions, expand overlay */
+.wg-actions {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.wg-action {
+  font: inherit;
+  font-size: 11px;
+  color: var(--t3);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 1px 6px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.wg-action:hover,
+.wg-action:focus-visible {
+  color: var(--ac);
+  border-color: var(--hair);
+  outline: none;
+}
+.wr-expand .ds-modal {
+  max-width: min(96vw, 1400px);
+  width: 96vw;
+  height: 92vh;
+  display: flex;
+  flex-direction: column;
+}
+.wr-expand-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wr-expand-body .wr-artifact-frame,
+.wr-expand-body .wr-artifact-text,
+.wr-expand-body .wr-artifact-image {
+  height: 100%;
+  max-height: none;
+  flex: 1 1 auto;
+}
+.wr-expand-body .wg-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* FR-016: sortable wall — drag handle, resize handle, spans, custom height */
+.wg-drag {
+  cursor: grab;
+  color: var(--t3);
+  font-size: 12px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  touch-action: none;
+}
+.wg-drag:active {
+  cursor: grabbing;
+}
+.wg-card--dragging {
+  opacity: 0.6;
+}
+.wg-card {
+  position: relative;
+}
+.wg-card[data-span='2'] {
+  flex-grow: 2 !important;
+  flex-basis: 640px !important;
+}
+.wg-card[data-span='3'] {
+  flex-grow: 3 !important;
+  flex-basis: 100% !important;
+}
+.wg-card[data-custom-h='1'] .wg-body {
+  overflow: auto;
+}
+.wg-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  border-right: 2px solid var(--bd);
+  border-bottom: 2px solid var(--bd);
+  border-radius: 0 0 4px 0;
+  opacity: 0.6;
+  touch-action: none;
+}
+.wg-resize:hover {
+  opacity: 1;
+  border-color: var(--ac);
+}
+.wg-pinned {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ac);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.wg-versions {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.wg-versions > summary {
+  cursor: pointer;
+  color: var(--t3);
+}
+.wg-version {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--hair);
+}
+.wg-version-meta {
+  font-size: 11px;
+  color: var(--t3);
+  margin-bottom: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-row--flash {
+    animation: none;
+  }
+}
+
+/* Feature 20260921-092354 — the wall beside the docked info panel (research R2).
+   The row wrapper takes the column's remaining height; the wall column keeps
+   its own scroll; the panel (`.ds-sidepanel`) is a fixed-width flex sibling
+   that PUSHES the wall rather than covering it. */
+.wr-canvas-split {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+.wr-wall-col {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wr-info .ds-sidepanel-body {
+  font-size: 12.5px;
+  color: var(--t2);
+}
+.wr-info-overlay .ds-modal {
+  max-height: 88vh;
+}
+.wr-info-overlay-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  margin: 0;
+}
+.wr-info-overlay .wg-info {
+  font-size: 12.5px;
+  color: var(--t2);
+}
+/* The canvas's own controls (density toggle, the hidden-widgets menu), right
+   aligned on a row of their own. `flex-basis: 100%` is load-bearing: `.wr-wall`
+   is the CARD flexbox, so anything dropped into it without this becomes a card-
+   shaped flex item stretched to the height of its tallest neighbour. */
+.wr-canvas-controlbar {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 2px;
+  margin-top: -4px;
+}
+.wr-density-toggle {
+  font-size: 11px;
+}
+.wr-hidden-trigger {
+  font-size: 11px;
+}
+/* 20260921-190000: the shared canvas wall. */
+.wr-share-btn {
+  font-size: 11px;
+}
+.wr-layout-share-error {
+  font-size: 11px;
+  color: var(--rd);
+}
+/* The offer a NEWER share puts in front of a viewer with their own arrangement
+ * — the `.wr-sub-notice` idiom (a quiet, full-width line above the wall), with
+ * the two explicit actions "adopting" always requires (never automatic once a
+ * viewer has diverged). */
+.wr-layout-offer {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--t3);
+  padding: 6px var(--page-pad-x) 0;
+}
+.wr-layout-offer-btn {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ac);
+  background: transparent;
+  border: 1px solid var(--acdim);
+  border-radius: 999px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+.wr-layout-offer-btn:hover {
+  border-color: var(--ac);
+}
+
+/* Feature 20260904-130050 — the canvas toolbar (window + live), one row above the wall. */
+.wr-canvas-toolbar {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 2px 2px;
+  font-size: 12px;
+  color: var(--t2);
+}
+.wr-toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wr-toolbar-label {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-toolbar-select,
+.wr-toolbar-input {
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--t1);
+}
+.wr-toolbar-input {
+  border-radius: 8px;
+}
+.wr-toolbar-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wr-toolbar-arrow {
+  color: var(--t3);
+}
+.wr-toolbar-btn {
+  background: transparent;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--t1);
+  cursor: pointer;
+}
+.wr-toolbar-btn:hover {
+  border-color: var(--ac);
+  color: var(--ac);
+}
+.wr-toolbar-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wr-toolbar-window {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--t3);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+.wr-toolbar-error {
+  color: var(--rd);
+  font-size: 11px;
+}
+.wr-toolbar-status {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--t3);
+}
+
+/* ── 2026-09-13: a calmer conversation, a roster that fits, a room that shows
+   who is speaking (operator directives; see ChatStream/CrewFilter/useVoice) ── */
+
+/* A final voice-room segment in the feed: mic mark, speaker, the words. */
+.wr-voiceline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.wr-voiceline-mic {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--ac) 14%, transparent);
+}
+.wr-voiceline-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.wr-voiceline-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-voiceline-text {
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 6px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--ac) 45%, transparent);
+  color: var(--t1);
+}
+.wr-row--cont .wr-voiceline-mic {
+  visibility: hidden;
+}
+
+/* A continued turn: the same voice as the row above — no avatar, no name line,
+   the bubble alone, tucked under the previous one. */
+.wr-row--cont,
+.wr-flaggable.wr-row--cont {
+  margin-top: -6px;
+}
+.wr-row--cont .wr-msg > .wr-avatar {
+  visibility: hidden;
+}
+.wr-row--cont .wr-msg-meta {
+  display: none;
+}
+
+/* The roster head: one line with a people icon and the counts. */
+.wr-crew-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wr-crew-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t2);
+  cursor: pointer;
+}
+.wr-crew-toggle:hover,
+.wr-crew-toggle:focus-visible {
+  color: var(--t1);
+  border-color: var(--acbd);
+}
+.wr-crew-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+.wr-crew-caret {
+  color: var(--t3);
+}
+.wr-crew[data-expanded='true'] .wr-crew-chips {
+  margin-top: 7px;
+}
+.wr-crew-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wr-crew-clear {
+  font-size: 11px;
+  color: var(--t3);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.wr-crew-chip--left-toggle {
+  color: var(--t3);
+  border-color: var(--hair);
+  background: transparent;
+}
+
+/* Speaking: the one avatar that lights up while a voice partial names them. */
+@keyframes wrSpeaking {
+  0% {
+    box-shadow:
+      0 0 0 2px var(--sf),
+      0 0 0 4px currentColor;
+  }
+  100% {
+    box-shadow:
+      0 0 0 2px var(--sf),
+      0 0 0 7px transparent;
+  }
+}
+.wr-header-avatar--speaking,
+.wr-crew-avatar--speaking {
+  animation: wrSpeaking 1.1s ease-out infinite;
+}
+.wr-crew-chip--speaking {
+  box-shadow: 0 0 0 2px currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-header-avatar--speaking,
+  .wr-crew-avatar--speaking {
+    animation: none;
+    box-shadow:
+      0 0 0 2px var(--sf),
+      0 0 0 4px currentColor;
+  }
+}
+
+/* The voice control and the speaker, on the roster line (moved out of the
+   incident header 2026-09-13 so nobody is shown twice). */
+.wr-crew-voice {
+  margin-left: auto;
+}
+.wr-crew-voice-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+.wr-crew-voice-btn:hover,
+.wr-crew-voice-btn:focus-visible {
+  border-color: var(--acbd);
+}
+.wr-crew-voice-btn--muted {
+  background: var(--rd-bg, rgba(220, 38, 38, 0.12));
+  border-color: var(--rd);
+}
+.wr-crew-speaking {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--t2);
+}
+
+/* 2026-09-13: on a phone the room is the conversation first; the canvas
+   follows below it at full width instead of being squeezed into a 90px column. */
+@media (max-width: 700px) {
+  .wr-body {
+    flex-direction: column;
+  }
+  .wr-room {
+    flex: 0 0 55vh;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+    border-left: 0;
+    border-bottom: 1px solid var(--hair);
+  }
+  .wr-resizer {
+    display: none;
+  }
+  .wr-canvas {
+    flex: 1 1 auto;
+    min-height: 40vh;
+  }
+}
+
+/* 2026-09-14: who is in the voice room, on the roster line; the one the
+   media server hears speaking carries the speaking ring. */
+.wr-crew-voice-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+}
+.wr-crew-voice-people .wr-crew-avatar {
+  margin: 0;
+}
+
+/* ---- compact wall (20260921-180000) --------------------------------------
+   The flex basis is an inline style set per widget type, so a variant has to
+   out-specify it. `!important` here follows the [data-span] rules above, which
+   exist for exactly the same reason and set the precedent in this file.
+
+   Widths only. A chart's HEIGHT feeds its SVG viewBox, so shrinking it in CSS
+   would scale the text down with it rather than re-laying out the chart; that
+   half is a prop the bodies read. */
+.wr-wall[data-density='compact'] {
+  gap: 8px;
+}
+/* A card the viewer explicitly resized keeps the size they chose: an explicit
+   choice outranks a global preference. BOTH dimensions count, and each is a
+   separate attribute — `data-span` for a horizontal drag, `data-custom-h` for a
+   vertical one — so a card dragged straight DOWN carries no span at all. Excluding
+   both here rather than overriding afterwards means the exempt card simply keeps
+   its own inline basis, and `.wg-card[data-span]`'s existing `!important` rules
+   above still size a spanned one. This is the same set `keepsOwnSize()` answers
+   true for, so the CSS and the predicate cannot disagree about what "resized" means. */
+.wr-wall[data-density='compact'] .wg-card:not([data-span]):not([data-custom-h]) {
+  flex-basis: 260px !important;
+}
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='stat']:not([data-span]):not([data-custom-h]) {
+  flex-basis: 180px !important;
+}
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='chart']:not([data-span]):not([data-custom-h]),
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='geo']:not([data-span]):not([data-custom-h]),
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='graph']:not([data-span]):not([data-custom-h]),
+.wr-wall[data-density='compact'] .wg-card[data-widget-type='events']:not([data-span]):not([data-custom-h]) {
+  flex-basis: 360px !important;
+}
+.wr-wall[data-density='compact'] .wg-card-head {
+  padding-bottom: 2px;
+}
+
+/* ---- what an empty card offers next (20260921-180000) -------------------- */
+.wg-empty-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: 8px;
+}
+.wg-empty-action {
+  font: inherit;
+  font-size: 11px;
+  color: var(--ac);
+  background: transparent;
+  border: 1px solid var(--acdim);
+  border-radius: 999px;
+  padding: 1px 9px;
+  cursor: pointer;
+}
+.wg-empty-action:hover {
+  border-color: var(--ac);
+}
+.wg-empty--unavailable {
+  color: var(--t2);
+}

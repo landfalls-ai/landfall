@@ -14,6 +14,15 @@ function inviteTokenFromUrl(): string {
   return params.get('token') ?? params.get('invite') ?? '';
 }
 
+/** 2026-09-13: where to land after accepting — an invitation sent from a war
+ * room carries that room. Only a same-origin, root-relative path is honoured
+ * (never `//host`, never a scheme); anything else falls back to `/`. */
+export function landingFromUrl(search: string): string {
+  const raw = new URLSearchParams(search).get('returnTo') ?? '';
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/';
+  return raw;
+}
+
 export function AcceptInvite(): React.ReactElement {
   const [status, setStatus] = useState<'loading' | 'done' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +33,8 @@ export function AcceptInvite(): React.ReactElement {
   const [passwordStep, setPasswordStep] = useState<'offer' | 'saving' | 'done'>('done');
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  // Captured on mount: the accept effect below strips the query string.
+  const [landing] = useState(() => landingFromUrl(window.location.search));
 
   useEffect(() => {
     let cancelled = false;
@@ -161,8 +172,8 @@ export function AcceptInvite(): React.ReactElement {
           ? `You've joined the organization — you now belong to ${orgCount}. Welcome aboard.`
           : "You've joined the organization. Welcome aboard."}
       </p>
-      <a className="button" href="/">
-        Open your organization
+      <a className="button" href={landing}>
+        {landing === '/' ? 'Open your organization' : 'Open the war room you were invited to'}
       </a>
     </div>
   );

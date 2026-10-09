@@ -17,6 +17,7 @@ import { BadRequestException, ConflictException, forwardRef, Inject, Injectable,
 import { randomUUID } from 'node:crypto';
 import {
   CONTRIBUTION_KINDS as EDGE_CONTRIBUTION_KINDS,
+  DEFAULT_STALE_MS,
   EDGE_EVENT_TYPES,
   contributionEvent,
   describe as describeActivity,
@@ -26,6 +27,8 @@ import {
   type ActorRef,
   type ContributionKind,
   type ParticipantKind,
+  isEdgeWidgetType,
+  EDGE_WIDGET_TYPES,
 } from '@landfall/edge-consolidation';
 import { PrismaService } from '@landfall/persistence';
 import { ContextDriverConflictError, ContextDriverNotFoundError, type ContextDriver, type ContextScope } from '@landfall/cxi';
@@ -35,6 +38,9 @@ import { RoomStateService } from './room-state.port';
 import { CONTEXT_DRIVER } from './context-driver.token';
 import { buildCodeFindingWidgetEvents } from '../diagnosis/code-finding-widget-events';
 import { SignalsProxyGrantService } from '../signals/signals-proxy-grant.service';
+import { mergeRedactionMarkers, redactCaptureServerSide } from './capture-redaction';
+import { resolveGeoPlaces, validateWidgetData } from '@landfall/widget-catalog';
+import { EdgeStagingService } from './edge-staging.service';
 
 // Feature 20260817-095429: the set now comes from the lib (adds `note`).
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS);
@@ -51,6 +57,7 @@ export class EdgeService {
     // Circular by construction — see room-state.port.ts's matching comment.
     @Inject(forwardRef(() => RoomStateService)) private readonly roomState: RoomStateService,
     private readonly signalsProxyGrants: SignalsProxyGrantService,
+    private readonly staging: EdgeStagingService,
   ) {}
 
   /**
@@ -136,6 +143,71 @@ export class EdgeService {
     this.realtime.publishPresenceUpdated(tenantId, incidentId, live);
   }
 
+  // ---- web viewer presence (feature 20260921-101054, research.md R1) ------
+  //
+  // A browser tab viewing the war room records presence over HTTP, through the
+  // SAME store, read path and publisher an edge agent's heartbeat uses — never
+  // a durable event (a page load is not a join line). The entry's
+  // `agentInstanceId` is `web:<sub>:<tabId>`, so two tabs of one member are two
+  // entries the roster folds into one person, and `kind` is passed explicitly
+  // because `RoomStateService.setPresence` defaults it to `'agent'`. No
+  // `edgeAgentLabel`: that is how a reader tells a viewer from an agent.
+
+  /** The presence identity of one browser tab. */
+  static webAgentInstanceId(sub: string, tabId: string): string {
+    return `web:${sub}:${tabId}`;
+  }
+
+  private webActor(user: { sub: string; displayName?: string }, tabId: string): ActorRef {
+    return {
+      humanActorId: user.sub,
+      agentInstanceId: EdgeService.webAgentInstanceId(user.sub, tabId),
+      kind: 'member',
+      ...(user.displayName ? { displayName: user.displayName } : {}),
+    };
+  }
+
+  /** Resolve the member's display name the way every other member event does
+   * (`resolveIdentity`: profile name, else the email local-part). Only when the
+   * caller did not already supply one. */
+  private async webUser(user: { sub: string; displayName?: string }): Promise<{ sub: string; displayName?: string }> {
+    if (user.displayName) return user;
+    const { displayName } = await this.resolveIdentity(user.sub);
+    return { sub: user.sub, displayName };
+  }
+
+  /** `POST …/edge/presence/heartbeat`: the tab is here, now. */
+  async touchWebPresence(tenantId: string, incidentId: string, user: { sub: string; displayName?: string }, tabId: string): Promise<void> {
+    await this.touchPresence(tenantId, incidentId, this.webActor(await this.webUser(user), tabId));
+  }
+
+  /**
+   * `POST …/edge/presence/leave`: the tab is gone. The entry is rewritten with
+   * `lastActiveAt` further back than `DEFAULT_STALE_MS`, so the very next read
+   * classifies it `away` (staleness is decided on read, `room-state.port.ts`'s
+   * `toFrameParticipant`) rather than waiting up to 45 s for the last heartbeat
+   * to age out. The entry itself is left to the store's own 24 h TTL — there is
+   * no durable `left` row for a viewer, and nothing to clear.
+   */
+  async markWebAway(tenantId: string, incidentId: string, user: { sub: string; displayName?: string }, tabId: string): Promise<void> {
+    const nowMs = Date.now();
+    const actor = this.webActor(await this.webUser(user), tabId);
+    await this.roomState.setPresence(tenantId, incidentId, actor, nowMs - DEFAULT_STALE_MS - 1);
+    const live = await this.roomState.listPresence(tenantId, incidentId, nowMs);
+    this.realtime.publishPresenceUpdated(tenantId, incidentId, live);
+  }
+
+  /** Slug-resolving wrappers for the controller (tenant resolved ONCE, research.md R9). */
+  async webHeartbeat(slug: string, incidentId: string, humanActorId: string, tabId: string): Promise<void> {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    await this.touchWebPresence(tenantId, incidentId, { sub: humanActorId }, tabId);
+  }
+
+  async webLeave(slug: string, incidentId: string, humanActorId: string, tabId: string): Promise<void> {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    await this.markWebAway(tenantId, incidentId, { sub: humanActorId }, tabId);
+  }
+
   async leave(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string) {
     const tenantId = await this.incidents.resolveTenantId(slug);
     const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
@@ -152,12 +224,88 @@ export class EdgeService {
   /** Consolidate a contribution. `action` is stored propose-only (no execution).
    * Feature 116: also touches presence (see `touchPresence`'s own comment on
    * `heartbeat` — a contribution is activity too, matching pre-116 behavior). */
-  async contribute(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, kind: string, body: Record<string, unknown>) {
+  async contribute(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    agentInstanceId: string,
+    kind: string,
+    body: Record<string, unknown>,
+    idempotencyKey?: string,
+  ) {
     if (!CONTRIBUTION_KINDS.has(kind)) throw new BadRequestException(`unknown contribution kind "${kind}"`);
     const tenantId = await this.incidents.resolveTenantId(slug);
     const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
-    const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, body);
-    const findingSeq = await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
+
+    // Landfall Edge T074 — the SERVER side of FR-009's one redaction ruleset.
+    // Scoped to `capture` on purpose; see `capture-redaction.ts`'s header for
+    // why running it over every contribution kind would silently change the
+    // shipped CLI's behaviour, and where FR-051's whole-record pass lands.
+    let contributionBody = body;
+    if (kind === 'capture') {
+      const redaction = redactCaptureServerSide(body);
+      if (redaction.violation) {
+        // FAIL CLOSED. The message names the CLASS and nothing else — an error
+        // string is a log line, and logging what we just refused to publish
+        // would defeat refusing it (`EdgeRedactionViolation`'s own rule).
+        throw new BadRequestException(
+          `captured entry rejected: a ${redaction.violation} survived redaction`,
+        );
+      }
+      const markers = mergeRedactionMarkers(
+        body.redactionCount,
+        body.redacted,
+        redaction.serverRedactionCount,
+      );
+      contributionBody = { ...redaction.body, ...markers };
+      if (redaction.serverRedactionCount > 0) {
+        // Worth a log line: a Landfall Edge daemon that redacted correctly
+        // leaves nothing for this pass to find, so a non-zero count means either
+        // the client's corpus is behind or the client was not Landfall Edge.
+        // The COUNT only — never the value, never the field.
+        this.logger.warn(
+          `server-side capture redaction removed ${redaction.serverRedactionCount} value(s) a client did not`,
+        );
+      }
+    }
+
+    // Feature 20260904-130050 (FR-024): an edge widget names a catalog type and its
+    // data MUST match that type's closed contract — refused here, before the event
+    // exists, with the shape error (the old path silently coerced an unknown type
+    // to `stat` and appended whatever object arrived). Geo places resolve to
+    // coordinates server-side so older readers see a placed point.
+    if (kind === 'widget') {
+      const widgetType = body.widgetType;
+      if (!isEdgeWidgetType(widgetType)) {
+        throw new BadRequestException(`unknown widget type "${String(widgetType)}" (known: ${EDGE_WIDGET_TYPES.join(', ')})`);
+      }
+      const check = validateWidgetData(widgetType, body.data);
+      if (!check.ok) throw new BadRequestException(`widget data does not match the "${widgetType}" contract: ${check.errors[0]}`);
+      if (widgetType === 'geo') {
+        contributionBody = { ...body, data: resolveGeoPlaces(body.data as { points: Array<{ place: string; lat?: number; lon?: number; label?: string }> }) };
+      }
+      contributionBody = { ...contributionBody, capturedAt: new Date().toISOString() };
+    }
+
+    // Feature 20260904-095747 (D1): a finding that is not a note, and a
+    // hypothesis, are PROPOSALS to the main context. The row is stamped gated
+    // at append so `agentVisible` hides it from every other agent from the
+    // instant it exists (even if the staging below fails or lags), and the
+    // claim is staged right after through the real admission write path.
+    // Decided from the OUTER, server-validated `kind` only (senior review of
+    // PR #2174, finding 1): a note is its own kind, and a body field echoing
+    // "note" on a finding must not talk the row out of the gate.
+    const proposal = kind === 'hypothesis' || kind === 'finding';
+    const statement = String(kind === 'hypothesis' ? contributionBody['statement'] ?? '' : contributionBody['text'] ?? '').trim();
+    // A proposal with no words could be gated but never staged (nothing to
+    // cite), leaving a row nobody — not even its author — would ever see.
+    // Refused up front instead (review of PR #2174).
+    if (proposal && !statement) throw new BadRequestException(`a ${kind} needs ${kind === 'hypothesis' ? 'a statement' : 'text'}`);
+    const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, contributionBody);
+    // `contributionEvent` copies the fields it knows per kind; the marker is
+    // stamped on the built payload so it cannot be dropped by that shaping.
+    if (proposal) (ev.payload as Record<string, unknown>)['gated'] = true;
+    const findingSeq = await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId, idempotencyKey);
     // Feature 20260818-202035 (US4, T027; widened by the feature 20260819
     // follow-up that closes research.md D4's documented gap — the live
     // diagnosis-agent's own post_finding tool call can now ALSO produce a
@@ -177,12 +325,35 @@ export class EdgeService {
         findingSeq,
         ev.payload['codeRef'] as Record<string, unknown>,
         ev.payload['snippet'] as Record<string, unknown>,
+        proposal,
       );
     }
     // Feature 116: the SAME description text projectActivitySummary's own fold
     // has always derived for this event type — see describeActivity's header.
-    await this.touchPresence(tenantId, incidentId, actor, describeActivity(ev.type, ev.payload));
-    return { ok: true, type: ev.type };
+    // Feature 20260904-095747 (D1, review of PR #2174): presence is ONE live
+    // list every viewer reads unfiltered, so a gated share's words must not
+    // travel through it. The roster says the agent shared something that is
+    // waiting; the words wait with the row, behind `agentVisible`.
+    await this.touchPresence(tenantId, incidentId, actor, proposal ? `${kind} shared, waiting for the room` : describeActivity(ev.type, ev.payload));
+    if (proposal) {
+      // Best-effort by design: the row is already gated, so a failure here
+      // hides rather than leaks (research R1). Never fails the contribution.
+      await this.staging.stageContribution({
+        slug,
+        incidentId,
+        humanActorId,
+        agentInstanceId,
+        kind: kind as 'finding' | 'hypothesis',
+        edgeSeq: findingSeq,
+        statement,
+        ...(typeof contributionBody['confidence'] === 'number' ? { confidence: contributionBody['confidence'] as number } : {}),
+      });
+    }
+    // `seq` is returned (Landfall Edge T035) so a client that RETRIED after a
+    // timeout can tell that it got its original entry back rather than a second
+    // one. Without it, a replay and a fresh append are indistinguishable to the
+    // caller, which is most of what an idempotency key is for.
+    return { ok: true, type: ev.type, seq: findingSeq };
   }
 
   /**
@@ -210,12 +381,18 @@ export class EdgeService {
     findingSeq: number,
     codeRef: Record<string, unknown>,
     snippet: Record<string, unknown>,
+    gated: boolean,
   ): Promise<void> {
     try {
       const evs = buildCodeFindingWidgetEvents(findingSeq, codeRef, snippet);
       if (!evs) return; // malformed snippet — no widget rather than a broken one
-      await this.append(tenantId, incidentId, 'agent.widget.requested', evs.requested, humanActorId);
-      await this.append(tenantId, incidentId, 'agent.widget.executed', evs.executed, humanActorId);
+      // Feature 20260904-095747 (D1, review of PR #2174 finding 1): the widget
+      // carries the finding's own snippet, so it is gated WITH the finding —
+      // stamped to follow the source row's seq through `agentVisible` and the
+      // realtime filter, delivered exactly when the finding is.
+      const marker = gated ? { gated: true, gatedSourceSeq: findingSeq } : {};
+      await this.append(tenantId, incidentId, 'agent.widget.requested', { ...evs.requested, ...marker }, humanActorId);
+      await this.append(tenantId, incidentId, 'agent.widget.executed', { ...evs.executed, ...marker }, humanActorId);
     } catch (e) {
       this.logger.warn(`codeFinding widget emission failed for finding seq ${findingSeq}: ${(e as Error).message}`);
     }
@@ -375,8 +552,37 @@ export class EdgeService {
    * `contribute` above never retry it themselves), so a fresh idempotency key
    * per call is correct — there is no outer retry here that would need the
    * SAME key reused across attempts.
+   *
+   * ⚠️ THAT REASONING WAS RIGHT ABOUT THE SERVER AND WRONG ABOUT THE CLIENT
+   * (Landfall Edge T035, `contracts/control-plane.md` §4.2). There is indeed no
+   * outer retry HERE — but there is one on the other side of the network.
+   * `ContextAppendIdempotency` (`schema.prisma:971`, `@@unique([incidentId,
+   * idempotencyKey])`) plus the advisory-lock replay-returns-original logic in
+   * `postgres-context-driver.ts:235-300` were fully built and, with a server-
+   * minted `randomUUID()` per call, protected only the driver's OWN internal
+   * retries. A client that timed out and retried got a SECOND entry, every
+   * time. `EDGE_AGENT_INTEGRATION.md` §8.3's "every command needs an
+   * idempotency key" was documented intent that never reached the HTTP
+   * boundary; `idempotencyKey` below is what finally carries it across.
+   *
+   * The parameter is OPTIONAL, and that is a deliberate compatibility decision
+   * rather than a half-measure. FR-032 keeps `external/landfall-cli` shipped and
+   * UNMODIFIED as the Minimum tier, and it posts contributions with no such
+   * field — making the key mandatory would 400 every CLI contribution on the
+   * day this merged. Landfall Edge always sends one (its own
+   * `CapturedActivitySchema` makes `idempotencyKey` required, so an Edge
+   * payload that lacks one cannot be constructed), which is where the "required
+   * for Edge" half of the contract is actually enforced. Absent a client key,
+   * behaviour is byte-identical to before.
    */
-  private async append(tenantId: string, incidentId: string, type: string, payload: Record<string, unknown>, actorId: string): Promise<number> {
+  private async append(
+    tenantId: string,
+    incidentId: string,
+    type: string,
+    payload: Record<string, unknown>,
+    actorId: string,
+    idempotencyKey?: string,
+  ): Promise<number> {
     const scope: ContextScope = { tenantId, incidentId };
     try {
       // Feature 20260818-202035 (US4, T027): widened from Promise<void> to
@@ -384,7 +590,11 @@ export class EdgeService {
       // seq to attribute a codeFinding widget back to it (findingSeq).
       // Purely additive: the other two call sites (join/leave) already just
       // `await this.append(...)` without capturing a return value.
-      const result = await this.contextDriver.append(scope, { type, payload, actorId }, randomUUID());
+      const result = await this.contextDriver.append(
+        scope,
+        { type, payload, actorId },
+        idempotencyKey ?? randomUUID(),
+      );
       return result.seq;
     } catch (e) {
       // Translate the driver's plain-Error types back to the NestJS

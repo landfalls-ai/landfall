@@ -13,6 +13,8 @@
 // plugin actually constructed, and assert on the HOST and CREDENTIAL of the
 // request that left the process.
 
+import { createServer, type Server } from 'node:http';
+import { AddressInfo } from 'node:net';
 import {
   AwsIntegrationAdapter,
   InMemoryConfigStore,
@@ -214,40 +216,56 @@ describe('SC-015 — two accounts by two different METHODS', () => {
   });
 });
 
-function coralogixConnection(apiKey: string, domain = 'eu2.coralogix.com'): StoredIntegrationWithSecrets {
+function coralogixConnection(apiKey: string, apiBase: string): StoredIntegrationWithSecrets {
   return {
     integrationId: 'coralogix',
     connectionId: 'default',
     configured: true,
-    nonSecrets: { domain },
+    // specs/107-url-read-time-revalidation: an explicit `apiBase` override —
+    // Coralogix keeps the STRICT 'public-only' AddressPolicy tier (E1), and
+    // its default host construction from `domain` would otherwise be the
+    // real `api.<domain>` (a genuine public host), which the read-time guard
+    // (`guardedFetch`) would really dial. `coralogixApiBase`'s override-wins
+    // precedent (`libs/signals/src/plugins/coralogix/factory.ts`, story #277
+    // R4) is exactly how a test harness points the tenant-resolved path at a
+    // local server instead.
+    nonSecrets: { domain: 'coralogix.com', apiBase },
     secretKeys: ['apiKey'],
     secrets: { apiKey },
     configuredAt: '2026-08-09T00:00:00.000Z',
   };
 }
 
-// Story #277 R4: CoralogixPlugin uses plain `fetch`, not an AWS-SDK-
-// style client object — `interceptOutbound()` above (which walks a plugin's own
-// properties for `.config.requestHandler`) does not apply. The plugin's
-// `fetchImpl` constructor param defaults to the CURRENT `globalThis.fetch`
-// binding, read at construction time (`buildRegistry()` -> `createPluginRegistry`
-// -> `new CoralogixPlugin(config)`), so installing the spy on `globalThis.fetch`
-// BEFORE `resolver.resolve()` runs is what lets us capture what actually left
-// the process — same proof method, applied to the plugin instead of the adapter.
+// specs/107-url-read-time-revalidation (epic #331): `TenantCredentialResolver` now guards
+// 'coralogix' reads with a REAL address/scheme re-validation (`guardedFetch`, never
+// interceptable by stubbing `globalThis.fetch` — it dials `node:http`/`node:https` directly). So
+// this proof now runs against TWO real local `node:http` servers on loopback (permitted by the
+// guard's own dev-exemption when `nodeEnv` is not `'production'`, which `build()`'s resolver
+// leaves unset) — the SAME "asserted at the boundary the call actually left through" standard
+// this file's own header comment sets, just with a real socket standing in for "the wire" instead
+// of a global-fetch stub (which the guard bypasses entirely).
 describe('SC-001-coralogix — two organizations, two Coralogix keys, on the wire', () => {
   it('each read leaves for its own host, signed with its own key', async () => {
-    const captured: { url: string; authorization: string }[] = [];
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
-      const headers = new Headers(init?.headers);
-      captured.push({ url: String(input), authorization: headers.get('authorization') ?? '' });
-      return new Response(JSON.stringify({ result: [] }), { status: 200 });
-    }) as typeof fetch;
+    const captured: { server: 'a' | 'b'; url?: string; authorization: string }[] = [];
+    const makeServer = (tag: 'a' | 'b'): Server =>
+      createServer((req, res) => {
+        captured.push({ server: tag, url: req.url, authorization: req.headers.authorization ?? '' });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ result: [] }));
+      });
+    const serverA = makeServer('a');
+    const serverB = makeServer('b');
+    const listen = async (server: Server): Promise<number> => {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      return (server.address() as AddressInfo).port;
+    };
+    const portA = await listen(serverA);
+    const portB = await listen(serverB);
 
     try {
       const { store, resolver, registry } = build();
-      await store.save(ORG_A, coralogixConnection('cxtp-org-a', 'coralogix.com'));
-      await store.save(ORG_B, coralogixConnection('cxtp-org-b', 'eu2.coralogix.com'));
+      await store.save(ORG_A, coralogixConnection('cxtp-org-a', `http://127.0.0.1:${portA}`));
+      await store.save(ORG_B, coralogixConnection('cxtp-org-b', `http://127.0.0.1:${portB}`));
 
       const a = await resolver.resolve(ORG_A, 'coralogix');
       const b = await resolver.resolve(ORG_B, 'coralogix');
@@ -257,15 +275,19 @@ describe('SC-001-coralogix — two organizations, two Coralogix keys, on the wir
       await registry.invoke('coralogix', 'query', { query: 'source logs' }, { tenantId: ORG_B, actorId: 'b' });
 
       expect(captured).toHaveLength(2);
-      expect(captured[0].url).toBe('https://api.coralogix.com/api/v1/dataprime/query');
+      // Each tenant's read reached ONLY its own server.
+      expect(captured[0].server).toBe('a');
+      expect(captured[0].url).toBe('/api/v1/dataprime/query');
       expect(captured[0].authorization).toBe('Bearer cxtp-org-a');
-      expect(captured[1].url).toBe('https://api.eu2.coralogix.com/api/v1/dataprime/query');
+      expect(captured[1].server).toBe('b');
+      expect(captured[1].url).toBe('/api/v1/dataprime/query');
       expect(captured[1].authorization).toBe('Bearer cxtp-org-b');
       // Never each other's key.
       expect(captured[0].authorization).not.toContain('cxtp-org-b');
       expect(captured[1].authorization).not.toContain('cxtp-org-a');
     } finally {
-      globalThis.fetch = originalFetch;
+      await new Promise<void>((resolve) => serverA.close(() => resolve()));
+      await new Promise<void>((resolve) => serverB.close(() => resolve()));
     }
   });
 });

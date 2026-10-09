@@ -17,12 +17,12 @@
 // `resolveTenantIdBySlug`, so the real absent-vs-errored contract of that
 // resolver (`undefined` for an unknown slug, throw for a genuine failure) is
 // part of what is under test.
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, InternalServerErrorException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import type { PrismaService } from '@landfall/persistence';
 import { PoliciesGuard } from '../src/policies.guard';
-import { PERMISSION_METADATA_KEY, type PermissionRequirement } from '../src/decorators';
-import { OpenFgaService } from '../src/openfga.service';
+import { orgTenantIdOf, PERMISSION_METADATA_KEY, type PermissionRequirement } from '../src/decorators';
+import type { Authorizer } from '../src/authorizer';
 import type { AuthenticatedRequest } from '../src/types';
 
 const TENANT = 'org-b-tenant-id';
@@ -47,20 +47,20 @@ function fakePrisma(behaviour: LookupBehaviour): PrismaService {
   } as unknown as PrismaService;
 }
 
-/** An OpenFGA stand-in that records whether it was consulted at all. */
-function fakeOpenFga(allowed: boolean): OpenFgaService & { checks: string[] } {
+/** An Authorizer stand-in that records whether it was consulted at all. */
+function fakeOpenFga(allowed: boolean): Authorizer & { checks: string[] } {
   const checks: string[] = [];
-  const service = {
+  return {
+    name: 'fake',
     checks,
-    userSubject: (id: string) => `user:${id}`,
-    orgObject: (id: string) => `organization:${id}`,
-    incidentObject: (id: string) => `incident:${id}`,
+    capabilities: () => ({ listObjects: false, consistency: 'strong' as const }),
     check: async (subject: string, relation: string, object: string) => {
       checks.push(`${subject}#${relation}@${object}`);
       return allowed;
     },
+    writeTuples: async () => undefined,
+    deleteTuples: async () => undefined,
   };
-  return service as unknown as OpenFgaService & { checks: string[] };
 }
 
 function context(
@@ -228,5 +228,139 @@ describe('PoliciesGuard — unaffected paths', () => {
     } as unknown as AuthenticatedRequest;
     await expect(guard.canActivate(context(requirement, req))).resolves.toBe(true);
     expect(openfga.checks).toEqual([]);
+  });
+});
+
+// THE AUTHORIZATION-BYPASS REGRESSION.
+//
+// The edge short-circuit above returned `true` for ANY declared relation, on the
+// comment's stated assumption that "org-level admin routes have no incidentId
+// param, so this never widens them". Three shipped routes disprove it:
+// `ChatBridgeController`'s bind/approve/revoke and
+// `VoiceRetentionController.expireNow` are all
+// `@RequirePermission('admin', …)` on an `o/:slug/incidents/:incidentId/…` path.
+// A redeemed war-room share ticket — a guest, with no membership of the
+// organization at all — therefore cleared an `admin` gate outright: bind a Slack
+// bridge to a customer workspace, grant its own standing approval, and every
+// room entry starts posting itself with no human approval anywhere (Principle
+// V). The short-circuit is now allow-listed to `member`.
+describe('PoliciesGuard — an edge ticket is not an organization role', () => {
+  const ADMIN_ON_ORG: PermissionRequirement = {
+    relation: 'admin',
+    objectType: 'organization',
+    param: 'slug',
+  };
+
+  /** A redeemed share ticket, on a route bound to exactly its own incident —
+   * the shape the short-circuit is built to recognize. */
+  const edgeRequest = (sub: string) =>
+    ({
+      user: { sub, edge: { slug: 'org-b', incidentId: 'inc-1' } },
+      params: { slug: 'org-b', incidentId: 'inc-1' },
+    }) as unknown as AuthenticatedRequest;
+
+  it('DENIES a guest edge session on an admin route bound to its own incident', async () => {
+    // `allowed: false` stands in for OpenFGA's real answer about a
+    // `guest:<uuid>` subject: there is no tuple, so there is no adminship.
+    const { guard, openfga } = guardFor(
+      ADMIN_ON_ORG,
+      { kind: 'resolves', tenantId: TENANT },
+      false,
+    );
+    await expect(
+      guard.canActivate(context(ADMIN_ON_ORG, edgeRequest('guest:9f1c'))),
+    ).rejects.toThrow(ForbiddenException);
+    // And the check was actually PERFORMED rather than skipped — that is the
+    // whole difference from the old behaviour, which returned `true` having
+    // consulted nothing.
+    expect(openfga.checks).toEqual([`user:guest:9f1c#admin@organization:${TENANT}`]);
+  });
+
+  it('still answers from the caller’s real role, so a genuine admin is unaffected', async () => {
+    const { guard, openfga } = guardFor(
+      ADMIN_ON_ORG,
+      { kind: 'resolves', tenantId: TENANT },
+      true,
+    );
+    await expect(
+      guard.canActivate(context(ADMIN_ON_ORG, edgeRequest('user-owner'))),
+    ).resolves.toBe(true);
+    expect(openfga.checks).toEqual([`user:user-owner#admin@organization:${TENANT}`]);
+  });
+
+  it('keeps short-circuiting the member relation the war-room surface depends on', async () => {
+    // The fake Prisma THROWS if consulted and the fake OpenFGA would deny, so a
+    // pass here proves the short-circuit still fires for `member` — narrowing it
+    // must not have taken chat/timeline/presence away from guests.
+    const { guard, openfga } = guardFor(MEMBER_STRICT, { kind: 'fails' }, false);
+    await expect(
+      guard.canActivate(context(MEMBER_STRICT, edgeRequest('guest:9f1c'))),
+    ).resolves.toBe(true);
+    expect(openfga.checks).toEqual([]);
+  });
+
+  it('denies an edge session on an admin route for a DIFFERENT incident', async () => {
+    const { guard } = guardFor(ADMIN_ON_ORG, { kind: 'resolves', tenantId: TENANT }, false);
+    const req = {
+      user: { sub: 'guest:9f1c', edge: { slug: 'org-b', incidentId: 'inc-1' } },
+      params: { slug: 'org-b', incidentId: 'inc-2' },
+    } as unknown as AuthenticatedRequest;
+    await expect(guard.canActivate(context(ADMIN_ON_ORG, req))).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+});
+
+describe('PoliciesGuard — records the organization it checked (@OrgTenantId)', () => {
+  it('records the resolved tenant for the handler', async () => {
+    const { guard } = guardFor(MEMBER_STRICT, { kind: 'resolves', tenantId: TENANT });
+    const req = request();
+    await guard.canActivate(context(MEMBER_STRICT, req));
+    expect(req.orgTenant).toEqual({ slug: 'org-b', tenantId: TENANT });
+    expect(orgTenantIdOf(req)).toBe(TENANT);
+  });
+
+  it('records a confirmed-absent organization, which the decorator turns into a 404', async () => {
+    const { guard } = guardFor(MEMBER_OPT_OUT, { kind: 'misses' });
+    const req = request();
+    await expect(guard.canActivate(context(MEMBER_OPT_OUT, req))).resolves.toBe(true);
+    expect(req.orgTenant).toEqual({ slug: 'org-b', tenantId: null });
+    expect(() => orgTenantIdOf(req)).toThrow(NotFoundException);
+  });
+
+  it('records a tenant taken from TenantContext', async () => {
+    const { guard } = guardFor(MEMBER_STRICT, { kind: 'fails' });
+    const req = {
+      user: { sub: 'user-1' },
+      params: { slug: 'org-b' },
+      tenantContext: { tenantId: TENANT },
+    } as unknown as AuthenticatedRequest;
+    await guard.canActivate(context(MEMBER_STRICT, req));
+    expect(orgTenantIdOf(req)).toBe(TENANT);
+  });
+
+  it('records the tenant on the edge short-circuit too, without an authz check', async () => {
+    const { guard, openfga } = guardFor(MEMBER_STRICT, { kind: 'resolves', tenantId: TENANT }, false);
+    const req = {
+      user: { sub: 'guest:1', edge: { slug: 'org-b', incidentId: 'inc-1' } },
+      params: { slug: 'org-b', incidentId: 'inc-1' },
+    } as unknown as AuthenticatedRequest;
+    await expect(guard.canActivate(context(MEMBER_STRICT, req))).resolves.toBe(true);
+    expect(openfga.checks).toEqual([]);
+    expect(orgTenantIdOf(req)).toBe(TENANT);
+  });
+
+  it('answers 503, not a wiring error, when the edge-path lookup errored', async () => {
+    const { guard } = guardFor(MEMBER_STRICT, { kind: 'fails' });
+    const req = {
+      user: { sub: 'guest:1', edge: { slug: 'org-b', incidentId: 'inc-1' } },
+      params: { slug: 'org-b', incidentId: 'inc-1' },
+    } as unknown as AuthenticatedRequest;
+    await expect(guard.canActivate(context(MEMBER_STRICT, req))).resolves.toBe(true);
+    expect(() => orgTenantIdOf(req)).toThrow(ServiceUnavailableException);
+  });
+
+  it('fails loudly when the guard resolved no organization for the route', () => {
+    expect(() => orgTenantIdOf(request())).toThrow(InternalServerErrorException);
   });
 });

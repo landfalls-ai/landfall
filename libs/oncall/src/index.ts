@@ -45,3 +45,8 @@ export * from './schedule';
 export * from './handoff';
 export * from './escalation-outstanding';
 export * from './escalation-approval';
+//   • BRIDGEABLE_TYPES / buildBridgeEntry / chatBridgeVersionOf — the
+//     chat-workspace bridge's own render and its standing-approval content hash
+//     (Landfall Edge US8). A second OUTPUT SHAPE over the mirror's mechanism,
+//     never a second path to a real workspace; see chat-bridge.ts's header.
+export * from './chat-bridge';

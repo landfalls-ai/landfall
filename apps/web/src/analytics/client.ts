@@ -15,6 +15,8 @@
 // environment; only `posthog.init(...)` (gated below) actually does anything.
 import posthog from 'posthog-js';
 import { EVENT_PROPS, type AllowedProps, type EventName } from './events';
+import { isCampaignKey, isCampaignValue, privacyInitOptions, scrubCaptureResult, type ScrubbableCapture } from './posture';
+import { rememberVisitCampaign } from './campaign';
 
 export interface AnalyticsConfig {
   /** `VITE_POSTHOG_KEY`. Analytics is a complete no-op (no SDK init, no
@@ -35,10 +37,60 @@ let devMode = false;
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const LF_V_RE = /^lfv_[0-9a-f]{32}$/;
 
-/** Initializes PostHog under the strict cookieless config. A no-op (`enabled`
- * stays false) when `config.key` is absent. */
+/**
+ * Properties this app drops on top of the shared scrub (posture.ts).
+ *
+ * `$pathname`: posthog-js attaches the page path to every event, and in this
+ * app a path can name the organization and the incident (`/o/<slug>`,
+ * `/o/<slug>/incidents/<id>/share/redeem`, app/routes.ts). Every other page
+ * carries them in the query string, which goes with `$current_url` in the
+ * shared scrub. An org slug is usually the customer's name and an incident id
+ * is exactly the raw identifier the event canon never sends, and no event here
+ * needs the path (each says what happened in its own name and properties), so
+ * the real path is dropped.
+ */
+export const APP_SCRUBBED_KEYS: readonly string[] = ['$pathname'];
+
+/** This app's `before_send`: the shared scrub plus `APP_SCRUBBED_KEYS`. */
+export function scrubForApp<T extends ScrubbableCapture>(capture: T | null): T | null {
+  return scrubCaptureResult(capture, APP_SCRUBBED_KEYS);
+}
+
+/**
+ * Initializes PostHog under the strict cookieless config (posture.ts). A no-op
+ * for PostHog (`enabled` stays false) when `config.key` is absent.
+ *
+ * Two things happen on every load whether or not PostHog is configured:
+ *   - the visit's campaign codes are read into memory (campaign.ts), because
+ *     they ride the registration request to core-api, not PostHog;
+ *   - a `?lf_v=` visit id is removed from the address bar, so it never
+ *     persists into history, bookmarks or a referrer.
+ *
+ * ── HOW THE MARKETING VISIT JOINS THE ACCOUNT (2026-10-06) ─────────────────
+ *
+ * A well-formed `lf_v` is handed to posthog-js as a BOOTSTRAPPED, ANONYMOUS
+ * distinct id (`bootstrap: { distinctID, isIdentifiedID: false }`), not passed
+ * to `identify()`. Events before sign-in (`signup.started`) therefore go out
+ * under the same `lfv_` id as the marketing visit. When the account resolves,
+ * `identify(lf_)` (below) is PostHog's ordinary anonymous-to-identified merge:
+ * its `$identify` event names `lfv_` as `$anon_distinct_id`, and PostHog links
+ * that id to the `lf_` person. As long as `lfv_` was never identified, the
+ * merge does not depend on whether the browser's `$identify` or the server's
+ * `signup.completed` (which creates the `lf_` person) is ingested first. That
+ * holds only when the marketing site bootstraps `lfv_` the same way instead of
+ * calling `identify()` on it (apps/marketing/src/analytics/client.ts). The old
+ * design identified `lfv_` and then called `alias()`, which PostHog's merge
+ * refuses (`cannot_merge_already_identified`) whenever the server's event
+ * created `lf_` first, and which never ran at all behind an ad blocker.
+ *
+ * The paid-test read does not depend on this join: core-api stores the
+ * campaign codes with the account and stamps them on `signup.completed` and
+ * `org.created`, which no browser setting can drop.
+ */
 export function initAnalytics(config: AnalyticsConfig = {}): void {
   devMode = Boolean(config.dev);
+  rememberVisitCampaign();
+  const visitId = takeLfVFromAddress();
 
   if (!config.key) {
     enabled = false;
@@ -47,17 +99,11 @@ export function initAnalytics(config: AnalyticsConfig = {}): void {
 
   posthog.init(config.key, {
     api_host: config.host,
-    persistence: 'memory', // nothing written to cookies/local/session storage — FR-013
-    autocapture: false, // only explicitly enumerated events are sent
-    capture_pageview: false, // we emit our own normalized route-PATTERN event
-    capture_pageleave: false,
-    disable_session_recording: true, // no replay, no heatmaps
-    person_profiles: 'identified_only',
-    property_denylist: ['$ip', '$current_url', '$referrer', '$initial_referrer', '$initial_current_url'],
+    ...privacyInitOptions(),
+    before_send: scrubForApp,
+    ...(visitId ? { bootstrap: { distinctID: visitId, isIdentifiedID: false } } : {}),
   });
   enabled = true;
-
-  adoptAndStripLfV();
 }
 
 /** Pure: extracts a well-formed `lf_v` ephemeral visitor id from a query
@@ -79,23 +125,16 @@ export function stripLfVFromUrl(href: string): string {
   return url.pathname + (query ? `?${query}` : '') + url.hash;
 }
 
-/** The `lfv_…` visit id adopted from `?lf_v=` this page load, if any. Held so
- * the upgrade to the pseudonymous id can explicitly link the two. */
-let adoptedVisitId: string | null = null;
-
-/** On first load, adopt a well-formed `?lf_v=` as the distinct id (merging
- * the pre-signup anonymous marketing visit into this session), then strip it
- * from the address bar so it never persists into history/bookmarks/referrers
- * (data-model.md §4). A malformed or absent value is ignored entirely. */
-function adoptAndStripLfV(): void {
-  if (typeof window === 'undefined' || !window.location || !window.history) return;
-  const ephemeralId = parseLfV(window.location.search);
-  if (!ephemeralId) return;
-  posthog.identify(ephemeralId);
-  // Remembered because identifying again later does NOT link these two ids.
-  // See `identify()` below for why.
-  adoptedVisitId = ephemeralId;
+/** Reads a well-formed `?lf_v=` visit id, then strips it from the address
+ * bar (every other parameter, the path and the hash preserved) so it never
+ * persists into history/bookmarks/referrers (data-model.md §4). A malformed or
+ * absent value is ignored entirely and leaves the address untouched. */
+function takeLfVFromAddress(): string | null {
+  if (typeof window === 'undefined' || !window.location || !window.history) return null;
+  const visitId = parseLfV(window.location.search);
+  if (!visitId) return null;
   window.history.replaceState(null, '', stripLfVFromUrl(window.location.href));
+  return visitId;
 }
 
 /**
@@ -103,29 +142,12 @@ function adoptAndStripLfV(): void {
  * disabled or the id is falsy — never called with a raw id by any call site in
  * this app (useAnalytics.ts only ever passes the server-derived `analyticsId`).
  *
- * ── WHY THERE IS AN alias() CALL HERE ─────────────────────────────────────
- *
- * This function used to be one line, with a comment claiming that calling it
- * "merges the pre-signup `lfv_…` person into the pseudonymous `lf_…` one".
- * **It does not, and never did.**
- *
- * `identify()` merges an ANONYMOUS person into an identified one. It
- * deliberately refuses to merge two ALREADY-IDENTIFIED people, because doing
- * so silently would corrupt data that cannot be un-merged. The marketing site
- * identifies the visitor as `lfv_…`, and `adoptAndStripLfV()` above carries
- * that identification into this app. So by the time the pseudonymous id
- * arrives, the person is already identified, the second `identify()` is
- * refused as a merge, and the session simply switches.
- *
- * The observable consequence: everything before registration stays on
- * `lfv_…`, everything after lands on `lf_…`, and one person's journey is
- * recorded as two unrelated people. The golden-path funnel read **0.00%
- * end-to-end conversion** on a period when registrations demonstrably
- * happened, because no single person completed the ordered chain.
- *
- * `alias()` is the documented instrument for exactly this: it declares that a
- * second id belongs to the same person. It is additive, so it links the prior
- * journey without discarding anything.
+ * When the visit came from the marketing site, the current distinct id is the
+ * bootstrapped, still-anonymous `lfv_` id (see `initAnalytics`), so this call
+ * is PostHog's supported anonymous-to-identified merge and links the visit to
+ * the person. There is deliberately no `alias()` here any more: it was added
+ * when the marketing site identified `lfv_`, which made this merge impossible,
+ * and PostHog refuses an alias onto a person the server already created.
  */
 export function identify(distinctId: string | null | undefined): void {
   if (!enabled || !distinctId) return;
@@ -136,12 +158,6 @@ export function identify(distinctId: string | null | undefined): void {
   // design exists to prevent, so no caller can be allowed to do it.
   if (UUID_RE.test(distinctId)) return;
   posthog.identify(distinctId);
-  // Only meaningful when the two differ: aliasing an id to itself is noise,
-  // and re-aliasing on a later call would repeat work already done.
-  if (adoptedVisitId && adoptedVisitId !== distinctId) {
-    posthog.alias(adoptedVisitId);
-    adoptedVisitId = null;
-  }
 }
 
 /**
@@ -175,6 +191,9 @@ export function track<E extends EventName>(event: E, props?: AllowedProps<E>): v
       }
       continue;
     }
+    // A campaign code comes from a URL a stranger wrote, so an invalid one is
+    // dropped in dev too: it is not a developer error.
+    if (isCampaignKey(key) && !isCampaignValue(value)) continue;
     clean[key] = value as string | number | boolean;
   }
 
@@ -186,5 +205,4 @@ export function track<E extends EventName>(event: E, props?: AllowedProps<E>): v
 export function __resetForTests(): void {
   enabled = false;
   devMode = false;
-  adoptedVisitId = null;
 }

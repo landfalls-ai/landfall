@@ -117,7 +117,10 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
     const a = (await registry.listFor(ORG_A)).map((p) => p.source);
     const b = (await registry.listFor(ORG_B)).map((p) => p.source);
 
-    expect(a).toEqual(['cloudwatch']);
+    // 627-aws-security-signals: one AWS connection now lists FOUR sources
+    // (cloudwatch/guardduty/securityhub/wafv2 all share the 'aws' integration) —
+    // this assertion previously assumed exactly one.
+    expect(a).toEqual(['cloudwatch', 'guardduty', 'securityhub', 'wafv2']);
     expect(b).toEqual(['datadog']);
     // Neither is told about a provider it has not configured. An agent told
     // CloudWatch exists WILL try to use it and then reason about the failure.
@@ -162,7 +165,10 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
     await store.save(ORG_A, broken);
 
     const listed = await registry.listFor(ORG_A);
-    expect(listed.map((p) => p.connectionId)).toEqual(['healthy']);
+    // 627-aws-security-signals: the healthy connection now lists FOUR entries (one
+    // per AWS-backed source), the broken one still skipped across all four.
+    expect(listed.map((p) => p.connectionId)).toEqual(['healthy', 'healthy', 'healthy', 'healthy']);
+    expect(listed.map((p) => p.source)).toEqual(['cloudwatch', 'guardduty', 'securityhub', 'wafv2']);
   });
 
   it('079 (FR-013): a management connection fans out one entry per DECLARED member account', async () => {
@@ -179,7 +185,11 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
     };
     await store.save(ORG_A, mgmt);
 
-    const listed = await registry.listFor(ORG_A);
+    // 627-aws-security-signals: filtered to cloudwatch — the same mgmt connection now
+    // also fans out identically for guardduty/securityhub/wafv2 (research.md S2), which
+    // would otherwise triple-count this assertion; the member-account MECHANISM under
+    // test here is proven once, on cloudwatch, exactly as before this feature.
+    const listed = (await registry.listFor(ORG_A)).filter((p) => p.source === 'cloudwatch');
     // The connection itself + its two declared members, all under one stored row.
     expect(listed).toHaveLength(3);
     expect(listed[0]).toMatchObject({ source: 'cloudwatch', connectionId: 'mgmt' });
@@ -188,12 +198,41 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
     expect(listed[2]).toMatchObject({ connectionId: 'mgmt', accountId: '444455556666' });
   });
 
-  it('079 (FR-015): a single-connection organization lists exactly as before — one entry, same source', async () => {
+  // 627-aws-security-signals (research.md S2/S6): the same member-account fan-out,
+  // proven ACROSS all four AWS-backed sources — not just cloudwatch — for one mgmt
+  // connection with two declared members: 4 sources × (1 connection-level + 2 member)
+  // entries = 12.
+  it('627-aws-security-signals: member-account fan-out applies identically to guardduty/securityhub/wafv2, not just cloudwatch', async () => {
+    const { store, registry } = build();
+    const mgmt = awsEntryWithKeyId('mgmt');
+    mgmt.nonSecrets = {
+      ...mgmt.nonSecrets,
+      authMode: 'keys',
+      memberRoleName: 'landfall-readonly',
+      memberAccounts: [{ accountId: '111122223333', label: 'prod-workloads' }],
+    };
+    await store.save(ORG_A, mgmt);
+
+    const listed = await registry.listFor(ORG_A);
+    expect(listed).toHaveLength(8); // 4 sources × (1 connection-level + 1 member)
+    for (const source of ['cloudwatch', 'guardduty', 'securityhub', 'wafv2']) {
+      const forSource = listed.filter((p) => p.source === source);
+      expect(forSource).toHaveLength(2);
+      expect(forSource[0].accountId).toBeUndefined();
+      expect(forSource[1].accountId).toBe('111122223333');
+    }
+  });
+
+  it('079 (FR-015): a single-connection organization lists exactly as before — one entry per source', async () => {
     const { store, registry } = build();
     await store.save(ORG_A, awsEntryWithKeyId('default'));
     const listed = await registry.listFor(ORG_A);
-    expect(listed.map((p) => p.source)).toEqual(['cloudwatch']);
-    expect(listed[0].connectionId).toBe('default');
+    // 627-aws-security-signals: "one source" is now four AWS-backed sources sharing
+    // this one connection; each still lists exactly once (no member-account fan-out
+    // absent a declared member), matching this test's original "exactly as before"
+    // framing per-source rather than per-connection.
+    expect(listed.map((p) => p.source)).toEqual(['cloudwatch', 'guardduty', 'securityhub', 'wafv2']);
+    expect(listed.every((p) => p.connectionId === 'default')).toBe(true);
   });
 
   it('adding a connection changes the capability set without a restart, bounded by FR-010\'s cache (FR-034)', async () => {
@@ -210,7 +249,7 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
     expect(await registry.listFor(ORG_A)).toEqual([]);
 
     now += CREDENTIAL_CACHE_TTL_MS + 1;
-    expect((await registry.listFor(ORG_A)).map((p) => p.source)).toEqual(['cloudwatch']);
+    expect((await registry.listFor(ORG_A)).map((p) => p.source)).toEqual(['cloudwatch', 'guardduty', 'securityhub', 'wafv2']);
   });
 
   it('a fresh process sees current configuration immediately — the cache is an optimisation, never correctness (Principle III)', async () => {
@@ -222,12 +261,12 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
       new TenantCredentialResolver(store, new AwsIntegrationAdapter()),
       store,
     );
-    expect((await cold.listFor(ORG_A)).map((p) => p.source)).toEqual(['cloudwatch']);
+    expect((await cold.listFor(ORG_A)).map((p) => p.source)).toEqual(['cloudwatch', 'guardduty', 'securityhub', 'wafv2']);
   });
 });
 
 describe('the 60-second credential cache (FR-010/FR-011/FR-012)', () => {
-  it('is keyed by (tenantId, integrationId, connectionId) — no hit can cross an organization', async () => {
+  it('is keyed by (tenantId, source, connectionId) — no hit can cross an organization', async () => {
     let now = 1_000_000;
     const { store, resolver } = build(() => now);
     await store.save(ORG_A, awsEntryWithKeyId('default'));
@@ -239,6 +278,27 @@ describe('the 60-second credential cache (FR-010/FR-011/FR-012)', () => {
     // Org B has configured nothing. A cache keyed on anything less than the
     // tenant would have served it org A's registry.
     expect(b.status).toBe('not-configured');
+  });
+
+  // 627-aws-security-signals: found via this feature's own test suite, not by
+  // inspection — before this fix the cache key was (tenantId, INTEGRATION id,
+  // connectionId), which was harmless while every integration served exactly one
+  // source, but silently collapsed to the WRONG plugin the moment a second source
+  // (guardduty) shared 'aws' with cloudwatch on the same connection: the second
+  // resolve() reused the first's cached entry instead of building its own.
+  it('is keyed by SOURCE, not integration id — two AWS-backed sources on the same connection never share a cache entry', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    const cloudwatch = await resolver.resolve(ORG_A, 'cloudwatch');
+    const guardduty = await resolver.resolve(ORG_A, 'guardduty');
+
+    expect(cloudwatch.status).toBe('ok');
+    expect(guardduty.status).toBe('ok');
+    if (cloudwatch.status === 'ok' && guardduty.status === 'ok') {
+      expect(cloudwatch.registry.list().map((p) => p.source)).toEqual(['cloudwatch']);
+      expect(guardduty.registry.list().map((p) => p.source)).toEqual(['guardduty']);
+    }
   });
 
   it('reuses a resolution within the window and re-resolves after it', async () => {
@@ -286,6 +346,154 @@ describe('the 60-second credential cache (FR-010/FR-011/FR-012)', () => {
     // Sharing an entry here would be FR-024's silent repointing, via the cache.
     expect(named.status).toBe('unknown-connection');
     expect(unnamed.status).toBe('ok');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// feature 091 (GitHub issue #308, epic #307) — TenantCredentialResolver.invalidate().
+// User Stories 1/2/3.
+// ---------------------------------------------------------------------------
+
+describe('invalidate(tenantId, integrationId) — feature 091', () => {
+  it('US1 (FR-001, Acceptance Scenario 1): a resolved-then-invalidated connection refuses on the very next resolve, no clock advance', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    const before = await resolver.resolve(ORG_A, 'cloudwatch');
+    expect(before.status).toBe('ok');
+
+    // Simulate the store-side removal a real PrismaConfigStore.remove() would
+    // have already performed by the time it calls invalidate().
+    await store.remove(ORG_A, 'aws', 'default');
+    resolver.invalidate(ORG_A, 'aws');
+
+    const after = await resolver.resolve(ORG_A, 'cloudwatch');
+    expect(after.status).not.toBe('ok');
+  });
+
+  it('US1 (FR-004, Acceptance Scenario 2): both a named and an unnamed cache entry for the same connection are cleared', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    const unnamedBefore = await resolver.resolve(ORG_A, 'cloudwatch');
+    const namedBefore = await resolver.resolve(ORG_A, 'cloudwatch', 'default');
+    expect(unnamedBefore.status).toBe('ok');
+    expect(namedBefore.status).toBe('ok');
+
+    await store.remove(ORG_A, 'aws', 'default');
+    resolver.invalidate(ORG_A, 'aws');
+
+    expect((await resolver.resolve(ORG_A, 'cloudwatch')).status).not.toBe('ok');
+    expect((await resolver.resolve(ORG_A, 'cloudwatch', 'default')).status).not.toBe('ok');
+  });
+
+  // 627-aws-security-signals / senior design review R2: the original draft of
+  // this feature would have prefix-matched `${tenantId}|aws|`, which matches
+  // NOTHING (real keys are `${tenantId}|cloudwatch|`, `${tenantId}|guardduty|`,
+  // …). This is the one test that would have caught it.
+  it('a single invalidate(tenantId, "aws") call clears every AWS-backed source, not just one', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    const cloudwatch = await resolver.resolve(ORG_A, 'cloudwatch');
+    const guardduty = await resolver.resolve(ORG_A, 'guardduty');
+    const securityhub = await resolver.resolve(ORG_A, 'securityhub');
+    const wafv2 = await resolver.resolve(ORG_A, 'wafv2');
+    expect([cloudwatch, guardduty, securityhub, wafv2].map((r) => r.status)).toEqual([
+      'ok',
+      'ok',
+      'ok',
+      'ok',
+    ]);
+
+    await store.remove(ORG_A, 'aws', 'default');
+    resolver.invalidate(ORG_A, 'aws');
+
+    for (const source of ['cloudwatch', 'guardduty', 'securityhub', 'wafv2']) {
+      expect((await resolver.resolve(ORG_A, source)).status).not.toBe('ok');
+    }
+  });
+
+  it('US2 (FR-002, Acceptance Scenario 1): a cached refusal is replaced by success on the next resolve after configuring', async () => {
+    let now = 1_000_000;
+    const { store, resolver } = build(() => now);
+
+    const before = await resolver.resolve(ORG_A, 'cloudwatch');
+    expect(before.status).toBe('not-configured');
+
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+    resolver.invalidate(ORG_A, 'aws');
+
+    // No clock advance — the pre-existing 60s TTL would not have expired yet.
+    expect((await resolver.resolve(ORG_A, 'cloudwatch')).status).toBe('ok');
+  });
+
+  it('US2 (FR-002, Acceptance Scenario 2): a rotated credential is picked up on the very next resolve, no clock advance', async () => {
+    let now = 1_000_000;
+    const { store, resolver } = build(() => now);
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+    const before = await resolver.resolve(ORG_A, 'cloudwatch');
+    expect(before.status).toBe('ok');
+
+    await store.save(ORG_A, {
+      ...awsEntryWithKeyId('default'),
+      nonSecrets: { authMode: 'keys', region: '' },
+      secrets: {},
+      secretKeys: [],
+    });
+    resolver.invalidate(ORG_A, 'aws');
+
+    expect((await resolver.resolve(ORG_A, 'cloudwatch')).status).toBe('invalid-config');
+  });
+
+  it('US3 (FR-003/SC-003): invalidating one tenant never disturbs another tenant\'s cached resolution', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+    await store.save(ORG_B, awsEntryWithKeyId('default'));
+
+    await resolver.resolve(ORG_A, 'cloudwatch');
+    await resolver.resolve(ORG_B, 'cloudwatch');
+
+    const getSpy = jest.spyOn(store, 'get');
+    resolver.invalidate(ORG_A, 'aws');
+
+    await resolver.resolve(ORG_A, 'cloudwatch');
+    // Tenant A's cache entry is gone — the underlying store IS re-read.
+    expect(getSpy).toHaveBeenCalled();
+
+    getSpy.mockClear();
+    await resolver.resolve(ORG_B, 'cloudwatch');
+    // Tenant B's cache entry survived — no re-read, proving it wasn't merely
+    // "still the right answer" but genuinely untouched (SC-003's own framing).
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  it('US3: a tenant-id string-prefix collision cannot cross-invalidate (data-model.md trailing-| invariant)', async () => {
+    const { store, resolver } = build();
+    const TENANT_ACME = '33333333-3333-4333-8333-333333333333';
+    const TENANT_ACME_2 = '44444444-4444-4444-8444-444444444444';
+    await store.save(TENANT_ACME, awsEntryWithKeyId('default'));
+    await store.save(TENANT_ACME_2, awsEntryWithKeyId('default'));
+
+    await resolver.resolve(TENANT_ACME, 'cloudwatch');
+    await resolver.resolve(TENANT_ACME_2, 'cloudwatch');
+
+    const getSpy = jest.spyOn(store, 'get');
+    resolver.invalidate(TENANT_ACME, 'aws');
+
+    getSpy.mockClear();
+    await resolver.resolve(TENANT_ACME_2, 'cloudwatch');
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+
+  it('invalidating a connection that was never resolved is a harmless no-op (Edge Case)', () => {
+    const { resolver } = build();
+    expect(() => resolver.invalidate(ORG_A, 'aws')).not.toThrow();
+  });
+
+  it('invalidating an integration id with zero serving sources (e.g. a reserved marker) is a no-op', () => {
+    const { resolver } = build();
+    expect(() => resolver.invalidate(ORG_A, 'oncall-egress')).not.toThrow();
   });
 });
 

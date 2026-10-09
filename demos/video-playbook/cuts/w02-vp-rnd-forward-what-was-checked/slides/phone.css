@@ -1,0 +1,28 @@
+/* This video's phone illustration (a generic chat app, no real product's look), and its 16:9 zooms. */
+.ph { position: absolute; left: 1380px; top: 94px; width: 476px; height: 944px; border-radius: 70px; background: #0b1020;
+  box-shadow: 0 0 0 12px #1f2a44, 0 30px 90px rgba(0,0,0,.6); padding: 44px 28px 30px; display: flex; flex-direction: column; gap: 22px; }
+.ph .hd { display: flex; align-items: center; justify-content: space-between; position: relative; padding-left: 8px; font-weight: 600; font-size: 24px; color: #eef4ff;
+  padding-bottom: 14px; border-bottom: 1px solid var(--rule-dark); }
+.pill { font-family: var(--font-display); font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--watch);
+  border: 2px solid var(--watch); border-radius: 6px; padding: 5px 9px; }
+.ph .hd .pill { font-size: 13px; }
+.you { align-self: flex-end; max-width: 86%; background: var(--signal); color: #fff; border-radius: 24px 24px 6px 24px; padding: 16px 20px; font-size: 23px; line-height: 1.38; }
+.todo { align-self: stretch; border: 2px dashed rgba(241,194,27,.7); border-radius: 20px; padding: 18px 20px; color: var(--sky); font-size: 21px; line-height: 1.42; }
+.todo b { display: block; color: var(--watch); font-weight: 600; margin-bottom: 8px; }
+.cmp { margin-top: auto; display: flex; align-items: center; gap: 12px; border: 1px solid var(--rule-dark); border-radius: 26px; padding: 14px 16px 14px 20px;
+  font-size: 21px; color: #7f9bd6; background: #111a33; }
+.cmp .tx { flex: 1; line-height: 1.35; }
+.cmp.typing .tx { color: #eef4ff; }
+.cmp .go { width: 40px; height: 40px; border-radius: 50%; background: #2d3a5c; flex: none; display: grid; place-items: center; color: #eef4ff; font-size: 22px; }
+.cmp.typing .go { background: var(--signal); }
+.caret { display: inline-block; width: 2px; height: 26px; background: #eef4ff; vertical-align: -5px; margin-left: 2px; }
+.termframe { position: absolute; left: 50px; top: 368px; width: 1260px; height: 344px; border-radius: 14px; background: #0b1014; border: 1px solid #2a3441;
+  box-shadow: 0 24px 70px rgba(0,0,0,.5); }
+/* The 16:9 zoom on the chat. */
+body.zoom { background: #0b1020; }
+.zm { position: absolute; left: 180px; right: 180px; top: 0; bottom: 0; justify-content: center; display: flex; flex-direction: column; gap: 34px; }
+.zm .you { font-size: 52px; border-radius: 40px 40px 10px 40px; padding: 26px 36px; max-width: 78%; }
+.zm .todo { font-size: 40px; border-radius: 34px; padding: 34px 40px; border-width: 3px; }
+.zm .todo b { margin-bottom: 14px; }
+.zm .dim { opacity: .38; }
+.zill { position: absolute; right: 120px; top: 70px; font-size: 18px; }

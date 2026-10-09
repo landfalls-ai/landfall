@@ -15,7 +15,7 @@ import { DiagnosisController } from './diagnosis.controller';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { DiagnosisLauncher } from './diagnosis-launcher';
 
-type TL = Array<{ seq: number; type: string }>;
+type TL = Array<{ seq: number; type: string; payload?: Record<string, unknown> }>;
 
 function buildController(timeline: TL, state: { status?: string } = {}) {
   const incidents = {
@@ -37,11 +37,32 @@ describe('DiagnosisController.diagnose — guardDemoGate', () => {
     const { controller, diagnosis } = buildController(timeline);
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1', undefined, {});
   });
 
   it('refuses a premature manual start on a demo incident with neither LocalStack nor an agent connected', async () => {
     const timeline: TL = [{ seq: 0, type: 'demo.marked' }];
+    const { controller, diagnosis } = buildController(timeline, { status: 'open' });
+
+    await expect(controller.diagnose('org', 'inc-1', req)).rejects.toThrow(ConflictException);
+    expect(diagnosis.launch).not.toHaveBeenCalled();
+  });
+
+  // specs/20261002-124029-practice-rooms: a Demo sandbox room is marked with the same
+  // event type and has no wizard. Its "Start investigation" button works like any room's.
+  it('allows a manual start in a Demo sandbox room, which has no dual-connection gate', async () => {
+    const timeline: TL = [
+      { seq: 0, type: 'incident.triggered' },
+      { seq: 2, type: 'demo.marked', payload: { synthetic: true, scenario: 'one-bad-value', practice: { runId: 'run-1' } } },
+    ];
+    const { controller, diagnosis } = buildController(timeline, { status: 'open' });
+
+    await controller.diagnose('org', 'inc-1', req);
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1', undefined, {});
+  });
+
+  it('still refuses a premature manual start on a guided demo whose marker carries a payload', async () => {
+    const timeline: TL = [{ seq: 0, type: 'demo.marked', payload: { synthetic: true, scenario: 'cloudfront-5xx' } }];
     const { controller, diagnosis } = buildController(timeline, { status: 'open' });
 
     await expect(controller.diagnose('org', 'inc-1', req)).rejects.toThrow(ConflictException);
@@ -53,7 +74,7 @@ describe('DiagnosisController.diagnose — guardDemoGate', () => {
     const { controller, diagnosis } = buildController(timeline, { status: 'archived' });
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1', undefined, {});
   });
 });
 
@@ -71,6 +92,17 @@ describe('DiagnosisController.diagnose — no controller-level "already running"
     const { controller, diagnosis } = buildController(timeline);
 
     await controller.diagnose('org', 'inc-1', req);
-    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1');
+    expect(diagnosis.launch).toHaveBeenCalledWith('org', 'inc-1', 'user-1', undefined, {});
+  });
+});
+
+// specs/20260921-101054-war-room-chat-context (FR-027, T048): the optional body.
+describe('DiagnosisController.diagnose — optional { focus } body', () => {
+  it('passes a body focus to the launcher, and an empty options object when the body carries none', async () => {
+    const { controller, diagnosis } = buildController([{ seq: 0, type: 'incident.triggered' }]);
+    await controller.diagnose('org', 'inc-1', req, { focus: 'the CDN origin' });
+    expect(diagnosis.launch).toHaveBeenLastCalledWith('org', 'inc-1', 'user-1', undefined, { focus: 'the CDN origin' });
+    await controller.diagnose('org', 'inc-1', req, {});
+    expect(diagnosis.launch).toHaveBeenLastCalledWith('org', 'inc-1', 'user-1', undefined, {});
   });
 });

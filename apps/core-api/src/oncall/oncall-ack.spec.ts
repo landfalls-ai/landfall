@@ -16,6 +16,7 @@ import type { CommsService } from '../comms/comms.service';
 import type { EdgeShareService } from '../edge/edge-share.service';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { IntegrationsService } from '../integrations/integrations.service';
+import type { ChatBridgeBindingService } from '../triggers/chat-bridge-binding.service';
 import { AckTicketService } from './ack-ticket.service';
 import { OnCallService } from './oncall.service';
 
@@ -116,6 +117,9 @@ function serviceOver(fake: ReturnType<typeof fakeIncidents>): OnCallService {
     undefined as unknown as EdgeShareService,
     ackTickets(),
     undefined as unknown as PrismaService,
+    // Landfall Edge US8: the chat-bridge index. Unused on the ack path, so an
+    // undefined here is honest — a stub would suggest this path touches it.
+    undefined as unknown as ChatBridgeBindingService,
   );
 }
 

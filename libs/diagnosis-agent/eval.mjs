@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildModel } from './src/model.mjs';
+import { modelConfigFromEnv } from './src/model-config-from-env.mjs';
 import { runScenario } from './src/scenario.mjs';
 import { recordingModel, replayModel } from './src/eval/cassette.mjs';
 import { assertOutcomes } from './src/eval/assertions.mjs';
@@ -20,7 +21,7 @@ if (mode === 'replay') {
   if (!existsSync(CASSETTE)) { console.error('no cassette — run `node eval.mjs record` first'); process.exit(2); }
   model = replayModel(JSON.parse(readFileSync(CASSETTE, 'utf8')));
 } else {
-  rec = recordingModel(buildModel());
+  rec = recordingModel(buildModel(modelConfigFromEnv()));
   model = rec;
 }
 

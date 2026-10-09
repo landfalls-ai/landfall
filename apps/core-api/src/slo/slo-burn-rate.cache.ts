@@ -12,12 +12,19 @@
 // contradicted FR-006/SC-004 and Constitution Principle III (stateless services;
 // durable/shared state lives in external stores).
 //
-// Redis is already a hard dependency of this app (`RedisIoAdapter` in main.ts
-// uses the same `AppConfigService.redisUrl`), so this adds no new infrastructure.
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import { Redis } from 'ioredis';
-import { AppConfigService } from '@landfall/config';
+// Pluggable-core T045: a plain get/set-with-TTL plus a single-flight lock, so
+// this consumes the `KeyValueStore` and `DistributedLock` ports rather than a
+// private ioredis client. The port's Redis implementations are fail-open in
+// exactly the shape this file already had — a failed read is a MISS, a failed
+// write is logged and the next tick recomputes — with one documented
+// difference in the tick lock: on a Redis outage `tryAcquire` resolves `null`
+// (skip the tick) where the private client used to "evaluate anyway". That
+// costs nothing in practice: during the same outage `set` cannot store the
+// result either, so the endpoint would have answered 404 regardless.
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { DISTRIBUTED_LOCK, KV_STORE, type DistributedLock, type KeyValueStore, type LockHandle } from '@landfall/kv';
 import type { BurnRateResult } from '@landfall/slo';
+import { errorMessage } from '../common/error-message';
 
 /** Keys are tenant-scoped so one tenant can never read another's result even if
  * an SLO id were guessed — the same isolation the DB layer enforces via RLS. */
@@ -37,59 +44,24 @@ export const BURN_RATE_TTL_SECONDS = 15 * 60;
 export const TICK_LOCK_TTL_MS = 4 * 60 * 1000;
 const TICK_LOCK_KEY = 'slo:evaluator:tick-lock';
 
-/** Compare-and-delete: only removes the lock if it still holds the token we set,
- * so a holder can never release a lock it no longer owns (e.g. after its own TTL
- * already expired and another instance acquired it). */
-const RELEASE_IF_OWNER_SCRIPT = `
-if redis.call("get", KEYS[1]) == ARGV[1] then
-  return redis.call("del", KEYS[1])
-else
-  return 0
-end
-`;
-
 @Injectable()
-export class SloBurnRateCache implements OnModuleDestroy {
+export class SloBurnRateCache {
   private readonly logger = new Logger(SloBurnRateCache.name);
-  private client?: Redis;
 
-  constructor(private readonly config: AppConfigService) {}
-
-  /**
-   * The connection is created on FIRST USE, not in the constructor.
-   *
-   * SloModule is part of AppModule, so every integration spec that boots the app
-   * would otherwise instantiate a Redis client — including the many specs that
-   * never touch an SLO. That leaves a handle open in each of them, and Jest exits
-   * non-zero when handles outlive the test run even though every suite passed.
-   * Lazily creating it means only code paths that actually read or write a
-   * burn-rate ever open a socket.
-   */
-  private get redis(): Redis {
-    if (!this.client) {
-      this.client = new Redis(this.config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
-      this.client.on('error', (e) => this.logger.warn(`SLO cache redis error: ${e.message}`));
-    }
-    return this.client;
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    if (!this.client) return; // never used — nothing to close
-    try {
-      await this.client.quit();
-    } catch {
-      /* shutting down anyway */
-    }
-  }
+  constructor(
+    @Inject(KV_STORE) private readonly kv: KeyValueStore,
+    @Inject(DISTRIBUTED_LOCK) private readonly lock: DistributedLock,
+  ) {}
 
   async set(tenantId: string, sloId: string, result: BurnRateResult): Promise<void> {
     try {
-      await this.redis.set(key(tenantId, sloId), JSON.stringify(result), 'EX', BURN_RATE_TTL_SECONDS);
+      await this.kv.set(key(tenantId, sloId), JSON.stringify(result), BURN_RATE_TTL_SECONDS * 1000);
     } catch (e) {
       // A failed cache write must not abort the evaluation tick — the next tick
-      // recomputes the same answer anyway.
+      // recomputes the same answer anyway. (The port's Redis implementation
+      // already resolves on a backend error; this guards any implementation.)
       this.logger.warn(
-        `burn-rate cache write failed for ${sloId}: ${e instanceof Error ? e.message : String(e)}`,
+        `burn-rate cache write failed for ${sloId}: ${errorMessage(e)}`,
       );
     }
   }
@@ -107,10 +79,10 @@ export class SloBurnRateCache implements OnModuleDestroy {
   async get(tenantId: string, sloId: string): Promise<BurnRateResult | undefined> {
     let raw: string | null;
     try {
-      raw = await this.redis.get(key(tenantId, sloId));
+      raw = await this.kv.get(key(tenantId, sloId));
     } catch (e) {
       this.logger.warn(
-        `burn-rate cache read failed for ${sloId}, treating as miss: ${e instanceof Error ? e.message : String(e)}`,
+        `burn-rate cache read failed for ${sloId}, treating as miss: ${errorMessage(e)}`,
       );
       return undefined;
     }
@@ -131,37 +103,21 @@ export class SloBurnRateCache implements OnModuleDestroy {
    * provider APIs by the replica count (and by the tenant/SLO count) for results
    * that are identical by construction.
    *
-   * Returns a unique token if this instance acquired the tick (pass it to
+   * Returns a lock handle if this instance acquired the tick (pass it to
    * `releaseTick` when the tick finishes), or `null` if another instance holds
-   * it. Best-effort by design: if Redis is unreachable we return a token and
-   * evaluate anyway, because degrading to duplicated reads is strictly better
-   * than silently never evaluating.
+   * it — or the lock backend is unavailable (see the header for why that is
+   * harmless here).
    */
-  async acquireTick(): Promise<string | null> {
-    const token = `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-    try {
-      const res = await this.redis.set(TICK_LOCK_KEY, token, 'PX', TICK_LOCK_TTL_MS, 'NX');
-      return res === 'OK' ? token : null;
-    } catch (e) {
-      this.logger.warn(
-        `tick lock unavailable, evaluating anyway: ${e instanceof Error ? e.message : String(e)}`,
-      );
-      return token;
-    }
+  acquireTick(): Promise<LockHandle | null> {
+    return this.lock.tryAcquire(TICK_LOCK_KEY, TICK_LOCK_TTL_MS);
   }
 
   /**
    * Releases a tick lock held by this instance as soon as its tick finishes, so
    * the next tick (5 min later) is never blocked waiting out the TTL. Owner-
-   * checked so an instance can never release a lock it no longer holds.
+   * checked by the port so an instance can never release a lock it no longer holds.
    */
-  async releaseTick(token: string): Promise<void> {
-    try {
-      await this.redis.eval(RELEASE_IF_OWNER_SCRIPT, 1, TICK_LOCK_KEY, token);
-    } catch (e) {
-      this.logger.warn(
-        `failed to release tick lock (will expire via TTL): ${e instanceof Error ? e.message : String(e)}`,
-      );
-    }
+  releaseTick(handle: LockHandle): Promise<void> {
+    return this.lock.release(handle);
   }
 }

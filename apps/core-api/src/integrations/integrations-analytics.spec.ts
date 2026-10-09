@@ -11,6 +11,22 @@
 // network is ever touched.
 import { IntegrationsService } from './integrations.service';
 
+// specs/335-mock-adapter-registry-decision (senior design review M11): this
+// file was MISSED by the story's own consumer enumeration — it constructs a
+// real `IntegrationsService` and calls `configure('landfall', 'mock', ...)`
+// five times below, which fails "unknown integration \"mock\"" the moment
+// `mock` is gated behind an opt-in flag (the shape of every real deployment
+// and, without this, of CI too). Opts in exactly the way
+// `marketplace.integration-spec.ts` already does for `LANDFALL_FAKE_SOURCE`.
+const previousMockFlag = process.env.LANDFALL_MOCK_PROVIDER;
+beforeAll(() => {
+  process.env.LANDFALL_MOCK_PROVIDER = '1';
+});
+afterAll(() => {
+  if (previousMockFlag === undefined) delete process.env.LANDFALL_MOCK_PROVIDER;
+  else process.env.LANDFALL_MOCK_PROVIDER = previousMockFlag;
+});
+
 interface Captured {
   userId: string | null;
   event: string;

@@ -5,45 +5,32 @@
 // Owns, by role (BACKGROUND_ROLES): the diagnosis run queue (US1), the outbox
 // relay tick, and the scheduled sweeps (US4). A plain HTTP listener exists
 // only for /health/live + /health/ready.
+//
+// The shared boot sequence (telemetry under its own service name, structured
+// logger, the realtime EMITTER binding on the shared Redis client — design-
+// review F5: this process appends timeline events but hosts no Socket.IO
+// server, and RealtimePublisher silently no-ops unbound) lives in
+// bootstrap/bootstrap-entrypoint.ts (pluggable-core T057).
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import { Redis } from 'ioredis';
-import { Emitter } from '@socket.io/redis-emitter';
-import type { Namespace } from 'socket.io';
-import { createLogger, initTelemetry } from '@landfall/observability';
-import { AppConfigService } from '@landfall/config';
-import { RealtimePublisher } from './realtime/realtime.publisher';
+import { bootstrapEntrypoint } from './bootstrap/bootstrap-entrypoint';
 import { WorkerAppModule } from './worker/worker-app.module';
 
 async function bootstrap(): Promise<void> {
-  // FR-014 observability parity (analyze finding C2): the worker traces and
-  // logs under its own service name, exactly as core-api's main.ts does.
-  initTelemetry('background-worker');
-  const app = await NestFactory.create(WorkerAppModule, {
-    logger: createLogger('background-worker'),
+  const { app, port } = await bootstrapEntrypoint({
+    serviceName: 'background-worker',
+    module: WorkerAppModule,
+    // 3011: this entrypoint's own default. The shared schema deliberately
+    // supplies no PORT default (each entrypoint keeps its own literal — see
+    // config.schema.ts's PORT comment).
+    defaultPort: 3011,
+    realtime: 'publisher',
   });
-
-  const config = app.get(AppConfigService);
-
-  // design-review F5: this process appends timeline events (every diagnosis
-  // step) but hosts no Socket.IO server, and RealtimePublisher silently
-  // no-ops unbound — bind the Redis EMITTER so worker-side appends reach the
-  // war rooms live. `.of('/realtime')` is load-bearing (the namespace lesson
-  // cxi-grpc-server.main.ts recorded from a real failing integration test).
-  const redisClient = new Redis(config.redisUrl, { lazyConnect: true });
-  await redisClient.connect();
-  const emitter = new Emitter(redisClient).of('/realtime');
-  app.get(RealtimePublisher).bind(emitter as unknown as Namespace);
 
   // Same shutdown discipline as core-api (issue #160): without this, every
   // OnModuleDestroy — the NATS drain, Prisma disconnect — is dead code on a
   // rolling deploy.
   app.enableShutdownHooks();
 
-  // 3011: this entrypoint's own historical-default-to-be. The shared schema
-  // deliberately supplies no PORT default (each entrypoint keeps its own
-  // literal — see config.schema.ts's PORT comment).
-  const port = config.port ?? 3011;
   await app.listen(port);
 }
 

@@ -46,6 +46,9 @@ on the same scenario. **The local default model is now `qwen3-coder:30b`**, not 
    locally earlier this session).
 7. The `landfall-cli` binary resolvable (it's a git-pinned devDependency of `core-api`,
    `apps/core-api/package.json:65`) — required for the multi-investigator check (R4).
+   **Updated 2026-09-03:** that devDependency (the deleted Node CLI) is gone; the harness now
+   resolves the Go `landfall` binary from `LANDFALL_BIN` or `PATH` (`brew install
+   landfalls-ai/landfall/landfall`, or a build of `external/landfall-cli`).
 
 ## Bootstrap (done once per harness session, by the harness itself — `bootstrap.ts`)
 
@@ -70,6 +73,36 @@ pnpm nx run diagnosis-agent:local-harness -- --scenario=db-pool-exhaustion
 # List available scenarios:
 pnpm nx run diagnosis-agent:local-harness -- --list-scenarios
 ```
+
+## Running against the fake source (no vendor account)
+
+Feature `20260906-204144-data-source-sdk` (US6, FR-024) adds a registered fake telemetry
+source that declares both `metrics` and `logs`, so the discovery, query, widget and
+joining-agent paths can be exercised end to end with no AWS or vendor credentials configured.
+Two switches, one on each side:
+
+- **core-api**: start it with `LANDFALL_FAKE_SOURCE=1`. That registers the `fake` integration
+  adapter (no secrets) the same way the Buzz adapter is dev-gated; without it the wizard has
+  no `fake` card and the harness's bootstrap step below fails fast.
+- **the harness**: pass `--with-fake-source`. Bootstrap then configures a `fake` connection
+  through the ordinary `POST .../integrations/fake/configure` route, and the run adds the
+  `checks/sdk.ts` block.
+
+```bash
+# terminal 1
+LANDFALL_FAKE_SOURCE=1 PORT=3002 pnpm nx serve core-api
+
+# terminal 2
+pnpm nx run diagnosis-agent:local-harness -- --scenario=cloudfront-5xx --with-fake-source
+```
+
+Expected in the report: `discover_metrics` and `discover_log_groups` reach both `cloudwatch`
+and `fake`; a chart widget is built from `fake` via its `toSeries` adapter and a log widget
+via `toEntries`; the spawned `landfall serve` investigator lists `fake` in
+`get_signal_catalog` and reads from it with `query_signals`; the `sdk` check is green. The
+flag is additive: every existing check still runs against LocalStack's `cloudwatch`
+exactly as before. Full verification steps for the feature:
+`specs/20260906-204144-data-source-sdk/quickstart.md`.
 
 ## What happens
 

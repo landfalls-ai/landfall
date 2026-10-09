@@ -2,7 +2,7 @@
 
 **Feature Branch**: `autopilot/slot-1` (spec authored unattended by the autopilot planning agent; implementation branch to be cut from this spec)
 **Created**: 2026-08-02
-**Status**: Specified — not implemented
+**Status**: Implemented and merged (PR #182 — rolled-up incident-metrics projection + paginated incident listing). The "not implemented" this line used to carry was stale; corrected 2026-09-05.
 **Input**: GitHub issue [#122](https://github.com/pickjonathan/landfall/issues/122) — "Scale hardening — rolled-up projections for org metrics and incident listing", filed from `specs/NEXT-SPEC.md` follow-up #6, `priority:p1`, `validated:accepted`. Flagged as a risk when 019b shipped: `getOrgMetrics` folds every incident's full timeline on every call, and incident listing returns all tenant incidents unpaginated. Both are full-tenant scans that degrade with event count and get more expensive to fix once the projections are load-bearing.
 
 ## Why now

@@ -26,17 +26,10 @@
 // error propagates, because a fallback that swallowed real failures would
 // reintroduce exactly the silent breakage this exists to fix.
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
+import { isUndefinedFunction } from '../postgres-errors';
 
-/** Postgres `undefined_function` — the resolver has not been migrated in. */
-const UNDEFINED_FUNCTION = '42883';
 
-function isUndefinedFunction(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.meta as { code?: string } | undefined)?.code === UNDEFINED_FUNCTION
-  );
-}
 
 /** The organization a presented ingest secret belongs to. */
 export interface ResolvedIngestOrg {
@@ -118,6 +111,33 @@ export async function resolveOrgByAlertmanagerSecretHash(
     if (!isUndefinedFunction(error)) throw error;
     const org = await prisma.organization.findFirst({
       where: { alertmanagerWebhookSecretHash: secretHash },
+      select: { id: true, slug: true },
+    });
+    return org ?? undefined;
+  }
+}
+
+/**
+ * Resolves a Buzz workflow webhook shared secret's sha256 hash to its owning organization, from
+ * OUTSIDE any tenant scope (20260905-104436-buzz-acp-integration, FR-019/FR-020 — mirrors
+ * {@link resolveOrgByOpsgenieSecretHash} exactly, migration 0056). Returns `undefined` for an
+ * unknown hash, so the caller keeps answering its uniform refusal — byte-identical to a missing
+ * header's, and must stay so.
+ */
+export async function resolveOrgByBuzzSecretHash(
+  prisma: PrismaClient,
+  secretHash: string,
+): Promise<ResolvedIngestOrg | undefined> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ id: string; slug: string }>>`
+      SELECT id, slug FROM landfall_resolve_org_by_buzz_secret(${secretHash})
+    `;
+    const row = rows[0];
+    return row ? { id: row.id, slug: row.slug } : undefined;
+  } catch (error) {
+    if (!isUndefinedFunction(error)) throw error;
+    const org = await prisma.organization.findFirst({
+      where: { buzzWebhookSecretHash: secretHash },
       select: { id: true, slug: true },
     });
     return org ?? undefined;

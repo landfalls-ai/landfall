@@ -1,13 +1,25 @@
 // edge-live-investigation.integration-spec.ts — feature 021 GATE. The killer-
-// feature loop, end to end, with the REAL bridge binary:
+// feature loop, end to end, across two app replicas:
 //
-//   Two `landfall serve` processes (the actual stdio MCP server Claude Code/Codex
-//   would talk to) join ONE war room via two magic links — one process per app
-//   REPLICA (A and B, sharing Postgres + Redis). Each posts a finding through its
-//   MCP tools; each pulls the other's via get_updates (durable cursor); and a
-//   socket.io "main window" client subscribed on replica B receives BOTH findings
-//   live (cross-instance fan-out) — the main incident window updates when anyone's
-//   edge agent finds something.
+//   Two edge agents join ONE war room via two magic links — one per app REPLICA
+//   (A and B, sharing Postgres + Redis). Each posts a finding through the edge
+//   contribution route; each pulls the other's through the cursor read
+//   (`?sinceSeq=`, the `get_updates` path); and a socket.io "main window" client
+//   subscribed on replica B receives BOTH findings live (cross-instance fan-out)
+//   — the main incident window updates when anyone's edge agent finds something.
+//
+// NO CLI PROCESS ANY MORE (2026-09-03). This case used to spawn two REAL
+// `landfall serve` binaries over stdio MCP (`mcp-bridge.ts`, deleted) and drive
+// `get_brief`/`post_finding`/`get_updates` through them. That binary was the
+// pre-rewrite NODE CLI pinned at `landfall-cli#v0.1.1`; the CLI has been Go since
+// v0.6.0, the Node implementation was deleted upstream, and the pin never learned
+// the short `/j/<code>` share link (`893d76c9`), so it refused every join and this
+// case sat `it.skip`ped. The tools are thin wrappers over the routes `edge-join.ts`
+// now hits directly (join → `POST …/edge/join`, post_finding → `POST
+// …/edge/contributions`, get_updates → `GET …/events?sinceSeq=`), so the
+// PROPERTY — two replicas, one timeline, a live main window — is asserted on the
+// routes themselves. The MCP tool surface (the old `tools/list` assertion) is the
+// Go CLI repo's own tests' job now.
 //
 // Also gates the magic-link security contract: a join ticket is single-use
 // (second redeem → 410) and the redeemed edge session token is scoped to its ONE
@@ -16,27 +28,24 @@ import request from 'supertest';
 import { io, type Socket } from 'socket.io-client';
 import { startRealtimeStack, type RealtimeStack } from './bootstrap';
 import { onboardUser } from './flows';
-import { baseUrlOf, McpProcess } from './mcp-bridge';
+import { contribute, edgeTimeline, headSeq, joinEdgeAgent } from './edge-join';
 
-describe('edge live investigation (feature 021) — two live warroom MCP instances', () => {
+describe('edge live investigation (feature 021) — two live edge agents, two replicas', () => {
   jest.setTimeout(300_000);
 
   let stack: RealtimeStack;
-  let urlA: string;
   let urlB: string;
   let token: string;
   const slug = 'live-edge-org';
   let incidentId: string;
-  let bridgeA: McpProcess | undefined;
-  let bridgeB: McpProcess | undefined;
   let mainWindow: Socket | undefined;
 
   const serverA = () => stack.appA.getHttpServer();
+  const serverB = () => stack.appB.getHttpServer();
   const shareBase = () => `/o/${slug}/incidents/${incidentId}/edge`;
 
   beforeAll(async () => {
     stack = await startRealtimeStack();
-    urlA = baseUrlOf(stack.appA);
     urlB = stack.urlB;
 
     token = await onboardUser(stack.appA, 'edge-live-owner@example.com');
@@ -55,8 +64,6 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
 
   afterAll(async () => {
     mainWindow?.disconnect();
-    await bridgeA?.stop();
-    await bridgeB?.stop();
     await stack?.stop();
   });
 
@@ -93,50 +100,59 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
     mainWindow.on('connect', () => mainWindow!.emit('incident.subscribe', { incidentId }));
     await snapshot;
 
-    // ---- two magic links, two REAL bridges — one per replica ----------------
-    const linkA = await mintShareLink();
-    const linkB = await mintShareLink();
-    expect(linkA.shareUrl).toContain(`/o/${slug}/incidents/${incidentId}/agent?ticket=`);
-    expect(linkA.instructions).toContain('join_war_room');
+    // ---- the share link's shape, asserted once before any join --------------
+    // ⚠️ THE SHORT OPAQUE FORM, AND ITS OPACITY IS THE ASSERTION (T216).
+    // `893d76c9` replaced `/o/<slug>/incidents/<id>/agent?ticket=<jwt>` with
+    // `<base>/j/<code>` precisely so the URL a human pastes into a chat carries
+    // no incident data and no credential material in its own text. Asserting
+    // only "it contains /j/" would keep passing if the slug and incident id came
+    // back; so the ABSENCES are asserted too, which is what the change was for.
+    const probe = await mintShareLink();
+    const probe2 = await mintShareLink();
+    expect(probe.shareUrl).toContain('/j/');
+    expect(probe.shareUrl).not.toContain(slug);
+    expect(probe.shareUrl).not.toContain(incidentId);
+    expect(probe.shareUrl).not.toContain('ticket=');
+    // Two mints are two distinct single-use codes, never one reused.
+    expect(probe.shareUrl).not.toBe(probe2.shareUrl);
+    expect(probe.instructions).toContain('join_war_room');
     // Fixed-template instructions never embed user-controlled text (injection-safe).
-    expect(linkA.instructions).not.toContain('CloudFront');
+    expect(probe.instructions).not.toContain('CloudFront');
 
-    [bridgeA, bridgeB] = await Promise.all([
-      McpProcess.start({
-        LANDFALL_LINK: linkA.shareUrl,
-        LANDFALL_BASE_URL: urlA,
-        LANDFALL_AGENT_LABEL: 'Claude Code',
-      }),
-      McpProcess.start({
-        LANDFALL_LINK: linkB.shareUrl,
-        LANDFALL_BASE_URL: urlB,
-        LANDFALL_AGENT_LABEL: 'Codex',
-      }),
+    // ---- two magic links, two edge agents — one per replica -----------------
+    // Both links are minted on A (a member's web session lives there); the
+    // second is redeemed AND joined on B, which is the cross-replica claim: the
+    // short-link store and the session secret are shared, not per-process.
+    const [agentA, agentB] = await Promise.all([
+      joinEdgeAgent(serverA(), { slug, incidentId, memberToken: token, label: 'Claude Code' }),
+      joinEdgeAgent(serverA(), { slug, incidentId, memberToken: token, label: 'Codex', joinServer: serverB() }),
     ]);
+    expect(agentA.agentInstanceId).not.toBe(agentB.agentInstanceId);
 
-    // Both instances expose the live-investigation tool surface.
-    const toolsRes = await bridgeA.request('tools/list', {});
-    const names = ((toolsRes['result'] as { tools: Array<{ name: string }> }).tools).map((t) => t.name);
-    expect(names).toEqual(
-      expect.arrayContaining(['join_war_room', 'get_updates', 'get_brief', 'post_finding', 'propose_action']),
-    );
+    // A anchors its cursor (`get_brief`), then B publishes a finding through
+    // the contribution route on the OTHER replica.
+    const cursorA = headSeq(await edgeTimeline(serverA(), slug, incidentId, agentA));
+    await contribute(serverB(), slug, incidentId, agentB, 'finding', { text: 'origin pool unhealthy behind CloudFront' });
 
-    // A anchors its cursor, then B publishes a finding through its agent tools.
-    await bridgeA.call('get_brief');
-    await bridgeB.call('post_finding', { text: 'origin pool unhealthy behind CloudFront' });
-
-    // A pulls updates → sees B's finding (posted on the OTHER replica).
-    const updatesA = await bridgeA.call('get_updates');
-    expect(updatesA).toContain('edge.finding');
-    expect(updatesA).toContain('origin pool unhealthy behind CloudFront');
-    expect(updatesA).toContain('Codex');
+    // A pulls updates → sees B's finding (posted on the OTHER replica),
+    // attributed to B's label.
+    const updatesA = await edgeTimeline(serverA(), slug, incidentId, agentA, { sinceSeq: cursorA });
+    const findingFromB = updatesA.find((e) => e.type === 'edge.finding');
+    expect(findingFromB).toBeDefined();
+    expect((findingFromB!.payload as { text?: string }).text).toBe('origin pool unhealthy behind CloudFront');
+    expect((findingFromB!.payload as { edgeAgentLabel?: string }).edgeAgentLabel).toBe('Codex');
+    expect((findingFromB!.payload as { agentInstanceId?: string }).agentInstanceId).toBe(agentB.agentInstanceId);
 
     // A answers with its own finding; B pulls → sees A's.
-    await bridgeB.call('get_brief');
-    await bridgeA.call('post_finding', { text: 'rollback of deploy 4821 fixes staging' });
-    const updatesB = await bridgeB.call('get_updates');
-    expect(updatesB).toContain('rollback of deploy 4821 fixes staging');
-    expect(updatesB).toContain('Claude Code');
+    const cursorB = headSeq(await edgeTimeline(serverB(), slug, incidentId, agentB));
+    await contribute(serverA(), slug, incidentId, agentA, 'finding', { text: 'rollback of deploy 4821 fixes staging' });
+    const updatesB = await edgeTimeline(serverB(), slug, incidentId, agentB, { sinceSeq: cursorB });
+    const findingFromA = updatesB.find((e) => e.type === 'edge.finding');
+    expect(findingFromA).toBeDefined();
+    expect((findingFromA!.payload as { text?: string }).text).toBe('rollback of deploy 4821 fixes staging');
+    expect((findingFromA!.payload as { edgeAgentLabel?: string }).edgeAgentLabel).toBe('Claude Code');
+    // The cursor read is a DELTA: B's own earlier finding is behind its cursor.
+    expect(findingTexts(updatesB)).not.toContain('origin pool unhealthy behind CloudFront');
 
     // The main window received BOTH findings live over the websocket.
     await waitFor(
@@ -158,19 +174,30 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
     expect(labels).toEqual(expect.arrayContaining(['Claude Code', 'Codex']));
   });
 
-  it('join tickets are single-use: a second redeem of the same ticket → 410', async () => {
+  it('join links are single-use: a second redeem of the same code → 410', async () => {
+    // ⚠️ THE CODE, NOT A `?ticket=` QUERY PARAM (repaired 2026-09-01, T216).
+    // `893d76c9` (on `dev`) moved `shareUrl` to a short opaque `<base>/j/<code>`
+    // and redemption to `POST /j/<code>/redeem`. This file still parsed
+    // `?ticket=`, got `null`, and every case died on `400 ticket required` —
+    // unnoticed because integration is workflow_dispatch-only.
+    //
+    // The PROPERTY is unchanged and is still the point: one join, one session.
+    // `redeemShortLink` resolves the code and then runs the identical ticket
+    // verification, and an already-used code reports the same 410 the long link
+    // did (`edge-share.service.ts`'s own "matching the long-link path's error
+    // contract").
     const { shareUrl } = await mintShareLink();
-    const ticket = new URL(shareUrl).searchParams.get('ticket')!;
-    const first = await request(serverA()).post(`${shareBase()}/redeem`).send({ ticket }).expect(201);
+    const code = shareUrl.split('/j/')[1];
+    const first = await request(serverA()).post(`/j/${code}/redeem`).send({}).expect(201);
     expect(typeof first.body.token).toBe('string');
     expect(first.body.incidentId).toBe(incidentId);
-    await request(serverA()).post(`${shareBase()}/redeem`).send({ ticket }).expect(410);
+    await request(serverA()).post(`/j/${code}/redeem`).send({}).expect(410);
   });
 
   it('an edge session token is scoped to its ONE incident (default-deny elsewhere)', async () => {
     const { shareUrl } = await mintShareLink();
-    const ticket = new URL(shareUrl).searchParams.get('ticket')!;
-    const redeemed = await request(serverA()).post(`${shareBase()}/redeem`).send({ ticket }).expect(201);
+    const code = shareUrl.split('/j/')[1];
+    const redeemed = await request(serverA()).post(`/j/${code}/redeem`).send({}).expect(201);
     const edgeToken = redeemed.body.token as string;
 
     // Works on its own incident…
@@ -197,17 +224,26 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
       .set('Authorization', `Bearer ${edgeToken}`)
       .expect(401);
 
-    // An unredeemed ticket is NOT a session credential (fail closed).
+    // An UNREDEEMED JOIN LINK is NOT a session credential (fail closed).
+    //
+    // ⚠️ RESTATED AGAINST THE CODE, AND THE PROPERTY IS THE SAME ONE (T216).
+    // This asserted that the raw ticket JWT out of `?ticket=` was refused as a
+    // bearer. Since `893d76c9` nothing hands a caller a raw ticket at all — the
+    // JWT lives only in the short-link store — so the reachable form of "the
+    // thing you were given to JOIN with is not a thing you can AUTHENTICATE
+    // with" is the code. Weaker in one way (the JWT is no longer testable from
+    // outside) and stronger in another (the code is now the only credential-
+    // shaped string a human ever holds, so it is the one somebody would try).
     const { shareUrl: freshUrl } = await mintShareLink();
-    const freshTicket = new URL(freshUrl).searchParams.get('ticket')!;
+    const freshCode = freshUrl.split('/j/')[1];
     await request(serverA())
       .get(`/o/${slug}/incidents/${incidentId}/events`)
-      .set('Authorization', `Bearer ${freshTicket}`)
+      .set('Authorization', `Bearer ${freshCode}`)
       .expect(401);
   });
 });
 
-function findingTexts(events: Array<{ type: string; payload?: Record<string, unknown> }>): string[] {
+function findingTexts(events: Array<{ type?: string; payload?: Record<string, unknown> }>): string[] {
   return events
     .filter((e) => e.type === 'edge.finding')
     .map((e) => String((e.payload as { text?: unknown } | undefined)?.text ?? ''));

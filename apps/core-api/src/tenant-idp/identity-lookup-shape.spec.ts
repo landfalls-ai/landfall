@@ -178,9 +178,21 @@ describe('identity lookup shape (feature 043, INV-1)', () => {
     }
   });
 
-  it('does not supply safe-fetch’s test-only classifier seam from production code', () => {
+  it('does not supply safe-fetch’s test-only classifier seam from production code, EXCEPT the reviewed dev/CI exemption composition', () => {
+    // specs/106-url-ssrf-boundary (R6) legitimized a SECOND, non-test caller of
+    // this seam: `devExemptAddressPolicy`/`devExemptHostnamePolicy`
+    // (`@landfall/net-policy`), composed by production code specifically to
+    // widen loopback/private/CGNAT/unique-local ONLY outside production
+    // (never the raw ad-hoc classifier a hostile-server TEST supplies). A line
+    // supplying the override is allowed ONLY when its value is exactly one of
+    // those two named functions — never an inline arbitrary
+    // `(address) => ({allowed: true})`-shaped bypass, which this still catches.
+    const REVIEWED_EXEMPTION = /classify(?:Address|Hostname)Override\s*:.*devExempt(?:Address|Hostname)Policy\(/;
+    const OVERRIDE_LINE = /classify(?:Address|Hostname)Override\s*:/;
     const offenders = sources
-      .filter(({ text }) => /classify(Address|Hostname)Override\s*:/.test(text))
+      .filter(({ text }) =>
+        text.split('\n').some((line) => OVERRIDE_LINE.test(line) && !REVIEWED_EXEMPTION.test(line)),
+      )
       .map(({ path }) => relative(process.cwd(), path))
       // The declaration site itself is expected.
       .filter((p) => !p.endsWith('safe-fetch.ts'));

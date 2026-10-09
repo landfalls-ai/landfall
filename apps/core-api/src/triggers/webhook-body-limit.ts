@@ -27,6 +27,20 @@ import type { IncomingMessage } from 'node:http';
 const JSON_CONTENT_TYPE = /^application\/json\s*(?:;|$)/i;
 
 /**
+ * `application/x-www-form-urlencoded`, with or without parameters.
+ *
+ * WHY A SECOND CONTENT TYPE EXISTS HERE AT ALL (Landfall Edge US8/T199). Every
+ * public webhook route before this one posted JSON, so
+ * {@link jsonWebhookRequestMatcher} was the whole story. Slack's INTERACTIVITY
+ * deliveries do not: they are form-encoded, with the entire event as a JSON
+ * string in a single `payload` field. A JSON-only matcher does not claim them,
+ * so a Slack delivery would fall through to the global 12 MB parser — the exact
+ * defect issue #855 found on the Opsgenie route, arriving again by a different
+ * door.
+ */
+const FORM_CONTENT_TYPE = /^application\/x-www-form-urlencoded\s*(?:;|$)/i;
+
+/**
  * Builds a `body-parser` `type` predicate matching a JSON POST to `path`.
  *
  * THE CONTENT-TYPE TEST IS DELIBERATE, NOT INCIDENTAL. A delivery that is not
@@ -43,6 +57,34 @@ const JSON_CONTENT_TYPE = /^application\/json\s*(?:;|$)/i;
 export function jsonWebhookRequestMatcher(
   path: RegExp,
 ): (request: IncomingMessage) => boolean {
+  return matcherFor(path, JSON_CONTENT_TYPE);
+}
+
+/**
+ * Builds a `body-parser` `type` predicate matching a FORM-ENCODED POST to
+ * `path` (Landfall Edge US8/T199) — {@link jsonWebhookRequestMatcher}'s sibling,
+ * differing in exactly one thing: which content type it claims.
+ *
+ * ⚠️ THE PARSER THIS FEEDS MUST PRESERVE `req.rawBody`, AND THAT IS NOT AN
+ * ASSUMPTION — it is checked. Slack's v0 signature is computed over the exact
+ * request bytes, so a re-serialized form body fails every signature and the
+ * route would refuse every genuine delivery while looking, from the outside,
+ * like a signing-secret problem. Nest's `rawBody: true` installs a `verify` hook
+ * on the parsers it registers, INCLUDING the ones registered through
+ * `app.useBodyParser(...)`, so the bytes survive. `slack-body-limit.spec.ts`
+ * and the inbound integration spec both assert it against a real request rather
+ * than trusting this paragraph.
+ */
+export function formWebhookRequestMatcher(
+  path: RegExp,
+): (request: IncomingMessage) => boolean {
+  return matcherFor(path, FORM_CONTENT_TYPE);
+}
+
+function matcherFor(
+  path: RegExp,
+  contentTypePattern: RegExp,
+): (request: IncomingMessage) => boolean {
   return (request: IncomingMessage): boolean => {
     if (request.method !== 'POST') {
       return false;
@@ -53,6 +95,6 @@ export function jsonWebhookRequestMatcher(
       return false;
     }
     const contentType = request.headers?.['content-type'];
-    return typeof contentType === 'string' && JSON_CONTENT_TYPE.test(contentType);
+    return typeof contentType === 'string' && contentTypePattern.test(contentType);
   };
 }

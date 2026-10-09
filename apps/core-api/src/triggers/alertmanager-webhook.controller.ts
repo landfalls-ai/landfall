@@ -52,17 +52,21 @@ import {
   type AlertmanagerWebhookRequest,
 } from './alertmanager-webhook.guard';
 import { normalizeAlertmanager } from './normalize';
+import {
+  ALERTMANAGER_SCHEMA_VERSION as PROVIDER_SCHEMA_VERSION,
+  alertmanagerExternalRef,
+} from './providers/alertmanager.provider';
 import { TriggersService } from './triggers.service';
 
 /** Alertmanager's own payload schema version this feature speaks. Anything else is accepted and
  * ignored rather than 4xx'd (data-model.md's `AlertmanagerWebhookPayload`). */
-export const ALERTMANAGER_SCHEMA_VERSION = '4';
+export const ALERTMANAGER_SCHEMA_VERSION = PROVIDER_SCHEMA_VERSION;
 
 /** The body of every authenticated response. `incidentId`/`workspaceUrl` are present only for
  * the outcomes that name a room — safe to return, since the caller already proved it holds this
  * organization's own webhook secret. */
 export interface AlertmanagerIngestResponse {
-  outcome: 'opened' | 'attached' | 'ignored';
+  outcome: 'opened' | 'attached' | 'ignored' | 'suppressed';
   incidentId?: string;
   workspaceUrl?: string;
 }
@@ -149,20 +153,10 @@ export class AlertmanagerWebhookController {
       return IGNORED;
     }
 
-    const externalURL = typeof payload['externalURL'] === 'string' ? payload['externalURL'] : undefined;
-    const externalRef: ExternalTriggerRef = {
-      system: 'alertmanager',
-      // The ATTACH identity — stable across every repeat notification for this still-firing
-      // group (data-model.md's decision).
-      id: groupKey,
-      // The REPLAY identity — distinct from the attach id for the same reason PagerDuty's
-      // incident-id/event-id pair are (pagerduty.service.ts's own header comment). Alertmanager's
-      // payload carries no per-delivery id of its own, so this is derived from the group key plus
-      // the batch's own alert count/labels — stable across an IDENTICAL redelivery, distinct
-      // across genuinely different notifications for the same group.
-      deliveryId: `${groupKey}:${deliveryFingerprint(payload)}`,
-      ...(externalURL ? { url: externalURL } : {}),
-    };
+    // The attach identity (`groupKey`) and the replay identity (group key plus the batch's own
+    // fingerprint) — one function, `providers/alertmanager.provider.ts`'s, shared with the
+    // generic route so the two URLs can never disagree about what a repeat notification is.
+    const externalRef: ExternalTriggerRef = alertmanagerExternalRef(payload, groupKey);
 
     try {
       const result = await this.triggers.ingestAlertmanager(normalized, org, groupKey, externalRef);
@@ -178,22 +172,6 @@ export class AlertmanagerWebhookController {
       throw new ServiceUnavailableException({ error: 'unavailable' });
     }
   }
-}
-
-/**
- * A stable-per-delivery fingerprint distinguishing one Alertmanager notification batch from
- * another for the SAME group — the replay identity `externalRef.deliveryId` needs, alongside the
- * `id`/attach identity. Alertmanager's own payload has no dedicated delivery id (unlike GitHub's
- * `X-GitHub-Delivery` header or PagerDuty's event id), so this is derived from what a repeat
- * notification for an UNCHANGED alert set will reproduce byte-for-byte: the count of alerts in
- * this batch plus the first alert's own fingerprint (Alertmanager's own per-alert identity).
- * Not cryptographic and not required to be — this field is a replay hint, not a security boundary.
- */
-function deliveryFingerprint(payload: Record<string, unknown>): string {
-  const alerts = Array.isArray(payload['alerts']) ? (payload['alerts'] as unknown[]) : [];
-  const first = asRecord(alerts[0]);
-  const fingerprint = typeof first['fingerprint'] === 'string' ? first['fingerprint'] : 'none';
-  return `${alerts.length}-${fingerprint}`;
 }
 
 /** A body-derived value, made safe to concatenate into a log line — same discipline

@@ -1,3 +1,6 @@
+// 20260903-223324 (suggest-only remediation): `remediation.approved` is no longer
+// produced — Landfall never approves a remediation. This assertion is kept for
+// harness runs replayed from older timelines; on new runs it holds vacuously.
 // a1-corroboration-gate.ts — FR-008: no `remediation.approved` event whose
 // proposal cites a causal-class hypothesis may exist unless that claim is
 // ADMITTED per the room's real policy — reusing `projectClaims`/`isAdmitted`

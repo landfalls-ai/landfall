@@ -1,0 +1,9 @@
+#!/bin/bash
+# Dev-only `landfall-edge` (T020). `nx run edge:serve` puts this directory on
+# PATH so Buzz Desktop (or the fake buzz-acp client) can spawn the same command
+# name a packaged install provides, against the electron-vite dev output.
+set -euo pipefail
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export LANDFALL_EDGE_APP_ROOT="${LANDFALL_EDGE_APP_ROOT:-$(cd -P "${HERE}/../.." && pwd)}"
+export LANDFALL_EDGE_NODE="${LANDFALL_EDGE_NODE:-$(command -v node)}"
+exec "${HERE}/../landfall-edge.sh" "$@"

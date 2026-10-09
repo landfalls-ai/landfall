@@ -10,6 +10,7 @@
 // (Constitution IV) — no new tables, only new event types.
 export * from './types';
 export * from './events';
+export * from './statement';
 export * from './quorum';
 export * from './policy';
 export * from './vetting';
@@ -27,6 +28,11 @@ export * from './admission';
 export * from './claims';
 export * from './appendix';
 
+// 2026-09-29: the one answer to "may this agent read this claim's words?",
+// shared by the brief and the attention projection so the admission gate
+// cannot leak through one of them while the other holds.
+export * from './claim-visibility';
+
 // Story #203 / task #250 — the PER-PARTICIPANT attention projection. It derives
 // entirely from `projectVetting` + `projectClaims` above and owns no quorum,
 // admission or decay rule of its own, so "does this still need my vote?" can
@@ -39,3 +45,23 @@ export * from './attention';
 // construction — see the file header for why "per session" does not mean
 // mutable server memory here.
 export * from './divergence';
+
+// Landfall Edge US4 (T102-T104) — Proposal / Agent Signal / Human Vote. Hosted
+// HERE, beside `claims.ts` and `policy.ts`, for exactly the reason lines 19-24
+// record for feature 034: two libs guarantee two quorum implementations, and
+// this is a THIRD counting rule in the same product. It reuses `voterKey`,
+// `isAgentActor` and `tallyPositions` verbatim and deliberately does NOT reuse
+// `meetsCorroborationQuorum`, whose rule ("≥1 human AMONG the supporters", with
+// agents counting toward the total) is not FR-025's rule ("agents do not count
+// at all"). See `proposals.ts`'s header for why parameterizing that function
+// instead would have recreated the drift `quorum.ts` was extracted to prevent.
+export * from './proposals';
+
+// Landfall Edge US7 (T181) — the post-incident record's `decisions` section.
+// The same owning-lib rule `appendix.ts` established for feature 034: the domain
+// lives here, so its close-out view is built here and `libs/scribe` only folds
+// it. It counts nothing — it REPLAYS what `decideProposal` already decided, from
+// the denominator snapshot stamped on `proposal.decided`.
+export * from './decisions';
+
+export * from './governance';

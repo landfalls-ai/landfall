@@ -71,14 +71,47 @@ describe('buildPagingNotification (SC-003 / FR-007 / FR-014)', () => {
     expect(d.onboardingSnippet).toBe(SNIPPET);
   });
 
-  it('an unmatched responder is surfaced (not dropped) via a sentinel channel', () => {
-    const unmatched: OnCallResponder = { ...responder, slackReachable: 'unmatched', slackHandle: undefined };
+  it('an unmatched responder with NEITHER Slack nor email is surfaced (not dropped) via a sentinel channel (FR-007)', () => {
+    const unmatched: OnCallResponder = { ...responder, slackReachable: 'unmatched', slackHandle: undefined, email: undefined };
     const d = buildPagingNotification(input({ responder: unmatched }));
     expect(d.channel).toBe('slack:unmatched:PUSER1');
   });
 
   it('escapeUntrusted strips control chars', () => {
     expect(escapeUntrusted('line1\nline2\tend')).toBe('line1 line2 end');
+  });
+});
+
+// --- email fallback channel (epic #197, research.md R5/FR-006/FR-007/FR-010) ---
+describe('buildPagingNotification — email fallback channel', () => {
+  it('targets email:<address> for a Slack-unreachable responder with a known email', () => {
+    const unreachable: OnCallResponder = { ...responder, slackReachable: 'unmatched', slackHandle: undefined };
+    const d = buildPagingNotification(input({ responder: unreachable }));
+    expect(d.channel).toBe('email:dana@acme.example');
+  });
+
+  it('targets email:<address> even for a responder with slackReachable "reachable" but no actual handle', () => {
+    // Defensive: the "reachable" branch also requires a truthy slackHandle.
+    const noHandle: OnCallResponder = { ...responder, slackReachable: 'reachable', slackHandle: undefined };
+    const d = buildPagingNotification(input({ responder: noHandle }));
+    expect(d.channel).toBe('email:dana@acme.example');
+  });
+
+  it('still produces the honest slack:unmatched: sentinel when neither Slack nor email is available (FR-007)', () => {
+    const neither: OnCallResponder = { ...responder, slackReachable: 'unmatched', slackHandle: undefined, email: undefined };
+    const d = buildPagingNotification(input({ responder: neither }));
+    expect(d.channel).toBe('slack:unmatched:PUSER1');
+  });
+
+  it('prefers Slack when the responder is genuinely reachable there, even with an email also present (Edge Cases — Slack wins)', () => {
+    // The base `responder` fixture already carries both a reachable Slack handle
+    // and an email; the existing 'contains all three elements' test above already
+    // asserts channel === 'U0SLACK1' for it — this test names the non-regression
+    // explicitly, so a future change to fallback ordering cannot silently prefer
+    // email over an already-reachable Slack handle (FR-010: additive, never a
+    // degradation of the existing Slack-only path).
+    const d = buildPagingNotification(input());
+    expect(d.channel).toBe('U0SLACK1');
   });
 });
 
@@ -131,6 +164,54 @@ describe('buildPagingNotification — acknowledgement link (feature 055, FR-002)
     const d = buildPagingNotification(input({ ackUrl: ACK_URL }));
 
     expect(Object.values(d).filter((v) => v === ACK_URL)).toHaveLength(0);
+  });
+});
+
+// --- routedPolicy rendering (epic #640, FR-009/research.md R6) ---------------
+describe('buildPagingNotification — routedPolicy (epic #640, classification-aware routing)', () => {
+  it('renders the routing line only when routedPolicy.category is present', () => {
+    const d = buildPagingNotification(
+      input({ routedPolicy: { chainSource: 'provider-policy', policyRef: 'PSEC001', category: 'security' } }),
+    );
+    expect(d.body).toContain('Routed to the "security" escalation policy (PSEC001) based on this incident\'s classification.');
+  });
+
+  it('omits the line entirely when routedPolicy is absent — byte-identical to today (FR-002/SC-006)', () => {
+    const withRouting = buildPagingNotification(
+      input({ routedPolicy: { chainSource: 'provider-policy', policyRef: 'PSEC001', category: 'security' } }),
+    );
+    const without = buildPagingNotification(input());
+    expect(without.body).not.toContain('Routed to');
+    expect(without.body.split('\n').length).toBe(withRouting.body.split('\n').length - 1);
+  });
+
+  it('the gate is routedPolicy.category, not chainSource alone (senior design review nit)', () => {
+    // A routedPolicy with no category (e.g. a future, category-agnostic
+    // default-policy branch) must render nothing, even though chainSource is
+    // still 'provider-policy'.
+    const d = buildPagingNotification(
+      input({ routedPolicy: { chainSource: 'provider-policy', policyRef: 'PDEFAULT', category: '' } }),
+    );
+    expect(d.body).not.toContain('Routed to');
+  });
+
+  it('escapes an untrusted category value the same way the incident notice is', () => {
+    const d = buildPagingNotification(
+      input({ routedPolicy: { chainSource: 'provider-policy', policyRef: 'P1', category: '<script>alert(1)</script>' } }),
+    );
+    expect(d.body).not.toContain('<script>');
+    expect(d.body).toContain('&lt;script&gt;');
+  });
+
+  it('places the routing line after the incident notice, before the ack/dashboard links', () => {
+    const ACK_URL = 'https://api.example/o/acme/incidents/inc123/oncall/ack/tok';
+    const d = buildPagingNotification(
+      input({ ackUrl: ACK_URL, routedPolicy: { chainSource: 'provider-policy', policyRef: 'PSEC001', category: 'security' } }),
+    );
+    const routedIdx = d.body.indexOf('Routed to');
+    expect(routedIdx).toBeGreaterThan(-1);
+    expect(routedIdx).toBeLessThan(d.body.indexOf(ACK_URL));
+    expect(routedIdx).toBeLessThan(d.body.indexOf('Dashboard:'));
   });
 });
 
@@ -192,6 +273,30 @@ describe('escalationIdempotencyKey', () => {
     expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 2)).toBe(
       escalationIdempotencyKey('inc123', 'PUSER1', 12, 2),
     );
+  });
+
+  // Senior design review M1 (epic #640, research.md R0): without a chain id in
+  // the key, a responder sitting at level 1 of BOTH the default chain and a
+  // category-mapped chain would collide on the identical key, and the second
+  // chain's own page would silently never record as sent.
+  describe('chainId scoping (senior design review M1, research.md R0)', () => {
+    it('omitted chainId reproduces the exact pre-fix key (byte-identical for org-fallback pages)', () => {
+      expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 2)).toBe('inc123:PUSER1:12:L2');
+    });
+
+    it('two different chainIds for the same (incident, responder, round, level) produce different keys', () => {
+      const a = escalationIdempotencyKey('inc123', 'PUSER1', 12, 1, 'provider-policy|pagerduty|PDEFAULT');
+      const b = escalationIdempotencyKey('inc123', 'PUSER1', 12, 1, 'provider-policy|pagerduty|PSEC001');
+      const noChain = escalationIdempotencyKey('inc123', 'PUSER1', 12, 1);
+      expect(new Set([a, b, noChain]).size).toBe(3);
+    });
+
+    it('the same chainId is deterministic', () => {
+      const chainId = 'provider-policy|pagerduty|PSEC001';
+      expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 1, chainId)).toBe(
+        escalationIdempotencyKey('inc123', 'PUSER1', 12, 1, chainId),
+      );
+    });
   });
 
   it('keeps a multi-digit level distinct from its leading digit', () => {

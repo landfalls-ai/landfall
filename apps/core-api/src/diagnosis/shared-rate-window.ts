@@ -7,100 +7,79 @@
 // core-api replicas), each replica would independently grant its own budget,
 // multiplying real spend past CHAT_REACTION_MAX_PER_MIN.
 //
-// Mirrors this codebase's own established Redis idiom (SloBurnRateCache,
-// apps/core-api/src/slo/slo-burn-rate.cache.ts): lazy connection (so specs that
-// never touch chat reactions never open a socket), best-effort/fail-open on a
-// Redis error (degrading to the old per-instance behavior is strictly better
-// than silently blocking every directed message because Redis had a blip), and
-// an atomic Lua script so concurrent callers across replicas can never both
-// observe "under budget" for the same slot (the same check-then-act race class
-// PR #1928/withRunStartLock closed for full investigation runs).
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
-import { Redis } from 'ioredis';
-import { AppConfigService } from '@landfall/config';
+// Best-effort/fail-open on a Redis error (degrading to admission is strictly
+// better than silently blocking every directed message because Redis had a
+// blip), and an atomic Lua script so concurrent callers across replicas can
+// never both observe "under budget" for the same slot (the same check-then-act
+// race class PR #1928/withRunStartLock closed for full investigation runs).
+//
+// Pluggable-core T045: on the process's shared `REDIS_CLIENT`, and on the RAW
+// client rather than the `DistributedLock` port — `TRY_ACQUIRE_SCRIPT` (now
+// exported by `kv/redis-lock.ts`) is a sliding-window-log ADMISSION check that
+// admits up to N callers per minute, not a mutex; a lock is its `max = 1`,
+// hold-until-released special case and cannot express it. Under
+// `KV_STORE=memory` there is no client: every call admits, logged once, the
+// same answer a Redis outage gets — never a hidden per-process budget.
+//
+// 20260825-architecture-auto-mapping (senior design review S1, research R6/R15): this class
+// is reused, not duplicated, for the architecture-mapping per-connection provider-call budget
+// (FR-017) — a second caller that needed the identical cross-replica admission-counter shape.
+// `windowMs` was added as an additive, defaulted third parameter so `ChatReactionService`'s
+// existing 60-second call site is byte-identical in behavior; a caller needing a different
+// window (this feature's own pass-duration window, `MAPPING_PASS_LOCK_TTL_MS`) passes it
+// explicitly. The Redis key prefix was generalized from the single hardcoded
+// `chat-reaction:rate:` to a neutral `rate-window:` shared by every caller — each caller's own
+// `scope` string (already required to be globally distinguishing, per this class's own
+// contract) keeps different callers' budgets from ever colliding.
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '@landfall/kv';
+import { TRY_ACQUIRE_SCRIPT } from '../kv/redis-lock';
+import { errorMessage } from '../common/error-message';
 
-const WINDOW_MS = 60_000;
+const DEFAULT_WINDOW_MS = 60_000;
 
-/** Tenant/incident-scoped so one incident's burst can never borrow another's
- * budget. `scope` is `incidentId` for the main-room window (FR-003) or
- * `${incidentId}:${humanActorId}` for a sub-investigation's own independent
- * budget (FR-009) — the caller decides which key shape to pass; this module
- * has no opinion beyond "whatever string you give it gets its own budget". */
-const key = (scope: string) => `chat-reaction:rate:${scope}`;
-
-/**
- * Atomic sliding-window-log check-and-acquire: prune entries older than
- * WINDOW_MS, then admit iff the remaining count is still under `maxPerMin`.
- * KEYS[1] = the window's sorted-set key. ARGV[1] = now (ms). ARGV[2] = window
- * size (ms). ARGV[3] = max per window. ARGV[4] = a unique member for this
- * attempt (so two calls in the same millisecond don't collide as one ZADD).
- * Returns 1 (admitted) or 0 (over budget) — the check and the write happen in
- * one Lua invocation, so no two concurrent callers can both read "under
- * budget" for what only has room for one of them.
- */
-const TRY_ACQUIRE_SCRIPT = `
-local key = KEYS[1]
-local now = tonumber(ARGV[1])
-local windowMs = tonumber(ARGV[2])
-local max = tonumber(ARGV[3])
-local member = ARGV[4]
-redis.call("zremrangebyscore", key, "-inf", now - windowMs)
-local count = redis.call("zcard", key)
-if count < max then
-  redis.call("zadd", key, now, member)
-  redis.call("pexpire", key, windowMs)
-  return 1
-else
-  return 0
-end
-`;
+/** Every caller's own scope, so one caller's burst can never borrow another's budget. `scope`
+ * is `incidentId` for ChatReactionService's main-room window (FR-003), `${incidentId}:
+ * ${humanActorId}` for its sub-investigation window (FR-009), or
+ * `architecture-mapping:${tenantId}:${provider}:${connectionId}` for this feature's own
+ * per-connection budget (research R15) — the caller decides which key shape to pass; this
+ * module has no opinion beyond "whatever string you give it gets its own budget". */
+const key = (scope: string) => `rate-window:${scope}`;
 
 @Injectable()
-export class SharedRateWindow implements OnModuleDestroy {
+export class SharedRateWindow {
   private readonly logger = new Logger(SharedRateWindow.name);
-  private client?: Redis;
+  private warnedNoClient = false;
 
-  constructor(private readonly config: AppConfigService) {}
-
-  /** Lazy, matching SloBurnRateCache's own reasoning (docblock above) — see
-   * that file for why eager construction in the constructor is the wrong
-   * default here. */
-  private get redis(): Redis {
-    if (!this.client) {
-      this.client = new Redis(this.config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
-      this.client.on('error', (e) => this.logger.warn(`shared rate window redis error: ${e.message}`));
-    }
-    return this.client;
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    if (!this.client) return;
-    try {
-      await this.client.quit();
-    } catch {
-      /* shutting down anyway */
-    }
-  }
+  constructor(@Inject(REDIS_CLIENT) private readonly client: Redis | null) {}
 
   /**
-   * Attempt to consume one slot of `scope`'s rolling-60s budget. Returns
-   * `true` if admitted (the caller should proceed with its real, costed
-   * turn), `false` if `scope` is already at `maxPerMin` within the last
-   * minute.
+   * Attempt to consume one slot of `scope`'s rolling budget within `windowMs` (default 60s,
+   * `ChatReactionService`'s original window). Returns `true` if admitted (the caller should
+   * proceed with its real, costed turn/call), `false` if `scope` is already at `max` within
+   * the window.
    *
-   * Fail-open on a Redis error (logged, not thrown): a directed chat message
-   * going unanswered because of an infrastructure blip is a worse failure
-   * mode for this product than one instance briefly reverting to its own
-   * local judgment, matching the existing SLO cache's identical tradeoff.
+   * Fail-open on a Redis error (logged, not thrown): a directed chat message going unanswered,
+   * or a mapping pass's read stopping, because of an infrastructure blip is a worse failure
+   * mode for this product than one instance briefly reverting to its own local judgment,
+   * matching the existing SLO cache's identical tradeoff.
    */
-  async tryAcquire(scope: string, maxPerMin: number): Promise<boolean> {
+  async tryAcquire(scope: string, max: number, windowMs: number = DEFAULT_WINDOW_MS): Promise<boolean> {
+    if (!this.client) {
+      if (!this.warnedNoClient) {
+        this.warnedNoClient = true;
+        this.logger.warn('no shared Redis client (KV_STORE=memory): the rate window admits every call');
+      }
+      return true;
+    }
     try {
       const now = Date.now();
       const member = `${now}:${Math.random().toString(36).slice(2)}`;
-      const res = await this.redis.eval(TRY_ACQUIRE_SCRIPT, 1, key(scope), now, WINDOW_MS, maxPerMin, member);
+      const res = await this.client.eval(TRY_ACQUIRE_SCRIPT, 1, key(scope), now, windowMs, max, member);
       return res === 1;
     } catch (e) {
-      this.logger.warn(`rate window unavailable for ${scope}, admitting: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`rate window unavailable for ${scope}, admitting: ${errorMessage(e)}`);
       return true;
     }
   }

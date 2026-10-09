@@ -39,7 +39,8 @@ export interface HeadResult {
   readonly freshnessMs: number; // now - last event's occurredAt; 0 when there are no events
 }
 
-export type ParticipantKind = 'member' | 'guest' | 'agent';
+export type { ParticipantKind } from '@landfall/edge-consolidation';
+import type { ParticipantKind } from '@landfall/edge-consolidation';
 
 export interface PresenceRecord {
   readonly humanActorId: string;

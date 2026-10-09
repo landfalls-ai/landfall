@@ -1,94 +1,88 @@
 import React from 'react';
 import { OnThisPage } from '../../components/OnThisPage';
 
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
+
 export function GrafanaDoc(): React.ReactElement {
   return (
     <div className="content-row">
       <div className="content-narrow">
-        <div className="eyebrow">Integrations · Telemetry</div>
-        <h1>Grafana</h1>
+        <div className="eyebrow">Integrations · Context sources</div>
+        <h1>Connecting Grafana to Landfall</h1>
         <p className="lead">
-          Connect your own Grafana (self-hosted, or Grafana Cloud) as a source the diagnosis
-          agent reads from during an incident, reaching not just Grafana itself, but{' '}
-          <strong>every datasource Grafana already has configured</strong> (Prometheus, Loki,
-          Tempo, or anything else Landfall has no dedicated adapter for), proxied through Grafana's
-          own query API.
+          Connect your own Grafana so Beacon and every agent in the war room can query through it
+          during an incident. That reaches every datasource your Grafana already has, including
+          ones Landfall has no adapter for, such as Tempo.
         </p>
-
-        <h2 id="why">Why connect Grafana, not just its datasources directly</h2>
-        <p>
-          If you already run Grafana, it very likely aggregates more than Landfall has native
-          plugins for. Connecting it directly to the same Prometheus and Loki you might also
-          connect separately adds no new reach. The real value is querying through Grafana to
-          whatever <em>else</em> it has configured that Landfall doesn't have a dedicated adapter
-          for. The diagnosis agent discovers your Grafana's datasource list first, then queries
-          through whichever one is relevant to the incident, exactly as a human would in Grafana's
-          own Explore view.
-        </p>
-
-        <h2 id="connect">Connecting Grafana as a queryable source</h2>
-        <p className="lead">
-          An organization connects Grafana the same way every other telemetry source is connected:
-          through the integrations wizard, authenticated with a Grafana{' '}
-          <strong>service account token</strong>, Grafana's own modern replacement for legacy API
-          keys. Once connected, the diagnosis agent can query it during an incident with{' '}
-          <strong>zero source-specific agent code</strong>, the same dynamic-discovery mechanism
-          every other source uses (see{' '}
-          <a href="/architecture/integrations">Integrations architecture</a>).
-        </p>
+        <ul>
+          <li>
+            <strong>As a source:</strong> Beacon and joined agents list your Grafana datasources and
+            run queries through them. It takes a base URL and a Grafana service account token with
+            the Viewer role.
+          </li>
+          <li>
+            <strong>As a trigger:</strong> a Grafana alert rule opens a war room, either through
+            Alertmanager with a per-organization webhook secret or straight to Landfall with your
+            organization's ingest token. See{' '}
+            <a href="/triggering/grafana">Opening a war room from a Grafana alert rule</a>.
+          </li>
+        </ul>
         <div className="flow">
           <div className="flow-node accent">
             <div className="fl">Grafana</div>
-            <div className="fn">Service account token</div>
+            <div className="fn">Base URL, service account token</div>
           </div>
           <div className="flow-arrow">→</div>
           <div className="flow-node">
             <div className="fl">Landfall</div>
-            <div className="fn">Settings → Integrations</div>
+            <div className="fn">Integrations · Context sources</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">War room</div>
+            <div className="fn">Beacon and joined agents query through it</div>
           </div>
         </div>
 
-        <h3>What you'll need</h3>
+        <h2 id="how-it-works">How it works</h2>
+        <p>
+          Beacon reads your Grafana's datasource list first, then sends a query through Grafana's
+          own query API to the datasource that fits the incident. If you already connected
+          Prometheus and Loki directly, querying them through Grafana adds no new reach. The value
+          is in whatever else Grafana has configured that Landfall has no adapter of its own for.
+          Grafana answers in its own Data Frame JSON, whatever the datasource behind it.
+        </p>
+
+        <h2 id="what-youll-need">What you'll need</h2>
         <ul>
           <li>
-            A Grafana instance reachable FROM Landfall, the same genuine limitation already
-            documented for Prometheus and Loki: a Grafana running inside your own private network
-            is typically not reachable from a hosted Landfall the way a public SaaS API is.
+            A Grafana instance Landfall can reach. A Grafana inside your own private network is
+            usually not reachable from a hosted Landfall the way a public SaaS API is.
           </li>
           <li>
-            A Grafana <strong>service account</strong> with the <strong>Viewer</strong> role.
-            Grafana itself enforces read-only at that role, independent of anything Landfall
-            chooses to call. A broader role works too, but Landfall never calls a write endpoint
-            regardless of what the token could technically do.
+            A Grafana admin who can create a <strong>service account</strong> with the{' '}
+            <strong>Viewer</strong> role. Grafana itself enforces read-only at that role, whatever
+            Landfall calls. A broader role works too, but Landfall never calls a write endpoint.
           </li>
-          <li>
-            An admin on your Landfall organization, to save the connection under{' '}
-            <span className="mono">Settings → Integrations</span>.
-          </li>
+          <li>An admin on your Landfall organization. Only admins can list, test and save connections.</li>
         </ul>
 
-        <h2>1. Create a Grafana service account token</h2>
-        <p className="lead">
-          Landfall only ever <em>reads</em> through Grafana: it verifies the token is alive and
-          then proxies queries when an incident is being investigated. Give it a service account
-          scoped to match, <strong>Viewer</strong>, not Admin or Editor.
-        </p>
+        <h2 id="grafana-side">1. Create a service account token in Grafana</h2>
         <ol className="steps">
           <li>
             <h3>Administration → Users and access → Service accounts</h3>
             <p>
-              Click <span className="mono">Add service account</span>, give it a name you'll
-              recognize later (e.g. <span className="mono">landfall-signals</span>), and leave the
-              role at its default of <strong>Viewer</strong>.
+              Click <strong>Add service account</strong>, give it a name you will recognize later,
+              such as <span className="mono">landfall-signals</span>, and set its role to{' '}
+              <strong>Viewer</strong>.
             </p>
           </li>
           <li>
             <h3>Add service account token</h3>
             <p>
-              On the new service account's page, click{' '}
-              <span className="mono">Add service account token</span>. No expiration is required,
-              but setting one is a reasonable default if your organization rotates credentials on a
-              schedule.
+              On the new service account's page, click <strong>Add service account token</strong>.
+              Grafana shows the token once. Copy it before you close the dialog; a lost token means
+              creating a new one.
             </p>
             <figure>
               <div className="browser-frame">
@@ -96,55 +90,58 @@ export function GrafanaDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Administration → Service accounts → landfall-signals</div>
+                  <div className="url">Grafana · Administration · Service accounts · landfall-signals</div>
                 </div>
                 <img
                   src="/images/grafana/create-service-account-token.jpg"
-                  alt="Grafana's Add service account token dialog, showing a newly created token's field with its value redacted by a solid black box, alongside a Copy clipboard button."
+                  alt="Grafana's Service account token created dialog over the landfall-signals service account page, with the token value covered by a black box next to the Copy clipboard button."
+                  loading="lazy"
                 />
               </div>
               <figcaption>
-                The token is shown exactly once, so this screenshot's value is redacted. Copy the
-                real one from your own screen before closing the dialog, since Grafana itself never
-                shows it again either.
+                Behind the dialog, the service account has the Viewer role. The token value is
+                covered by a solid black box, and the second token's name and the user in the
+                permissions list are blurred.
               </figcaption>
             </figure>
           </li>
         </ol>
 
-        <h2>2. Add it to Landfall</h2>
-        <p className="lead">
-          In Landfall, open <span className="mono">Settings → Integrations → Grafana</span> for
-          your organization. It asks for exactly two things: your Grafana's base URL, and the
-          token you just created.
-        </p>
+        <h2 id="connect">2. Add it to Landfall</h2>
         <ol className="steps">
           <li>
-            <h3>Base URL + service account token</h3>
+            <h3>Integrations → Context sources → Grafana</h3>
+            <p>
+              Choose <strong>Integrations</strong> in the left menu, then the{' '}
+              <strong>Grafana</strong> tile under Context sources. Enter your Grafana's base URL and
+              the token you just created. Both fields are required.
+            </p>
             <figure>
               <div className="browser-frame">
                 <div className="browser-chrome">
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations → Grafana</div>
+                  <div className="url">app.landfalls.ai · Integrations · Grafana</div>
                 </div>
                 <img
                   src="/images/grafana/connect-panel.jpg"
-                  alt="Landfall's Grafana integration panel: a Base URL field, a Service account token field, and a Test connection button."
+                  alt="Landfall's Grafana panel, Not configured, with Base URL https://grafana.example.com and a service account token shown as dots."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>The token in this picture is masked.</figcaption>
             </figure>
           </li>
           <li>
             <h3>Test connection</h3>
             <p>
-              Landfall calls your Grafana's own{' '}
-              <span className="mono">/api/datasources</span> endpoint before saving anything,
-              deliberately <strong>not</strong> <span className="mono">/api/health</span>, which
-              answers <span className="mono">200</span> even for a garbage or missing token. A
-              Grafana that can't be reached, or that rejects the supplied token, is refused outright
-              rather than stored as "configured but unverified."
+              Landfall calls your Grafana's <span className="mono">/api/datasources</span> with the
+              token and saves nothing. It does not use <span className="mono">/api/health</span>,
+              which answers <span className="mono">200</span> even for a missing or bad token. A good
+              answer prints{' '}
+              <span className="mono">Grafana reachable at https://grafana.example.com</span>, with
+              your own base URL.
             </p>
             <figure>
               <div className="browser-frame">
@@ -152,21 +149,27 @@ export function GrafanaDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations → Grafana</div>
+                  <div className="url">app.landfalls.ai · Integrations · Grafana</div>
                 </div>
                 <img
                   src="/images/grafana/test-connection-ok.jpg"
-                  alt="Landfall's Grafana integration panel showing a green connected status and the message Grafana reachable at http://grafana:3000."
+                  alt="Landfall's Integrations page with the Grafana panel filled in and tested, showing a green connected mark and the line Grafana reachable at http://grafana:3000, while the Grafana tile still reads Not configured."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                Tested, not yet saved, so the Grafana tile still reads Not configured. The address
+                http://grafana:3000 comes from a test setup where Grafana runs on the same private
+                network as Landfall; yours is your own Grafana's base URL. The token is masked.
+              </figcaption>
             </figure>
           </li>
           <li>
             <h3>Save integration</h3>
             <p>
-              Grafana now shows Configured alongside your organization's other connectors, and
-              appears in the capability listing an incident's investigator (human or Beacon) can
-              query against.
+              Save checks Grafana again before it stores anything. A Grafana that cannot be reached,
+              or that rejects the token, is refused and nothing is stored. Once saved, the Grafana
+              tile reads Configured.
             </p>
             <figure>
               <div className="browser-frame">
@@ -174,43 +177,132 @@ export function GrafanaDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations</div>
+                  <div className="url">app.landfalls.ai · Integrations · Grafana</div>
                 </div>
                 <img
                   src="/images/grafana/integrations-list-configured.jpg"
-                  alt="Landfall's Integrations list showing the Grafana tile with a green Configured status alongside Prometheus, Loki, Coralogix, and AWS CloudWatch."
+                  alt="Landfall's Integrations page after saving Grafana, with the Grafana tile and panel reading Configured and the panel showing connected and saved."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                The tile and the panel read Configured, with a saved mark under the buttons. The
+                base URL is from the same test setup as the picture above.
+              </figcaption>
             </figure>
           </li>
         </ol>
 
+        <h2 id="result">What it looks like</h2>
+        <p>
+          The signal catalog tells Beacon to call <span className="mono">listDatasources</span>{' '}
+          first, then <span className="mono">queryDatasource</span> against the datasource that
+          fits. Landfall has no shape adapter for Grafana's Data Frame answers yet, so a widget fed
+          from Grafana is built from that raw answer.
+        </p>
+
+        <h2 id="what-beacon-reads">What Beacon can read</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Operation</th>
+                <th>What comes back</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="mono">listDatasources</td>
+                <td>
+                  Every datasource your Grafana has, with its name, type and uid, from{' '}
+                  <span className="mono">/api/datasources</span>. The catalog tells agents to call this first.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">queryDatasource</td>
+                <td>
+                  A query Grafana runs against one datasource uid, through{' '}
+                  <span className="mono">/api/ds/query</span>. The answer is Grafana's Data Frame
+                  JSON, not the datasource's own format. With no range given it reads{' '}
+                  <span className="mono">now-1h</span> to <span className="mono">now</span>.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          These operations reach Beacon and every agent that joins the war room through{' '}
+          <span className="mono">get_signal_catalog</span> and{' '}
+          <span className="mono">query_signals</span>. See{' '}
+          <a href="/architecture/integrations">Integrations architecture</a>.
+        </p>
+
+        <h2 id="trigger">Opening incidents from Grafana</h2>
+        <p>
+          A Grafana alert rule can open a war room by itself. Grafana either pushes the alert into
+          the Alertmanager you already pointed at Landfall, or posts it to Landfall's own Grafana
+          webhook. Both are on{' '}
+          <a href="/triggering/grafana">Opening a war room from a Grafana alert rule</a>. Querying
+          through Grafana and opening incidents from it are independent, so you can set up either
+          one alone.
+        </p>
+
+        <h2 id="troubleshooting">Troubleshooting</h2>
         <div className="callout warn">
           <span className="callout-label">Test connection failed?</span>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             <li>
-              Confirm the base URL is reachable FROM wherever core-api runs, not just from your own
-              browser/laptop. The two are frequently on different networks.
+              A line starting <span className="mono">Grafana: credentials rejected (401/403)</span>{' '}
+              means Grafana refused the token, for example because it was revoked, expired or
+              mistyped.{' '}
+              <span className="mono">Grafana HTTP</span> followed by a status code means Grafana
+              answered with that error.
             </li>
-            <li>A 401/403 usually means the token was revoked, expired, or mistyped.</li>
+            <li>Check the base URL is reachable from where Landfall runs, not only from your own laptop. The two are often on different networks.</li>
             <li>
-              The base URL should be the origin only (e.g.{' '}
-              <span className="mono">http://grafana.internal:3000</span>). Landfall appends{' '}
-              <span className="mono">/api/…</span> itself.
+              Enter the origin only, such as <span className="mono">https://grafana.example.com</span>.
+              Landfall adds <span className="mono">/api/</span> itself.
+            </li>
+            <li>
+              A plain <span className="mono">http://</span> URL is refused. A deployment can allow
+              it for listed organizations and address ranges (
+              <span className="mono">INTEGRATIONS_PRIVATE_HTTP_ORG_IDS</span> and{' '}
+              <span className="mono">INTEGRATIONS_PRIVATE_HTTP_CIDRS</span>, both empty by default).
+              Only then does the panel show the checkbox{' '}
+              <strong>Allow plain http to a private address (this network only)</strong>. With it
+              on, the address must resolve to 10.x, 172.16.x to 172.31.x, 192.168.x or an IPv6
+              unique-local address. Loopback, cloud metadata, shared (100.64.x) and public addresses
+              always need https.
             </li>
           </ul>
         </div>
+        <div className="callout warn">
+          <span className="callout-label">Connected, but Beacon finds nothing?</span>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <li>
+              <span className="mono">queryDatasource</span> needs a datasource uid and type from{' '}
+              <span className="mono">listDatasources</span>. A datasource missing from that list
+              cannot be queried.
+            </li>
+            <li>
+              If people attached specific sources to the war room, <span className="mono">get_signal_catalog</span>{' '}
+              lists only those. Attach Grafana to the room, or ask someone in it to.
+            </li>
+            <li>
+              A read that fails, for example after the token was deleted, reaches the agent marked
+              as partial, so Beacon can tell a broken source from a quiet one.
+            </li>
+          </ul>
+        </div>
+        <div className="callout warn">
+          <span className="callout-label">No Grafana tile?</span>
+          <p style={{ margin: 0 }}>
+            A source someone uninstalled on the <strong>Marketplace</strong> tab has no tile on the
+            Integrations tab until it is installed again.
+          </p>
+        </div>
 
-        <h2 id="triggering-heading">Alerting → incidents</h2>
-        <p>
-          Connecting Grafana (above) lets the diagnosis agent query through it during an
-          investigation. Opening an incident automatically the moment a Grafana Unified Alerting
-          rule fires is a separate, independent capability, with its own dedicated setup guide: see{' '}
-          <a href="/triggering/grafana">Triggering Integrations → Grafana</a>. The two are
-          independent; most teams eventually set up both.
-        </p>
-
-        <h2>Reference</h2>
+        <h2 id="reference">Reference</h2>
         <div className="table-wrap">
           <table>
             <thead>
@@ -221,25 +313,53 @@ export function GrafanaDoc(): React.ReactElement {
             </thead>
             <tbody>
               <tr>
+                <td>Where</td>
+                <td>Integrations → Context sources → Grafana, admins only</td>
+              </tr>
+              <tr>
                 <td>Base URL</td>
-                <td>Your Grafana server's origin, reachable from Landfall, required</td>
+                <td>Required. Your Grafana's origin, reachable from Landfall.</td>
               </tr>
               <tr>
                 <td>Service account token</td>
+                <td>Required. A Grafana service account token, Viewer role recommended. Sent as <span className="mono">Authorization: Bearer</span>.</td>
+              </tr>
+              <tr>
+                <td>Allow plain http to a private address (this network only)</td>
+                <td>Shown only where the deployment allows it for your organization. Off by default.</td>
+              </tr>
+              <tr>
+                <td>Scopes / capabilities</td>
+                <td className="mono">telemetry</td>
+              </tr>
+              <tr>
+                <td>Access</td>
                 <td>
-                  A Grafana service account token, <span className="mono">Viewer</span> role
-                  recommended, required
+                  Read-only. Landfall sends <span className="mono">GET /api/datasources</span> and{' '}
+                  <span className="mono">POST /api/ds/query</span>, which runs a query and changes
+                  nothing. At the Viewer role Grafana refuses writes itself.
                 </td>
               </tr>
               <tr>
-                <td>Read operations</td>
+                <td>Secrets</td>
+                <td>The token is kept in Landfall's secret store, apart from the rest of the config, and never shown again.</td>
+              </tr>
+              <tr>
+                <td>Revoke</td>
                 <td>
-                  <span className="mono">listDatasources</span> (discover what datasources exist,{' '}
-                  <span className="mono">/api/datasources</span>),{' '}
-                  <span className="mono">queryDatasource</span> (proxy a query through Grafana to a
-                  named datasource UID, <span className="mono">/api/ds/query</span>). The response
-                  is Grafana's own Data Frame JSON shape, not the underlying datasource's native
-                  format.
+                  Delete the token from the service account's Tokens list in Grafana and reads fail
+                  from then on. The panel has no remove control; an admin removes the connection with{' '}
+                  <span className="mono">DELETE /o/&lt;your-org&gt;/integrations/grafana/connections/&lt;connection id&gt;</span>.{' '}
+                  <span className="mono">GET</span> on the same <span className="mono">/connections</span> path lists the ids.
+                </td>
+              </tr>
+              <tr>
+                <td>Trigger endpoint</td>
+                <td>
+                  <span className="mono">POST {API_URL}/triggers/alertmanager</span> through
+                  Alertmanager, or <span className="mono">POST {API_URL}/triggers/grafana</span>{' '}
+                  straight from a Grafana webhook. See{' '}
+                  <a href="/triggering/grafana">Opening incidents from Grafana</a>.
                 </td>
               </tr>
             </tbody>

@@ -25,8 +25,9 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CliAuthHandoff } from './features/auth/CliAuthHandoff';
 import { SsoCompletePage } from './pages/SsoCompletePage';
 import { SecuritySettingsPage } from './pages/SecuritySettingsPage';
+import { YourSettingsPage } from './pages/YourSettingsPage';
 import { ConnectAssistantPage } from './pages/ConnectAssistantPage';
-import { Brand } from './ds';
+import { Brand } from '@landfall/warroom-ui';
 import './styles.css';
 
 /**
@@ -133,40 +134,55 @@ function RequireSession({
  * persistent `.shell` + `AppRail` chrome — plus what the shell needs to know
  * about it. `null` for every other kind.
  */
-function orgShellPage(
-  route: Route,
-): { page: React.ReactElement; slug: string; edgeIncident?: { slug: string; incident: string } } | null {
+function orgShellPage(route: Route): {
+  page: React.ReactElement;
+  slug: string;
+  /** What remounts the page. The URL for every page but an incident's. */
+  key?: string;
+  edgeIncident?: { slug: string; incident: string };
+} | null {
   switch (route.kind) {
+    // Every tab of an incident is a view OF one war room (design revision
+    // 2026-09-03), so all five render the same `WarRoomPage`, keyed by the
+    // incident rather than the URL: a tab switch changes its `view` and
+    // `docPage` and never remounts it (2026-09-27, see docTrailingSlot.ts).
     case 'warroom':
-      return {
-        page: <WarRoomPage slug={route.slug} incident={route.incident} initialSub={route.sub} />,
-        slug: route.slug,
-        edgeIncident: { slug: route.slug, incident: route.incident },
-      };
+    case 'context':
     case 'postmortem':
-      return {
-        page: <PostmortemPage slug={route.slug} incident={route.incident} />,
-        slug: route.slug,
-        edgeIncident: { slug: route.slug, incident: route.incident },
-      };
     case 'comms':
+    case 'status': {
+      const { slug, incident } = route;
+      const docPage =
+        route.kind === 'postmortem' ? (
+          <PostmortemPage slug={slug} incident={incident} />
+        ) : route.kind === 'comms' ? (
+          <CommsPage slug={slug} incident={incident} />
+        ) : route.kind === 'status' ? (
+          <StatusPage slug={slug} incident={incident} />
+        ) : undefined;
       return {
-        page: <CommsPage slug={route.slug} incident={route.incident} />,
-        slug: route.slug,
-        edgeIncident: { slug: route.slug, incident: route.incident },
+        page: (
+          <WarRoomPage
+            slug={slug}
+            incident={incident}
+            initialSub={route.kind === 'warroom' ? route.sub : null}
+            view={route.kind === 'warroom' ? 'canvas' : route.kind}
+            docPage={docPage}
+          />
+        ),
+        slug,
+        key: `incident:${slug}:${incident}`,
+        edgeIncident: { slug, incident },
       };
-    case 'status':
-      return {
-        page: <StatusPage slug={route.slug} incident={route.incident} />,
-        slug: route.slug,
-        edgeIncident: { slug: route.slug, incident: route.incident },
-      };
+    }
     case 'org':
       return { page: <OrgDashboardPage slug={route.slug} />, slug: route.slug };
     case 'integrations':
       return { page: <IntegrationsPage slug={route.slug} />, slug: route.slug };
     case 'security':
       return { page: <SecuritySettingsPage slug={route.slug} />, slug: route.slug };
+    case 'me':
+      return { page: <YourSettingsPage slug={route.slug} tab={route.tab} />, slug: route.slug };
     default:
       return null;
   }
@@ -181,6 +197,8 @@ function orgShellPage(
  * its open dialogs survive, and nothing chrome-shaped flickers. The key on the
  * content keeps every page's mount-time assumptions (e.g. `OrgDashboardPage`
  * reading `?tab=` once via `useState(readTabFromUrl)`) working unchanged.
+ * An incident's pages are the exception: they key on the incident, so moving
+ * between its tabs does not remount the war room at all (`orgShellPage`).
  *
  * The key is a URL SNAPSHOT advanced only by those navigation events —
  * deliberately not read live at render time. Several pages rewrite their own
@@ -207,7 +225,7 @@ export function App(): React.ReactElement {
       <RequireSession edgeIncident={shell.edgeIncident}>
         <div className="shell">
           <AppRail slug={shell.slug} section={railSectionFor(route)} />
-          <React.Fragment key={url}>{shell.page}</React.Fragment>
+          <React.Fragment key={shell.key ?? url}>{shell.page}</React.Fragment>
         </div>
       </RequireSession>
     );

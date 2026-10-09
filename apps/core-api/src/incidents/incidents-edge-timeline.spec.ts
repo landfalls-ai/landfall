@@ -95,7 +95,10 @@ function build(events: TimelineEvent[], gateEnabled: boolean) {
   const gate = {
     effectiveGate: jest.fn(async () => ({ policy: policyForKind('incident'), gateEnabled })),
   } as unknown as AdmissionGateService;
-  return { controller: new IncidentsController(incidents, gate), incidents, gate };
+  // No EdgeModule in this container: the pull recorder resolves nothing, and
+  // the route records nothing (Main-Context Governance, T038).
+  const moduleRef = { get: () => { throw new Error('no EdgeModule in this test container'); } } as never;
+  return { controller: new IncidentsController(incidents, gate, moduleRef), incidents, gate };
 }
 
 const reqAs = (user: SessionUser): SessionRequest => ({ headers: {}, user });
@@ -174,7 +177,7 @@ describe('GET /o/:slug/incidents/:id/events — principal-keyed context filter (
 
       // A cursor past the flag/vote events: the quarantine decision still holds,
       // because both projections are folds over the whole stream, not the slice.
-      const rows = await controller.getTimeline(SLUG, INCIDENT, reqAs(edgeSession), undefined, '0');
+      const rows = await controller.getTimeline(SLUG, INCIDENT, reqAs(edgeSession), { sinceSeq: '0' });
 
       expect(rows.some((e) => e.seq === quarantinedSeq)).toBe(false);
       expect(rows.every((e) => (e.seq ?? -1) > 0)).toBe(true);

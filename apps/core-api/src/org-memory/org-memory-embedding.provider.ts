@@ -11,6 +11,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { AppConfigService } from '@landfall/config';
 import type { EmbeddingProvider } from '@landfall/org-memory';
+import { errorMessage } from '../common/error-message';
 
 /**
  * Production: Amazon Bedrock Titan Embed v2 (`BEDROCK_EMBEDDING_MODEL_ID`,
@@ -39,6 +40,8 @@ import type { EmbeddingProvider } from '@landfall/org-memory';
  */
 @Injectable()
 export class BedrockEmbeddingProvider implements EmbeddingProvider {
+  /** Titan Embed v2's default output width (verified live, see above). */
+  readonly dimensions = 1024;
   private readonly logger = new Logger(BedrockEmbeddingProvider.name);
   private readonly client: BedrockRuntimeClient;
 
@@ -61,7 +64,7 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
     } catch (e) {
       // FR-007: never throw — the caller's own contract is "null means
       // degrade gracefully", exactly like a timeout.
-      this.logger.warn(`Bedrock embed failed, degrading to no embedding: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`Bedrock embed failed, degrading to no embedding: ${errorMessage(e)}`);
       return null;
     }
   }
@@ -80,6 +83,8 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
  */
 @Injectable()
 export class OllamaEmbeddingProvider implements EmbeddingProvider {
+  /** `mxbai-embed-large`'s output width, matching `vector(1024)`. */
+  readonly dimensions = 1024;
   private readonly logger = new Logger(OllamaEmbeddingProvider.name);
 
   async embed(text: string): Promise<number[] | null> {
@@ -99,18 +104,20 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
       const embedding = parsed.data?.[0]?.embedding;
       return Array.isArray(embedding) ? embedding : null;
     } catch (e) {
-      this.logger.warn(`Ollama embed failed, degrading to no embedding: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`Ollama embed failed, degrading to no embedding: ${errorMessage(e)}`);
       return null;
     }
   }
 }
 
-/** Selected per `LANDFALL_AGENT_PROVIDER` — mirrors `model.mjs`'s own branch
- * (research.md R8). An unrecognized/unset provider falls back to Ollama
- * (local dev's own default), matching `model.mjs`'s `?? 'ollama'` default
- * exactly, rather than throwing — an embedding failure must degrade
- * gracefully (FR-007), not crash the DI graph at boot. */
+/** Selected per `AppConfigService.modelProvider` (MODEL_PROVIDER, or its
+ * legacy LANDFALL_AGENT_PROVIDER alias — pluggable-core R3), mirroring the
+ * chat model's own selection (research.md R8). Only Bedrock has its own
+ * embedding endpoint here; every other provider (ollama, anthropic,
+ * openai-compatible, memory) falls back to Ollama, local dev's own default,
+ * rather than throwing — an embedding failure must degrade gracefully
+ * (FR-007), not crash the DI graph at boot. */
 export function embeddingProviderFactory(config: AppConfigService): EmbeddingProvider {
-  const provider = process.env.LANDFALL_AGENT_PROVIDER ?? 'ollama';
+  const provider = config.modelProvider.name;
   return provider === 'bedrock' ? new BedrockEmbeddingProvider(config) : new OllamaEmbeddingProvider();
 }

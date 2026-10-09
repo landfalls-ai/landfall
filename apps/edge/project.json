@@ -1,0 +1,70 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "edge",
+  "sourceRoot": "apps/edge/src",
+  "projectType": "application",
+  "targets": {
+    "serve": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node build/embed-persona.mjs && PATH=\"$PWD/build/dev-bin:$PATH\" electron-vite dev",
+        "cwd": "apps/edge"
+      },
+      "metadata": {
+        "description": "Dev serve with the `landfall-edge` command on PATH (build/dev-bin, T020) so a local Buzz Desktop or the fake buzz-acp client can spawn `landfall-edge acp` against the dev output, the same name a packaged install provides."
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node build/vendor-adapters.mjs && node build/embed-persona.mjs && electron-vite build",
+        "cwd": "apps/edge"
+      },
+      "metadata": {
+        "description": "vendor-adapters.mjs (T082) installs the two Full-tier ACP adapters into build/adapters/node_modules at their pinned versions (idempotent, offline once done) so the bundle needs no Node or npx on the responder's machine; electron-builder ships that directory as Contents/Resources/adapters."
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec eslint --config apps/edge/eslint.config.mjs apps/edge"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p apps/edge/tsconfig.app.json --noEmit && tsc -p apps/edge/tsconfig.spec.json --noEmit"
+      }
+    },
+    "scenario": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project apps/edge/tsconfig.spec.json -r tsconfig-paths/register apps/edge/test/scenarios/run.ts"
+      },
+      "metadata": {
+        "description": "quickstart.md \u00a77's relevance/interrupt-budget eval, PRINTED. Runs the SAME module six-investigators.spec.ts and gate-off.spec.ts import, so the documented command and the tests can never measure two different things. The env is parsed through the config schema, so unset (the shipped value, ON since Main-Context Governance FR-027) runs the gate-on path; ADMISSION_GATE_ENABLED=false runs the gate-off one."
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec jest --config apps/edge/jest.config.ts --runInBand"
+      }
+    },
+    "package:mac": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "node build/assert-macos-runner.mjs",
+          "PATH=\"$PWD/node_modules/.bin:$PATH\" electron-builder --mac --config electron-builder.yml --publish never"
+        ],
+        "cwd": "apps/edge",
+        "parallel": false
+      },
+      "configurations": {},
+      "metadata": {
+        "description": "macOS-only packaging. Gated by assert-macos-runner.mjs so a Linux CI runner fails loudly instead of producing a broken artifact. NEVER add this to the per-PR verify path \u2014 see apps/edge/test/ci-wiring.spec.ts (T007) and .github/workflows/release-edge.yml (T137)."
+      }
+    }
+  }
+}

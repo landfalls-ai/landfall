@@ -5,6 +5,10 @@
 // here). RAW telemetry the agent reads is NEVER normalized — these schemas cover
 // the agent's own emitted structures, not the provider payloads.
 import { z } from 'zod';
+import { WIDGET_TYPES } from '@landfall/widget-catalog';
+import { TimeWindowSchema } from './dashboards';
+// Feature 20260904-130050: the widget type list comes from @landfall/widget-catalog,
+// the one source every surface derives from (a drift test asserts it).
 
 // ---- shared vocab ----
 // Feature 20260818-202035 (US4, T023): 'codeFinding' added. NOTE (senior
@@ -13,7 +17,7 @@ import { z } from 'zod';
 // tool calls against is libs/diagnosis-agent/src/tools.mjs's own z.enum
 // (see T024, widened in lockstep). This file is kept in sync as the
 // documented/typed contract, not the enforcement point.
-export const WidgetTypeSchema = z.enum(['chart', 'stat', 'table', 'logView', 'timeline', 'codeFinding']);
+export const WidgetTypeSchema = z.enum(WIDGET_TYPES);
 export type WidgetTypeDto = z.infer<typeof WidgetTypeSchema>;
 
 export const WidgetTransformSchema = z.enum(['passthrough', 'clamp-negative', 'last-value', 'rate']);
@@ -25,9 +29,21 @@ export const QueryMetricInputSchema = z.object({
   operation: z.string().min(1),
   resource: z.string().min(1),
 });
-/** Discovery (feature 013): enumerate what exists; resource is discovered, not required. */
-export const DiscoverMetricsInputSchema = z.object({ source: z.string().min(1), namespace: z.string().optional() });
-export const DiscoverLogGroupsInputSchema = z.object({ source: z.string().min(1), prefix: z.string().optional() });
+/** Discovery (feature 013): enumerate what exists; resource is discovered, not required.
+ * 20260906-204144-data-source-sdk (T036): kind-based (the source's canonical `metrics.list` /
+ * `logs.streams`), addressable to a connection / member account like `query_metric`. */
+export const DiscoverMetricsInputSchema = z.object({
+  source: z.string().min(1),
+  namespace: z.string().optional(),
+  connection: z.string().optional(),
+  account: z.string().optional(),
+});
+export const DiscoverLogGroupsInputSchema = z.object({
+  source: z.string().min(1),
+  prefix: z.string().optional(),
+  connection: z.string().optional(),
+  account: z.string().optional(),
+});
 
 /**
  * Feature 20260818 (GitHub source-control integration): pins a finding to a
@@ -93,10 +109,20 @@ export const PostFindingInputSchema = z.object({
   snippet: CodeSnippetSchema.optional(),
 });
 
+/** Feature 20260904-130050: a widget carries the SAME read as query_metric (source,
+ * operation, resource, params, connection, account) plus a window and a grouping
+ * hint. `source`/`operation` stay optional for the legacy resource-only call. */
 export const AddWidgetInputSchema = z.object({
   widgetType: WidgetTypeSchema,
   title: z.string().min(1),
   resource: z.string().min(1),
+  source: z.string().min(1).optional(),
+  operation: z.string().min(1).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
+  connection: z.string().optional(),
+  account: z.string().optional(),
+  window: TimeWindowSchema.optional(),
+  groupBy: z.string().optional(),
   transform: WidgetTransformSchema.default('passthrough'),
   rationale: z.string().min(1),
 });

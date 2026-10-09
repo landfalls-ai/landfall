@@ -5,7 +5,9 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
-    "@landfall/mcp-gateway": "workspace:*"
+    "@landfall/config": "workspace:*",
+    "@landfall/mcp-gateway": "workspace:*",
+    "@landfall/vetting": "workspace:*"
   },
   "devDependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.700.0",

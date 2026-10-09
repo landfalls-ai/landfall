@@ -20,7 +20,18 @@
 //      incident exists elsewhere (FR-011).
 //   6. SERIALIZATION → every result passes through `serializeToolResult`, which
 //      redacts and then ASSERTS that no raw identifier or credential escaped.
+//
+//   3c. ORGANIZATION-WIDE ONLY (feature 081, specs/20261002-second-brain-vault):
+//      the two memory reads and the four second brain reads span every
+//      incident of the organization, so a session pinned to one incident is
+//      refused, before the reader is touched.
+//
+//   3b. INCIDENT-SCOPED ONLY (20260906-204144-data-source-sdk) → a capability
+//      flagged `incidentScopedOnly` is refused on an organization-scoped
+//      session, between the write gate and reference resolution, before the
+//      reader is touched.
 
+import { parseBrainChangesArgs, parseBrainIndexArgs, parseBrainReadArgs, parseBrainSearchArgs } from './brain';
 import {
   INCIDENT_SCOPED_MEMORY_REFUSAL,
   NO_CLOSED_MESSAGE,
@@ -35,16 +46,57 @@ import {
   parseIncidentReference,
   resolveIncidentReference,
 } from './incident-ref';
-import { serializeToolResult } from './redact';
+import { maskRawIdentifiers, serializeToolResult, serializeToolMeta } from './redact';
+import { UI_CANVAS_URI } from './ui-resource';
 import { PRESENTATION_RULES, isKnownTool, isReadOnlyTool, toolByName } from './tools';
 import type {
+  IncidentCanvasView,
   IncidentReader,
   ResolvedIncident,
   SessionScope,
+  SignalQueryArgs,
   ToolResult,
 } from './types';
+import { catalogForAgents } from '@landfall/widget-catalog';
 
 /** Build the standard MCP text-content result from a JSON-serializable view. */
+/**
+ * The incident's cards, or undefined. Never throws into the tool: a reader without a
+ * canvas, or a canvas that fails to resolve, means the responder gets the text they
+ * always got rather than an error where an answer used to be.
+ */
+async function readCanvas(
+  reader: IncidentReader,
+  scope: SessionScope,
+  incident: ResolvedIncident,
+): Promise<IncidentCanvasView | undefined> {
+  if (typeof reader.canvas !== 'function') return undefined;
+  try {
+    const view = await reader.canvas(scope, incident);
+    return view.widgets.length ? view : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Attach the canvas to a result's `_meta` for a host that renders MCP Apps.
+ *
+ * The payload goes through `serializeToolMeta`, the same gate every other result
+ * passes: masked, redacted, asserted. The first draft of this feature proposed the
+ * envelope precisely BECAUSE it sits outside the text serializer, which would have made
+ * the widget payload the one thing in this connector to skip redaction.
+ */
+function withUi(result: ToolResult, canvas: IncidentCanvasView): ToolResult {
+  return {
+    ...result,
+    _meta: {
+      ui: { resourceUri: UI_CANVAS_URI },
+      'ai.landfalls/canvas': serializeToolMeta(canvas),
+    },
+  };
+}
+
 function ok(view: unknown): ToolResult {
   const withRules =
     view && typeof view === 'object' && !Array.isArray(view)
@@ -116,6 +168,34 @@ async function resolveIncident(
   }
 }
 
+/** Fixed refusal text for an `incidentScopedOnly` capability on an
+ * organization-scoped session (20260906-204144-data-source-sdk). */
+export const INCIDENT_SCOPED_ONLY_REFUSAL = 'not permitted: incident-scoped session required';
+
+/** Validate `query_signals` arguments purely, so the reader never re-validates. */
+function parseSignalQueryArgs(args: unknown): { ok: true; args: SignalQueryArgs } | { ok: false; error: string } {
+  const source = readString(args, 'source');
+  const operation = readString(args, 'operation');
+  if (!source || !operation) return { ok: false, error: 'query_signals needs a source and an operation (see get_signal_catalog)' };
+  const record = args as Record<string, unknown>;
+  const params = record['params'];
+  if (params !== undefined && (params === null || typeof params !== 'object' || Array.isArray(params))) {
+    return { ok: false, error: 'query_signals params must be an object' };
+  }
+  const connection = readString(args, 'connection');
+  const account = readString(args, 'account');
+  return {
+    ok: true,
+    args: {
+      source: source.trim().slice(0, 100),
+      operation: operation.trim().slice(0, 100),
+      ...(params ? { params: params as Record<string, unknown> } : {}),
+      ...(connection ? { connection: connection.trim() } : {}),
+      ...(account ? { account: account.trim() } : {}),
+    },
+  };
+}
+
 /**
  * Dispatch one MCP tool call.
  *
@@ -150,6 +230,18 @@ export async function dispatchTool(
     return err(`not permitted: ${sanitizeToolName(name)} would change state`);
   }
 
+  // (3b) 20260906-204144-data-source-sdk: the signal tools answer for ONE
+  //      incident's grant; an organization-scoped session has none to answer
+  //      under, so it is refused here, before any reader call.
+  if (tool.incidentScopedOnly && typeof scope.incidentScope !== 'object') {
+    return err(INCIDENT_SCOPED_ONLY_REFUSAL);
+  }
+
+  // Feature 20260904-130050: static catalog read, no reader, no incident.
+  if (name === 'describe_widget_types') {
+    return ok({ types: catalogForAgents() });
+  }
+
   if (name === 'list_incidents') {
     const incidents = await reader.listOngoing(scope);
     return incidents.length === 0
@@ -178,6 +270,38 @@ export async function dispatchTool(
     const topic = parseTopicArg(args);
     if (!topic.ok) return err(topic.error);
     return ok(await reader.queryMemory(scope, topic.topic));
+  }
+
+  // specs/20261002-second-brain-vault: the second brain's pages. Org-wide
+  // reads, so an incident-scoped grant is refused BEFORE the reader is
+  // touched, with the same fixed text as the two memory reads above and for
+  // the same reason: the brain spans every incident of the organization, and
+  // a grant pinned to one incident was given no view of the others. Arguments
+  // are validated purely, also before the reader. What comes back was
+  // rendered with internal ids omitted; it goes through `ok()` like every
+  // other result, which asserts that and repairs nothing.
+  if (name === 'brain_index' || name === 'brain_search' || name === 'brain_read' || name === 'brain_recent_changes') {
+    if (typeof scope.incidentScope === 'object') return err(INCIDENT_SCOPED_MEMORY_REFUSAL);
+    if (name === 'brain_index') {
+      const parsed = parseBrainIndexArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      return ok(await reader.brainIndex(scope, { folder: parsed.folder, limit: parsed.limit, offset: parsed.offset }));
+    }
+    if (name === 'brain_search') {
+      const parsed = parseBrainSearchArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      return ok(await reader.brainSearch(scope, parsed.query, parsed.limit));
+    }
+    if (name === 'brain_read') {
+      const parsed = parseBrainReadArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      // A path that names no page is an ANSWER (`found: false` with the
+      // nearest pages), not an error: the client's next step is to pick one.
+      return ok(await reader.brainRead(scope, parsed.path, { offset: parsed.offset, maxChars: parsed.maxChars }));
+    }
+    const parsed = parseBrainChangesArgs(args);
+    if (!parsed.ok) return err(parsed.error);
+    return ok(await reader.brainRecentChanges(scope, parsed.limit));
   }
 
   if (name === 'search') {
@@ -210,6 +334,12 @@ export async function dispatchTool(
     return ok({ results: [...incidentResults, ...memoryResults] });
   }
 
+  // 20260906-204144-data-source-sdk: `query_signals` arguments are validated
+  // purely, BEFORE resolution, so a malformed call touches no reader at all
+  // (the same order `list_closed_incidents` uses for its window).
+  const signalQuery = name === 'query_signals' ? parseSignalQueryArgs(args) : undefined;
+  if (signalQuery && !signalQuery.ok) return err(signalQuery.error);
+
   // (4)+(5) Everything else names one incident.
   const resolved = await resolveIncident(name, args, scope, reader);
   if ('refusal' in resolved) return resolved.refusal;
@@ -222,8 +352,15 @@ export async function dispatchTool(
     : {};
 
   switch (name) {
-    case 'get_incident_status':
-      return ok({ ...(await reader.status(scope, incident)), ...assumedNote });
+    case 'get_incident_status': {
+      const view = { ...(await reader.status(scope, incident)), ...assumedNote };
+      // 20260921-160000: the incident's cards ride ALONGSIDE the text, never instead
+      // of it. `ok()` below produces exactly the content it always did, byte for byte,
+      // which is what makes a host that does not implement the UI extension see
+      // today's answer unchanged. A canvas that cannot be read is simply absent.
+      const canvas = await readCanvas(reader, scope, incident);
+      return canvas ? withUi(ok(view), canvas) : ok(view);
+    }
     case 'get_investigation_summary':
       return ok({ ...(await reader.summary(scope, incident)), ...assumedNote });
     case 'read_shared_context':
@@ -238,6 +375,18 @@ export async function dispatchTool(
       return ok({ ...(await reader.openDecisions(scope, incident)), ...assumedNote });
     case 'get_org_history':
       return ok({ ...(await reader.getOrgHistory(scope, incident)), ...assumedNote });
+    // 20260906-204144-data-source-sdk (T026): provider payloads are DATA and
+    // may carry UUID-shaped strings of their own (request ids in log lines);
+    // they are masked rather than failing the read. See `maskRawIdentifiers`.
+    case 'get_signal_catalog':
+      return ok({ ...maskRawIdentifiers(await reader.signalCatalog(scope, incident)), ...assumedNote });
+    case 'query_signals': {
+      /* istanbul ignore next: parsed above; the guard keeps the narrowing honest. */
+      if (!signalQuery || !signalQuery.ok) return err('query_signals needs a source and an operation (see get_signal_catalog)');
+      const view = await reader.querySignals(scope, incident, signalQuery.args);
+      if ('refused' in view) return err(`not permitted: ${view.detail ?? view.reason}`);
+      return ok({ ...maskRawIdentifiers(view), ...assumedNote });
+    }
     case 'acknowledge_incident': {
       // Members only — a guest or an incident-scoped link participant may not
       // speak for leadership (FR-036).

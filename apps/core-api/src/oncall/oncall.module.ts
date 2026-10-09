@@ -5,9 +5,10 @@
 // dashboard link + agent-onboarding snippet via EdgeModule's EdgeShareService. No
 // new deployable service, no new real-write capability enabled by default.
 import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { ONCALL_PROVIDER } from './oncall-provider.token';
 import { CommsModule } from '../comms/comms.module';
 import { EdgeModule } from '../edge/edge.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -23,6 +24,8 @@ import { OnCallHandoffSweepService } from './oncall-handoff-sweep.service';
 import { EscalationConfigService } from './escalation-config.service';
 import { EscalationApprovalService } from './escalation-approval.service';
 import { EscalationSweepService } from './escalation-sweep.service';
+import { ChatBridgeModule } from '../triggers/chat-bridge.module';
+import { ChatBridgeController } from './chat-bridge.controller';
 
 @Module({
   // ScheduleModule.forRoot() — needed by both story #213's (epic #193 P0-3)
@@ -31,7 +34,12 @@ import { EscalationSweepService } from './escalation-sweep.service';
   // @Global() dynamic module (six other modules already do — research.md R1,
   // `cli-handoff-sweep.service.ts` records why); `OnCallModule` reuses it for
   // both sweeps rather than importing it twice.
-  imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule, ScheduleModule.forRoot()],
+  // ChatBridgeModule (Landfall Edge US8) provides the chat-channel → incident
+  // index and its standing approval. Imported rather than provided locally so
+  // this module and the inbound `SlackBridgeModule` resolve the SAME instance —
+  // see that module's own header for why a second one is a second place a stale
+  // approval can survive a re-point.
+  imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule, ChatBridgeModule],
   // AckRedeemController is the ONE unguarded route in this module (feature 055):
   // the acknowledgement link in a paging DM, whose signed ticket is its own
   // credential. It is listed separately from the session-guarded controllers so
@@ -42,6 +50,10 @@ import { EscalationSweepService } from './escalation-sweep.service';
     AckRedeemController,
     EscalationConfigController,
     EscalationApprovalController,
+    // Landfall Edge US8: bind the chat bridge and grant/revoke its standing
+    // approval — the one human decision that lets a bridged entry post without
+    // a per-message click.
+    ChatBridgeController,
   ],
   // ChannelMirrorService subscribes to incident events at init and refreshes the
   // dedicated channel's status on a material change (loop-safe, gated, freezes on
@@ -59,7 +71,18 @@ import { EscalationSweepService } from './escalation-sweep.service';
     EscalationConfigService,
     EscalationApprovalService,
     EscalationSweepService,
+    // pluggable-core US4 (research.md R18): the PROCESS-LEVEL default
+    // `OnCallProvider` (`ONCALL_PROVIDER` selector: `pagerduty` | `memory`).
+    // Per-tenant callers do not inject this — they go through
+    // `IntegrationsService.onCallReadPort(slug)`, where a tenant's own configured
+    // provider wins and a missing one is a named error, never this default
+    // silently. The binding exists so the port has one injectable process value.
+    {
+      provide: ONCALL_PROVIDER,
+      useFactory: (integrations: IntegrationsService) => integrations.processDefaultOnCallProvider(),
+      inject: [IntegrationsService],
+    },
   ],
-  exports: [OnCallService, EscalationConfigService, EscalationApprovalService],
+  exports: [OnCallService, EscalationConfigService, EscalationApprovalService, ONCALL_PROVIDER],
 })
 export class OnCallModule {}

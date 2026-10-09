@@ -1,14 +1,12 @@
-// core-api service entrypoint.
+// core-api service entrypoint. The boot sequence every entrypoint shares
+// (telemetry, logger, NestFactory, realtime wiring on the shared Redis client)
+// lives in bootstrap/bootstrap-entrypoint.ts (pluggable-core T057); what stays
+// here is core-api's own: body-parser caps, helmet, CORS, OpenAPI, port 3001.
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
-import { createLogger, initTelemetry } from '@landfall/observability';
-import { AppConfigService } from '@landfall/config';
 import { AppModule } from './app.module';
+import { bootstrapEntrypoint } from './bootstrap/bootstrap-entrypoint';
 import { setupOpenApi } from './openapi';
-import { RedisIoAdapter } from './realtime/redis-io.adapter';
-import { RealtimePublisher } from './realtime/realtime.publisher';
 import { buildAllowedOrigins, buildCorsOriginCheck } from './cors/cors-allow-list';
 import { mcpOAuthCors } from './cors/mcp-oauth-cors';
 import {
@@ -27,15 +25,40 @@ import {
   AM_WEBHOOK_BODY_LIMIT,
   isAlertmanagerWebhookRequest,
 } from './triggers/alertmanager-body-limit';
+import {
+  SLACK_WEBHOOK_BODY_LIMIT,
+  isSlackInteractivityRequest,
+} from './triggers/slack-body-limit';
+import {
+  BUZZ_WEBHOOK_BODY_LIMIT,
+  isBuzzWebhookFormRequest,
+  isBuzzWebhookJsonRequest,
+} from './triggers/buzz-body-limit';
+import { registerTriggerBodyParsers } from './triggers/trigger-body-limit';
+import { registerAgentBodyParsers } from './cluster-agents/agent-body-limit';
 
 async function bootstrap() {
-  initTelemetry('core-api');
+  // Realtime wiring, by mode (20260825-service-extraction-roadmap US3):
+  //  - local (default): the Socket.IO Redis ADAPTER, so this process's
+  //    gateway fans room broadcasts out across every replica (US8, FR-034).
+  //  - remote: this process mounts NO gateway (RealtimeModule.register()) —
+  //    RealtimePublisher is bound to the Socket.IO Redis EMITTER instead, so
+  //    every appendEvent broadcast reaches the realtime-gateway service's
+  //    connected rooms.
+  // Both ride the shared REDIS_CLIENT (KvModule) and are wired before listen.
+  //
   // `rawBody: true` preserves the exact request bytes on `req.rawBody` so the
   // Stripe webhook route can verify signatures (US5) while other routes still
   // get parsed JSON bodies as usual.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    logger: createLogger('core-api'),
-    rawBody: true,
+  const { app, port, config: appConfig } = await bootstrapEntrypoint({
+    serviceName: 'core-api',
+    module: AppModule,
+    // 3001 is core-api's own historical default, unchanged — the shared
+    // schema deliberately does not supply one (sandbox-worker's default
+    // differs; see libs/config/src/config.schema.ts's PORT comment).
+    defaultPort: 3001,
+    realtime: (config) => (config.realtimeMode === 'remote' ? 'publisher' : 'gateway'),
+    nestOptions: { rawBody: true },
   });
 
   // Every deployed environment sits behind exactly one reverse proxy (Caddy on
@@ -94,11 +117,51 @@ async function bootstrap() {
     type: isAlertmanagerWebhookRequest,
   });
 
+  // The public, unauthenticated Slack interactivity route (Landfall Edge US8) —
+  // same treatment as the four above, with ONE difference that is the reason it
+  // needs its own registration rather than joining them: Slack interactivity
+  // posts `application/x-www-form-urlencoded`, not JSON, so this is an
+  // `urlencoded` parser and its matcher is `formWebhookRequestMatcher`. A JSON
+  // matcher does not claim it, and the delivery would inherit the global
+  // urlencoded parser instead — the exact defect issue #855 found on the
+  // Opsgenie route, arriving by a different door. `rawBody: true` above installs
+  // its `verify` hook here too, which is what preserves the exact bytes Slack's
+  // v0 signature is computed over; see `triggers/slack-body-limit.ts`.
+  app.useBodyParser('urlencoded', {
+    limit: SLACK_WEBHOOK_BODY_LIMIT,
+    type: isSlackInteractivityRequest,
+    extended: false,
+  });
+
+  // The public, unauthenticated Buzz workflow webhook route
+  // (20260905-104436-buzz-acp-integration, US4) — same treatment as the five
+  // above. TWO registrations, one per content type: whether Buzz's workflow
+  // runner serializes a `call_webhook` body as JSON or as a form is unverified
+  // until the captured delivery lands, so both encodings are capped rather
+  // than one guessed; see `triggers/buzz-body-limit.ts`.
+  app.useBodyParser('json', {
+    limit: BUZZ_WEBHOOK_BODY_LIMIT,
+    type: isBuzzWebhookJsonRequest,
+  });
+  app.useBodyParser('urlencoded', {
+    limit: BUZZ_WEBHOOK_BODY_LIMIT,
+    type: isBuzzWebhookFormRequest,
+    extended: false,
+  });
+
   // Every other route: raise the JSON body limit so a shared artifact near the
   // 5 MiB cap (feature 025) fits as a base64 body (~1.37× overhead). The
   // ArtifactsService still enforces the real 5 MiB cap on the DECODED bytes, so
   // this only lets a valid near-cap upload reach the policy; it never weakens
   // the size guarantee.
+  // pluggable-core US4 (T092): every registered TriggerProvider's maxBodyBytes
+  // becomes a typed parser for its own generic /triggers/<id> route, registered
+  // BEFORE the permissive parser below so the cap applies (the legacy
+  // per-provider routes above keep their own registrations).
+  registerTriggerBodyParsers(app);
+  // specs/20261003-020000-k8s-cluster-agent: the cluster agent protocol's caps (a result up to
+  // 4 MiB, every other call 64 KiB), before the permissive parser below.
+  registerAgentBodyParsers(app);
   app.useBodyParser('json', { limit: '12mb' });
 
   // Security headers (T094). core-api serves a cross-origin SPA and a
@@ -129,13 +192,22 @@ async function bootstrap() {
   // http://localhost:*/http://127.0.0.1:* origin is additionally allowed
   // outside production, so a Vite dev server that landed on a non-default
   // port (Vite increments past 5173 when it's taken) is not locked out.
-  const appConfig = app.get(AppConfigService);
   const corsAllowedOrigins = buildAllowedOrigins(appConfig);
   app.enableCors({
     origin: buildCorsOriginCheck(corsAllowedOrigins, {
       allowLocalhostInDev: process.env.NODE_ENV !== 'production',
     }),
     credentials: true,
+    // Feature 20260904-091743: the audit export's filename and cap flag ride on
+    // response headers the SPA reads from a cross-origin fetch. Without this
+    // the browser hides them and the download falls back to a generic name.
+    exposedHeaders: ['Content-Disposition', 'X-Landfall-Export-Capped'],
+    // Let the browser reuse a preflight for two hours (Chromium's ceiling;
+    // Firefox allows more). Without it Chromium caches each preflight for 5s,
+    // so every authenticated call from the SPA paid a second round trip: about
+    // 310ms instead of 160ms per request from Israel to us-east-1 (measured
+    // 2026-09-27), and a 5s poll missed the cache every time.
+    maxAge: 7200,
   });
 
   // The OpenAPI document, when `OPENAPI_DOCS_ENABLED=true` (task #407). Mounted
@@ -144,28 +216,6 @@ async function bootstrap() {
   // When the flag is anything else this registers no route at all — see
   // `openapi.ts` for why that is the default rather than a guard.
   setupOpenApi(app);
-
-  // Realtime wiring, by mode (20260825-service-extraction-roadmap US3):
-  //  - local (default): attach the Socket.IO Redis adapter so this process's
-  //    gateway fans room broadcasts out across every replica (US8, FR-034) —
-  //    byte-identical to pre-extraction behavior. Wired before listen.
-  //  - remote: this process mounts NO gateway (RealtimeModule.register()) —
-  //    bind RealtimePublisher to the Socket.IO Redis EMITTER instead, so
-  //    every appendEvent broadcast reaches the realtime-gateway service's
-  //    connected rooms. `.of('/realtime')` is load-bearing (the namespace
-  //    lesson cxi-grpc-server.main.ts recorded from a failing test).
-  if (appConfig.realtimeMode === 'remote') {
-    const { Redis } = await import('ioredis');
-    const { Emitter } = await import('@socket.io/redis-emitter');
-    const redisClient = new Redis(appConfig.redisUrl, { lazyConnect: true });
-    await redisClient.connect();
-    const emitter = new Emitter(redisClient).of('/realtime');
-    app.get(RealtimePublisher).bind(emitter as unknown as import('socket.io').Namespace);
-  } else {
-    const redisIoAdapter = new RedisIoAdapter(app);
-    await redisIoAdapter.connectToRedis();
-    app.useWebSocketAdapter(redisIoAdapter);
-  }
 
   // Dispatch Nest's lifecycle shutdown events on SIGTERM/SIGINT (issue #160).
   // Without this every `OnModuleDestroy` in the process is dead code on a real
@@ -183,13 +233,6 @@ async function bootstrap() {
   // final raise lands on an empty listener set and takes the default exit.
   app.enableShutdownHooks();
 
-  // Hardening pass (issue #166): read through AppConfigService (reachable
-  // here, after NestFactory.create) so a malformed PORT fails schema
-  // validation at boot instead of reaching app.listen() as NaN. The literal
-  // fallback (3001) is core-api's own historical default, unchanged — the
-  // shared schema deliberately does not supply one (sandbox-worker's default
-  // differs; see libs/config/src/config.schema.ts's PORT comment).
-  const port = appConfig.port ?? 3001;
   await app.listen(port);
 }
 

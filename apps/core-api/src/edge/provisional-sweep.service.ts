@@ -23,7 +23,8 @@
 // `slo-evaluator.service.ts`.
 import { AppConfigService } from '@landfall/config';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { CronExpression } from '@nestjs/schedule';
+import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import {
@@ -39,12 +40,27 @@ const SWEEP_LIMIT = 200;
 /** Attempts to win the optimistic-concurrency race before giving up. */
 const APPEND_ATTEMPTS = 5;
 
+@ScheduledJobProvider()
 @Injectable()
-export class ProvisionalSweepService {
+export class ProvisionalSweepService implements ScheduledJob {
+  // pluggable-core US2 (research R11): this service IS its scheduled job. The
+  // registry discovers it, gates it on BACKGROUND_ROLES ownership, and runs it
+  // under a distributed lock; the cron expression is unchanged from the @Cron
+  // decorator it replaces.
+  readonly name = 'edge-provisional-sweep';
+  readonly cron = CronExpression.EVERY_10_MINUTES;
+  readonly ownedBy = 'sweeps' as const;
+  run(): Promise<void> {
+    return this.sweep();
+  }
+
   private readonly logger = new Logger(ProvisionalSweepService.name);
 
   constructor(
-    private readonly config: AppConfigService,
+    // Kept as a constructor parameter so the injection order (and every spec's
+    // positional fake) is unchanged; its only reader was the BACKGROUND_ROLES guard,
+    // which now lives in ScheduledJobRegistry (pluggable-core US2).
+    _config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
   ) {}
@@ -67,12 +83,13 @@ export class ProvisionalSweepService {
    * that never opted in — deliberately paid, because the alternative is
    * unbounded stranded state that no other path reconciles.
    */
-  @Cron(CronExpression.EVERY_10_MINUTES)
   async sweep(now: Date = new Date()): Promise<void> {
     // 20260825-service-extraction-roadmap US4: role-gated — an unset
     // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
     // means the background-worker owns this sweep (spec FR-010/FR-011).
-    if (!this.config.runsBackgroundRole('sweeps')) return;
+    // Ownership (BACKGROUND_ROLES) and the cross-process lock are enforced by
+    // ScheduledJobRegistry (pluggable-core US2); this method itself is unguarded
+    // so an operator can fire it through the registry or a test can call it.
     let orgs: Array<{ id: string; slug: string }>;
     try {
       // Organization-first discovery, deliberately: `timeline_events` is

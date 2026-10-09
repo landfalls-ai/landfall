@@ -2,7 +2,7 @@
 
 **Feature Branch**: `autopilot/slot-1` (spec authored unattended by the autopilot planning agent; implementation branch to be cut from this spec)
 **Created**: 2026-08-03
-**Status**: Specified — not implemented
+**Status**: Implemented and merged — `libs/voice/src/stream.ts` is the incremental/partial transcription path this spec describes. The "not implemented" this line used to carry was stale; corrected 2026-09-05.
 **Input**: GitHub issue [#123](https://github.com/pickjonathan/landfall/issues/123) — "Live streaming transcription for voice (020c follow-up)", filed from `specs/NEXT-SPEC.md` follow-up #5, `priority:p2`, `validated:accepted`. Feature 020c shipped the **batch** transcription path (ordered utterances → `voice.segment` timeline events, `libs/voice/src/stt.ts`, `POST /o/:slug/incidents/:id/voice/transcribe`) and explicitly deferred the incremental path: `specs/020-voice-collaboration/tasks.md` T011 reads "live-streaming path = follow-up".
 
 ## Why now

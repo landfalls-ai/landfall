@@ -9,14 +9,22 @@ export { TenantContext } from './tenant-context';
 export { JwtAuthGuard } from './jwt-auth.guard';
 export { RolesGuard } from './roles.guard';
 export { PoliciesGuard } from './policies.guard';
-export { OpenFgaService } from './openfga.service';
-export type { RelationTuple } from './openfga.service';
+export { OpenFgaService, AUTHORIZATION_MODEL } from './openfga.service';
+// Pluggable-core T111 — the Authorizer port. The conformance suite is NOT
+// re-exported here (it uses Jest globals); import `@landfall/auth/conformance`.
+export { AUTHORIZER, AuthorizerUnavailableError, orgObject, incidentObject, userSubject } from './authorizer';
+export type { Authorizer, AuthorizerCapabilities, RelationTuple } from './authorizer';
+export { InMemoryAuthorizer } from './in-memory-authorizer';
+export type { InMemoryAuthorizerOptions } from './in-memory-authorizer';
+export { resolveAuthorizer, AUTHORIZER_VALUES } from './resolve-authorizer';
 export { TenantContextMiddleware } from './tenant-context.middleware';
 export {
   RequireRole,
   RequirePermission,
   CurrentUser,
   CurrentTenant,
+  OrgTenantId,
+  orgTenantIdOf,
   ROLES_METADATA_KEY,
   PERMISSION_METADATA_KEY,
 } from './decorators';

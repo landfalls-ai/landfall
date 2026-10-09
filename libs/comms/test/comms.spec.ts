@@ -33,7 +33,9 @@ describe('comms status-update draft (feature 009)', () => {
     const d = buildStatusUpdate({ severity: 'SEV-2', impact: 'Checkout is degraded.', status: 'mitigating', entity: 'web-edge', nextUpdateMins: 30 });
     expect(d.severity).toBe('SEV-2');
     expect(d.impact).toContain('Checkout');
-    expect(d.status).toBe('mitigating');
+    // 2026-09-28: the status reads in the status-page vocabulary; a room that
+    // is mitigating has identified the problem.
+    expect(d.status).toBe('identified');
     expect(d.text).toContain('30 minutes');
     expect(d.text).toContain('web-edge');
   });

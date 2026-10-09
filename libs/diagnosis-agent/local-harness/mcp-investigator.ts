@@ -1,25 +1,49 @@
 // mcp-investigator.ts — User Story 4 (feature 119, T029): the "additional
-// investigator" is the real, installed `landfall-cli` binary (`landfall serve`),
-// spawned as a child process and driven over stdio JSON-RPC MCP — reusing the same
-// pattern `apps/core-api/test/integration/mcp-bridge.ts` already implements
-// (research.md R4), not a spawned Claude Code agent (which would violate SC-001's
-// "single command, no manual steps").
+// investigator" is the real, installed `landfall` binary (`landfall serve`, the
+// Go CLI from `external/landfall-cli`), spawned as a child process and driven
+// over stdio JSON-RPC MCP (research.md R4), not a spawned Claude Code agent
+// (which would violate SC-001's "single command, no manual steps").
+//
+// 2026-09-03: this used to spawn `node <landfall-cli>/bin/landfall.mjs`, the
+// pre-rewrite Node CLI pinned as a core-api devDependency, and mirrored the
+// (now deleted) `apps/core-api/test/integration/mcp-bridge.ts`. The Node CLI
+// was deleted upstream and never learned the `/j/<code>` share link, so the
+// binary is now resolved from `LANDFALL_BIN` / `PATH` (`resolveLandfallCliBin`)
+// and executed directly. The Go CLI honours the same `LANDFALL_LINK` /
+// `LANDFALL_BASE_URL` / `LANDFALL_AGENT_LABEL` environment contract.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { api, CORE_API_BASE_URL } from './bootstrap';
 import { resolveLandfallCliBin } from './bootstrap';
 
-/** Drive a spawned `landfall serve` over newline-delimited JSON-RPC (stdio MCP) —
- * identical wire protocol to `apps/core-api/test/integration/mcp-bridge.ts`'s
- * `McpProcess`, reimplemented here (not imported) since that file lives under
- * `apps/core-api/test/` and isn't published as a library this lib can depend on;
- * the mechanism is reused, the code is duplicated by necessity, not by choice. */
+/** One `tools/call` round trip, as seen from the driver — the choke point the
+ * collaboration harness (`collab/`) measures delivery through. Bytes are the
+ * JSON-RPC payload sizes on the wire, so a finding's cost to every OTHER
+ * investigator is comparable across tools and across agents. */
+export interface ToolCallRecord {
+  tool: string;
+  startedAt: number;
+  durationMs: number;
+  requestBytes: number;
+  responseBytes: number;
+  ok: boolean;
+}
+
+export interface McpStartOptions {
+  /** Working directory for the spawned process. The CLI keys its spool and hook
+   * socket by cwd, so two agents on one incident MUST NOT share one. */
+  cwd?: string;
+}
+
+/** Drive a spawned `landfall serve` over newline-delimited JSON-RPC (stdio MCP). */
 export class McpProcess {
   private nextId = 1;
   private buffer = '';
   private readonly pending = new Map<number, (msg: Record<string, unknown>) => void>();
   readonly stderr: string[] = [];
+  /** Every `tools/call` this driver made, in order (collab telemetry). */
+  readonly calls: ToolCallRecord[] = [];
 
   constructor(private readonly child: ChildProcessWithoutNullStreams) {
     child.stdout.on('data', (chunk: Buffer) => {
@@ -46,12 +70,16 @@ export class McpProcess {
     });
   }
 
-  static async start(env: Record<string, string>): Promise<McpProcess> {
+  get pid(): number | undefined {
+    return this.child.pid;
+  }
+
+  static async start(env: Record<string, string>, options: McpStartOptions = {}): Promise<McpProcess> {
     const bin = resolveLandfallCliBin();
-    const child = spawn(process.execPath, [bin, 'serve'], {
-      cwd: dirname(bin),
+    const child = spawn(bin, ['serve'], {
       env: { ...process.env, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
+      ...(options.cwd ? { cwd: options.cwd } : {}),
     });
     const proc = new McpProcess(child);
     // `serve` redeems the magic link + joins BEFORE answering MCP requests, so a
@@ -80,13 +108,43 @@ export class McpProcess {
     });
   }
 
-  /** tools/call convenience — returns the tool's text content. */
+  /** tools/call convenience — returns the tool's text content. A JSON-RPC level
+   * error (e.g. `unknown tool`) THROWS: it used to read as an empty, successful
+   * result, which is how the contribution check reported "posted" for a tool the
+   * bridge-mode CLI does not expose (2026-09-04, canvas widgets v3 verification). */
   async call(name: string, args: Record<string, unknown> = {}): Promise<string> {
-    const res = await this.request('tools/call', { name, arguments: args });
+    const startedAt = Date.now();
+    const params = { name, arguments: args };
+    const record: ToolCallRecord = {
+      tool: name,
+      startedAt,
+      durationMs: 0,
+      requestBytes: Buffer.byteLength(JSON.stringify(params), 'utf8'),
+      responseBytes: 0,
+      ok: false,
+    };
+    this.calls.push(record);
+    let res: Record<string, unknown>;
+    try {
+      res = await this.request('tools/call', params);
+    } finally {
+      record.durationMs = Date.now() - startedAt;
+    }
+    record.responseBytes = Buffer.byteLength(JSON.stringify(res), 'utf8');
+    const rpcError = res['error'] as { message?: string } | undefined;
+    if (rpcError) throw new Error(`tool ${name} failed: ${rpcError.message ?? JSON.stringify(rpcError)}`);
     const result = res['result'] as { content?: Array<{ text?: string }>; isError?: boolean };
     const text = result?.content?.[0]?.text ?? '';
     if (result?.isError) throw new Error(`tool ${name} errored: ${text}`);
+    record.ok = true;
     return text;
+  }
+
+  /** The tool names the CLI exposes in THIS composition (8 with the background bridge, 16 without). */
+  async listTools(): Promise<string[]> {
+    const res = await this.request('tools/list', {});
+    const tools = (res['result'] as { tools?: Array<{ name: string }> } | undefined)?.tools ?? [];
+    return tools.map((t) => t.name);
   }
 
   async stop(): Promise<void> {

@@ -20,5 +20,19 @@ export const AuditLogEntrySchema = z.object({
    * projection before this feature — every field it holds already existed
    * on the underlying `AuditLogEntry` row. */
   metadata: z.record(z.unknown()).optional(),
+  /** Feature 20260904-091743: resolved for human actors on the paged list and the export. */
+  actorDisplayName: z.string().optional(),
+  /** Feature 20260904-091743: `metadata.incidentId` surfaced as a column. */
+  incidentId: z.string().optional(),
 });
 export type AuditLogEntry = z.infer<typeof AuditLogEntrySchema>;
+
+/** Feature 20260904-091743: the paged audit list (only when `limit`/`cursor` is sent). */
+export const AuditLogPageSchema = z.object({
+  items: z.array(AuditLogEntrySchema),
+  nextCursor: z.string().nullable(),
+});
+export type AuditLogPage = z.infer<typeof AuditLogPageSchema>;
+
+export const AUDIT_EXPORT_CAP = 10_000;
+export type AuditExportFormat = 'csv' | 'json';

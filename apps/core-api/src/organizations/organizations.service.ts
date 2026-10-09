@@ -1,6 +1,7 @@
 import {
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -14,13 +15,37 @@ import {
   withTenant, resolveTenantIdBySlug,
   type Membership as MembershipRow,
 } from '@landfall/persistence';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, orgObject, userSubject, type Authorizer } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import type { CreateOrganization, Membership, MyOrganization, Organization } from '@landfall/contracts';
+import {
+  RETRACTION_DELIVERY_MODES,
+  resolveAdminAdmitEnabled,
+  resolveRetractionDeliveryMode,
+  type GovernanceSettingsPatch,
+  type RetractionDeliveryMode,
+} from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
+import { listOrgAdmins, type OrgAdminView } from './org-admin';
 import { DemoSeedService } from '../demo/demo-seed.service';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { sanitizeCampaign, type CampaignCodes } from '@landfall/product-analytics';
+
+/** `GET/PATCH /o/:slug/governance-settings` (Main-Context Governance FR-021). */
+export interface GovernanceSettingsView {
+  retractionDeliveryMode: RetractionDeliveryMode;
+  retractionDeliveryModes: RetractionDeliveryMode[];
+  /** Feature 20260904-095747 (D2, FR-009): may this organization's admins
+   * admit a waiting main-context item directly. A never-configured NULL
+   * column reads as `true`. */
+  adminAdmitEnabled: boolean;
+  /** specs/20260921-101054-war-room-chat-context (FR-021): how long a
+   * non-directed question waits for a human answer before Beacon takes the
+   * turn, in ms. `null` = never configured; the reaction service then uses the
+   * environment default (`CHAT_REACTION_QUESTION_GRACE_MS`, 20 000). */
+  chatQuestionGraceMs: number | null;
+}
 
 /** A trial lasts 14 days from creation. */
 const TRIAL_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -61,7 +86,7 @@ export class OrganizationsService {
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly config: AppConfigService,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly demoSeed: DemoSeedService,
     private readonly analytics: AnalyticsService,
   ) {}
@@ -99,6 +124,13 @@ export class OrganizationsService {
             ownerUserId,
             slug: dto.slug,
             name: dto.name,
+            // Main-Context Governance FR-027: a new organization starts with the
+            // admission gate ENFORCING, written explicitly rather than left NULL
+            // so the row says what it means (schema comment on `admissionPolicy`:
+            // NULL is "never configured"). `enabledAt` is the grandfathering
+            // cutoff (`libs/vetting/src/claims.ts:271`); for a brand-new org
+            // nothing predates it.
+            admissionPolicy: { enabled: true, mode: 'on', enabledAt: new Date().toISOString(), kinds: {} },
           },
         });
 
@@ -178,16 +210,23 @@ export class OrganizationsService {
     // slug collision is not counted as a creation — the browser call site this
     // replaces fired on a successful response from one component, and could
     // never have seen an organization created by any other route.
-    this.analytics.capture(ownerUserId, 'org.created', { source: 'onboarding' });
+    //
+    // Paid-test measurement (2026-10-06): stamped with the owner's stored
+    // campaign codes (`users.signup_campaign`, written at registration), so a
+    // paid click is tied to an organization by an event no ad blocker can drop.
+    this.analytics.capture(ownerUserId, 'org.created', {
+      source: 'onboarding',
+      ...(await this.ownerCampaign(ownerUserId)),
+    });
 
     // Mirror the owner membership into OpenFGA so PoliciesGuard checks reflect
-    // real membership (US4/T050). Best-effort: OpenFgaService swallows errors,
+    // real membership (US4/T050). Best-effort: the authorizer swallows errors,
     // so a down FGA never breaks org creation.
-    await this.openfga.writeTuples([
+    await this.authz.writeTuples([
       {
-        user: this.openfga.userSubject(ownerUserId),
+        user: userSubject(ownerUserId),
         relation: 'admin',
-        object: this.openfga.orgObject(newOrgId),
+        object: orgObject(newOrgId),
       },
     ]);
 
@@ -202,9 +241,38 @@ export class OrganizationsService {
   }
 
   /**
+   * The campaign codes stored with the owner's account at registration, or
+   * none. Read only for the `org.created` analytics event, so it is
+   * best-effort: any failure (no such user, a read error) yields no codes and
+   * never fails the creation that already happened. `users` is not
+   * tenant-scoped (no RLS), so this is a plain read by primary key. The stored
+   * value is validated again on the way out, so nothing but a campaign code
+   * can reach the event even if the column were written by hand.
+   */
+  private async ownerCampaign(ownerUserId: string): Promise<CampaignCodes> {
+    try {
+      const owner = await this.prisma.user.findUnique({
+        where: { id: ownerUserId },
+        select: { signupCampaign: true },
+      });
+      return sanitizeCampaign(owner?.signupCampaign) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  /**
    * Returns the organization for `slug`, enforcing that `userId` is a member.
    * 404 if no such org; 403 if the caller is not a member.
    */
+  /** Feature 20260904-091743: owners and admins by display name, for members. */
+  async listAdmins(slug: string, userId: string): Promise<OrgAdminView[]> {
+    await this.getBySlug(slug, userId); // 404 unknown org, 403 non-member
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    return listOrgAdmins(this.prisma, tenantId);
+  }
+
   async getBySlug(slug: string, userId: string): Promise<Organization> {
     // slug -> id is pre-tenant (it is what decides the tenant), so it goes
     // through the SECURITY DEFINER resolver; the row itself is ordinary tenant
@@ -352,6 +420,124 @@ export class OrganizationsService {
     return { guestJoinEnabled: org.guestJoinEnabled };
   }
 
+  /** Read the org-wide governance settings (Main-Context Governance FR-021). */
+  async getGovernanceSettings(slug: string): Promise<GovernanceSettingsView> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { retractionDeliveryMode: true, adminAdmitEnabled: true, chatQuestionGraceMs: true },
+      }),
+    );
+    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    return {
+      retractionDeliveryMode: resolveRetractionDeliveryMode(org.retractionDeliveryMode),
+      retractionDeliveryModes: [...RETRACTION_DELIVERY_MODES],
+      adminAdmitEnabled: resolveAdminAdmitEnabled(org.adminAdmitEnabled),
+      chatQuestionGraceMs: typeof org.chatQuestionGraceMs === 'number' ? org.chatQuestionGraceMs : null,
+    };
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-021, research R7): the
+   * organization's question grace by TENANT ID, for the chat reaction service,
+   * which already holds the tenant id off the event. `null` when never
+   * configured (or the row is unreadable), so the caller falls back to
+   * `AppConfigService.chatReaction.questionGraceMs`. Never throws.
+   */
+  async getChatQuestionGraceMs(tenantId: string): Promise<number | null> {
+    try {
+      const org = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.organization.findUnique({
+          where: { id: tenantId },
+          select: { chatQuestionGraceMs: true },
+        }),
+      );
+      const v = org?.chatQuestionGraceMs;
+      return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Main-Context Governance FR-021 (T049): the organization's retraction
+   * delivery mode by TENANT ID, for a caller that already resolved tenancy
+   * (the routing path resolves it exactly once, research R9). NULL, a legacy
+   * value or garbage all resolve to `'urgency-routing'` — the closed enum is
+   * the contract, so a column value that skipped validation still yields a
+   * legal mode. The slug-keyed admin view is {@link getGovernanceSettings}.
+   */
+  async getRetractionDeliveryMode(tenantId: string): Promise<RetractionDeliveryMode> {
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { retractionDeliveryMode: true },
+      }),
+    );
+    return resolveRetractionDeliveryMode(org?.retractionDeliveryMode);
+  }
+
+  /**
+   * Change the org-wide governance settings (admin-gated at the controller).
+   * The global AuditInterceptor records the PATCH; this ALSO writes a semantic
+   * `governance.settings.changed` row with before/after, so the audit view can
+   * say what changed without decoding a URL (the `mcp.tool.call` precedent).
+   */
+  async setGovernanceSettings(slug: string, patch: GovernanceSettingsPatch, actorId: string): Promise<GovernanceSettingsView> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    const before = await this.getGovernanceSettings(slug);
+    const after: GovernanceSettingsView = {
+      ...before,
+      ...(patch.retractionDeliveryMode ? { retractionDeliveryMode: patch.retractionDeliveryMode } : {}),
+      ...(typeof patch.adminAdmitEnabled === 'boolean' ? { adminAdmitEnabled: patch.adminAdmitEnabled } : {}),
+      // `null` is a real value here (clear to the environment default); only an
+      // ABSENT key leaves the setting unchanged.
+      ...(patch.chatQuestionGraceMs !== undefined ? { chatQuestionGraceMs: patch.chatQuestionGraceMs } : {}),
+    };
+    // One audit row PER SETTING that actually changed (FR-010 of feature
+    // 20260904-095747: "in the same way as a change of gate mode"), so the
+    // audit view can name the setting and its before/after without decoding a
+    // PATCH body; a PATCH that changes nothing writes nothing.
+    const changed: Array<{ setting: 'retractionDeliveryMode' | 'adminAdmit' | 'chatQuestionGraceMs'; before: string | boolean | number | null; after: string | boolean | number | null }> = [];
+    if (after.retractionDeliveryMode !== before.retractionDeliveryMode) {
+      changed.push({ setting: 'retractionDeliveryMode', before: before.retractionDeliveryMode, after: after.retractionDeliveryMode });
+    }
+    if (after.adminAdmitEnabled !== before.adminAdmitEnabled) {
+      changed.push({ setting: 'adminAdmit', before: before.adminAdmitEnabled, after: after.adminAdmitEnabled });
+    }
+    if (after.chatQuestionGraceMs !== before.chatQuestionGraceMs) {
+      changed.push({ setting: 'chatQuestionGraceMs', before: before.chatQuestionGraceMs, after: after.chatQuestionGraceMs });
+    }
+    if (changed.length === 0) return after;
+
+    await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.update({
+        where: { id: tenantId },
+        data: { retractionDeliveryMode: after.retractionDeliveryMode, adminAdmitEnabled: after.adminAdmitEnabled, chatQuestionGraceMs: after.chatQuestionGraceMs },
+      }),
+    );
+    for (const c of changed) {
+      try {
+        await this.audit.record({
+          tenantId,
+          actorType: 'human',
+          actorId,
+          action: 'governance.settings.changed',
+          targetType: 'organization',
+          targetId: slug,
+          outcome: 'allowed',
+          metadata: { setting: c.setting, before: c.before, after: c.after },
+        });
+      } catch {
+        // Best-effort, like every semantic audit write; the interceptor row exists regardless.
+      }
+    }
+    return after;
+  }
+
   /** Set the org-wide guest-join setting (admin-gated at the controller). */
   async setGuestJoin(slug: string, enabled: boolean): Promise<{ guestJoinEnabled: boolean }> {
     const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
@@ -372,6 +558,11 @@ export class OrganizationsService {
       ownerUserId: org.ownerUserId ?? undefined,
       ssoEnabled: org.ssoEnabled,
       scimEnabled: org.scimEnabled,
+      // 594-scim-onboarding (R12/S3): always present, identical formula to
+      // ScimService.scimBase() — one server-side source of truth for both the
+      // ingest path and the admin panel's display, so the panel never has to
+      // guess this from a build-time client env var.
+      scimBaseUrl: `${this.config.publicBaseUrl}/scim/v2/${org.slug}`,
       guestJoinEnabled: org.guestJoinEnabled,
       workspaceUrl: `${this.config.publicBaseUrl}/o/${org.slug}`,
       // Feature 043 FR-049 — the data behind the re-configuration prompt. True

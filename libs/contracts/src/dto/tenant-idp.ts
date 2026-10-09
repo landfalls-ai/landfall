@@ -167,6 +167,15 @@ export type OrgAuthMethodView = z.infer<typeof OrgAuthMethodViewSchema>;
  */
 export const OrgAuthMethodsViewSchema = z.object({
   methods: z.array(OrgAuthMethodViewSchema),
+  /**
+   * Whether this deployment mounts customer federation at all
+   * (`TENANT_IDP_ENABLED`). The admin Security tab reads it to show "not
+   * enabled on this deployment" instead of an identity-provider form whose
+   * routes answer a routing 404 (2026-09-03 error sweep on dev). A platform
+   * fact, not an organization secret: the same flag already decides which
+   * `methods` appear above.
+   */
+  federationAvailable: z.boolean(),
 });
 export type OrgAuthMethodsView = z.infer<typeof OrgAuthMethodsViewSchema>;
 

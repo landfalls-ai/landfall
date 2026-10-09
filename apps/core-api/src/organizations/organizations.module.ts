@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { AuditModule } from '@landfall/observability';
 import { OrganizationsController } from './organizations.controller';
 import { GuestJoinController } from './guest-join.controller';
+import { GovernanceSettingsController } from './governance-settings.controller';
+import { MembersController } from './members.controller';
 import { OrganizationsService } from './organizations.service';
 import { PlansSeedService } from './plans-seed.service';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -17,7 +19,7 @@ import { DemoModule } from '../demo/demo.module';
  */
 @Module({
   imports: [AuditModule, DemoModule],
-  controllers: [OrganizationsController, GuestJoinController],
+  controllers: [OrganizationsController, GuestJoinController, GovernanceSettingsController, MembersController],
   providers: [OrganizationsService, PlansSeedService, SessionAuthGuard],
   exports: [OrganizationsService],
 })

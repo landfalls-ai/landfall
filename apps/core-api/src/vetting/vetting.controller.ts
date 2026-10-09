@@ -30,7 +30,7 @@ import { VettingService } from './vetting.service';
  * display name, the kind) is still derived server-side and is still unspoofable.
  */
 interface FlagBody { targetSeq: number; targetKind?: string; reason?: string; agentInstanceId?: string }
-interface VoteBody { targetSeq: number; stance?: string; agentInstanceId?: string }
+interface VoteBody { targetSeq: number; stance?: string; reason?: string; agentInstanceId?: string }
 interface RestoreBody { targetSeq: number; reason?: string; agentInstanceId?: string }
 interface OverrideBody { targetSeq: number; decision?: string; reason?: string; agentInstanceId?: string }
 interface PathVoteBody { pathId?: string; label?: string; confidence?: number; agentInstanceId?: string }
@@ -103,6 +103,10 @@ export class VettingController {
    * an edge agent is told what IT must still vote on rather than what its human
    * must. Absent, the behaviour is byte-identical to before this parameter
    * existed.
+   *
+   * Answering as the agent also holds it to the admission gate (2026-09-29):
+   * a teammate's staged claim reaches it as a count in `waitingForPeople`,
+   * never as a statement. See `VettingService.getAttention`.
    */
   @Get('attention')
   attention(

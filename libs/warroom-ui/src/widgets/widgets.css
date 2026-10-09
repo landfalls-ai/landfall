@@ -1,0 +1,1209 @@
+/* Unified widget library — the canvas card idiom from the design mockups. */
+
+.wg-card {
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-left: 2px solid var(--acbd);
+  border-radius: 14px;
+  padding: 13px 15px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  animation: wrIn 0.25s ease-out;
+}
+.wg-card--failed {
+  border-color: var(--rdbd);
+  border-left-color: var(--rd);
+}
+.wg-card--flash {
+  animation: wrGlow 0.9s ease-out;
+}
+
+.wg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wg-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Feature 20260921-092354 — the quiet face: handle on hover/focus, one dot, one ⋯ */
+.wg-handle {
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+.wg-card:hover .wg-handle,
+.wg-card:focus-within .wg-handle,
+.wg-handle:focus-visible {
+  opacity: 1;
+}
+.wg-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  cursor: default;
+  flex: none;
+}
+.wg-dot:focus-visible {
+  border-color: var(--hair);
+  outline: none;
+}
+.wg-menu {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--t3);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+}
+.wg-menu:hover,
+.wg-menu:focus-visible,
+.wg-menu[aria-expanded='true'] {
+  color: var(--ac);
+  border-color: var(--hair);
+  outline: none;
+}
+.wg-menu-holder {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.wg-card--menu-open {
+  z-index: 5;
+}
+.wg-copied {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ac);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg-handle {
+    transition: none;
+  }
+}
+
+/* Feature 20260921-092354 — the info view's sections (US2) */
+.wg-info {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.wg-info-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wg-info-h {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wg-info-sub {
+  font-size: 11px;
+  color: var(--t3);
+  margin-top: 6px;
+}
+.wg-info-dl {
+  display: grid;
+  grid-template-columns: minmax(72px, max-content) 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.wg-info-dl dt {
+  color: var(--t3);
+  font-size: 11px;
+  padding-top: 1px;
+}
+.wg-info-dl dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--t1);
+}
+.wg-info-code {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--sf2);
+  border-radius: 4px;
+  padding: 0 4px;
+  overflow-wrap: anywhere;
+}
+.wg-info-pre {
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  background: var(--sf2);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  overflow-x: auto;
+  max-height: 260px;
+  color: var(--t1);
+}
+.wg-info-btn {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 11px;
+  color: var(--ac);
+  background: var(--acdim);
+  border: 1px solid var(--acbd);
+  border-radius: 6px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.wg-info-btn:hover,
+.wg-info-btn:focus-visible {
+  border-color: var(--ac);
+  outline: none;
+}
+.wg-info-muted {
+  color: var(--t3);
+  font-size: 11.5px;
+}
+.wg-info-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wg-info-seqs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wg-info-seq {
+  font: inherit;
+  font-size: 11px;
+  color: var(--ac);
+  background: none;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.wg-info-seq--q {
+  color: var(--t3);
+  cursor: default;
+  text-decoration: line-through;
+}
+.wg-info-tablewrap {
+  overflow: auto;
+  max-height: 320px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+}
+.wg-info-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wg-info-table th,
+.wg-info-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--hair);
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wg-info-table th {
+  position: sticky;
+  top: 0;
+  background: var(--sf2);
+  color: var(--t3);
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 10px;
+}
+.wg-info-tablefoot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wg-info-calls {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+}
+.wg-info-partial {
+  color: var(--am);
+}
+
+.wg-status {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--nudim);
+  color: var(--t3);
+  white-space: nowrap;
+  flex: none;
+}
+.wg-status--accent {
+  background: var(--acdim);
+  border-color: var(--acbd);
+  color: var(--ac);
+}
+.wg-status--danger {
+  background: var(--rddim);
+  border-color: var(--rdbd);
+  color: var(--rd);
+}
+.wg-status--warning {
+  background: var(--amdim);
+  border-color: var(--ambd);
+  color: var(--am);
+}
+.wg-status--muted {
+  background: var(--nudim);
+  color: var(--t3);
+}
+
+.wg-body {
+  margin-top: 9px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.wg-empty {
+  font-size: 12px;
+  color: var(--t3);
+}
+.wg-failed {
+  font-size: 12px;
+  color: var(--rd);
+}
+.wg-truncated {
+  font-size: 11px;
+  color: var(--t3);
+  margin-top: 4px;
+}
+
+/* stat */
+.wg-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.wg-stat-value {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.wg-stat-unit {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t3);
+  margin-left: 3px;
+}
+
+/* chart */
+.wg-chart-plot {
+  height: 92px;
+}
+.wg-legend {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 10px;
+  color: var(--t2);
+}
+.wg-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  /* 20260921-102919: a legend entry is a toggle button */
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.wg-legend-item:hover,
+.wg-legend-item:focus-visible {
+  border-color: var(--hair);
+  outline: none;
+}
+.wg-legend-item--off {
+  color: var(--t3);
+  text-decoration: line-through;
+}
+.wg-legend-item--off .wg-legend-swatch {
+  opacity: 0.3;
+}
+
+/* 20260921-102919: the range chip + back control, shown only while zoomed */
+.wg-range {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ac);
+  background: var(--acdim);
+  border: 1px solid var(--acbd);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+  flex: none;
+}
+.wg-range-back {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--ac);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+}
+.wg-range-back:hover,
+.wg-range-back:focus-visible {
+  border-color: var(--hair);
+  outline: none;
+}
+.wg-card--zoomed {
+  border-left-color: var(--ac);
+}
+/* 20260921-112107 (FR-009): another entity is highlighted; this card is not it */
+.wg-card--dimmed {
+  opacity: 0.45;
+  transition: opacity 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wg-card--dimmed {
+    transition: none;
+  }
+}
+
+/* 20260921-102919: brush to zoom */
+.wg-tschart {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wg-tschart svg[data-brushable='true'] {
+  cursor: crosshair;
+}
+.wg-tschart svg:focus-visible {
+  outline: 1px solid var(--ac);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.wg-brush {
+  fill: var(--ac);
+  fill-opacity: 0.14;
+  stroke: var(--ac);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.wg-brush-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  fill: var(--ac);
+}
+.wg-crosshair--kb {
+  stroke: var(--ac);
+  stroke-dasharray: 1 3;
+}
+.wg-crosshair--shared {
+  stroke: var(--ac);
+}
+.wg-timeline--brushable {
+  cursor: crosshair;
+  user-select: none;
+}
+.wg-timeline--brushable:focus-visible {
+  outline: 1px solid var(--ac);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.wg-timeline-row--sel {
+  background: var(--acdim);
+}
+.wg-timeline-row[aria-current='true'] {
+  box-shadow: inset 2px 0 0 var(--ac);
+}
+.wg-legend-swatch {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+/* table */
+.wg-tablewrap {
+  overflow-x: auto;
+}
+.wg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.wg-table th {
+  text-align: left;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t3);
+  padding: 3px 10px 5px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.wg-table td {
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--hair);
+  color: var(--t2);
+}
+.wg-table tr:last-child td {
+  border-bottom: none;
+}
+.wg-num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* codeFinding (feature 20260818-202035, US4, T025) */
+.wg-codefinding {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wg-codefinding-snippet {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  padding: 8px 0;
+}
+.wg-codefinding-line {
+  display: flex;
+  gap: 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre;
+  padding: 0 10px;
+}
+.wg-codefinding-lineno {
+  flex: none;
+  width: 3em;
+  text-align: right;
+  color: var(--t3);
+  user-select: none;
+}
+.wg-codefinding-linetext {
+  color: var(--t2);
+}
+
+/* logView */
+.wg-log {
+  max-height: 180px;
+  overflow-y: auto;
+}
+.wg-log-line {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--t2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* feature 027 — dual-track remediation: distinct section headers + a temporary badge */
+.wg-log-gap {
+  height: 8px;
+}
+.wg-log-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 3px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t3);
+  border-top: 1px solid var(--hair);
+  padding-top: 7px;
+}
+.wg-log-section:first-child {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+.wg-log-badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--amdim);
+  border: 1px solid var(--ambd);
+  color: var(--am);
+}
+
+/* timeline */
+.wg-timeline-row {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--t2);
+  padding: 3px 0;
+}
+.wg-timeline-time {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--t3);
+  flex: none;
+  width: 62px;
+}
+
+/* provenance footer */
+.wg-provenance {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--ac);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* feature 024 (US5) — "building" skeleton shown while a widget is pending */
+.wg-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 2px;
+}
+.wg-skel-bar {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--hair) 25%, var(--wl) 37%, var(--hair) 63%);
+  background-size: 400% 100%;
+  animation: wgShimmer 1.4s ease-in-out infinite;
+}
+.wg-skel-bar--lg { width: 82%; height: 26px; }
+.wg-skel-bar--md { width: 64%; }
+.wg-skel-bar--sm { width: 40%; }
+@keyframes wgShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+
+/* 20260903-223324 (US1) — suggestion rows. Since 2026-09-28 they render in the
+   canvas Suggestions section (warroom/SuggestionsCard.tsx), not a widget footer. */
+.wg-footer {
+  border-top: 1px solid var(--hair);
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+.wg-footer-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--t3);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.wg-suggestion-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wg-suggestion-track {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ac);
+  margin-right: 6px;
+}
+.wg-suggestion-meta {
+  font-size: 11px;
+}
+.wg-suggestion-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------------------
+ * Feature 20260904-130050 (canvas widgets v3): colored, windowed, live widgets.
+ * Every color below is a --viz-* token (libs/widget-catalog palette, both themes).
+ * ------------------------------------------------------------------------- */
+.wg-card--fetching .wg-body {
+  opacity: 0.6;
+  transition: opacity 160ms ease-out;
+}
+.wg-window {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  color: var(--t3);
+  white-space: nowrap;
+  flex: none;
+}
+.wg-refresh {
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* stat (v3) */
+.wg-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wg-stat-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.wg-stat-baseline {
+  font-size: 11px;
+  color: var(--t3);
+}
+.wg-spark {
+  width: 100%;
+}
+
+/* chart (v3) */
+.wg-chart-plot {
+  height: auto;
+}
+.wg-tschart {
+  position: relative;
+  width: 100%;
+  font-family: var(--font-body);
+}
+.wg-grid {
+  stroke: var(--viz-grid);
+  stroke-width: 1;
+}
+.wg-baseline {
+  stroke: var(--viz-axis);
+  stroke-width: 1;
+}
+.wg-axis-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  fill: var(--t3);
+}
+.wg-axis-note {
+  position: absolute;
+  right: 8px;
+  top: 4px;
+  font-size: 10px;
+  color: var(--t3);
+}
+.wg-threshold-label {
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.wg-marker-line {
+  stroke: var(--ac);
+  stroke-dasharray: 4 4;
+  stroke-opacity: 0.7;
+}
+.wg-marker-label {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  fill: var(--ac);
+}
+.wg-crosshair {
+  stroke: var(--t3);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  pointer-events: none;
+}
+.wg-now-dot {
+  animation: wrPulse 1.6s infinite;
+}
+.wg-tooltip {
+  position: absolute;
+  top: 8px;
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--t1);
+  pointer-events: none;
+  min-width: 140px;
+  z-index: 2;
+}
+.wg-tooltip-time {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--t3);
+  margin-bottom: 4px;
+}
+.wg-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.6;
+}
+.wg-tooltip-key {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  flex: none;
+}
+.wg-tooltip-row strong {
+  font-variant-numeric: tabular-nums;
+}
+.wg-tooltip-label {
+  color: var(--t2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+.wg-legend {
+  flex-wrap: wrap;
+}
+.wg-legend-swatch {
+  width: 12px;
+  height: 2px;
+}
+.wg-legend-note {
+  color: var(--t3);
+}
+
+/* table (v3) */
+.wg-table th.wg-num,
+.wg-table td.wg-num {
+  text-align: right;
+}
+.wg-mono {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.wg-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: var(--viz-neutral);
+  background: color-mix(in srgb, var(--viz-neutral) 12%, transparent);
+}
+.wg-pill--critical {
+  color: var(--viz-critical);
+  background: color-mix(in srgb, var(--viz-critical) 12%, transparent);
+}
+.wg-pill--serious {
+  color: var(--viz-serious);
+  background: color-mix(in srgb, var(--viz-serious) 14%, transparent);
+}
+.wg-pill--warning {
+  color: var(--viz-warning);
+  background: color-mix(in srgb, var(--viz-warning) 16%, transparent);
+}
+.wg-pill--good {
+  color: var(--viz-good);
+  background: color-mix(in srgb, var(--viz-good) 12%, transparent);
+}
+.wg-share {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 110px;
+}
+.wg-share-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--wl);
+  overflow: hidden;
+}
+.wg-share-fill {
+  display: block;
+  height: 100%;
+  opacity: 0.75;
+}
+.wg-row--highlight td {
+  background: color-mix(in srgb, var(--viz-critical) 6%, transparent);
+}
+.wg-more {
+  margin-top: 6px;
+  background: transparent;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  color: var(--t2);
+  cursor: pointer;
+}
+.wg-more:hover {
+  border-color: var(--ac);
+  color: var(--ac);
+}
+
+/* logView (v3) */
+.wg-log-line {
+  display: flex;
+  gap: 8px;
+}
+.wg-log-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.wg-log-level {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.wg-log-time {
+  color: var(--t3);
+}
+.wg-log-msg {
+  min-width: 0;
+}
+
+/* timeline (v3) */
+.wg-timeline-row {
+  align-items: center;
+  border-top: 1px solid var(--hair);
+  padding: 7px 0;
+}
+.wg-timeline-row:first-child {
+  border-top: none;
+}
+.wg-timeline-row--correlated {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--viz-critical) 7%, transparent), transparent);
+}
+.wg-timeline-time {
+  width: 44px;
+}
+.wg-kind {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 7px;
+  border-radius: 5px;
+  flex: none;
+  color: var(--t2);
+  background: var(--nudim);
+}
+.wg-kind--critical {
+  color: var(--viz-critical);
+  background: color-mix(in srgb, var(--viz-critical) 12%, transparent);
+}
+.wg-kind--serious {
+  color: var(--viz-serious);
+  background: color-mix(in srgb, var(--viz-serious) 14%, transparent);
+}
+.wg-kind--warning {
+  color: var(--viz-warning);
+  background: color-mix(in srgb, var(--viz-warning) 16%, transparent);
+}
+.wg-kind--good {
+  color: var(--viz-good);
+  background: color-mix(in srgb, var(--viz-good) 12%, transparent);
+}
+.wg-timeline-label {
+  color: var(--t1);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-timeline-corr {
+  margin-left: auto;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* geo (v3) */
+.wg-geo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wg-geo-map {
+  position: relative;
+  width: 100%;
+}
+.wg-geo-land circle {
+  fill: var(--viz-map-dot);
+}
+.wg-geo-label {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+}
+.wg-geo-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12px;
+  color: var(--t3);
+  max-height: 64px;
+  overflow-y: auto;
+}
+.wg-geo-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wg-geo-legend-item code {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.wg-geo-legend-item b {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+.wg-geo-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.wg-geo-unplaced {
+  font-size: 10px;
+  color: var(--t3);
+  border: 1px dashed var(--hair);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+.wg-geo-legend-note {
+  flex-basis: 100%;
+  font-size: 11px;
+}
+
+.wg-geo-detail {
+  font-size: 10px;
+  color: var(--t3);
+}
+
+/* A stat tile keeps its natural height beside a tall chart (the design's KPI row). */
+.wg-card[data-widget-type='stat'] {
+  align-self: flex-start;
+}
+.wg-head {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.wg-geo-legend-item--affected code,
+.wg-geo-legend-item--affected b {
+  font-weight: 700;
+}
+
+/* ---- events (audit trail) — feature 20260921-140000 ---------------------- */
+
+.wg-events {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.wg-ev-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wg-ev-group {
+  font: inherit;
+  font-size: 11px;
+  color: var(--t3);
+  background: transparent;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+.wg-ev-group[aria-pressed='true'] {
+  color: var(--t1);
+  border-color: var(--t3);
+}
+.wg-ev-count {
+  font-size: 11px;
+  color: var(--t3);
+  font-variant-numeric: tabular-nums;
+}
+.wg-ev-list,
+.wg-ev-groups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.wg-ev-groups > li + li {
+  margin-top: 8px;
+}
+.wg-ev-grouphead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--hair);
+  margin-bottom: 4px;
+}
+.wg-ev-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 1.5;
+  min-width: 0;
+}
+.wg-ev-t {
+  color: var(--t3);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+.wg-ev-actor {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wg-ev-actor-kind {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wg-ev-action {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.wg-ev-target {
+  min-width: 0;
+}
+.wg-ev-notarget,
+.wg-ev-once,
+.wg-ev-ip {
+  font-size: 11px;
+  color: var(--t3);
+}
+.wg-ev-once {
+  font-style: italic;
+}
+.wg-ev-outcome {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ---- graph (topology) ---------------------------------------------------- */
+
+.wg-graph {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.wg-graph svg {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+}
+.wg-graph-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.wg-graph-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  min-width: 0;
+}
+.wg-graph-plain {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.wg-graph-kind {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wg-graph-trust {
+  font-size: 10px;
+  color: var(--t3);
+  font-style: italic;
+}
+.wg-graph-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--t3);
+}

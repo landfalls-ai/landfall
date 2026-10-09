@@ -36,6 +36,7 @@ import {
   TRIGGER_EVENT_TYPES,
   type OpsgenieAlertActionPayload,
 } from '@landfall/contracts';
+import { OPSGENIE_WRITEBACK_ACTOR } from '@landfall/integrations';
 import {
   isOpenStatus,
   projectState,
@@ -120,7 +121,12 @@ export interface OpsgenieActionOrg {
  */
 export type OpsgenieActionRecord =
   | { outcome: 'recorded'; incidentId: string }
-  | { outcome: 'ignored' };
+  | { outcome: 'ignored' }
+  // 195-paging-sync (senior design review finding M6): a self-authored echo of
+  // Landfall's own write — recognized, no timeline event, but distinguished
+  // from the "no link at all" `ignored` case so the caller's audit trail names
+  // the real reason rather than a misleading `no_linked_alert`.
+  | { outcome: 'self-authored'; incidentId: string };
 
 @Injectable()
 export class OpsgenieLinkService {
@@ -173,6 +179,20 @@ export class OpsgenieLinkService {
         data: { tenantId, opsgenieAlertId, incidentId },
       });
       return toLink(row);
+    });
+  }
+
+  /**
+   * The reverse of {@link findLink} (195-paging-sync, data-model.md §5): which
+   * Opsgenie alert, if any, THIS incident is linked to. Read-only, no schema
+   * change — `incidentId` is already a plain (non-unique) column. Used by the
+   * room UI/draft path to know what an OG write should address, and by the
+   * room-link-note at-most-once check's write-enable gate.
+   */
+  async findByIncident(tenantId: string, incidentId: string, tx?: Tx): Promise<OpsgenieLink | null> {
+    return this.run(tenantId, tx, async (db) => {
+      const row = await db.opsgenieAlertLink.findFirst({ where: { tenantId, incidentId } });
+      return row ? toLink(row) : null;
     });
   }
 
@@ -335,6 +355,15 @@ export class OpsgenieLinkService {
     opsgenieAlertId: string,
     eventType: OpsgenieActionEventType,
     actionAt: string,
+    /**
+     * 195-paging-sync (M6): `normalized.actor` off the inbound payload. Checked
+     * right after the link lookup (needed anyway, to name the incident on the
+     * `self-authored` outcome) and BEFORE the existing `(type, opsgenieAlertId,
+     * actionAt)` redelivery dedup below — that dedup cannot catch a
+     * self-authored echo on its own, since `actionAt` genuinely differs between
+     * a human's original action and Landfall's echo of it.
+     */
+    actor?: string,
   ): Promise<OpsgenieActionRecord> {
     const link = await this.findLink(org.id, opsgenieAlertId);
     if (!link) {
@@ -343,6 +372,9 @@ export class OpsgenieLinkService {
       // about that room's alert, and dropping it would lose the record of an
       // alert that kept firing after someone declared it handled.
       return { outcome: 'ignored' };
+    }
+    if (actor === OPSGENIE_WRITEBACK_ACTOR) {
+      return { outcome: 'self-authored', incidentId: link.incidentId };
     }
 
     const payload: OpsgenieAlertActionPayload = {

@@ -1,0 +1,98 @@
+#!/bin/bash
+# postinstall — the pkg's only script (T125).
+#
+# ⚠️ IT MUST BE IDEMPOTENT, because every MDM re-runs it. Jamf re-pushes a policy,
+# Kandji enforces a Custom App on a schedule, Munki reinstalls on a version
+# mismatch — this script runs many times on a machine that is already correct,
+# and every branch below is written to be a no-op in that case.
+#
+# ⚠️ IT MUST NOT WRITE TO $HOME. It runs as root, and a root-owned file in a
+# user's home is a support ticket at best and a privilege-escalation shape at
+# worst. The LaunchAgent is system-wide (see ai.landfalls.edge.plist); the
+# per-user change journal is created BY THE DAEMON, running as the user, at the
+# moment it first writes something.
+#
+# ⚠️ `launchctl bootstrap`, NEVER `launchctl load`. `load` is deprecated, it
+# reports success for work it did not do, and its failures are silent. `bootstrap`
+# names the domain explicitly and fails loudly.
+#
+# ⚠️ AND IT EXITS 0 WHEN THERE IS NO CONSOLE USER. A machine being imaged, or
+# sitting at the login window, has no GUI session to bootstrap into. That is not
+# an error — RunAtLoad in the system-wide LaunchAgent starts the daemon at the
+# next login, which is exactly the desired behaviour. Exiting non-zero there
+# would fail the install on every machine provisioned before its first login,
+# which is most of a fleet.
+set -euo pipefail
+
+LABEL="ai.landfalls.edge"
+AGENT_PLIST="/Library/LaunchAgents/${LABEL}.plist"
+APP="/Applications/Landfall Edge.app"
+UNINSTALL_SYMLINK="/usr/local/bin/landfall-edge-uninstall"
+UNINSTALL_TARGET="${APP}/Contents/Resources/main/uninstall.js"
+EDGE_SYMLINK="/usr/local/bin/landfall-edge"
+EDGE_TARGET="${APP}/Contents/Resources/landfall-edge.sh"
+
+log() { echo "[landfall-edge postinstall] $*"; }
+
+# ---- The uninstaller's known path (FR-045) ---------------------------------
+#
+# The IMPLEMENTATION lives in the bundle so an upgrade replaces it; the ADDRESS
+# is this symlink so Jamf/Kandji/Munki can be pointed at one path forever. The
+# whole point of "left behind at a known path" is that removal automation can be
+# written once, before the first version ships.
+if [ -f "${UNINSTALL_TARGET}" ]; then
+  /bin/mkdir -p /usr/local/bin
+  # -f -h so re-running replaces an existing symlink instead of creating
+  # /usr/local/bin/landfall-edge-uninstall/uninstall.js inside it.
+  /bin/ln -sfh "${UNINSTALL_TARGET}" "${UNINSTALL_SYMLINK}"
+else
+  log "WARNING: ${UNINSTALL_TARGET} is missing; the uninstaller symlink was not created"
+fi
+
+# ---- The `landfall-edge` command (Buzz integration, T019) -----------------
+#
+# Same shape, same reason: the IMPLEMENTATION is in the bundle and an upgrade
+# replaces it; the ADDRESS is one stable name a third-party ACP client (Buzz
+# Desktop) is configured with once. `-sfh` keeps this idempotent.
+if [ -f "${EDGE_TARGET}" ]; then
+  /bin/mkdir -p /usr/local/bin
+  /bin/chmod 755 "${EDGE_TARGET}"
+  /bin/ln -sfh "${EDGE_TARGET}" "${EDGE_SYMLINK}"
+else
+  log "WARNING: ${EDGE_TARGET} is missing; the landfall-edge symlink was not created"
+fi
+
+# ---- The LaunchAgent -------------------------------------------------------
+if [ ! -f "${AGENT_PLIST}" ]; then
+  log "ERROR: ${AGENT_PLIST} was not installed by this package"
+  exit 1
+fi
+/usr/sbin/chown root:wheel "${AGENT_PLIST}"
+/bin/chmod 644 "${AGENT_PLIST}"
+
+# ---- Bootstrap into the console user's GUI session, if there is one --------
+CONSOLE_UID="$(/usr/bin/stat -f %u /dev/console 2>/dev/null || echo 0)"
+if [ "${CONSOLE_UID}" = "0" ] || [ -z "${CONSOLE_UID}" ]; then
+  log "no console user; the agent will start at next login (RunAtLoad)"
+  exit 0
+fi
+
+DOMAIN="gui/${CONSOLE_UID}"
+
+# An UPGRADE is the case that makes this script non-trivial: the old daemon is
+# still bootstrapped and still running the previous binary. Boot it out first,
+# ignoring the failure that means it was not loaded — which is the ordinary
+# first-install case, not an error.
+/bin/launchctl bootout "${DOMAIN}/${LABEL}" 2>/dev/null || true
+
+# `bootstrap` fails if the service is somehow still registered. That is worth
+# reporting, but it must not fail the INSTALL: the files are correctly in place
+# and the next login will load the agent from them.
+if ! /bin/launchctl bootstrap "${DOMAIN}" "${AGENT_PLIST}"; then
+  log "could not bootstrap into ${DOMAIN}; the agent will load at next login"
+  exit 0
+fi
+
+/bin/launchctl enable "${DOMAIN}/${LABEL}" || true
+log "bootstrapped ${LABEL} into ${DOMAIN}"
+exit 0

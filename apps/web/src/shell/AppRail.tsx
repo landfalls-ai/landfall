@@ -34,23 +34,32 @@
 // always expanded — a chrome element that can be hidden is fine; one that can
 // default to hidden is the regression feature 048 fixed.
 import React from 'react';
-import { UserIcon } from '../ds';
+import { UserIcon } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 import { handleLinkClick } from '../app/navigate';
 import { useCurrentUser } from '../app/useCurrentUser';
+import { useMyRole } from '../app/useMyRole';
+import { navigate } from '../app/navigate';
 import { useOrgName } from '../features/org/useOrgName';
-import { ProfileSettings } from '../features/settings/ProfileSettings';
 import { OrgSwitcher } from './OrgSwitcher';
 import { isRailExpanded, setRailExpanded } from './railWidth';
-import { HomeIcon, IntegrationsIcon, SettingsIcon } from './RailIcons';
-import grandboMark from '../assets/figures-catalogue/grandbo-mark.svg';
-import beaconMark from '../assets/sprites/beacon-mark.svg';
+import { ArchitectureIcon, HomeIcon, IncidentsIcon, IntegrationsIcon, SecondBrainIcon, SettingsIcon } from './RailIcons';
 import './shell.css';
+
+/** Feature 20260904-091743: the "Your settings" glyph, stroked like its siblings. */
+function PersonIcon(): React.ReactElement {
+  return (
+    <svg className="rail-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <circle cx="8" cy="5.5" r="2.75" />
+      <path d="M2.75 13.5c.6-2.7 2.5-4 5.25-4s4.65 1.3 5.25 4" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 /** Which rail destination is currently open. `App.tsx` derives it from the
  * route (`shell/railSection.ts`). Grandbo epic: `'grandbo'` added — a
  * dedicated, top-level destination (FR-001), not a Settings sub-tab. */
-export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | null;
+export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'me' | null;
 
 interface AppRailProps {
   /** The organization this screen belongs to. */
@@ -76,33 +85,45 @@ function monogram(name: string): string {
 
 interface RailLinkProps {
   href: string;
+  /** The destination's name, shown beside the icon when the rail is expanded. */
   label: string;
-  /** The destination's mark. A drawn icon (`RailIcons`) for the destinations
-   * that are purely functional (Home, Integrations, Settings); Incidents and
-   * Grandbo pass a cropped fragment of their character's sprite instead. */
+  /** A shorter name for the collapsed rail (9px under a 56px column), when the full one cannot fit. */
+  shortLabel?: string;
+  /** The destination's mark: a drawn icon from `RailIcons`, for every destination. */
   icon: React.ReactNode;
   active: boolean;
 }
 
-function RailLink({ href: to, label, icon, active }: RailLinkProps): React.ReactElement {
+function RailLink({ href: to, label, shortLabel, icon, active }: RailLinkProps): React.ReactElement {
   return (
     <a
       className={`rail-link${active ? ' rail-link--active' : ''}`}
       href={to}
       onClick={(e) => handleLinkClick(e, to)}
       aria-current={active ? 'page' : undefined}
+      aria-label={label}
       title={label}
     >
       <span className="rail-mark">{icon}</span>
-      <span className="rail-label">{label}</span>
+      {shortLabel ? (
+        <>
+          <span className="rail-label rail-label--full" aria-hidden="true">{label}</span>
+          <span className="rail-label rail-label--short" aria-hidden="true">{shortLabel}</span>
+        </>
+      ) : (
+        <span className="rail-label">{label}</span>
+      )}
     </a>
   );
 }
 
 export function AppRail({ slug, orgName, section = null }: AppRailProps): React.ReactElement {
   const me = useCurrentUser();
+  // Feature 20260904-091743: the organization Settings entry is for owners and
+  // admins; every member gets "Your settings". Guests and companions (no
+  // resolvable user) get neither, and the role read is never fired for them.
+  const role = useMyRole(slug);
   const resolvedOrgName = useOrgName(slug);
-  const [profileOpen, setProfileOpen] = React.useState(false);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
   const [expanded, setExpanded] = React.useState(isRailExpanded);
   const name = orgName?.trim() || resolvedOrgName?.trim() || slug;
@@ -156,88 +177,51 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
        * actually navigate between during an incident. */}
       <div className="rail-nav">
         <RailLink href={href.org(slug)} label="Home" icon={<HomeIcon />} active={section === 'home'} />
-        {/* Incidents is Beacon's lamp, not a warning triangle.
-         *
-         * The triangle was a generic hazard sign — every product's "something
-         * is wrong" glyph, saying nothing about who works the incident here.
-         * Beacon is the Diagnosis Agent (`libs/diagnosis-agent`), the character
-         * that actually investigates one, and a lighthouse lamp is literally
-         * what a beacon signals with — so the destination now shows the thing
-         * that lights up when there is something to look at.
-         *
-         * Same derivation as Grandbo's motif below: `beacon-mark.svg` is a
-         * 10x14 CROP of `beacon-mascot.svg`'s own pixel grid (top-left origin
-         * x=2,y=0 of the 14x18 figure) — lamp, lantern roof, face, and two
-         * tower bands — not the whole figure scaled down. The full figure would
-         * put its 2-row lamp under a single device pixel here; the crop keeps
-         * ~1.4 CSS px per art pixel in the 20px mark box.
-         *
-         * The crop height was picked by looking, not by arithmetic. Ending at
-         * the lantern (10x10) or after one band (10x12) reads as a face with a
-         * stray red underline — the band looks detached. Two bands is the point
-         * where it resolves into a striped tower and the whole mark reads as a
-         * lighthouse; a third (10x16) starts squeezing the lamp and face. */}
-        <RailLink
-          href={`${href.org(slug)}&tab=incidents`}
-          label="Incidents"
-          icon={
-            <img
-              src={beaconMark}
-              alt=""
-              className="rail-icon rail-icon--figure"
-              width={10}
-              height={14}
-              aria-hidden="true"
-            />
-          }
-          active={section === 'incidents'}
-        />
+        <RailLink href={`${href.org(slug)}&tab=incidents`} label="Incidents" icon={<IncidentsIcon />} active={section === 'incidents'} />
         <RailLink
           href={`${href.org(slug)}&tab=integrations`}
           label="Integrations"
           icon={<IntegrationsIcon />}
           active={section === 'integrations'}
         />
-        {/* Grandbo epic (FR-001): a dedicated top-level destination, not a
-         * Settings sub-tab — org memory's new branded home.
-         *
-         * One of the two destinations carrying a portrait rather than a drawn
-         * icon (Incidents/Beacon is the other): it is named after a character,
-         * and the rail is where that character should be visible.
-         * `grandbo-mark.svg` is a head crop of the full figure, not the figure
-         * scaled down — the catalogue README records that the full figures
-         * "read muddled" at icon sizes, and a 33x28 crop keeps roughly one art
-         * pixel per device pixel here instead of dissolving. */}
+        {/* The organization's memory: a dedicated top-level destination, not a
+         * Settings sub-tab. Named for what it is (operator, 2026-10-02): the
+         * company second brain. The route and tab id stay `grandbo`. */}
         <RailLink
           href={`${href.org(slug)}&tab=grandbo`}
-          label="Grandbo"
-          icon={
-            <img
-              src={grandboMark}
-              alt=""
-              className="rail-icon rail-icon--figure"
-              width={33}
-              height={28}
-              aria-hidden="true"
-            />
-          }
+          label="Company second brain"
+          shortLabel="Second brain"
+          icon={<SecondBrainIcon />}
           active={section === 'grandbo'}
         />
+        {/* specs/20260825-architecture-map (epic #2027): member-readable
+         * (FR-010), so it sits with Home/Incidents/Integrations/Grandbo
+         * above — not gated on `role.isAdmin` the way Settings below is. */}
         <RailLink
-          href={`${href.org(slug)}&tab=settings`}
-          label="Settings"
-          icon={<SettingsIcon />}
-          active={section === 'settings'}
+          href={`${href.org(slug)}&tab=architecture`}
+          label="Architecture"
+          icon={<ArchitectureIcon />}
+          active={section === 'architecture'}
         />
+        {role.isAdmin && (
+          <RailLink
+            href={`${href.org(slug)}&tab=settings`}
+            label="Settings"
+            icon={<SettingsIcon />}
+            active={section === 'settings'}
+          />
+        )}
+        {me.available && (
+          <RailLink href={href.me(slug)} label="Your settings" icon={<PersonIcon />} active={section === 'me'} />
+        )}
       </div>
 
       <div className="rail-foot">
         {me.available && me.initials ? (
-          <UserIcon initials={me.initials} name={me.name} onClick={() => setProfileOpen(true)} />
+          <UserIcon initials={me.initials} name={me.name} onClick={() => navigate(href.me(slug))} />
         ) : null}
       </div>
 
-      {profileOpen && <ProfileSettings onClose={() => setProfileOpen(false)} />}
       {switcherOpen && <OrgSwitcher currentSlug={slug} onClose={() => setSwitcherOpen(false)} />}
     </nav>
   );

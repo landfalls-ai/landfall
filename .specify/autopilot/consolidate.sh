@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# consolidate.sh — merge approved work to main, then keep the rest mergeable.
+# consolidate.sh — merge approved work to dev, then keep the rest mergeable.
+#
+# Git-flow (2026-08-05): PRs target `dev`; `main` is the manually promoted release
+# branch. Every base reference here is `dev` — on 2026-09-04 this script still said
+# `main` and force-pushed an open PR's branch rebased onto the August release
+# commit, breaking the PR (#2174, recorded in that feature's research.md).
 #
 # With N workers building concurrently off the same base, the hard problem is not
 # merging one PR — it is that merging PR A can silently invalidate PRs B and C.
-# Their CI went green against an older main, and their "MERGEABLE" flag was
-# computed against an older main too. Merging a queue of approved PRs blind is how
-# a green pipeline puts a broken main into production.
+# Their CI went green against an older dev, and their "MERGEABLE" flag was
+# computed against an older dev too. Merging a queue of approved PRs blind is how
+# a green pipeline puts a broken dev into production.
 #
 # So this merges STRICTLY ONE AT A TIME and, after each merge, re-tests every
-# remaining PR against the new main:
+# remaining PR against the new dev:
 #   - rebases cleanly  -> force-push the rebase, let CI re-run, merge next cycle
 #   - conflicts        -> label `needs-rebase`, comment, leave for the revise stage
 #                         or a human. Never auto-resolve a conflict.
@@ -58,7 +63,7 @@ for PR in $(eligible); do
   case ",$LABELS," in *",review:passed,"*) ;; *) echo "[consolidate] #$PR lost review:passed -> skip"; continue ;; esac
 
   if [ "$MERGEABLE" = "CONFLICTING" ]; then
-    echo "[consolidate] #$PR conflicts with main -> needs-rebase"
+    echo "[consolidate] #$PR conflicts with dev -> needs-rebase"
     gh pr edit "$PR" --add-label "needs-rebase" >/dev/null 2>&1
     continue
   fi
@@ -74,13 +79,13 @@ for PR in $(eligible); do
   echo "[consolidate] merging #$PR"
   if gh pr merge "$PR" --squash --admin --delete-branch >/dev/null 2>&1; then
     MERGED=$((MERGED + 1))
-    git fetch origin main --quiet 2>/dev/null
+    git fetch origin dev --quiet 2>/dev/null
   else
     echo "[consolidate] #$PR merge failed -> leaving open"
     continue
   fi
 
-  # One merge per cycle. Everything still open is now based on a stale main, and
+  # One merge per cycle. Everything still open is now based on a stale dev, and
   # its green CI no longer proves anything — so stop, rebase the rest, and let the
   # next cycle re-evaluate against fresh CI results.
   break
@@ -101,24 +106,24 @@ for PR in $(gh pr list --state open --json number,isDraft,labels --jq \
   [ -z "$BR" ] && continue
   git fetch origin "$BR" --quiet 2>/dev/null || continue
 
-  # Already up to date with main? Nothing to do.
-  if git merge-base --is-ancestor origin/main "origin/$BR" 2>/dev/null; then continue; fi
+  # Already up to date with dev? Nothing to do.
+  if git merge-base --is-ancestor origin/dev "origin/$BR" 2>/dev/null; then continue; fi
 
   # Dry-run the rebase in a throwaway branch so a conflict never leaves the
   # worktree in a rebase-in-progress state.
   git checkout -q -B "_consolidate_probe" "origin/$BR" 2>/dev/null || continue
-  if git rebase origin/main >/dev/null 2>&1; then
+  if git rebase origin/dev >/dev/null 2>&1; then
     if git push --force-with-lease origin "_consolidate_probe:$BR" >/dev/null 2>&1; then
-      echo "[consolidate] #$PR rebased onto main cleanly -> pushed, CI will re-run"
+      echo "[consolidate] #$PR rebased onto dev cleanly -> pushed, CI will re-run"
       gh pr edit "$PR" --remove-label "needs-rebase" >/dev/null 2>&1
     else
       echo "[consolidate] #$PR rebase clean but push rejected (branch moved) -> next cycle"
     fi
   else
     git rebase --abort >/dev/null 2>&1
-    echo "[consolidate] #$PR CONFLICTS with main -> needs-rebase (no auto-resolve)"
+    echo "[consolidate] #$PR CONFLICTS with dev -> needs-rebase (no auto-resolve)"
     gh pr edit "$PR" --add-label "needs-rebase" >/dev/null 2>&1
-    gh pr comment "$PR" --body "This branch no longer rebases cleanly onto \`main\` after another autopilot PR merged. Conflicts are never auto-resolved — a human or the revise stage must resolve them, then remove \`needs-rebase\`." >/dev/null 2>&1
+    gh pr comment "$PR" --body "This branch no longer rebases cleanly onto \`dev\` after another autopilot PR merged. Conflicts are never auto-resolved — a human or the revise stage must resolve them, then remove \`needs-rebase\`." >/dev/null 2>&1
   fi
   git rebase --abort >/dev/null 2>&1
   git checkout -q --detach 2>/dev/null

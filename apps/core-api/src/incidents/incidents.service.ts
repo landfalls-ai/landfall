@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,16 +14,18 @@ import {
   type DbClient,
   type TimelineEvent as TimelineRow,
 } from '@landfall/persistence';
-import { OpenFgaService } from '@landfall/auth';
+import { AUTHORIZER, incidentObject, orgObject, type Authorizer } from '@landfall/auth';
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import {
   isHumanOnlyEventType,
   type ActorType,
   type AppendEvent,
+  type CreateIncident,
   type IncidentState as IncidentStateDto,
   type TimelineEvent as TimelineEventDto,
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
+import { SCRIBE_EVENT_TYPES } from '@landfall/scribe';
 import {
   computeIncidentMetrics,
   DEFAULT_RESOLVED_STATUSES,
@@ -39,6 +43,7 @@ import { MailerService } from '../onboarding/mailer.service';
 import { buildDemoIncidents } from '@landfall/simulation';
 import {
   foldTileFields,
+  isSyntheticTimeline,
   projectState,
   TILE_MARKER_EVENT_TYPES,
   type IncidentTileFields,
@@ -53,6 +58,8 @@ import {
   type RollupInput,
 } from './incident-metrics.store';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { errorMessage } from '../common/error-message';
+import { APPLIED_CHECK_EVENT_TYPES, appliedSourceSeq, checkAppliedExternallySource } from './applied-externally';
 
 /** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
 const METRICS_BACKFILL_BATCH_SIZE = 50;
@@ -102,6 +109,19 @@ export interface IncidentView {
   status: string | null;
   severity: string | null;
   /**
+   * 639-incident-classification (FR-013, S5): the incident's classification,
+   * present EVERYWHERE this view is — including `create()` — unlike the
+   * `IncidentTileFields` group below. These two ride the same denormalized-
+   * column path as `title`/`status`/`severity` above (Decision 5: they join
+   * `refreshProjections`'/`listIncidents`'s existing `select`, not the
+   * separate marker-event fold `IncidentTileFields` uses), so they behave
+   * exactly like those three fields, not like `selfMonitoring`/`alertSource`
+   * below. A freshly-created incident simply reads `category: null,
+   * categoryConfirmed: false`, same as `title: null` does today.
+   */
+  category: string | null;
+  categoryConfirmed: boolean;
+  /**
    * The incident-tile fields ({@link IncidentTileFields}), present on LIST
    * responses only: `listIncidents` folds them from the page's creation-time
    * marker events so the org dashboard renders its per-row badges without a
@@ -114,6 +134,11 @@ export interface IncidentView {
   alertSource?: string | null;
   alertContext?: string | null;
   alertEntity?: { kind: string; id: string } | null;
+  /**
+   * True for a demo room (a `demo.marked { synthetic: true }` fold): the first-run
+   * guided demo or a Demo sandbox run. The web shows it as a Demo pill.
+   */
+  synthetic?: boolean;
 }
 
 /**
@@ -135,7 +160,7 @@ export class IncidentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
-    private readonly openfga: OpenFgaService,
+    @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly realtime: RealtimePublisher,
     private readonly mailer: MailerService,
     private readonly config: AppConfigService,
@@ -172,14 +197,32 @@ export class IncidentsService {
    * `is_demo: false`, which made both properties constants that could never
    * segment anything. Only the caller knows, so the caller says.
    */
+  /**
+   * `declared` (2026-09-28, room copy and declare): what the person entered in
+   * the web's Declare dialog — a title, optionally a severity and a short
+   * description. Read only for a `'manual'` create, where it rides the
+   * declaration event below; the trigger and demo paths carry their own title
+   * on their own seq-0 event and ignore it.
+   */
   async create(
     slug: string,
     actor: string,
     tx?: Prisma.TransactionClient,
     source: 'manual' | 'trigger' | 'demo' = 'manual',
+    declared?: CreateIncident,
+    /**
+     * A Demo sandbox room (specs/20261002-124029-practice-rooms): opened by the
+     * trigger core, so its `source` is `'trigger'`, yet it never really happened.
+     * For analytics only, like `source`: `incident.created` reports `is_demo: true`.
+     */
+    synthetic = false,
   ): Promise<IncidentView> {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
+    // Resolved BEFORE the transaction opens: `users` is a global table (no RLS
+    // concern) and a slow profile read must not hold the org-counter row lock.
+    const declarationPayload =
+      source === 'manual' ? await this.declarationPayload(actor, declared) : {};
 
     const createIncident = async (tx: Prisma.TransactionClient) => {
       // Feature 031: allocate the next per-org number atomically. The row-locked
@@ -208,7 +251,38 @@ export class IncidentsService {
         },
       });
 
-      return created;
+      // Feature 20260904-095747 (US5, FR-021, research.md R6): a hand-declared
+      // incident gets its declaration as its FIRST event, in the SAME
+      // transaction as the row — so the governance projection's
+      // `status.declaredAt` / "Incident declared" point (folded from
+      // `incident.opened` or `incident.triggered`, `libs/vetting/src/
+      // governance.ts`) exists for a web-declared incident exactly as it does
+      // for a trigger-created one, and the row can never commit without it
+      // (Constitution IV). Only `'manual'` declares here: the trigger path
+      // appends its own `incident.triggered` at seq 0 (`triggers.service.ts`,
+      // `selfmon.service.ts`) and the demo paths append `demo.marked` /
+      // their scenario's own `incident.opened` at seq 0 (`DemoSeedService`,
+      // `seedDemoIncidents` below) — declaring for them would collide on
+      // UNIQUE(incident_id, seq) and double-declare. 2026-09-28: the web's
+      // Declare dialog now sends a title (and optionally a severity and a
+      // description), and the declarer's display name is stamped the way the
+      // human-only events stamp theirs, so the room can say who declared it
+      // and what it is about. The projection already folds `title` and
+      // `severity` from this event. An empty body still yields a bare payload
+      // (plus the name); `appendEventInTx` stamps `number` into it.
+      const declaration =
+        source === 'manual'
+          ? await this.appendEventInTx(
+              tx,
+              tenantId,
+              created.id,
+              { type: 'incident.opened', expectedSeq: 0, payload: declarationPayload },
+              'human',
+              actor,
+            )
+          : null;
+
+      return { created, declaration };
     };
 
     // The ONLY difference the parameter makes: whose transaction the writes
@@ -216,17 +290,34 @@ export class IncidentsService {
     // the returned view — is identical either way, and deliberately stays
     // OUTSIDE the transaction so a slow/down FGA cannot hold a row lock on the
     // organization counter.
-    const incident = tx
+    const { created: incident, declaration } = tx
       ? await createIncident(tx)
       : await withTenant(this.prisma, tenantId, createIncident);
 
+    // `appendEventInTx` runs none of `appendInternal`'s post-commit effects
+    // (`postgres-context-driver.ts` records the same limitation). For an
+    // `incident.opened` the only one that applies is the realtime fan-out —
+    // the resolved-email notice is `status.changed`-only and the displayName
+    // stamp is `chat.message`/human-only-only — so it is reproduced here,
+    // after the commit, the way `appendInternal` does it. It is best-effort
+    // and, at declare time, mostly moot: the incident id does not exist until
+    // this method returns, so no socket can have subscribed to its room yet,
+    // and the web's first load of the war room reads the committed timeline.
+    // When the CALLER owns the transaction we cannot know when (or whether) it
+    // commits, so nothing is published; the event is still durable and is
+    // read on first load. No live caller does this for `'manual'` today —
+    // the only `tx`-passing caller is the trigger path.
+    if (declaration && !tx) {
+      this.realtime.publishIncidentEvent(tenantId, incident.id, declaration.event);
+    }
+
     // Best-effort: a down FGA never breaks incident creation (mirrors org
     // creation). `incident:<id> parent organization:<tenantId>`.
-    await this.openfga.writeTuples([
+    await this.authz.writeTuples([
       {
-        user: this.openfga.orgObject(tenantId),
+        user: orgObject(tenantId),
         relation: 'parent',
-        object: this.openfga.incidentObject(incident.id),
+        object: incidentObject(incident.id),
       },
     ]);
 
@@ -245,9 +336,38 @@ export class IncidentsService {
     // analytics fix, roughly seven of ten organizations are demo-seeded).
     this.analytics.capture(source === 'trigger' ? null : actor, 'incident.created', {
       source,
-      is_demo: source === 'demo',
+      is_demo: source === 'demo' || synthetic,
     });
     return this.toIncidentView(incident, org.name);
+  }
+
+  /**
+   * The `incident.opened` payload for a hand-declared incident: the declared
+   * title / severity / description (each only when given), and the declarer's
+   * display name. The name is read from the global `users` table, falling back
+   * to the email's local part like `appendEvent`'s chat stamp (a room never prints a full address); a failed read only omits it
+   * (the event's own `actorId` still records who declared).
+   */
+  private async declarationPayload(
+    actor: string,
+    declared?: CreateIncident,
+  ): Promise<Record<string, unknown>> {
+    const payload: Record<string, unknown> = {};
+    if (declared?.title) payload['title'] = declared.title;
+    if (declared?.severity) payload['severity'] = declared.severity;
+    if (declared?.description) payload['description'] = declared.description;
+    let displayName: string | undefined;
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: actor },
+        select: { displayName: true, email: true },
+      });
+      displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || undefined;
+    } catch {
+      displayName = undefined;
+    }
+    if (displayName) payload['displayName'] = displayName;
+    return payload;
   }
 
   /**
@@ -276,16 +396,58 @@ export class IncidentsService {
     // Feature 20260817-095429: the same stamp on the human-only decision events
     // (resolve/reopen, pin/unpin, applied-externally) so their system lines can
     // name who acted without a second lookup.
+    // 2026-09-28 (room copy and declare), PR review: the client's own
+    // `displayName` is dropped FIRST, whether or not the lookup finds one. It
+    // used to survive a failed or empty lookup, so "overwritten" held only
+    // when the profile read succeeded. `incident.opened` is human-only now,
+    // so the room's "<name> declared this incident" is always the server's
+    // word for who appended it.
     if (dto.type === 'chat.message' || isHumanOnlyEventType(dto.type)) {
       const user = await this.prisma.user
         .findUnique({ where: { id: actor }, select: { displayName: true, email: true } })
         .catch(() => null);
-      const displayName = user?.displayName?.trim() || user?.email || undefined;
-      if (displayName) {
-        dto = { ...dto, payload: { ...(dto.payload ?? {}), displayName } };
-      }
+      const displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || undefined;
+      const payload: Record<string, unknown> = { ...(dto.payload ?? {}) };
+      delete payload['displayName'];
+      if (displayName) payload['displayName'] = displayName;
+      dto = { ...dto, payload };
     }
-    return this.appendInternal(slug, incidentId, dto, 'human', actor);
+    // 2026-09-28: a record that a suggestion was applied outside Landfall must
+    // name a real, still-current suggestion in THIS incident (Beacon's or any
+    // agent's). One targeted read of the suggestion events from `sourceSeq`
+    // on, for this event type only.
+    if (dto.type === 'remediation.applied-externally') {
+      dto = await this.checkAppliedExternally(slug, incidentId, dto);
+    }
+    const appended = await this.appendInternal(slug, incidentId, dto, 'human', actor);
+    // 20260903-223324 (suggest-only remediation): the human's record that a
+    // suggestion was applied outside Landfall is the funnel step that replaced
+    // `agent_action.approved`. Captured after the durable append, never before.
+    if (dto.type === 'remediation.applied-externally') {
+      this.analytics.capture(actor, 'remediation.applied_externally', {
+        with_note: typeof (dto.payload as Record<string, unknown> | undefined)?.['note'] === 'string',
+      });
+    }
+    return appended;
+  }
+
+  /** See `applied-externally.ts`: reads the suggestion the record names, and
+   * every suggestion after it (a later version of the same Beacon lane
+   * replaces it) and every record after it (2026-09-28 merge review: a
+   * suggestion is recorded as applied once), and checks the record against
+   * them. The append that follows is OCC-checked on `expectedSeq`, so a
+   * re-proposal or another person's record landing between this read and that
+   * append is a seq conflict the client retries into this check. */
+  private async checkAppliedExternally(slug: string, incidentId: string, dto: AppendEvent): Promise<AppendEvent> {
+    const sourceSeq = appliedSourceSeq(dto.payload as Record<string, unknown> | undefined);
+    if (sourceSeq === undefined) {
+      throw new BadRequestException('sourceSeq must name a suggestion in this incident');
+    }
+    const tenantId = await this.resolveTenantId(slug);
+    const rows = await this.getTimelineByTenant(tenantId, incidentId, undefined, APPLIED_CHECK_EVENT_TYPES, sourceSeq - 1);
+    const source = rows.find((e) => e.seq === sourceSeq);
+    const later = rows.filter((e) => (e.seq ?? -1) > sourceSeq);
+    return checkAppliedExternallySource(dto, source, later);
   }
 
   /**
@@ -385,11 +547,16 @@ export class IncidentsService {
     // TRANSITION only. `existing.status` is the fold as of BEFORE this
     // event (the previous refresh wrote it), so a repeat resolved append
     // is not a transition and sends nothing.
+    //
+    // Never for a demo room (specs/20261002-124029-practice-rooms, FR-026): an
+    // incident that never happened sends nothing outside the product. `rows` is
+    // the full stream this append just refolded, so the marker is at hand.
     let resolvedNotice: ResolvedNotice | null = null;
     if (
       dto.type === 'status.changed' &&
       !isResolvedStatus(existing.status) &&
-      isResolvedStatus(state.status)
+      isResolvedStatus(state.status) &&
+      !isSyntheticTimeline(rows)
     ) {
       const participants = new Set<string>();
       const humanActorIds = new Set<string>();
@@ -509,7 +676,7 @@ export class IncidentsService {
     } catch (error) {
       this.logger.warn(
         `Could not send incident-resolved email for ${incidentId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
@@ -547,13 +714,39 @@ export class IncidentsService {
     incidentId: string,
     throughSeq?: number,
     types?: readonly string[],
+    sinceSeq?: number,
   ): Promise<TimelineEventDto[]> {
     const rows = await withTenant(this.prisma, tenantId, async (tx) => {
       await this.assertIncidentExists(tx, incidentId);
-      return this.loadTimeline(tx, incidentId, throughSeq, types);
+      return this.loadTimeline(tx, incidentId, throughSeq, types, sinceSeq);
     });
 
     return rows.map((row) => this.toTimelineDto(row));
+  }
+
+  /**
+   * The timeline SINCE a cursor — `seq > sinceSeq`, in order (Landfall Edge
+   * T037; `contracts/control-plane.md` §4.3).
+   *
+   * ⚠️ THIS IS A PERFORMANCE FIX WITH A REAL NUMBER BEHIND IT.
+   * `realtime.gateway.ts`'s `onResync` used to load the WHOLE timeline and
+   * filter it in JavaScript, one `client.emit` per event. One real incident in
+   * this repository produced **2,034 timeline events with 3 agents**, and
+   * FR-008's automatic capture only increases that — so a responder whose VPN
+   * blinked was costing a full-table read and two thousand round trips through
+   * the event loop to recover the four events they had missed.
+   *
+   * The `types` predicate added for `EdgeService.grant()`'s join-grant check is
+   * both the precedent and the shape; this is the same push-down for the other
+   * axis.
+   */
+  async getTimelineSince(
+    slug: string,
+    incidentId: string,
+    sinceSeq: number,
+  ): Promise<TimelineEventDto[]> {
+    const tenantId = await this.resolveTenantId(slug);
+    return this.getTimelineByTenant(tenantId, incidentId, undefined, undefined, sinceSeq);
   }
 
   /**
@@ -609,7 +802,12 @@ export class IncidentsService {
     const created: string[] = [];
     for (const demo of demos) {
       try {
-        const incident = await this.create(slug, actorUserId);
+        // `'demo'`, not the `'manual'` default: each scenario's first event
+        // is its own `incident.opened` at seq 0 (`@landfall/simulation`), and
+        // a `'manual'` create now declares at seq 0 itself (FR-021 above),
+        // which would collide. These are demo incidents, so the analytics
+        // `source`/`is_demo` this feeds are also now truthful for them.
+        const incident = await this.create(slug, actorUserId, undefined, 'demo');
         let seq = 0;
         for (const ev of demo.events) {
           await this.appendEvent(slug, incident.id, { type: ev.type, expectedSeq: seq, payload: ev.payload }, actorUserId);
@@ -667,6 +865,10 @@ export class IncidentsService {
           title: true,
           status: true,
           severity: true,
+          // 639-incident-classification (M1): without this, `toIncidentView`
+          // below has nothing to read — see its param type's comment.
+          category: true,
+          categoryConfirmed: true,
         },
         orderBy: { number: 'desc' },
         take: opts.limit + 1,
@@ -727,6 +929,26 @@ export class IncidentsService {
    * happened; a self-monitoring incident happened to Landfall's own
    * infrastructure, not the customer's). Both stay in the incident LISTING;
    * only the metrics exclude them.
+   *
+   * `20260826-org-metrics-clarity` FR-006/M1: this same lazy-backfill path
+   * also self-heals a row that WAS already folded, but under the pre-fix
+   * `computeIncidentMetrics` (no `incident.triggered` status branch) — such
+   * a row has a real `lastSeq` yet `status: null` for an incident that is
+   * genuinely `open`. Rejected alternatives (senior design review M1):
+   * (a) an `OnModuleInit` sweep — an unconditional full-tenant scan on every
+   * process boot is disproportionate to a fix this narrow, and no existing
+   * `BACKGROUND_ROLES` role is metrics-shaped; (b) a standalone
+   * `ts-node`/nx script — means standing up a second core-api process on the
+   * single t4g.small prod box, a real operational cost given that box's
+   * documented fragility (`dev-deploy-outage-2026-09-05`) for a fix this
+   * cheap. Re-folding an UNCHANGED timeline is idempotent (identical
+   * `lastSeq`, so {@link writeRollup}'s monotonic guard still accepts the
+   * write) and self-limiting: once healed, `status` is non-null and this
+   * branch never revisits that row again. The one case that re-folds on
+   * every read forever is an incident with neither `incident.opened` nor
+   * `incident.triggered` — `status` staying `null` there is documented,
+   * correct behavior (spec.md Edge Cases: "should not exist"), expected to
+   * be an empty set in practice, so the wasted re-fold is a non-issue.
    */
   async getOrgMetrics(slug: string): Promise<OrgMetrics> {
     const tenantId = await this.resolveTenantId(slug);
@@ -747,13 +969,18 @@ export class IncidentsService {
 
       // One-time lazy backfill (FR-013): incidents created before this
       // projection existed have no row yet. This is the ONLY path on which a
-      // metrics read touches timeline_events, and only for an incident that
-      // has never been folded — once per incident, ever.
-      const missing = incidents.map((i) => i.id).filter((id) => !byId.has(id));
-      if (missing.length > 0) {
-        let backfilled = 0;
-        for (let i = 0; i < missing.length; i += METRICS_BACKFILL_BATCH_SIZE) {
-          const batch = missing.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
+      // metrics read touches timeline_events for a never-folded incident.
+      //
+      // Also re-folds any row already flagged stale-null-status above (M1) —
+      // see the method doc for why re-fold-on-read was chosen over a
+      // separate rebuild mechanism.
+      const staleNullStatus = rows.filter((row) => row.status === null).map((row) => row.incidentId);
+      const neverFolded = incidents.map((i) => i.id).filter((id) => !byId.has(id));
+      const toRefold = [...neverFolded, ...staleNullStatus];
+      if (toRefold.length > 0) {
+        let refolded = 0;
+        for (let i = 0; i < toRefold.length; i += METRICS_BACKFILL_BATCH_SIZE) {
+          const batch = toRefold.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
           for (const incidentId of batch) {
             const timelineRows = await this.loadTimeline(tx, incidentId);
             const input = this.computeRollup(incidentId, tenantId, timelineRows);
@@ -762,11 +989,12 @@ export class IncidentsService {
               metrics: input.metrics,
               excludedFromMetrics: input.excludedFromMetrics,
             });
-            backfilled += 1;
+            refolded += 1;
           }
         }
         this.logger.debug(
-          `incident-metrics: lazily backfilled ${backfilled} row(s) for tenant ${tenantId}`,
+          `incident-metrics: lazily (re)folded ${refolded} row(s) for tenant ${tenantId} ` +
+            `(${neverFolded.length} never-folded, ${staleNullStatus.length} stale-null-status)`,
         );
       }
 
@@ -774,7 +1002,8 @@ export class IncidentsService {
     });
 
     const included = entries.filter((e) => !e.excludedFromMetrics).map((e) => e.metrics);
-    return rollupOrgMetrics(included);
+    const excludedIncidentCount = entries.filter((e) => e.excludedFromMetrics).length;
+    return rollupOrgMetrics(included, excludedIncidentCount);
   }
 
   /**
@@ -841,19 +1070,32 @@ export class IncidentsService {
     });
   }
 
-  /** Loads timeline rows ordered by seq, optionally truncated at throughSeq. */
+  /**
+   * Loads timeline rows ordered by seq, optionally truncated at `throughSeq`,
+   * filtered to `types`, and/or opened at `sinceSeq` (exclusive).
+   *
+   * `sinceSeq` and `throughSeq` compose into ONE `seq` predicate rather than
+   * two spread objects: two `seq` keys in the same Prisma `where` would silently
+   * overwrite each other, so `{ seq: { gt } }` spread after `{ seq: { lte } }`
+   * would drop the truncation and replay past the point a caller asked to stop
+   * at. Building the range in one object makes that impossible instead of
+   * merely unlikely (Landfall Edge T037).
+   */
   private loadTimeline(
     tx: DbClient,
     incidentId: string,
     throughSeq?: number,
     types?: readonly string[],
+    sinceSeq?: number,
   ): Promise<TimelineRow[]> {
+    const seqRange = {
+      ...(sinceSeq !== undefined ? { gt: BigInt(sinceSeq) } : {}),
+      ...(throughSeq !== undefined ? { lte: BigInt(throughSeq) } : {}),
+    };
     return tx.timelineEvent.findMany({
       where: {
         incidentId,
-        ...(throughSeq !== undefined
-          ? { seq: { lte: BigInt(throughSeq) } }
-          : {}),
+        ...(Object.keys(seqRange).length ? { seq: seqRange } : {}),
         ...(types && types.length ? { type: { in: types as string[] } } : {}),
       },
       orderBy: { seq: 'asc' },
@@ -884,6 +1126,13 @@ export class IncidentsService {
         title: state.title,
         status: state.status,
         severity: state.severity,
+        // 639-incident-classification (M1): the denormalized read-model
+        // columns this method exists to keep in sync — without this write,
+        // `category`/`categoryConfirmed` would fold correctly in `getState`
+        // (which reads the timeline directly) but never reach the `incidents`
+        // row `listIncidents`/`create` read from.
+        category: state.category,
+        categoryConfirmed: state.categoryConfirmed,
       },
     });
     await writeRollup(tx, this.computeRollup(incidentId, tenantId, rows));
@@ -910,12 +1159,30 @@ export class IncidentsService {
     }));
     const metrics = computeIncidentMetrics({ incidentId, events });
     const lastSeq = rows.length === 0 ? -1n : rows[rows.length - 1].seq;
+    // specs/20260911-153730-org-signin-dashboard (data-model.md §3): folded
+    // HERE, not inside computeIncidentMetrics (@landfall/org-metrics) — that
+    // library is a pure incident-lifecycle-timing fold with no reason to know
+    // about postmortems. `events` is already loaded for the metrics fold
+    // above, so this costs no extra query (same "pure given the rows"
+    // discipline this method's own doc comment describes). Last-wins on
+    // occurredAt, defensively, in case a future re-draft event ever exists —
+    // today there is exactly one `scribe.postmortem.drafted` per incident.
+    let postmortemStatus: string | null = null;
+    let postmortemUpdatedAt: Date | null = null;
+    for (const ev of events) {
+      if (ev.type === SCRIBE_EVENT_TYPES.drafted) {
+        postmortemStatus = 'draft';
+        postmortemUpdatedAt = new Date(ev.occurredAt);
+      }
+    }
     return {
       incidentId,
       tenantId,
       metrics,
       excludedFromMetrics: isExcludedFromMetrics(events),
       lastSeq,
+      postmortemStatus,
+      postmortemUpdatedAt,
     };
   }
 
@@ -924,6 +1191,12 @@ export class IncidentsService {
     tx: DbClient,
     incidentId: string,
   ): Promise<void> {
+    // 2026-09-28: a malformed id ("undefined" from a caller's missing argument)
+    // is simply not an incident. Without this, Postgres rejects the uuid cast,
+    // Prisma raises P2023 and the caller got a 500.
+    if (!UUID_RE.test(incidentId)) {
+      throw new NotFoundException(`Incident not found: ${incidentId}`);
+    }
     const incident = await tx.incident.findUnique({
       where: { id: incidentId },
       select: { id: true },
@@ -933,9 +1206,61 @@ export class IncidentsService {
     }
   }
 
+  /**
+   * The incident's human-readable id — `"{organization} {number}"` (feature
+   * 031) — for a surface that needs to NAME an incident without projecting it.
+   *
+   * `getState` already returns this, but it folds the entire timeline to do so.
+   * Callers that only need the name (the post-incident record's title and
+   * exported filename) would be paying a full replay for one string, and the
+   * postmortem path in particular has already read the timeline itself. Two
+   * columns is what the answer actually costs.
+   *
+   * 404s on an unknown incident rather than inventing a label, matching
+   * `getState`: a record titled for an incident that does not exist would be a
+   * worse outcome than an error.
+   */
+  async getDisplayId(slug: string, incidentId: string): Promise<string> {
+    const org = await this.resolveOrg(slug);
+    const incident = await withTenant(this.prisma, org.id, (tx) =>
+      tx.incident.findUnique({ where: { id: incidentId }, select: { number: true } }),
+    );
+    if (!incident) {
+      throw new NotFoundException(`Incident not found: ${incidentId}`);
+    }
+    return formatIncidentDisplayId(org.name, incident.number);
+  }
+
   /** Resolves the tenant id for a workspace slug (404 if unknown). */
   async resolveTenantId(slug: string): Promise<string> {
     return (await this.resolveOrg(slug)).id;
+  }
+
+  /**
+   * The reverse hop: tenant id -> workspace slug (Landfall Edge T033).
+   *
+   * Needed because the realtime PUBLISH path only ever has a resolved
+   * `tenantId` — it runs after a committed append, from
+   * `PostgresContextDriver` and from this service, neither of which is holding
+   * a slug — while `AdmissionGateService.effectiveGate()` is keyed on the slug.
+   * Resolving here rather than adding a second `effectiveGate` overload keeps
+   * the gate computed in exactly one place, which is the reason
+   * `admission-gate.service.ts` was split out to begin with.
+   *
+   * Read INSIDE `withTenant`: the tenant is already known, so this is ordinary
+   * tenant row data and needs no `SECURITY DEFINER` hop. A bare
+   * `organization.findUnique({ where: { slug } })` under the FORCE-RLS
+   * `landfall_app` role matches zero rows — the same trap `resolveOrg` below
+   * documents in the other direction.
+   */
+  async resolveSlugByTenantId(tenantId: string): Promise<string> {
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }),
+    );
+    if (!org?.slug) {
+      throw new NotFoundException(`Organization not found: ${tenantId}`);
+    }
+    return org.slug;
   }
 
   /**
@@ -967,6 +1292,15 @@ export class IncidentsService {
       title: string | null;
       status: string | null;
       severity: string | null;
+      // 639-incident-classification (M1): both call sites (`create()`'s raw
+      // Prisma-created row and `listIncidents()`'s explicit `select`, below)
+      // must actually carry these two columns, or this mapping silently
+      // drops them before the response — the exact bug the senior design
+      // review's M1 caught (the plan added `category` to the Prisma schema
+      // and to `listIncidents`'s select but never here, so nothing would
+      // ever have reached a consumer).
+      category: string | null;
+      categoryConfirmed: boolean;
     },
     orgName: string,
   ): IncidentView {
@@ -978,6 +1312,8 @@ export class IncidentsService {
       title: incident.title,
       status: incident.status,
       severity: incident.severity,
+      category: incident.category,
+      categoryConfirmed: incident.categoryConfirmed,
     };
   }
 

@@ -1,0 +1,66 @@
+{
+  "name": "edge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Landfall Edge — the macOS desktop app (headless daemon + non-activating panel).",
+  "author": "Landfall",
+  "main": "dist/main/index.js",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "1.4.0",
+    "@landfall/context-frame": "workspace:*",
+    "@landfall/contracts": "workspace:*",
+    "@landfall/edge-consolidation": "workspace:*",
+    "@landfall/edge-redaction": "workspace:*",
+    "@landfall/org-ui": "workspace:*",
+    "@landfall/vetting": "workspace:*",
+    "@landfall/warroom-ui": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@tanstack/react-query": "^5.101.4",
+    "electron-updater": "6.8.9",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "socket.io-client": "4.8.3"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.0.0",
+    "electron": "44.0.0",
+    "electron-builder": "26.15.3",
+    "electron-vite": "5.0.0",
+    "vite": "^7.0.0"
+  },
+  "landfall": {
+    "nodeFloor": {
+      "value": ">=22.5",
+      "why": "node:sqlite's DatabaseSync is the primary local store (T027). It is available unflagged on the repo's current Node 22.23.1 but still emits an ExperimentalWarning, and the repo-root engines.node is only '>=22' — too low to guarantee it exists at all."
+    },
+    "acpSdk": {
+      "pin": "1.4.0",
+      "entrypoint": ".",
+      "why": "Exact pin, stable '.' export only. Everything under './experimental/' — including protocol v2 — is out of scope for v1 (contracts/acp-extension.md header)."
+    },
+    "storage": {
+      "primary": "node:sqlite (DatabaseSync)",
+      "fallback": "better-sqlite3",
+      "fallbackInstalled": false,
+      "why": "better-sqlite3 is NAMED as the fallback and deliberately NOT installed. It is a native module needing per-arch prebuilds inside a notarized, MDM-deployed app bundle; adding it to the dependency graph before node:sqlite is proven inadequate would pull that cost in for nothing, and this repo's pnpm.onlyBuiltDependencies allow-list would leave it installed-but-unbuilt. Add it here (and to that allow-list) only if node:sqlite is measured insufficient — T006."
+    },
+    "renderer": {
+      "surface": "@landfall/warroom-ui",
+      "why": "The panel renders the SAME war-room React surface apps/web renders, through the WarRoomHost seam (T015b) — not a reimplementation. react/react-dom/@tanstack/react-query are here because the RENDERER needs them; the daemon half of this app imports none of them, and eslint.config.mjs's src/daemon/** rule is what keeps that true. The versions match apps/web's exactly: two Reacts in one workspace is two reconcilers, and two @tanstack/react-query versions in one tree is a cache that silently does not invalidate — the same failure T015b avoided by keeping the query client off the host interface."
+    },
+    "updater": {
+      "pin": "6.8.9",
+      "why": "electron-updater is initialised ONLY in a build compiled with EDGE_SIGNED=true (specs/20260914-090029-edge-desktop-parity, T093; src/panel/updater.ts). An unsigned bundle cannot be updated in place on macOS (Squirrel.Mac refuses an unsigned or differently-signed replacement), so an unsigned build has no updater and no updater UI: it updates by downloading the new DMG, which the docs say. Bundled into dist/main like every other runtime dependency (electron.vite.config.ts externalizeDeps.exclude), never required from a node_modules the bundle does not ship."
+    },
+    "packaging": {
+      "target": "package:mac",
+      "runner": "macOS only, tag-triggered",
+      "why": "Signing/notarization/packaging MUST NOT join the per-PR verify path: every current runs-on in this repo is ubuntu-*, and macOS bills 10x against a hard-capped Actions budget. The macOS release job is built in T137; the guard that keeps it out of verify is apps/edge/test/ci-wiring.spec.ts — T007."
+    }
+  }
+}

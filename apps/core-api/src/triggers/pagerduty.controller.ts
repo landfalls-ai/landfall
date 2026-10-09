@@ -81,6 +81,7 @@ export class PagerDutyWebhookController {
         };
       case 'linked':
       case 'appended':
+      case 'self-authored-echo':
         return {
           status: outcome.status,
           incidentId: outcome.incidentId,

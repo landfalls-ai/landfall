@@ -46,11 +46,14 @@ for bin in node pnpm gh claude git jq; do
   command -v "$bin" >/dev/null 2>&1 || { log "FATAL: '$bin' not on PATH"; exit 1; }
 done
 
-# --- Worktree: create once, reset to origin/main every run ------------------
-git -C "$REPO" fetch origin main --quiet 2>>"$LOG"
+# --- Worktree: create once, reset to origin/dev every run -------------------
+# `dev` and NOT `main`: dev is what this project deploys and treats as
+# production; main is a release branch nothing deploys from and is months
+# behind, so building on it produced work based on stale code.
+git -C "$REPO" fetch origin dev --quiet 2>>"$LOG"
 if [ ! -e "$WORKTREE/.git" ]; then
   log "creating worktree $WORKTREE on $WORKBRANCH"
-  git -C "$REPO" worktree add -f "$WORKTREE" -B "$WORKBRANCH" origin/main >>"$LOG" 2>&1 \
+  git -C "$REPO" worktree add -f "$WORKTREE" -B "$WORKBRANCH" origin/dev >>"$LOG" 2>&1 \
     || { log "FATAL: worktree create failed"; exit 1; }
 fi
 cd "$WORKTREE" || { log "FATAL: worktree missing"; exit 1; }
@@ -58,7 +61,7 @@ cd "$WORKTREE" || { log "FATAL: worktree missing"; exit 1; }
 # --- Don't reclaim a branch whose PR is still open --------------------------
 # local-loop.sh only skips relaunching a slot while its *process* is alive; it
 # has no idea whether that slot's PR has merged. Without this check, resetting
-# WORKBRANCH to fresh origin/main and pushing unrelated new work would either
+# WORKBRANCH to fresh origin/dev and pushing unrelated new work would either
 # fail as a non-fast-forward push, or — if force-pushed — silently overwrite a
 # still-open, possibly already-reviewed PR's diff with unrelated content.
 OPEN_PR="$(gh pr list --state open --head "$WORKBRANCH" --json number --jq '.[0].number // empty' 2>/dev/null)"
@@ -67,10 +70,10 @@ if [ -n "$OPEN_PR" ]; then
   exit 0
 fi
 
-git fetch origin main --quiet 2>>"$LOG"
+git fetch origin dev --quiet 2>>"$LOG"
 git reset --hard --quiet 2>>"$LOG"; git clean -fdq 2>>"$LOG"
-git checkout -B "$WORKBRANCH" origin/main --quiet 2>>"$LOG" \
-  || { log "FATAL: reset to origin/main failed"; exit 1; }
+git checkout -B "$WORKBRANCH" origin/dev --quiet 2>>"$LOG" \
+  || { log "FATAL: reset to origin/dev failed"; exit 1; }
 
 # Dependencies per worktree. `git clean -fd` does NOT remove ignored paths, so
 # node_modules survives the reset and this only runs on first use / lockfile change.
@@ -224,13 +227,13 @@ fi
 # produced committed spec artifacts. Two independent checks — commits exist AND a
 # spec dir with both mandatory files is present — because a planning agent that
 # commits an empty or partial spec is the expensive failure here.
-if [ "$SKIP_PLAN" -eq 0 ] && [ -z "$(git log origin/main..HEAD --oneline 2>/dev/null)" ]; then
+if [ "$SKIP_PLAN" -eq 0 ] && [ -z "$(git log origin/dev..HEAD --oneline 2>/dev/null)" ]; then
   log "ABORT: phase A produced no commits (rc=$PLAN_RC) — releasing claim"
   exit 0
 fi
 if [ "$SKIP_PLAN" -eq 0 ]; then
-  NEWSPEC="$(git diff --name-only origin/main..HEAD -- 'specs/*/spec.md' 2>/dev/null | head -1)"
-  NEWTASKS="$(git diff --name-only origin/main..HEAD -- 'specs/*/tasks.md' 2>/dev/null | head -1)"
+  NEWSPEC="$(git diff --name-only origin/dev..HEAD -- 'specs/*/spec.md' 2>/dev/null | head -1)"
+  NEWTASKS="$(git diff --name-only origin/dev..HEAD -- 'specs/*/tasks.md' 2>/dev/null | head -1)"
   if [ -z "$NEWSPEC" ] || [ -z "$NEWTASKS" ]; then
     log "ABORT: phase A committed but spec.md/tasks.md missing (spec='$NEWSPEC' tasks='$NEWTASKS')"
     exit 0

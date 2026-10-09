@@ -159,8 +159,8 @@ export function classifyClaims(
  */
 export function confidenceNote(gateEnabled: boolean): string {
   const common =
-    'Facts recorded in the incident log (timing, severity as declared, who is engaged, what awaits ' +
-    'approval) are shown as established, because a record is not an assertion. Claims about cause ' +
+    'Facts recorded in the incident log (timing, severity as declared, who is engaged, which fix ' +
+    'is suggested) are shown as established, because a record is not an assertion. Claims about cause ' +
     'or impact are shown as established only when corroborated.';
   return gateEnabled
     ? `${common} This organization has corroboration enabled.`

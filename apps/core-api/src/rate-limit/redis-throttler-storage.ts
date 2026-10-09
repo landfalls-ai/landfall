@@ -7,13 +7,11 @@
 //
 // Deliberately hand-written rather than `@nestjs/throttler-storage-redis`
 // (research.md's R11 buy-vs-build evaluation, plan.md's Constitution Check):
-// the `ThrottlerStorage` interface is a single method, this codebase already
-// owns two working, structurally identical Redis lazy-connect/fail-open
-// primitives (`SharedRateWindow`, `SloBurnRateCache`) to extend the pattern
-// from, and fail-open (below) has to be custom code regardless of which
-// storage class it lives in — `ThrottlerGuard.handleRequest` has no try/catch
-// of its own around the storage call, so an unhandled Redis error would
-// otherwise surface as a 500 on every request.
+// the `ThrottlerStorage` interface is a single method, and fail-open (below)
+// has to be custom code regardless of which storage class it lives in —
+// `ThrottlerGuard.handleRequest` has no try/catch of its own around the
+// storage call, so an unhandled Redis error would otherwise surface as a 500
+// on every request.
 //
 // Semantics: this is a FIXED-WINDOW counter, not the default in-memory
 // storage's per-hit SLIDING window. A deliberate, documented simplification —
@@ -23,28 +21,25 @@
 // MUST be one atomic Redis operation, not two sequential commands. A separate
 // `INCR` followed by a separate `PEXPIRE` has a real partial-failure window —
 // if `INCR` succeeds (returns 1, a fresh window) and the connection then drops
-// before `PEXPIRE` runs, the whole call falls into the fail-open catch below
-// and reports "not blocked" for THAT request, but the key it just incremented
-// is left in Redis with `totalHits=1` and NO TTL. Every later hit increments
-// it further; the `if (totalHits === 1)` guard a two-step version would need
-// never fires again, so the TTL is never retried and the key never expires —
-// once `totalHits` exceeds `limit`, that tracker is PERMANENTLY blocked until
-// someone deletes the key by hand. That is the exact opposite of fail-open.
-// `SharedRateWindow` (`apps/core-api/src/diagnosis/shared-rate-window.ts`),
-// which this class is modeled on, already avoids this by doing its
-// check-and-acquire as a single atomic Lua script (`TRY_ACQUIRE_SCRIPT`); this
-// class now does the same — `INCREMENT_SCRIPT` below is one `EVAL` call that
-// increments, conditionally sets the TTL, and reads the remaining TTL back,
-// all inside Redis's own single-command atomicity guarantee. A network
-// failure can still happen (as with any single Redis command, including
-// `SharedRateWindow`'s own script), but there is no longer a WINDOW between
-// "the counter moved" and "the TTL was set" for a second failure to land in —
-// either the whole script ran, or none of it did.
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+// before `PEXPIRE` runs, the key is left with `totalHits=1` and NO TTL, and
+// once `totalHits` exceeds `limit` that tracker is PERMANENTLY blocked until
+// someone deletes the key by hand. `INCREMENT_SCRIPT` (now owned by
+// `kv/redis-kv.ts`, pluggable-core R9, and imported from there) is one `EVAL`
+// that increments, conditionally sets the TTL, and reads the remaining TTL
+// back inside Redis's single-command atomicity guarantee.
+//
+// Pluggable-core T045/T046: this class no longer opens its own socket. It is
+// built over the process's shared `REDIS_CLIENT` by `throttler-options.ts`,
+// and stays on the RAW client rather than `KeyValueStore.incr` because it
+// needs the script's SECOND return value (the remaining TTL) to compute
+// `timeToExpire` in the same round trip.
+import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { Redis } from 'ioredis';
+import type { Redis } from 'ioredis';
 import type { ThrottlerStorage } from '@nestjs/throttler';
-import { AppConfigService } from '@landfall/config';
+import type { AppConfigService } from '@landfall/config';
+import { INCREMENT_SCRIPT } from '../kv/redis-kv';
+import { errorMessage } from '../common/error-message';
 
 /**
  * `@nestjs/throttler` defines this shape (`throttler-storage-record.interface.ts`)
@@ -73,35 +68,17 @@ interface ThrottlerStorageRecord {
  */
 const PRODUCTION_NAMESPACE = 'throttle';
 
-/**
- * Atomic fixed-window increment. KEYS[1] = the namespaced counter key.
- * ARGV[1] = window size in ms.
- *
- * Increments the counter; on the FIRST hit of a fresh window (current === 1)
- * sets its expiry in the SAME script invocation, so there is no gap between
- * "the counter now reflects this hit" and "the key has a TTL" for a
- * connection drop to land in. Returns both the new count and the key's
- * remaining TTL (ms) in one round trip, so `increment()` below needs no
- * second command to compute `timeToExpire`.
- */
-const INCREMENT_SCRIPT = `
-local key = KEYS[1]
-local windowMs = tonumber(ARGV[1])
-local current = redis.call("incr", key)
-if current == 1 then
-  redis.call("pexpire", key, windowMs)
-end
-local remaining = redis.call("pttl", key)
-return {current, remaining}
-`;
-
-@Injectable()
-export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy {
+export class RedisThrottlerStorage implements ThrottlerStorage {
   private readonly logger = new Logger(RedisThrottlerStorage.name);
-  private client?: Redis;
+  private readonly redis: Redis;
   private readonly namespace: string;
 
   /**
+   * `client` is the shared `REDIS_CLIENT`. It is typed nullable so the guard
+   * is explicit: under `KV_STORE=memory` this class must not be constructed
+   * at all (`throttler-options.ts` omits `storage` and the throttler's own
+   * in-memory storage applies); a `null` here is a wiring bug, named as such.
+   *
    * `keyPrefix` is normally left undefined so `NODE_ENV=test` picks its own
    * fresh, unique namespace. Pass an explicit value only when two or more
    * storage instances deliberately need to SHARE one namespace — the one real
@@ -110,32 +87,15 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
    * the same explicit `keyPrefix` to opt out of the default per-instance
    * isolation.
    */
-  constructor(
-    private readonly config: AppConfigService,
-    keyPrefix?: string,
-  ) {
-    this.namespace =
-      keyPrefix ?? (config.nodeEnv === 'test' ? `throttle-test-${randomUUID()}` : PRODUCTION_NAMESPACE);
-  }
-
-  /** Lazy, matching `SharedRateWindow`/`SloBurnRateCache`'s established idiom. */
-  private get redis(): Redis {
-    if (!this.client) {
-      this.client = new Redis(this.config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
-      this.client.on('error', (e) =>
-        this.logger.warn(`redis throttler storage redis error: ${e.message}`),
+  constructor(client: Redis | null, config: Pick<AppConfigService, 'nodeEnv'>, keyPrefix?: string) {
+    if (!client) {
+      throw new Error(
+        'RedisThrottlerStorage needs the shared Redis client; under KV_STORE=memory leave the throttler on its default in-memory storage instead of constructing this class',
       );
     }
-    return this.client;
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    if (!this.client) return;
-    try {
-      await this.client.quit();
-    } catch {
-      /* shutting down anyway */
-    }
+    this.redis = client;
+    this.namespace =
+      keyPrefix ?? (config.nodeEnv === 'test' ? `throttle-test-${randomUUID()}` : PRODUCTION_NAMESPACE);
   }
 
   private redisKey(key: string): string {
@@ -160,15 +120,14 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
   }
 
   /**
-   * Atomic fixed-window increment (see `INCREMENT_SCRIPT` above). Fail-open
-   * (FR-013): any Redis error — including a failure inside the Lua script's
-   * own execution — is caught here, not left to propagate into
+   * Atomic fixed-window increment (`INCREMENT_SCRIPT`). Fail-open (FR-013):
+   * any Redis error — including a failure inside the Lua script's own
+   * execution — is caught here, not left to propagate into
    * `ThrottlerGuard.handleRequest`, which has no handling of its own — and
    * answered with a synthetic "not blocked, fresh window" record, logged as a
    * warning. Because the increment and the TTL are one atomic operation, a
    * caught error here means the whole script did not durably apply (or its
-   * result never reached us) — there is no partial state to clean up, unlike
-   * the two-step version this replaces.
+   * result never reached us) — there is no partial state to clean up.
    */
   async increment(
     key: string,
@@ -194,7 +153,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
       };
     } catch (e) {
       this.logger.warn(
-        `rate limit storage unavailable for ${key}, failing open: ${e instanceof Error ? e.message : String(e)}`,
+        `rate limit storage unavailable for ${key}, failing open: ${errorMessage(e)}`,
       );
       return { totalHits: 0, timeToExpire: ttl / 1000, isBlocked: false, timeToBlockExpire: 0 };
     }

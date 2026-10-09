@@ -128,6 +128,7 @@ import {
   Controller,
   HttpCode,
   Logger,
+  Optional,
   Post,
   Req,
   ServiceUnavailableException,
@@ -160,6 +161,10 @@ import {
 } from './opsgenie-link.service';
 import { TriggersService } from './triggers.service';
 import { AuditService } from '@landfall/observability';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { PagingLinkService } from '../comms/paging-link.service';
+import { AppConfigService } from '@landfall/config';
+import { errorMessage } from '../common/error-message';
 
 /** The Opsgenie action values this story dispatches on. Everything else no-ops. */
 export const OPSGENIE_CREATE_ACTION = 'Create';
@@ -202,7 +207,9 @@ const OPSGENIE_ACTION_EVENTS: ReadonlyMap<string, OpsgenieActionEventType> =
  * secret, so it learns nothing it could not ask Opsgenie for.
  */
 export interface OpsgenieIngestResponse {
-  outcome: 'opened' | 'attached' | 'recorded' | 'ignored';
+  // specs/20260910-222116-maintenance-suppression-windows (epic #201, M2): an active maintenance
+  // window matched this delivery's scope — no incident opened.
+  outcome: 'opened' | 'attached' | 'recorded' | 'ignored' | 'suppressed';
   incidentId?: string;
 }
 
@@ -230,6 +237,13 @@ export class OpsgenieWebhookController {
     private readonly links: OpsgenieLinkService,
     private readonly triggers: TriggersService,
     private readonly audit: AuditService,
+    // 195-paging-sync: optional so any existing spec constructing this
+    // controller positionally (without these two) keeps compiling — a missing
+    // dependency degrades to "no room-link note drafted" / "no self-authored
+    // check", never a hard failure of the webhook itself.
+    @Optional() private readonly integrations?: IntegrationsService,
+    @Optional() private readonly pagingLinks?: PagingLinkService,
+    @Optional() private readonly appConfig?: AppConfigService,
   ) {}
 
   /**
@@ -481,6 +495,7 @@ export class OpsgenieWebhookController {
         normalized.opsgenieAlertId,
         eventType,
         normalized.actionAt,
+        normalized.actor,
       );
 
       if (result.outcome === 'ignored') {
@@ -488,6 +503,17 @@ export class OpsgenieWebhookController {
         // `ignored`, so this branch cannot be entered by a delivery that did
         // reach a room.
         await this.auditUnlinkedAction(org, normalized, eventType);
+      }
+      if (result.outcome === 'self-authored') {
+        // 195-paging-sync (M6): recognized as Landfall's own echo — no timeline
+        // event, but its own audit reason, distinct from the no-link case above.
+        // `outcome: 'recorded'` on the WIRE response deliberately, not a new
+        // public enum value (`contracts/opsgenie-webhook.md`'s established
+        // vocabulary): from Opsgenie's side of this exchange the fact IS already
+        // reflected in the linked room (Landfall wrote it there itself) — the
+        // internal distinction exists for the audit trail, not for the caller.
+        await this.auditSelfAuthoredEcho(org, normalized, eventType, result.incidentId);
+        return { outcome: 'recorded', incidentId: result.incidentId };
       }
 
       return result;
@@ -559,8 +585,54 @@ export class OpsgenieWebhookController {
     } catch (error) {
       this.logger.warn(
         `failed to audit ${OPSGENIE_ACTION_IGNORED_AUDIT} — org=${org.slug}: ` +
-          `${error instanceof Error ? error.message : String(error)}`,
+          `${errorMessage(error)}`,
       );
+    }
+  }
+
+  /** M6 counterpart to {@link auditUnlinkedAction} — a self-authored echo of
+   * Landfall's own write, recognized and skipped. Never throws, for the same
+   * reason `auditUnlinkedAction` never does: a failed audit write must not turn
+   * an accepted, correctly-handled delivery into a 503 that makes Opsgenie
+   * redeliver it. */
+  private async auditSelfAuthoredEcho(
+    org: OpsgenieOrg,
+    normalized: NormalizedOpsgenieAction,
+    eventType: OpsgenieActionEventType,
+    incidentId: string,
+  ): Promise<void> {
+    this.logger.debug(
+      `Opsgenie ${eventType} self-authored echo skipped — org=${org.slug} incident=${incidentId} alert=${safeLabel(normalized.opsgenieAlertId)}`,
+    );
+    try {
+      await this.audit.record({
+        tenantId: org.id,
+        actorType: 'system',
+        actorId: 'opsgenie',
+        action: OPSGENIE_ACTION_IGNORED_AUDIT,
+        targetType: 'incident',
+        targetId: incidentId,
+        outcome: 'allowed',
+        metadata: { reason: 'self_authored_echo', eventType, opsgenieAlertId: safeLabel(normalized.opsgenieAlertId) },
+      });
+    } catch (error) {
+      this.logger.warn(`failed to audit self-authored echo — org=${org.slug}: ${errorMessage(error)}`);
+    }
+  }
+
+  /** FR-006 (room-link note, at most once) — mirrors the PagerDuty half
+   * (`PagerDutyWebhookService.draftRoomLinkNoteIfEligible`). Drafts — never
+   * auto-approves — unless one has already been sent for this link or OG
+   * writes are not enabled. Every failure is swallowed and logged: this must
+   * never turn an authentic, successfully-processed OG delivery into a 503. */
+  private async draftRoomLinkNoteIfEligible(org: OpsgenieOrg, incidentId: string, opsgenieAlertId: string): Promise<void> {
+    if (!this.integrations || !this.pagingLinks || !this.appConfig) return;
+    try {
+      const status = await this.integrations.getPagingWriteStatus(org.slug);
+      const roomUrl = `${this.appConfig.webBaseUrl}/o/${org.slug}/incidents/${incidentId}`;
+      await this.pagingLinks.draftRoomLinkNoteIfEligible(org.slug, incidentId, 'opsgenie', opsgenieAlertId, roomUrl, status.opsgenie.writeEnabled);
+    } catch (error) {
+      this.logger.warn(`opsgenie room-link note draft skipped — org=${org.slug} incident=${incidentId}: ${(error as Error).message}`);
     }
   }
 
@@ -598,6 +670,10 @@ export class OpsgenieWebhookController {
       );
 
       if (link && (await this.links.isIncidentOpen(org.id, link.incidentId))) {
+        // 195-paging-sync (FR-006): a re-delivered `Create` is exactly the
+        // "re-triggering the link event" case the at-most-once check exists
+        // for — safe to call on every attach, not just the first.
+        await this.draftRoomLinkNoteIfEligible(org, link.incidentId, normalized.opsgenieAlertId);
         return { outcome: 'attached', incidentId: link.incidentId };
       }
 
@@ -618,6 +694,13 @@ export class OpsgenieWebhookController {
         org,
         link?.incidentId ?? null,
       );
+      // M2 (senior design review): an earlier draft returned `outcome: 'opened'`
+      // unconditionally, regardless of `result.outcome` — a suppressed call would have reported
+      // `outcome: 'opened'` with an empty `incidentId`. Branch on the real outcome instead.
+      if (result.outcome === 'suppressed') {
+        return { outcome: 'suppressed' };
+      }
+      await this.draftRoomLinkNoteIfEligible(org, result.incidentId, normalized.opsgenieAlertId);
       return { outcome: 'opened', incidentId: result.incidentId };
     } catch (error) {
       // The alert id is the caller's own and the slug names the organization

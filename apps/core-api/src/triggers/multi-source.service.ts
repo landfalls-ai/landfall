@@ -3,7 +3,7 @@
 // retrieval, and paging drafts — all from the pure @landfall/triggers lib. Read-
 // only + tenant-scoped; paging egress reuses feature-009 (approval-gated, dry-run).
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import {
   buildPageDraft,
   findSimilarIncidents,
@@ -11,6 +11,7 @@ import {
   type IncidentSummary,
 } from '@landfall/triggers';
 import { IncidentsService } from '../incidents/incidents.service';
+import { syntheticIncidentIds } from '../incidents/incident-events';
 
 @Injectable()
 export class MultiSourceTriggersService {
@@ -25,17 +26,37 @@ export class MultiSourceTriggersService {
     }
   }
 
-  /** Similar past incidents, ranked (MVP: title keyword overlap); empty when no history. */
+  /**
+   * Similar past incidents, ranked (MVP: title keyword overlap); empty when no history.
+   *
+   * Demo rooms are left out in both directions (specs/20261002-124029-practice-rooms,
+   * FR-026): an incident that never happened (`demo.marked { synthetic: true }`, the
+   * first-run guided demo or a Demo sandbox run) is never offered as a similar
+   * incident to a real one, and a demo room is offered none, so nothing from the
+   * organization's real record is pulled into a demo and nothing from a demo into
+   * the record. Read inside the tenant's own transaction, so the marker read and
+   * the incident reads see the same rows under row-level security.
+   */
   async similar(slug: string, incidentId: string) {
     const tenantId = await this.resolveTenantId(slug);
-    const current = await this.prisma.incident.findFirst({ where: { id: incidentId, tenantId }, select: { title: true } });
-    if (!current) throw new NotFoundException(`incident ${incidentId} not found`);
-    const others = await this.prisma.incident.findMany({
-      where: { tenantId, NOT: { id: incidentId } },
-      select: { id: true, title: true },
-      take: 200,
+    const { current, others, demoRooms } = await withTenant(this.prisma, tenantId, async (tx) => {
+      const current = await tx.incident.findFirst({ where: { id: incidentId, tenantId }, select: { title: true } });
+      if (!current) return { current, others: [], demoRooms: new Set<string>() };
+      const others = await tx.incident.findMany({
+        where: { tenantId, NOT: { id: incidentId } },
+        select: { id: true, title: true },
+        take: 200,
+      });
+      // One bounded read of the marker events of exactly the incidents in play,
+      // judged by the one shared predicate.
+      const demoRooms = await syntheticIncidentIds(tx, tenantId, [incidentId, ...others.map((o) => o.id)]);
+      return { current, others, demoRooms };
     });
-    const candidates: IncidentSummary[] = others.map((o) => ({ incidentId: o.id, title: o.title ?? '', entity: '', signal: '' }));
+    if (!current) throw new NotFoundException(`incident ${incidentId} not found`);
+    if (demoRooms.has(incidentId)) return { items: [] };
+    const candidates: IncidentSummary[] = others
+      .filter((o) => !demoRooms.has(o.id))
+      .map((o) => ({ incidentId: o.id, title: o.title ?? '', entity: '', signal: '' }));
     const items = findSimilarIncidents({ entity: '', signal: '', title: current.title ?? '' }, candidates).slice(0, 10);
     return { items };
   }

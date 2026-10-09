@@ -8,12 +8,23 @@ import { App } from './App';
 import { initTheme } from './theme/theme';
 import { applyRailWidth } from './shell/railWidth';
 import { queryClient } from './app/queryClient';
+import { installOrgUiHost, installWarRoomUiHost } from './app/warroomUiHost';
 import { initAnalytics } from './analytics/client';
 import { useAnalytics } from './analytics/useAnalytics';
-import './ds/tokens.css';
-import './ds/fonts.css';
-import './ds/base.css';
-import './ds/ds.css';
+// The design system moved into `@landfall/warroom-ui` with the war-room
+// surface it belongs to (T015). The stylesheets are imported here, at the
+// composition root, for the same reason they always were: they are global
+// cascade, so their order must not depend on render order.
+import '@landfall/warroom-ui/src/ds/tokens.css';
+import '@landfall/warroom-ui/src/ds/fonts.css';
+import '@landfall/warroom-ui/src/ds/base.css';
+import '@landfall/warroom-ui/src/ds/ds.css';
+
+// Install this app as @landfall/warroom-ui's host BEFORE anything renders
+// (Landfall Edge T015b). The lib throws rather than defaulting when
+// unconfigured, so this must precede the first import that reaches it.
+installWarRoomUiHost();
+installOrgUiHost();
 
 // Apply the stored/OS theme and rail width before first paint.
 initTheme();

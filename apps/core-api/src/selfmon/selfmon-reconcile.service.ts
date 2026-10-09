@@ -21,8 +21,10 @@
 // `SELFMON_ENABLED`: the safety net should keep running even when ingest is
 // temporarily switched off.
 
-import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { CronExpression } from '@nestjs/schedule';
+import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
+import { KV_STORE, type KeyValueStore } from '@landfall/kv';
 import {
   CloudWatchClient,
   DescribeAlarmHistoryCommand,
@@ -38,6 +40,7 @@ import {
   type SelfMonGapDetectedPayload,
 } from '@landfall/self-monitoring';
 import { SELF_MONITORING_ALARMS } from './alarm-allowlist';
+import { errorMessage } from '../common/error-message';
 
 /** How far back each sweep looks. AWS retains 2 weeks of alarm history. */
 export const RECONCILE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -52,15 +55,40 @@ export interface AlarmCoverage {
   openIncidentId: string | null;
 }
 
+@ScheduledJobProvider()
 @Injectable()
-export class SelfMonReconcileService {
+export class SelfMonReconcileService implements ScheduledJob {
+  // pluggable-core US2 (research R11): this service IS its scheduled job. The
+  // registry discovers it, gates it on BACKGROUND_ROLES ownership, and runs it
+  // under a distributed lock; the cron expression is unchanged from the @Cron
+  // decorator it replaces.
+  readonly name = 'selfmon-reconcile';
+  readonly cron = CronExpression.EVERY_10_MINUTES;
+  readonly ownedBy = 'sweeps' as const;
+  run(): Promise<void> {
+    return this.sweep();
+  }
+
   private readonly logger = new Logger(SelfMonReconcileService.name);
 
   /**
-   * In-memory, and it RESETS TO NULL ON RESTART. Deliberate: a freshly restarted
-   * replica then correctly reports "coverage unverified since restart" rather
-   * than inheriting a stale "healthy". A monitoring surface whose default
-   * reading is a green tick is the exact illusion US3 exists to prevent.
+   * The last sweep's stamp lives in Redis, written by whichever process runs
+   * the sweep and read by whichever process answers `GET .../coverage`. In the
+   * deployed stack those are DIFFERENT containers (the API runs with
+   * `BACKGROUND_ROLES=none`, the worker owns `sweeps`), so an in-process field
+   * here could never be observed by the API and the Incidents banner read
+   * "sweep stale" permanently (2026-09-03 error sweep on dev). The stamp
+   * expires after three intervals, so a worker that stops sweeping still shows
+   * as stale, and a process that cannot reach Redis falls back to its own
+   * in-memory copy (which resets on restart, the original US3 posture).
+   *
+   * Pluggable-core T045: the stamp is a plain get/set-with-TTL, so it goes
+   * through the `KeyValueStore` port. The port's Redis implementation is
+   * fail-open (a failed read resolves `null`, a failed write resolves and is
+   * logged once per outage), which is exactly the "fall back to the local
+   * copy" posture above — the previous private client's `enableOfflineQueue:
+   * false` made a write during an outage fail instantly; the shared client
+   * lets it wait out two bounded retries first, a difference of milliseconds.
    */
   private lastSweepAt: Date | null = null;
   private lastGapDetectedAt: Date | null = null;
@@ -71,22 +99,48 @@ export class SelfMonReconcileService {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
     private readonly audit: AuditService,
+    @Inject(KV_STORE) private readonly kv: KeyValueStore,
   ) {}
 
-  getLastSweepAt(): Date | null {
-    return this.lastSweepAt;
+  async getLastSweepAt(): Promise<Date | null> {
+    return (await this.readStamp()).lastSweepAt;
   }
 
-  getLastGapDetectedAt(): Date | null {
-    return this.lastGapDetectedAt;
+  async getLastGapDetectedAt(): Promise<Date | null> {
+    return (await this.readStamp()).lastGapDetectedAt;
   }
 
-  /** `true` when the sweep has never run here, or ran more than 2 intervals ago. */
-  isSweepStale(now: number = Date.now()): boolean {
-    return (
-      this.lastSweepAt === null ||
-      now - this.lastSweepAt.getTime() > 2 * RECONCILE_INTERVAL_MS
-    );
+  /** `true` when no sweep has been recorded, or the last one ran more than 2 intervals ago. */
+  async isSweepStale(now: number = Date.now()): Promise<boolean> {
+    const last = (await this.readStamp()).lastSweepAt;
+    return last === null || now - last.getTime() > 2 * RECONCILE_INTERVAL_MS;
+  }
+
+  private stampKey(): string {
+    return `selfmon:sweep:${this.config.selfMonitoring.orgSlug || 'default'}`;
+  }
+
+  private async writeStamp(): Promise<void> {
+    try {
+      const body = JSON.stringify({ lastSweepAt: this.lastSweepAt?.toISOString() ?? null, lastGapDetectedAt: this.lastGapDetectedAt?.toISOString() ?? null });
+      await this.kv.set(this.stampKey(), body, 3 * RECONCILE_INTERVAL_MS);
+    } catch (error) {
+      this.logger.warn(`self-monitoring sweep stamp not written: ${errorMessage(error)}`);
+    }
+  }
+
+  private async readStamp(): Promise<{ lastSweepAt: Date | null; lastGapDetectedAt: Date | null }> {
+    const local = { lastSweepAt: this.lastSweepAt, lastGapDetectedAt: this.lastGapDetectedAt };
+    try {
+      const raw = await this.kv.get(this.stampKey());
+      if (!raw) return local;
+      const parsed = JSON.parse(raw) as { lastSweepAt?: string | null; lastGapDetectedAt?: string | null };
+      const toDate = (v: string | null | undefined): Date | null => (v ? new Date(v) : null);
+      return { lastSweepAt: toDate(parsed.lastSweepAt) ?? local.lastSweepAt, lastGapDetectedAt: toDate(parsed.lastGapDetectedAt) ?? local.lastGapDetectedAt };
+    } catch (error) {
+      this.logger.warn(`self-monitoring sweep stamp not read: ${errorMessage(error)}`);
+      return local;
+    }
   }
 
   /**
@@ -98,12 +152,13 @@ export class SelfMonReconcileService {
    * (alarmKey, missedTransitionAt), so a duplicate sweep is harmless — it just
    * recomputes the same answer.
    */
-  @Cron(CronExpression.EVERY_10_MINUTES)
   async sweep(): Promise<void> {
     // 20260825-service-extraction-roadmap US4: role-gated — an unset
     // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
     // means the background-worker owns this sweep (spec FR-010/FR-011).
-    if (!this.config.runsBackgroundRole('sweeps')) return;
+    // Ownership (BACKGROUND_ROLES) and the cross-process lock are enforced by
+    // ScheduledJobRegistry (pluggable-core US2); this method itself is unguarded
+    // so an operator can fire it through the registry or a test can call it.
     const selfmon = this.config.selfMonitoring;
     if (!selfmon.reconcileEnabled || selfmon.orgSlug === '') {
       return;
@@ -141,12 +196,13 @@ export class SelfMonReconcileService {
           `self-monitoring reconciliation found ${gaps.length} unrecorded alarm transition(s)`,
         );
       }
+      await this.writeStamp();
     } catch (error) {
       // A failing sweep must NOT update `lastSweepAt` — leaving it stale is what
       // makes the failure visible through `GET .../coverage`.
       this.logger.warn(
         `self-monitoring reconciliation sweep failed: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

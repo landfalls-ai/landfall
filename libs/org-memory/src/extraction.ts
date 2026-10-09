@@ -84,13 +84,54 @@ export function contentDiffers(existingSummary: string, proposedSummary: string)
   return true;
 }
 
+/**
+ * The existing entry a candidate revises, if any — feature 20260904-095747
+ * (D6, research R5): matched by `sourceClaimRef` FIRST, then by
+ * `subjectType::subjectKey`.
+ *
+ * WHY the order matters: extraction now re-runs on a later close and derives
+ * subjects from the claim's provenance rather than from statement words. An
+ * entry written under the old tag-derived key (`other` / `foo-bar-baz`) and the
+ * same claim re-extracted under `service` / `checkout-api` are the SAME fact;
+ * matching by the claim that produced it revises that entry instead of leaving
+ * two beside each other. The subject match stays for a genuinely new claim
+ * about an already-known subject (a second incident about the same service).
+ */
 function findExisting(
   existingEntries: readonly ExistingEntryForExtraction[],
-  subjectType: CandidateMemoryFact['subjectType'],
-  subjectKey: string,
+  candidate: CandidateMemoryFact,
 ): ExistingEntryForExtraction | undefined {
+  const ref = candidate.sourceClaimRef;
+  const byClaim = existingEntries.find(
+    (e) =>
+      e.status === 'active' &&
+      (e.sourceClaimRefs ?? []).some((r) => r.incidentId === ref.incidentId && r.seq === ref.seq),
+  );
+  if (byClaim) return byClaim;
   return existingEntries.find(
-    (e) => e.status === 'active' && e.subjectType === subjectType && e.subjectKey === subjectKey,
+    (e) => e.status === 'active' && e.subjectType === candidate.subjectType && e.subjectKey === candidate.subjectKey,
+  );
+}
+
+/**
+ * A re-extraction that changes nothing — same subject, same title, same
+ * summary (modulo formatting), same confidence, from an incident the entry
+ * already credits — proposes no write. Without this, every re-run on a later
+ * close (feature 20260904-095747's per-close marker) would bump the entry's
+ * revision for no reason. A candidate from a NEW incident still revises,
+ * because attribution to that incident is itself new information; so does a
+ * candidate whose only difference is the SUBJECT, because moving an entry off
+ * a stale tag-derived key is exactly the migration `findExisting`'s claim-first
+ * match exists for (PR #2174 review) — a subject change is a real change.
+ */
+function isUnchanged(existing: ExistingEntryForExtraction, candidate: CandidateMemoryFact, memoryConfidence: 'established' | 'unconfirmed'): boolean {
+  return (
+    existing.subjectType === candidate.subjectType &&
+    existing.subjectKey === candidate.subjectKey &&
+    existing.title === candidate.title &&
+    normalize(existing.summary) === normalize(candidate.summary) &&
+    existing.confidence === memoryConfidence &&
+    (existing.sourceIncidentIds ?? []).includes(candidate.sourceIncidentId)
   );
 }
 
@@ -117,15 +158,22 @@ export function buildMemoryWrites(
   // A shallow, in-batch view of entries this batch has already proposed to
   // create, so a second candidate for the same brand-new subject in the same
   // batch revises the just-proposed entry instead of proposing a duplicate.
-  const pendingBySubject = new Map<string, { title: string; summary: string; confidence: 'established' | 'unconfirmed' }>();
+  // `index` is the position of that subject's LIVE `create` write — the one a
+  // later same-batch continuation folds into. Tracked explicitly rather than
+  // re-found by subject, because two distinct established facts about one
+  // subject can both be pending (below), and a lookup by subject alone lands
+  // on the first of them (senior review of PR #2174, finding 3).
+  const pendingBySubject = new Map<string, { index: number; title: string; summary: string; confidence: 'established' | 'unconfirmed' }>();
 
   for (const candidate of candidates) {
     const key = `${candidate.subjectType}::${candidate.subjectKey}`;
     const memoryConfidence: 'established' | 'unconfirmed' =
       candidate.confidence === 'established' ? 'established' : 'unconfirmed';
 
-    const existing = findExisting(existingEntries, candidate.subjectType, candidate.subjectKey);
+    const existing = findExisting(existingEntries, candidate);
     const pending = pendingBySubject.get(key);
+
+    if (existing && isUnchanged(existing, candidate, memoryConfidence)) continue;
 
     if (!existing && !pending) {
       writes.push({
@@ -139,7 +187,7 @@ export function buildMemoryWrites(
         sourceIncidentId: candidate.sourceIncidentId,
         sourceClaimRef: candidate.sourceClaimRef,
       });
-      pendingBySubject.set(key, { title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+      pendingBySubject.set(key, { index: writes.length - 1, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
       continue;
     }
 
@@ -161,46 +209,80 @@ export function buildMemoryWrites(
           sourceIncidentId: candidate.sourceIncidentId,
           sourceClaimRef: candidate.sourceClaimRef,
         });
+        continue;
       }
-      // A conflict against a same-batch pending `create` is deliberately not
-      // representable (there is no persisted entryId yet to flag) — the
-      // second candidate's content simply does not overwrite the first's;
-      // it is dropped rather than silently winning or losing the batch.
-      continue;
-    }
-
-    if (existing) {
+      // Two DIFFERENT established facts about the same subject in one batch
+      // (feature 20260904-095747, spec US3 AS4: "two admitted claims about
+      // checkout-api" are two entries filed under that service). Before real
+      // subjects existed every claim had its own tag-derived key and this
+      // branch was unreachable in practice; it used to DROP the second
+      // candidate, because a conflict against a not-yet-persisted entry has
+      // no id to flag. They are distinct claims (distinct `sourceClaimRef`s),
+      // so each gets its own entry; a later incident that contests either one
+      // still lands as a `conflict` through the persisted path above.
       writes.push({
-        kind: 'revise',
-        entryId: existing.id,
+        kind: 'create',
+        subjectType: candidate.subjectType,
+        subjectKey: candidate.subjectKey,
+        tags: candidate.tags,
         title: candidate.title,
         summary: candidate.summary,
         confidence: memoryConfidence,
         sourceIncidentId: candidate.sourceIncidentId,
         sourceClaimRef: candidate.sourceClaimRef,
       });
-    } else {
-      // Revising a same-batch pending create: fold in place, no new write —
-      // the eventual `create` write above already carries this subject's
-      // latest content once we update it here.
-      const idx = writes.findIndex(
-        (w) => w.kind === 'create' && w.subjectType === candidate.subjectType && w.subjectKey === candidate.subjectKey,
-      );
-      if (idx >= 0) {
-        writes[idx] = {
-          kind: 'create',
-          subjectType: candidate.subjectType,
-          subjectKey: candidate.subjectKey,
-          tags: candidate.tags,
-          title: candidate.title,
-          summary: candidate.summary,
-          confidence: memoryConfidence,
-          sourceIncidentId: candidate.sourceIncidentId,
-          sourceClaimRef: candidate.sourceClaimRef,
-        };
-      }
+      pendingBySubject.set(key, { index: writes.length - 1, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+      continue;
     }
-    pendingBySubject.set(key, { title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+
+    // The content every branch below writes — identical whichever write kind
+    // carries it, so the three paths cannot drift apart.
+    const content = {
+      subjectType: candidate.subjectType,
+      subjectKey: candidate.subjectKey,
+      title: candidate.title,
+      summary: candidate.summary,
+      confidence: memoryConfidence,
+      sourceIncidentId: candidate.sourceIncidentId,
+      sourceClaimRef: candidate.sourceClaimRef,
+    };
+
+    if (existing) {
+      // The candidate's subject, not the entry's: when the match came through
+      // `sourceClaimRef` the entry may still be filed under a pre-D6 tag-derived
+      // key, and this revise is what moves it (see the `revise` variant's doc).
+      writes.push({ kind: 'revise', entryId: existing.id, ...content });
+      // This subject now HAS a pending write, and the cache must point at it.
+      // An unconditional `{ index: pending?.index ?? -1 }` used to run here
+      // instead, planting a phantom entry with no write behind it: a later
+      // same-batch candidate for the same subject then read `pending` as
+      // truthy (so it skipped `create`) and folded into index -1 (so it wrote
+      // nothing at all) — the fact vanished with no create, revise, conflict
+      // or log. Reported by the fourth automated review of PR #2174.
+      pendingBySubject.set(key, { index: writes.length - 1, title: candidate.title, summary: candidate.summary, confidence: memoryConfidence });
+      continue;
+    }
+
+    // No persisted entry: fold into this batch's own pending write for the
+    // subject when there is one, KEEPING ITS KIND — folding a `revise` into a
+    // `create` would abandon the entry that revise was correcting and file a
+    // duplicate beside it. With nothing foldable, the fact gets its own create
+    // rather than being dropped.
+    const pendingIdx = pending && pending.index >= 0 ? pending.index : -1;
+    const prior = pendingIdx >= 0 ? writes[pendingIdx] : undefined;
+    if (prior?.kind === 'revise') {
+      writes[pendingIdx] = { ...prior, ...content };
+    } else if (prior?.kind === 'create') {
+      writes[pendingIdx] = { ...prior, ...content, tags: candidate.tags };
+    } else {
+      writes.push({ kind: 'create', ...content, tags: candidate.tags });
+    }
+    pendingBySubject.set(key, {
+      index: prior ? pendingIdx : writes.length - 1,
+      title: candidate.title,
+      summary: candidate.summary,
+      confidence: memoryConfidence,
+    });
   }
 
   return writes;
