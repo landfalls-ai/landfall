@@ -223,4 +223,115 @@ export async function changeSeverity(as: Investigator, orgSlug: string, incident
   return null;
 }
 
+/** A person declares an incident through the same route the web app's "declare"
+ * form uses (`POST /o/:slug/incidents`), with a title and severity. For a
+ * simulation that has no trigger of its own (the cascade demo). */
+export async function declareIncident(as: Investigator, orgSlug: string, title: string, severity: string, description?: string): Promise<{ incidentId: string; title: string }> {
+  const res = await api(`/o/${orgSlug}/incidents`, {
+    method: 'POST',
+    token: as.accessToken,
+    body: { title, severity, ...(description ? { description } : {}) },
+  });
+  if (!res.ok) throw new Error(`declaring an incident as ${as.name} failed: ${res.status} ${await res.text()}`);
+  const body = (await res.json()) as { id?: string; incidentId?: string };
+  const incidentId = body.id ?? body.incidentId;
+  if (!incidentId) throw new Error(`the declare route answered without an id: ${JSON.stringify(body)}`);
+  return { incidentId, title };
+}
+
+/** A person takes a seat in the room's sub-investigations the way an agent does
+ * (`POST …/edge/join`), so what they post lands on their own dashboard. This is
+ * the only door the product has to a sub-investigation: there is no route that
+ * adds a widget to a person's dashboard without an agent instance. Returns the
+ * instance id the contributions name. */
+export async function joinAsPerson(as: Investigator, orgSlug: string, incidentId: string, label: string): Promise<string> {
+  const res = await api(`/o/${orgSlug}/incidents/${incidentId}/edge/join`, { method: 'POST', token: as.accessToken, body: { edgeAgentLabel: label } });
+  if (!res.ok) throw new Error(`edge join as ${as.name} failed: ${res.status} ${await res.text()}`);
+  const body = (await res.json()) as { agentInstanceId?: string };
+  if (!body.agentInstanceId) throw new Error(`edge join answered without an agentInstanceId: ${JSON.stringify(body)}`);
+  return body.agentInstanceId;
+}
+
+export interface WidgetSpec {
+  widgetType: string;
+  title: string;
+  data: Record<string, unknown>;
+}
+
+/** A person's seat posts a widget to their own sub-investigation dashboard
+ * (`POST …/edge/contributions`, kind `widget`: the same route and validation the
+ * CLI's post_widget goes through). Returns the `edge.widget` event's seq. */
+export async function addPersonWidget(as: Investigator, orgSlug: string, incidentId: string, agentInstanceId: string, spec: WidgetSpec): Promise<number> {
+  const res = await api(`/o/${orgSlug}/incidents/${incidentId}/edge/contributions`, {
+    method: 'POST',
+    token: as.accessToken,
+    body: { agentInstanceId, kind: 'widget', widgetType: spec.widgetType, title: spec.title, data: spec.data },
+  });
+  if (!res.ok) throw new Error(`widget "${spec.title}" as ${as.name} refused: ${res.status} ${(await res.text()).slice(0, 300)}`);
+  const body = (await res.json()) as { seq?: number };
+  if (body.seq === undefined) throw new Error(`the contributions route answered without a seq: ${JSON.stringify(body)}`);
+  return body.seq;
+}
+
+/** A person puts a data-only widget on the shared wall as the two events the wall
+ * folds (`agent.widget.requested` then `agent.widget.executed`, no module).
+ *
+ * The product has NO human route to the shared wall: its widgets are built by
+ * Beacon (a directed chat turn or a run), and a pinned sub-investigation widget
+ * shows in the web app but not in the CLI's `landfall wall`. The events route
+ * does not refuse these types from a member session, so the harness posts them
+ * as carol, attributed to her, to give the edges a shared-wall widget to show
+ * without depending on a model. Returns the `executed` event's seq. */
+export async function addMainWallWidgetEvents(as: Investigator, orgSlug: string, incidentId: string, widgetId: string, spec: WidgetSpec, log: (l: string) => void): Promise<number | null> {
+  const append = async (type: string, payload: Record<string, unknown>): Promise<number | null> => {
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const expected = (await headSeq(as.accessToken, orgSlug, incidentId)) + 1;
+      const res = await api(`/o/${orgSlug}/incidents/${incidentId}/events`, { method: 'POST', token: as.accessToken, body: { type, expectedSeq: expected, payload } });
+      if (res.ok) return ((await res.json().catch(() => ({}))) as { seq?: number }).seq ?? expected;
+      if (res.status !== 409) {
+        log(`room: ${type} for ${widgetId} refused (${res.status} ${(await res.text()).slice(0, 200)})`);
+        return null;
+      }
+    }
+    return null;
+  };
+  const requested = await append('agent.widget.requested', { widgetId, widgetType: spec.widgetType, title: spec.title });
+  if (requested === null) return null;
+  return append('agent.widget.executed', { widgetId, type: spec.widgetType, status: 'rendered', data: spec.data, sourceSeqs: [], fetchedAt: new Date().toISOString() });
+}
+
+/** A person pins a sub-investigation widget to the shared wall (`widget.pinned`,
+ * the web app's pin action: a human-only event naming the `edge.widget` seq).
+ * It is the only way a person puts a widget on the main wall: the wall's own
+ * widgets are built by Beacon. Returns the pin event's seq, or null when refused. */
+export async function pinWidgetToWall(as: Investigator, orgSlug: string, incidentId: string, sourceSeq: number, log: (l: string) => void): Promise<number | null> {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const expected = (await headSeq(as.accessToken, orgSlug, incidentId)) + 1;
+    const res = await api(`/o/${orgSlug}/incidents/${incidentId}/events`, {
+      method: 'POST',
+      token: as.accessToken,
+      body: { type: 'widget.pinned', expectedSeq: expected, payload: { sourceSeq } },
+    });
+    if (res.ok) {
+      log(`room: ${as.name} pinned widget event ${sourceSeq} to the shared wall`);
+      return ((await res.json().catch(() => ({}))) as { seq?: number }).seq ?? expected;
+    }
+    if (res.status !== 409) {
+      log(`room: could not pin widget event ${sourceSeq} (${res.status} ${(await res.text()).slice(0, 200)})`);
+      return null;
+    }
+  }
+  log(`room: could not pin widget event ${sourceSeq} (lost every concurrency retry)`);
+  return null;
+}
+
 export { headSeq };
+
+/** The incident's display id ("Collab Harness 95"), as the war room's projected state names it;
+ * null when the state does not carry one. */
+export async function readDisplayId(as: Investigator, orgSlug: string, incidentId: string): Promise<string | null> {
+  const res = await api(`/o/${orgSlug}/incidents/${incidentId}/state`, { token: as.accessToken });
+  if (!res.ok) return null;
+  const body = (await res.json().catch(() => ({}))) as { state?: { displayId?: unknown } };
+  return typeof body.state?.displayId === 'string' && body.state.displayId.trim() ? body.state.displayId.trim() : null;
+}

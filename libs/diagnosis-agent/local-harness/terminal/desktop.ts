@@ -18,7 +18,8 @@
 //   - the person's CLI sign-in (credentials.ts) in their own XDG config home,
 //     so `landfall vote` and `/wall` act as them;
 //   - `link.txt`, the share link to paste.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { writeCliCredentials } from './credentials';
@@ -139,4 +140,83 @@ export async function waitForDesktopAgent(
     await sleep(opts.everyMs ?? 1000);
   }
   return null;
+}
+
+/** Stop the person's room daemon and clear its saved rooms, so the Claude app's
+ * incident picker starts clean (rooms a person is in come first in it, and the
+ * list re-sorts). Runs `landfall daemon stop` with the seat's own environment,
+ * then deletes `<XDG_RUNTIME_DIR>/landfall/daemon/state.json`. Returns what it did. */
+export function resetDesktopDaemon(seat: Pick<DesktopSeat, 'env'>, landfallBin: string): string {
+  const r = spawnSync(landfallBin, ['daemon', 'stop'], { env: { ...process.env, ...seat.env }, encoding: 'utf8', timeout: 30_000 });
+  const stateFile = join(seat.env.XDG_RUNTIME_DIR, 'landfall', 'daemon', 'state.json');
+  const had = existsSync(stateFile);
+  rmSync(stateFile, { force: true });
+  return `daemon stop exit ${r.status}${r.stderr?.trim() ? ` (${r.stderr.trim().slice(0, 120)})` : ''}; ${had ? 'deleted' : 'no'} ${stateFile}`;
+}
+
+/** The pids of this seat's own Landfall helpers (`serve`, `watch`, `daemon`): processes whose command is
+ * the landfall binary with one of those verbs AND whose own environment names this seat's runtime
+ * directory. Nothing else qualifies. */
+function seatProcesses(seat: Pick<DesktopSeat, 'env'>): number[] {
+  const list = spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
+  const runtime = seat.env.XDG_RUNTIME_DIR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const mine = new RegExp(`XDG_RUNTIME_DIR=${runtime}(\\s|$)`);
+  const pids: number[] = [];
+  for (const line of list.stdout.split('\n')) {
+    const m = /^\s*(\d+)\s+(\S*landfall\S*)\s+(serve|watch|daemon)\b/.exec(line);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    const env = spawnSync('ps', ['eww', '-p', String(pid)], { encoding: 'utf8', timeout: 10_000 }).stdout;
+    if (mine.test(env)) pids.push(pid);
+  }
+  return pids;
+}
+
+/** Make the person's machine forget its rooms, for real. Stopping the room daemon and deleting its
+ * state.json is not enough while earlier Claude desktop sessions are still alive: each keeps a
+ * `landfall serve` and a `landfall watch` that re-attach to the room that session joined and put it
+ * back in a freshly started daemon, and a new session's own `serve` then joins THAT room, so the
+ * console opens on an old, resolved room whose widgets carry the same titles (run pair-1791561778718).
+ * So: stop this seat's helpers (by their own environment, never by name alone), stop the daemon, delete
+ * state.json and the outbound queues of rooms it was in. The Claude app itself is not touched. */
+export function resetDesktopSeat(seat: Pick<DesktopSeat, 'env'>, landfallBin: string): string {
+  const notes: string[] = [];
+  const first = seatProcesses(seat);
+  for (const pid of first) {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {
+      /* already gone */
+    }
+  }
+  const until = Date.now() + 6000;
+  let left = seatProcesses(seat);
+  while (left.length && Date.now() < until) {
+    spawnSync('sleep', ['0.5']);
+    left = seatProcesses(seat);
+  }
+  for (const pid of left) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      /* already gone */
+    }
+  }
+  notes.push(`stopped ${first.length} landfall helper(s) of earlier desktop sessions${left.length ? ` (${left.length} needed SIGKILL)` : ''}`);
+  notes.push(resetDesktopDaemon(seat, landfallBin));
+  const spool = join(seat.env.XDG_STATE_HOME, 'landfall', 'spool');
+  let queues = 0;
+  if (existsSync(spool)) {
+    for (const dir of readdirSync(spool)) {
+      const full = join(spool, dir);
+      for (const name of readdirSync(full)) {
+        if (name.endsWith('.jsonl')) {
+          rmSync(join(full, name), { force: true });
+          queues += 1;
+        }
+      }
+    }
+  }
+  notes.push(`${queues} outbound queue(s) cleared`);
+  return notes.join('; ');
 }

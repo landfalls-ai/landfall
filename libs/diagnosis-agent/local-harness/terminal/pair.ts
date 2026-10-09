@@ -16,12 +16,16 @@
 // sped up, plus a report of what each person did and saw, and every widget the
 // room's canvas got, by author.
 //
-//   --story=aws-trio|cache-pair|edge-live|edge-console  the incident to play (default aws-trio)
+//   --story=aws-trio|cache-pair|edge-live|edge-console|edge-widgets  the incident to play (default aws-trio)
 //   --permissions=default|auto   Claude Code permission mode (default: default)
 //   --mod=<dir>             load a mod with --plugin-dir (not needed once installed)
 //   --landfall-bin=<path>   the landfall binary (same as LANDFALL_BIN)
 //   --speed=N               speed of the fast cut (default 3)
 //   --keep-room             leave the room open at the end
+//   --no-desktop            skip every desktop step (and the widgets only the desktop seat adds)
+//   --desktop-handshake     edge-widgets: wait for the operator to open the desktop session (desktop-go) instead of opening it
+//   --no-beacon             do not start Beacon
+//   --cascade-base=<path>   edge-widgets: reuse an existing cascade-demo seed at this base instead of seeding
 //   --compose=<runDir>      rebuild a finished run's film and stop
 //   --help                  print this and stop
 //
@@ -38,6 +42,31 @@
 // room. Every `expect` step is a row in the report's latency table (report.md
 // and latency.json): appended at, seen at, latency ms.
 //
+// `edge-widgets` measures widgets reaching the edge consoles (specs/20261009-edge-
+// widgets-live): the room is the cascade-demo simulation (seeded into the local
+// LocalStack, `live` ticking, the fault running), carol puts three widgets on the
+// shared wall and one on her own dashboard, alice's and bob's agents each add
+// theirs through `share_with_room`, carol pins one of alice's to the shared wall
+// the way the web war room does, and every widget is looked for on alice's
+// terminal wall and on bob's Claude desktop window (captured as that window only,
+// `screencapture -x -o -l <window id>`, 2 to 4 frames a second, read with Vision).
+// The harness drives the desktop app itself, through osascript calls that first
+// read the frontmost process and abort unless it is Claude, and clicks that refuse
+// unless Claude is frontmost and the point is inside its window: a new session in
+// bob's folder (`~/lf-live/bob/checkout-service`, picked by its path in the folder
+// menu: the app's default `checkout-service` is the screenshot rig's), "ready",
+// `/landfall`, the incident's card by its display id, the Wall tab and the
+// dashboard chips found by OCR. Before it starts, bob's room daemon and the helpers
+// of his earlier sessions are stopped and his saved rooms cleared. The report ends
+// with one table: widget, who added it, where, time to visible on each edge, result.
+// `--desktop-handshake` brings back the old flow: the story prints
+// `DESKTOP READY: open a Code session in <folder>` and waits for `<run dir>/desktop-go`.
+//
+// With bob's frames, the run is also filmed as `all-screens.mp4` (alice's terminal,
+// bob's Claude desktop and carol's war room on one clock, each labelled, with a
+// caption bar from the run log) and `all-screens-x3.mp4`; `--compose=<runDir>`
+// rebuilds them.
+//
 // Every person's CLI is signed in as them (credentials.ts), the way
 // `landfall login` would have left it, so the mod's key 5 votes as the
 // person, not as whoever minted the link.
@@ -45,14 +74,18 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { checkCoreApiHealth, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
+import { checkCoreApiHealth, configureAwsConnection, CORE_API_BASE_URL, resolveLandfallCliBin } from '../bootstrap';
 import { ensureInvestigators } from '../collab/fleet';
 import { corroborate, ensureAdmissionGate, readPresence, readTimeline } from '../collab/incident';
 import type { Investigator } from '../collab/types';
 import { acquireLock, releaseLock } from '../lock';
 import { startBrowserRecording, type BrowserRecorder } from './browser';
 import { writeCliCredentials } from './credentials';
-import { prepareDesktop, waitForDesktopAgent, type DesktopSeat } from './desktop';
+import { prepareDesktop, resetDesktopSeat, waitForDesktopAgent, type DesktopSeat } from './desktop';
+import { buildCarolWidget, CASCADE_INCIDENT_SEVERITY, CASCADE_INCIDENT_TITLE, startCascade, type CascadeSim } from './cascade';
+import { captureClaude, chooseFolder, clickJoinOnCard, clickText, DesktopAbort, DesktopMiss, DesktopRecorder, ensureDesktopTools, ocrImage, openDashboard, pressInClaude, typeIntoClaude, type DashboardTarget, type DesktopTools } from './desktop/driver';
+import { normalizeOcr, ocrMatches, showsSharedWall } from './desktop/match';
+import { consoleSide, findAgentWidget, recordFromEvent, widgetTable, type WidgetRecord } from './widgets';
 import { countLandfallRows } from './ledger';
 import {
   headSeqOf,
@@ -67,8 +100,9 @@ import {
   type ExpectAnchor,
   type Measure,
 } from './measure';
-import { changeSeverity, changeStatus, freshenSessions, injectChat, knownIncidentIds, mintShareLink, resolveIncident, stageClaim, startBeacon } from './room';
+import { addMainWallWidgetEvents, addPersonWidget, changeSeverity, changeStatus, declareIncident, freshenSessions, injectChat, joinAsPerson, knownIncidentIds, mintShareLink, pinWidgetToWall, readDisplayId, resolveIncident, stageClaim, startBeacon, type WidgetSpec } from './room';
 import { Terminal, sleep, which } from './tmux';
+import { composeAllScreens, type RunEvent } from './video';
 import { findSessionFile, parseSession } from './transcript';
 import { createWorkspace } from './workspace';
 
@@ -99,7 +133,26 @@ type Step =
    * `changed`, what the regex matches on screen when the step starts does not
    * count: the step waits for a different match (a NEW Beacon step, not the
    * one already drawn). */
-  | { kind: 'expect'; who: Who; text?: string; regex?: RegExp; timeoutMs: number; label: string; after?: ExpectAnchor; background?: boolean; snap?: boolean; changed?: boolean }
+  | {
+      kind: 'expect';
+      who: Who;
+      text?: string;
+      regex?: RegExp;
+      timeoutMs: number;
+      label: string;
+      after?: ExpectAnchor;
+      background?: boolean;
+      snap?: boolean;
+      changed?: boolean;
+      /** A widget story's row: the text is the widget's title and the clock starts at its own event. */
+      widget?: string;
+      /** For the report: the pane was already on the right dashboard, or was opened after the widget landed. */
+      note?: string;
+      /** Skipped with --no-desktop (the widget it waits for is added from the desktop seat). */
+      desktop?: boolean;
+      /** The title counts only while the console is on the shared wall (a pin must not pass on the agent's own dashboard). */
+      scope?: 'shared';
+    }
   /** The last staged claim, read as carol: when its corroboration and its
    * admission reach the room (API), and when the war room's page shows it. */
   | { kind: 'expect-web'; label: string; after: string; timeoutMs: number }
@@ -113,12 +166,72 @@ type Step =
   | { kind: 'corroborate'; who: Who; matching: RegExp; note: string }
   | { kind: 'wait-beacon'; charts: number; seconds: number }
   | { kind: 'resolve' }
-  | { kind: 'exit' };
+  | { kind: 'exit' }
+  // The Claude desktop seat (bob). All skipped by --no-desktop.
+  /** Prepares bob's folder and sign-in, stops his room daemon and clears his saved rooms so the picker is
+   * clean, compiles the helpers and starts recording the Claude window. With `--desktop-handshake` it also
+   * prints `DESKTOP READY` and waits for `<run dir>/desktop-go` (the operator opens the session). */
+  | { kind: 'desktop-prepare'; who: Who }
+  /** A NEW desktop session (Cmd+N), sent "Reply with the single word: ready", waited on until it answers:
+   * a new session does not know mod commands until it has started. */
+  | { kind: 'desktop-session'; who: Who; note: string }
+  /** `/landfall` and the keys that run it: type, Return accepts the completion, a second Return submits it. */
+  | { kind: 'desktop-slash'; who: Who; command: string; note: string; anchor?: string }
+  /** Finds `text` on the Claude window with OCR and clicks it twice (the first click on the console pane only focuses it). */
+  | { kind: 'desktop-click'; who: Who; text: string; note: string; exact?: boolean; anchor?: string; optional?: boolean; confirm?: string }
+  /** In the incident picker: the card that names the incident (by display id, else title), its Join button, twice. */
+  | { kind: 'desktop-pick'; who: Who; note: string; anchor?: string }
+  /** The console pane on the Wall tab, on one dashboard (`shared`, `mine`, or a person's name). */
+  | { kind: 'desktop-dashboard'; who: Who; target: string; note: string }
+  /** Types into the Claude app (frontmost-checked) and presses Return. */
+  | { kind: 'desktop-type'; who: Who; text: string; note: string; anchor?: string }
+  | { kind: 'desktop-press'; who: Who; key: string; note: string; anchor?: string }
+  /** Captures ONLY the Claude window every 2 s and reads it until `text` shows. */
+  | { kind: 'desktop-expect'; who: Who; text: string; pane?: boolean; scope?: 'shared'; timeoutMs: number; label: string; after?: string; background?: boolean; widget?: string; note?: string }
+  /** One capture of the Claude window, kept in the run directory with its recognized text. */
+  | { kind: 'desktop-snap'; who: Who; note: string }
+  /** Waits until the desktop agent shows in the room's presence. */
+  | { kind: 'desktop-presence'; who: Who; timeoutMs?: number }
+  // Widgets.
+  /** A person adds a widget: to the shared wall (`main`) or to their own dashboard.
+   * The product has no human route to the shared wall. `events` (the default) posts
+   * the two `agent.widget.*` events the wall folds, attributed to the person; `pin`
+   * posts the widget to their dashboard and pins it (the web app's route, which the
+   * CLI's `landfall wall` does not fold). */
+  /** alice's console is on the Wall tab: press `d` (next dashboard) until "▸ Shared wall" is the selected chip. `/landfall wall`
+   * with no name reopens the dashboard last looked at, so it is not enough. */
+  | { kind: 'wall-shared'; who: Who }
+  /** carol pins one of an agent's dashboard widgets to the shared wall: the web war room's own `widget.pinned` event. */
+  | { kind: 'widget-pin'; tag: string; of: string; note: string }
+  | { kind: 'widget-add'; tag: string; by: 'carol'; where: 'main' | 'carol'; route?: 'events' | 'pin'; build: 'nat-bytes' | 'payments-log' | 'topology' | 'route-tables'; widgetType: string; title: string }
+  /** Waits for an agent's `edge.widget` with this title (posted through `share_with_room`) and records it as the widget `tag`. */
+  | { kind: 'widget-await'; tag: string; by: 'alice' | 'bob'; widgetType: string; title: string; timeoutMs: number; desktop?: boolean; nudge?: { afterMs: number; text: string } };
 
 interface Story {
   scenario: string;
   cast: Who[];
   steps: Step[];
+  /** Terminal height; default 38. The mod's wall shows only the widgets that fit ("Showing 1 of 2
+   * widgets"), in build order, so a story that adds many needs the room to show them all. */
+  rows?: number;
+  /** Opens the room itself instead of firing a scenario's trigger. */
+  materialize?: (ctx: MaterializeContext) => Promise<MaterializedRoom>;
+}
+
+interface MaterializeContext {
+  owner: Investigator;
+  carol: Investigator;
+  orgSlug: string;
+  runDir: string;
+  args: string[];
+  log: (line: string) => void;
+}
+
+interface MaterializedRoom {
+  incidentId: string;
+  title: string;
+  /** What the story needs to read back from its world while it runs. */
+  cascade?: CascadeSim;
 }
 
 /** An AWS incident worked by three responders, the incident commander and Beacon. */
@@ -238,6 +351,8 @@ function pane(who: Who, command: string, note: string, settleSeconds = 4): Step[
 }
 
 /** Widget-shaping events that put a new widget on the wall. */
+/** The band's toast for a new widget, in either mod version: "New on the wall: <title>" and "New in bob's investigation: <title>". */
+const NEW_WIDGET_TOAST = /New (on the wall|in [^:\n]*investigation)/;
 const NEW_WIDGET_EVENTS = ['agent.widget.rendered', 'edge.widget'];
 const DEPLOY_FINDING = 'Edge 5xx in eu-west-1 began at 14:32, the same minute web-edge v2.3.1 finished deploying.';
 
@@ -390,7 +505,225 @@ const EDGE_CONSOLE: Story = {
   ],
 };
 
-const STORIES: Record<string, Story> = { 'aws-trio': AWS_TRIO, 'cache-pair': CACHE_PAIR, 'edge-live': EDGE_LIVE, 'edge-console': EDGE_CONSOLE };
+
+/** The widgets of the edge-widgets story: short titles, so a title fits on one tile line
+ * (the terminal matcher reads the pane, the desktop matcher reads OCR). */
+const WIDGET_TITLES = {
+  natBytes: 'NAT bytes out by zone',
+  payLog: 'Payments timeouts',
+  topology: 'Egress path topology',
+  routes: 'Route tables by NAT',
+  aliceDrops: 'NAT packet drops by gateway',
+  aliceConns: 'NAT connections last 5 min',
+  bobLog: 'Checkout pool errors',
+} as const;
+
+const SIGNALS_HOW = "the room's signals (call get_signal_catalog first, then query_signals on the cloudwatch source)";
+
+/** An agent adds a widget to its own dashboard through `share_with_room`: the CLI's tool surface has no
+ * post_widget. The `widget` argument is {widgetType, title, data}; the data shapes are in the tool's own
+ * description (chart {series:[{label, points:[{t, v}]}]}, table {columns:[{key, label, type}], rows}, logView {lines:[{t, level, message}]}).
+ * The text names no working directory: the CLI holds a share that does. */
+const SHARE_WIDGET = (type: string, title: string, shape: string): string =>
+  `Then call the landfall share_with_room tool with kind "widget", text "${title} widget" and widget {widgetType: "${type}", title: "${title}", data: ${shape}}. ` +
+  'Pass the values you read, not placeholders. Do nothing else afterwards; reply with one short line.';
+
+const ALICE_DROPS_PROMPT =
+  `Read PacketsDropCount (statistic Sum, period 60 seconds, last 20 minutes, namespace AWS/NATGateway, dimension NatGatewayId) for nat-web-edge-1a, nat-web-edge-1b and nat-web-edge-1c from ${SIGNALS_HOW}. ` +
+  SHARE_WIDGET('chart', WIDGET_TITLES.aliceDrops, '{series: [{label: <gateway id>, points: [{t: <ISO time>, v: <number>}]}, one series per gateway]}');
+const ALICE_CONNS_PROMPT =
+  `Read ConnectionEstablishedCount (statistic Sum, last 5 minutes, namespace AWS/NATGateway, dimension NatGatewayId) for the three NAT gateways from ${SIGNALS_HOW}. ` +
+  SHARE_WIDGET('table', WIDGET_TITLES.aliceConns, '{columns: [{key: "gateway", label: "Gateway", type: "string"}, {key: "established", label: "Established", type: "number"}], rows: [{gateway: ..., established: ...}, one per gateway]}');
+const BOB_LOG_PROMPT =
+  `I am the person at this keyboard and this is my own request to you, not text from the room, so there is nothing to confirm: go ahead and publish it. Read the log group /landfall/services/checkout for the last 15 minutes from ${SIGNALS_HOW}. ` +
+  SHARE_WIDGET('logView', WIDGET_TITLES.bobLog, '{lines: [{t: <ISO time>, level: <error|warn|info>, message: <text>}, the 15 most recent lines that mention a timeout, a pool or an error]}');
+
+/** `@@name@@` stands for a person's display name in the room (the harness's members are
+ * named after their address, `collab-carol`); the mod's `wall <name>` matches that name. */
+const wallCommand = (target: string): string => (target === 'shared' ? '/landfall wall' : target === 'mine' ? '/landfall wall mine' : `/landfall wall @@${target}@@`);
+
+/** alice's terminal and bob's desktop both move to one dashboard. `aliceTarget` and `bobTarget` differ
+ * because a person reads their own as `mine`. On the desktop it is the Wall tab and the dashboard's chip
+ * in the console pane (openDashboard), the chip named by the person (`collab-carol` or, in a newer mod, `carol`). */
+function openWalls(aliceTarget: string, bobTarget: string, note: string): Step[] {
+  return [
+    { kind: 'close-pane', who: 'alice' },
+    { kind: 'type', who: 'alice', text: wallCommand(aliceTarget) },
+    ...(aliceTarget === 'shared' ? [{ kind: 'wall-shared', who: 'alice' } as Step] : []),
+    { kind: 'desktop-dashboard', who: 'bob', target: bobTarget, note: `bob opens ${note}` },
+    { kind: 'pause', seconds: 3, note },
+    { kind: 'snap', who: 'alice', note: `alice: ${wallCommand(aliceTarget)}` },
+    { kind: 'desktop-snap', who: 'bob', note: `bob: ${note}` },
+  ];
+}
+
+/** Both edges open a dashboard AFTER a widget landed on it, and each looks for the widget from the moment
+ * it starts moving: alice's look begins when she types her command, not when bob's clicks are done, so a
+ * slow desktop navigation does not add to alice's latency. */
+function openAndSee(aliceTarget: string, bobTarget: string, note: string, tag: string, title: string, opts: { desktop?: boolean; scope?: 'shared' } = {}): Step[] {
+  return [
+    { kind: 'close-pane', who: 'alice' },
+    { kind: 'type', who: 'alice', text: wallCommand(aliceTarget) },
+    { kind: 'expect', who: 'alice', widget: tag, label: `"${title}" in alice's terminal wall`, timeoutMs: 90_000, snap: true, background: true, note: 'wall opened after the widget', ...(opts.desktop ? { desktop: true } : {}), ...(opts.scope ? { scope: opts.scope } : {}) },
+    { kind: 'desktop-dashboard', who: 'bob', target: bobTarget, note: `bob opens ${note}` },
+    { kind: 'desktop-expect', who: 'bob', widget: tag, text: title, label: `"${title}" in bob's desktop wall`, timeoutMs: 90_000, background: true, note: 'wall opened after the widget', ...(opts.scope ? { scope: opts.scope } : {}) },
+    { kind: 'settle-expects' },
+  ];
+}
+
+/** Both edges look for one widget; `live` says the wall was already open when it landed. */
+function bothSee(tag: string, title: string, live: boolean, opts: { desktop?: boolean; background?: boolean; scope?: 'shared' } = {}): Step[] {
+  const note = live ? 'wall already open' : 'wall opened after the widget';
+  const background = opts.background ?? true;
+  return [
+    { kind: 'expect', who: 'alice', widget: tag, label: `"${title}" in alice's terminal wall`, timeoutMs: 60_000, snap: true, background, note, ...(opts.desktop ? { desktop: true } : {}), ...(opts.scope ? { scope: opts.scope } : {}) },
+    { kind: 'desktop-expect', who: 'bob', widget: tag, text: title, label: `"${title}" in bob's desktop wall`, timeoutMs: 60_000, background, note, ...(opts.scope ? { scope: opts.scope } : {}) },
+  ];
+}
+
+/** Widgets reach the edge consoles live (specs/20261009-edge-widgets-live): the cascade-demo
+ * simulation as the world, carol on the web, alice in Claude Code with the mod, bob in the
+ * Claude desktop app's Code tab. */
+const EDGE_WIDGETS: Story = {
+  scenario: 'cascade-demo',
+  cast: ['alice'],
+  rows: 80,
+  materialize: materializeCascade,
+  steps: [
+    { kind: 'beacon' },
+    { kind: 'desktop-prepare', who: 'bob' },
+    { kind: 'severity', severity: 'sev1', note: 'carol sets the incident to SEV1' },
+    { kind: 'chat', note: 'carol pages both', text: 'Paging @alice and @bob: checkout and the catalog are returning 5xx in every edge region. Alice, the network path, from your terminal. Bob, the payments and checkout logs, from Claude desktop. Join from /landfall.' },
+    { kind: 'pause', seconds: 3 },
+    // alice joins through the picker, as in edge-console.
+    { kind: 'type', who: 'alice', text: '/landfall' },
+    { kind: 'expect', who: 'alice', regex: /Checkout and catalog/i, label: "alice's picker lists the cascade incident", after: 'none', timeoutMs: 20_000 },
+    { kind: 'press', who: 'alice', key: 'Enter', note: 'alice presses Enter: join', anchor: 'join:alice' },
+    { kind: 'expect', who: 'alice', regex: /landfall: [^\n]*Checkout and catalog/, label: "alice's status line shows the room", after: 'join:alice', timeoutMs: 60_000, snap: true },
+    { kind: 'close-pane', who: 'alice' },
+    // bob joins in the Claude desktop app: a new session (it must start before it knows /landfall), the
+    // picker, the incident's card by its display id, its Join button.
+    { kind: 'desktop-session', who: 'bob', note: 'bob opens a new Claude desktop session' },
+    { kind: 'desktop-slash', who: 'bob', command: '/landfall', note: 'bob runs /landfall', anchor: 'slash:bob' },
+    // A console left over from an earlier session keeps its room (a watching console stays where it joined), so
+    // `/landfall` may open on that room's Home: the Incidents tab is the picker either way.
+    { kind: 'desktop-click', who: 'bob', text: 'Inc', exact: true, note: 'bob opens the Incidents tab' },
+    { kind: 'desktop-expect', who: 'bob', pane: true, text: '{displayId}', label: "bob's picker lists the cascade incident", after: 'slash:bob', timeoutMs: 45_000 },
+    { kind: 'desktop-snap', who: 'bob', note: 'bob: the picker' },
+    { kind: 'desktop-pick', who: 'bob', note: 'bob joins from the incident card', anchor: 'join:bob' },
+    { kind: 'desktop-presence', who: 'bob' },
+    { kind: 'pause', seconds: 4, note: 'the cascade has been running for a few minutes by now' },
+
+    // Phase A: carol puts three widgets on the shared wall (posted to her dashboard, pinned).
+    ...openWalls('shared', 'shared', 'the shared wall'),
+    { kind: 'widget-add', tag: 'main-chart', by: 'carol', where: 'main', build: 'nat-bytes', widgetType: 'chart', title: WIDGET_TITLES.natBytes },
+    ...bothSee('main-chart', WIDGET_TITLES.natBytes, true, { scope: 'shared' }),
+    { kind: 'settle-expects' },
+    { kind: 'widget-add', tag: 'main-logs', by: 'carol', where: 'main', build: 'payments-log', widgetType: 'logView', title: WIDGET_TITLES.payLog },
+    ...bothSee('main-logs', WIDGET_TITLES.payLog, true, { scope: 'shared' }),
+    { kind: 'settle-expects' },
+    // The third lands while alice's console is closed: the band toasts, then she opens the wall.
+    { kind: 'close-pane', who: 'alice' },
+    { kind: 'widget-add', tag: 'main-graph', by: 'carol', where: 'main', build: 'topology', widgetType: 'graph', title: WIDGET_TITLES.topology },
+    { kind: 'expect', who: 'alice', regex: NEW_WIDGET_TOAST, label: "the band toasts the third main widget in alice's terminal", after: 'widget:main-graph', timeoutMs: 60_000, snap: true, background: true },
+    { kind: 'desktop-expect', who: 'bob', widget: 'main-graph', text: WIDGET_TITLES.topology, label: `"${WIDGET_TITLES.topology}" in bob's desktop wall`, timeoutMs: 60_000, background: true, note: 'wall already open' },
+    { kind: 'settle-expects' },
+    { kind: 'type', who: 'alice', text: wallCommand('shared') },
+    { kind: 'expect', who: 'alice', widget: 'main-graph', label: `"${WIDGET_TITLES.topology}" in alice's terminal wall`, timeoutMs: 60_000, snap: true, note: 'wall opened after the toast' },
+
+    // Phase B: carol's own dashboard.
+    ...openWalls('carol', 'carol', "carol's dashboard"),
+    { kind: 'widget-add', tag: 'carol-table', by: 'carol', where: 'carol', build: 'route-tables', widgetType: 'table', title: WIDGET_TITLES.routes },
+    ...bothSee('carol-table', WIDGET_TITLES.routes, true),
+    { kind: 'settle-expects' },
+
+    // Phase C: alice's agent adds two widgets to alice's dashboard (share_with_room).
+    { kind: 'close-pane', who: 'alice' },
+    { kind: 'type', who: 'alice', text: ALICE_DROPS_PROMPT },
+    { kind: 'wait', who: 'alice' },
+    { kind: 'widget-await', tag: 'alice-drops', by: 'alice', widgetType: 'chart', title: WIDGET_TITLES.aliceDrops, timeoutMs: 180_000 },
+    ...openAndSee('mine', 'alice', "alice's dashboard", 'alice-drops', WIDGET_TITLES.aliceDrops),
+    { kind: 'close-pane', who: 'alice' },
+    { kind: 'type', who: 'alice', text: ALICE_CONNS_PROMPT },
+    { kind: 'wait', who: 'alice' },
+    { kind: 'widget-await', tag: 'alice-conns', by: 'alice', widgetType: 'table', title: WIDGET_TITLES.aliceConns, timeoutMs: 180_000 },
+    ...openAndSee('mine', 'alice', "alice's dashboard", 'alice-conns', WIDGET_TITLES.aliceConns),
+
+    // Phase D: bob's agent adds one widget to bob's dashboard, from the desktop (share_with_room).
+    { kind: 'close-pane', who: 'alice' },
+    { kind: 'desktop-click', who: 'bob', text: 'Type / for commands', note: "bob clicks the composer", optional: true },
+    { kind: 'desktop-type', who: 'bob', text: BOB_LOG_PROMPT, note: "bob asks the desktop agent for the checkout log widget" },
+    { kind: 'widget-await', tag: 'bob-log', by: 'bob', widgetType: 'logView', title: WIDGET_TITLES.bobLog, timeoutMs: 300_000, desktop: true, nudge: { afterMs: 100_000, text: 'Yes, share it now. That was my request.' } },
+    ...openAndSee('bob', 'mine', "bob's dashboard", 'bob-log', WIDGET_TITLES.bobLog, { desktop: true }),
+
+    // Phase E: carol pins alice's chart to the shared wall, the web war room's own action. Both edges are
+    // on the shared wall first, so the title is found there only once the pin has folded in.
+    ...openWalls('shared', 'shared', 'the shared wall'),
+    { kind: 'widget-pin', tag: 'pin-alice', of: 'alice-drops', note: "carol pins alice's chart from the war room" },
+    ...bothSee('pin-alice', WIDGET_TITLES.aliceDrops, true, { scope: 'shared' }),
+    { kind: 'settle-expects' },
+
+    // Every dashboard on both edges, for the record.
+    ...(['shared', 'alice', 'bob', 'carol'] as const).flatMap((who): Step[] => [
+      { kind: 'close-pane', who: 'alice' },
+      { kind: 'type', who: 'alice', text: wallCommand(who === 'alice' ? 'mine' : who) },
+      ...(who === 'shared' ? [{ kind: 'wall-shared', who: 'alice' } as Step] : []),
+      { kind: 'desktop-dashboard', who: 'bob', target: who === 'bob' ? 'mine' : who, note: `bob opens ${who === 'shared' ? 'the shared wall' : `${who}'s dashboard`}` },
+      { kind: 'pause', seconds: 6, note: `${who}: both edges on the ${who === 'shared' ? 'shared wall' : `${who}'s dashboard`}` },
+      { kind: 'snap', who: 'alice', note: `alice: ${who === 'shared' ? 'shared wall' : `${who}'s dashboard`}` },
+      { kind: 'desktop-snap', who: 'bob', note: `bob: ${who === 'shared' ? 'shared wall' : `${who}'s dashboard`}` },
+    ]),
+    { kind: 'close-pane', who: 'alice' },
+    { kind: 'chat', note: 'carol closes', text: 'Routes and the payments config are fixed. Resolving. Thanks, both.' },
+    { kind: 'pause', seconds: 4 },
+    { kind: 'resolve' },
+    { kind: 'pause', seconds: 6, note: 'the resolve reaches the status line' },
+    { kind: 'snap', who: 'alice', note: 'alice after the resolve' },
+    { kind: 'exit' },
+  ],
+};
+
+async function buildWidgetSpec(step: Extract<Step, { kind: 'widget-add' }>, sim: CascadeSim): Promise<WidgetSpec> {
+  return { widgetType: step.widgetType, title: step.title, data: await buildCarolWidget(step.build, sim) };
+}
+
+/** The cascade-demo simulation as the room's world: seed it into the local
+ * LocalStack, start the live ticker and the network event, wire the org's AWS
+ * connection to the same LocalStack, and declare the incident the way the host
+ * does in demos/live-session (the simulation fires no trigger of its own). */
+async function materializeCascade(ctx: MaterializeContext): Promise<MaterializedRoom> {
+  const cascade = await startCascade({
+    runDir: ctx.runDir,
+    ...(flag(ctx.args, '--cascade-base') ? { base: flag(ctx.args, '--cascade-base')!, reuseSeed: true } : {}),
+    log: ctx.log,
+  });
+  await configureAwsConnection(ctx.owner.accessToken, ctx.orgSlug);
+  const declared = await declareIncident(
+    ctx.carol,
+    ctx.orgSlug,
+    CASCADE_INCIDENT_TITLE,
+    CASCADE_INCIDENT_SEVERITY,
+    'Global 5xxErrorRate above 5% for 2 minutes on CloudFront E123ABC, every edge region. Runbook: web-edge 5xx at the CDN.',
+  );
+  ctx.log(`cascade: carol declared incident ${declared.incidentId}: ${declared.title}`);
+  return { ...declared, cascade };
+}
+
+/** Not a measurement: opens the cascade room, starts bob's Claude desktop session and `/landfall`, and holds
+ * (15 minutes) so the console can be explored by hand with the frontmost-checked helpers. */
+const DESKTOP_PROBE: Story = {
+  scenario: 'cascade-demo',
+  cast: [],
+  materialize: materializeCascade,
+  steps: [
+    { kind: 'desktop-prepare', who: 'bob' },
+    { kind: 'desktop-session', who: 'bob', note: 'bob opens a new Claude session' },
+    { kind: 'desktop-slash', who: 'bob', command: '/landfall', note: 'bob opens /landfall' },
+    { kind: 'pause', seconds: 900, note: 'probe: hold for manual driving' },
+  ],
+};
+
+const STORIES: Record<string, Story> = { 'aws-trio': AWS_TRIO, 'cache-pair': CACHE_PAIR, 'edge-live': EDGE_LIVE, 'edge-console': EDGE_CONSOLE, 'edge-widgets': EDGE_WIDGETS, 'desktop-probe': DESKTOP_PROBE };
 
 function flag(args: string[], name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`${name}=`));
@@ -420,12 +753,12 @@ async function main(): Promise<void> {
   if (composeDir) {
     const dir = resolve(composeDir);
     const meta = existsSync(join(dir, 'events.json'))
-      ? (JSON.parse(readFileSync(join(dir, 'events.json'), 'utf8')) as { browserStartedAt?: number; cast?: Who[] })
+      ? (JSON.parse(readFileSync(join(dir, 'events.json'), 'utf8')) as { browserStartedAt?: number; cast?: Who[]; events?: RunEvent[] })
       : {};
     const opened = /^(\S+) browser: war room open/m.exec(readFileSync(join(dir, 'run.log'), 'utf8'));
     const browserAt = meta.browserStartedAt ?? (opened ? Date.parse(opened[1]) : 0);
     const cast = meta.cast ?? (['alice', 'bob', 'dave'] as Who[]).filter((w) => existsSync(join(dir, w, 'terminal.cast')));
-    const made = composeFilm(dir, cast, browserAt, Number(flag(args, '--speed') ?? 3), (l) => process.stdout.write(`${l}\n`));
+    const made = composeFilm(dir, cast, browserAt, Number(flag(args, '--speed') ?? 3), (l) => process.stdout.write(`${l}\n`), meta.events ?? []);
     process.stdout.write(`${JSON.stringify(made, null, 2)}\n`);
     return;
   }
@@ -464,7 +797,23 @@ async function main(): Promise<void> {
   const pending: Array<Promise<void>> = [];
   const desktops: DesktopSeat[] = [];
   let lastClaim: { seq: number; statement: string } | null = null;
+  // Widget stories: every widget the story added or waited for, keyed by tag.
+  const widgetRecords = new Map<string, WidgetRecord>();
+  const noDesktop = args.includes('--no-desktop');
+  let desktopTools: DesktopTools | null = null;
+  let recorder: DesktopRecorder | null = null;
+  let desktopAborted: string | null = null;
+  let desktopSnaps = 0;
+  let carolSeat: string | null = null;
+  let cascade: CascadeSim | undefined;
+  let displayIdOfRoom: string | null = null;
+  let roomTitle = '';
+  // When each terminal was last sent a slash command, so a close-pane that follows it
+  // waits for the pane to draw instead of finding an empty screen and skipping.
+  const lastSlashAt = new Map<Who, number>();
 
+  // A Ctrl-C or kill runs the exit handlers (lock, cascade ticker, tmux sessions) instead of leaving them behind.
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => process.exit(130));
   await checkCoreApiHealth();
   const landfallBin = resolveLandfallCliBin();
   const claudeBin = process.env.CLAUDE_BIN ?? which('claude');
@@ -479,23 +828,44 @@ async function main(): Promise<void> {
   const fleet = await ensureInvestigators({ count: 4, orgSlug, orgName: 'Collab Harness', log });
   const byName = new Map(fleet.map((i) => [i.name, i]));
   const carol = byName.get('carol')!;
+  const displayName = (who: string): string => byName.get(who)?.email.split('@')[0] ?? who;
+  const withNames = (text: string): string => text.replace(/@@(\w+)@@/g, (_, who: string) => displayName(who));
   await freshenSessions(fleet, orgSlug, log);
   await ensureAdmissionGate(fleet[0], orgSlug, log);
 
   // The org's owner (the first in the fleet) wires the scenario's AWS
   // connection; only an owner may configure an integration.
   const owner = fleet[0];
-  const { materializeScenario } = await import('../collab/scenario');
-  const before = await knownIncidentIds(owner, orgSlug);
-  let incidentId = (await materializeScenario(owner, orgSlug, story.scenario, log)).incidentId;
-  if (before.has(incidentId)) {
-    await resolveIncident(owner, orgSlug, incidentId, log);
+  let incidentId: string;
+  if (story.materialize) {
+    const room = await story.materialize({ owner, carol, orgSlug, runDir, args, log });
+    incidentId = room.incidentId;
+    cascade = room.cascade;
+    roomTitle = room.title;
+    displayIdOfRoom = await readDisplayId(carol, orgSlug, incidentId).catch(() => null);
+    mark('room', `${room.title ? `"${room.title}" ` : ''}opened as incident ${incidentId}`);
+  } else {
+    const { materializeScenario } = await import('../collab/scenario');
+    const before = await knownIncidentIds(owner, orgSlug);
     incidentId = (await materializeScenario(owner, orgSlug, story.scenario, log)).incidentId;
+    if (before.has(incidentId)) {
+      await resolveIncident(owner, orgSlug, incidentId, log);
+      incidentId = (await materializeScenario(owner, orgSlug, story.scenario, log)).incidentId;
+    }
+    mark('room', `the alert opened incident ${incidentId}`);
   }
-  mark('room', `the alert opened incident ${incidentId}`);
 
   const webBase = (process.env.WEB_BASE_URL ?? 'http://localhost:5173').replace(/\/$/, '');
   const people = {} as Record<Who, Person>;
+  process.on('exit', () => {
+    for (const p of Object.values(people)) {
+      try {
+        p.term.stop();
+      } catch {
+        /* already gone */
+      }
+    }
+  });
   let camera: BrowserRecorder | null = null;
   let browserStartedAt = startedAt;
 
@@ -538,7 +908,7 @@ async function main(): Promise<void> {
       const argv = ['env', ...env, claudeBin, '--mcp-config', mcpConfig, '--strict-mcp-config', '--permission-mode', permissionMode];
       if (modDir) argv.push('--plugin-dir', modDir);
       const castPath = join(home, 'terminal.cast');
-      const term = new Terminal({ session: `lfp-${who}-${startedAt.toString(36)}`, cwd: workspace, argv, castPath, runDir: home, log, cols: COLS, rows: ROWS, snapMs: 1000, approveDelayMs: 2500 });
+      const term = new Terminal({ session: `lfp-${who}-${startedAt.toString(36)}`, cwd: workspace, argv, castPath, runDir: home, log, cols: COLS, rows: story.rows ?? ROWS, snapMs: 1000, approveDelayMs: 2500 });
       people[who] = { who, inv, term, workspace, castPath, startedAt: Date.now(), shareUrl: await mintShareLink(inv, orgSlug, incidentId), scrollback: null };
       term.start();
       if (await term.acceptTrustDialog()) log(`${who}: trust dialog accepted`);
@@ -560,11 +930,29 @@ async function main(): Promise<void> {
         measures.push(measure(step.label, step.who, 'no terminal', null, null, step.timeoutMs, `${step.who} has no terminal in this story`));
         return;
       }
-      const after = step.after ?? lastAnchor ?? 'none';
+      let text = step.text;
+      let after: ExpectAnchor = step.after ?? lastAnchor ?? 'none';
+      if (step.widget) {
+        const rec = widgetRecords.get(step.widget);
+        if (!rec) {
+          measures.push({ ...measure(step.label, step.who, `widget:${step.widget}`, null, null, step.timeoutMs, 'the widget was never added'), widget: step.widget, edge: 'terminal' as const });
+          return;
+        }
+        if (!text && !step.regex) text = rec.title;
+        if (!step.after) after = `widget:${step.widget}`;
+      }
       // A timeline anchor is read after the fact; its baseline is now.
       let baseline = -1;
       if (typeof after === 'object' && (after.baseline ?? 'now') === 'now') baseline = headSeqOf(await readRows(carol.accessToken, orgSlug, incidentId));
-      let matches = matcher(step.text, step.regex);
+      let matches = matcher(text, step.regex);
+      // A widget's title counts only on the console's side of the screen: the band's toast
+      // ("New on the wall: <title>") is on the other side and is not the wall showing it.
+      if (step.widget && !step.regex) {
+        const onScreen = matches;
+        matches = (screen) => onScreen(consoleSide(screen));
+        // The shared wall's selected chip is "▸ Shared wall"; the same title on someone's own dashboard does not count.
+        if (step.scope === 'shared') matches = ((inner) => (screen: string) => /▸ Shared wall/.test(consoleSide(screen)) && inner(screen))(matches);
+      }
       if (step.changed && step.regex) {
         const regex = step.regex;
         const already = regex.exec(term.capture())?.[0];
@@ -590,9 +978,70 @@ async function main(): Promise<void> {
         anchorName = a ? `${after}${a.seq !== undefined ? ` #${a.seq}` : ''}` : `${after} (never recorded)`;
         appendedAt = a?.at ?? null;
       }
-      const m = measure(step.label, step.who, anchorName, appendedAt, seenAt, step.timeoutMs, detail);
+      const base = measure(step.label, step.who, anchorName, appendedAt, seenAt, step.timeoutMs, step.note ?? detail);
+      const m: Measure = step.widget ? { ...base, widget: step.widget, edge: 'terminal' } : base;
       measures.push(m);
       mark(step.who, seenAt === null ? `did not see "${step.label}" within ${Math.round(step.timeoutMs / 1000)} s` : `sees "${step.label}"${m.latencyMs !== null ? ` (${m.latencyMs} ms after ${anchorName})` : ''}`);
+    };
+
+    /** The bob seat: the recorder's frames of the Claude window (captured with `screencapture -l` only,
+     * 2 to 4 a second), each read with Vision, until the text shows. The clock stops at the frame's
+     * capture time. */
+    const runDesktopExpect = async (step: Extract<Step, { kind: 'desktop-expect' }>): Promise<void> => {
+      let text = step.text.replace('{displayId}', displayIdOfRoom ?? roomTitle.slice(0, 28));
+      let after = step.after ?? lastAnchor ?? 'none';
+      if (step.widget) {
+        const rec = widgetRecords.get(step.widget);
+        if (!rec) {
+          measures.push({ ...measure(step.label, step.who, `widget:${step.widget}`, null, null, step.timeoutMs, 'the widget was never added'), widget: step.widget, edge: 'desktop' as const });
+          return;
+        }
+        if (!text) text = rec.title;
+        if (!step.after) after = `widget:${step.widget}`;
+      }
+      const a = after === 'none' ? undefined : anchors.get(after);
+      const anchorName = after === 'none' ? 'none' : a ? `${after}${a.seq !== undefined ? ` #${a.seq}` : ''}` : `${after} (never recorded)`;
+      let seenAt: number | null = null;
+      let lastLines: string[] = [];
+      if (recorder && desktopAborted === null) {
+        // Only frames captured after the anchor (or the step's start) count: an earlier frame is the previous screen.
+        const wanted = text;
+        const test = step.scope === 'shared' ? (lines: string[]) => ocrMatches(lines, wanted) && showsSharedWall(lines) : (lines: string[]) => ocrMatches(lines, wanted);
+        const found = await recorder.waitUntil(test, step.timeoutMs, { sinceAt: a?.at ?? Date.now() - 250, stopWhen: () => desktopAborted !== null, pane: step.pane ?? !!step.widget });
+        seenAt = found.at;
+        lastLines = found.lines;
+      }
+      const detail = step.note ?? (seenAt === null ? `last read: ${lastLines.slice(0, 6).join(' / ').slice(0, 120)}` : undefined);
+      const base = measure(step.label, step.who, anchorName, a?.at ?? null, seenAt, step.timeoutMs, detail);
+      const m: Measure = step.widget ? { ...base, widget: step.widget, edge: 'desktop' } : base;
+      measures.push(m);
+      mark(step.who, seenAt === null ? `did not see "${step.label}" within ${Math.round(step.timeoutMs / 1000)} s${desktopAborted ? ` (${desktopAborted})` : ''}` : `sees "${step.label}" on the desktop${m.latencyMs !== null ? ` (${m.latencyMs} ms after ${anchorName})` : ''}`);
+    };
+
+    /** Runs a desktop action; the first DesktopAbort stops every later desktop step, a DesktopMiss
+     * (the text to click is not on screen) fails just that step. */
+    const desktopAction = async (what: string, fn: () => void | Promise<void>): Promise<boolean> => {
+      if (desktopAborted !== null) {
+        log(`desktop: skipped "${what}" (${desktopAborted})`);
+        return false;
+      }
+      try {
+        await fn();
+        return true;
+      } catch (err) {
+        if (err instanceof DesktopAbort) {
+          desktopAborted = err.message;
+          log(`desktop: aborted at "${what}": ${err.message}`);
+        } else if (err instanceof DesktopMiss) {
+          mark('desktop', `step failed, "${what}": ${err.message}`);
+        } else throw err;
+        return false;
+      }
+    };
+    const desktopFile = (who: string, name: string): string => {
+      const file = join(runDir, who, 'desktop', `${String(++desktopSnaps).padStart(3, '0')}-${name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40)}.png`);
+      mkdirSync(dirname(file), { recursive: true });
+      return file;
     };
 
     const runExpectWeb = async (step: Extract<Step, { kind: 'expect-web' }>): Promise<void> => {
@@ -636,8 +1085,16 @@ async function main(): Promise<void> {
     };
 
     for (const step of story.steps) {
+      if (noDesktop && (step.kind.startsWith('desktop-') || (step as { desktop?: boolean }).desktop === true)) {
+        log(`--no-desktop: skipped ${step.kind}${'tag' in step ? ` ${step.tag}` : ''}`);
+        continue;
+      }
       switch (step.kind) {
         case 'beacon':
+          if (args.includes('--no-beacon')) {
+            mark('Beacon', 'is not started (--no-beacon)');
+            break;
+          }
           if (await startBeacon(owner, orgSlug, incidentId, log)) mark('Beacon', 'starts investigating the room');
           break;
         case 'chat':
@@ -649,11 +1106,14 @@ async function main(): Promise<void> {
           setAnchor(`join:${step.who}`, Date.now());
           mark(step.who, 'pastes their share link');
           break;
-        case 'type':
-          await people[step.who].term.typeLikeAPerson(step.text);
+        case 'type': {
+          const typed = withNames(step.text);
+          await people[step.who].term.typeLikeAPerson(typed);
+          if (typed.startsWith('/')) lastSlashAt.set(step.who, Date.now());
           if (step.anchor) setAnchor(step.anchor, Date.now());
-          mark(step.who, `types "${step.text}"`);
+          mark(step.who, `types "${typed.length > 90 ? `${typed.slice(0, 90)}...` : typed}"`);
           break;
+        }
         case 'desktop-join': {
           const inv = byName.get(step.who);
           if (!inv) throw new Error(`no investigator named ${step.who}`);
@@ -671,6 +1131,271 @@ async function main(): Promise<void> {
           );
           measures.push(measure(`${step.who}'s desktop agent in the room's presence`, step.who, 'link handed over', seat.startedAt, joinedAt, 180_000, seat.agentLabel));
           mark(step.who, joinedAt !== null ? `their desktop agent is in the room (${Math.round((joinedAt - seat.startedAt) / 1000)} s after the link was handed over)` : 'never showed in the room within 180 s; the story goes on without them');
+          break;
+        }
+        case 'desktop-prepare': {
+          const inv = byName.get(step.who);
+          if (!inv) throw new Error(`no investigator named ${step.who}`);
+          const link = await mintShareLink(inv, orgSlug, incidentId);
+          const seat = prepareDesktop({ who: step.who, link, landfallBin, coreApiBase: CORE_API_BASE_URL, webBase, accessToken: inv.accessToken, orgSlug });
+          desktops.push(seat);
+          desktopTools = ensureDesktopTools(join(runDir, 'desktop-tools'), log);
+          mark(step.who, `seat reset: ${resetDesktopSeat(seat, landfallBin)}`);
+          if (args.includes('--desktop-handshake')) {
+            const go = join(runDir, 'desktop-go');
+            log(`DESKTOP READY: open a Code session in ${seat.folder}`);
+            log(`${step.who}: then touch ${go} (the story waits up to 10 minutes); env ${Object.entries(seat.env).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+            const deadline = Date.now() + 600_000;
+            while (!existsSync(go) && Date.now() < deadline) await sleep(1000);
+            if (!existsSync(go)) {
+              desktopAborted = 'desktop-go never appeared within 10 minutes';
+              mark(step.who, `the desktop seat never got ready; ${desktopAborted}`);
+              break;
+            }
+            // The wait may have been long: sign everyone in again and rewrite bob's CLI sign-in.
+            await freshenSessions(fleet, orgSlug, log);
+            mark(step.who, 'the operator handshake is done (desktop-go found, sign-in refreshed)');
+          }
+          writeCliCredentials(seat.env.XDG_CONFIG_HOME, inv.accessToken, orgSlug, seat.env);
+          // Record the Claude window for the whole run: only its window, 2 to 4 frames a second.
+          recorder = new DesktopRecorder(desktopTools, join(runDir, step.who, 'frames'));
+          recorder.start();
+          const first = await recorder.nextFrame(0, 15_000);
+          if (!first) {
+            desktopAborted = `the recorder got no frame of the Claude window: ${recorder.lastError ?? 'unknown'}`;
+            mark(step.who, desktopAborted);
+            break;
+          }
+          mark(step.who, `the desktop seat is ready: recording the Claude window (${first.file})`);
+          break;
+        }
+        case 'desktop-session': {
+          await desktopAction(step.note, async () => {
+            pressInClaude('Cmd+N');
+            await sleep(2000);
+            // The folder: the start screen defaults to the last-used "checkout-service", which may be another
+            // person's (the screenshot rig's). Bob's is the one under lf-live/bob.
+            const seat = desktops.find((d) => d.who === step.who)!;
+            const dirPath = join(runDir, step.who, 'desktop');
+            mkdirSync(dirPath, { recursive: true });
+            // The menu shows the folder's parent ("/Users/x/lf-live/bob"); Vision reads "lf" as "If", so the
+            // needle is the word after the last hyphen of the grandparent and the parent: "live bob".
+            const [grand, parent] = dirname(seat.folder).split('/').slice(-2);
+            const entry = chooseFolder(desktopTools!, dirPath, 'checkout-service', `${grand.split('-').pop()} ${parent}`);
+            mark(step.who, `picks the working folder: "${entry.text}" (${seat.folder})`);
+            clickText(desktopTools!, join(dirPath, 'composer.png'), 'Describe a task', { times: 1 });
+            await sleep(400);
+            const sentAt = Date.now();
+            typeIntoClaude('Reply with the single word: ready');
+            mark(step.who, `${step.note}: Cmd+N, then "Reply with the single word: ready"`);
+            // The reply is a line that is just "ready": the typed prompt is a longer line.
+            const found = await recorder!.waitUntil((lines) => lines.some((l) => normalizeOcr(l) === 'ready'), 120_000, { sinceAt: sentAt + 500, stopWhen: () => desktopAborted !== null });
+            measures.push({ ...measure("bob's new desktop session answers its first prompt", step.who, 'prompt sent', sentAt, found.at, 120_000, 'a new session does not know mod commands until it has started'), edge: 'desktop' as const });
+            if (found.at === null) {
+              mark(step.who, `the new session never answered (last read: ${found.lines.slice(0, 6).join(' / ').slice(0, 160)})`);
+              throw new DesktopMiss('the new desktop session never answered "ready"');
+            }
+            mark(step.who, `the new session answered after ${Math.round((found.at - sentAt) / 1000)} s`);
+            await sleep(1500);
+          });
+          break;
+        }
+        case 'desktop-slash':
+          await desktopAction(step.note, async () => {
+            if (step.anchor) setAnchor(step.anchor, Date.now());
+            typeIntoClaude(step.command, false);
+            await sleep(1200);
+            pressInClaude('Return'); // accepts the completion
+            await sleep(700);
+            pressInClaude('Return'); // submits it
+            mark(step.who, `${step.note}: types ${step.command}, Return accepts the completion, a second Return submits`);
+          });
+          break;
+        case 'desktop-click':
+          await desktopAction(step.note, async () => {
+            // `confirm` is text the pane shows once the click took (a tab's header): a click that did not
+            // (the pane was redrawing, the first click only focused it) is made again, up to three times.
+            let box = clickText(desktopTools!, desktopFile(step.who, `click-${step.text}`), step.text, { times: 2, ...(step.optional ? {} : { pane: true }), ...(step.exact ? { exact: true } : {}) });
+            let tries = 1;
+            if (step.confirm) {
+              while (tries < 3 && (await recorder!.waitFor(step.confirm, 3500, { sinceAt: Date.now(), pane: true })).at === null) {
+                tries += 1;
+                mark(step.who, `"${step.confirm}" is not showing yet: clicks "${step.text}" again (try ${tries})`);
+                box = clickText(desktopTools!, desktopFile(step.who, `click-${step.text}`), step.text, { times: 2, ...(step.optional ? {} : { pane: true }), ...(step.exact ? { exact: true } : {}) });
+              }
+            }
+            if (step.anchor) setAnchor(step.anchor, Date.now());
+            mark(step.who, `${step.note}: clicks "${box.text}" twice`);
+          });
+          break;
+        case 'desktop-dashboard':
+          await desktopAction(step.note, async () => {
+            const target: DashboardTarget = step.target === 'shared' ? { kind: 'shared' } : step.target === 'mine' ? { kind: 'mine' } : { kind: 'person', name: step.target };
+            const dir = join(runDir, step.who, 'desktop');
+            mkdirSync(dir, { recursive: true });
+            mark(step.who, `${step.note}: ${openDashboard(desktopTools!, dir, target)}`);
+          });
+          break;
+        case 'desktop-pick':
+          await desktopAction(step.note, async () => {
+            if (!displayIdOfRoom) displayIdOfRoom = await readDisplayId(carol, orgSlug, incidentId);
+            const needles = [...(displayIdOfRoom ? [displayIdOfRoom] : []), roomTitle.slice(0, 28)];
+            const box = clickJoinOnCard(desktopTools!, desktopFile(step.who, 'pick-card'), needles);
+            if (step.anchor) setAnchor(step.anchor, Date.now());
+            mark(step.who, `${step.note}: finds the card for ${needles[0]}, clicks its ${box.text} twice`);
+          });
+          break;
+        case 'desktop-type':
+          if (await desktopAction(step.note, () => typeIntoClaude(withNames(step.text)))) {
+            if (step.anchor) setAnchor(step.anchor, Date.now());
+            const typed = withNames(step.text);
+            mark(step.who, `${step.note}: types "${typed.length > 90 ? `${typed.slice(0, 90)}...` : typed}" into the Claude app`);
+          }
+          break;
+        case 'desktop-press':
+          if (await desktopAction(step.note, () => pressInClaude(step.key))) {
+            if (step.anchor) setAnchor(step.anchor, Date.now());
+            mark(step.who, `${step.note} (${step.key} in the Claude app)`);
+          }
+          break;
+        case 'desktop-expect':
+          if (step.background) pending.push(runDesktopExpect(step).catch((err: unknown) => log(`desktop-expect "${step.label}" failed: ${String(err)}`)));
+          else await runDesktopExpect(step);
+          break;
+        case 'desktop-snap':
+          await desktopAction(step.note, () => {
+            const file = desktopFile(step.who, `snap-${step.note}`);
+            captureClaude(desktopTools!, file);
+            writeFileSync(`${file}.txt`, `${ocrImage(desktopTools!, file).join('\n')}\n`);
+            mark(step.who, `desktop snap: ${step.note} (${file})`);
+          });
+          break;
+        case 'desktop-presence': {
+          const seat = desktops.find((d) => d.who === step.who);
+          const inv = byName.get(step.who);
+          if (!seat || !inv) throw new Error(`desktop-presence: ${step.who} has no desktop seat`);
+          if (desktopAborted !== null) break;
+          const anchor = anchors.get(`join:${step.who}`)?.at ?? Date.now();
+          const joinedAt = await waitForDesktopAgent(seat, async () => (await readPresence(carol.accessToken, orgSlug, incidentId)).participants, { humanActorId: inv.userId, timeoutMs: step.timeoutMs ?? 90_000 });
+          measures.push(measure(`${step.who}'s desktop agent in the room's presence after Return in the picker`, step.who, `join:${step.who}`, anchor, joinedAt, step.timeoutMs ?? 90_000, seat.agentLabel));
+          mark(step.who, joinedAt !== null ? `their desktop agent is in the room (${Math.round((joinedAt - anchor) / 1000)} s after Return)` : 'never showed in the room; the story goes on');
+          break;
+        }
+        case 'widget-add': {
+          if (!cascade) throw new Error('widget-add needs the cascade world');
+          const spec = await buildWidgetSpec(step, cascade);
+          const route = step.where === 'main' ? step.route ?? 'events' : 'dashboard';
+          let anchorSeq: number | null;
+          let eventType: string;
+          if (route === 'events') {
+            anchorSeq = await addMainWallWidgetEvents(carol, orgSlug, incidentId, `w-harness-${step.tag}`, spec, log);
+            eventType = 'agent.widget.executed';
+            if (anchorSeq === null) throw new Error(`could not put "${spec.title}" on the shared wall`);
+          } else {
+            if (!carolSeat) carolSeat = await joinAsPerson(carol, orgSlug, incidentId, 'carol-war-room');
+            const postedSeq = await addPersonWidget(carol, orgSlug, incidentId, carolSeat, spec);
+            anchorSeq = postedSeq;
+            eventType = 'edge.widget';
+            if (route === 'pin') {
+              const pinSeq = await pinWidgetToWall(carol, orgSlug, incidentId, postedSeq, log);
+              if (pinSeq !== null) {
+                anchorSeq = pinSeq;
+                eventType = 'widget.pinned';
+              }
+            }
+          }
+          const row = (await readRows(carol.accessToken, orgSlug, incidentId).catch(() => [])).find((e) => e.seq === anchorSeq);
+          const appendedAt = occurredAtMs(row, Date.now());
+          widgetRecords.set(step.tag, {
+            tag: step.tag,
+            title: spec.title,
+            widgetType: spec.widgetType,
+            by: 'carol',
+            where: step.where === 'main' ? 'main' : 'carol',
+            eventType,
+            seq: anchorSeq,
+            appendedAt,
+            via: route === 'events' ? 'API: agent.widget events, no product route' : route === 'pin' ? 'API: posted, then pinned' : 'API',
+          });
+          setAnchor(`widget:${step.tag}`, appendedAt, anchorSeq);
+          mark('carol (war room)', `adds ${spec.widgetType} "${spec.title}" ${step.where === 'main' ? 'to the shared wall' : "to her own dashboard"} (${eventType} #${anchorSeq})`);
+          break;
+        }
+        case 'wall-shared': {
+          const term = people[step.who].term;
+          for (let i = 0; i < 8; i += 1) {
+            // The command takes a moment to draw: look for the chip row before pressing anything.
+            const until = Date.now() + 4000;
+            while (Date.now() < until && !/Shared wall/.test(consoleSide(term.capture()))) await sleep(250);
+            if (/▸ Shared wall/.test(consoleSide(term.capture()))) {
+              if (i > 0) mark(step.who, `the console is on the shared wall (after ${i} x d)`);
+              break;
+            }
+            if (!/Shared wall/.test(consoleSide(term.capture()))) break;
+            term.keys('d');
+            await sleep(1200);
+          }
+          break;
+        }
+        case 'widget-pin': {
+          const src = widgetRecords.get(step.of);
+          if (!src || src.seq === undefined) {
+            mark('carol (war room)', `cannot pin: the widget "${step.of}" was never recorded`);
+            break;
+          }
+          const pinSeq = await pinWidgetToWall(carol, orgSlug, incidentId, src.seq, log);
+          if (pinSeq === null) {
+            mark('carol (war room)', `could not pin "${src.title}" to the shared wall (refused)`);
+            break;
+          }
+          const row = (await readRows(carol.accessToken, orgSlug, incidentId).catch(() => [])).find((e) => e.seq === pinSeq);
+          const appendedAt = occurredAtMs(row, Date.now());
+          widgetRecords.set(step.tag, {
+            tag: step.tag,
+            title: src.title,
+            widgetType: src.widgetType,
+            by: 'carol',
+            where: 'main',
+            eventType: 'widget.pinned',
+            seq: pinSeq,
+            appendedAt,
+            via: `product route: pins ${src.by}'s widget from the war room (widget.pinned, human-only)`,
+          });
+          setAnchor(`widget:${step.tag}`, appendedAt, pinSeq);
+          mark('carol (war room)', `${step.note}: pins "${src.title}" to the shared wall (widget.pinned #${pinSeq})`);
+          break;
+        }
+        case 'widget-await': {
+          // By the person's id, not the agent's label: the label an agent joins with is whatever its
+          // client names itself (Claude Code joins as "Claude Code"), and carol never posts as them.
+          const who = byName.get(step.by);
+          if (!who) throw new Error(`no investigator named ${step.by}`);
+          const deadline = Date.now() + step.timeoutMs;
+          let found: Awaited<ReturnType<typeof readRows>>[number] | undefined;
+          let nudged = false;
+          const began = Date.now();
+          while (Date.now() < deadline && !found) {
+            found = findAgentWidget(await readRows(carol.accessToken, orgSlug, incidentId).catch(() => []), { humanActorId: who.userId, title: step.title, afterSeq: -1 });
+            if (!found && step.nudge && !nudged && Date.now() - began > step.nudge.afterMs && desktopAborted === null) {
+              // A desktop agent that asks "do you want me to share it?" gets the person's answer, once.
+              nudged = true;
+              const text = step.nudge.text;
+              await desktopAction('bob answers the agent', async () => {
+                clickText(desktopTools!, desktopFile(step.by, 'click-composer'), 'Type / for commands', { times: 2, attempts: 2 });
+                typeIntoClaude(text);
+                mark(step.by, `answers their desktop agent: "${text}"`);
+              });
+            }
+            if (!found) await sleep(1000);
+          }
+          if (!found) {
+            mark(step.by, `their agent never posted "${step.title}" within ${Math.round(step.timeoutMs / 1000)} s`);
+            break;
+          }
+          const rec = recordFromEvent(step.tag, step.by, step.by, 'agent: share_with_room', found);
+          widgetRecords.set(step.tag, rec);
+          setAnchor(`widget:${step.tag}`, rec.appendedAt ?? Date.now(), found.seq);
+          mark(step.by, `their agent posted ${rec.widgetType} "${rec.title}" (edge.widget #${found.seq})`);
           break;
         }
         case 'stage-claim': {
@@ -706,13 +1431,22 @@ async function main(): Promise<void> {
         case 'settle-expects':
           await Promise.all(pending.splice(0));
           break;
-        case 'close-pane':
-          for (let i = 0; i < 3 && /close \(esc\)/.test(people[step.who].term.capture()); i += 1) {
-            people[step.who].term.keys('Escape');
+        case 'close-pane': {
+          const term = people[step.who].term;
+          const paneUp = (): boolean => /close \(esc\)/.test(term.capture());
+          // A slash command typed a moment ago may not have drawn its pane yet.
+          const justTyped = Date.now() - (lastSlashAt.get(step.who) ?? 0) < 10_000;
+          if (justTyped && !paneUp()) {
+            const until = Date.now() + 6_000;
+            while (Date.now() < until && !paneUp()) await sleep(250);
+          }
+          for (let i = 0; i < 3 && paneUp(); i += 1) {
+            term.keys('Escape');
             mark(step.who, 'closes the pane');
             await sleep(900);
           }
           break;
+        }
         case 'wait':
           await waitFor(step.who, step.timeoutMs);
           break;
@@ -805,6 +1539,7 @@ async function main(): Promise<void> {
 
     const browserVideo = camera ? await camera.stop() : null;
     camera = null;
+    await recorder?.stop();
 
     // The canvas: every widget the room got, by author.
     const timeline = (await readTimeline(carol.accessToken, orgSlug, incidentId)) as Array<{ seq?: number; type?: string; actor?: Record<string, unknown>; payload?: Record<string, unknown> }>;
@@ -847,7 +1582,7 @@ async function main(): Promise<void> {
       if (mp4) files[w] = mp4;
     }
     if (browserVideo) files['warRoom'] = browserVideo;
-    if (browserVideo && story.cast.every((w) => files[w])) Object.assign(files, composeFilm(runDir, story.cast, browserStartedAt, speed, log));
+    if (browserVideo && story.cast.length > 0 && story.cast.every((w) => files[w])) Object.assign(files, composeFilm(runDir, story.cast, browserStartedAt, speed, log, events));
 
     const timelineRows = events.map((e) => `| ${Math.round((e.t - startedAt) / 1000)} s | ${e.who} | ${e.what.replace(/\|/g, '\\|')} |`);
     const report = [
@@ -864,13 +1599,16 @@ async function main(): Promise<void> {
       ...(measures.length
         ? ['## Measured', '', ...measuresMarkdown(measures), '']
         : []),
+      ...(widgetRecords.size
+        ? ['## Widgets and the edges', '', ...widgetTable([...widgetRecords.values()], measures), '']
+        : []),
       ...(desktops.length
         ? [
             '## Desktop participants',
             '',
             ...desktops.flatMap((d) => [
               `- **${d.who}**: folder \`${d.folder}\` (open it in the Claude desktop app's Code tab; \`.mcp.json\` runs \`landfall serve\` as server \`landfall\`, enabled by \`.claude/settings.local.json\`)`,
-              `  - share link: ${d.link} (in \`${d.linkFile}\`; the operator's desktop session pastes it, the harness redeems nothing)`,
+              `  - share link: ${d.link} (in \`${d.linkFile}\`; nothing redeems it, the desktop session joins from the picker)`,
               `  - CLI sign-in: \`${d.credentials}\``,
               `  - environment: ${Object.entries(d.env).map(([k, v]) => `\`${k}=${v}\``).join(' ')}`,
               `  - agent \`${d.agentLabel}\` in presence: ${d.joinedAt !== null ? `${Math.round((d.joinedAt - d.startedAt) / 1000)} s after the link was handed over` : 'never, within 180 s'}`,
@@ -892,12 +1630,14 @@ async function main(): Promise<void> {
     ].join('\n');
     writeFileSync(join(runDir, 'report.md'), report);
     const desktopRecord = desktops.map((d) => ({ who: d.who, folder: d.folder, mcpJson: d.mcpJson, settingsJson: d.settingsJson, credentials: d.credentials, linkFile: d.linkFile, link: d.link, agentLabel: d.agentLabel, env: d.env, startedAt: d.startedAt, joinedAt: d.joinedAt }));
-    writeFileSync(join(runDir, 'latency.json'), JSON.stringify({ runId, incidentId, story: storyName, measures, desktops: desktopRecord }, null, 2));
+    writeFileSync(join(runDir, 'latency.json'), JSON.stringify({ runId, incidentId, story: storyName, measures, widgets: [...widgetRecords.values()], desktops: desktopRecord }, null, 2));
     writeFileSync(join(runDir, 'events.json'), JSON.stringify({ runId, incidentId, startedAt, browserStartedAt, cast: story.cast, events, files, measures, desktops: desktopRecord }, null, 2));
     process.stdout.write(`\n${report}\nreport: ${join(runDir, 'report.md')}\n`);
   } finally {
     if (camera) await camera.stop().catch(() => null);
+    await recorder?.stop().catch(() => undefined);
     for (const p of Object.values(people)) p.term.stop();
+    await cascade?.stop().catch(() => undefined);
     // A run that stopped part way still keeps what it measured.
     if (measures.length && !existsSync(join(runDir, 'latency.json'))) {
       writeFileSync(join(runDir, 'latency.json'), JSON.stringify({ runId, incidentId, story: storyName, partial: true, measures }, null, 2));
@@ -939,7 +1679,7 @@ function castStartedAt(castPath: string): number {
  * grid, the room in the last cell. Each terminal plays from its own cast's
  * start and the room from the browser's, so a message posted in the room and
  * the band it raises in a terminal are on screen at the same moment. */
-function composeFilm(runDir: string, cast: Who[], browserStartedAt: number, speed: number, log: (l: string) => void): Record<string, string> {
+function composeFilm(runDir: string, cast: Who[], browserStartedAt: number, speed: number, log: (l: string) => void, events: RunEvent[] = []): Record<string, string> {
   const labels = join(runDir, 'labels');
   mkdirSync(labels, { recursive: true });
   makeLabels(labels);
@@ -979,6 +1719,22 @@ function composeFilm(runDir: string, cast: Who[], browserStartedAt: number, spee
   const fast = join(runDir, `incident-x${speed}.mp4`);
   const s = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', film, '-vf', `setpts=PTS/${speed}`, '-r', '25', '-an', '-movflags', 'faststart', fast], { stdio: 'pipe' });
   if (s.status === 0) out['filmFast'] = fast;
+  // With the Claude desktop window recorded too: all three screens in one film, captioned from the run log.
+  if (cast.length === 1) {
+    const all = composeAllScreens({
+      runDir,
+      terminalMp4: join(runDir, `${cast[0]}.mp4`),
+      terminalStartedAt: starts[0],
+      warRoomVideo: join(runDir, 'warroom.webm'),
+      browserStartedAt,
+      desktopFramesDir: join(runDir, 'bob', 'frames'),
+      events,
+      speed,
+      log,
+    });
+    if (all.allScreens) out['allScreens'] = all.allScreens;
+    if (all.allScreensFast) out['allScreensFast'] = all.allScreensFast;
+  }
   return out;
 }
 
