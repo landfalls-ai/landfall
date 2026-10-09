@@ -18,7 +18,8 @@
 //   - the person's CLI sign-in (credentials.ts) in their own XDG config home,
 //     so `landfall vote` and `/wall` act as them;
 //   - `link.txt`, the share link to paste.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { writeCliCredentials } from './credentials';
@@ -139,4 +140,16 @@ export async function waitForDesktopAgent(
     await sleep(opts.everyMs ?? 1000);
   }
   return null;
+}
+
+/** Stop the person's room daemon and clear its saved rooms, so the Claude app's
+ * incident picker starts clean (rooms a person is in come first in it, and the
+ * list re-sorts). Runs `landfall daemon stop` with the seat's own environment,
+ * then deletes `<XDG_RUNTIME_DIR>/landfall/daemon/state.json`. Returns what it did. */
+export function resetDesktopDaemon(seat: Pick<DesktopSeat, 'env'>, landfallBin: string): string {
+  const r = spawnSync(landfallBin, ['daemon', 'stop'], { env: { ...process.env, ...seat.env }, encoding: 'utf8', timeout: 30_000 });
+  const stateFile = join(seat.env.XDG_RUNTIME_DIR, 'landfall', 'daemon', 'state.json');
+  const had = existsSync(stateFile);
+  rmSync(stateFile, { force: true });
+  return `daemon stop exit ${r.status}${r.stderr?.trim() ? ` (${r.stderr.trim().slice(0, 120)})` : ''}; ${had ? 'deleted' : 'no'} ${stateFile}`;
 }

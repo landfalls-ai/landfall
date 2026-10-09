@@ -96,7 +96,7 @@ export function widgetTable(records: WidgetRecord[], measures: Measure[]): strin
     '|---|---|---|---|---|---|',
     ...rows,
     '',
-    'Latency runs from the widget\'s own timeline event (`occurredAt` of the `edge.widget` event, or of the `agent.widget.executed` event for a widget put on the shared wall) to the first poll of the screen that showed its title: the terminal pane every 250 ms, the desktop window every 2 s through OCR. "not run" means that edge had no step for the widget (or `--no-desktop`).',
+    'Latency runs from the widget\'s own timeline event (`occurredAt` of the `edge.widget` event, or of the `agent.widget.executed` event for a widget put on the shared wall) to the first poll of the screen that showed its title: the terminal pane every 250 ms, the desktop window from frames of that window only (2 to 4 a second, `screencapture -l`) read with OCR. "not run" means that edge had no step for the widget (or `--no-desktop`).',
   ];
 }
 

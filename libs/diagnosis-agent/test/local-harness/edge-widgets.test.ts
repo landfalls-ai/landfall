@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { validateWidgetData } from '@landfall/widget-catalog';
 import { cascadeTopology, levelOf, pointsOf, zoneOfNat } from '../../local-harness/terminal/cascade';
 import { ensureDesktopTools, ocrImage } from '../../local-harness/terminal/desktop/driver';
-import { appleScriptString, keyAction, normalizeOcr, NOT_FRONTMOST, ocrMatches, pressScript, typeScript } from '../../local-harness/terminal/desktop/match';
+import { appleScriptString, consolePane, findBox, joinButtonBelow, keyAction, keyCommand, keystrokeCommand, NEW_WIDGET_WORDS, normalizeOcr, ocrMatches, parseBoxes, screenPoint, showsSharedWall } from '../../local-harness/terminal/desktop/match';
+import { captionSteps, concatList } from '../../local-harness/terminal/video';
 import { measure } from '../../local-harness/terminal/measure';
 import { consoleSide, findAgentWidget, recordFromEvent, sameTitle, widgetTable, widgetVerdict, type WidgetRecord } from '../../local-harness/terminal/widgets';
 
@@ -34,25 +35,101 @@ test('normalizeOcr: punctuation and case fold away', () => {
   assert.equal(normalizeOcr('  Checkout • pool-errors: 5xx!  '), 'checkout pool errors 5xx');
 });
 
-test('typeScript: the frontmost check sits in the same script, before any key, and Return is last', () => {
-  const script = typeScript('/landfall wall "mine"', true);
-  const lines = script.split('\n');
-  const check = lines.findIndex((l) => l.includes(NOT_FRONTMOST));
-  const keystroke = lines.findIndex((l) => l.includes('keystroke'));
-  const ret = lines.findIndex((l) => l.includes('key code 36'));
-  assert.ok(check >= 0 && check < keystroke && keystroke < ret, script);
-  assert.ok(script.includes('is not "Claude"'));
-  assert.ok(script.includes('keystroke "/landfall wall \\"mine\\""'));
-  assert.equal(typeScript('x', false).includes('key code 36'), false);
+test('keystrokeCommand / keyCommand: one System Events command each, so the driver can check the frontmost app between its own osascript calls', () => {
+  assert.equal(keystrokeCommand('/landfall wall "mine"'), 'tell application "System Events" to keystroke "/landfall wall \\"mine\\""');
+  assert.equal(keyCommand('Return'), 'tell application "System Events" to key code 36');
+  assert.equal(keyCommand('Escape'), 'tell application "System Events" to key code 53');
+  assert.equal(keyCommand('5'), 'tell application "System Events" to keystroke "5"');
+  assert.equal(keyCommand('Cmd+N'), 'tell application "System Events" to keystroke "n" using command down');
+  assert.throws(() => keyCommand('Ctrl+Q'), /neither a named key/);
+  // The old one-script form named its variable `front`, which AppleScript reads as part of a list.
+  assert.equal(keystrokeCommand('x').includes('front'), false);
 });
 
-test('pressScript / keyAction: named keys go by code, one character is typed, anything else is refused', () => {
+test('keyAction: named keys go by code, one character is typed, anything else is refused', () => {
   assert.deepEqual(keyAction('Return'), { code: 36 });
-  assert.deepEqual(keyAction('Escape'), { code: 53 });
   assert.deepEqual(keyAction('5'), { char: '5' });
   assert.throws(() => keyAction('Cmd+Q'), /neither a named key/);
-  assert.ok(pressScript('Return').includes(NOT_FRONTMOST));
-  assert.ok(pressScript('5').includes('keystroke "5"'));
+});
+
+// A picker as OCR reports it with --boxes: pixels in a 2852 x 2144 window, origin top left.
+const PICKER = parseBoxes(
+  [
+    '#size 2852 2144',
+    '620\t70\t400\t30\tLandfall - Incidents',
+    '1930\t270\t300\t30\tJoin an incident',
+    '1930\t340\t700\t40\tSEV2 Collab Harness 96 - Checkout and... open',
+    '1950\t470\t60\t30\tJoin',
+    '2070\t470\t110\t30\tBrief only',
+    '1930\t580\t700\t40\tSEV2 Collab Harness 65 - Checkout 502... open',
+    '1950\t720\t60\t30\tJoin',
+    '90\t600\t300\t30\tNew on the wall: Egress path topology',
+  ].join('\n'),
+);
+
+test('parseBoxes / findBox / joinButtonBelow: the card is found by its display id and its own Join button is the nearest one below', () => {
+  assert.equal(PICKER.width, 2852);
+  assert.equal(PICKER.boxes.length, 8);
+  const card = findBox(PICKER, 'Collab Harness 96');
+  assert.ok(card);
+  assert.equal(joinButtonBelow(PICKER, card!)?.y, 470, 'not the Join of Harness 65, and not the "Join an incident" heading');
+  const other = findBox(PICKER, 'Collab Harness 65')!;
+  assert.equal(joinButtonBelow(PICKER, other)?.y, 720);
+  assert.equal(findBox(PICKER, 'Harness 9'), undefined, 'a longer id does not match a shorter one by prefix of a word');
+  assert.equal(findBox(PICKER, 'join', { exact: true })?.y, 470);
+});
+
+test('screenPoint: a box centre in the window maps to screen points through the window bounds', () => {
+  const p = screenPoint({ x: 1000, y: 500, w: 200, h: 100, text: '' }, { width: 2852, height: 2144, boxes: [] }, { x: 0, y: 39, w: 1426, h: 1072 });
+  assert.deepEqual(p, { x: 550, y: 314 });
+});
+
+test('consolePane: only the right third, and a toast (either wording) and its wrapped line are not the pane', () => {
+  const read = parseBoxes(
+    [
+      '#size 2000 1500',
+      '90\t600\t300\t30\tNew on the wall: Egress path topology',
+      '1400\t140\t400\t30\tSEV2 Collab Harness 96',
+      '1400\t900\t300\t30\tEgress path topology',
+      '1500\t1400\t400\t30\tlandfall: New in alice\'s investigation: NAT packet',
+      '1530\t1440\t300\t30\tdrops by gateway',
+      '1400\t1200\t300\t30\tNext widget',
+    ].join('\n'),
+  );
+  const texts = consolePane(read).map((b) => b.text);
+  assert.deepEqual(texts, ['SEV2 Collab Harness 96', 'Egress path topology', 'Next widget']);
+  assert.ok(NEW_WIDGET_WORDS.test('New on the wall: x'));
+  assert.ok(NEW_WIDGET_WORDS.test("New in bob's investigation: x"));
+  assert.ok(NEW_WIDGET_WORDS.test('New in your investigation: x'));
+  assert.equal(NEW_WIDGET_WORDS.test('New widgets'), false);
+});
+
+test('showsSharedWall: the shared wall has no dashboard header; a person\'s dashboard, or your own, does', () => {
+  assert.equal(showsSharedWall(['Landfall . Wall', 'Shared wall', 'collab-carol', 'mine', 'Wall', 'NAT packet drops by gateway', 'Next dashboard']), true);
+  assert.equal(showsSharedWall(['Landfall . Wall', 'Shared ...', 'collab-... 1', 'mine', "collab-carol's dashboard \u2022 1 widget", 'Route tables by NAT']), false);
+  assert.equal(showsSharedWall(['Landfall . Wall', 'Your dashboard \u2022 2 widgets', 'NAT packet drops by gateway']), false);
+  assert.equal(showsSharedWall(['Landfall . Home', 'Here 3']), false, 'not the wall at all');
+});
+
+test('concatList: each frame is held until the next, a gap is capped, the last gets a second', () => {
+  const list = concatList([{ file: '/a/1.jpg', at: 1000 }, { file: '/a/2.jpg', at: 1500 }, { file: '/a/3.jpg', at: 100_000 }], 200_000);
+  assert.equal(list, "file '/a/1.jpg'\nduration 0.500\nfile '/a/2.jpg'\nduration 30.000\nfile '/a/3.jpg'\nduration 1.000\nfile '/a/3.jpg'\n");
+  assert.equal(concatList([], 10), '\n');
+});
+
+test('captionSteps: the step in progress with a clock, a desktop snapshot is not a step', () => {
+  const steps = captionSteps(
+    [
+      { t: 10_000, who: 'carol (war room)', what: 'sets the incident to SEV1' },
+      { t: 12_000, who: 'bob', what: 'desktop snap: the picker (/x.png)' },
+      { t: 75_000, who: 'alice', what: 'presses Enter: join' },
+    ],
+    10_000,
+    90_000,
+  );
+  assert.equal(steps.length, 2);
+  assert.deepEqual([steps[0].clock, steps[0].from, steps[0].to], ['00:00', 10_000, 75_000]);
+  assert.deepEqual([steps[1].clock, steps[1].text, steps[1].to], ['01:05', 'alice: presses Enter: join', 90_000]);
 });
 
 test('appleScriptString: backslashes and quotes are escaped', () => {

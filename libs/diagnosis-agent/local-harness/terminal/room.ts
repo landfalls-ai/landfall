@@ -326,3 +326,12 @@ export async function pinWidgetToWall(as: Investigator, orgSlug: string, inciden
 }
 
 export { headSeq };
+
+/** The incident's display id ("Collab Harness 95"), as the war room's projected state names it;
+ * null when the state does not carry one. */
+export async function readDisplayId(as: Investigator, orgSlug: string, incidentId: string): Promise<string | null> {
+  const res = await api(`/o/${orgSlug}/incidents/${incidentId}/state`, { token: as.accessToken });
+  if (!res.ok) return null;
+  const body = (await res.json().catch(() => ({}))) as { state?: { displayId?: unknown } };
+  return typeof body.state?.displayId === 'string' && body.state.displayId.trim() ? body.state.displayId.trim() : null;
+}
