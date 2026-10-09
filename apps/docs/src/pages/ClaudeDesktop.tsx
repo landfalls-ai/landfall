@@ -66,18 +66,37 @@ export function ClaudeDesktop(): React.ReactElement {
         </p>
         <CodeBlock>{'landfall hooks install'}</CodeBlock>
         <p>
-          That installs the mod at user scope, which is the scope the Code tab loads, next to the
-          hooks the command has always installed. If you would rather do it by hand:
+          That installs the mod at user scope, next to the hooks the command has always installed.
+          If you would rather do it by hand:
         </p>
         <CodeBlock>
           {'claude plugin marketplace add landfalls-ai/landfall-cli\n'}
           {'claude plugin install landfall@landfall'}
         </CodeBlock>
         <p>
-          To check it loaded, start a new session in the Code tab and type{' '}
+          Then turn it on in the desktop app. In the Code tab, choose <strong>+</strong>, then{' '}
+          <strong>Add plugins</strong>, and search for Landfall. Under <strong>Yours</strong> it
+          may say <strong>Disabled</strong>: open its <strong>⋮</strong> menu and choose{' '}
+          <strong>Turn on</strong>.
+        </p>
+        <p>
+          To check it loaded, start a new session in the Code tab, send any message first (a new
+          session learns a mod&apos;s commands once it has started), then type{' '}
           <span className="mono">/landfall</span>. If the console opens, you are set. When a room
           needs you, the band also appears above the prompt, as in the picture below.
         </p>
+        <div className="callout warn">
+          <span className="callout-label">Known issue in the desktop app</span>
+          <p>
+            In Claude desktop with Claude Code 2.1.293 (October 2026), a Code session can still
+            miss a mod installed from the terminal, so <span className="mono">/landfall</span> is
+            not a command even after <strong>Turn on</strong>. Until the app fixes it, quit Claude
+            and start it from a terminal with the installed mod&apos;s folder:
+          </p>
+          <CodeBlock>
+            {'open -a Claude --env CLAUDE_CODE_PLUGIN_DIRS="$(ls -d ~/.claude/plugins/cache/landfall/landfall/*/ | sort -V | tail -1)"'}
+          </CodeBlock>
+        </div>
         <figure>
           <img
             src="/images/claude-desktop/code-tab-band.webp"
@@ -468,6 +487,10 @@ export function ClaudeDesktop(): React.ReactElement {
                   <span className="mono">claude plugin update landfall@landfall</span>. Not installed
                   at all? Run <span className="mono">landfall hooks install</span>.{' '}
                   <span className="mono">claude plugin list</span> shows which version you have.
+                  In the desktop app, also check that Landfall is turned on under{' '}
+                  <strong>+</strong>, <strong>Add plugins</strong>, and see the{' '}
+                  <a href="#install">known issue</a> above. In a brand-new session, send any
+                  message first: the command is known once the session has started.
                 </td>
               </tr>
               <tr>
