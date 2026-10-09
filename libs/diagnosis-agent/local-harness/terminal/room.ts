@@ -162,4 +162,65 @@ export async function resolveIncident(as: Investigator, orgSlug: string, inciden
   log(`room: could not resolve incident ${incidentId} (lost every concurrency retry)`);
 }
 
+/** A person stages a finding with their own session, the way the war room's
+ * "Share a finding" does: `POST /claims`. It waits for a second person; the
+ * author's own position never counts. Returns the claim's seq. */
+export async function stageClaim(as: Investigator, orgSlug: string, incidentId: string, statement: string, claimClass?: string): Promise<number> {
+  const res = await api(`/o/${orgSlug}/incidents/${incidentId}/claims`, {
+    method: 'POST',
+    token: as.accessToken,
+    body: { statement, ...(claimClass ? { claimClass } : {}) },
+  });
+  if (!res.ok) throw new Error(`staging a claim as ${as.name} failed: ${res.status} ${await res.text()}`);
+  const body = (await res.json()) as { claimSeq?: number };
+  if (body.claimSeq === undefined) throw new Error(`the claims route answered without a claimSeq: ${JSON.stringify(body)}`);
+  return body.claimSeq;
+}
+
+/** A human sets the room's status (`status.changed`, a human-only event).
+ * Returns the seq it landed on, or null when it could not be appended. */
+export async function changeStatus(as: Investigator, orgSlug: string, incidentId: string, status: string, reason: string, log: (l: string) => void): Promise<number | null> {
+  let expected = (await headSeq(as.accessToken, orgSlug, incidentId)) + 1;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const res = await api(`/o/${orgSlug}/incidents/${incidentId}/events`, {
+      method: 'POST',
+      token: as.accessToken,
+      body: { type: 'status.changed', expectedSeq: expected, payload: { status, reason } },
+    });
+    if (res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { seq?: number };
+      log(`room: ${as.name} set incident ${incidentId} to ${status}`);
+      return body.seq ?? expected;
+    }
+    if (res.status !== 409) {
+      log(`room: could not set incident ${incidentId} to ${status} (${res.status} ${(await res.text()).slice(0, 160)})`);
+      return null;
+    }
+    expected = (await headSeq(as.accessToken, orgSlug, incidentId)) + 1;
+  }
+  log(`room: could not set incident ${incidentId} to ${status} (lost every concurrency retry)`);
+  return null;
+}
+
+/** Sets the incident's severity the way the war room's severity menu does (`severity.changed`). */
+export async function changeSeverity(as: Investigator, orgSlug: string, incidentId: string, severity: string, log: (l: string) => void): Promise<number | null> {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const expected = (await headSeq(as.accessToken, orgSlug, incidentId)) + 1;
+    const res = await api(`/o/${orgSlug}/incidents/${incidentId}/events`, {
+      method: 'POST',
+      token: as.accessToken,
+      body: { type: 'severity.changed', expectedSeq: expected, payload: { severity, previous: null } },
+    });
+    if (res.ok) {
+      log(`room: ${as.name} set incident ${incidentId} to ${severity}`);
+      return ((await res.json().catch(() => ({}))) as { seq?: number }).seq ?? expected;
+    }
+    if (res.status !== 409) {
+      log(`room: could not set incident ${incidentId} to ${severity} (${res.status} ${(await res.text()).slice(0, 160)})`);
+      return null;
+    }
+  }
+  return null;
+}
+
 export { headSeq };

@@ -289,6 +289,59 @@ export function ManagerConnectorDoc(): React.ReactElement {
           Your assistant answers in its own chat, naming incidents by their human-readable id
           (like <span className="mono">Acme 42</span>). Raw identifiers never appear.
         </p>
+        <p>
+          In an assistant that shows interactive answers (Claude, and other hosts that support
+          MCP Apps), three answers arrive as Landfall cards inside the conversation instead of
+          text. Each card is read only and draws from the answer it came with; its buttons only
+          ask the connector again or open Landfall in your browser.
+        </p>
+        <ul>
+          <li>
+            <strong>Open incidents</strong> (<span className="mono">list_incidents</span>): one
+            card per ongoing incident with its severity, status, how long it has been open and how
+            many people have worked in it. <strong>Show the room</strong> opens that incident&apos;s
+            room card in place.
+          </li>
+          <li>
+            <strong>The room</strong> (<span className="mono">get_room</span>): how the incident
+            stands, what is established and what is still open, who is in the room with each
+            person&apos;s latest contribution to the shared context and where it stands, and the
+            last few things that happened. <strong>Refresh</strong> asks again.
+          </li>
+          <li>
+            <strong>The canvas</strong> (<span className="mono">get_incident_status</span>): the
+            incident&apos;s widgets, drawn as the war room draws them, with a{' '}
+            <strong>Refresh</strong> that reads them again for you.
+          </li>
+        </ul>
+        <figure>
+          <img
+            src="/images/manager-connector/app-incidents-light.png"
+            alt="The Open incidents card: four incidents, each with a severity stripe, its id and title, status, how long it has been open and how many people worked in it, with Show the room and Open in Landfall buttons"
+            width="640"
+            height="900"
+            loading="lazy"
+          />
+          <figcaption>Ask what is burning now, and the answer is a card per incident.</figcaption>
+        </figure>
+        <figure>
+          <img
+            src="/images/manager-connector/app-room-light.png"
+            alt="The room card for one incident: severity and status, focus, what is established and what is open, who is in the room with each person's latest contribution marked admitted or staged, and the latest timeline rows, with Refresh and Open in Landfall"
+            width="640"
+            height="900"
+            loading="lazy"
+          />
+          <figcaption>
+            The room card: what the room has established, what is still open, and what each
+            person last added.
+          </figcaption>
+        </figure>
+        <p>
+          <a href="/claude-desktop#chat">Using the Claude desktop app with Landfall</a> shows all
+          three cards, light and dark, next to the Code tab&apos;s{' '}
+          <span className="mono">/landfall</span> console.
+        </p>
 
         <h2 id="what-assistant-reads">What a connected assistant can read</h2>
         <div className="table-wrap">
@@ -311,6 +364,15 @@ export function ManagerConnectorDoc(): React.ReactElement {
                   <span className="mono">get_incident_status</span>
                 </td>
                 <td>One incident's lifecycle, severity, phase and elapsed time</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">get_room</span>
+                </td>
+                <td>
+                  One incident's room: status, focus, what is established and open, who is in it
+                  with their latest contribution, and the last few timeline rows
+                </td>
               </tr>
               <tr>
                 <td>

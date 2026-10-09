@@ -1,0 +1,909 @@
+<title>Landfall at the Edge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap">
+<style>
+/* Layout: one reading column; each suggestion is a header block followed by a strip of mockups (terminal, desktop, chat) that stacks on narrow screens. Monochrome brand, colour only for incident state. */
+:root{
+  --bg:#ffffff; --panel:#f7f7f6; --raise:#ffffff; --line:#e4e4e2; --ink:#141414; --ink2:#55554f; --ink3:#93938c;
+  --accent:#141414; --onaccent:#ffffff;
+  --crit:#d03b3b; --serious:#e0733f; --warn:#d99a0c; --good:#2e7d46; --viz1:#2a78d6; --viz2:#eb6834; --viz3:#8a5cd6;
+  --critbg:#fbeaea; --warnbg:#fdf4dd; --goodbg:#e7f3ea; --vizbg:#e8f0fb;
+  --term:#20232f; --termline:#343849; --tink:#d9dce6; --tdim:#7d8296; --tred:#ff6b6b; --tyel:#f4c95d; --tgrn:#6fcf8e; --tcyn:#7cc7e8; --tmag:#c79bf2;
+  --display:"Hanken Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --body:"Hanken Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0d0d0d; --panel:#151515; --raise:#1b1b1b; --line:#2a2a2a; --ink:#f4f4f2; --ink2:#b0b0aa; --ink3:#74746e;
+  --accent:#f4f4f2; --onaccent:#0d0d0d;
+  --crit:#ff6157; --serious:#f29063; --warn:#f2b739; --good:#5bb97e; --viz1:#5b9cf0; --viz2:#f08a5d; --viz3:#a98ae8;
+  --critbg:#3a1714; --warnbg:#382c0c; --goodbg:#11291a; --vizbg:#13233a;
+  --term:#14161e; --termline:#2a2d3a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0d0d0d; --panel:#151515; --raise:#1b1b1b; --line:#2a2a2a; --ink:#f4f4f2; --ink2:#b0b0aa; --ink3:#74746e;
+  --accent:#f4f4f2; --onaccent:#0d0d0d;
+  --crit:#ff6157; --serious:#f29063; --warn:#f2b739; --good:#5bb97e; --viz1:#5b9cf0; --viz2:#f08a5d; --viz3:#a98ae8;
+  --critbg:#3a1714; --warnbg:#382c0c; --goodbg:#11291a; --vizbg:#13233a;
+  --term:#14161e; --termline:#2a2d3a; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding-inline:20px;padding-block:28px 80px}
+a{color:inherit}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;letter-spacing:-.01em}
+p{margin:0}
+.eyebrow{font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);font-weight:600}
+.mono{font-family:var(--mono)}
+
+/* header */
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:800;font-size:22px;letter-spacing:-.02em}
+.brand .dot{color:var(--crit)}
+.brand svg{display:block}
+.date{color:var(--ink3);font-size:14px}
+.hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:40px;padding-block:44px 36px;align-items:end}
+.hero h1{font-size:clamp(36px,6vw,64px);font-weight:800;line-height:1.02;letter-spacing:-.03em}
+.hero h1 span{color:var(--ink3)}
+.hero .lede{font-size:18px;color:var(--ink2);max-width:60ch}
+.hero .lede + .lede{margin-top:12px}
+@media (max-width:820px){.hero{grid-template-columns:1fr;gap:20px}}
+
+/* surfaces strip */
+.surfaces{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.surf{background:var(--raise);padding:16px 16px 18px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.surf h3{font-size:16px;font-weight:700}
+.surf p{font-size:14px;color:var(--ink2)}
+.surf .els{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:6px}
+.el{font-family:var(--mono);font-size:11px;padding:1px 6px;border:1px solid var(--line);border-radius:4px;color:var(--ink2);background:var(--panel)}
+.el.key{border-color:var(--ink3);color:var(--ink)}
+@media (max-width:900px){.surfaces{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:480px){.surfaces{grid-template-columns:1fr}}
+
+section{margin-top:64px}
+.sechead{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.sechead h2{font-size:clamp(24px,3.4vw,34px);font-weight:800}
+.sechead p{color:var(--ink2);max-width:62ch;font-size:15px}
+
+/* priority board */
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.lane{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.lane h3{font-size:15px;display:flex;align-items:center;gap:8px}
+.lane .why{font-size:13px;color:var(--ink2);margin-bottom:4px}
+.tick{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:center;background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:8px 10px;text-decoration:none;font-size:14px;line-height:1.3}
+.tick:hover{border-color:var(--ink3)}
+.tick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tick .n{font-family:var(--mono);font-size:12px;color:var(--ink3)}
+.tick .eff{font-family:var(--mono);font-size:11px;color:var(--ink3)}
+@media (max-width:900px){.board{grid-template-columns:1fr}}
+
+.pchip{font-family:var(--mono);font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;letter-spacing:.02em;white-space:nowrap}
+.p0{background:var(--accent);color:var(--onaccent)}
+.p1{border:1.5px solid var(--accent);color:var(--ink)}
+.p2{border:1px dashed var(--ink3);color:var(--ink2)}
+.sx{font-size:11px;font-family:var(--mono);padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+
+/* filter */
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filters button{font:500 13px var(--body);padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--raise);color:var(--ink2);cursor:pointer}
+.filters button[aria-pressed="true"]{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}
+.filters button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* suggestion */
+.sug{border-top:1px solid var(--line);padding-top:28px;margin-top:36px;scroll-margin-top:16px}
+.sug:first-of-type{margin-top:0}
+.sughead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+.sughead .t{display:flex;flex-direction:column;gap:10px}
+.sughead h3{font-size:clamp(21px,2.6vw,27px);font-weight:800;line-height:1.15}
+.metarow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.idn{font-family:var(--mono);font-size:13px;color:var(--ink3)}
+.what{color:var(--ink2);font-size:15.5px;max-width:62ch}
+.facts{display:grid;gap:10px;font-size:14px;align-content:start}
+.facts div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.facts div:last-child{border-bottom:0}
+.facts dt{color:var(--ink3);font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;padding-top:2px}
+.facts dd{margin:0;color:var(--ink);min-width:0}
+.facts code{font-family:var(--mono);font-size:12.5px;background:var(--panel);border:1px solid var(--line);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
+@media (max-width:820px){.sughead{grid-template-columns:1fr;gap:16px}}
+
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:22px}
+.figs.one{grid-template-columns:1fr}
+.figs.wide{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+@media (max-width:900px){.figs,.figs.wide{grid-template-columns:1fr}}
+figure{margin:0;min-width:0;display:flex;flex-direction:column;gap:8px}
+figcaption{font-size:13px;color:var(--ink3);display:flex;gap:8px;align-items:center}
+figcaption b{color:var(--ink2);font-weight:600}
+.scroll{overflow-x:auto;border-radius:12px}
+
+/* ---------- terminal mock ---------- */
+.term{background:var(--term);border-radius:12px;border:1px solid var(--termline);min-width:520px;color:var(--tink);font-family:var(--mono);font-size:12.5px;line-height:1.55;box-shadow:0 1px 0 rgba(0,0,0,.04),0 12px 32px -18px rgba(0,0,0,.45)}
+.tbar{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--termline);color:var(--tdim);font-size:11.5px}
+.tbar i{width:10px;height:10px;border-radius:50%;background:#4a4e60;display:block}
+.tbar span{margin-left:8px}
+.tb{padding:12px 14px 14px;white-space:pre;overflow:hidden}
+.tsplit{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}
+.tsplit > .tb + .tb{border-left:1px solid var(--termline)}
+.d{color:var(--tdim)} .b{font-weight:700;color:#fff} .r{color:var(--tred)} .y{color:var(--tyel)} .g{color:var(--tgrn)} .c{color:var(--tcyn)} .m{color:var(--tmag)}
+.k{background:#3a3f55;color:#fff;padding:0 4px;border-radius:3px;font-weight:700}
+.kp{background:var(--tink);color:var(--term);padding:0 4px;border-radius:3px;font-weight:700}
+.hr{display:block;border-top:1px solid var(--termline);margin:6px 0}
+.toast{display:inline-block;background:#2f3346;border:1px solid #4a4f68;border-radius:6px;padding:2px 10px;color:#fff}
+.focus{outline:1px solid #5d6383;border-radius:4px}
+
+/* ---------- desktop mock ---------- */
+.desk{background:var(--raise);border:1px solid var(--line);border-radius:12px;min-width:540px;overflow:hidden;box-shadow:0 12px 32px -20px rgba(0,0,0,.35);font-size:13px;line-height:1.45}
+.dbar{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--ink3);font-size:12px}
+.dbar i{width:11px;height:11px;border-radius:50%;display:block;background:var(--line)}
+.dbar span{margin-left:8px}
+.dbody{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr);min-height:300px}
+.dbody.solo{grid-template-columns:1fr}
+.transcript{padding:14px;display:flex;flex-direction:column;gap:10px;color:var(--ink2);border-right:1px solid var(--line);font-size:12.5px}
+.bubble{align-self:flex-end;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:7px 11px;color:var(--ink);max-width:85%}
+.toolrow{font-family:var(--mono);font-size:11.5px;color:var(--ink3)}
+.composer{margin-top:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;color:var(--ink3);background:var(--raise)}
+.dpane{background:var(--panel);padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.ph{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.ph .ttl{font-weight:700;color:var(--ink);font-size:14px;display:flex;gap:8px;align-items:center}
+.card{background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill.crit{background:var(--critbg);color:var(--crit)} .pill.warn{background:var(--warnbg);color:var(--warn)} .pill.good{background:var(--goodbg);color:var(--good)} .pill.info{background:var(--vizbg);color:var(--viz1)}
+.pill.plain{background:var(--panel);color:var(--ink2);border:1px solid var(--line)}
+.pill.plain::before{display:none}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{font:600 12.5px var(--body);border-radius:8px;padding:6px 12px;border:1px solid var(--line);background:var(--raise);color:var(--ink);white-space:nowrap}
+.btn.pri{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}
+.btn.ghost{border-color:transparent;color:var(--ink3)}
+.small{font-size:11.5px;color:var(--ink3)}
+.person{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:start}
+.av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff;position:relative}
+.av.here::after{content:"";position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:50%;background:var(--good);border:2px solid var(--raise)}
+.av.away::after{content:"";position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:50%;background:var(--ink3);border:2px solid var(--raise)}
+.nm{font-weight:700;color:var(--ink);font-size:13px}
+.via{font-size:11.5px;color:var(--ink3)}
+.quote{font-size:12.5px;color:var(--ink);border-left:2px solid var(--line);padding-left:8px;margin-top:4px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stat{font-family:var(--display);font-weight:800;font-size:26px;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.1}
+.wt{font-size:11.5px;font-weight:600;color:var(--ink2);display:flex;justify-content:space-between;gap:6px}
+.svgfill{display:block;width:100%;height:auto}
+.inc{display:grid;grid-template-columns:4px minmax(0,1fr) auto;gap:12px;align-items:stretch}
+.inc .stripe{border-radius:4px}
+.avs{display:flex}
+.avs .av{width:22px;height:22px;font-size:10px;border:2px solid var(--raise);margin-left:-6px}
+.avs .av:first-child{margin-left:0}
+.tl{display:grid;grid-template-columns:44px 14px minmax(0,1fr);gap:8px;font-size:12.5px}
+.tl .ts{color:var(--ink3);font-family:var(--mono);font-size:11px;padding-top:1px}
+.tl .dotc{width:9px;height:9px;border-radius:50%;margin-top:5px;background:var(--ink3)}
+.tl .txt{color:var(--ink);padding-bottom:8px;border-bottom:1px solid var(--line)}
+.tl .txt small{display:block;color:var(--ink3);font-size:11.5px}
+.ring{width:34px;height:34px}
+
+/* chat (MCP App) mock */
+.chatwin{background:var(--bg);border:1px solid var(--line);border-radius:12px;min-width:520px;overflow:hidden;box-shadow:0 12px 32px -20px rgba(0,0,0,.35);font-size:13.5px}
+.chatbody{padding:16px 18px;display:flex;flex-direction:column;gap:12px;max-width:720px;margin:0 auto}
+.appframe{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--raise)}
+.apphead{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--ink3);font-family:var(--mono)}
+
+/* rules */
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rule{border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;display:grid;gap:6px;background:var(--raise)}
+.rule h3{font-size:15px;font-weight:700}
+.rule p{font-size:14px;color:var(--ink2)}
+.rule code{font-family:var(--mono);font-size:12px;background:var(--panel);border:1px solid var(--line);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
+@media (max-width:760px){.rules{grid-template-columns:1fr}}
+
+.order{counter-reset:o;display:grid;gap:10px;padding:0;margin:0;list-style:none}
+.order li{counter-increment:o;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:start;font-size:15px}
+.order li::before{content:counter(o);font-family:var(--display);font-weight:800;font-size:22px;line-height:1.1;color:var(--ink3);text-align:right}
+.order li span{color:var(--ink2)}
+
+table.cap{border-collapse:collapse;width:100%;min-width:640px;font-size:13.5px}
+table.cap th,table.cap td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+table.cap th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);font-weight:600}
+table.cap td:first-child{font-weight:600}
+.y1{color:var(--good);font-weight:700}.n1{color:var(--ink3)}
+.today{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}
+.today div{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13.5px;color:var(--ink2);background:var(--panel)}
+.today b{display:block;color:var(--ink);font-size:14px}
+@media (max-width:820px){.today{grid-template-columns:repeat(2,minmax(0,1fr))}}
+footer{margin-top:72px;padding-top:18px;border-top:1px solid var(--line);color:var(--ink3);font-size:13px}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+.blink{animation:bl 1.2s steps(2) infinite}
+@keyframes bl{50%{opacity:.25}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><span id="logo"></span>Landfall<span class="dot">.</span></div>
+    <div class="date">Edge components proposal · 8 October 2026</div>
+  </header>
+
+  <div class="hero">
+    <div>
+      <div class="eyebrow">Claude Code mods · Claude desktop · MCP Apps</div>
+      <h1 style="margin-top:10px">Landfall at the Edge<span>, where the responder already works.</span></h1>
+    </div>
+    <div>
+      <p class="lede">Seventeen components that bring the war room into each responder's own Claude session: the incidents running now, who is in the room and what they last added to the shared context, the timeline, a mirror of the investigation wall, live load balancer health, and a card that comes up when the room is waiting on your vote.</p>
+      <p class="lede">Each one says which surface it draws on, which Landfall data it reads, and what is missing before it can be built.</p>
+    </div>
+  </div>
+
+  <div class="surfaces" aria-label="Where components can draw">
+    <div class="surf"><div class="eyebrow">Mod surface</div><h3>Terminal</h3><p>Claude Code in a terminal. Band above the prompt, panes, status line, toasts. Colored cell grids for sparklines and heat maps, real images in kitty and Ghostty.</p><div class="els"><span class="el key">AbovePrompt</span><span class="el key">Pane</span><span class="el">Raster</span><span class="el">Image</span><span class="el">Client</span></div></div>
+    <div class="surf"><div class="eyebrow">Mod surface</div><h3>Claude desktop, Code tab</h3><p>The same mod, drawn natively. Vector graphics with hover, real buttons and fields, and custom regions. Today's mod never checks the surface, so it draws terminal text here.</p><div class="els"><span class="el key">Svg</span><span class="el key">Pane</span><span class="el">Button</span><span class="el">Select</span><span class="el">Client</span></div></div>
+    <div class="surf"><div class="eyebrow">Connector surface</div><h3>Claude desktop, chat</h3><p>MCP Apps from the hosted connector. One frame exists today (<span class="mono">ui://landfall/canvas.html</span>) on one tool, and it is read-only with no refresh.</p><div class="els"><span class="el key">ui:// resource</span><span class="el">tools/call</span><span class="el">open-link</span></div></div>
+    <div class="surf"><div class="eyebrow">Mod surface</div><h3>Mobile and VS Code</h3><p>Mobile draws boxes, text, buttons and vectors but no fields. VS Code has no custom regions. Both suit compact status and vote cards.</p><div class="els"><span class="el">Svg</span><span class="el">Button</span><span class="el">Markdown</span></div></div>
+  </div>
+
+  <div class="today" aria-label="Shipped already">
+    <div><b>Shipped: band</b>Keys 1 catch up, 2 room, 3 later, plus a key 4 row when a chart is ready.</div>
+    <div><b>Shipped: /room pane</b>Status, severity, Beacon, leading theory, who is here, news.</div>
+    <div><b>Shipped: status line</b>Room, status, severity, head count, Beacon, new and held counts.</div>
+    <div><b>Shipped: toasts</b>@-mentions, status changes, Beacon finishing a run.</div>
+  </div>
+
+  <!-- ===================== PRIORITY BOARD ===================== -->
+  <section id="board">
+    <div class="sechead">
+      <h2>Priority</h2>
+      <p>Ranked by how much context a responder gains, weighed against how much plumbing is missing. P0 needs only small additions to data the daemon already holds.</p>
+    </div>
+    <div class="board">
+      <div class="lane">
+        <h3><span class="pchip p0">P0</span> Build next</h3>
+        <p class="why">The data is in the CLI daemon already. The gaps are a field or one op.</p>
+        <a class="tick" href="#s1"><span class="n">01</span>Vote request card<span class="eff">M</span></a>
+        <a class="tick" href="#s2"><span class="n">02</span>Incident switchboard<span class="eff">M</span></a>
+        <a class="tick" href="#s3"><span class="n">03</span>Who is here, and their latest<span class="eff">M</span></a>
+        <a class="tick" href="#s4"><span class="n">04</span>Desktop drawing of today's mod<span class="eff">S</span></a>
+        <a class="tick" href="#s5"><span class="n">05</span>Landfall tool rows<span class="eff">S</span></a>
+      </div>
+      <div class="lane">
+        <h3><span class="pchip p1">P1</span> Next wave</h3>
+        <p class="why">Larger components that need a new daemon read or connector work.</p>
+        <a class="tick" href="#s6"><span class="n">06</span>Investigation wall mirror<span class="eff">L</span></a>
+        <a class="tick" href="#s7"><span class="n">07</span>Load balancer health board<span class="eff">M</span></a>
+        <a class="tick" href="#s8"><span class="n">08</span>Timeline and context ledger<span class="eff">M</span></a>
+        <a class="tick" href="#s9"><span class="n">09</span>Beacon live ticker<span class="eff">S</span></a>
+        <a class="tick" href="#s10"><span class="n">10</span>Claude desktop chat apps<span class="eff">L</span></a>
+      </div>
+      <div class="lane">
+        <h3><span class="pchip p2">P2</span> Later, or needs a decision</h3>
+        <p class="why">Good additions, or ones that touch a rule the product holds on purpose.</p>
+        <a class="tick" href="#s11"><span class="n">11</span>Sound cues, off by default<span class="eff">S</span></a>
+        <a class="tick" href="#s12"><span class="n">12</span>Topology pane<span class="eff">M</span></a>
+        <a class="tick" href="#s13"><span class="n">13</span>Claim a line of investigation<span class="eff">M</span></a>
+        <a class="tick" href="#s14"><span class="n">14</span>Stakeholder update preview<span class="eff">S</span></a>
+        <a class="tick" href="#s15"><span class="n">15</span>Company second brain lookup<span class="eff">M</span></a>
+        <a class="tick" href="#s16"><span class="n">16</span>Mobile room card<span class="eff">S</span></a>
+        <a class="tick" href="#s17"><span class="n">17</span>Room scope in the system prompt<span class="eff">S</span></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SUGGESTIONS ===================== -->
+  <section id="suggestions">
+    <div class="sechead">
+      <h2>The components</h2>
+      <div class="filters" role="group" aria-label="Filter by surface">
+        <button type="button" data-f="all" aria-pressed="true">All</button>
+        <button type="button" data-f="term" aria-pressed="false">Terminal</button>
+        <button type="button" data-f="desk" aria-pressed="false">Desktop Code tab</button>
+        <button type="button" data-f="chat" aria-pressed="false">Desktop chat</button>
+        <button type="button" data-f="mobile" aria-pressed="false">Mobile</button>
+      </div>
+    </div>
+
+    <!-- 01 VOTE -->
+    <article class="sug" id="s1" data-s="term desk mobile">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">01</span><span class="pchip p0">P0</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Mobile</span><span class="sx">Effort M</span></div>
+          <h3>A vote card that comes up when the room is waiting on you</h3>
+          <p class="what">When someone stages a finding that needs your position, a card names the claim, who made it, how many positions it has and how long until it expires. One key or click corroborates or contests it. In the terminal it is a band row plus a toast. On a wide terminal or the desktop app it opens as a focused pane. Votes decide what reaches every agent's context, and today they wait in the web Context tab where an engineer in their editor never sees them.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd><code>peek.attention.votesAwaited[]</code>: statement, authoredBy, positionsSoFar, shortfall, expiresInMs. The daemon has it already.</dd></div>
+          <div><dt>Missing</dt><dd><code>landfall watch</code> forwards only the count, so it has to forward the list. The Go daemon needs a human <code>vote</code> op; the Edge app's daemon has one, the CLI's does not.</dd></div>
+          <div><dt>Rule</dt><dd>The press runs <code>$.process.run</code> to the CLI, never <code>$.mcp.call</code>: from a band button that raises Claude Code's permission dialog. The author's own second vote returns 409, so the card hides your own claims.</dd></div>
+        </dl>
+      </div>
+      <div class="figs wide">
+        <figure data-k="term"><div class="scroll"><div class="term"><div class="tbar"><i></i><i></i><i></i><span>~/shop · claude</span></div><div class="tb"><span class="d">⏺ Read(src/edge/router.ts)</span>
+<span class="d">  ⎿ Read 212 lines</span>
+
+<span class="d">✻ Churned for 9s</span>
+<span class="b">Landfall · 168 cloudfront-5xx-high</span> <span class="d">·</span> <span class="y">vote waiting · 4m 10s left</span>    <span class="d">[-]</span>
+<span class="b">bob (Claude Code)</span><span class="d">: </span>"5xx rise starts 15:45Z, same 5-min bucket as web-edge v2.3.1"
+<span class="d">positions 1 of 2 needed · you would admit it</span>
+<span class="kp">5</span> corroborate  <span class="k">6</span> contest  <span class="k">7</span> read the evidence  <span class="d">8 later</span>
+<span class="hr"></span><span class="d">❯</span> <span class="blink">▌</span>
+<span class="hr"></span>  <span class="r">●</span> 168 · investigating · SEV2 · 4 here · <span class="y">1 vote</span> · Beacon running
+                               <span class="toast"><span class="y">⚑</span> bob asked for your vote on #212</span></div></div></div><figcaption><b>Terminal</b> band row with keys, plus a toast. Key 5 runs the vote as you, the human.</figcaption></figure>
+        <figure data-k="desk"><div class="scroll"><div class="desk" style="min-width:380px"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab · Landfall pane</span></div>
+          <div class="dbody solo"><div class="dpane">
+            <div class="ph"><span class="ttl"><span id="lg2"></span>Your vote is waiting</span><span class="pill warn">4:10 left</span></div>
+            <div class="card">
+              <div class="person"><div class="av here" style="background:#2a78d6">B</div><div><div class="nm">bob</div><div class="via">Claude Code · staged #212 · 2 min ago</div></div><svg class="ring" viewBox="0 0 36 36" aria-label="1 of 2 positions"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="4"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--good)" stroke-width="4" stroke-dasharray="47 95" transform="rotate(-90 18 18)"/><text x="18" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink)">1/2</text></svg></div>
+              <div class="quote">The 5xx rise starts at 15:45Z, in the same 5-minute bucket as the web-edge v2.3.1 deploy.</div>
+              <div id="vspark"></div>
+              <div class="small">Evidence: CloudWatch 5xxErrorRate, all regions · deploy record 15:48:59Z</div>
+              <div class="btns"><span class="btn pri">Corroborate</span><span class="btn">Contest…</span><span class="btn ghost">Later</span></div>
+            </div>
+            <div class="small">Your position admits it to the shared context. Every agent in the room reads it after that.</div>
+          </div></div></div></div><figcaption><b>Desktop</b> focused pane with vector evidence and real buttons.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 02 SWITCHBOARD -->
+    <article class="sug" id="s2" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">02</span><span class="pchip p0">P0</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort M</span></div>
+          <h3>Incident switchboard: what is running, and join it from here</h3>
+          <p class="what"><span class="mono">/incidents</span> lists the organization's open incidents with severity, status, how long each has been open, who is in it and whether Beacon is working. Joining one attaches this session the way a share link does, so you can enter a room without leaving your editor. The rooms you are already in are listed first.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd>The incident list the hosted connector serves as <code>list_incidents</code>, plus <code>rooms</code> from the daemon for the ones you are in.</dd></div>
+          <div><dt>Missing</dt><dd>A JSON list command in the Go CLI (<code>landfall incidents --json</code>) and a join that takes an incident id, not only a share link.</dd></div>
+          <div><dt>Surface</dt><dd>Terminal: a pane opened by the command, arrow keys and Enter. Desktop: cards with a severity stripe and Join.</dd></div>
+        </dl>
+      </div>
+      <div class="figs">
+        <figure data-k="term"><div class="scroll"><div class="term"><div class="tbar"><i></i><i></i><i></i><span>~/shop · claude · /incidents</span></div><div class="tb"><span class="b">Open incidents · acme</span>                          <span class="d">esc close</span>
+<span class="hr"></span><span class="focus"><span class="r">●</span> <span class="b">168 cloudfront-5xx-high</span>        SEV2  investigating   <span class="d">42m</span> </span>
+    4 here · <span class="c">you are in it</span> · Beacon running
+<span class="y">●</span> <span class="b">171 checkout-latency-p99</span>        SEV3  identified      <span class="d">18m</span>
+    2 here · Beacon done · theory: pool exhaustion
+<span class="r">●</span> <span class="b">172 orders-db-replica-lag</span>        SEV1  open            <span class="d"> 3m</span>
+    <span class="y">nobody yet</span> · paged dana · Beacon starting
+<span class="g">●</span> <span class="b">165 cdn-cert-renewal</span>             SEV4  mitigated       <span class="d">2h</span>
+    1 here · watching
+<span class="hr"></span><span class="kp">↵</span> join   <span class="k">b</span> brief only   <span class="k">o</span> open in browser</div></div></div><figcaption><b>Terminal</b> pane, keyboard first.</figcaption></figure>
+        <figure data-k="desk"><div class="scroll"><div class="desk"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab · /incidents</span></div>
+          <div class="dbody solo"><div class="dpane" id="swboard"></div></div></div></div><figcaption><b>Desktop</b> cards; the SEV1 nobody has joined yet sorts first.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 03 ROSTER -->
+    <article class="sug" id="s3" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">03</span><span class="pchip p0">P0</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort M</span></div>
+          <h3>Who is with me, and what each person last added to the shared context</h3>
+          <p class="what">The room pane today lists people and what their agents are doing. This adds each person's latest contribution to the shared context and where it stands: staged, admitted, contested or withdrawn. Clicking a contribution quotes it into your prompt as a draft. You see what Carol concluded in the browser without asking her.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd><code>RoomStatus.people[]</code> (name, here, browser, agents with doing) plus <code>claim.*</code> and <code>edge.finding</code> events, grouped by <code>humanActorId</code>.</dd></div>
+          <div><dt>Missing</dt><dd><code>peek</code> folds a <code>latest</code> per person: seq, text, state, age. The frame already carries the events.</dd></div>
+          <div><dt>Note</dt><dd>Participant kind is membership (member, guest, agent), not location. Where someone works comes from the instance id and the agent label.</dd></div>
+        </dl>
+      </div>
+      <div class="figs">
+        <figure data-k="term"><div class="scroll"><div class="term"><div class="tbar"><i></i><i></i><i></i><span>~/shop · claude · room pane</span></div><div class="tsplit"><div class="tb"><span class="d">⏺ landfall · get_brief</span>
+<span class="d">  ⎿ 168 · investigating · SEV2</span>
+
+The deploy lines up
+with the rise. Checking
+eu-west-1 next.
+
+<span class="d">✻ Churned for 18s</span>
+<span class="hr"></span><span class="d">❯</span> <span class="blink">▌</span></div><div class="tb"><span class="b">In the room · 4 here</span>
+<span class="g">●</span> <span class="b">carol</span> <span class="d">war room · IC</span>
+  <span class="g">admitted</span> <span class="d">#205 3m</span>
+  "Rollback ready, holding"
+<span class="g">●</span> <span class="b">bob</span> <span class="d">Claude Code</span>
+  <span class="y">staged</span> <span class="d">#212 2m · needs 1</span>
+  "5xx matches v2.3.1 deploy"
+<span class="g">●</span> <span class="b">alice</span> <span class="d">Codex</span>
+  <span class="r">contested</span> <span class="d">#198 9m</span>
+  "Origin pool exhausted"
+<span class="g">●</span> <span class="b">you</span> <span class="d">Claude Code</span>
+  <span class="d">nothing shared yet</span>
+<span class="hr"></span><span class="k">q</span> quote  <span class="k">c</span> catch up</div></div></div></div><figcaption><b>Terminal</b> side pane beside the transcript.</figcaption></figure>
+        <figure data-k="desk"><div class="scroll"><div class="desk"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab · Landfall pane</span></div>
+          <div class="dbody"><div class="transcript"><div class="bubble">what did carol decide?</div><div class="toolrow">landfall · read 3 updates</div><div>Carol has a rollback of web-edge ready and is holding it until the eu-west-1 series is checked.</div><div class="composer">Reply…</div></div>
+          <div class="dpane" id="roster"></div></div></div></div><figcaption><b>Desktop</b> roster with each person's latest contribution and its state.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 04 DESKTOP DRAWING -->
+    <article class="sug" id="s4" data-s="desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">04</span><span class="pchip p0">P0</span><span class="sx">Desktop</span><span class="sx">Effort S</span></div>
+          <h3>Draw today's mod natively in the desktop Code tab</h3>
+          <p class="what">The shipped mod runs in the desktop app's Code tab already, but it never reads <span class="mono">e.surface</span>, so it draws the terminal's text there. Branching on the surface gives the band a branded room header, status and severity as pills, avatars with presence dots, and real buttons for keys 1 to 4. The hooks, data and Go delivery stay as they are. The desktop check is still owed in the spec, so this closes it too.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd>The same <code>landfall watch</code> stream the terminal uses.</dd></div>
+          <div><dt>Missing</dt><dd>Only drawing code: <code>$.ui.resolve(e)</code> narrowed to <code>desktop</code>, which adds <code>Svg</code>, and one test looped over both surfaces.</dd></div>
+          <div><dt>Owed</dt><dd>The spec's desktop Code tab check, never run. This Mac's Claude Code is 2.1.285, below the 2.1.287 minimum.</dd></div>
+        </dl>
+      </div>
+      <div class="figs one">
+        <figure data-k="desk"><div class="scroll"><div class="desk" style="min-width:640px"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab · ~/shop</span></div>
+          <div class="dbody solo"><div class="transcript" style="border-right:0;min-height:240px">
+            <div class="bubble">check the eu-west-1 5xx series</div>
+            <div class="toolrow">landfall · query_signals · 1 series, 72 points</div>
+            <div>eu-west-1 peaks at 6.1% at 15:55Z, which explains the alert's ~6%.</div>
+            <div id="band" style="margin-top:auto"></div>
+            <div class="composer">Reply…</div>
+          </div></div></div></div><figcaption><b>Desktop</b> the band above the prompt, drawn with desktop elements instead of terminal text.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 05 TOOL ROWS -->
+    <article class="sug" id="s5" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">05</span><span class="pchip p0">P0</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort S</span></div>
+          <h3>Landfall tool calls drawn as Landfall rows</h3>
+          <p class="what">Every <span class="mono">mcp__landfall__*</span> call shows today as a generic tool row with raw text. A render hook on the tool rows draws them as compact branded lines: <span class="mono">get_brief</span> as an incident header, <span class="mono">query_signals</span> with a sparkline of what came back, <span class="mono">share_with_room</span> with what happened to the share (held for review, needs one more vote, admitted). Ctrl+O still shows the original row.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Hooks</dt><dd><code>ui.render</code> on <code>ToolUse</code> and <code>ToolResult</code>, matched on the Landfall tool names. Return <code>next(e)</code> when expanded.</dd></div>
+          <div><dt>Reads</dt><dd>The tool's own result text. Series points come from the result the mod already parses for key 4.</dd></div>
+          <div><dt>Surface</dt><dd>Terminal: <code>Raster</code> for the sparkline. Desktop: <code>Svg</code>. Nothing new on the server.</dd></div>
+        </dl>
+      </div>
+      <div class="figs">
+        <figure data-k="term"><div class="scroll"><div class="term"><div class="tbar"><i></i><i></i><i></i><span>~/shop · claude</span></div><div class="tb"><span class="d">Before</span>
+<span class="d">⏺ landfall - query_signals (MCP)(source: "cloudwatch", operation: "getMetricData", …)</span>
+<span class="d">  ⎿ {"series":[{"label":"5xxErrorRate","points":[[1791…</span>
+<span class="d">     … +214 lines (ctrl+o to expand)</span>
+<span class="hr"></span><span class="d">After</span>
+<span class="b">◆ Landfall</span> <span class="d">query</span> CloudWatch 5xxErrorRate · eu-west-1 · 6h
+  <span class="g">▁▁▁▁▁▁▂▁▁▁</span><span class="y">▃▅</span><span class="r">▇█▇▆</span><span class="y">▅▃</span><span class="g">▁▁▁▁</span>  <span class="r">6.1%</span> <span class="k">4</span> add
+<span class="b">◆ Landfall</span> <span class="d">share</span> "eu-west-1 explains the ~6% alert"
+  <span class="y">held for review</span> · needs 1 more position · <span class="d">#214</span>
+<span class="b">◆ Landfall</span> <span class="d">brief</span> 168 cloudfront-5xx-high · <span class="r">SEV2</span> · investigating
+  established 2 · open 3 · 4 here · focus: web-edge</div></div></div><figcaption><b>Terminal</b> raw row, then the drawn rows.</figcaption></figure>
+        <figure data-k="desk"><div class="scroll"><div class="desk"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab</span></div>
+          <div class="dbody solo"><div class="transcript" style="border-right:0" id="toolrows"></div></div></div></div><figcaption><b>Desktop</b> the same rows as vector cards.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 06 CANVAS MIRROR -->
+    <article class="sug" id="s6" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">06</span><span class="pchip p1">P1</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort L</span></div>
+          <h3>A mirror of the investigation wall, next to your code</h3>
+          <p class="what"><span class="mono">/wall</span> opens the room's canvas in a pane: the same widgets in the same arrangement the incident commander shared, refreshed as the room changes. Each widget is drawn natively, with stat tiles, charts with the deploy marker, log lines, events and the topology. Data is fetched as you, through the same per-viewer credential wall the web app uses, so nobody sees a series they could not read.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd>Widgets from the context frame, <code>canvas.layout.saved</code> for the shared arrangement, and the daemon's <code>query</code> op per widget.</dd></div>
+          <div><dt>Missing</dt><dd>One daemon read that returns the wall (specs plus resolved data), so the mod draws without making one call per widget.</dd></div>
+          <div><dt>Surface</dt><dd>Desktop: <code>Svg</code> with hover tooltips (<code>isInteractive</code>). Terminal: <code>Raster</code> sparklines, and in kitty or Ghostty an <code>Image</code> of the real chart.</dd></div>
+        </dl>
+      </div>
+      <div class="figs wide">
+        <figure data-k="desk"><div class="scroll"><div class="desk" style="min-width:600px"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab · /wall · 168 cloudfront-5xx-high</span></div>
+          <div class="dbody solo"><div class="dpane" id="wall"></div></div></div></div><figcaption><b>Desktop</b> the shared wall arrangement, drawn natively.</figcaption></figure>
+        <figure data-k="term"><div class="scroll"><div class="term" style="min-width:420px"><div class="tbar"><i></i><i></i><i></i><span>/wall · 168</span></div><div class="tb"><span class="b">Wall · 168 cloudfront-5xx-high</span>    <span class="d">6h ↻ 20s</span>
+<span class="hr"></span><span class="d">5xx error rate</span>          <span class="r">3.1%</span>
+<span class="g">▁▁▁▁▁▁▁▁</span><span class="y">▂▄</span><span class="r">▆██▇▇▆</span><span class="y">▄▂</span><span class="g">▁▁▁▁</span>
+<span class="d">        ↑ web-edge v2.3.1</span>
+<span class="d">Healthy origins</span>         <span class="y">4/6</span>
+<span class="g">██████</span><span class="y">████</span><span class="r">██</span><span class="g">██████</span>
+<span class="d">Requests / min</span>          <span class="b">48.2k</span>
+<span class="c">▅▅▆▆▅▆▆▇▆▆▅▆▆▅▆▆▅▅▆▆</span>
+<span class="hr"></span><span class="d">logs · web-edge</span>
+<span class="r">ERR</span> upstream timeout pool=origin-b
+<span class="r">ERR</span> upstream timeout pool=origin-b
+<span class="y">WRN</span> retry budget 80% used
+<span class="hr"></span><span class="k">↵</span> open widget  <span class="k">a</span> ask about it</div></div></div><figcaption><b>Terminal</b> cell graphics; Ghostty and kitty can show the real chart image.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 07 LB HEALTH -->
+    <article class="sug" id="s7" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">07</span><span class="pchip p1">P1</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort M</span></div>
+          <h3>Load balancer health board, built locally from the room's connection</h3>
+          <p class="what">A dynamic local component, not a widget anybody posted. When the room's connected AWS account has Application Load Balancers in scope, <span class="mono">/lb</span> draws each target group by availability zone, every target's health, and a minute-by-minute heat map of 5xx per target. You can see at a glance that the unhealthy targets are all in one zone. One key shares what you are looking at as a real widget.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd>The CloudWatch source's existing operations: <code>listLoadBalancers</code>, <code>listTargetGroups</code>, <code>describeTargetHealth</code>, and <code>getMetricData</code> on <code>AWS/ApplicationELB</code>.</dd></div>
+          <div><dt>Missing</dt><dd>Nothing on the server. The daemon's <code>query</code> op runs each read with the room's session. Sharing reuses the key 4 chart path.</dd></div>
+          <div><dt>Surface</dt><dd>Terminal: one <code>Raster</code> for the heat map. Desktop: <code>Svg</code> grid with hover per target.</dd></div>
+        </dl>
+      </div>
+      <div class="figs">
+        <figure data-k="term"><div class="scroll"><div class="term"><div class="tbar"><i></i><i></i><i></i><span>/lb · web-edge-alb · us-east-1</span></div><div class="tb" id="lbterm"></div></div></div><figcaption><b>Terminal</b> targets by minute, colored by 5xx share.</figcaption></figure>
+        <figure data-k="desk"><div class="scroll"><div class="desk"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab · /lb</span></div>
+          <div class="dbody solo"><div class="dpane" id="lbdesk"></div></div></div></div><figcaption><b>Desktop</b> target groups by zone, healthy host count over time.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 08 TIMELINE -->
+    <article class="sug" id="s8" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">08</span><span class="pchip p1">P1</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort M</span></div>
+          <h3>The incident timeline and the shared context ledger</h3>
+          <p class="what"><span class="mono">/timeline</span> shows the room's story oldest first, as the web Context tab does: the trigger, status changes, findings with who proposed and who accepted them, Beacon's runs, and people joining. Chips filter by kind. Selecting an entry and pressing <span class="mono">q</span> quotes it into the prompt as a draft, so you can ask your agent about any moment.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd>The daemon's <code>frame</code> and <code>delta</code> ops. The CLI's <code>plainLine</code> already names <code>claim.*</code>, <code>status.changed</code> and <code>remediation.proposed</code>.</dd></div>
+          <div><dt>Missing</dt><dd>Paging further back than the frame window. <code>read_timeline</code> covers it if the mod calls the CLI, not MCP.</dd></div>
+          <div><dt>Quote</dt><dd><code>$.prompt.fill</code> drafts and never sends; the turn stays the person's.</dd></div>
+        </dl>
+      </div>
+      <div class="figs">
+        <figure data-k="term"><div class="scroll"><div class="term"><div class="tbar"><i></i><i></i><i></i><span>/timeline · 168</span></div><div class="tb"><span class="b">Timeline · 168</span>  <span class="kp">all</span> <span class="k">findings</span> <span class="k">status</span> <span class="k">Beacon</span> <span class="k">people</span>
+<span class="hr"></span><span class="d">15:52</span> <span class="r">▲</span> triggered by Datadog · 5xx &gt; 2% for 5m
+<span class="d">15:53</span> <span class="y">●</span> status <span class="b">investigating</span> · carol
+<span class="d">15:53</span> <span class="m">◆</span> Beacon run 1 started · focus web-edge
+<span class="d">15:58</span> <span class="c">◇</span> alice staged #198 origin pool exhausted
+<span class="d">16:01</span> <span class="r">✕</span> bob contested #198 · pool at 41%
+<span class="d">16:04</span> <span class="m">◆</span> Beacon concluded · deploy correlates
+<span class="d">16:06</span> <span class="g">✓</span> #205 admitted · rollback ready · carol
+<span class="focus"><span class="d">16:09</span> <span class="c">◇</span> bob staged #212 5xx matches v2.3.1 </span>
+<span class="d">16:10</span> <span class="d">·</span> dave joined · Claude Code
+<span class="hr"></span><span class="k">q</span> quote into prompt  <span class="k">↵</span> details  <span class="k">/</span> search</div></div></div><figcaption><b>Terminal</b> one line per event with kind glyphs.</figcaption></figure>
+        <figure data-k="desk"><div class="scroll"><div class="desk"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab · /timeline</span></div>
+          <div class="dbody solo"><div class="dpane" id="tl"></div></div></div></div><figcaption><b>Desktop</b> ledger with authorship and acceptance.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 09 BEACON TICKER -->
+    <article class="sug" id="s9" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">09</span><span class="pchip p1">P1</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort S</span></div>
+          <h3>Beacon's run, live, one line above the prompt</h3>
+          <p class="what">While Beacon investigates, the band carries its current step from the <span class="mono">agent.step</span> narration the war room already shows, with a step counter. When the run concludes, the line turns into its conclusion with a key to read it. People stop asking the room whether Beacon is still working.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd><code>agent.run.started</code>, <code>agent.step</code> (text, runSeq), <code>agent.run.concluded</code> and <code>gaveup</code>.</dd></div>
+          <div><dt>Missing</dt><dd><code>RoomStatus.beacon</code> carries the state but not the latest step text. Add it in <code>narrate</code>.</dd></div>
+          <div><dt>Rule</dt><dd>Redraws are capped at 10 a second, and steps arrive far slower, so no throttle is needed.</dd></div>
+        </dl>
+      </div>
+      <div class="figs">
+        <figure data-k="term"><div class="scroll"><div class="term"><div class="tbar"><i></i><i></i><i></i><span>~/shop · claude</span></div><div class="tb"><span class="b">Landfall · 168 cloudfront-5xx-high</span> <span class="d">· 2 new</span>
+<span class="m">◆ Beacon</span> <span class="d">step 6 ·</span> comparing 5xx per target group in us-east-1 <span class="m blink">●</span>
+<span class="k">1</span> catch up  <span class="k">2</span> show the room  <span class="d">3 later</span>
+<span class="hr"></span><span class="d">❯</span> <span class="blink">▌</span>
+<span class="hr"></span><span class="d">a minute later</span>
+<span class="b">Landfall · 168 cloudfront-5xx-high</span> <span class="d">· 3 new</span>
+<span class="m">◆ Beacon concluded</span> origin-b in us-east-1c returns 5xx since 15:45Z
+<span class="k">1</span> catch up  <span class="k">2</span> show the room  <span class="k">9</span> read the conclusion</div></div></div><figcaption><b>Terminal</b> the step line, then the conclusion.</figcaption></figure>
+        <figure data-k="desk"><div class="scroll"><div class="desk"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · Code tab</span></div>
+          <div class="dbody solo"><div class="dpane" id="beacon"></div></div></div></div><figcaption><b>Desktop</b> run progress as a step track.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- 10 CHAT APPS -->
+    <article class="sug" id="s10" data-s="chat">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">10</span><span class="pchip p1">P1</span><span class="sx">Desktop chat</span><span class="sx">Effort L</span></div>
+          <h3>Claude desktop chat: the room as MCP Apps</h3>
+          <p class="what">In Claude desktop's chat (not the Code tab), components come from the hosted connector as MCP Apps. Today one frame exists, on one tool, with no refresh. The proposal is three frames: an incident switchboard on <span class="mono">list_incidents</span>, a room card (status, people, latest contributions, timeline) on a new <span class="mono">get_room</span>, and the existing canvas, which gains a refresh by calling its own tool. A manager asks "what is happening in 168?" and gets the room, not a paragraph.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd>Connector tools that exist: <code>list_incidents</code>, <code>get_incident_status</code>, <code>read_shared_context</code>, <code>get_manager_brief</code>.</dd></div>
+          <div><dt>Missing</dt><dd><code>_meta.ui</code> on more tools, two new frames, and a refresh through the app's own <code>tools/call</code>. The Go CLI serves no <code>ui://</code> at all, so this is connector-only.</dd></div>
+          <div><dt>Decide</dt><dd>Votes from the chat frame need a write tool scoped to a human on a connector that is read-only today. That is a decision for you, not a default.</dd></div>
+        </dl>
+      </div>
+      <div class="figs one">
+        <figure data-k="chat"><div class="scroll"><div class="chatwin"><div class="dbar"><i></i><i></i><i></i><span>Claude desktop · chat · Landfall connector</span></div>
+          <div class="chatbody" id="chatapp"></div></div></div><figcaption><b>Desktop chat</b> an MCP App frame in the conversation, with a link out to the full room.</figcaption></figure>
+      </div>
+    </article>
+
+    <!-- P2 compact -->
+    <article class="sug" id="s11" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">11</span><span class="pchip p2">P2</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort S</span></div>
+          <h3>Sound cues, off by default</h3>
+          <p class="what">A single soft chime when a SEV1 opens in a room you are in, or when a vote is addressed to you by name. It plays once and never loops, and a setting turns it on per person. It stays off by default because recordings are made at night.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>API</dt><dd><code>$.audio.play({ asset })</code> with a file shipped in the mod, gated by a <code>userConfig</code> switch.</dd></div>
+          <div><dt>Avoid</dt><dd><code>$.audio.speak</code> for room text: it reads other people's words aloud on someone's machine.</dd></div>
+        </dl>
+      </div>
+    </article>
+
+    <article class="sug" id="s12" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">12</span><span class="pchip p2">P2</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort M</span></div>
+          <h3>Topology pane for the room's graph widget</h3>
+          <p class="what">The <span class="mono">graph</span> widget's nodes and edges, with trust (confirmed, established, inferred) as line style and the focused node centred. On the desktop it is an interactive vector with hover. The terminal gets a tree list, since box drawing for a real graph is unreadable.</p>
+        </div>
+        <div class="figs one" style="margin-top:0"><figure data-k="desk"><div class="scroll"><div class="desk" style="min-width:420px"><div class="dbar"><i></i><i></i><i></i><span>/topology</span></div><div class="dbody solo"><div class="dpane" id="topo"></div></div></div></div><figcaption><b>Desktop</b> trust as line style, unhealthy nodes in color.</figcaption></figure></div>
+      </div>
+    </article>
+
+    <article class="sug" id="s13" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">13</span><span class="pchip p2">P2</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort M</span></div>
+          <h3>Claim a line of investigation from your session</h3>
+          <p class="what">"I'm on eu-west-1" as one key: it claims a line, and the room shows who owns what so two people do not chase the same lead. Release and hand over are in the same menu. The Edge app's daemon has <span class="mono">lineClaim</span> and <span class="mono">lineRelease</span>; the Go CLI has neither.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd><code>line.claimed</code>, <code>line.released</code>, <code>line.transferred</code>, <code>line.ruled_out</code>.</dd></div>
+          <div><dt>Missing</dt><dd>Line ops in the Go daemon, then a band row and a pane section.</dd></div>
+        </dl>
+      </div>
+    </article>
+
+    <article class="sug" id="s14" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">14</span><span class="pchip p2">P2</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort S</span></div>
+          <h3>Stakeholder update preview</h3>
+          <p class="what">See the drafted status update and whether it was approved and sent, so an engineer knows what customers were told. Read only: approving a stakeholder update is the one approval in the product and stays in the web app, where the approver's identity and the approved version are checked.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd><code>comms.message.drafted</code>, <code>.approved</code>, <code>.sent</code>.</dd></div>
+          <div><dt>Rule</dt><dd>No approve button outside the web app.</dd></div>
+        </dl>
+      </div>
+    </article>
+
+    <article class="sug" id="s15" data-s="term desk chat">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">15</span><span class="pchip p2">P2</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Chat</span><span class="sx">Effort M</span></div>
+          <h3>Company second brain lookup</h3>
+          <p class="what"><span class="mono">/brain</span> shows past incidents that look like this one and what fixed them, with the belief's explanation, beside the live room. The connector has <span class="mono">query_org_memory</span>; the <span class="mono">brain_*</span> tools from the vault work are on an unmerged branch.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd><code>query_org_memory</code>, <code>get_org_memory_summary</code>.</dd></div>
+          <div><dt>Missing</dt><dd>A CLI path to org memory; today only the hosted connector reaches it.</dd></div>
+        </dl>
+      </div>
+    </article>
+
+    <article class="sug" id="s16" data-s="mobile">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">16</span><span class="pchip p2">P2</span><span class="sx">Mobile</span><span class="sx">Effort S</span></div>
+          <h3>Mobile room card</h3>
+          <p class="what">When a session is followed from the Claude mobile app, the band draws as a compact card: status, severity, who is here, and the vote card's two buttons. Mobile has no text fields, so contesting with a reason waits for a larger screen.</p>
+        </div>
+        <div class="figs one" style="margin-top:0"><figure data-k="mobile"><div id="mobile" style="display:flex;justify-content:flex-start"></div><figcaption><b>Mobile</b> buttons and vectors only.</figcaption></figure></div>
+      </div>
+    </article>
+
+    <article class="sug" id="s17" data-s="term desk">
+      <div class="sughead">
+        <div class="t">
+          <div class="metarow"><span class="idn">17</span><span class="pchip p2">P2</span><span class="sx">Terminal</span><span class="sx">Desktop</span><span class="sx">Effort S</span></div>
+          <h3>The room's scope in the system prompt while you are attached</h3>
+          <p class="what">While a session is attached, a <span class="mono">prompt.compose</span> hook adds one short section with the room's pinned scope and focus, so the agent stays on the incident without repeating it every turn. It leaves when the session detaches. It carries scope only, never room news, which keeps arriving through the existing delivery.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Reads</dt><dd><code>context.attached</code>, <code>steer.recorded</code>, from the frame.</dd></div>
+          <div><dt>Risk</dt><dd>Changes the cached prompt prefix each time scope changes. Keep it to the last section.</dd></div>
+        </dl>
+      </div>
+    </article>
+  </section>
+
+  <!-- ===================== RULES ===================== -->
+  <section id="rules">
+    <div class="sechead"><h2>Rules the designs respect</h2><p>Found while reading the mod API, the shipped mod and the server. Each one changed a design above.</p></div>
+    <div class="rules">
+      <div class="rule"><h3>Status, severity and focus stay in the web app</h3><p>An edge session gets 403 on <code>status.changed</code>, <code>severity.changed</code>, <code>steer.recorded</code>, <code>widget.pinned</code> and the other human-only types. No component offers those buttons. A human vote is different: it goes through the claims route, which accepts a person.</p></div>
+      <div class="rule"><h3>Mod buttons never call MCP</h3><p>A <code>$.mcp.call</code> from a band button or a timer raises Claude Code's permission dialog, which the mod cannot answer. Every action runs the Go CLI through <code>$.process.run</code>, as key 4 already does.</p></div>
+      <div class="rule"><h3>Suggest only</h3><p>No component executes a remediation or approves a stakeholder update. Proposals can be read and quoted; applying stays outside Landfall.</p></div>
+      <div class="rule"><h3>Drafts, never sends</h3><p>Catch up, quote and ask fill the prompt with <code>$.prompt.fill</code>. The person decides when a turn starts.</p></div>
+      <div class="rule"><h3>Where drawing appears</h3><p>Terminal and the desktop Code tab draw. VS Code draws without custom regions, mobile without fields, and <code>claude -p</code>, the SDK and cloud sessions draw nothing, so every command also answers in text.</p></div>
+      <div class="rule"><h3>Panes opened unasked wait for room</h3><p>A pane a timer opens seats only from 144 columns. The vote card therefore starts as a band row and a toast, and opens as a pane when the person presses for it or the screen is wide.</p></div>
+      <div class="rule"><h3>Managed mods only</h3><p>Organizations with <code>allowManagedModsOnly</code> keep the settings hooks, so every component also needs a text fallback through <code>/room</code> and the status line.</p></div>
+      <div class="rule"><h3>Per-viewer data</h3><p>The wall mirror and the load balancer board read through the person's own session, the same credential wall as the web app. Nothing is cached across people.</p></div>
+    </div>
+  </section>
+
+  <!-- ===================== CAPABILITY TABLE ===================== -->
+  <section id="matrix">
+    <div class="sechead"><h2>Which surface draws what</h2><p>From the type declarations Claude Code 2.1.294 writes for mods, and the MCP Apps spec the connector already implements.</p></div>
+    <div class="scroll"><table class="cap">
+      <thead><tr><th>Capability</th><th>Terminal</th><th>Desktop Code tab</th><th>Desktop chat</th><th>VS Code</th><th>Mobile</th></tr></thead>
+      <tbody>
+        <tr><td>Band above prompt, panes, status line, toasts</td><td class="y1">yes</td><td class="y1">yes</td><td class="n1">no</td><td class="y1">yes</td><td class="y1">yes</td></tr>
+        <tr><td>Buttons with hotkeys</td><td class="y1">yes</td><td class="y1">yes</td><td class="y1">in the app frame</td><td class="y1">yes</td><td class="y1">yes</td></tr>
+        <tr><td>Text fields and selects</td><td class="y1">yes</td><td class="y1">yes</td><td class="y1">in the app frame</td><td class="y1">yes</td><td class="n1">no</td></tr>
+        <tr><td>Vector graphics with hover</td><td class="n1">no</td><td class="y1">Svg</td><td class="y1">HTML</td><td class="y1">Svg</td><td class="y1">Svg</td></tr>
+        <tr><td>Cell graphics (sparklines, heat maps)</td><td class="y1">Raster</td><td class="n1">no</td><td class="n1">no</td><td class="n1">no</td><td class="n1">no</td></tr>
+        <tr><td>Real images</td><td class="y1">Image (kitty, Ghostty)</td><td class="n1">via Svg</td><td class="y1">HTML</td><td class="n1">via Svg</td><td class="n1">via Svg</td></tr>
+        <tr><td>Custom region with pointer and keys</td><td class="y1">Client</td><td class="y1">Client</td><td class="y1">the whole frame</td><td class="n1">no</td><td class="n1">no</td></tr>
+        <tr><td>Sound</td><td class="y1">yes</td><td class="y1">yes</td><td class="n1">no</td><td class="n1">-</td><td class="n1">-</td></tr>
+        <tr><td>Runs without the person's machine</td><td class="n1">no</td><td class="n1">no</td><td class="y1">hosted connector</td><td class="n1">no</td><td class="n1">follows a session</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="order">
+    <div class="sechead"><h2>Suggested build order</h2><p>Each step ships alone through the usual two-PR rhythm: the Go CLI first in landfall-cli, then the pin moved here.</p></div>
+    <ol class="order">
+      <li><div><b>Desktop drawing of today's mod, and the owed desktop check.</b> <span>Small, closes an open item, and every later component inherits the desktop branch.</span></div></li>
+      <li><div><b>Vote card.</b> <span>Forward the votes list from watch, add a human vote op to the Go daemon, then the band row, toast and pane.</span></div></li>
+      <li><div><b>Landfall tool rows.</b> <span>Mod-only, no server change, and every investigator sees it on every turn.</span></div></li>
+      <li><div><b>Roster with latest contributions, then the switchboard.</b> <span>One fold in peek, then one list command and join by id.</span></div></li>
+      <li><div><b>Beacon ticker, timeline, load balancer board.</b> <span>Reads the daemon already has, drawn in panes.</span></div></li>
+      <li><div><b>Wall mirror and the chat apps.</b> <span>The two larger pieces, each with its own spec.</span></div></li>
+    </ol>
+  </section>
+
+  <footer>Mockups use example data from the cloudfront-5xx story Landfall's demos are built on. Sources: the plugin-authoring types for Claude Code 2.1.294, <span class="mono">landfall-cli</span> v0.9.6 (<span class="mono">plugins/claude-code</span>, <span class="mono">internal/daemon/ipc.go</span>, <span class="mono">internal/narrate</span>), and the monorepo's vetting, edge and MCP gateway code.</footer>
+</div>
+
+<script>
+(function(){
+  // ---------- Beacon pixel mark ----------
+  var PAL={a:'#f1c21b',b:'#da1e28',c:'#eef4ff',d:'#04122e',e:'#fa4d56',f:'#0e6027',g:'#24a148'};
+  var G=['................','......aaaa......','.....aaaaaa.....','.....bbbbbb.....','....bbbbbbbb....','....cccccccc....','....cdccccdc....','....cccccccc....','....cdccccdc....','....ccddddcc....','...cccccccccc...','...cccccccccc...','...eeeeeeeeee...','...cccccccccc...','..eeeeeeeeeeee..','..cccccccccccc..','..eeeeeeeeeeee..','.ffggggggggggff.','.fggggggggggggf.','................'];
+  function beacon(px,bg){
+    var s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 20" width="'+(px*16/20)+'" height="'+px+'" shape-rendering="crispEdges" aria-hidden="true">';
+    if(bg) s+='<rect width="16" height="20" rx="2" fill="'+bg+'"/>';
+    G.forEach(function(row,y){for(var x=0;x<16;x++){var ch=row[x];if(ch!=='.')s+='<rect x="'+x+'" y="'+y+'" width="1.02" height="1.02" fill="'+PAL[ch]+'"/>';}});
+    return s+'</svg>';
+  }
+  document.getElementById('logo').innerHTML=beacon(30,'#001141');
+  document.getElementById('lg2').innerHTML=beacon(18,'#001141');
+
+  // ---------- helpers ----------
+  function line(data,w,h,opt){
+    opt=opt||{};var max=opt.max||Math.max.apply(null,data),min=opt.min||0,n=data.length;
+    var pts=data.map(function(v,i){return [(i/(n-1))*w,h-((v-min)/(max-min))*(h-4)-2];});
+    var d=pts.map(function(p,i){return (i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1);}).join(' ');
+    var area=d+' L'+w+' '+h+' L0 '+h+' Z';
+    var col=opt.color||'var(--viz1)';
+    var s='<svg style="display:block;width:100%;height:100%" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" role="img" aria-label="'+(opt.label||'series')+'">';
+    for(var g=1;g<4;g++) s+='<line x1="0" x2="'+w+'" y1="'+(h*g/4)+'" y2="'+(h*g/4)+'" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>';
+    if(opt.thr!=null){var ty=h-((opt.thr-min)/(max-min))*(h-4)-2;s+='<line x1="0" x2="'+w+'" y1="'+ty+'" y2="'+ty+'" stroke="var(--crit)" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke"/>';}
+    if(opt.mark!=null){var mx=(opt.mark/(n-1))*w;s+='<line x1="'+mx+'" x2="'+mx+'" y1="0" y2="'+h+'" stroke="var(--ink3)" stroke-dasharray="2 3" stroke-width="1" vector-effect="non-scaling-stroke"/>';}
+    s+='<path d="'+area+'" fill="'+col+'" opacity=".12"/>';
+    s+='<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>';
+    var last=pts[n-1];s+='<circle cx="'+last[0]+'" cy="'+last[1]+'" r="2.6" fill="'+col+'"/>';
+    return s+'</svg>';
+  }
+  var err=[.2,.2,.21,.19,.2,.22,.2,.21,.2,.25,1.67,3.1,2.8,2.4,1.9,2.6,3.1,2.2,1.9,.6,.22,.2,.21,.2];
+  var eu=[.3,.3,.32,.3,.31,.3,.35,.3,.31,.4,2.9,5.2,6.1,5.6,4.8,5.1,4.4,3.2,2.1,.9,.35,.32,.3,.31];
+  var req=[46,47,48,47,49,48,48,50,49,48,47,49,50,48,47,48,49,48,47,48,49,50,48,48];
+  var hosts=[6,6,6,6,6,6,6,6,6,6,5,4,4,4,4,4,5,4,4,5,6,6,6,6];
+
+  document.getElementById('vspark').innerHTML='<div style="height:58px">'+line(err,300,58,{color:'var(--crit)',mark:10,thr:2,label:'5xx error rate with deploy marker'})+'</div><div class="small" style="display:flex;justify-content:space-between"><span>13:00Z</span><span>deploy 15:45Z</span><span>17:00Z</span></div>';
+
+  // ---------- avatars ----------
+  var AV={carol:'#8a5cd6',bob:'#2a78d6',alice:'#c2551f',dave:'#2e7d46',dana:'#9a6b00',you:'#141414',erin:'#5a5a5a'};
+  function av(n,cls,label){return '<div class="av '+(cls||'here')+'" style="background:'+AV[n]+'" title="'+n+'">'+(label||n[0].toUpperCase())+'</div>';}
+
+  // ---------- switchboard ----------
+  var incs=[
+    {id:172,t:'orders-db-replica-lag',sev:'SEV1',st:'open',age:'3m',tone:'crit',ppl:[],note:'Nobody has joined · dana paged',beacon:'Beacon starting',btn:'Join first'},
+    {id:168,t:'cloudfront-5xx-high',sev:'SEV2',st:'investigating',age:'42m',tone:'crit',ppl:['carol','bob','alice','you'],note:'You are in this room',beacon:'Beacon running',btn:'Open'},
+    {id:171,t:'checkout-latency-p99',sev:'SEV3',st:'identified',age:'18m',tone:'warn',ppl:['dave','erin'],note:'Theory: connection pool exhaustion',beacon:'Beacon done',btn:'Join'},
+    {id:165,t:'cdn-cert-renewal',sev:'SEV4',st:'mitigated',age:'2h',tone:'good',ppl:['dana'],note:'Watching for recurrence',beacon:'',btn:'Join'}];
+  var sb='<div class="ph"><span class="ttl">Open incidents <span class="pill plain">acme · 4</span></span><span class="small">updated 2s ago</span></div>';
+  incs.forEach(function(i){
+    var col=i.tone==='crit'?'var(--crit)':i.tone==='warn'?'var(--warn)':'var(--good)';
+    sb+='<div class="card"><div class="inc"><div class="stripe" style="background:'+col+'"></div><div style="min-width:0;display:grid;gap:5px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="color:var(--ink)">'+i.id+' '+i.t+'</b><span class="pill '+i.tone+'">'+i.sev+'</span><span class="pill plain">'+i.st+'</span><span class="small">'+i.age+'</span></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div class="avs">'+(i.ppl.length?i.ppl.map(function(p){return av(p);}).join(''):'')+'</div><span class="small">'+i.note+(i.beacon?' · '+i.beacon:'')+'</span></div></div><div style="align-self:center"><span class="btn '+(i.id===172?'pri':'')+'">'+i.btn+'</span></div></div></div>';
+  });
+  document.getElementById('swboard').innerHTML=sb;
+
+  // ---------- roster ----------
+  var ppl=[
+    {n:'carol',via:'War room in the browser · incident commander',st:'admitted',tone:'good',seq:'#205 · 3m',q:'Rollback of web-edge v2.3.1 is ready; holding until eu-west-1 is read.'},
+    {n:'bob',via:'Claude Code · comparing 5xx by region',st:'staged · needs 1',tone:'warn',seq:'#212 · 2m',q:'The 5xx rise starts at 15:45Z, the same bucket as the deploy.'},
+    {n:'alice',via:'Codex · reading origin pool metrics',st:'contested',tone:'crit',seq:'#198 · 9m',q:'Origin pool exhausted in us-east-1.'},
+    {n:'you',via:'Claude Code · this session',st:'',tone:'',seq:'',q:''}];
+  var r='<div class="ph"><span class="ttl">In the room <span class="pill good">4 here</span></span><span class="small">168 · SEV2</span></div>';
+  ppl.forEach(function(p){
+    r+='<div class="card" style="gap:6px"><div style="display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:center">'+av(p.n,'here',p.n==='you'?'Y':null)+'<div style="min-width:0"><div class="nm">'+p.n+'</div><div class="via">'+p.via+'</div></div></div>'+(p.q?'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pill '+p.tone+'">'+p.st+'</span><span class="small">'+p.seq+'</span></div><div class="quote" style="margin-top:0">'+p.q+'</div>':'<div class="small">Nothing shared to the context yet</div>')+'</div>';
+  });
+  document.getElementById('roster').innerHTML=r;
+
+  // ---------- desktop band ----------
+  document.getElementById('band').innerHTML='<div class="card" style="gap:10px;border-color:var(--ink3)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+beacon(18,'#001141')+'<b style="color:var(--ink)">168 cloudfront-5xx-high</b><span class="pill crit">SEV2</span><span class="pill warn">investigating</span><span class="pill plain">3 new</span></div><div class="avs">'+['carol','bob','alice','you'].map(function(p){return av(p,'here',p==='you'?'Y':null);}).join('')+'</div></div><div class="small" style="color:var(--ink2)">#214 admitted: eu-west-1 explains the ~6% alert · Beacon running, step 6</div><div class="btns"><span class="btn pri">Catch up</span><span class="btn">Show the room</span><span class="btn">Add chart: 5xxErrorRate</span><span class="btn ghost">Later</span></div></div>';
+
+  // ---------- tool rows desktop ----------
+  function trow(kind,body){return '<div class="card" style="gap:6px"><div style="display:flex;gap:8px;align-items:center">'+beacon(16,'#001141')+'<b style="color:var(--ink);font-size:12.5px">Landfall</b><span class="small">'+kind+'</span></div>'+body+'</div>';}
+  document.getElementById('toolrows').innerHTML=
+    '<div class="bubble">is eu-west-1 the one driving the alert?</div>'+
+    trow('query · CloudWatch 5xxErrorRate · eu-west-1 · 6h','<div style="height:46px">'+line(eu,320,46,{color:'var(--crit)',label:'eu-west-1 5xx'})+'</div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="small">peak <b style="color:var(--crit)">6.1%</b> at 15:55Z · 72 points</span><span class="btn">Add to room</span></div>')+
+    trow('share','<div class="quote">eu-west-1 explains the ~6% alert</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pill warn">held for review</span><span class="small">needs 1 more position · #214</span></div>')+
+    '<div>Yes. eu-west-1 peaks at 6.1%, the other regions near 3%, so the alert reflects eu-west-1.</div>';
+
+  // ---------- wall ----------
+  var w='<div class="ph"><span class="ttl">'+beacon(18,'#001141')+' Wall · shared by carol</span><span class="small">last 6h · refreshes as the room changes</span></div>';
+  w+='<div class="grid2">';
+  w+='<div class="card"><div class="wt"><span>5xx error rate</span><span class="pill crit">critical</span></div><div style="height:70px">'+line(err,300,70,{color:'var(--crit)',mark:10,thr:2,label:'5xx'})+'</div><div class="small">web-edge v2.3.1 at 15:45Z · threshold 2%</div></div>';
+  w+='<div class="card"><div class="wt"><span>Healthy origins</span><span class="pill warn">warning</span></div><div class="stat">4<span style="color:var(--ink3);font-size:18px">/6</span></div><div style="height:34px">'+line(hosts,300,34,{color:'var(--warn)',min:0,max:6,label:'healthy hosts'})+'</div></div>';
+  w+='<div class="card"><div class="wt"><span>Requests per minute</span><span class="small">neutral</span></div><div class="stat">48.2k</div><div style="height:34px">'+line(req,300,34,{color:'var(--viz1)',min:40,max:52,label:'requests'})+'</div></div>';
+  w+='<div class="card"><div class="wt"><span>Logs · web-edge</span><span class="small">3 of 1,204</span></div><div class="mono" style="font-size:11px;line-height:1.6;color:var(--ink2)"><span style="color:var(--crit);font-weight:700">ERR</span> upstream timeout pool=origin-b<br><span style="color:var(--crit);font-weight:700">ERR</span> upstream timeout pool=origin-b<br><span style="color:var(--warn);font-weight:700">WRN</span> retry budget 80% used</div></div>';
+  w+='</div>';
+  document.getElementById('wall').innerHTML=w;
+
+  // ---------- LB terminal heat map ----------
+  var targets=['1a i-0a3f','1a i-0b71','1b i-04c2','1b i-09de','1c i-07aa','1c i-02f9'];
+  var lt='<span class="b">web-edge-tg</span>  <span class="d">6 targets · 3 zones</span>   healthy <span class="y">4/6</span>\n<span class="hr"></span><span class="d">            15:30        15:45        16:00   now</span>\n';
+  targets.forEach(function(t,ti){
+    var row='';
+    for(var m=0;m<36;m++){
+      var bad=(ti>=4&&m>=15)?(m<18?2:3):(m>=15&&m<20&&ti<4?1:0);
+      if(ti===5&&m>=31)bad=2;
+      var cls=bad===3?'r':bad===2?'y':bad===1?'g':'g';
+      var ch=bad===0?'▪':'█';
+      row+='<span class="'+(bad===0?'d':cls)+'">'+ch+'</span>';
+    }
+    var hs=ti>=4?'<span class="r">unhealthy</span>':'<span class="g">healthy</span>';
+    lt+='<span class="d">'+t+'</span>  '+row+' '+hs+'\n';
+  });
+  lt+='<span class="hr"></span><span class="d">▪ under 1%</span>  <span class="g">█</span> 1-5%  <span class="y">█</span> 5-20%  <span class="r">█</span> over 20%   <span class="d">5xx per target</span>\n<span class="k">s</span> share as widget  <span class="k">t</span> target group  <span class="k">z</span> zoom';
+  document.getElementById('lbterm').innerHTML=lt;
+
+  // ---------- LB desktop ----------
+  var zones=[{z:'us-east-1a',t:[['i-0a3f','h'],['i-0b71','h']]},{z:'us-east-1b',t:[['i-04c2','h'],['i-09de','h']]},{z:'us-east-1c',t:[['i-07aa','u'],['i-02f9','u']]}];
+  var ld='<div class="ph"><span class="ttl">web-edge-alb</span><span class="pill warn">4 of 6 healthy</span></div><div class="card"><div class="wt"><span>Target group web-edge-tg · HTTP 8080</span><span class="small">health check /healthz</span></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">';
+  zones.forEach(function(z){
+    ld+='<div style="border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:6px"><div class="small" style="font-weight:600;color:var(--ink2)">'+z.z+'</div>';
+    z.t.forEach(function(t){var u=t[1]==='u';ld+='<div style="display:flex;align-items:center;gap:6px;font-size:11.5px"><span style="width:12px;height:12px;border-radius:3px;background:'+(u?'var(--crit)':'var(--good)')+'"></span><span class="mono" style="color:var(--ink)">'+t[0]+'</span></div><div class="small" style="margin-top:-4px;padding-left:18px">'+(u?'Target.Timeout · 5xx 34%':'5xx 0.3%')+'</div>';});
+    ld+='</div>';
+  });
+  ld+='</div><div class="wt" style="margin-top:4px"><span>Healthy host count</span><span class="small">AWS/ApplicationELB · 1 min</span></div><div style="height:46px">'+line(hosts,300,46,{color:'var(--warn)',min:0,max:6,mark:10,label:'healthy host count'})+'</div><div class="btns"><span class="btn pri">Share as widget</span><span class="btn">Ask about us-east-1c</span></div></div>';
+  document.getElementById('lbdesk').innerHTML=ld;
+
+  // ---------- timeline desktop ----------
+  var ev=[['15:52','var(--crit)','Triggered by Datadog','5xx over 2% for 5 minutes'],['15:53','var(--warn)','Status set to investigating','carol, war room'],['15:58','var(--viz1)','alice staged #198','Origin pool exhausted in us-east-1'],['16:01','var(--crit)','bob contested #198','Pool sits at 41%'],['16:04','var(--viz3)','Beacon concluded run 1','The deploy correlates with the rise'],['16:06','var(--good)','#205 admitted','Rollback ready · proposed by carol, accepted by bob and dave'],['16:09','var(--viz1)','bob staged #212','5xx matches the v2.3.1 deploy · waiting on your vote']];
+  var tl='<div class="ph"><span class="ttl">Timeline · 168</span><div class="btns"><span class="pill plain" style="background:var(--accent);color:var(--onaccent)">All</span><span class="pill plain">Findings</span><span class="pill plain">Status</span><span class="pill plain">Beacon</span></div></div><div class="card" style="gap:6px">';
+  ev.forEach(function(e){tl+='<div class="tl"><span class="ts">'+e[0]+'</span><span class="dotc" style="background:'+e[1]+'"></span><div class="txt"><b>'+e[2]+'</b><small>'+e[3]+'</small></div></div>';});
+  tl+='</div>';
+  document.getElementById('tl').innerHTML=tl;
+
+  // ---------- beacon track ----------
+  var steps=['Read the alert and its runbook','Pulled 5xx by region','Matched the deploy window','Read origin pool metrics','Listed target groups','Comparing 5xx per target group','Write the conclusion'];
+  var bt='<div class="ph"><span class="ttl">'+beacon(20,'#001141')+' Beacon · run 2</span><span class="pill info">step 6 of about 7</span></div><div class="card" style="gap:2px">';
+  steps.forEach(function(s,i){var done=i<5,cur=i===5;bt+='<div style="display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:center;padding:4px 0;font-size:12.5px;color:'+(done?'var(--ink2)':cur?'var(--ink)':'var(--ink3)')+';font-weight:'+(cur?700:400)+'"><span style="width:11px;height:11px;border-radius:50%;'+(done?'background:var(--good)':cur?'background:var(--viz3);box-shadow:0 0 0 3px color-mix(in srgb,var(--viz3) 25%,transparent)':'border:1.5px solid var(--ink3)')+'"></span>'+s+'</div>';});
+  bt+='</div><div class="small">Focus: web-edge, set by carol · started 3 minutes ago</div>';
+  document.getElementById('beacon').innerHTML=bt;
+
+  // ---------- chat app ----------
+  var ca='<div class="bubble" style="font-size:13.5px">what is happening in 168?</div>';
+  ca+='<div style="color:var(--ink2)">Incident 168 is a SEV2 that has been open 42 minutes. Here is the room.</div>';
+  ca+='<div class="appframe"><div class="apphead"><span>landfall · get_room</span><span>ui://landfall/room.html</span></div><div style="padding:14px;display:grid;gap:12px">';
+  ca+='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div style="display:flex;gap:10px;align-items:center">'+beacon(28,'#001141')+'<div><div style="font-weight:800;font-size:16px;color:var(--ink)">168 cloudfront-5xx-high</div><div class="small">opened 15:52Z by Datadog · focus web-edge</div></div></div><div style="display:flex;gap:6px"><span class="pill crit">SEV2</span><span class="pill warn">investigating</span></div></div>';
+  ca+='<div class="grid2"><div class="card" style="gap:6px"><div class="wt"><span>Established</span><span class="small">2 admitted</span></div><div style="font-size:12.5px;color:var(--ink)">The deploy correlates with the rise.<br>Rollback of web-edge is ready.</div><div class="wt" style="margin-top:6px"><span>Open</span><span class="small">3</span></div><div style="font-size:12.5px;color:var(--ink2)">Why eu-west-1 peaks at 6%</div></div>';
+  ca+='<div class="card" style="gap:6px"><div class="wt"><span>5xx error rate</span><span class="pill crit">3.1%</span></div><div style="height:54px">'+line(err,300,54,{color:'var(--crit)',mark:10,thr:2,label:'5xx'})+'</div></div></div>';
+  ca+='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div style="display:flex;gap:10px;align-items:center"><div class="avs">'+['carol','bob','alice','dave'].map(function(p){return av(p);}).join('')+'</div><span class="small">carol leads · bob and alice in their editors</span></div><div class="btns"><span class="btn pri">Open the war room</span><span class="btn">Refresh</span></div></div>';
+  ca+='</div></div><div class="composer" style="background:var(--raise)">Reply to Claude…</div>';
+  document.getElementById('chatapp').innerHTML=ca;
+
+  // ---------- topology ----------
+  var tp='<svg class="svgfill" viewBox="0 0 420 170" role="img" aria-label="Topology: CloudFront to ALB to three zones, us-east-1c unhealthy">';
+  function node(x,y,t,tone){var c=tone==='crit'?'var(--crit)':tone==='warn'?'var(--warn)':'var(--ink3)';return '<rect x="'+(x-46)+'" y="'+(y-14)+'" width="92" height="28" rx="7" fill="var(--raise)" stroke="'+c+'" stroke-width="'+(tone?2:1)+'"/><text x="'+x+'" y="'+(y+4)+'" text-anchor="middle" font-size="11" font-family="var(--mono)" fill="var(--ink)">'+t+'</text>';}
+  function edge(x1,y1,x2,y2,style){return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="var(--ink3)" stroke-width="1.4" '+(style==='inf'?'stroke-dasharray="2 4"':style==='est'?'stroke-dasharray="6 3"':'')+'/>';}
+  tp+=edge(96,85,160,85,'c')+edge(252,85,316,35,'c')+edge(252,85,316,85,'est')+edge(252,85,316,135,'c');
+  tp+=node(50,85,'cloudfront','warn')+node(206,85,'web-edge-alb','warn')+node(362,35,'us-east-1a')+node(362,85,'us-east-1b')+node(362,135,'us-east-1c','crit');
+  tp+='<text x="10" y="165" font-size="10" fill="var(--ink3)">solid confirmed · dashed established · dotted inferred</text></svg>';
+  document.getElementById('topo').innerHTML=tp;
+
+  // ---------- mobile ----------
+  document.getElementById('mobile').innerHTML='<div style="width:260px;border:1px solid var(--line);border-radius:28px;padding:14px 12px;background:var(--panel);box-shadow:0 12px 30px -20px rgba(0,0,0,.4)"><div style="width:70px;height:5px;border-radius:5px;background:var(--line);margin:0 auto 12px"></div><div class="card" style="gap:8px"><div style="display:flex;gap:8px;align-items:center">'+beacon(20,'#001141')+'<b style="color:var(--ink);font-size:13px">168 cloudfront-5xx</b></div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill crit">SEV2</span><span class="pill warn">investigating</span><span class="pill plain">4 here</span></div><div class="quote">bob: 5xx rise matches the v2.3.1 deploy</div><div class="small">Your vote · 1 of 2 · 4:10 left</div><div class="btns"><span class="btn pri">Corroborate</span><span class="btn">Later</span></div></div></div>';
+
+  // ---------- filter ----------
+  var btns=document.querySelectorAll('.filters button');
+  btns.forEach(function(b){b.addEventListener('click',function(){
+    var f=b.getAttribute('data-f');
+    btns.forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});
+    document.querySelectorAll('.sug').forEach(function(s){
+      var tags=(s.getAttribute('data-s')||'');
+      s.hidden=!(f==='all'||tags.indexOf(f)>=0);
+      s.querySelectorAll('figure[data-k]').forEach(function(fig){fig.hidden=!(f==='all'||fig.getAttribute('data-k')===f);});
+    });
+  });});
+})();
+</script>

@@ -697,6 +697,101 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
           </li>
         </ul>
 
+        <h2 id="edge-components">Edge components: the room where your agent already is</h2>
+        <p>
+          {/* specs/20261008-150000-edge-components: the Claude Code mod and the Claude desktop
+              chat apps. Not a provider connector; recorded here once, in the shared page. The
+              full record is docs/architecture/edge-components.md. */}
+          Everything above brings a system&apos;s data to the room. Edge components bring the room
+          to the person, inside the Claude they already use. They are not provider connectors:
+          they add no source, and they open no incident. They draw the room on two surfaces.
+        </p>
+        <figure>
+          <div className="flow">
+            <div className="flow-node accent">
+              <div className="fl">Room</div>
+              <div className="fn">timeline, claims, canvas</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node">
+              <div className="fl">Room daemon</div>
+              <div className="fn">one per machine, realtime socket</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node">
+              <div className="fl">landfall watch</div>
+              <div className="fn">one JSON line per change</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node">
+              <div className="fl">Claude Code mod</div>
+              <div className="fn">band, console, tool rows</div>
+            </div>
+          </div>
+          <div className="flow">
+            <div className="flow-node accent">
+              <div className="fl">Room</div>
+              <div className="fn">the same incident</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node">
+              <div className="fl">Hosted connector</div>
+              <div className="fn">/o/&lt;org&gt;/mcp, read scope</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node">
+              <div className="fl">MCP App frame</div>
+              <div className="fn">self-contained, sandboxed</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-node">
+              <div className="fl">Claude desktop chat</div>
+              <div className="fn">canvas, incidents, room</div>
+            </div>
+          </div>
+          <figcaption>
+            Top: the Claude Code mod, in a terminal or on the Code tab of Claude desktop. Bottom:
+            the three MCP App frames in Claude desktop chat.
+          </figcaption>
+        </figure>
+        <ul>
+          <li>
+            <strong>
+              <a href="/claude-code">The Claude Code mod</a>.
+            </strong>{' '}
+            A person has two connections to the room. Their agent is in it through{' '}
+            <span className="mono">landfall serve</span>, the MCP server. The mod reads it through{' '}
+            <span className="mono">landfall watch</span>, a stream the room daemon feeds from its
+            realtime socket, so room news reaches the band in about a second without anyone typing.
+            One command, <span className="mono">/landfall</span>, opens the console: Home, Vote, Context, Wall, People, Timeline, Load balancers, Incidents and More. Joining an incident from it also puts the agent in the room, with no link to paste, and adds the room&apos;s shared context to the conversation without starting a turn. Every key
+            runs the <span className="mono">landfall</span> CLI, never an MCP call, so nothing
+            raises a permission dialog and nothing starts a turn; keys draft a prompt and never
+            send it. A vote is recorded as the person, with their own sign-in.
+          </li>
+          <li>
+            <strong>
+              <a href="/integrations/manager-connector">The hosted connector in Claude desktop chat</a>.
+            </strong>{' '}
+            The connector serves three MCP App frames: the incident&apos;s canvas, a switchboard
+            of open incidents, and a room card. A tool result points at its frame; a host that does
+            not render MCP Apps shows the same text. A frame carries no identifiers, no network and
+            no write tool. The canvas re-reads each widget as the viewer, so the credential wall
+            holds in chat as it does in the room.
+          </li>
+        </ul>
+        <p>
+          Both surfaces keep the platform&apos;s rules. Suggest only: nothing runs a remediation or
+          approves a stakeholder update. Status, severity, focus and pins stay in the web app, and
+          an edge session is refused those events. A finding another person staged reaches the
+          mod as a vote request only once the admission gate allows it, and the daemon asks for it
+          every 1.5 seconds while the mod is watching, because a staged claim is never pushed to an
+          edge socket. Measured on a real stack, Beacon&apos;s step reaches the band in 0.29
+          seconds, a staged finding becomes a vote card in 1.6 seconds, and a key press becomes an
+          admitted vote in 0.70 seconds. The full record, with the join sequence and the open
+          gaps, is the repository&apos;s{' '}
+          <span className="mono">docs/architecture/edge-components.md</span>.
+        </p>
+
         <h2 id="incident-triggering">The incident-triggering model</h2>
         <p>
           A source that can only be <em>queried</em> during an investigation is half an

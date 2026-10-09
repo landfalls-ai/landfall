@@ -23,6 +23,9 @@ const READ_NAMES = [
   'read_shared_context',
   'get_manager_brief',
   'list_open_decisions',
+  // specs/20261008-150000-edge-components (FR-10): one incident's room as a
+  // card, for the MCP App. Read-only, named here as consciously as the rest.
+  'get_room',
   // Feature 054 (Story 4): relevant org memory, read-only, deliberately added
   // to this exhaustive list rather than left to slip in unnoticed.
   'get_org_history',
@@ -62,9 +65,28 @@ const INCIDENT_LESS = new Set([
 ]);
 
 describe('the advertised catalog', () => {
-  it('contains exactly the seventeen reads, no more, ever (invariant 1)', () => {
+  it('contains exactly the eighteen reads, no more, ever (invariant 1)', () => {
     expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES);
-    expect(READ_TOOLS).toHaveLength(17);
+    expect(READ_TOOLS).toHaveLength(18);
+  });
+
+  it('adds get_room as a read that names one incident and renders as the room frame (FR-10)', () => {
+    const tool = toolByName('get_room')!;
+    expect(tool.requiredScope).toBe('mcp:read');
+    expect(tool.readOnly).toBe(true);
+    expect(isReadOnlyTool('get_room')).toBe(true);
+    expect(Object.keys(tool.inputSchema.properties)).toEqual(['incident']);
+    expect(tool.uiResourceUri).toBe('ui://landfall/room.html');
+    expect(tool.description).toContain('NOT established');
+  });
+
+  it('points exactly three tools at a frame, one frame each (FR-10)', () => {
+    const framed = [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS].filter((t) => t.uiResourceUri).map((t) => [t.name, t.uiResourceUri]);
+    expect(framed).toEqual([
+      ['list_incidents', 'ui://landfall/incidents.html'],
+      ['get_incident_status', 'ui://landfall/canvas.html'],
+      ['get_room', 'ui://landfall/room.html'],
+    ]);
   });
 
   it('adds the four second brain reads as reads: read scope, read-only, no incident argument (specs/20261002-second-brain-vault)', () => {

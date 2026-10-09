@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import mark from './assets/sprites/mark-onlight.svg';
 import { PAGES, SECTIONS, CLI_REPO_URL } from './nav';
 import { PrevNext } from './components/PrevNext';
@@ -38,9 +38,46 @@ export function Layout({ path, children }: LayoutProps): React.ReactElement {
   // Mobile-only slide-down menu. No close-on-navigate handling needed: every
   // link is a full page load (no router), so the menu resets closed by itself.
   const [menuOpen, setMenuOpen] = useState(false);
+  // A screenshot is drawn small enough to fit its box; clicking it shows it full size.
+  const [zoomed, setZoomed] = useState<{ src: string; alt: string; tall: boolean } | null>(null);
+  useEffect(() => {
+    // Mark pictures taller than they are wide (see .tall in base.css).
+    const mark = (img: HTMLImageElement): void => {
+      if (img.naturalWidth && img.naturalHeight > img.naturalWidth) {
+        img.classList.add('tall');
+        img.title = 'Click to see the whole picture';
+      }
+    };
+    for (const img of Array.from(document.querySelectorAll<HTMLImageElement>('figure img'))) {
+      if (img.complete) mark(img);
+      else img.addEventListener('load', () => mark(img), { once: true });
+    }
+  }, [path]);
+  useEffect(() => {
+    const onClick = (e: MouseEvent): void => {
+      const t = e.target;
+      if (t instanceof HTMLImageElement && t.closest('figure')) {
+        setZoomed({ src: t.currentSrc || t.src, alt: t.alt, tall: t.classList.contains('tall') });
+      }
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setZoomed(null);
+    };
+    document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
 
   return (
     <div className="shell">
+      {zoomed && (
+        <div className="lightbox" role="dialog" aria-label="Picture, full size" onClick={() => setZoomed(null)}>
+          <img src={zoomed.src} alt={zoomed.alt} className={zoomed.tall ? 'tall' : undefined} />
+        </div>
+      )}
       <header className="topbar">
         <a className="brand" href="/">
           <img src={mark} alt="" />

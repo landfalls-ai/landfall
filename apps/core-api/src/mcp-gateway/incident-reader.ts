@@ -84,6 +84,8 @@ import {
   type PendingDecisionView,
   type ProposedFixView,
   type ResolvedIncident,
+  type RoomPersonInput,
+  type RoomView,
   type SessionScope,
   type SharedContextView,
   type SignalCatalogView,
@@ -93,6 +95,7 @@ import {
 } from '@landfall/mcp-gateway';
 import {
   buildClosedList,
+  buildRoomView,
   classifyClaims,
   deriveClosures,
   formatElapsed,
@@ -102,6 +105,7 @@ import {
 } from '@landfall/mcp-gateway';
 import { projectWidgets, pinnedWidgetSeqs, needsResolution } from '@landfall/widget-catalog';
 import { recentChanges, searchVault } from '@landfall/brain-vault';
+import { deriveFocus, type FrameEvent } from '@landfall/context-frame';
 
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
@@ -248,17 +252,47 @@ export class McpIncidentReader implements IncidentReader {
       .filter((r) => this.visible(scope, r.id));
     const demo = await this.demoRooms(scope, rows.map((r) => r.id));
     const ownRoom = typeof scope.incidentScope === 'string' ? undefined : scope.incidentScope.incidentId;
+    const listed = rows.filter((r) => !demo.has(r.id) || r.id === ownRoom);
+    const people = await this.peopleCounts(scope, listed.map((r) => r.id));
     const now = new Date().toISOString();
-    return rows
-      .filter((r) => !demo.has(r.id) || r.id === ownRoom)
-      .map((r) => ({
-        incident: formatIncidentDisplayId(scope.orgName, r.number),
-        title: demo.has(r.id) ? `Demo (simulated, not a real incident): ${r.title ?? 'Untitled'}` : (r.title ?? 'Untitled incident'),
-        lifecycle: 'ongoing' as const,
-        ...(r.severity ? { severity: r.severity } : {}),
-        startedAt: r.createdAt.toISOString(),
-        elapsed: formatElapsed(r.createdAt.toISOString(), now),
-      }));
+    return listed.map((r) => ({
+      incident: formatIncidentDisplayId(scope.orgName, r.number),
+      title: demo.has(r.id) ? `Demo (simulated, not a real incident): ${r.title ?? 'Untitled'}` : (r.title ?? 'Untitled incident'),
+      lifecycle: 'ongoing' as const,
+      ...(r.severity ? { severity: r.severity } : {}),
+      // specs/20261008-150000-edge-components (FR-10): the switchboard shows the
+      // status a person set and how many people are in the room.
+      ...(r.status ? { status: r.status } : {}),
+      ...(people.has(r.id) ? { people: people.get(r.id) } : {}),
+      startedAt: r.createdAt.toISOString(),
+      elapsed: formatElapsed(r.createdAt.toISOString(), now),
+    }));
+  }
+
+  /**
+   * How many people have acted in each room: distinct human actors on its timeline,
+   * the same count the resolved-incident email reports as participants
+   * (`incidents.service.ts`). ONE bounded query for the whole list (`distinct` on
+   * incident and actor), never one per incident: the switchboard must not become the
+   * N+1 burst the 2026-08-24 dashboard fix removed. Best effort: a failed count
+   * leaves the field out rather than failing the list. Only counts leave this method.
+   */
+  private async peopleCounts(scope: SessionScope, incidentIds: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (incidentIds.length === 0) return out;
+    try {
+      const rows = await withTenant(this.prisma, scope.tenantId, (tx) =>
+        tx.timelineEvent.findMany({
+          where: { tenantId: scope.tenantId, incidentId: { in: incidentIds }, actorType: 'human' },
+          distinct: ['incidentId', 'actorId'],
+          select: { incidentId: true, actorId: true },
+        }),
+      );
+      for (const row of rows) out.set(row.incidentId, (out.get(row.incidentId) ?? 0) + 1);
+    } catch (err) {
+      this.logger.warn(`mcp list: people counts unavailable: ${(err as Error).message}`);
+    }
+    return out;
   }
 
   /**
@@ -1070,6 +1104,79 @@ export class McpIncidentReader implements IncidentReader {
   }
 
   /**
+   * One incident's room as a card (specs/20261008-150000-edge-components FR-10).
+   *
+   * Composed from what the other reads already compute, over ONE bounded timeline
+   * read: the visibility rule and quarantine of `sharedContext` (a gated finding is
+   * absent until admitted, content judged wrong is removed), its claim
+   * classification for established versus open, `summary`'s activity projection for
+   * who is doing what, and `status`'s phase and severity. A read that hands context
+   * to an agent, so it records a pull like `sharedContext` does.
+   *
+   * People: the editor sessions the timeline knows about (`projectPresence`, which
+   * folds `edge.*` rows) plus anyone seen through what they wrote. Browser presence in
+   * the web war room lives in the realtime gateway, not on the timeline, and this
+   * reader has no path to it; a person who is only watching in a browser and has
+   * written nothing is therefore not listed. The card says "in the room" for the
+   * people it can see, never a head count it cannot back.
+   */
+  async room(scope: SessionScope, incident: ResolvedIncident): Promise<RoomView> {
+    const tl = await this.timeline(scope, incident);
+    const gate = await this.admission.effectiveGate(scope.slug);
+    const visible = this.visibleTo(scope, tl.events, gate);
+    const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, visible);
+    const derived = deriveInvestigation(visible, tl.events);
+    const state = await this.stateOf(scope, incident);
+    await this.recordConnectorPull(scope, incident, tl.raw, gate.gateEnabled);
+
+    const live = visible.filter((e) => !quarantinedSeqs.has(e.seq ?? -1));
+    const label = (e: TimelineEventDto): ContextEvent => {
+      const base = toContextEvent(e);
+      const c = classifiedBySeq.get(e.seq ?? -1);
+      return c ? { ...base, confidence: c.confidence, basis: c.basis } : base;
+    };
+
+    const now = Date.now();
+    const edge = toEdgeEvents(live);
+    const presence = projectPresence(edge, now).filter((p) => p.status !== 'left');
+    const activity = new Map(
+      projectActivitySummary(edge, now).map((a) => [`${a.humanActorId}:${a.agentInstanceId}`, a]),
+    );
+    // Most recently active first, one row per display name: a person with two editor
+    // sessions is one person on the card. The name is the key because no id may leave.
+    const people: RoomPersonInput[] = presence
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt)
+      .map((p) => {
+        const doing = activity.get(`${p.humanActorId}:${p.agentInstanceId}`)?.doing;
+        return {
+          name: p.displayName || 'Investigator',
+          kind: (p.kind ?? 'agent') as ParticipantKind,
+          ...(p.edgeAgentLabel ? { via: p.edgeAgentLabel } : {}),
+          presence: p.status === 'present' ? ('here' as const) : ('away' as const),
+          ...(doing ? { doing } : {}),
+        };
+      });
+
+    const focus = deriveFocus(live as unknown as FrameEvent[]);
+
+    return buildRoomView({
+      incident: incident.ref,
+      lifecycle: incident.lifecycle,
+      status: state.status,
+      severity: state.severity,
+      phase: derived.phase,
+      ...(focus ? { focus: { text: focus.focus, ...(focus.by.displayName ? { by: focus.by.displayName } : {}) } } : {}),
+      startedAt: tl.startedAt,
+      lastUpdated: tl.lastUpdated,
+      now: new Date(now).toISOString(),
+      claims: [...classifiedBySeq.values()].filter((c) => !quarantinedSeqs.has(c.seq)).sort((a, b) => a.seq - b.seq),
+      people,
+      events: live.map(label),
+      coverage: tl.coverage,
+    });
+  }
+
+  /**
    * THE ONE WRITE (FR-036/FR-037). Appends `incident.manager.acknowledged`
    * through the ordinary incident event path, so it is attributed, ordered,
    * replayable, visible in the room feed and included in the postmortem for
@@ -1177,9 +1284,17 @@ export class McpIncidentReader implements IncidentReader {
 
   /** Severity as a human declared it — read from the state projection. */
   private async severityOf(scope: SessionScope, incident: ResolvedIncident): Promise<string | null> {
+    return (await this.stateOf(scope, incident)).severity;
+  }
+
+  /** Severity and status of record, from the one state projection read. */
+  private async stateOf(
+    scope: SessionScope,
+    incident: ResolvedIncident,
+  ): Promise<{ severity: string | null; status: string | null }> {
     const state = await this.incidents.getState(scope.slug, incident.incidentId);
-    const s = (state.state ?? {}) as { severity?: string | null };
-    return s.severity ?? null;
+    const s = (state.state ?? {}) as { severity?: string | null; status?: string | null };
+    return { severity: s.severity ?? null, status: s.status ?? null };
   }
 
   /** How the incident ended, when it has (FR-027). */

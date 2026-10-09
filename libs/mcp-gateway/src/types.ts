@@ -311,6 +311,9 @@ export type ReadToolName =
   | 'read_shared_context'
   | 'get_manager_brief'
   | 'list_open_decisions'
+  // specs/20261008-150000-edge-components (FR-10): one incident's room as a card,
+  // for the MCP App `ui://landfall/room.html`. Read-only.
+  | 'get_room'
   | 'get_org_history'
   | 'list_closed_incidents'
   | 'query_org_memory'
@@ -406,8 +409,94 @@ export interface OngoingIncidentView {
   title: string;
   lifecycle: IncidentLifecycle;
   severity?: string;
+  /** The incident's status as the room set it (`open`, `investigating`, ...).
+   * specs/20261008-150000-edge-components (FR-10). */
+  status?: string;
+  /** How many people have acted in the room (distinct human actors on its
+   * timeline), when the reader could count them. A count only; never who. */
+  people?: number;
   startedAt: string;
   elapsed: string;
+}
+
+/**
+ * The switchboard frame's payload (specs/20261008-150000-edge-components FR-10):
+ * the same rows `list_incidents` answers with, plus what the frame needs to build a
+ * link to the organization's incidents page itself. `baseUrl` is the server's own
+ * configured web origin and `slug` the organization's; the frame accepts only an
+ * https base and a slug-shaped slug, and builds the path itself.
+ */
+export interface IncidentsFrameView {
+  org: string;
+  incidents: OngoingIncidentView[];
+  baseUrl?: string;
+  slug?: string;
+}
+
+/** One person in a room, by display name (never an id). */
+export interface RoomPersonView {
+  name: string;
+  kind: ParticipantKind;
+  /** The editor or agent they are in the room through, when it said ("Claude Code"). */
+  via?: string;
+  /** `here` while their editor session is active, `away` when it has gone quiet.
+   * Absent for someone seen only through what they wrote. */
+  presence?: 'here' | 'away';
+  /** What their session is doing now, when it said. */
+  doing?: string;
+  /** The last thing they put into the room. UNTRUSTED free text. */
+  latest?: {
+    type: string;
+    text: string;
+    at: string;
+    seq: number;
+    confidence?: Confidence;
+    basis?: ConfidenceBasis;
+  };
+}
+
+/** One claim the room has weighed, by its standing. UNTRUSTED free text. */
+export interface RoomClaimView {
+  seq: number;
+  statement: string;
+  basis: ConfidenceBasis;
+  /** Present on an open item: what would make it established. */
+  whatWouldEstablishIt?: string;
+}
+
+/**
+ * `get_room` result (specs/20261008-150000-edge-components FR-10): one incident's
+ * room as a card. Everything here comes from the timeline rows this connector may
+ * see (gated findings are absent until admitted) with quarantined content removed.
+ */
+export interface RoomView {
+  incident: string;
+  title: string;
+  lifecycle: IncidentLifecycle;
+  /** The status a person set (`investigating`, ...), when one is on record. */
+  status?: string;
+  /** Derived from the investigation: `investigating`, `hypothesis formed`, `fix suggested`. */
+  phase: string;
+  severity?: string;
+  /** What Beacon has been told to look at, and by whom. */
+  focus?: { text: string; by?: string };
+  startedAt: string;
+  elapsed: string;
+  lastUpdated: string;
+  /** Claims that passed the room's corroboration rules. Newest last. */
+  established: RoomClaimView[];
+  /** Claims the room has not established yet. NOT facts. Newest last. */
+  open: RoomClaimView[];
+  people: RoomPersonView[];
+  /** The most recent things said in the room, oldest first. */
+  timeline: ContextEvent[];
+  coverage: BriefCoverage;
+}
+
+/** The room frame's payload: the view, plus the link ingredients the frame validates. */
+export interface RoomFrameView extends RoomView {
+  baseUrl?: string;
+  slug?: string;
 }
 
 /** `get_incident_status` result. Honest for a resolved/closed incident (FR-027). */
@@ -914,6 +1003,10 @@ export interface IncidentReader {
   ): Promise<SharedContextView>;
   managerBrief(scope: SessionScope, incident: ResolvedIncident): Promise<ManagerBriefView>;
   openDecisions(scope: SessionScope, incident: ResolvedIncident): Promise<OpenDecisionsView>;
+  /** specs/20261008-150000-edge-components (FR-10): one incident's room as a card.
+   * One bounded timeline read, the same visibility and quarantine rules as
+   * `sharedContext`. Read-only. */
+  room(scope: SessionScope, incident: ResolvedIncident): Promise<RoomView>;
   /** Feature 054 (Story 4): relevant org memory for this incident, read-only,
    * `active` entries only. Empty, never an error, when nothing is on record. */
   getOrgHistory(scope: SessionScope, incident: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }>;
