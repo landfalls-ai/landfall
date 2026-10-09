@@ -14,6 +14,8 @@ export interface BrowserRecorder {
   stop: () => Promise<string | null>;
   /** The war room's visible text right now ('' when the page cannot answer). */
   bodyText: () => Promise<string>;
+  /** Clicks the first element whose text is exactly `text` (a tab of the war room); false when there is none. */
+  click: (text: string) => Promise<boolean>;
 }
 
 export async function startBrowserRecording(opts: {
@@ -23,6 +25,10 @@ export async function startBrowserRecording(opts: {
   accessToken: string;
   outDir: string;
   log: (l: string) => void;
+  /** The recording's file name (default `warroom`): a second browser, another person's, is `warroom-dave`. */
+  name?: string;
+  /** Who is looking, for the log. */
+  who?: string;
 }): Promise<BrowserRecorder | null> {
   let chromium: typeof import('@playwright/test').chromium;
   try {
@@ -38,7 +44,7 @@ export async function startBrowserRecording(opts: {
     opts.log(`browser: chromium failed to launch (${String(err).split('\n')[0]}); run \`pnpm exec playwright install chromium\``);
     return null;
   }
-  const videoDir = join(opts.outDir, 'browser-video');
+  const videoDir = join(opts.outDir, `browser-video${opts.name && opts.name !== 'warroom' ? `-${opts.name}` : ''}`);
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, recordVideo: { dir: videoDir, size: { width: 1280, height: 900 } } });
   // A string, not a function: this file is compiled without DOM types, and the
   // script runs in the page anyway.
@@ -53,7 +59,7 @@ export async function startBrowserRecording(opts: {
   await page.goto(`${opts.webBase}/?warroom=1&slug=${encodeURIComponent(opts.orgSlug)}&incident=${encodeURIComponent(opts.incidentId)}`, {
     waitUntil: 'domcontentloaded',
   });
-  opts.log('browser: war room open, recording');
+  opts.log(`browser: war room open${opts.who ? ` as ${opts.who}` : ''}, recording`);
   return {
     startedAt,
     bodyText: async () => {
@@ -63,13 +69,27 @@ export async function startBrowserRecording(opts: {
         return '';
       }
     },
+    click: async (text: string) => {
+      try {
+        // The war room's tabs are `.wr-subtab` links in its nav; any other element with the text is a fallback.
+        const tab = page.locator('.wr-subtab').filter({ hasText: new RegExp(`^${text}\\s*\\d*$`) }).first();
+        if ((await tab.count()) > 0) {
+          await tab.click({ timeout: 4000 });
+          return true;
+        }
+        await page.getByText(text, { exact: true }).first().click({ timeout: 4000 });
+        return true;
+      } catch {
+        return false;
+      }
+    },
     stop: async () => {
       await context.close();
       await browser.close();
       if (!existsSync(videoDir)) return null;
       const file = readdirSync(videoDir).find((f) => f.endsWith('.webm'));
       if (!file) return null;
-      const finalPath = join(opts.outDir, 'warroom.webm');
+      const finalPath = join(opts.outDir, `${opts.name ?? 'warroom'}.webm`);
       renameSync(join(videoDir, file), finalPath);
       return finalPath;
     },
