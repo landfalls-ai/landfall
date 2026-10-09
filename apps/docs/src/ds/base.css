@@ -41,6 +41,8 @@ a {
 }
 img {
   max-width: 100%;
+  /* keeps a narrowed picture's proportions; its width and height attributes only reserve space */
+  height: auto;
 }
 :focus-visible {
   outline: 2px solid var(--signal);
