@@ -77,6 +77,14 @@ export const PAGES: DocPage[] = [
       'How the landfall CLI’s MCP Edge Bridge gives every Claude Code session twelve incident-scoped tools and a realtime link to the war room, without changing how you use Claude Code.',
   },
   {
+    path: '/claude-desktop',
+    label: 'Using the Claude desktop app',
+    section: 'Get started',
+    title: 'Using the Claude desktop app with Landfall · Landfall Docs',
+    description:
+      'The Code tab of the Claude desktop app loads the Landfall mod and its /landfall console, from sign-in to a vote, the wall and the timeline. Chat reaches Landfall through the hosted connector, which draws open incidents, a room and its canvas as cards.',
+  },
+  {
     path: '/edge',
     label: 'Landfall Edge (macOS app)',
     section: 'Get started',

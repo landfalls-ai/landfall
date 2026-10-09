@@ -186,6 +186,16 @@ export function InvestigatorTerminalArchitectureDoc(): React.ReactElement {
             and organizations that only allow managed mods keep the hooks.
           </li>
         </ul>
+        <p>
+          The console is the same code on every Claude Code surface. In a terminal it draws as text,
+          and in the Code tab of the Claude desktop app it draws as native cards and buttons. Every
+          read behind it is a <span className="mono">landfall</span> command that prints one JSON
+          line (see the <a href="/cli#commands-console">CLI reference</a>), so the mod holds no
+          credentials of its own. The tabs are described on{' '}
+          <a href="/claude-code#console">Using Claude Code</a>, and the desktop app, including the
+          connector&apos;s cards in Chat, on{' '}
+          <a href="/claude-desktop">Using the Claude desktop app</a>.
+        </p>
 
         <h2 id="joining">What happens when you paste a link</h2>
         <p>

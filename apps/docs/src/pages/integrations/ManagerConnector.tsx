@@ -337,6 +337,11 @@ export function ManagerConnectorDoc(): React.ReactElement {
             person last added.
           </figcaption>
         </figure>
+        <p>
+          <a href="/claude-desktop#chat">Using the Claude desktop app with Landfall</a> shows all
+          three cards, light and dark, next to the Code tab&apos;s{' '}
+          <span className="mono">/landfall</span> console.
+        </p>
 
         <h2 id="what-assistant-reads">What a connected assistant can read</h2>
         <div className="table-wrap">

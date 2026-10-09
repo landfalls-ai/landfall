@@ -310,6 +310,10 @@ export function ClaudeCode(): React.ReactElement {
           </figcaption>
         </figure>
         <p>
+          The Claude desktop app has its own page, with the sign-in and join flow, every tab and
+          the chat cards: <a href="/claude-desktop">Using the Claude desktop app with Landfall</a>.
+        </p>
+        <p>
           <span className="mono">/landfall</span> opens on Home. Add a tab name to open another one,
           for example <span className="mono">/landfall context</span>. The tabs stay live while the
           console is open, and a tab you are not looking at keeps its count on the bar.
