@@ -105,7 +105,7 @@ test('the real binary resolves the same instance for the same environment', (t) 
   }
 });
 
-test('a desktop seat: link written, server landfall-desktop enabled, CLI signed in, nothing joined', async () => {
+test('a desktop seat: link written, server landfall enabled, CLI signed in, nothing joined', async () => {
   const { prepareDesktop, isDesktopAgent, waitForDesktopAgent, DESKTOP_MCP_SERVER } = await import('../../local-harness/terminal/desktop');
   const home = mkdtempSync(join(tmpdir(), 'lf-desk-'));
   const was = process.env.HOME;
@@ -117,10 +117,10 @@ test('a desktop seat: link written, server landfall-desktop enabled, CLI signed 
     assert.equal(readFileSync(join(home, 'lf-live', 'bob', 'link.txt'), 'utf8'), 'http://localhost:5173/j/abc\n');
     const mcp = JSON.parse(readFileSync(seat.mcpJson, 'utf8')) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> };
     assert.deepEqual(Object.keys(mcp.mcpServers), [DESKTOP_MCP_SERVER]);
-    assert.equal(DESKTOP_MCP_SERVER, 'landfall-desktop');
-    assert.deepEqual(mcp.mcpServers['landfall-desktop'].args, ['serve']);
-    assert.equal(mcp.mcpServers['landfall-desktop'].env['XDG_CONFIG_HOME'], join(home, 'lf-live', 'bob', 'config'));
-    assert.deepEqual(JSON.parse(readFileSync(join(seat.folder, '.claude', 'settings.local.json'), 'utf8')), { enableAllProjectMcpServers: true, enabledMcpjsonServers: ['landfall-desktop'] });
+    assert.equal(DESKTOP_MCP_SERVER, 'landfall');
+    assert.deepEqual(mcp.mcpServers[DESKTOP_MCP_SERVER].args, ['serve']);
+    assert.equal(mcp.mcpServers[DESKTOP_MCP_SERVER].env['XDG_CONFIG_HOME'], join(home, 'lf-live', 'bob', 'config'));
+    assert.deepEqual(JSON.parse(readFileSync(join(seat.folder, '.claude', 'settings.local.json'), 'utf8')), { enableAllProjectMcpServers: true, enabledMcpjsonServers: [DESKTOP_MCP_SERVER] });
     assert.equal(seat.credentials, join(home, 'lf-live', 'bob', 'config', 'landfall', 'credentials.json'));
     const cred = JSON.parse(readFileSync(seat.credentials, 'utf8')) as { access_token: string; org_slug: string; instance: { api: string; web: string } };
     assert.equal(cred.access_token, token);
