@@ -1,5 +1,5 @@
-// media.spec.ts — feature 020b: simulated media token + recording consent guard.
-import { checkRecordingConsent, recordingProvenance, SimulatedMediaServerAdapter } from '../src';
+// media.spec.ts — feature 020b: simulated media token.
+import { recordingProvenance, SimulatedMediaServerAdapter } from '../src';
 
 describe('SimulatedMediaServerAdapter (020b)', () => {
   const a = new SimulatedMediaServerAdapter();
@@ -19,16 +19,6 @@ describe('SimulatedMediaServerAdapter (020b)', () => {
     const t = a.issueToken({ room: 'inc-9', identity: 'bob', nowMs: 1_700_000_000_000 });
     const claims = JSON.parse(Buffer.from(t.token.slice('sim.'.length), 'base64url').toString());
     expect(claims).toMatchObject({ room: 'inc-9', identity: 'bob', sim: true });
-  });
-});
-
-describe('checkRecordingConsent (020b)', () => {
-  it('requires explicit consent === true', () => {
-    expect(checkRecordingConsent(true)).toEqual({ ok: true });
-    expect(checkRecordingConsent(false).ok).toBe(false);
-    expect(checkRecordingConsent(undefined).ok).toBe(false);
-    expect(checkRecordingConsent('yes').ok).toBe(false); // truthy but not an explicit boolean true
-    expect(checkRecordingConsent(1).ok).toBe(false);
   });
 });
 

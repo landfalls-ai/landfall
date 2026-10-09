@@ -46,18 +46,62 @@ describe('widget type drift across surfaces', () => {
     expect(queryBackedTypes()).not.toContain('codeFinding');
   });
 
-  it('the CLI submodule, when present, lists only catalog types in its widget enum', () => {
+  /**
+   * Types the Go CLI has not caught up to yet.
+   *
+   * **Keep this EMPTY.** It exists so the two-repo rhythm stays legible: the server
+   * ships a type, this list names it for exactly as long as it takes the CLI follow-up
+   * to merge and the submodule pin to move, then it goes back to empty.
+   *
+   * It is here because the check below used to be one-directional — it asserted only
+   * that every type the CLI names EXISTS in the catalog, so a SHORT list passed
+   * silently. `events` and `graph` shipped on 2026-09-21 and the CLI sat at seven types
+   * with a comment claiming it was in sync. Nothing failed in either repository; the
+   * cost was an agent unable to share a type the server would have accepted.
+   *
+   * Adding a name here is a deliberate act that shows up in review. Forgetting to was
+   * not.
+   */
+  const CLI_NOT_YET: readonly string[] = [];
+
+  function cliWidgetEnums(): string[][] | null {
     let src: string;
     try {
       src = readFileSync(join(ROOT, 'external/landfall-cli/internal/tools/tools.go'), 'utf8');
     } catch {
-      return; // uninitialized submodule in a throwaway worktree: nothing to check
+      return null; // uninitialized submodule in a throwaway worktree: nothing to check
     }
-    const enums = [...src.matchAll(/"enum":\s*\[\]any\{([^}]*)\}/g)].map((m) => m[1]);
-    for (const e of enums) {
-      const names = e.split(',').map((s) => s.trim().replace(/^"|"$/g, '')).filter(Boolean);
-      if (!names.includes('stat')) continue; // not the widget enum
+    return [...src.matchAll(/"enum":\s*\[\]any\{([^}]*)\}/g)]
+      .map((m) => m[1].split(',').map((s) => s.trim().replace(/^"|"$/g, '')).filter(Boolean))
+      .filter((names) => names.includes('stat')); // the widget enum, not another one
+  }
+
+  it('the CLI submodule, when present, names only catalog types in its widget enum', () => {
+    const enums = cliWidgetEnums();
+    if (!enums) return;
+    for (const names of enums) {
       for (const n of names) expect(WIDGET_TYPES as readonly string[]).toContain(n);
     }
+  });
+
+  it('the CLI submodule, when present, is not silently BEHIND the catalog', () => {
+    // The other half of the check, and the half that was missing. A CLI list shorter
+    // than the catalog is the drift that actually happened.
+    const enums = cliWidgetEnums();
+    if (!enums) return;
+    const excused = new Set(CLI_NOT_YET);
+    for (const names of enums) {
+      const has = new Set(names);
+      const missing = WIDGET_TYPES.filter((t) => !has.has(t) && !excused.has(t));
+      expect(missing).toEqual([]);
+    }
+  });
+
+  it('nothing lingers in the CLI catch-up list', () => {
+    // A type parked in `CLI_NOT_YET` is real debt: an agent cannot share it. This
+    // fails the moment the excuse outlives the follow-up, rather than letting the
+    // list quietly become permanent.
+    for (const t of CLI_NOT_YET) expect(WIDGET_TYPES as readonly string[]).toContain(t);
+    expect(CLI_NOT_YET).toEqual([]);
   });
 });

@@ -14,6 +14,8 @@ import {
   WithdrawProposalSchema,
 } from '@landfall/contracts';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { z } from 'zod';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { ParticipantActorService } from '../vetting/participant-actor.service';
 import { EdgeService } from './edge.service';
@@ -39,6 +41,17 @@ interface ContributeBody {
   idempotencyKey?: string;
   [k: string]: unknown;
 }
+
+/**
+ * Feature 20260921-101054 (research.md R1, `contracts/http.md`): a browser
+ * tab's presence identity. Generated per tab by the client; bounded and
+ * bare so it can sit inside an `agentInstanceId` (`web:<sub>:<tabId>`) and a
+ * Redis hash field without escaping.
+ */
+const WebPresenceBodySchema = z
+  .object({ tabId: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, 'tabId must be a bare identifier') })
+  .strict();
+type WebPresenceBody = z.infer<typeof WebPresenceBodySchema>;
 
 @Controller('o/:slug/incidents/:incidentId/edge')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -101,6 +114,36 @@ export class EdgeController {
   @Get('presence')
   presence(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
     return this.edge.getPresence(slug, incidentId);
+  }
+
+  /**
+   * Web viewer presence (feature 20260921-101054, FR-001/FR-002, research.md
+   * R1). A browser tab heartbeats every 30 s and beacons `leave` on unload;
+   * both are ephemeral writes through the same store the edge heartbeat uses,
+   * never a durable event. `humanActorId` is the verified session subject; the
+   * body names only the tab. 204: nothing to return, the room learns through
+   * `presence.updated`.
+   */
+  @Post('presence/heartbeat')
+  @HttpCode(204)
+  async webPresenceHeartbeat(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Body(new ZodValidationPipe(WebPresenceBodySchema)) body: WebPresenceBody,
+    @Req() req: SessionRequest,
+  ): Promise<void> {
+    await this.edge.webHeartbeat(slug, incidentId, req.user!.sub, body.tabId);
+  }
+
+  @Post('presence/leave')
+  @HttpCode(204)
+  async webPresenceLeave(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Body(new ZodValidationPipe(WebPresenceBodySchema)) body: WebPresenceBody,
+    @Req() req: SessionRequest,
+  ): Promise<void> {
+    await this.edge.webLeave(slug, incidentId, req.user!.sub, body.tabId);
   }
 
   @Get('summary')

@@ -35,6 +35,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '@landfall/kv';
 import { TRY_ACQUIRE_SCRIPT } from '../kv/redis-lock';
+import { errorMessage } from '../common/error-message';
 
 const DEFAULT_WINDOW_MS = 60_000;
 
@@ -78,7 +79,7 @@ export class SharedRateWindow {
       const res = await this.client.eval(TRY_ACQUIRE_SCRIPT, 1, key(scope), now, windowMs, max, member);
       return res === 1;
     } catch (e) {
-      this.logger.warn(`rate window unavailable for ${scope}, admitting: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`rate window unavailable for ${scope}, admitting: ${errorMessage(e)}`);
       return true;
     }
   }

@@ -16,7 +16,9 @@
 //     and there is a manager-facing brief that is the point of the feature.
 
 /** Participant kind — attribution only (mirrors @landfall/edge-consolidation). */
-export type ParticipantKind = 'member' | 'guest' | 'agent';
+export type { ParticipantKind } from '@landfall/edge-consolidation';
+import type { ParticipantKind } from '@landfall/edge-consolidation';
+import type { BrainIndexRequest, BrainReadWindow } from './brain';
 
 /** Incident lifecycle as a manager reads it. `open` is reported as `ongoing`.
  * `archived` (feature 081) marks a synthetic/administratively-retired incident —
@@ -317,7 +319,13 @@ export type ReadToolName =
   // 20260906-204144-data-source-sdk (T025): the incident's source catalog and
   // one read against it, incident-scoped sessions only.
   | 'get_signal_catalog'
-  | 'query_signals';
+  | 'query_signals'
+  // specs/20261002-second-brain-vault: the Company second brain as a vault of
+  // linked pages. Organization-wide grants only, like the two memory reads.
+  | 'brain_index'
+  | 'brain_search'
+  | 'brain_read'
+  | 'brain_recent_changes';
 
 export type WriteToolName = 'acknowledge_incident';
 
@@ -343,6 +351,14 @@ export interface ToolDescriptor {
   /** True for the ChatGPT aliases, which are advertised only behind the flag. */
   alias?: boolean;
   /**
+   * 20260921-160000 (MCP Apps): the UI resource that renders this tool's result.
+   * Set only on tools that carry widget data. `mcp-gateway.service.ts`'s
+   * `tools/list` mapping is what puts it on the wire as `_meta.ui.resourceUri` —
+   * that mapping builds each tool literal field by field, so a descriptor field it
+   * does not name is silently dropped.
+   */
+  uiResourceUri?: string;
+  /**
    * 20260906-204144-data-source-sdk (research R4): dispatchable ONLY on a
    * session pinned to one incident. An organization-scoped session is refused
    * at the gate, before the reader is touched: the signals proxy audits and
@@ -354,7 +370,7 @@ export interface ToolDescriptor {
     type: 'object';
     properties: Record<
       string,
-      { type: string; description?: string; minimum?: number; maximum?: number }
+      { type: string; description?: string; minimum?: number; maximum?: number; enum?: string[] }
     >;
     required?: string[];
     additionalProperties: false;
@@ -365,6 +381,19 @@ export interface ToolDescriptor {
 export interface ToolResult {
   content: Array<{ type: 'text'; text: string }>;
   isError?: boolean;
+  /**
+   * 20260921-160000 (MCP Apps): optional metadata a host that implements the UI
+   * extension reads to decide which resource renders this result. A host that does
+   * not implement it ignores an unknown key, which is what makes fallback
+   * structural: `content` above is ALWAYS the full text, unchanged.
+   *
+   * Anything placed here that came from incident data must be serialized through
+   * `serializeToolMeta`, not dropped in raw. The design review caught the first
+   * draft proposing this field as a way AROUND the redaction gate, which would have
+   * made it the only payload in the connector to skip it — and the widget payload is
+   * the one that most needs it.
+   */
+  _meta?: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------
@@ -548,6 +577,101 @@ export interface MemoryOverviewView {
   mostRecentUpdateAt: string | null;
 }
 
+// ---------------------------------------------------------------------------
+// The second brain as a vault (specs/20261002-second-brain-vault,
+// contracts/vault.md section 4). Pages are named by PATH, the only handle a
+// client is given. Structurally copied here: this lib imports nothing from
+// `@landfall/brain-vault`.
+// ---------------------------------------------------------------------------
+
+/** One page of the vault, as a listing names it. */
+export interface BrainPageRef {
+  path: string;
+  title: string;
+}
+
+/** One page as a listing shows it. A very long title is cut here; the page has it whole. */
+export interface BrainPageRow {
+  path: string;
+  title: string;
+  kind: string;
+  summary: string;
+}
+
+/**
+ * `brain_index` with no folder: an overview that stays small however large
+ * the brain is. The top-level pages, and for each folder how many pages it
+ * holds and its first few. `next` says how to get the rest.
+ */
+export interface BrainIndexView {
+  generatedAt: string;
+  /** Every page the brain lists: the top-level pages and every folder's count. */
+  total: number;
+  top: BrainPageRow[];
+  folders: Array<{ folder: string; count: number; pages: BrainPageRow[]; more: number }>;
+  next: string;
+}
+
+/** `brain_index` with a folder: one part of that folder's pages. */
+export interface BrainFolderView {
+  generatedAt: string;
+  folder: string;
+  /** Pages in the folder, in all. */
+  count: number;
+  offset: number;
+  pages: BrainPageRow[];
+  /** The `offset` of the next part, or null when this part reaches the end. */
+  nextOffset: number | null;
+  next: string | null;
+}
+
+/** `brain_search` result, best match first. */
+export interface BrainSearchView {
+  results: Array<{ path: string; title: string; kind: string; summary: string; snippet: string }>;
+}
+
+/**
+ * `brain_read` result for a page that exists. `markdown` is the file's text,
+ * properties included, from `offset`: the whole file when it fits in the
+ * `maxChars` asked for, else a part that ends at a line end, with
+ * `nextOffset` naming where the next part starts.
+ */
+export interface BrainPageView {
+  path: string;
+  title: string;
+  kind: string;
+  markdown: string;
+  offset: number;
+  /** The length of the whole file, in characters. */
+  totalChars: number;
+  /** True when text remains after this part. */
+  truncated: boolean;
+  nextOffset: number | null;
+  next: string | null;
+  /** At most thirty of each; the totals say how many there are. */
+  outgoing: BrainPageRef[];
+  outgoingTotal: number;
+  backlinks: BrainPageRef[];
+  backlinksTotal: number;
+  /**
+   * Present when the path carried a fragment (`...#^ev-5`, `...#Evidence`):
+   * whether the page has that block or heading, where it starts, and for a
+   * block the quoted text it closes.
+   */
+  anchor?: { id: string; found: boolean; offset?: number; block?: string };
+}
+
+/** `brain_read` result for a path that names no page: the nearest pages instead. */
+export interface BrainPageMiss {
+  found: false;
+  nearest: BrainPageRef[];
+}
+
+/** `brain_recent_changes` result, newest first. */
+export interface BrainChangesView {
+  changes: Array<{ date: string; action: string; title: string; path: string }>;
+}
+
 /** Feature 054 (Story 4/7): a relevant org-memory entry as this connector may
  * see it — only ever `status: "active"` entries reach an external caller. */
 export interface OrgMemoryBriefEntry {
@@ -695,7 +819,14 @@ export interface SignalQueryArgs {
  * NOT this shape (it is a `SignalQueryView` with `partial: true`). */
 export interface SignalQueryRefusal {
   refused: true;
-  reason: 'unknown-source' | 'unknown-operation' | 'ambiguous' | 'unknown-account';
+  /** `outside-room-scope`: the source is connected, but the people in the
+   * room attached other sources, so the incident's catalog does not list it.
+   * `cluster-not-involved` (specs/20261003-020000-k8s-cluster-agent): the source is a
+   * Kubernetes cluster that is not part of this investigation; a person can add it. */
+  reason: 'unknown-source' | 'unknown-operation' | 'ambiguous' | 'unknown-account' | 'outside-room-scope' | 'cluster-not-involved';
+  /** Plain words for the agent, when the reason alone does not say what to do
+   * next (which sources ARE attached, which connection to name). */
+  detail?: string;
 }
 
 /** `query_signals` result: the provider's `RawResult` envelope, verbatim.
@@ -715,6 +846,51 @@ export interface SignalQueryView {
  * platform's existing tenant-isolated read surfaces. Every method except
  * {@link IncidentReader.acknowledge} is read-only.
  */
+/**
+ * One card on the incident canvas, as the MCP App renders it
+ * (feature 20260921-160000). `data` is the widget's contract-validated payload —
+ * resolved per viewer for a query-backed widget, read from the timeline for a
+ * data-only one — or null when this viewer could not resolve it.
+ */
+export interface CanvasWidgetView {
+  id: string;
+  type: string;
+  title: string;
+  status: 'pending' | 'rendered' | 'no-data' | 'failed';
+  data: Record<string, unknown> | null;
+  entity?: { kind: string; id: string; label?: string };
+  window?: { from: string; to: string };
+  fetchedAt?: string;
+}
+
+/** The incident's canvas: the same cards the war room renders. */
+export interface IncidentCanvasView {
+  incident: string;
+  title: string;
+  widgets: CanvasWidgetView[];
+  /** How many sub-investigation widgets a human pinned to the shared canvas. */
+  pinnedCount: number;
+  /** Before the cap, so a truncated canvas says so rather than implying it is whole. */
+  totalWidgets: number;
+  /**
+   * **There is deliberately no deep link back into Landfall, and this is the note
+   * that stops someone adding one.**
+   *
+   * A link to an incident needs its id, and `incidentId` is on this connector's
+   * raw-identifier drop list ON PURPOSE: `redact.ts` records that exempting it was a
+   * real identity-guardrail violation, and states that "a key called `incidentId` in
+   * a result is a bug". The web app resolves an incident only by that id; there is no
+   * route that takes the human-readable `Acme 42` this connector does expose.
+   *
+   * So the three ways to have the link are: carry a raw id (forbidden), embed it in a
+   * URL string (the same id, masked to `[uuid]` by the same gate, yielding a broken
+   * link), or weaken the guardrail. None is acceptable, so the card has no link.
+   *
+   * Restoring it is a real feature with a real prerequisite: a route that resolves a
+   * display id, or an opaque deep-link token that identifies nothing on its own.
+   */
+}
+
 export interface IncidentReader {
   /** Ongoing incidents the caller may see. */
   listOngoing(scope: SessionScope): Promise<OngoingIncidentView[]>;
@@ -724,6 +900,12 @@ export interface IncidentReader {
    */
   lookup(scope: SessionScope, query: IncidentQuery): Promise<IncidentCandidate[]>;
   status(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentStatusView>;
+  /**
+   * 20260921-160000: the incident's widget cards, for the MCP App. Optional on the
+   * port so a reader that cannot render a canvas simply does not implement it, and
+   * the tool falls back to its text.
+   */
+  canvas?(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentCanvasView>;
   summary(scope: SessionScope, incident: ResolvedIncident): Promise<InvestigationSummaryView>;
   sharedContext(
     scope: SessionScope,
@@ -743,6 +925,14 @@ export interface IncidentReader {
   queryMemory(scope: SessionScope, topic: string): Promise<MemoryTopicView>;
   /** Feature 081 (US2): the org-wide memory overview, counts only. */
   memoryOverview(scope: SessionScope): Promise<MemoryOverviewView>;
+  /** specs/20261002-second-brain-vault: the second brain's pages. All four
+   * are reads over ONE rendering of the brain with internal ids omitted, the
+   * same rendering a member downloads. The dispatcher has already refused an
+   * incident-scoped grant and validated the arguments. */
+  brainIndex(scope: SessionScope, request: BrainIndexRequest): Promise<BrainIndexView | BrainFolderView>;
+  brainSearch(scope: SessionScope, query: string, limit: number): Promise<BrainSearchView>;
+  brainRead(scope: SessionScope, path: string, window: BrainReadWindow): Promise<BrainPageView | BrainPageMiss>;
+  brainRecentChanges(scope: SessionScope, limit: number): Promise<BrainChangesView>;
   /** 20260906-204144-data-source-sdk (T025): the incident-scoped source
    * catalog, from `SignalsService.listPlugins`. Read-only. */
   signalCatalog(scope: SessionScope, incident: ResolvedIncident): Promise<SignalCatalogView>;

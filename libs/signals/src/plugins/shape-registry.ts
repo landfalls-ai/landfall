@@ -37,6 +37,9 @@ import { FakeSourcePlugin } from './fake/fake.plugin';
 // functions of raw alone — exactly the shape this credential-free registry requires.
 import { AzureMonitorPlugin } from './azure-monitor/azure-monitor.plugin';
 import { GcpMonitoringPlugin } from './gcp-monitoring/gcp-monitoring.plugin';
+// specs/20261003-020000-k8s-cluster-agent: pure functions of the agent's raw payload.
+import { KubernetesSourcePlugin } from './kubernetes/kubernetes.plugin';
+import { MysqlSourcePlugin } from './mysql/mysql.plugin';
 
 export interface StaticShapeAdapters {
   toSeries?: (raw: unknown) => RawSeries[] | undefined;
@@ -53,6 +56,9 @@ export const STATIC_SHAPE_BY_SOURCE: Readonly<Record<string, StaticShapeAdapters
   fake: { toSeries: FakeSourcePlugin.toSeries, toEntries: FakeSourcePlugin.toEntries },
   'azure-monitor': { toSeries: AzureMonitorPlugin.toSeries, toEntries: AzureMonitorPlugin.toEntries },
   'gcp-monitoring': { toSeries: GcpMonitoringPlugin.toSeries, toEntries: GcpMonitoringPlugin.toEntries },
+  kubernetes: { toSeries: KubernetesSourcePlugin.toSeries, toEntries: KubernetesSourcePlugin.toEntries },
+  // specs/20261003-030000-mysql-signals: server metrics and error spikes as series.
+  mysql: { toSeries: MysqlSourcePlugin.toSeries },
 };
 
 /** `{series}` or `{entries}` for a source this registry knows, best effort; `undefined`

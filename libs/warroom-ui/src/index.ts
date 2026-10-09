@@ -40,6 +40,9 @@ export {
   warRoomHost,
   type WarRoomHost,
   type WarRoomRoutes,
+  type WarRoomTransport,
+  type RealtimeConnection,
+  type RealtimeEvent,
 } from './host';
 export { href, handleLinkClick } from './navigation';
 
@@ -60,6 +63,7 @@ export * from './lib/format';
 export * from './lib/incidentEnd';
 export * from './lib/sourceMeta';
 export * from './lib/incidentCategoryLabel';
+export * from './lib/severity';
 export * from './lib/useElapsed';
 
 // ---- the API surface the war room reads ----------------------------------
@@ -81,6 +85,7 @@ export {
   apiBase,
   authHeaders,
   fetchJson,
+  fetchResponse,
   fetchVoid,
   incidentPath,
   orgPath,
@@ -90,30 +95,56 @@ export {
 
 // ---- the war room itself -------------------------------------------------
 export { WarRoomHeader } from './warroom/WarRoomHeader';
+export type { StartInput } from './warroom/WarRoomHeader';
 export { RoomPanel } from './warroom/RoomPanel';
 export { providerLabel } from './warroom/messageRenderers';
+// The restricted Markdown renderer (no innerHTML), for a host that renders a
+// document with it: the second brain's wiki passes hooks for wiki links,
+// headings and block anchors (feature 20261002-second-brain-vault).
+export {
+  renderMarkdown,
+  lexMarkdown,
+  isSafeHref,
+  type MarkdownHooks,
+  type MarkdownBlockPosition,
+  type MarkdownRenderContext,
+  type MarkdownToken,
+  type MarkdownTokens,
+} from './warroom/markdownNodes';
 export { CanvasPanel } from './warroom/CanvasPanel';
 export { VettingPanel } from './warroom/VettingPanel';
 export { OnCallPanel } from './warroom/OnCallPanel';
 export { PagingActionsPanel } from './warroom/PagingActionsPanel';
-export { VoicePanel } from './warroom/VoicePanel';
 export { StageControl } from './warroom/StageControl';
 export { ResolveControl } from './warroom/ResolveControl';
 export { CategoryBadge, categoryTone } from './warroom/CategoryBadge';
 export { CategoryOverrideControl } from './warroom/CategoryOverrideControl';
+export { SeverityControl, type SeverityControlProps } from './warroom/SeverityControl';
 export { AgentShareDialog } from './warroom/AgentShareDialog';
 export { ShareIncidentDialog } from './warroom/ShareIncidentDialog';
 export { ConnectAssistantAction } from './warroom/ConnectAssistantAction';
-// Main-Context Governance (feature 20260903-101046): the Context tab, the canvas bar
-// and the pure pieces it is built from.
+// A finding as a brief with a linked timeline (spec 20260929-230000), shared by
+// the Context tab, the chat and the postmortem.
+export { FindingText, isRichFinding, findingSummary, type FindingTextProps } from './findingText/FindingText';
+// The Context tab (Main-Context Governance, feature 20260903-101046; redesigned
+// as a Ledger in spec 20260929-201526) and the pure pieces it is built from.
 export { ContextView, type ContextViewProps } from './governance/ContextView';
-export { ContextTimeline, buildTimelineEntries, countByTone, toneOf, TONES, TONE_LABEL, type TimelineEntry, type TimelineTone } from './governance/ContextTimeline';
+export { Ledger, type LedgerProps } from './governance/LedgerView';
+export { buildLedger, filterLedger, filterCounts, type LedgerLine, type LedgerFilter, type PinLine } from './governance/ledger';
+export { buildItemStory, type StoryStep } from './governance/story';
+export { actorLabel, itemParam, parseItemParam } from './governance/format';
+export type { ContextItemRef } from './api/governance';
 export { ProposeForm } from './governance/ProposeForm';
 export { useContextTabBadge } from './governance/useContextTabBadge';
 export { statusLine, gateNotice, sectionOf } from './governance/status';
 export { loadSeen, saveSeen, markerFor, unseenSince, unseenText, type SeenMarker } from './governance/seen';
-export { ItemList, ItemRow, type ItemActions, type ItemListProps, type ItemSection } from './governance/ItemList';
-export { ItemHistory } from './governance/ItemHistory';
+export { type ItemActions, type ItemSection } from './governance/votes';
+export {
+  AutonomousModeBanner,
+  AutonomousModeSetting,
+  GovernanceSettings,
+  type AutonomousModeBannerProps,
+} from './governance/AutonomousModeBanner';
 export { PullRoster } from './governance/PullRoster';
 export * from './warroom/investigators';
 export * from './warroom/speaking';
@@ -131,13 +162,20 @@ export * from './warroom/hooks/useAdvanceStage';
 export * from './warroom/hooks/useAttention';
 export * from './warroom/hooks/useAttentionFocus';
 export * from './warroom/hooks/useCanvasLayout';
+export * from './warroom/hooks/useHiddenWidgets';
+export * from './warroom/hooks/useWindowOverrides';
 export * from './warroom/hooks/useComposer';
 export * from './warroom/hooks/useHumanEvent';
+export * from './warroom/hooks/useMarkApplied';
 export * from './warroom/hooks/useIncidentEvents';
 export * from './warroom/hooks/useIncidentMeta';
 export * from './warroom/hooks/useLiveMetrics';
 export * from './warroom/hooks/useLiveRoom';
 export * from './warroom/hooks/useLiveWidgets';
+// 20260921-102919: the window rules, for hosts without a direct @landfall/widget-catalog
+// dependency (the Edge panel) — the same functions the canvas toolbar uses.
+export { parseWindow, stepForWindow, MAX_WINDOW_MS } from '@landfall/widget-catalog';
+export * from './warroom/hooks/useWidgetDetail';
 export * from './warroom/hooks/useCanvasView';
 export * from './warroom/state/canvasView';
 export { CanvasToolbar, type CanvasToolbarProps } from './warroom/CanvasToolbar';
@@ -145,10 +183,13 @@ export * from './warroom/hooks/useOnCallSchedule';
 export * from './warroom/hooks/usePresence';
 export * from './warroom/hooks/useResolveIncident';
 export * from './warroom/hooks/useCategoryOverride';
+export * from './warroom/hooks/useSeverityChange';
 export * from './warroom/hooks/useVetting';
 export * from './warroom/hooks/useVoice';
 export * from './governance/useGovernance';
 export * from './warroom/state/warroomStore';
 export * from './warroom/state/canvasLayout';
+export * from './warroom/state/canvasHidden';
+export * from './warroom/state/canvasOverrides';
 export * from './warroom/state/chatLayout';
 export type { SubInvestigation } from './warroom/CanvasPanel';

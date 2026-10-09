@@ -5,7 +5,8 @@
 // object store (keyed by content address) — never here.
 
 /** Participant kind — drives how a name is sourced + shown (feature 024). */
-export type ParticipantKind = 'member' | 'guest' | 'agent';
+export type { ParticipantKind } from '@landfall/edge-consolidation';
+import type { ParticipantKind } from '@landfall/edge-consolidation';
 
 /**
  * How the web opens an artifact safely (classified purely from the validated

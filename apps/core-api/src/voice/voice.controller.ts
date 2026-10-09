@@ -1,16 +1,15 @@
 // voice.controller.ts — war-room voice REST surface (feature 020b; streaming
 // session endpoints added by feature 048). Same /o/:slug member-gated pattern
 // as the incidents/edge/comms controllers; identity/actor is ALWAYS the
-// verified session subject, never the body. Recording is consent-gated.
+// verified session subject, never the body. Recording is automatic background
+// audio capture (no per-call consent step, 2026-09-19 — see voice.service.ts's
+// startRecording doc comment).
 import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { VoiceService } from './voice.service';
 
-interface RecordingBody {
-  consent?: unknown;
-}
 interface SegmentsBody {
   engine?: string;
   segments?: Array<{
@@ -58,16 +57,15 @@ export class VoiceController {
     return this.voice.issueToken(slug, incidentId, req.user!.sub);
   }
 
-  /** Start recording — 400 without explicit consent. */
+  /** Start recording — background audio capture for later STT, always allowed. */
   @Post('recording/start')
   @HttpCode(201)
   startRecording(
     @Param('slug') slug: string,
     @Param('incidentId') incidentId: string,
-    @Body() body: RecordingBody,
     @Req() req: SessionRequest,
   ) {
-    return this.voice.startRecording(slug, incidentId, body.consent, req.user!.sub);
+    return this.voice.startRecording(slug, incidentId, req.user!.sub);
   }
 
   /** Stop recording. */

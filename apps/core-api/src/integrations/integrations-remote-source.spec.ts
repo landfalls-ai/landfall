@@ -59,6 +59,7 @@ describe('IntegrationsService, remote source (20260906-204144-data-source-sdk)',
     const { service } = build();
     const listed = (await service.listProviders('acme')).providers.find((p) => p.id === 'remote-source');
     expect(listed).toBeDefined();
+    // `allowPlainHttpPrivate` is hidden: this deployment lists no organization for it.
     expect(listed!.configSchema.fields.map((f) => f.key)).toEqual(['baseUrl', 'transport', 'bearerToken', 'clientCert', 'clientKey']);
   });
 

@@ -1,0 +1,85 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../kit/slidekit.css"><style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&family=Silkscreen:wght@400;700&family=Press+Start+2P&display=swap');
+:root{--ground:#001141;--surface:#0a2166;--surface2:#0e2a78;--line:#22418f;--ink:#eef4ff;--body:#d0e2ff;--muted:#a6c8ff;
+      --faint:#7f9bd6;--mint:#3ddbd9;--amber:#f1c21b;--red:#ff8389;--blue:#78a9ff;--violet:#be95ff;--pink:#ff7eb6}
+*{box-sizing:border-box}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--ground);color:var(--ink);
+          font-family:'IBM Plex Sans',-apple-system,'Helvetica Neue',sans-serif}
+.frame{position:absolute;inset:0;background:linear-gradient(180deg,#001141 0%,#001d6c 78%,#0b3aa8 140%)}
+.brand{position:absolute;left:120px;top:78px;display:flex;align-items:center;gap:14px;
+       font:400 20px/1 'Press Start 2P',monospace;letter-spacing:.22em;color:var(--muted)}
+.brand b{width:16px;height:16px;border:2px solid var(--mint);border-radius:4px;transform:rotate(45deg)}
+.copy{position:absolute;left:120px;top:0;bottom:0;width:690px;display:flex;flex-direction:column;justify-content:center}
+.k{font:400 22px/1 'Silkscreen',monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--mint);margin-bottom:28px}
+.k.warn{color:var(--amber)}
+.h{font-weight:700;font-size:66px;line-height:1.06;letter-spacing:-.015em;text-wrap:balance}
+.p{margin-top:28px;font-size:29px;line-height:1.42;color:var(--body);text-wrap:pretty}
+.art{position:absolute;left:880px;top:100px;width:960px;height:880px}
+.card{position:absolute;background:var(--surface);border:1px solid var(--line);border-radius:16px;
+      box-shadow:0 22px 60px rgba(0,0,0,.5);padding:18px 20px;font-size:18px}
+.hd{display:flex;align-items:center;gap:10px;font-weight:650;font-size:19px;color:#d6dde4;margin-bottom:12px}
+.hd .r{margin-left:auto;font-weight:500;font-size:15px;color:var(--muted)}
+.src{font:600 12px/1 'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;padding:5px 8px;
+     border-radius:6px;background:#202a36;color:var(--muted)}
+.msg{display:flex;gap:11px;align-items:flex-start;margin:10px 0;line-height:1.35;color:#c9d1d9}
+.av{width:28px;height:28px;border-radius:50%;flex:none;font:700 11px/28px -apple-system,sans-serif;text-align:center;color:#0b0f14}
+.mono{font:15px/1.55 'IBM Plex Mono',ui-monospace,monospace;color:#9da7b3;white-space:pre}
+.att{margin-top:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.att .img{height:120px;background:repeating-linear-gradient(135deg,#1c2531 0 14px,#18202b 14px 28px)}
+.att .nm{padding:9px 12px;font-size:15px;color:var(--muted);background:#161d27}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{height:78px;border-radius:9px;background:#1b2430;display:grid;place-items:center;font:700 18px/1 -apple-system,sans-serif;color:#6e7a88;position:relative}
+.tile.on{box-shadow:inset 0 0 0 2px var(--mint);color:var(--mint)}
+.tile small{position:absolute;bottom:6px;left:8px;font:500 11px/1 -apple-system,sans-serif;color:var(--faint)}
+.term{position:absolute;background:#0d1117;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 22px 60px rgba(0,0,0,.5)}
+.term .bar{height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#161d27;border-bottom:1px solid var(--line);
+           font:600 15px/1 'IBM Plex Mono',ui-monospace,monospace;color:#aab4bf}
+.term .bar i{width:10px;height:10px;border-radius:50%;background:#2d3845}
+.term .bar .lock{margin-left:auto;display:flex;align-items:center;gap:7px;font:600 12px/1 ui-monospace,monospace;letter-spacing:.08em;
+                 text-transform:uppercase;color:var(--amber)}
+.lock u{display:inline-block;width:11px;height:9px;border:2px solid var(--amber);border-radius:2px;position:relative;text-decoration:none}
+.lock u::before{content:'';position:absolute;left:1px;top:-8px;width:5px;height:6px;border:2px solid var(--amber);border-bottom:none;border-radius:5px 5px 0 0}
+.term .body{padding:14px 18px;font:16px/1.6 'IBM Plex Mono',ui-monospace,monospace;color:#9da7b3;white-space:pre}
+.term .body .u{color:#e6edf3}
+.term .body .a{color:var(--mint)}
+.term .body .x{color:var(--red)}
+.stat{position:absolute;display:flex;align-items:baseline;gap:18px}
+.stat .n{font-weight:750;font-size:76px;letter-spacing:-.02em;color:var(--amber)}
+.stat .l{font-size:24px;line-height:1.35;color:var(--body);max-width:270px}
+.gap{display:inline-block;padding:1px 8px;border:2px dashed var(--amber);border-radius:6px;color:var(--amber);font-weight:600}
+.doc{position:absolute;background:#f3f1ec;color:#1f2328;border-radius:10px;box-shadow:0 30px 80px rgba(0,0,0,.6);padding:34px 38px}
+.doc h3{margin:0 0 6px;font-size:28px}
+.doc .meta{font-size:15px;color:#6e7781;margin-bottom:22px}
+.doc h4{margin:20px 0 10px;font:700 14px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#6e7781}
+.doc .row{display:flex;gap:16px;font-size:20px;line-height:1.5;margin:6px 0}
+.doc .row b{font:600 17px/1.75 ui-monospace,monospace;color:#57606a;width:70px;flex:none}
+.doc .gap{border-color:#bf8700;color:#9a6700;background:#fff8c5}
+.closed{position:absolute;display:flex;gap:14px}
+.closed .t{width:92px;height:62px;border-radius:9px;background:#141b24;border:1px solid var(--line);position:relative;opacity:.55}
+.closed .t::after{content:'session ended';position:absolute;left:0;right:0;bottom:-24px;text-align:center;font:500 12px/1 -apple-system,sans-serif;color:var(--faint)}
+.closed .t::before{content:'';position:absolute;left:12px;right:12px;top:14px;height:3px;border-radius:2px;background:#2d3845;box-shadow:0 10px 0 #2d3845,0 20px 0 #2d3845}
+.ill{position:absolute;right:90px;bottom:54px;font:500 18px/1 -apple-system,sans-serif;color:var(--faint)}
+</style>
+<body class="dark">
+<div class="frame"></div>
+<div class="copy"><div class="k warn">Afterwards</div><div class="h">The postmortem is archaeology.</div></div><div class="art">
+<div class="doc" style="left:60px;top:40px;width:640px;transform:rotate(-1.2deg)">
+  <h3>Postmortem: checkout 5xx</h3><div class="meta">Draft. Reconstructed two days later.</div>
+  <h4>Timeline</h4>
+  <div class="row"><b>09:23</b><span>Errors start in eu-west-1</span></div>
+  <div class="row"><b>09:2?</b><span>Someone found a pool error <span class="gap">which session?</span></span></div>
+  <div class="row"><b>??:??</b><span>Config changed by <span class="gap">who?</span></span></div>
+  <div class="row"><b>10:1?</b><span>Recovered <span class="gap">why?</span></span></div>
+  <h4>Root cause</h4>
+  <div class="row"><span>See the Slack thread <span class="gap">which one?</span></span></div>
+  <h4>What we learned</h4>
+  <div class="row"><span class="gap">ask the on-call engineer</span></div>
+</div>
+<div class="card" style="left:560px;top:600px;width:360px;transform:rotate(2deg)">
+  <div class="hd">Scrollback <span class="r">4,200 messages</span></div>
+  <div class="mono" style="font-size:14px;color:#6e7a88">... is it the CDN again?
+... sent you a screenshot
+... who restarted origin-3?</div>
+</div>
+<div class="closed" style="left:70px;top:720px"><div class="t"></div><div class="t"></div><div class="t"></div><div class="t"></div><div class="t"></div></div>
+</div></body>

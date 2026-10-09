@@ -56,10 +56,10 @@ uninstall can strand or clobber the other's entry. Therefore:
 Writing that shared contract is the only Minimum-tier-adjacent work this feature owns. It changes
 nothing in the CLI.
 
-## What "unchanged" means — the actual tool surface at pin `c040288`
+## What "unchanged" means — the actual tool surface at pin `5a04cc9`
 
 Anchored to a real enumeration rather than an assumption, read from
-`internal/tools/tools.go` at pin `c04028814a69a551c4e1958bfcaeb090b99c3c90`. **The surface is
+`internal/tools/tools.go` at pin `5a04cc963ea8c5195061df5015eb80f83311237a`. **The surface is
 mode-dependent, which matters: "the Minimum tier's tools" is not one list.**
 
 > **Re-pinned 2026-09-07** (`20260907-cli-pin-drift-fix`): this document originally anchored to
@@ -75,6 +75,12 @@ mode-dependent, which matters: "the Minimum tier's tools" is not one list.**
 >
 > **Re-pinned again 2026-09-13** (`20260913-harness-read-artifact`): `read_artifact`
 > (`landfall-cli#14`) joined the base literal. It is a read, present in both modes.
+>
+> **Re-pinned again 2026-09-20** (`20260920-132909-agent-corroboration-toolerror-gate`):
+> `landfall-cli#15` (every read names the agent instance) and `#16` (`share_with_room` gains an
+> optional `sourceQueryFailed` self-report) both landed since. Neither adds, removes, or renames a
+> tool — the counts and lists below are unchanged from the 2026-09-13 recording; only the pin
+> moved.
 
 **Direct mode** (`acc == nil` — no background bridge) — **19 tools**, the 17-entry base literal
 (`tools.go:145`) plus `record_activity`, which is appended *only* in this mode (`:365-374`), plus

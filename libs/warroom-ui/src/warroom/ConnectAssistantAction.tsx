@@ -47,8 +47,8 @@ export function ConnectAssistantAction({
   return (
     <Modal title={`Connect an assistant to ${displayId}`} onClose={onClose} width={560}>
       <p className="wr-share-hint">
-        Add this URL to Claude (mobile or desktop) or the ChatGPT app. Whoever adds it will be
-        asked to sign in to Landfall and approve the connection — the URL on its own grants
+        Add this URL to Claude. Whoever adds it will be
+        asked to sign in to Landfall and approve the connection. The URL on its own grants
         nothing.
       </p>
       <SectionLabel>Connector URL</SectionLabel>

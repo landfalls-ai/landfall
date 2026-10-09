@@ -34,7 +34,7 @@ function fail(message) {
   process.exit(1);
 }
 
-const { renderApp } = await import(pathToFileURL(ssrBundle).href);
+const { renderApp, SECTION_IDS } = await import(pathToFileURL(ssrBundle).href);
 
 const body = renderApp();
 
@@ -49,7 +49,29 @@ if (!body.includes('<h1')) fail(`rendered no <h1> (got ${body.length} chars)`);
 if (!body.includes('id="problem"')) fail('rendered no id="problem" section');
 if (!body.includes('<figure')) fail('rendered no <figure>, so the chart illustrations are missing');
 
-const template = readFileSync(indexPath, 'utf8');
+// Every section the funnel observes (App.tsx SECTION_IDS) must render with its
+// id, or `landing.section_viewed` silently never fires for it. And the visible
+// copy carries no em or en dash, the same rule as the head below.
+if (!Array.isArray(SECTION_IDS) || SECTION_IDS.length === 0) fail('the SSR bundle exported no SECTION_IDS');
+for (const id of SECTION_IDS) {
+  if (!body.includes(`id="${id}"`)) fail(`rendered no id="${id}" section, but App.tsx tracks it`);
+}
+const bodyDash = body.search(/[\u2013\u2014]/);
+if (bodyDash !== -1) {
+  fail(`an em or en dash ships in the page body: ${JSON.stringify(body.slice(Math.max(0, bodyDash - 60), bodyDash + 20))}`);
+}
+
+// The source index.html carries long developer comments (why each icon, font
+// and JSON-LD block is there). Comments ship in the served bytes, so they are
+// stripped here, from the TEMPLATE only: React's renderToString puts `<!-- -->`
+// markers between adjacent text nodes in the body, and hydration needs them.
+// Then a loud check that no em or en dash reaches the served head, which is
+// where they used to hide (the visible copy has none).
+const template = readFileSync(indexPath, 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '');
+const dash = template.search(/[–—]/);
+if (dash !== -1) {
+  fail(`an em or en dash ships in dist/index.html: ${JSON.stringify(template.slice(Math.max(0, dash - 60), dash + 20))}`);
+}
 const rootDiv = '<div id="root"></div>';
 if (!template.includes(rootDiv)) {
   fail(`could not find ${rootDiv} in dist/index.html — template changed?`);

@@ -19,7 +19,16 @@
 //      SC-012 forbids.
 //   2. EDGE'S OWN FILES (the pkg receipt). The bill of materials, never a
 //      hardcoded list — see `receipt.ts`.
-//   3. THE REPORT. FR-045 requires the user be shown exactly what was removed,
+//   3. THE USER-MODE LAYER (specs/20260914-090029-edge-desktop-parity, T091;
+//      self-install §4). A DMG install has NO receipt: `self-register.ts`
+//      wrote a per-user LaunchAgent, the daemon wrote its state directory
+//      (mirror, spool, run sockets), and the one-click install may have put
+//      the `landfall` CLI under Edge's Application Support directory. None of
+//      those are in a receipt and all of them are the user's own to remove
+//      without privilege. Root-owned artifacts of a `.pkg` install (the
+//      system LaunchAgent, the `/usr/local/bin` symlinks) are reported
+//      `left-in-place` when this process is not root, never attempted.
+//   4. THE REPORT. FR-045 requires the user be shown exactly what was removed,
 //      and an uninstaller that removes correctly and reports nothing fails the
 //      requirement as written.
 //
@@ -27,9 +36,13 @@
 // They are the only record of what to reverse. Deleting them while anything is
 // still `left-in-place` — a hand-edited entry, a CLI-owned one — would destroy
 // the operator's ability to see, later, what Landfall wrote and where.
-import { lstatSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import { journalPaths, readJournalFile, type ChangeRecord } from '../daemon/harness/change-journal';
+import { edgeAppSupportDir, managedCliPath } from '../daemon/harness/managed-paths';
+import { edgeStateDir } from '../daemon/ipc/socket-path';
 import { applyReversal, planReversal, type ClassifiedRegistration } from './reverse';
 import { PKG_IDENTIFIER, readPkgReceipt, receiptPaths, spawnRunner, type CommandRunner } from './receipt';
 import {
@@ -50,6 +63,34 @@ export interface UninstallOptions {
   /** Injected so a test can drive the receipt layer against a sandbox without
    * deleting anything on the machine running the suite. */
   removePath?: (path: string) => void;
+  /** Layer 3's privilege check: `process.getuid()` unless injected. Root
+   * removes the `.pkg`'s root-owned artifacts; anyone else gets them
+   * reported `left-in-place`. */
+  uid?: number;
+}
+
+/** The user-mode artifacts (layer 3), re-read per call the way
+ * `journalPaths()` is so the SC-010 harness can redirect them. */
+export function userModePaths(): {
+  perUserPlist: string;
+  stateDir: string;
+  appSupportDir: string;
+  managedCli: string;
+  rootOnly: string[];
+} {
+  const home = process.env.HOME || homedir();
+  const systemRoot = process.env.LANDFALL_TEST_SYSTEM_ROOT || '/';
+  return {
+    perUserPlist: join(home, 'Library', 'LaunchAgents', `${PKG_IDENTIFIER}.plist`),
+    stateDir: edgeStateDir(process.env, home),
+    appSupportDir: edgeAppSupportDir(home),
+    managedCli: managedCliPath(home),
+    rootOnly: [
+      join(systemRoot, 'Library', 'LaunchAgents', `${PKG_IDENTIFIER}.plist`),
+      join(systemRoot, 'usr', 'local', 'bin', 'landfall-edge'),
+      join(systemRoot, 'usr', 'local', 'bin', 'landfall-edge-uninstall'),
+    ],
+  };
 }
 
 export interface UninstallResult {
@@ -147,7 +188,14 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
   const identifier = options.identifier ?? PKG_IDENTIFIER;
   const receipt = readPkgReceipt(identifier, run);
   if (!receipt.installed) {
-    outcomes.push({ displayName: 'Landfall Edge application', status: 'not-installed', path: identifier });
+    // A DMG install: the bundle is wherever the person dragged it, and
+    // removing it is their drag to the Trash (the Settings sheet says so).
+    outcomes.push({
+      displayName: 'Landfall Edge application',
+      status: 'not-installed',
+      detail: 'no package receipt (DMG install)',
+      path: identifier,
+    });
   } else {
     const paths = receiptPaths(receipt);
     const remove = options.removePath ?? defaultRemovePath;
@@ -179,14 +227,91 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
     if (!dryRun && !failure) run(['pkgutil', '--forget', identifier]);
   }
 
+  // "Nothing left behind" for the journal decision below is judged on layers
+  // 1 and 2 plus layer 3's FAILURES: a root-owned artifact reported
+  // `left-in-place` by an unprivileged run is not a change the journal
+  // records, so keeping the journal for it would help nobody.
+  const anythingLeftBeforeUserMode =
+    outcomes.some((o) => o.status === 'left-in-place' || o.status === 'failed') ||
+    files.some((f) => untouchedIn(f.registrations) > 0);
+
+  // ---- Layer 3: the user-mode install (T091; self-install §4) --------------
+  const uid = options.uid ?? process.getuid?.() ?? -1;
+  const user = userModePaths();
+  const rmTree = (path: string): void => {
+    if (!dryRun) rmSync(path, { recursive: true, force: true });
+  };
+
+  // The per-user LaunchAgent: bootout first (a plist removed under a loaded
+  // job leaves the job running until logout), then the file.
+  if (existsSync(user.perUserPlist)) {
+    if (!dryRun) run(['launchctl', 'bootout', `gui/${uid}/${identifier}`]);
+    try {
+      rmTree(user.perUserPlist);
+      outcomes.push({ displayName: 'Landfall Edge LaunchAgent (per user)', status: 'removed', path: user.perUserPlist, removedEntries: 1 });
+    } catch (error) {
+      outcomes.push({ displayName: 'Landfall Edge LaunchAgent (per user)', status: 'failed', detail: String(error), path: user.perUserPlist });
+    }
+  } else {
+    outcomes.push({ displayName: 'Landfall Edge LaunchAgent (per user)', status: 'not-installed', path: user.perUserPlist });
+  }
+
+  // Edge's own state: the mirror, the spool, the run directory.
+  for (const [displayName, path, detail] of [
+    ['Landfall Edge state (mirror, spool, sockets)', user.stateDir, undefined],
+    [
+      'Landfall Edge application support',
+      user.appSupportDir,
+      existsSync(user.managedCli) ? 'including the landfall CLI Landfall Edge installed' : undefined,
+    ],
+  ] as const) {
+    if (!existsSync(path)) {
+      outcomes.push({ displayName, status: 'not-installed', path });
+      continue;
+    }
+    try {
+      rmTree(path);
+      outcomes.push({ displayName, status: 'removed', path, ...(detail ? { detail } : {}) });
+    } catch (error) {
+      outcomes.push({ displayName, status: 'failed', detail: String(error), path });
+    }
+  }
+
+  // Root-owned artifacts of a `.pkg` install. The receipt layer above
+  // already removed them when it could; anything still here without a
+  // receipt was left by hand or by a receipt this build cannot read.
+  for (const path of user.rootOnly) {
+    let present: boolean;
+    try {
+      lstatSync(path);
+      present = true;
+    } catch {
+      present = false;
+    }
+    if (!present) continue;
+    if (uid !== 0) {
+      outcomes.push({
+        displayName: describeTarget(path),
+        status: 'left-in-place',
+        detail: 'root-owned; run landfall-edge-uninstall with sudo to remove it',
+        path,
+      });
+      continue;
+    }
+    try {
+      if (!dryRun) rmSync(path, { force: true });
+      outcomes.push({ displayName: describeTarget(path), status: 'removed', path, removedEntries: 1 });
+    } catch (error) {
+      outcomes.push({ displayName: describeTarget(path), status: 'failed', detail: String(error), path });
+    }
+  }
+
   // ---- The journal itself, only when nothing was left behind ----------------
   //
   // "Nothing left behind" includes a Landfall entry that survived INSIDE a file
   // reported `removed` — the CLI's, or one a human edited. `outcomes` alone
   // would miss it, because that file's status is `removed`.
-  const anythingLeft =
-    outcomes.some((o) => o.status === 'left-in-place' || o.status === 'failed') ||
-    files.some((f) => untouchedIn(f.registrations) > 0);
+  const anythingLeft = anythingLeftBeforeUserMode || outcomes.some((o) => o.status === 'failed');
   if (!dryRun && !anythingLeft) {
     for (const path of journals) {
       try {

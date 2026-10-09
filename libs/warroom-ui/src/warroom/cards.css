@@ -1,0 +1,405 @@
+/* cards.css — feature 20260921-101054-war-room-chat-context (FR-028..FR-032,
+   T053/T056). Styles for the four "card" row kinds that share the agent-row
+   anatomy from stream/warroom.css's `.wr-msg`/`.wr-headline`/`.wr-chip`: a
+   memory proposal, related incidents, a repository change, and the
+   remediation SuggestionLine now restyled onto the same anatomy. Also the
+   muted `StagedPlaceholder` line (FR-031), which deliberately stays OUTSIDE
+   the agent-row anatomy — a held finding reads quieter than a rendered one.
+
+   Design tokens only (`libs/warroom-ui/src/ds/tokens.css`) — every color here
+   is a `var(--…)` reference, so light/dark both resolve for free. Imported
+   once, by `ChatStream.tsx`, the same pattern `stream.css` already uses. */
+
+.wr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wr-card-subtitle {
+  font-size: 11.5px;
+  color: var(--t3);
+  font-style: italic;
+  margin-top: -2px;
+}
+
+/* ── Memory proposal (FR-028) ────────────────────────────────────────── */
+.wr-card-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+.wr-card-fact {
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--wl);
+}
+.wr-card-fact--decided {
+  opacity: 0.85;
+}
+.wr-card-fact-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--t1);
+  margin-bottom: 2px;
+}
+.wr-card-fact-summary {
+  font-size: 12.5px;
+  color: var(--t2);
+}
+.wr-card-fact-outcome {
+  font-size: 12px;
+  color: var(--t3);
+  font-style: italic;
+}
+.wr-card-fact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.wr-card-expiry {
+  font-size: 11.5px;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  background: var(--sf);
+  color: var(--t2);
+  padding: 3px 6px;
+}
+.wr-card-btn {
+  font-size: 11.5px;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  background: var(--sf);
+  color: var(--t1);
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.wr-card-btn:hover,
+.wr-card-btn:focus-visible {
+  border-color: var(--ac);
+  color: var(--ac);
+}
+.wr-card-btn--accept {
+  border-color: var(--gnbd);
+  color: var(--gn);
+}
+.wr-card-btn--reject {
+  border-color: var(--rdbd);
+  color: var(--rd);
+}
+.wr-card-edit {
+  display: inline-block;
+}
+.wr-card-edit > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.wr-card-edit > summary::-webkit-details-marker {
+  display: none;
+}
+.wr-card-edit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  background: var(--sf2);
+}
+.wr-card-edit-title,
+.wr-card-edit-summary {
+  font: inherit;
+  font-size: 12.5px;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  padding: 5px 7px;
+  background: var(--sf);
+  color: var(--t1);
+  width: 100%;
+  box-sizing: border-box;
+}
+.wr-card-edit-summary {
+  min-height: 56px;
+  resize: vertical;
+}
+
+/* ── Applied outside Landfall (2026-09-28) ─────────────────────────────
+   The inline form a person fills in after applying a suggestion somewhere
+   else. It borrows the memory card's Edit body above (`.wr-card-edit-body`,
+   `.wr-card-edit-title`, `.wr-card-edit-summary`, `.wr-card-btn`) so the
+   room's inline forms read as one family; these rules only add its labels,
+   its refusal line and its button row. */
+.wr-apply-form {
+  max-width: 520px;
+}
+.wr-apply-form-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t1);
+}
+.wr-apply-form-label {
+  font-size: 11.5px;
+  color: var(--t2);
+  /* the web app's global `label` adds a top margin; the form's gap spaces it */
+  margin: 0 0 -2px;
+}
+.wr-apply-form-error {
+  font-size: 11.5px;
+  color: var(--rd);
+}
+.wr-apply-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+/* The web app styles every `button[type='submit']` as its big primary pill
+   (apps/web/src/styles.css, specificity 0,1,1 and 0,3,1 on hover), which
+   out-ranks a lone `.wr-card-btn`. Two classes restate the card button so
+   "Record" matches "Cancel" and the memory card's buttons in every host. */
+.wr-apply-form .wr-card-btn {
+  margin: 0;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid var(--bd);
+  border-radius: 6px;
+  background: var(--sf);
+  color: var(--t1);
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.wr-apply-form .wr-card-btn--accept {
+  border-color: var(--gnbd);
+  color: var(--gn);
+}
+.wr-apply-form .wr-card-btn:hover:not(:disabled),
+.wr-apply-form .wr-card-btn:focus-visible {
+  background: var(--sf);
+  border-color: var(--ac);
+  color: var(--ac);
+}
+.wr-apply-form .wr-card-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+/* The control that opens it, on a chat suggestion row and a Suggestions row. */
+.wr-record-applied {
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--t2);
+  background: none;
+  border: 1px dashed var(--bd);
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.wr-record-applied:hover,
+.wr-record-applied:focus-visible,
+.wr-record-applied[aria-expanded='true'] {
+  border-color: var(--ac);
+  color: var(--ac);
+  outline: none;
+}
+.wr-suggestion-applied {
+  font-size: 12px;
+  color: var(--gn);
+}
+
+/* ── Related incidents (FR-029) ──────────────────────────────────────── */
+.wr-card-related-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.wr-card-related-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: var(--wl);
+}
+.wr-card-related-link {
+  color: var(--t1);
+  text-decoration: none;
+  font-size: 12.5px;
+}
+.wr-card-related-link:hover,
+.wr-card-related-link:focus-visible {
+  text-decoration: underline;
+  color: var(--ac);
+}
+.wr-card-related-title .wr-mono {
+  color: var(--t3);
+}
+.wr-card-related-verdict {
+  font-size: 11.5px;
+  color: var(--t3);
+}
+
+/* ── Change card (FR-030) ────────────────────────────────────────────── */
+.wr-card-change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wr-card-change-row {
+  font-size: 12px;
+  color: var(--t2);
+}
+.wr-card-change-link {
+  color: var(--ac);
+  text-decoration: none;
+}
+.wr-card-change-link:hover,
+.wr-card-change-link:focus-visible {
+  text-decoration: underline;
+}
+.wr-card-change-author {
+  color: var(--t3);
+}
+.wr-card-mapping-status {
+  font-size: 11.5px;
+  color: var(--gn);
+}
+
+/* ── Staged placeholder (FR-031) — deliberately NOT the agent-row anatomy,
+   a held finding reads quieter than a rendered one. ────────────────────── */
+.wr-staged-placeholder {
+  display: flex;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--t3);
+  padding: 4px 2px;
+}
+.wr-staged-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--t3);
+  margin-right: 8px;
+  align-self: center;
+  flex: none;
+}
+.wr-staged-review {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ac);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wr-staged-review--static {
+  color: var(--t3);
+  cursor: default;
+  text-decoration: none;
+}
+.wr-staged-time {
+  color: var(--t3);
+}
+
+/* ── What the second brain learned (feature 20261002, FR-008) ───────────
+   Informational: a list of lessons with what happened to each, a sentence of
+   counts and two links. No button, by design. */
+.wr-card-learned-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wr-card-learned-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 12.5px;
+  color: var(--t1);
+}
+.wr-card-learned-outcome {
+  font-size: 11px;
+  color: var(--t2);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+.wr-card-learned-outcome--contested {
+  color: var(--rd);
+  border-color: var(--rdbd);
+  background: var(--rddim);
+}
+.wr-card-learned-counts {
+  font-size: 12px;
+  color: var(--t2);
+}
+.wr-card-learned-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 2px;
+}
+.wr-card-learned-link {
+  font-size: 12px;
+  color: var(--t1);
+  text-decoration: underline;
+  text-decoration-color: var(--t3);
+  text-underline-offset: 3px;
+}
+.wr-card-learned-link:hover,
+.wr-card-learned-link:focus-visible {
+  text-decoration-color: var(--t1);
+}
+.wr-card-beliefs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+.wr-card-belief-summary {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--t2);
+}
+
+/* ── A Kubernetes cluster in the investigation (specs/20261003-020000-k8s-cluster-agent) ──
+   One headline, the matched objects when an agent matched an offered hint, why and what it
+   means, and a Remove control while it is still part of the investigation. */
+.wr-card-cluster-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: var(--t1);
+}
+.wr-card-cluster-meta {
+  font-size: 12px;
+  color: var(--t3);
+}
+.wr-card-cluster-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wr-card--cluster .wr-card-cluster-actions {
+  margin-top: 6px;
+}

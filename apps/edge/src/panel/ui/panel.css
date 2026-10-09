@@ -17,10 +17,6 @@
  * the panel and the web app start looking like different applications during the
  * one moment somebody is looking at both. */
 
-:root {
-  color-scheme: dark;
-}
-
 html,
 body,
 #root {
@@ -29,9 +25,9 @@ body,
 }
 
 body {
-  background: var(--bg, #0d0f13);
-  color: var(--fg, #e8eaed);
-  font: 13px/1.5 var(--font-sans, -apple-system, BlinkMacSystemFont, sans-serif);
+  background: var(--bg);
+  color: var(--t1);
+  font: 13px/1.5 var(--font-body);
   overflow: hidden;
 }
 
@@ -40,14 +36,34 @@ body {
   flex-direction: column;
   gap: 12px;
   height: 100%;
-  /* A comfortable reading width, centered — see this file's header. 720px
-   * keeps a timeline entry or a decision card from stretching into an
-   * unreadably long line, the same reason a book column isn't full-bleed. */
-  max-width: 720px;
-  margin: 0 auto;
+  /* ⚠️ NO max-width HERE (corrected 2026-09-13). It used to cap the whole
+   * panel at 720px, which — because CSS max-width on a parent clips every
+   * child regardless of the child's OWN max-width — silently capped
+   * `.edge-shell` at 720px too despite its stated 1100px, and `.edge-firstrun`
+   * at 720px despite its stated 900px. Found by actually measuring
+   * `getBoundingClientRect()` against a running window, not by reading the
+   * two child rules and assuming they applied. The reading-width cap that
+   * belongs to PROSE content (Welcome, the org picker) is `.edge-panel__prose`
+   * below, applied only where it is wanted, so it can no longer clip a
+   * sibling that asked for more room. */
+  width: 100%;
   padding: 24px;
   overflow-y: auto;
   box-sizing: border-box;
+}
+
+/* A comfortable reading column, centered — for screens that are prose, not a
+ * rail+content layout: Welcome, the mandatory org picker. 720px keeps a
+ * paragraph or a decision card from stretching into an unreadably long line,
+ * the same reason a book column isn't full-bleed. */
+.edge-panel__prose {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  flex: 1 1 auto;
 }
 
 .edge-panel__header {
@@ -78,18 +94,173 @@ body {
   white-space: nowrap;
 }
 
+/* ── Status bar (revised 2026-09-13) — one slim, native-toolbar-height row
+ * at the top of EVERY page: connection state on the left, the guardrail
+ * indicator on the right. Replaces two things that used to each print a
+ * paragraph on every screen (`ConnectionState`'s old "not joined" line,
+ * `GuardrailStatus` pinned open) with two compact, always-present facts and
+ * nothing else — see `GuardrailIndicator.tsx`'s header for why that still
+ * satisfies the binding "never hidden" requirement. `ConnectionState`'s
+ * BANNER branches (daemon absent, socket unusable, …) still render their
+ * full explanation here — those are real, actionable problems and stay
+ * exactly as visible as they always were; only the "everything is fine"
+ * branch got quieter. */
+.edge-status-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 20px;
+}
+
 .edge-connection {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .edge-connection__row {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.edge-guardrail-indicator {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+/* The `landfall` CLI daemon's rooms (specs/20260922-local-room-daemon FR-012):
+ * the same pill chrome as the guardrail indicator, rendered only when a daemon
+ * answered. Sits between the connection state and the guardrail pill. */
+.edge-cli-rooms {
+  position: relative;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.edge-cli-rooms__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.edge-cli-rooms__trigger:hover {
+  background: var(--sf2);
+}
+
+.edge-cli-rooms__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: var(--sf1, var(--sf2));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.edge-cli-rooms__lede,
+.edge-cli-rooms__empty,
+.edge-cli-rooms__where {
+  margin: 0;
+  color: var(--fg2, inherit);
+}
+
+.edge-cli-rooms__title {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.edge-cli-rooms__slug,
+.edge-cli-rooms__conn {
+  font-weight: 400;
+  color: var(--fg2, inherit);
+}
+
+.edge-cli-rooms__readers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edge-cli-rooms__reader {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.edge-cli-rooms__reader-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.edge-cli-rooms__reader-behind {
+  flex: 0 0 auto;
+  color: var(--fg2, inherit);
+}
+
+.edge-cli-rooms__where code {
+  word-break: break-all;
+}
+
+.edge-guardrail-indicator__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.edge-guardrail-indicator__trigger:hover {
+  background: var(--sf2);
+}
+
+.edge-guardrail-indicator__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 340px;
+  max-width: calc(100vw - 48px);
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 /* specs/20260911-153730-org-signin-dashboard, T024/T025 — deliberately a
@@ -117,8 +288,8 @@ body {
   font-size: 12px;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid var(--border, #2a2f38);
-  background: var(--bg-raised, #171a20);
+  border: 1px solid var(--hair);
+  background: var(--sf2);
   color: inherit;
   cursor: pointer;
 }
@@ -131,7 +302,7 @@ body {
 /* Same tone/shape as `.edge-attach__error`/`.edge-join__error` — the
  * established "the daemon said no, here's why" convention. */
 .edge-org-session__error {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
   font-size: 12px;
   margin: 0;
   flex-basis: 100%;
@@ -159,22 +330,6 @@ body {
   white-space: nowrap;
 }
 
-/* specs/20260911-153730-org-signin-dashboard, T045-T047 — Settings.tsx,
- * OrgSwitcher.tsx, and App.tsx's settings nav. */
-.edge-org-session-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.edge-org-session-row .edge-org-session {
-  flex: 1 1 auto;
-}
-
-.edge-settings__nav {
-  padding-bottom: 8px;
-}
-
 .edge-settings {
   display: flex;
   flex-direction: column;
@@ -200,13 +355,72 @@ body {
   cursor: pointer;
 }
 
+/* Remove Landfall Edge… (T092): a danger action, set apart at the end of
+ * "This machine"; the sheet lists the uninstaller's own lines. */
+.edge-settings__remove-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+
+.edge-settings__danger {
+  color: var(--rd);
+  border-color: color-mix(in srgb, var(--rd) 50%, transparent);
+}
+
+.edge-remove {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.edge-remove p {
+  margin: 0;
+}
+
+.edge-remove__lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.edge-remove__detail,
+.edge-remove__loading {
+  color: var(--t3);
+}
+
+.edge-remove__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* One label/value row inside a settings card (T018's control-plane row). */
+.edge-settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--hair);
+}
+
 .edge-org-switcher {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid var(--border, #2a2f38);
+  border-top: 1px solid var(--hair);
 }
 
 .edge-org-switcher__header {
@@ -217,7 +431,7 @@ body {
 }
 
 .edge-org-switcher__active {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
@@ -226,14 +440,20 @@ body {
   padding: 10px 12px;
   font-size: 12px;
   border: 1px solid currentColor;
+  /* Sits inside `.edge-status-bar` beside the guardrail indicator — takes the
+   * remaining width rather than shrinking to its content, so a real problem
+   * (the only time this renders instead of the compact `.edge-connection`
+   * row) stays the widest, most obvious thing in the strip. */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .edge-banner--warn {
-  color: var(--warning, #d9a441);
+  color: var(--am);
 }
 
 .edge-banner--danger {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
 }
 
 .edge-banner strong {
@@ -250,16 +470,16 @@ body {
 .edge-join input {
   /* `word-break` and a monospace face: a join code is an opaque string and a
    * misread character is a failed join with no useful error. */
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--mono);
   padding: 6px 8px;
   border-radius: 6px;
-  border: 1px solid var(--border, #2a2f38);
-  background: var(--bg-raised, #171a20);
+  border: 1px solid var(--hair);
+  background: var(--sf2);
   color: inherit;
 }
 
 .edge-join__error {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
   font-size: 12px;
   margin: 0;
 }
@@ -268,9 +488,35 @@ body {
  * for the same reason: "the daemon said no, here's why" is exactly as
  * actionable as a bad join code, and deserves exactly as much visibility. */
 .edge-attach__error {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
   font-size: 12px;
   margin: 6px 0 0;
+}
+
+/* The one-click CLI install (T090): the button, then the daemon's own
+ * progress line under it. `data-state` mirrors `components`' state so a
+ * failure reads in the same red as a declined attach. */
+.edge-attach__install {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.edge-attach__install-note {
+  color: var(--t3);
+  font-size: 12px;
+  margin: 0;
+}
+
+.edge-attach__install[data-state='failed'] .edge-attach__install-note {
+  color: var(--rd);
+}
+
+.edge-attach__obtain {
+  color: var(--t2);
+  font-size: 12px;
+  margin: 4px 0 8px;
 }
 
 .edge-line-claim,
@@ -288,12 +534,12 @@ body {
 }
 
 .edge-presence__doing {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
 .edge-empty {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
   margin: 0;
 }
@@ -302,7 +548,7 @@ body {
  *
  * ⚠️ THE VISUAL SEPARATION OF AGENT EVIDENCE FROM HUMAN VOTES IS A REQUIREMENT,
  * NOT A STYLE PREFERENCE. FR-024 and US4 AS4 ask for the two to be *visually and
- * structurally* distinct; `decisions-view.ts` owns the structural half (two
+ * structurally* distinct; the lib's own decisions rendering owns the structural half (two
  * lists, never merged) and the rules below are the visual half. The one that
  * matters: an agent signal is INDENTED, muted and sits under its own "not votes"
  * label, so it can never be scanned as another row in the tally. A confident
@@ -321,7 +567,7 @@ body {
    * nothing has gone wrong (T114), and a yellow badge here is how somebody ends
    * up inventing a timeout to make it go away. */
   margin: 0 0 6px;
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
@@ -330,7 +576,7 @@ body {
   align-items: baseline;
   gap: 6px;
   flex-wrap: wrap;
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
   margin-bottom: 6px;
 }
@@ -350,18 +596,18 @@ body {
    * the difference a reader actually registers at a glance. */
   margin-top: 6px;
   padding-left: 10px;
-  border-left: 2px solid var(--border, #2a2f38);
+  border-left: 2px solid var(--hair);
 }
 
 .edge-decision__signal {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
 .edge-decision__confidence,
 .edge-decision__artifacts,
 .edge-decision__reason {
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 12px;
 }
 
@@ -376,8 +622,8 @@ body {
   font: inherit;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid var(--border, #2a2f38);
-  background: var(--bg-raised, #171a20);
+  border: 1px solid var(--hair);
+  background: var(--sf2);
   color: inherit;
   cursor: pointer;
 }
@@ -391,7 +637,7 @@ body {
 }
 
 .edge-decision__nudge {
-  color: var(--accent, #7aa2f7);
+  color: var(--ac);
   font-size: 12px;
 }
 
@@ -420,7 +666,7 @@ body {
 
 .edge-firstrun__lede {
   margin: 0;
-  color: var(--fg-muted, #9aa1ac);
+  color: var(--t2);
   font-size: 13px;
   max-width: 60ch;
 }
@@ -441,7 +687,7 @@ body {
   gap: 10px;
   padding: 16px;
   border-radius: 10px;
-  border: 1px solid var(--border, #2a2f38);
+  border: 1px solid var(--hair);
 }
 
 /* Not found on this machine: the tile stays in place (Rule 3's "show every
@@ -498,9 +744,9 @@ body {
   font-size: 12px;
   padding: 6px 14px;
   border-radius: 6px;
-  border: 1px solid var(--accent, #7aa2f7);
+  border: 1px solid var(--ac);
   background: transparent;
-  color: var(--accent, #7aa2f7);
+  color: var(--ac);
   cursor: pointer;
 }
 
@@ -512,7 +758,7 @@ body {
 /* A declined install (2026-09-11) — see `FirstRun.tsx`'s `HarnessTile`
  * header comment: this is what used to be "nothing happened." */
 .edge-firstrun__error {
-  color: var(--danger, #e06c75);
+  color: var(--rd);
 }
 
 .edge-firstrun__next {
@@ -524,8 +770,8 @@ body {
   padding: 10px 28px;
   border-radius: 8px;
   border: none;
-  background: var(--accent, #7aa2f7);
-  color: #0d0f13;
+  background: var(--ac2);
+  color: var(--on-ac);
   cursor: pointer;
 }
 
@@ -543,20 +789,20 @@ body {
   gap: 10px;
   padding: 16px;
   border-radius: 10px;
-  border: 1px solid var(--border, #2a2f38);
+  border: 1px solid var(--hair);
 }
 
 .edge-firstrun__skeleton-block {
   border-radius: 6px;
-  background: var(--bg-raised, #171a20);
+  background: var(--sf2);
   /* The shimmer sweep: a lighter band moving left-to-right over the base
    * fill, via a moving gradient rather than an opacity pulse — opacity
    * pulsing reads as "blinking," a gradient sweep reads as "loading." */
   background-image: linear-gradient(
     90deg,
-    var(--bg-raised, #171a20) 0%,
-    var(--border, #2a2f38) 50%,
-    var(--bg-raised, #171a20) 100%
+    var(--sf2) 0%,
+    var(--hair) 50%,
+    var(--sf2) 100%
   );
   background-size: 200% 100%;
   animation: edge-firstrun-shimmer 1.4s ease-in-out infinite;
@@ -575,4 +821,460 @@ body {
   .edge-firstrun__skeleton-block {
     animation: none;
   }
+}
+
+/* ── Welcome (App.tsx's `welcome` view, revised 2026-09-13) ──────────────
+ * A hero screen, not a status bar — see Welcome.tsx's own header. Still
+ * inside `.edge-panel`'s centered 720px column: unlike FirstRun's harness
+ * grid, a single vertical stack of hero content has no reason to claim the
+ * window's full width. */
+
+.edge-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  flex: 1 1 auto;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.edge-welcome__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.edge-welcome__mark {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--ac2);
+  color: var(--on-ac);
+  font-size: 26px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edge-welcome__title {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.edge-welcome__lede {
+  margin: 0;
+  color: var(--t2);
+  font-size: 13px;
+}
+
+.edge-welcome__primary {
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 10px 28px;
+  border-radius: 8px;
+  border: none;
+  background: var(--ac2);
+  color: var(--on-ac);
+  cursor: pointer;
+  margin-top: 4px;
+}
+
+.edge-welcome__primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.edge-welcome__divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 280px;
+  color: var(--t2);
+  font-size: 12px;
+}
+
+.edge-welcome__divider::before,
+.edge-welcome__divider::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--hair);
+}
+
+.edge-welcome__join {
+  width: 100%;
+  max-width: 320px;
+  text-align: left;
+}
+
+/* ── Shell (App.tsx's `shell` view: NavRail + a switchable content pane,
+ * revised 2026-09-13, operator directive: "settings, area, side menu, just
+ * like the web application"). Uses the panel's full width — a rail+content
+ * layout has nothing to gain from a reading-width cap designed for prose,
+ * and now (see `.edge-panel`'s own correction above) actually gets it. */
+
+.edge-shell {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  gap: 20px;
+}
+
+.edge-shell__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* The reading-width cap lives HERE, not on `.edge-shell` — the rail is
+   * fixed-width and shouldn't be part of what's being kept narrow; a
+   * decision card or a timeline entry is. Left-aligned under the rail
+   * (no `margin: 0 auto`) rather than centered in the remaining space,
+   * matching Slack/Mail's own content pane: it starts where the rail ends. */
+  max-width: 820px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 8px;
+}
+
+.edge-nav-rail {
+  /* 196 px expanded, 56 px collapsed — the web rail's two widths
+   * (T055); the toggle persists like `landfall.railExpanded`. */
+  flex: 0 0 196px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid var(--hair);
+  padding-right: 12px;
+  position: relative;
+}
+
+.edge-nav-rail[data-expanded='false'] {
+  flex-basis: 56px;
+  padding-right: 8px;
+}
+
+.edge-nav-rail[data-expanded='false'] .edge-nav-rail__label,
+.edge-nav-rail[data-expanded='false'] .edge-nav-rail__external {
+  display: none;
+}
+
+.edge-nav-rail__toggle {
+  align-self: flex-end;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--hair);
+  background: transparent;
+  color: var(--t2);
+  font: inherit;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
+.edge-nav-rail__external {
+  margin-left: auto;
+  color: var(--t3);
+  font-size: 11px;
+}
+
+.edge-nav-rail__org {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--hair);
+  background: var(--sf2);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.edge-nav-rail__org-monogram {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--ac2);
+  color: var(--on-ac);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edge-nav-rail__org-name {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.edge-nav-rail__items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edge-nav-rail__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edge-nav-rail__item:hover {
+  background: var(--sf2);
+}
+
+.edge-nav-rail__item[data-active='true'] {
+  background: var(--sf2);
+  font-weight: 600;
+}
+
+.edge-nav-rail__glyph {
+  flex: 0 0 auto;
+  width: 18px;
+  text-align: center;
+}
+
+.edge-nav-rail__footer {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--t2);
+  border-top: 1px solid var(--hair);
+}
+
+.edge-nav-rail__email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* The voluntary switcher, opened from `NavRail`'s org button or Settings'
+ * "Switch organization" — a centered overlay on top of the shell, closable,
+ * unlike the mandatory page-mode picker below it. */
+.edge-org-switcher-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 64px;
+  background: var(--overlay);
+  z-index: 10;
+}
+
+.edge-org-switcher-overlay .edge-org-switcher {
+  width: 100%;
+  max-width: 420px;
+  margin: 0;
+  border-top: none;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--hair);
+}
+
+/* The mandatory, full-screen org picker (`OrgSwitcher` with no `onClose`) —
+ * same list markup as the modal, centered and given room to breathe since
+ * nothing else is on screen with it. */
+.edge-org-switcher--page {
+  max-width: 420px;
+  margin: 32px auto 0;
+  border-top: none;
+  padding-top: 0;
+}
+
+.edge-org-switcher--page .edge-org-switcher__header {
+  font-size: 16px;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  position: relative;
+}
+
+/* The "why am I seeing this" popover on the mandatory picker (T019,
+ * panel-navigation §5): the one sentence of explanation lives here, behind
+ * a trigger, never as prose on the page. Same shape as the guardrail
+ * indicator's popover. */
+.edge-org-switcher__why {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--bd);
+  background: transparent;
+  color: var(--t2);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.edge-org-switcher__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: 320px;
+  max-width: calc(100vw - 48px);
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: var(--bg);
+  color: var(--t2);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+/* ── The incident page (specs/20260914-090029-edge-desktop-parity, T046) ──
+ * The shared war-room surface lays itself out (`warroom.css`'s `.wr-root`,
+ * `.wr-body`); the shell's job is only to give it the whole content pane
+ * rather than the 820px reading column the prose pages use. */
+.edge-shell__content--incident {
+  max-width: none;
+  gap: 0;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.edge-incident {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The mirror's age, beside the header — empty (renders nothing) while live. */
+.edge-incident__provenance:empty {
+  display: none;
+}
+
+.edge-incident__provenance {
+  padding: 0 16px 4px;
+}
+
+/* FR-005: the one line a guest sees where an org-only control would be. */
+.edge-incident__guest,
+.edge-incident__doc-note {
+  margin: 12px 0;
+  color: var(--t2);
+  font-size: 12px;
+}
+
+/* The org picker when the control plane could not be reached: a chip and a
+ * retry, never "no organizations" (which is a different fact). */
+.edge-org-switcher__retry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* ── Attach page (specs/20260914-090029-edge-desktop-parity, T063–T065) ──
+ * A grid of tiles — icon, name, found/not found, attached tier — and a sheet
+ * per tile. Same tile shape as FirstRun's, as a button. */
+.edge-attach-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.edge-attach-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+
+.edge-attach-grid__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: var(--sf);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edge-attach-grid__tile:hover {
+  background: var(--sf2);
+  border-color: var(--bd);
+}
+
+.edge-attach-grid__tile[data-found='false'] {
+  opacity: 0.6;
+}
+
+.edge-attach-grid__tile--skeleton {
+  min-height: 112px;
+  background: var(--sf2);
+  cursor: default;
+}
+
+.edge-attach-grid__name {
+  font-size: 14px;
+  font-weight: 500;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-attach-grid__chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.edge-attach-sheet {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+/* ── The organization pages (specs/20260914-090029-edge-desktop-parity, T078)
+ * `@landfall/org-ui`'s pages lay themselves out for the web's fixed rail
+ * (`.shell-main` carries the rail's left margin there); inside the panel's
+ * shell the rail is a flex sibling, so the margin goes and the page takes
+ * the whole content pane. */
+.edge-shell__content--org {
+  max-width: none;
+}
+
+.edge-shell__content--org .shell-main {
+  margin-left: 0;
+  min-height: 0;
 }

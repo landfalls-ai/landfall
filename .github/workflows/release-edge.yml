@@ -7,8 +7,7 @@
 # job on the per-PR verify path would consume the whole budget in days.
 #
 # `apps/edge/test/ci-wiring.spec.ts` enforces this from both directions: it
-# asserts that ci.yml and verify-feature.yml name no macOS runner and no
-# signing step, and that NO workflow other than this one uses a macOS runner at
+# asserts that ci.yml names no macOS runner and no signing step, and that NO workflow other than this one uses a macOS runner at
 # all. Adding `pull_request:` or `push: branches:` below breaks that test.
 #
 # ⚠️ WHAT THIS JOB CAN AND CANNOT DO TODAY (T001). No Apple Developer Program
@@ -70,9 +69,6 @@ jobs:
       - name: Fetch the Electron binary
         run: pnpm --filter edge exec node node_modules/electron/install.js
 
-      - name: Build
-        run: pnpm nx run edge:build
-
       # Which certificate is present decides what this run produces. The
       # `secrets` context is NOT available in a step-level `if:`, so it is read
       # into an output here and every later step branches on THAT — referencing
@@ -85,6 +81,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
           APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          EDGE_FEED_S3_BUCKET: ${{ secrets.EDGE_FEED_S3_BUCKET }}
         run: |
           if [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_CERT_P12" ]; then
             echo "can_sign=true" >> "$GITHUB_OUTPUT"
@@ -97,6 +94,24 @@ jobs:
           else
             echo "can_notarize=false" >> "$GITHUB_OUTPUT"
           fi
+          # The update feed (T093): published only for a signed build, and
+          # only when the feed's bucket is configured.
+          if [ -n "$EDGE_FEED_S3_BUCKET" ]; then
+            echo "can_publish_feed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_publish_feed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # T093 (specs/20260914-090029-edge-desktop-parity): the ONE compile-time
+      # fact the in-app updater is gated on. `EDGE_SIGNED=true` only when this
+      # run can sign; an unsigned build has no updater and no updater UI
+      # (apps/edge/src/panel/updater.ts), because Squirrel.Mac refuses to
+      # replace an unsigned bundle. Built AFTER the signing check so the
+      # define is right for this run.
+      - name: Build
+        env:
+          EDGE_SIGNED: ${{ steps.signing.outputs.can_sign }}
+        run: pnpm nx run edge:build
 
       - name: Import signing certificates
         if: steps.signing.outputs.can_sign == 'true'
@@ -167,6 +182,38 @@ jobs:
           pkgutil --check-signature apps/edge/dist/pkg/LandfallEdge.pkg
           xcrun stapler validate apps/edge/dist/pkg/LandfallEdge.pkg
 
+      # The self-serve DMG, Squirrel's zip and electron-builder's
+      # `latest-mac.yml` (the generic feed's manifest; electron-builder.yml
+      # `publish`). Always an artifact; the feed itself only for a signed build.
+      - name: Upload the self-serve install and the update manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: landfall-edge-dmg
+          if-no-files-found: error
+          path: |
+            apps/edge/dist/package/*.dmg
+            apps/edge/dist/package/*.zip
+            apps/edge/dist/package/latest-mac.yml
+
+      # T093: publish to the update feed (`updateFeed` in build/edge-config.json,
+      # served from this bucket). Signed builds only — an unsigned build has no
+      # updater to read it, and a feed advertising an unsigned build to signed
+      # installs would fail every one of them at install time.
+      - name: Publish the update feed
+        if: steps.signing.outputs.can_sign == 'true' && steps.signing.outputs.can_publish_feed == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.EDGE_FEED_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.EDGE_FEED_AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.EDGE_FEED_AWS_REGION }}
+          EDGE_FEED_S3_BUCKET: ${{ secrets.EDGE_FEED_S3_BUCKET }}
+        run: |
+          cd apps/edge/dist/package
+          for f in *.dmg *.zip *.blockmap; do
+            [ -e "$f" ] && aws s3 cp "$f" "s3://$EDGE_FEED_S3_BUCKET/$f"
+          done
+          # The manifest LAST, so a client that reads it finds the files it names.
+          aws s3 cp latest-mac.yml "s3://$EDGE_FEED_S3_BUCKET/latest-mac.yml" --cache-control no-cache
+
       - name: Upload the package
         uses: actions/upload-artifact@v4
         with:
@@ -184,6 +231,8 @@ jobs:
             echo ""
             echo "- signed: ${{ steps.signing.outputs.can_sign }}"
             echo "- notarized: ${{ steps.signing.outputs.can_notarize }}"
+            echo "- in-app updater compiled in: ${{ steps.signing.outputs.can_sign }} (EDGE_SIGNED)"
+            echo "- update feed published: ${{ steps.signing.outputs.can_sign == 'true' && steps.signing.outputs.can_publish_feed == 'true' }}"
             if [ "${{ steps.signing.outputs.can_sign }}" != "true" ]; then
               echo ""
               echo "**This artifact is NOT deployable.** An MDM's"

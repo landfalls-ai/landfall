@@ -67,6 +67,9 @@ export type AgentContext = {
   narrative?: string;
   scope: AgentScope;
   widgetCatalog?: AgentWidgetCatalogEntry[];
+  /** The server's clock and the incident's opening time (ISO, UTC); live path only. */
+  now?: string;
+  openedAt?: string;
 };
 
 /** The read `query_metric` issues; `resource: '*'` is the discovery fallback. */
@@ -89,17 +92,28 @@ export type DiscoveryInput = {
 /** A raw provider response, returned to the model untouched; only a truthy `error` is inspected. */
 export type DataQueryResult = unknown;
 
-/** One narrated read attempt; the engine always carries the full triple. */
-export type NarrationEvent = {
-  kind: 'query' | 'query-failed' | 'denied';
-  source: string;
-  operation: string;
-  resource: string;
-  connection?: string;
-  account?: string;
-  params?: Record<string, unknown>;
-  error?: string;
-};
+/**
+ * One narrated read attempt (the engine always carries the full triple), or —
+ * specs/20260921-101054-war-room-chat-context (research.md R5) — one `step`:
+ * a short line of what the agent is about to do ("Querying core-api error
+ * rate"), which the host lands as an `agent.step` timeline event.
+ */
+export type NarrationEvent =
+  | {
+      kind: 'query' | 'query-failed' | 'denied';
+      source: string;
+      operation: string;
+      resource: string;
+      connection?: string;
+      account?: string;
+      params?: Record<string, unknown>;
+      error?: string;
+    }
+  | {
+      kind: 'step';
+      /** <= 200 chars; the host truncates anything longer. */
+      text: string;
+    };
 
 export type AgentFinding = {
   text: string;
@@ -132,6 +146,12 @@ export type AgentProposal = {
   description: string;
   dryRunPreview: string;
   status: 'proposed';
+  /** A quick, temporary action (the fast-fix lane); absent for the durable fix. */
+  temporary?: boolean;
+  /** Present with `temporary`: what the action affects while it is in place. */
+  blastRadius?: string;
+  /** Present with `temporary`: how to reverse it. */
+  undo?: string;
 };
 
 export type AgentTimeWindow = { lookback: string } | { from: string; to: string };
@@ -182,6 +202,14 @@ export type OrgMemoryLookup = {
     summary: string;
     confidence: string;
     sourceIncidentIds: string[];
+    /** specs/20261002-second-brain-learning-cycle (FR-026): how far a belief
+     * can be leaned on. `maturity` is seedling, growing, established or
+     * retired; `corroborations` is how many distinct incidents it rests on;
+     * `contested` is true when an active belief disputes it. Absent on an
+     * architecture-derived entry, which is not a belief. */
+    maturity?: string;
+    corroborations?: number;
+    contested?: boolean;
   }>;
 };
 

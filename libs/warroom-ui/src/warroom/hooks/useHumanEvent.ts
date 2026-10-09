@@ -16,7 +16,9 @@ export function useHumanEvent(
   slug: string,
   incident: string,
 ): {
-  run: (fn: HumanEventFn) => Promise<void>;
+  /** Resolves `true` once the event is appended, `false` when it was refused
+   * (the reason is in `error`). Never rejects. */
+  run: (fn: HumanEventFn) => Promise<boolean>;
   pending: boolean;
   error: string | null;
 } {
@@ -51,7 +53,7 @@ export function useHumanEvent(
     },
   });
   return {
-    run: (fn) => mutation.mutateAsync(fn).then(() => undefined, () => undefined),
+    run: (fn) => mutation.mutateAsync(fn).then(() => true, () => false),
     pending: mutation.isPending,
     error: mutation.error ? mutation.error.message : null,
   };

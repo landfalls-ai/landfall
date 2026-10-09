@@ -1,0 +1,116 @@
+{
+ "id": "v09-live-canvas-on-request",
+ "voice": "af_heart",
+ "note": "Playbook entry v09-live-canvas-on-request (held: release gates 1, 2 and 4 open, so this is a pre-release cut). Frames: 210 + 131 + 150 + 153 + 114 + (141 + 75) + 231 = 1205 (40.167 s). Each line is laid whole, one synthesis per line, at the entry's time; lines 1, 2, 3 and 5 sit on a later segment with a negative 'at' so the builder's need (at + file + 0.25 s) never lengthens the scene they start in. Fixed lengths use N/30 - 0.001 s so every scene lands on its frame count.",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/v09-hook.html",
+   "dur": 7.0,
+   "note": "Scene 1, hook, 0.0 to 7.0. Line 1 is laid on segment 1 at -6.8 (lands at 0.2 s)."
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:03:26.0",
+   "to": "10:03:28.8",
+   "crop": [340, 64, 976, 549],
+   "dur": 4.366,
+   "note": "Scene 2, ccview, 7.0 to 11.367: 2.8 s at 1x, then hold on 10:03:28.8 (131 frames).",
+   "vo": [
+    { "at": -6.8, "text": "In the channel it's screenshots pasted ten minutes ago, and every responder's agent reads its own dashboards.", "note": "line 1, lands at 0.2 s" }
+   ],
+   "overlays": [
+    { "type": "tag", "text": "A responder's own agent", "from": 0, "to": 3.3 },
+    { "type": "callout", "text": "Claude Code's cards", "x": 1556, "y": 200, "dir": "up", "ax": 210, "from": 0.5, "to": 4.366 }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:03:47.0",
+   "to": "10:03:48.3",
+   "crop": [330, 300, 1540, 866],
+   "dur": 4.999,
+   "note": "Scene 3, wall, 11.367 to 16.367: 1.3 s at 1x, then hold on 10:03:48.3 (150 frames). Line 2 laid at 7.25 s so the cut falls at file 4.117 s, in the energy dip between 'Code' and 'and' (minimum 4.13 s). The healthy-target card stuck on building is masked with the wall's own ground.",
+   "vo": [
+    { "at": -4.117, "text": "Each responder pins cards from their own agent, here Claude Code and Codex, onto one wall beside the room's live charts.", "note": "line 2, lands at 7.25 s" }
+   ],
+   "overlays": [
+    { "type": "mask", "x": 766, "y": 846, "w": 386, "h": 234, "color": "#0b0b0b" },
+    { "type": "callout", "text": "Edge owner's Claude Code", "x": 80, "y": 790, "dir": "down", "ax": 60, "from": 0.2, "to": 4.999 },
+    { "type": "callout", "text": "Origin owner's Codex", "x": 1170, "y": 76, "dir": "up", "ax": 40, "from": 1.0, "to": 4.999 },
+    { "type": "callout", "text": "Beacon: live chart", "x": 80, "y": 615, "dir": "up", "ax": 40, "from": 2.1, "to": 4.999 }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:03:46.6",
+   "to": "10:03:48.3",
+   "crop": [1990, 1130, 800, 450],
+   "dur": 5.099,
+   "note": "Scene 4, pins, 16.367 to 21.467: 1.7 s at 1x, then hold on 10:03:48.3 (153 frames). Finding text dimmed; the second account's handle masked with an 'origin owner' chip.",
+   "overlays": [
+    { "type": "mask", "x": 0, "y": 0, "w": 1920, "h": 600, "color": "rgba(0,17,65,0.65)" },
+    { "type": "mask", "x": 40, "y": 752, "w": 246, "h": 56, "color": "#3ddbd9" },
+    { "type": "mask", "x": 43, "y": 755, "w": 240, "h": 50, "color": "#001d6c" },
+    { "type": "text", "text": "origin owner", "x": 43, "y": 764, "width": 240, "align": "center", "size": 26, "color": "#d0e2ff" },
+    { "type": "callout", "text": "Pinned by people, from their own agents", "x": 1300, "y": 676, "dir": "down", "ax": 200, "from": 0.3, "to": 5.099 }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bp",
+   "from": "10:03:58.6",
+   "to": "10:04:02.2",
+   "crop": [330, 290, 1210, 680],
+   "dur": 3.799,
+   "note": "Scene 5, useit, 21.467 to 25.267: 3.6 s at 1x, then hold 0.2 s (114 frames). The layout flips at about 10:04:01.38 (2.78 s in); the callout leaves before it, since the flipped map card's dot and menu sit under it.",
+   "vo": [
+    { "at": -4.9, "text": "The room's timeline names who pinned each card, instead of a pasted screenshot.", "note": "line 3, lands at 16.567 s" },
+    { "at": 0.2, "text": "Share the layout, and each responder can adopt it.", "note": "line 4, lands at 21.667 s" }
+   ],
+   "overlays": [
+    { "type": "callout", "text": "The origin owner's screen", "x": 980, "y": 38, "dir": "none", "from": 0.2, "to": 2.75 }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:08:20.0",
+   "to": "10:10:49.4",
+   "speed": 32,
+   "crop": [1255, 1000, 595, 415],
+   "dur": 4.699,
+   "note": "Scene 6 part 1, chart at 32x, 25.267 to 29.967 (141 frames). Not 16:9: pillarboxed at 1548x1080. The automatic 32x speed tag sits in the right bar. The span ends at 10:10:49.4, not 50.0: at 150 s the 32x chain gave 140 frames for a 141-frame segment, so the last frame (29.933 s) rendered as empty ground; 149.4 s gives 140 sped frames plus a one-frame hold.",
+   "overlays": [
+    { "type": "callout", "text": "Fix applied outside Landfall at 10:07 UTC", "x": 1100, "y": 438, "dir": "down", "ax": 488, "from": 0.3, "to": 4.699 }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:11:31.5",
+   "to": "10:11:34.0",
+   "crop": [1255, 1000, 595, 415],
+   "dur": 2.5,
+   "note": "Scene 6 part 2, a straight cut on the same card, 1x, 29.967 to 32.467 (75 frames).",
+   "vo": [
+    { "at": -4.5, "text": "When a person applies the fix outside Landfall, every responder watches the recovery on the same wall.", "note": "line 5, lands at 25.467 s" }
+   ],
+   "overlays": [
+    { "type": "callout", "text": "Every region back near 0", "x": 1250, "y": 468, "dir": "down", "ax": 296, "from": 0.2, "to": 2.5 }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/v09-end.html",
+   "dur": 7.699,
+   "note": "Scene 7, end card, 32.467 to 40.167 (231 frames).",
+   "vo": [
+    { "at": 0.2, "text": "Landfall. The shared context layer for live incidents.", "note": "line 6, lands at 32.667 s" }
+   ]
+  }
+ ]
+}

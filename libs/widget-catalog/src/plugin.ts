@@ -16,7 +16,7 @@ import { validateWidgetData } from './validate';
  * from this table). `getMetricStatistics` is the operation every scope advertises and
  * was the old table's implicit default for a type it did not list.
  */
-export type CodegenOp = 'getMetricData' | 'getMetricStatistics' | 'filterLogEvents';
+export type CodegenOp = 'getMetricData' | 'getMetricStatistics' | 'filterLogEvents' | 'lookupEvents';
 
 export interface WidgetCatalogOptions {
   /** The widget re-queries against the canvas time window. */
@@ -29,6 +29,14 @@ export interface WidgetCatalogOptions {
   queryBacked: boolean;
   /** Can be posted as data only (edge agents, status widgets). */
   dataOnly: boolean;
+  /**
+   * The widget is built by Landfall from its OWN records rather than from a signed
+   * telemetry query (feature 20260921-140000, research R5a). Such a request names a
+   * SUBJECT (`request.subject.entityKey`) instead of a source/operation/resource, and
+   * `mapWidgetRequest` takes a separate branch for it. Absent means query-backed or
+   * data-only in the ordinary way.
+   */
+  built?: 'platform';
 }
 
 export interface WidgetCatalogEntry {
@@ -177,6 +185,12 @@ export function renderWidgetTypeTableModule(registry: WidgetTypeRegistry = defau
   const table = widgetTypeTable(registry);
   const ops = codegenOpTable(registry);
   const queryBacked = Object.values(table).filter((e) => e.queryBacked).map((e) => e.type);
+  // 20260921-140000: types Landfall builds from its OWN records. The agent may ask for
+  // one by naming a subject instead of a query, so the ESM engine needs the list too.
+  const platformBuilt = registry
+    .plugins()
+    .filter((p) => p.entry.options.built === 'platform')
+    .map((p) => p.type);
   const rows = Object.values(table)
     .map((e) => `  ${e.type}: Object.freeze(${JSON.stringify(e)}),`)
     .join('\n');
@@ -198,14 +212,14 @@ export function renderWidgetTypeTableModule(registry: WidgetTypeRegistry = defau
     '// `OP_FOR`. CommonJS on purpose: Node ESM, webpack and ts-jest can all load it.',
     "'use strict';",
     '',
-    '/** @typedef {{ type: string; op: "getMetricData" | "getMetricStatistics" | "filterLogEvents" | null; queryBacked: boolean; dataOnly: boolean }} WidgetTypeTableEntry */',
+    '/** @typedef {{ type: string; op: "getMetricData" | "getMetricStatistics" | "filterLogEvents" | "lookupEvents" | null; queryBacked: boolean; dataOnly: boolean }} WidgetTypeTableEntry */',
     '',
     '/** Every widget type, in catalog order. @type {Readonly<Record<string, Readonly<WidgetTypeTableEntry>>>} */',
     'const WIDGET_TYPE_TABLE = Object.freeze({',
     rows,
     '});',
     '',
-    '/** The default read per buildable type (codegen.mjs `OP_FOR`). @type {Readonly<Record<string, "getMetricData" | "getMetricStatistics" | "filterLogEvents">>} */',
+    '/** The default read per buildable type (codegen.mjs `OP_FOR`). @type {Readonly<Record<string, "getMetricData" | "getMetricStatistics" | "filterLogEvents" | "lookupEvents">>} */',
     'const OP_FOR = Object.freeze({',
     opRows,
     '});',
@@ -213,9 +227,13 @@ export function renderWidgetTypeTableModule(registry: WidgetTypeRegistry = defau
     '/** The types an agent may build from a query (tools.mjs `FALLBACK_WIDGET_TYPES`). @type {readonly string[]} */',
     `const QUERY_BACKED_WIDGET_TYPES = Object.freeze(${JSON.stringify(queryBacked)});`,
     '',
+    '/** Types Landfall builds from its own records; requested with a subject, not a query. @type {readonly string[]} */',
+    `const PLATFORM_BUILT_WIDGET_TYPES = Object.freeze(${JSON.stringify(platformBuilt)});`,
+    '',
     'exports.WIDGET_TYPE_TABLE = WIDGET_TYPE_TABLE;',
     'exports.OP_FOR = OP_FOR;',
     'exports.QUERY_BACKED_WIDGET_TYPES = QUERY_BACKED_WIDGET_TYPES;',
+    'exports.PLATFORM_BUILT_WIDGET_TYPES = PLATFORM_BUILT_WIDGET_TYPES;',
     '',
   ].join('\n');
 }

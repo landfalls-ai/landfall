@@ -29,6 +29,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
+import { syntheticIncidentIds } from '../incidents/incident-events';
 import {
   projectActivitySummary,
   projectPresence,
@@ -39,9 +40,23 @@ import { projectTracks } from '@landfall/dual-track';
 import { dueHandoffWarning, joinStates, projectRoster, projectScheduleResolution, type OnCallResponder } from '@landfall/oncall';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
 import {
+  BRAIN_FOLDERS,
+  BRAIN_INDEX_PREVIEW,
+  BRAIN_LINKS_MAX,
+  BRAIN_LISTING_MAX_BYTES,
+  BRAIN_ROW_TITLE_CHARS,
   buildManagerBrief,
   pendingDecisionsNote,
   type AcknowledgementView,
+  type BrainChangesView,
+  type BrainFolderView,
+  type BrainIndexRequest,
+  type BrainIndexView,
+  type BrainPageMiss,
+  type BrainPageRow,
+  type BrainPageView,
+  type BrainReadWindow,
+  type BrainSearchView,
   type BriefCoverage,
   type BriefOnCallSchedule,
   type ClaimLike,
@@ -55,6 +70,7 @@ import {
   type IncidentQuery,
   type IncidentReader,
   type IncidentStatusView,
+  type IncidentCanvasView,
   type InvestigationSummaryView,
   type ManagerBriefView,
   type MemoryMatchView,
@@ -84,14 +100,56 @@ import {
   CLOSED_LIST_LIMIT,
   NOTHING_ON_RECORD_MESSAGE,
 } from '@landfall/mcp-gateway';
+import { projectWidgets, pinnedWidgetSeqs, needsResolution } from '@landfall/widget-catalog';
+import { recentChanges, searchVault } from '@landfall/brain-vault';
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+/** A page title as a listing row carries it: whole, or cut with three dots when very long. */
+function clipTitle(title: string): string {
+  const chars = Array.from(title);
+  return chars.length > BRAIN_ROW_TITLE_CHARS ? `${chars.slice(0, BRAIN_ROW_TITLE_CHARS - 3).join('').trimEnd()}...` : title;
+}
+
+/** The most characters of a quoted block `brain_read` repeats under `anchor`. */
+const ANCHOR_BLOCK_CHARS = 2_000;
+
+/**
+ * Where a link's fragment points on a page. `^ev-5` names a block: the id
+ * stands on a line of its own under the quote it closes, so the quote is the
+ * run of `>` lines just above it. Anything else names a heading by its text.
+ */
+function anchorOf(text: string, fragment: string): { id: string; found: boolean; offset?: number; block?: string } {
+  const lines = text.split('\n');
+  const offsetOf = (index: number): number => lines.slice(0, index).reduce((n, line) => n + line.length + 1, 0);
+  if (fragment.startsWith('^')) {
+    const at = lines.indexOf(fragment);
+    if (at < 0) return { id: fragment, found: false };
+    let last = at - 1;
+    while (last >= 0 && lines[last].trim() === '') last -= 1;
+    let first = last;
+    while (first > 0 && lines[first - 1].startsWith('>')) first -= 1;
+    if (last < 0 || !lines[last].startsWith('>')) return { id: fragment, found: true, offset: offsetOf(at) };
+    const block = lines.slice(first, last + 1).join('\n');
+    return { id: fragment, found: true, offset: offsetOf(first), block: block.length > ANCHOR_BLOCK_CHARS ? `${block.slice(0, ANCHOR_BLOCK_CHARS - 3)}...` : block };
+  }
+  const wanted = fragment.trim().toLowerCase();
+  const at = lines.findIndex((line) => /^#{1,6}\s/.test(line) && line.replace(/^#{1,6}\s+/, '').trim().toLowerCase() === wanted);
+  return at < 0 ? { id: fragment, found: false } : { id: fragment, found: true, offset: offsetOf(at) };
+}
+import { DashboardsService } from '../dashboards/dashboards.service';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
 import { agentVisible, excludeBookkeeping, type SeqRow } from '../vetting/context-filter';
 import { ContextPullService } from '../edge/context-pull.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { MemoryVaultService, pageOf } from '../org-memory/memory-vault.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
-import { SignalsService } from '../signals/signals.service';
+import { SignalsService, catalogServes } from '../signals/signals.service';
+import { listableProposal } from '../diagnosis/beacon-suggestions';
 
 /** The bounded timeline window one request may consider (FR-026). */
 export const TIMELINE_WINDOW = 500;
@@ -106,6 +164,15 @@ export const CLOSED_OVERFETCH = 10 * CLOSED_LIST_LIMIT;
 const FINDING_TYPES = new Set(['agent.finding', 'edge.finding']);
 const HYPOTHESIS_TYPE = 'agent.hypothesis.raised';
 const PROPOSAL_TYPES = new Set(['agent.remediation.proposed', 'edge.action.proposed']);
+/**
+ * How many cards one MCP App renders. The war-room canvas has no cap because it is a
+ * scrolling wall the responder owns; a panel inside somebody else's chat window is not,
+ * and every other widget surface in this repository carries a bound. The view reports
+ * the true total alongside, so a truncated canvas says so rather than implying it is
+ * whole.
+ */
+const MCP_CANVAS_WIDGETS = 24;
+
 /** The one event this connector ever appends (data-model §9). */
 export const ACK_EVENT_TYPE = 'incident.manager.acknowledged';
 
@@ -126,6 +193,11 @@ export class McpIncidentReader implements IncidentReader {
     // signals facade the war room and every edge agent read through. Exported
     // by `SignalsModule`, which `McpGatewayModule` now imports.
     private readonly signals: SignalsService,
+    // specs/20261002-second-brain-vault: the second brain rendered as a vault.
+    // Exported by `OrgMemoryModule`, which this module already imports. The
+    // same service the Wiki view and the download read, asked here for the
+    // rendering with internal ids omitted.
+    private readonly vault: MemoryVaultService,
   ) {}
 
   /**
@@ -163,15 +235,25 @@ export class McpIncidentReader implements IncidentReader {
   // Listing and resolution
   // -------------------------------------------------------------------------
 
+  /**
+   * The organization's ongoing incidents. A demo room (the first-run guided demo,
+   * or a Demo sandbox run) is NOT one of them: someone asking "what is on fire?"
+   * from a phone must never be told a simulated outage is. The one exception is a
+   * connection scoped to that very room (a member's agent that joined the demo),
+   * which sees its own room, titled as a demo.
+   */
   async listOngoing(scope: SessionScope): Promise<OngoingIncidentView[]> {
-    const rows = await this.query(scope, { status: { not: null } }, LOOKUP_LIMIT);
+    const rows = (await this.query(scope, { status: { not: null } }, LOOKUP_LIMIT))
+      .filter((r) => lifecycleOf(r.status) === 'ongoing')
+      .filter((r) => this.visible(scope, r.id));
+    const demo = await this.demoRooms(scope, rows.map((r) => r.id));
+    const ownRoom = typeof scope.incidentScope === 'string' ? undefined : scope.incidentScope.incidentId;
     const now = new Date().toISOString();
     return rows
-      .filter((r) => lifecycleOf(r.status) === 'ongoing')
-      .filter((r) => this.visible(scope, r.id))
+      .filter((r) => !demo.has(r.id) || r.id === ownRoom)
       .map((r) => ({
         incident: formatIncidentDisplayId(scope.orgName, r.number),
-        title: r.title ?? 'Untitled incident',
+        title: demo.has(r.id) ? `Demo (simulated, not a real incident): ${r.title ?? 'Untitled'}` : (r.title ?? 'Untitled incident'),
         lifecycle: 'ongoing' as const,
         ...(r.severity ? { severity: r.severity } : {}),
         startedAt: r.createdAt.toISOString(),
@@ -316,6 +398,12 @@ export class McpIncidentReader implements IncidentReader {
   }
 
   /** An incident-scoped connection sees exactly one incident (FR-033). */
+  /** Which of these incidents are demo rooms: the one shared predicate, one bounded read. Fails closed to "none are" only on an empty list. */
+  private async demoRooms(scope: SessionScope, incidentIds: string[]): Promise<Set<string>> {
+    if (incidentIds.length === 0) return new Set();
+    return withTenant(this.prisma, scope.tenantId, (tx) => syntheticIncidentIds(tx, scope.tenantId, incidentIds));
+  }
+
   private visible(scope: SessionScope, incidentId: string): boolean {
     return typeof scope.incidentScope === 'string' || scope.incidentScope.incidentId === incidentId;
   }
@@ -323,6 +411,90 @@ export class McpIncidentReader implements IncidentReader {
   // -------------------------------------------------------------------------
   // Per-incident reads — each takes ONE bounded timeline read
   // -------------------------------------------------------------------------
+
+
+  /**
+   * The incident's canvas: the same cards the war room renders
+   * (feature 20260921-160000, for the MCP App).
+   *
+   * **The fold alone is not enough, and getting this wrong renders empty charts.**
+   * A query-backed widget carries no data on the timeline at all — the timeline holds
+   * its module and its provenance, and the data is re-executed on demand. So this
+   * derives the widget id set from the fold and then DELEGATES execution to the same
+   * batch the war-room canvas uses.
+   *
+   * That delegation is also what keeps the product's per-viewer guarantee intact.
+   * The batch resolves each widget through the credential wall as the caller, so a
+   * responder who is not entitled to a source sees exactly what they would see in the
+   * war room. Serving the timeline's last-written data instead would have been a
+   * security regression dressed up as a simplification.
+   *
+   * Pins are folded too: a canvas that ignored them would be a different canvas from
+   * the one the war room shows, which would quietly contradict this feature's own
+   * promise to show the same cards.
+   */
+  /** Lazily, through the module ref, exactly as this reader resolves its other
+   *  cross-module collaborator — the dashboards module is not a constructor
+   *  dependency of the connector and must not become one. */
+  private dashboards(): DashboardsService {
+    return this.moduleRef.get(DashboardsService, { strict: false });
+  }
+
+  async canvas(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentCanvasView> {
+    const tl = await this.timeline(scope, incident);
+    const events = tl.raw.map((e) => ({
+      seq: typeof e.seq === 'number' ? e.seq : undefined,
+      type: String(e.type),
+      payload: (e.payload ?? {}) as Record<string, unknown>,
+    }));
+
+    const projected = projectWidgets(events).filter((w) => w.status !== 'failed');
+    const pinned = pinnedWidgetSeqs(events);
+
+    // Cards whose data is already on the timeline (data-only and platform-built ones)
+    // are complete as folded. The rest must be resolved.
+    const toResolve = projected.filter(needsResolution).map((w) => w.widgetId);
+    const resolved = new Map<string, Record<string, unknown> | null>();
+    if (toResolve.length) {
+      try {
+        const batch = await this.dashboards().getWidgetsData(
+          scope.slug,
+          incident.incidentId,
+          toResolve.slice(0, MCP_CANVAS_WIDGETS),
+          scope.sub,
+        );
+        for (const [id, w] of Object.entries(batch.widgets ?? {})) {
+          const rec = w as { data?: Record<string, unknown> | null } | undefined;
+          resolved.set(id, rec?.data ?? null);
+        }
+      } catch (err) {
+        // An unresolvable batch is not a failed read: the cards that DO have timeline
+        // data are still worth showing, and a card with no data says so on its face.
+        this.logger.warn(`mcp canvas: widget data unavailable for ${incident.ref.displayId}: ${String(err)}`);
+      }
+    }
+
+    const widgets = projected.slice(0, MCP_CANVAS_WIDGETS).map((w) => ({
+      id: w.widgetId,
+      type: w.type,
+      title: w.title,
+      status: w.status,
+      data: needsResolution(w) ? (resolved.get(w.widgetId) ?? null) : (w.data ?? null),
+      ...(w.entity ? { entity: w.entity } : {}),
+      ...(w.window ? { window: w.window } : {}),
+      ...(w.fetchedAt ? { fetchedAt: w.fetchedAt } : {}),
+    }));
+
+    // No deep link: see `IncidentCanvasView`. Building one needs the incident's raw
+    // id, which this connector's identity guardrail drops from every result by name.
+    return {
+      incident: incident.ref.displayId,
+      title: incident.ref.title,
+      widgets,
+      pinnedCount: pinned.size,
+      totalWidgets: projected.length,
+    };
+  }
 
   async status(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentStatusView> {
     const tl = await this.timeline(scope, incident);
@@ -349,7 +521,7 @@ export class McpIncidentReader implements IncidentReader {
     // this connector may see — a gated finding must not show up as a count.
     const gate = await this.admission.effectiveGate(scope.slug);
     const visible = this.visibleTo(scope, tl.events, gate);
-    const derived = deriveInvestigation(visible);
+    const derived = deriveInvestigation(visible, tl.events);
     const whosDoingWhat = projectActivitySummary(toEdgeEvents(visible), Date.now()).map((i) => ({
       who: i.displayName || 'Investigator',
       kind: (i.kind ?? 'agent') as ParticipantKind,
@@ -393,7 +565,7 @@ export class McpIncidentReader implements IncidentReader {
     const gate = await this.admission.effectiveGate(scope.slug);
     const visible = this.visibleTo(scope, tl.events, gate);
     const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, visible);
-    const derived = deriveInvestigation(visible);
+    const derived = deriveInvestigation(visible, tl.events);
     await this.recordConnectorPull(scope, incident, tl.raw, gate.gateEnabled);
 
     const live = visible.filter((e) => !quarantinedSeqs.has(e.seq ?? -1));
@@ -455,6 +627,7 @@ export class McpIncidentReader implements IncidentReader {
 
     const tracks = projectTracks(tl.events as never, incident.lifecycle === 'ongoing');
     const proposals = [tracks.fast, tracks.mitigation].filter((p) => p.kind !== 'none');
+    const agentSuggestions = agentSuggestionCounts(tl.events);
 
     // What is waiting on THIS manager (story #203 / task #252). Folded over the
     // one timeline read this request already made, with the SAME gate and
@@ -506,9 +679,12 @@ export class McpIncidentReader implements IncidentReader {
         quarantinedSeqs,
         verifiedSeqs: verifiedSeqsOf(tl.events),
       },
+      // 2026-09-28: a responder's agent suggestion can be recorded as applied
+      // outside Landfall too, so it counts beside Beacon's two lanes.
       remediation: {
-        proposedCount: proposals.filter((p) => p.status === 'proposed').length,
-        appliedExternallyCount: proposals.filter((p) => p.status === 'applied-externally').length,
+        proposedCount: proposals.filter((p) => p.status === 'proposed').length + agentSuggestions.open,
+        appliedExternallyCount:
+          proposals.filter((p) => p.status === 'applied-externally').length + agentSuggestions.applied,
       },
       // The gated rows are dropped first (D1): `ownershipOf` renders each
       // participant's latest activity verbatim, so it reads the visible
@@ -599,6 +775,149 @@ export class McpIncidentReader implements IncidentReader {
   }
 
   // -------------------------------------------------------------------------
+  // The second brain as a vault (specs/20261002-second-brain-vault,
+  // contracts/vault.md section 4)
+  // -------------------------------------------------------------------------
+  //
+  // Four reads over ONE rendering of the organization's brain, the rendering
+  // a member downloads, made with `ids: 'omit'`: no page carries an internal
+  // id, and an identifier a quoted finding happened to contain is masked
+  // before the page is named. So what leaves here passes the dispatcher's
+  // no-raw-identifier assertion as it is; nothing is masked on the way out.
+  //
+  // The dispatcher has already refused an incident-scoped grant and validated
+  // the arguments. A page is named by its path; `entryId` and `incidentId`,
+  // which the member route returns, are never asked for here.
+
+  private brainSnapshot(scope: SessionScope) {
+    return this.vault.vault(scope.slug, scope.tenantId, { ids: 'omit' });
+  }
+
+  /**
+   * The index, bounded. With no folder: the top-level pages, and for each
+   * folder its count and its first pages, so the answer is about the same
+   * size for a brain of five lessons and one of five thousand. With a
+   * folder: one part of it, never more rows than fit the byte limit, with
+   * the offset of the next part. Redirect pages and the settings file are
+   * not listed, as `index.md` does not list them.
+   */
+  async brainIndex(scope: SessionScope, request: BrainIndexRequest): Promise<BrainIndexView | BrainFolderView> {
+    const snapshot = await this.brainSnapshot(scope);
+    const listed = snapshot.files.filter((f) => f.kind !== 'redirect' && f.kind !== 'config');
+    const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.indexOf('/')) : '');
+    const row = (f: (typeof listed)[number]): BrainPageRow => ({ path: f.path, title: clipTitle(f.title), kind: f.kind, summary: f.summary });
+    let room = BRAIN_LISTING_MAX_BYTES;
+    /** Rows while they fit what is left of the byte limit. `atLeastOne`: a part is never empty when the folder is not. */
+    const take = (files: readonly (typeof listed)[number][], atLeastOne: boolean): BrainPageRow[] => {
+      const out: BrainPageRow[] = [];
+      for (const f of files) {
+        const next = row(f);
+        const size = Buffer.byteLength(JSON.stringify(next), 'utf8') + 1;
+        if (size > room && !(atLeastOne && out.length === 0)) break;
+        room -= size;
+        out.push(next);
+      }
+      return out;
+    };
+
+    if (request.folder) {
+      const inFolder = listed.filter((f) => folderOf(f.path) === request.folder);
+      const pages = take(inFolder.slice(request.offset, request.offset + request.limit), true);
+      const end = request.offset + pages.length;
+      const nextOffset = end < inFolder.length && pages.length > 0 ? end : null;
+      return {
+        generatedAt: snapshot.generatedAt,
+        folder: request.folder,
+        count: inFolder.length,
+        offset: request.offset,
+        pages,
+        nextOffset,
+        next: nextOffset === null ? null : `Call brain_index with folder "${request.folder}" and offset ${nextOffset} for the next part.`,
+      };
+    }
+
+    const top = take(listed.filter((f) => folderOf(f.path) === ''), false);
+    const folders = BRAIN_FOLDERS.map((folder) => {
+      const inFolder = listed.filter((f) => folderOf(f.path) === folder);
+      const pages = take(inFolder.slice(0, BRAIN_INDEX_PREVIEW), false);
+      return { folder, count: inFolder.length, pages, more: inFolder.length - pages.length };
+    });
+    return {
+      generatedAt: snapshot.generatedAt,
+      total: listed.length,
+      top,
+      folders,
+      next: 'This is an overview. To list a whole folder call brain_index with folder set to its name, and when a result carries nextOffset pass it as offset for the next part. To find a page by words call brain_search.',
+    };
+  }
+
+  async brainSearch(scope: SessionScope, query: string, limit: number): Promise<BrainSearchView> {
+    const snapshot = await this.brainSnapshot(scope);
+    return { results: searchVault(snapshot.files, query, limit) };
+  }
+
+  /**
+   * One page, bounded. The text comes a part at a time: at most
+   * `window.maxChars` characters from `window.offset`, cut at a line end
+   * where there is one, with the offset of the next part. `log.md` of a
+   * large brain is hundreds of kilobytes and no client takes that in one
+   * answer. The link lists are bounded too (`index.md` links to every page).
+   *
+   * The path may carry the fragment of a wiki link (`...#^ev-5`). A file
+   * name never holds `#`, so when the whole string names no page, what
+   * follows the first `#` is taken off and reported as `anchor`.
+   */
+  async brainRead(scope: SessionScope, path: string, window: BrainReadWindow): Promise<BrainPageView | BrainPageMiss> {
+    const snapshot = await this.brainSnapshot(scope);
+    let page = pageOf(snapshot, path, { withIds: false });
+    let fragment = '';
+    const hash = path.indexOf('#');
+    if ('found' in page && hash > 0) {
+      // An earlier title may itself hold a `#`, which is why the whole string was tried first.
+      page = pageOf(snapshot, path.slice(0, hash).trim(), { withIds: false });
+      fragment = path.slice(hash + 1).trim();
+    }
+    if ('found' in page) return { found: false, nearest: page.nearest };
+
+    const text = page.raw;
+    const offset = Math.min(window.offset, text.length);
+    let end = Math.min(text.length, offset + window.maxChars);
+    if (end < text.length) {
+      const lineEnd = text.lastIndexOf('\n', end - 1);
+      if (lineEnd >= offset) end = lineEnd + 1;
+      // No line end in the part: at least do not cut a character in two.
+      else if (end - 1 > offset && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
+    }
+    const nextOffset = end < text.length ? end : null;
+    const anchor = fragment ? anchorOf(text, fragment) : undefined;
+    const ref = (p: { path: string; title: string }): { path: string; title: string } => ({ path: p.path, title: clipTitle(p.title) });
+    return {
+      path: page.path,
+      title: page.title,
+      kind: page.kind,
+      // The file as the download holds it, properties included: a client
+      // reads a lesson's maturity and its incidents from the same text a
+      // person does.
+      markdown: text.slice(offset, end),
+      offset,
+      totalChars: text.length,
+      truncated: nextOffset !== null,
+      nextOffset,
+      next: nextOffset === null ? null : `This is a part of the page. Call brain_read with the same path and offset ${nextOffset} for the next part.`,
+      outgoing: page.outgoing.slice(0, BRAIN_LINKS_MAX).map(ref),
+      outgoingTotal: page.outgoing.length,
+      backlinks: page.backlinks.slice(0, BRAIN_LINKS_MAX).map(ref),
+      backlinksTotal: page.backlinks.length,
+      ...(anchor ? { anchor } : {}),
+    };
+  }
+
+  async brainRecentChanges(scope: SessionScope, limit: number): Promise<BrainChangesView> {
+    const snapshot = await this.brainSnapshot(scope);
+    return { changes: recentChanges(snapshot.files, limit) };
+  }
+
+  // -------------------------------------------------------------------------
   // Signals (20260906-204144-data-source-sdk, T027; research R4)
   // -------------------------------------------------------------------------
 
@@ -611,12 +930,14 @@ export class McpIncidentReader implements IncidentReader {
 
   /**
    * The incident-scoped catalog. The dispatcher has already pinned `incident`
-   * to the session's own and required it to be ongoing, so this is the plain
-   * per-organization listing (`SignalsService.listPlugins`): one entry per
-   * connected source with its `kinds` and advertised operations.
+   * to the session's own and required it to be ongoing, so this is the
+   * organization's listing narrowed to the sources the room attached, the
+   * same catalog an Edge or CLI agent gets from `GET …/incidents/:id/plugins`
+   * (`SignalsService.incidentCatalog`): one entry per connected source with
+   * its `kinds` and advertised operations.
    */
-  async signalCatalog(scope: SessionScope, _incident: ResolvedIncident): Promise<SignalCatalogView> {
-    const plugins = await this.signals.listPlugins(scope.tenantId);
+  async signalCatalog(scope: SessionScope, incident: ResolvedIncident): Promise<SignalCatalogView> {
+    const plugins = await this.signals.incidentCatalog(scope.tenantId, incident.incidentId);
     return {
       sources: plugins.map((p) => ({
         source: p.source,
@@ -639,12 +960,15 @@ export class McpIncidentReader implements IncidentReader {
   /**
    * One proxied read, refused BEFORE any provider is touched when the catalog
    * does not advertise `operation` for `source` (the same guard the
-   * investigator agent applies to its own tool calls): the refusal is
-   * recorded through `SignalsService.recordDenied` so it lands beside every
-   * other denied proxied call, and the caller gets a `SignalQueryRefusal`.
-   * An advertised operation goes through `SignalsService.invoke`, which
-   * audits the call under `mcp-grant:<grantId>` with the human as metadata,
-   * and returns the provider's envelope verbatim, `partial` included.
+   * investigator agent applies to its own tool calls), or when `source` is
+   * connected but outside the sources the room attached (the same check the
+   * incident-scoped invoke route makes, `SignalsService.checkIncidentRead`):
+   * the refusal is recorded through `SignalsService.recordDenied` so it lands
+   * beside every other denied proxied call, and the caller gets a
+   * `SignalQueryRefusal`. An advertised, in-scope operation goes through
+   * `SignalsService.invoke`, which audits the call under `mcp-grant:<grantId>`
+   * with the human as metadata, and returns the provider's envelope verbatim,
+   * `partial` included.
    */
   async querySignals(
     scope: SessionScope,
@@ -654,15 +978,31 @@ export class McpIncidentReader implements IncidentReader {
     const ctx = { tenantId: scope.tenantId, actorId: scope.sub };
     const params = args.params ?? {};
     const attribution = this.signalsAttribution(scope);
-    const catalog = await this.signals.listPlugins(scope.tenantId);
-    const entries = catalog.filter(
-      (p) => p.source === args.source && (!args.connection || p.connectionId === args.connection),
-    );
-    const refuse = async (reason: SignalQueryRefusal['reason']): Promise<SignalQueryRefusal> => {
+    const refuse = async (reason: SignalQueryRefusal['reason'], detail?: string): Promise<SignalQueryRefusal> => {
       await this.signals.recordDenied(ctx, args.source, args.operation, params, reason, incident.incidentId, attribution);
-      return { refused: true, reason };
+      return { refused: true, reason, ...(detail ? { detail } : {}) };
     };
-    if (entries.length === 0) return refuse('unknown-source');
+    // The room's own listing: a demo room's agent can query its sandbox connection
+    // and nothing else; every other incident gets the organization's listing.
+    // specs/20261003-020000-k8s-cluster-agent (S8): a cluster that is not part of this
+    // investigation is absent from the catalog below, which would read as "unknown source".
+    // Say what is actually true first: it is connected, and not involved here.
+    if (this.signals.requiresInvolvement(args.source)) {
+      const involved = await this.signals.checkIncidentRead(ctx, incident.incidentId, args.source, args.connection);
+      if (!involved.allowed) return refuse(involved.code, involved.reason);
+    }
+    const catalog = await this.signals.listPlugins(scope.tenantId, incident.incidentId);
+    // Not connected at all: say so before talking about the room's scope,
+    // which would otherwise suggest attaching a source nobody can attach. The
+    // invoke route asks the same `catalogServes` and lets such a read reach
+    // the credential resolver's own "not connected" refusal instead.
+    if (!catalogServes(catalog, args.source, args.connection)) {
+      return refuse('unknown-source');
+    }
+    const scoped = await this.signals.checkIncidentRead(ctx, incident.incidentId, args.source, args.connection, catalog);
+    if (!scoped.allowed) return refuse(scoped.code, scoped.reason);
+    const connection = scoped.connectionId;
+    const entries = catalog.filter((p) => p.source === args.source && (!connection || p.connectionId === connection));
     if (!entries.some((p) => p.operations.some((o) => o.operation === args.operation))) {
       return refuse('unknown-operation');
     }
@@ -672,7 +1012,7 @@ export class McpIncidentReader implements IncidentReader {
       params,
       {
         ...ctx,
-        ...(args.connection ? { connectionId: args.connection } : {}),
+        ...(connection ? { connectionId: connection } : {}),
         ...(args.account ? { accountId: args.account } : {}),
       },
       incident.incidentId,
@@ -988,6 +1328,26 @@ function toEdgeEvents(events: TimelineEventDto[]): EdgeTimelineEvent[] {
   }));
 }
 
+/**
+ * 2026-09-28: suggestions from responders' own coding agents
+ * (`edge.action.proposed`), split into still open and recorded as applied
+ * outside Landfall (a `remediation.applied-externally` naming the suggestion's
+ * seq). Beacon's lanes are counted from the dual-track projection instead.
+ */
+export function agentSuggestionCounts(events: readonly TimelineEventDto[]): { open: number; applied: number } {
+  const seqs = new Set<number>();
+  for (const e of events) {
+    if (e.type === 'edge.action.proposed' && typeof e.seq === 'number') seqs.add(e.seq);
+  }
+  const applied = new Set<number>();
+  for (const e of events) {
+    if (e.type !== 'remediation.applied-externally') continue;
+    const src = payloadOf(e)['sourceSeq'];
+    if (typeof src === 'number' && seqs.has(src)) applied.add(src);
+  }
+  return { open: seqs.size - applied.size, applied: applied.size };
+}
+
 /** Claims the PLATFORM re-resolved successfully (`claim.verified`, succeeded). */
 function verifiedSeqsOf(events: TimelineEventDto[]): Set<number> {
   const out = new Set<number>();
@@ -1032,12 +1392,24 @@ interface DerivedInvestigation {
   proposals: Array<{ description: string; proposedBy: string }>;
 }
 
-function deriveInvestigation(tl: TimelineEventDto[]): DerivedInvestigation {
+/**
+ * `tl` is what this reader may see; `all` is the timeline Beacon's suggestions
+ * are judged on (beacon-suggestions.ts), which needs Beacon's reads and
+ * hypotheses whether or not the filter kept them. 2026-09-29: a suggested fix
+ * is another investigator's `edge.action.proposed`, or one of Beacon's that
+ * rests on evidence it read and on a hypothesis this reader can see. Every
+ * `agent.remediation.proposed` used to be listed, so a fix the remediation
+ * lanes refused still read here as the Diagnosis Agent's suggestion. Judged
+ * within the reader's window (`TIMELINE_WINDOW`): a Beacon suggestion whose
+ * supporting read fell out of the window is left out, never guessed at.
+ */
+function deriveInvestigation(tl: TimelineEventDto[], all: TimelineEventDto[] = tl): DerivedInvestigation {
   const findings = tl.filter((e) => FINDING_TYPES.has(e.type ?? ''));
   const hyp = [...tl].reverse().find((e) => e.type === HYPOTHESIS_TYPE);
   const hypothesis = hyp ? String(payloadOf(hyp)['statement'] ?? '') : '';
+  const listable = listableProposal(all, tl);
   const proposals = tl
-    .filter((e) => PROPOSAL_TYPES.has(e.type ?? ''))
+    .filter((e) => PROPOSAL_TYPES.has(e.type ?? '') && listable(e))
     .map((e) => ({
       description: String(payloadOf(e)['description'] ?? ''),
       proposedBy: whoOf(e),

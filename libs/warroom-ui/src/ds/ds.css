@@ -243,6 +243,74 @@ button.ds-chip:hover {
   margin-right: 5px;
 }
 
+/* ---- Page header + body (2026-09-21 layout alignment) ----
+   The one top bar every in-shell page uses: dashboard tabs, Your settings,
+   Security, and (by sharing the same tokens) the war room's `.wr-header`.
+   Title left, optional meta beside it, actions pinned right. Fixed height so
+   the bar's baseline is at the same y on every page; sticky so the title and
+   the primary action stay in reach while the body scrolls. */
+.ds-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--page-header-h);
+  padding: 0 var(--page-pad-x);
+  background: var(--sf);
+  border-bottom: 1px solid var(--hair);
+}
+.ds-page-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.2;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ds-page-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--t3);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ds-page-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+/* The page's scrolling body: fluid width, one gutter. */
+.ds-page-body {
+  padding: var(--page-pad-y) var(--page-pad-x) calc(var(--page-pad-y) + 12px);
+  min-width: 0;
+}
+/* Content-level page titles (the h1 inside a document or a branded page
+   head), one size everywhere: 26px. The bar title above stays 16px — it says
+   where you are; this says what you are reading. */
+.ds-content-title,
+.ds-figurehead h1 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+@media (max-width: 720px) {
+  :root {
+    --page-pad-x: 16px;
+    --page-pad-y: 16px;
+  }
+}
+
 /* ---- Branded page head (figure + text) ----
    Ported from the docs site's `.docs-hero` (apps/docs/src/ds/base.css:281-306)
    — same shape, same `image-rendering: pixelated`, same column-reverse
@@ -544,4 +612,175 @@ button.ds-chip:hover {
 .ds-backbtn:hover {
   color: var(--t1);
   border-color: var(--ac);
+}
+
+/* ---- Menu (feature 20260921-092354, research R1 / R12) ---- */
+.ds-menu-root {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.ds-menu-trigger {
+  font: inherit;
+  color: var(--t3);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0 6px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.ds-menu-trigger:hover,
+.ds-menu-trigger:focus-visible,
+.ds-menu-trigger[aria-expanded='true'] {
+  color: var(--ac);
+  border-color: var(--hair);
+  outline: none;
+}
+.ds-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 200px;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+  /* the widget head is 10px uppercase; a menu is not */
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--t1);
+  animation: wrIn 0.12s ease-out;
+}
+.ds-menu-item {
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ds-menu-item:hover,
+.ds-menu-item:focus {
+  background: var(--acdim);
+  color: var(--ac);
+  outline: none;
+}
+.ds-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--hair);
+}
+
+/* ---- Side panel (feature 20260921-092354, research R2) ---- */
+.ds-sidepanel {
+  flex: 0 0 380px;
+  min-width: 0;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--hair);
+  background: var(--sf);
+  animation: wrIn 0.16s ease-out;
+}
+.ds-sidepanel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--hair);
+}
+.ds-sidepanel-title {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ds-sidepanel-title:focus {
+  outline: none;
+}
+.ds-sidepanel-close {
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--t3);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+}
+.ds-sidepanel-close:hover,
+.ds-sidepanel-close:focus-visible {
+  color: var(--ac);
+  border-color: var(--hair);
+  outline: none;
+}
+.ds-sidepanel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 24px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-menu,
+  .ds-sidepanel {
+    animation: none;
+  }
+}
+
+/* ---- Entity chip (feature 20260921-112107) ---- */
+.ds-entity {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--t1);
+  text-decoration: none;
+  overflow: hidden;
+  vertical-align: middle;
+}
+a.ds-entity:hover,
+a.ds-entity:focus-visible,
+.ds-entity:focus-visible {
+  border-color: var(--ac);
+  outline: none;
+}
+.ds-entity-kind {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t3);
+  background: var(--sf2);
+  padding: 1px 6px;
+  white-space: nowrap;
+  flex: none;
+}
+.ds-entity-id {
+  font-family: var(--mono);
+  padding: 1px 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }

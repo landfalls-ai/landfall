@@ -13,16 +13,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
-import { Prisma, PrismaService } from '@landfall/persistence';
+import { isUndefinedFunction, PrismaService } from '@landfall/persistence';
 import { MappingPassService } from './mapping-pass.service';
 
-const UNDEFINED_FUNCTION = '42883';
-function isUndefinedFunction(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.meta as { code?: string } | undefined)?.code === UNDEFINED_FUNCTION
-  );
-}
 
 @ScheduledJobProvider()
 @Injectable()
@@ -66,7 +59,9 @@ export class MappingPassSweepJob implements ScheduledJob {
       // differs there (superuser), so a bare cross-tenant query is safe ONLY in that path —
       // never assumed safe against a real deployment (VoiceRetentionService's own convention).
       const rows = await this.prisma.integrationConfig.findMany({
-        where: { integrationId: { in: ['aws', 'github'] }, configured: true },
+        // Organization-level connections only, as the function does since migration
+        // 0069: one scoped to a demo room does not make an organization mappable.
+        where: { integrationId: { in: ['aws', 'github'] }, configured: true, scopeIncidentId: null },
         select: { tenantId: true },
         distinct: ['tenantId'],
       });

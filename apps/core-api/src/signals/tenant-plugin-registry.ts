@@ -90,8 +90,14 @@ export class TenantPluginRegistry extends PluginRegistry {
    * management-account connection additionally fans out one entry per declared
    * member account (FR-013).
    */
-  async listFor(tenantId: string): Promise<ConnectedPlugin[]> {
-    const connections = await this.resolver.configuredConnections(tenantId);
+  async listFor(tenantId: string, incidentId?: string): Promise<ConnectedPlugin[]> {
+    // Demo sandbox: with an incident, a room that has its own scoped connections
+    // (a demo room's sandbox) lists those and nothing else, each marked
+    // `roomScoped`. Every other incident, and every call without one, gets the
+    // organization's listing exactly as before.
+    const connections = incidentId
+      ? await this.resolver.configuredConnections(tenantId, incidentId)
+      : await this.resolver.configuredConnections(tenantId);
     const listed: ConnectedPlugin[] = [];
     for (const connection of connections) {
       const resolved = await this.resolver.resolve(tenantId, connection.source, connection.connectionId);
@@ -102,12 +108,14 @@ export class TenantPluginRegistry extends PluginRegistry {
       // this method's existing graceful-degradation posture for everything
       // else in it.
       const contextHint = await this.contextHintFor(tenantId, connection.source, connection.connectionId);
+      const roomScoped = (connection as { roomScoped?: boolean }).roomScoped === true;
       for (const plugin of resolved.registry.list()) {
         listed.push({
           ...plugin,
           connectionId: connection.connectionId,
           ...(connection.label ? { label: connection.label } : {}),
           ...(contextHint ? { contextHint } : {}),
+          ...(roomScoped ? { roomScoped: true } : {}),
         });
         for (const member of resolved.memberAccounts ?? []) {
           listed.push({
@@ -116,11 +124,30 @@ export class TenantPluginRegistry extends PluginRegistry {
             accountId: member.accountId,
             ...(member.label ? { label: member.label } : connection.label ? { label: connection.label } : {}),
             ...(contextHint ? { contextHint } : {}),
+            ...(roomScoped ? { roomScoped: true } : {}),
           });
         }
       }
     }
     return listed;
+  }
+
+  /**
+   * Source id → integration id over the factories THIS registry's resolver was
+   * given (never the default-registry-only `SOURCE_TO_INTEGRATION`, for the same
+   * reason `TenantCredentialResolver.invalidate` uses its own map). Names only.
+   * The room's catalog scope reads it: a `source` attachment names an
+   * integration (`aws`) while each catalog entry names a plugin source
+   * (`cloudwatch`), so the two are only comparable through this map.
+   */
+  sourceToIntegration(): Record<string, string> {
+    return this.resolver.factories.sourceToIntegration();
+  }
+
+  /** specs/20261003-020000-k8s-cluster-agent (S8): the sources gated by incident involvement,
+   * from the factories' own `requiresInvolvement` flag (never a source id written here). */
+  involvementGated(): Set<string> {
+    return this.resolver.factories.involvementGated();
   }
 
   /**
@@ -145,6 +172,17 @@ export class TenantPluginRegistry extends PluginRegistry {
   }
 
   /**
+   * The one resolution `pluginFor` and `invoke` share. The incident rides along
+   * only when the context carries one (demo sandbox, R2), so a read made without
+   * one reaches the resolver with exactly the arguments it always did.
+   */
+  private resolveFor(ctx: TenantContext, source: string) {
+    return ctx.incidentId
+      ? this.resolver.resolve(ctx.tenantId, source, ctx.connectionId, ctx.accountId, ctx.incidentId)
+      : this.resolver.resolve(ctx.tenantId, source, ctx.connectionId, ctx.accountId);
+  }
+
+  /**
    * 20260906-204144-data-source-sdk (T034): the calling ORGANIZATION's plugin INSTANCE for
    * this source, or the resolver's refusal reason. Resolved the same way `invoke()` resolves
    * (connection and member account off the context), so a canonical capability call made on
@@ -153,7 +191,7 @@ export class TenantPluginRegistry extends PluginRegistry {
    * write method and never exposes its credential.
    */
   async pluginFor(ctx: TenantContext, source: string): Promise<{ plugin: SourcePlugin } | { reason: string }> {
-    const resolved = await this.resolver.resolve(ctx.tenantId, source, ctx.connectionId, ctx.accountId);
+    const resolved = await this.resolveFor(ctx, source);
     if (resolved.status !== 'ok') {
       this.logger.debug(`signals plugin lookup refused for tenant ${ctx.tenantId}: ${resolved.reason}`);
       return { reason: resolved.reason };
@@ -177,7 +215,7 @@ export class TenantPluginRegistry extends PluginRegistry {
     params: Record<string, unknown>,
     ctx: TenantContext,
   ): Promise<RawResult> {
-    const resolved = await this.resolver.resolve(ctx.tenantId, source, ctx.connectionId, ctx.accountId);
+    const resolved = await this.resolveFor(ctx, source);
     if (resolved.status !== 'ok') {
       // Not a warning-level event: an organization that has not connected AWS is
       // a normal state, not a fault. Logged at debug with no credential material

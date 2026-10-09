@@ -126,9 +126,12 @@ async function stubApi(page: Page): Promise<void> {
 
     if (p === '/me') return json(ME);
     if (p === '/me/organizations') {
+      // The role is load-bearing since settings scoping (20260904-091743):
+      // without it `useMyRole` reports a non-admin and the Settings tab renders
+      // "managed by admins" instead of its sections.
       return json([
-        { slug: SLUG, name: 'Acme' },
-        { slug: 'globex', name: 'Globex' },
+        { slug: SLUG, name: 'Acme', role: 'owner' },
+        { slug: 'globex', name: 'Globex', role: 'responder' },
       ]);
     }
     if (p.endsWith('/metrics')) return json(METRICS);

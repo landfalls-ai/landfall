@@ -63,3 +63,56 @@ export function refKey(ref: ContextItemRef): string {
 export function confidenceText(c: number | undefined): string {
   return c === undefined ? '' : (Math.round(c * 100) / 100).toString();
 }
+
+/** The names the server stamps on the room's own investigator (mirrors
+ * `isCentralAgentClaim`, `warroom/authorKey.ts`). */
+const BEACON_NAMES = new Set(['Diagnosis Agent', 'diagnosis-agent', 'Beacon']);
+
+/** Whether an actor is Beacon, the room's own investigator: an agent acting
+ * for no person, or one stamped with the investigator's name. */
+export function isBeacon(a: Pick<ActorDisplay, 'kind' | 'displayName' | 'humanActorId'> | undefined): boolean {
+  if (!a || a.kind !== 'agent') return false;
+  return !a.humanActorId || BEACON_NAMES.has(a.displayName);
+}
+
+/** The person behind an actor: the person themselves, or the owner of a
+ * person's agent (the server stamps the owner's name as `displayName`).
+ * `undefined` for Beacon, which acts for nobody. */
+export function ownerName(a: ActorDisplay): string | undefined {
+  if (a.kind !== 'agent') return a.displayName || undefined;
+  return isBeacon(a) ? undefined : a.displayName || undefined;
+}
+
+/**
+ * One name for a person or agent, the way the war-room chat names them (spec
+ * 20260929-201526, FR-003; review finding 3): a person by name, Beacon as
+ * "Beacon", any other agent as "<owner>'s <agent label>", falling back to
+ * "<owner>'s agent" when the label is missing or just repeats the owner.
+ */
+export function actorLabel(a: ActorDisplay | undefined): string {
+  if (!a) return 'Someone';
+  if (a.kind !== 'agent') return a.displayName || 'Someone';
+  if (isBeacon(a)) return 'Beacon';
+  const owner = a.displayName || 'Someone';
+  const label = (a.agentLabel ?? '').trim();
+  const agent = label && label !== owner && label.toLowerCase() !== 'agent' ? label : 'agent';
+  return `${owner}’s ${agent}`;
+}
+
+/** The `item` URL parameter for a Context-tab item link (spec 20260929-201526,
+ * FR-019/FR-028): `finding-<seq>` or `proposal-<id>`. */
+export function itemParam(ref: ContextItemRef): string {
+  return ref.kind === 'finding' ? `finding-${ref.seq}` : `proposal-${ref.proposalId}`;
+}
+
+/** The reverse, forgiving: anything malformed is `null` and is ignored. A
+ * proposal ref carries only its id; the Context tab matches by `refKey`, which
+ * uses the id alone. */
+export function parseItemParam(value: string | null | undefined): ContextItemRef | null {
+  if (!value) return null;
+  const f = /^finding-(\d{1,12})$/.exec(value);
+  if (f) return { kind: 'finding', seq: Number(f[1]) };
+  const p = /^proposal-([A-Za-z0-9._:-]{1,128})$/.exec(value);
+  if (p) return { kind: 'proposal', proposalId: p[1], openedAtSeq: 0 };
+  return null;
+}

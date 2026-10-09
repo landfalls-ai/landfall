@@ -15,6 +15,7 @@ import { epochToIso, type LogEntry, type RawSeries } from '../../model/shapes';
 import { registerWindows, type WindowSpec } from '../../model/window';
 import type { LogsCapability, LogsSource, MetricsCapability, MetricsSource } from '../kinds';
 import { rawResult } from '../plugin';
+import { isRecord } from '../shape-utils';
 
 export interface FakePluginConfig {
   /** Any string or number; the same seed always yields the same data. Default `landfall`. */
@@ -90,9 +91,6 @@ function stepSeconds(params: Record<string, unknown>): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_STEP_S;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 /**
  * Read-only plugin for the `fake` source. Implements BOTH canonical capabilities on top of

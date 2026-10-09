@@ -47,6 +47,9 @@ describe('pluggable-core US4 — telemetry sources are factories, not per-source
       'vendor-status',
       // 641-cortex-xdr-integration (epic #641): appended last, its own dedicated connection.
       'cortex-xdr',
+      // specs/20261003-020000-k8s-cluster-agent: a cluster read through its agent, involvement-gated.
+      'kubernetes',
+      'mysql',
     ]);
   });
 

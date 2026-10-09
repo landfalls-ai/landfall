@@ -335,8 +335,8 @@ describe('post-incident record redaction (Landfall Edge T179; FR-051/SC-007)', (
     expect(reasons).not.toContain(CORPUS[2].mustNotAppear);
 
     const rendered = await stack.app.get(ScribeService).renderRecord(slug, incidentId);
-    expect(rendered.content).toContain('## Main context');
-    const section = rendered.content.slice(rendered.content.indexOf('## Main context'));
+    expect(rendered.content).toContain('## Shared context');
+    const section = rendered.content.slice(rendered.content.indexOf('## Shared context'));
     expect(section).toContain(GOVERNED_STATEMENT);
     expect(section).toContain('wrong region; I re-checked with');
     expect(section).toContain(REDACTION_MARKER);

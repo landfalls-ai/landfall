@@ -13,6 +13,7 @@
 // Without a probe a gRPC connection fails closed with a clear reason rather than pretending.
 
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
+import { ALLOW_PLAIN_HTTP_PRIVATE_FIELD, allowsPlainHttpToPrivate } from './plain-http-private';
 
 /** The protocol major this adapter accepts; v1 is additive-only. */
 export const REMOTE_SOURCE_PROTOCOL_MAJOR = '1';
@@ -26,6 +27,12 @@ export interface RemoteSourceConnection {
   bearerToken?: string;
   clientCert?: string;
   clientKey?: string;
+  /**
+   * The connection's admin-set "plain http to a private address" opt-in. Only
+   * meaningful for the `http` transport; a gRPC channel is never made plaintext
+   * by it. The address rule itself is enforced by `@landfall/net-policy`.
+   */
+  allowPlainHttpPrivate?: boolean;
 }
 
 /** What a probe must return: the two verify calls, already shaped like the protocol. */
@@ -64,6 +71,7 @@ export function readRemoteSourceConnection(config: IntegrationConfigValues): { o
       ...(bearerToken ? { bearerToken } : {}),
       ...(clientCert ? { clientCert } : {}),
       ...(clientKey ? { clientKey } : {}),
+      ...(transport === 'http' && allowsPlainHttpToPrivate(config) ? { allowPlainHttpPrivate: true } : {}),
     },
   };
 }
@@ -149,6 +157,7 @@ export class RemoteSourceIntegrationAdapter implements IntegrationAdapter {
         required: false,
         help: 'The private key for the client certificate above.',
       },
+      ALLOW_PLAIN_HTTP_PRIVATE_FIELD,
     ],
   };
 

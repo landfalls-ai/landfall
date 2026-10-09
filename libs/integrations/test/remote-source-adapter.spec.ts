@@ -35,6 +35,7 @@ describe('RemoteSourceIntegrationAdapter (20260906-204144-data-source-sdk)', () 
       ['bearerToken', 'secret', false],
       ['clientCert', 'secret', false],
       ['clientKey', 'secret', false],
+      ['allowPlainHttpPrivate', 'boolean', false],
     ]);
     expect(adapter.configSchema.fields.find((f) => f.key === 'transport')?.options).toEqual(['http', 'grpc']);
     expect(new IntegrationRegistry().register(adapter).get('remote-source')?.name).toBe('Remote source');

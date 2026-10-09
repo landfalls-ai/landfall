@@ -48,6 +48,29 @@ export function windowKeyFor(choice: CanvasWindowChoice): string {
   return isPreset(choice) ? choice : `${choice.from}..${choice.to}`;
 }
 
+/**
+ * Would "widen to the incident window" actually widen?
+ *
+ * The empty-state offer used to be gated on `choice === 'incident'` — preset identity,
+ * not coverage — and the two are not the same thing. The incident window runs from 30
+ * minutes before the incident opened until now, so an incident opened ten minutes ago
+ * has a window about forty minutes long. A viewer who picked "Last 24 hours" is NOT on
+ * the incident window, so the old check offered them a widen, and taking it would have
+ * cut their view from twenty-four hours down to forty minutes: the exact opposite of
+ * what the button says.
+ *
+ * So the question is about the ranges, not the labels: the incident window must cover
+ * everything the current choice covers, and reach further in at least one direction.
+ * An unresolvable choice earns no offer, because nothing can be claimed about it.
+ */
+export function widensToIncident(choice: CanvasWindowChoice, openedAt: string | undefined, now: number = Date.now()): boolean {
+  if (isPreset(choice) && choice === 'incident') return false;
+  const inc = incidentWindow(openedAt, now);
+  const cur = resolveChoice(choice, openedAt, now);
+  if ('error' in cur) return false;
+  return inc.fromMs <= cur.fromMs && inc.toMs >= cur.toMs && (inc.fromMs < cur.fromMs || inc.toMs > cur.toMs);
+}
+
 /** Resolve the choice for display (label, sliding). */
 export function resolveChoice(choice: CanvasWindowChoice, openedAt: string | undefined, now: number = Date.now()): ResolvedWindow | { error: string } {
   if (isPreset(choice) && choice === 'incident') return incidentWindow(openedAt, now);

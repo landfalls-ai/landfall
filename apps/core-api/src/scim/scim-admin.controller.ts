@@ -5,7 +5,6 @@ import {
   Delete,
   Get,
   HttpCode,
-  NotFoundException,
   Param,
   Post,
   Put,
@@ -14,7 +13,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import {
   SetScimGroupRoleMappingSchema,
   type ScimGroupRoleMappingView,
@@ -26,6 +24,7 @@ import {
   type SessionRequest,
 } from '../onboarding/session-auth.guard';
 import { MeService } from '../onboarding/me.service';
+import { resolveOrgActor } from '../common/org-actor';
 import { EntitlementsGuard, RequiresEntitlement } from '../billing/entitlements.guard';
 import { ScimService } from './scim.service';
 
@@ -61,7 +60,6 @@ interface EnableScimResponse {
 export class ScimAdminController {
   constructor(
     private readonly scim: ScimService,
-    private readonly prisma: PrismaService,
     private readonly me: MeService,
   ) {}
 
@@ -113,7 +111,7 @@ export class ScimAdminController {
     body: SetScimGroupRoleMapping,
     @Req() req: SessionRequest,
   ): Promise<ScimGroupRoleMappingView> {
-    const { actorUserId } = await this.resolve(slug, req);
+    const { actorUserId } = await resolveOrgActor(this.me, req);
     return this.scim.setGroupRoleMapping(
       actorUserId,
       slug,
@@ -138,21 +136,7 @@ export class ScimAdminController {
     if (!normalized) {
       throw new BadRequestException('groupName is required');
     }
-    const { actorUserId } = await this.resolve(slug, req);
+    const { actorUserId } = await resolveOrgActor(this.me, req);
     await this.scim.removeGroupRoleMapping(actorUserId, slug, normalized);
-  }
-
-  /** Resolves the acting admin's internal user id (mirrors `DomainClaimController`). */
-  private async resolve(
-    slug: string,
-    req: SessionRequest,
-  ): Promise<{ actorUserId: string }> {
-    // #1166: SECURITY DEFINER resolver — a bare by-slug read matches zero
-    // rows under the landfall_app FORCE-RLS role.
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!tenantId) throw new NotFoundException({ error: 'not_found' });
-    const actorUserId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
-    if (!actorUserId) throw new NotFoundException({ error: 'not_found' });
-    return { actorUserId };
   }
 }

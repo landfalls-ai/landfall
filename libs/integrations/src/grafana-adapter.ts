@@ -22,6 +22,7 @@
 // queries use (matching LokiIntegrationAdapter.verify()'s own precedent of calling a real API
 // endpoint, not a bare readiness probe).
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
+import { ALLOW_PLAIN_HTTP_PRIVATE_FIELD } from './plain-http-private';
 
 export class GrafanaIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'grafana';
@@ -44,6 +45,7 @@ export class GrafanaIntegrationAdapter implements IntegrationAdapter {
         required: true,
         help: "A Grafana service account token with the Viewer role — Administration → Service accounts → Add service account → Add service account token. Grafana itself enforces read-only at the Viewer role, independent of what Landfall calls.",
       },
+      ALLOW_PLAIN_HTTP_PRIVATE_FIELD,
     ],
   };
 

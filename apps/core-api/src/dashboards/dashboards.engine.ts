@@ -99,7 +99,11 @@ export function isEmptyMetricResult(
   type: WidgetType,
   data: { series: number[]; shape?: string; shaped?: Record<string, unknown>; seriesSet?: Array<{ points: unknown[] }> },
 ): boolean {
-  if (type === 'logView' || type === 'timeline' || type === 'codeFinding') return false;
+  // 20260921-140000: `events` and `graph` are named here too. The `shape` check on the
+  // next line would usually save them, but this list is the explicit one and leaving a
+  // non-metric type out of it means "the source returned nothing for this window" can be
+  // reported for a read that succeeded and simply had no events.
+  if (type === 'logView' || type === 'timeline' || type === 'codeFinding' || type === 'events' || type === 'graph') return false;
   if (data.shape && data.shape !== 'metric-series' && data.shape !== 'scalar') return false;
   const setEmpty = !data.seriesSet || data.seriesSet.every((s) => s.points.length === 0);
   return setEmpty && data.series.length === 0;
@@ -207,7 +211,7 @@ export class DashboardsEngine {
    * allow-list is every `source:operation` pair the scope was signed for, and
    * the integration is the one serving the descriptor's source.
    */
-  private capabilityTokenFor(manifest: ModuleManifest, tenantId: string, actorId: string, sourceIndex: number): string | undefined {
+  private capabilityTokenFor(manifest: ModuleManifest, tenantId: string, actorId: string, sourceIndex: number, incidentId?: string): string | undefined {
     if (!this.tokens || this.executor.capabilities().isolation !== 'worker') return undefined;
     const { scope } = manifest;
     const source = scope.sources[sourceIndex] ?? scope.sources[0];
@@ -220,6 +224,7 @@ export class DashboardsEngine {
       moduleId: manifest.moduleId,
       viewerActorId: actorId,
       resources: scope.sources.flatMap((s) => scope.operations.map((o) => `${s}:${o}`)),
+      ...(incidentId ? { incidentId } : {}),
     });
   }
 
@@ -417,6 +422,7 @@ export class DashboardsEngine {
     type: WidgetType,
     config: DescriptorConfig,
     window?: { fromMs: number; toMs: number },
+    incidentId?: string,
   ): Promise<RenderedWidget> {
     // FR-042a/FR-042b: read the connection from the SIGNED, DURABLE descriptor.
     // Never re-inferred here — inference happens once, at build time.
@@ -432,13 +438,14 @@ export class DashboardsEngine {
     // trusted vocabulary this method passed `new PanelHost` before the port.
     const result = await this.execute(
       {
-        ctx: { tenantId, actorId, ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}) },
+        ctx: { tenantId, actorId, ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}), ...(incidentId ? { incidentId } : {}) },
         moduleId,
+        ...(incidentId ? { incidentId } : {}),
         config,
         widgetType: type,
         ...(window ? { window } : {}),
       },
-      manifest ? this.capabilityTokenFor(manifest, tenantId, actorId, config.sourceId) : undefined,
+      manifest ? this.capabilityTokenFor(manifest, tenantId, actorId, config.sourceId, incidentId) : undefined,
     );
     const windowOut = window ? { from: new Date(window.fromMs).toISOString(), to: new Date(window.toMs).toISOString() } : undefined;
     if (result.outcome !== 'ok' || !result.data) {

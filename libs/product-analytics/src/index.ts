@@ -28,6 +28,26 @@ export {
   type SignupFailureReason,
 } from './server-events';
 export { EVENT_OWNER, BROWSER_OWNED, SERVER_OWNED, type EventOwner } from './ownership';
+// Paid-test measurement (2026-10-06): campaign codes through registration, and
+// the browser privacy posture the three SPA clients mirror.
+export {
+  CAMPAIGN_KEYS,
+  CAMPAIGN_VALUE_PATTERN,
+  isCampaignKey,
+  isCampaignValue,
+  parseCampaign,
+  sanitizeCampaign,
+  type CampaignKey,
+  type CampaignCodes,
+} from './campaign';
+export {
+  SCRUBBED_KEYS,
+  SCRUBBED_PREFIXES,
+  URL_PARAMS_TO_MASK,
+  scrubCaptureResult,
+  privacyInitOptions,
+  type ScrubbableCapture,
+} from './browser-posture';
 export { derivePseudonym } from './pseudonym';
 export { durationBand, isEndedStatus, DURATION_BANDS, type DurationBand } from './duration-band';
 export { mapTimelineEvent, type MappedEvent, type TimelineEventLike } from './map-timeline-event';

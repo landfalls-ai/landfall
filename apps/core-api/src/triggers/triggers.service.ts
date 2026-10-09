@@ -14,6 +14,7 @@ import {
   type TriggerResult,
   type CategorySuggestedPayload,
   suggestCategoryForSource,
+  entityKey,
 } from '@landfall/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -38,6 +39,7 @@ import { OpsgenieLinkService } from './opsgenie-link.service';
 // window suppression check, gated on an explicit `suppressible` argument each caller states —
 // NEVER on `IngestPath` (see the M1 note further down, and research.md R2).
 import { MaintenanceWindowsService } from '../maintenance-windows/maintenance-windows.service';
+import { errorMessage } from '../common/error-message';
 
 /**
  * How the trigger was admitted — an ingest token, a user session, or (feature
@@ -385,7 +387,7 @@ export class TriggersService {
         metadata: { reason, source: 'remote', ...(connectionId ? { connectionId } : {}) },
       });
     } catch (error) {
-      this.logger.warn(`Failed to audit trigger rejection: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`Failed to audit trigger rejection: ${errorMessage(error)}`);
     }
   }
 
@@ -979,6 +981,40 @@ export class TriggersService {
     return rows.length > 0 ? rows[0].incident_id : null;
   }
 
+  /**
+   * Open a Demo sandbox room (specs/20261002-124029-practice-rooms) from the alert
+   * its scenario raises. A thin wrapper over {@link ingest}, the same core every
+   * other entry point ends in, so a demo room is a real incident with a real
+   * `incident.triggered` at seq 0. It is its own entry point for three reasons:
+   *
+   *   - NOT `ingestAutomated`: that one is suppressible, so a maintenance window
+   *     could swallow a demo a person just asked for (`suppressible: false` here),
+   *     and it runs the dedup decision, which a demo has no use for (the alarm ARN
+   *     carries the run's own account id, so it could never match a real alarm).
+   *   - Beacon is not started here. The caller marks the room as a demo first and
+   *     launches the investigation itself, whatever `DIAGNOSIS_AUTOSTART` says.
+   *   - `afterCreate` runs INSIDE the incident's creation transaction, which is
+   *     where the caller points its room-scoped connection at the new incident, so
+   *     that connection exists from the instant the incident does.
+   *
+   * `marker` is merged onto the seq-0 `incident.triggered` payload (additive only,
+   * like Buzz's provenance: it can never override a field the schema names). The
+   * caller passes `{ synthetic: true, practice: { runId } }`, so the room reads as
+   * a demo from its first event and no reactor woken by that event can send
+   * anything outside the product before `demo.marked` lands.
+   *
+   * The actor is the alert's source and the credential path is `internal`: no
+   * token or session admitted this trigger, the product raised it itself.
+   */
+  async ingestPractice(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    afterCreate: (incidentId: string, tx: Prisma.TransactionClient) => Promise<unknown>,
+    marker?: Record<string, unknown>,
+  ): Promise<TriggerResult> {
+    return this.ingest(normalized, org, normalized.source, 'internal', false, normalized.externalRef, afterCreate, marker, false);
+  }
+
   /** Ingest a manual (session) trigger and seed an incident. */
   async ingestManual(
     body: Parameters<typeof normalizeManual>[0],
@@ -1034,7 +1070,7 @@ export class TriggersService {
      */
     suppressible = true,
   ): Promise<TriggerResult> {
-    const { entity, proposedSeverity, severityBasis } =
+    const { entity, entityDerived, proposedSeverity, severityBasis } =
       resolveTrigger(normalized);
 
     // Maintenance-window suppression (epic #201, story #230). `this.maintenanceWindows` is
@@ -1062,22 +1098,49 @@ export class TriggersService {
     // so a caller's own row commits with the incident or not at all. Without it
     // the call is exactly what it has always been — one `incidents.create()`,
     // owning its own transaction — so no existing trigger path changes.
+    // A Demo sandbox room says so on its seq-0 alert (`ingestPractice`); the create
+    // is told too, so `incident.created` reports `is_demo: true`. Every other caller
+    // reaches `create` with exactly the arguments it always did.
+    const synthetic = extraTriggeredPayload?.['synthetic'] === true;
     const incident = afterCreate
       ? await withTenant(this.prisma, org.id, async (tx) => {
-          const created = await this.incidents.create(org.slug, actorId, tx, 'trigger');
+          const created = synthetic
+            ? await this.incidents.create(org.slug, actorId, tx, 'trigger', undefined, true)
+            : await this.incidents.create(org.slug, actorId, tx, 'trigger');
           await afterCreate(created.id, tx);
           return created;
         })
       : await this.incidents.create(org.slug, actorId, undefined, 'trigger');
 
     // `incident.triggered` is the incident's first timeline event (seq 0).
+    // 20260921-112107 (research R1, FR-003). The FULL resolved entity — `kind`
+    // verbatim (nothing flattens it any more), `relations` when the provider
+    // resolved a chain (this line used to write `{kind, id}` only, which is
+    // where the ALB → service chain was lost), `label` when it has one — and
+    // `entityKey` ONLY when the entity came from a real hint with a non-empty
+    // id. A title placeholder (`{ kind: 'unknown', id: title }`) keeps its
+    // display shape on the wire but never forms a key, so it can never reach
+    // a resource page.
+    const hasKey = entityDerived === 'hint' && entity.id.trim().length > 0;
     const triggeredPayload: IncidentTriggeredPayload = {
       source: normalized.source,
       title: normalized.title,
-      entity: { kind: entity.kind, id: entity.id },
+      entity: {
+        kind: entity.kind,
+        id: entity.id,
+        ...(entity.label ? { label: entity.label } : {}),
+        ...(entity.relations && entity.relations.length > 0
+          ? { relations: entity.relations.map((r) => ({ kind: r.kind, id: r.id })) }
+          : {}),
+      },
+      ...(hasKey ? { entityKey: entityKey(entity) } : {}),
       rawSummary: normalized.rawSummary,
       ingest,
       ...(externalRef ? { externalRef } : {}),
+      // specs/20260921-101054-war-room-chat-context (FR-026): the provider's
+      // runbook/dashboard/alert links, already http(s)-only and capped by
+      // `normalizeTriggerLinks`; omitted (not `[]`) when the source found none.
+      ...(normalized.links?.length ? { links: normalized.links } : {}),
     };
     await this.incidents.appendSystemEvent(
       org.slug,

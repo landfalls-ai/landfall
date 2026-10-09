@@ -582,7 +582,7 @@ function spawnPinnedAdapter(
   log: (message: string, error?: unknown) => void,
 ): (launch: AdapterLaunch) => { pipe: BytePipe; stop: () => void } {
   return (launch) => {
-    const child = spawnAdapter({ command: launch.command, args: launch.args });
+    const child = spawnAdapter(launch);
     child.stderr.on('data', (chunk: Buffer) => log(`adapter: ${chunk.toString().trimEnd()}`));
     child.on('exit', (code) => log(`adapter exited with code ${String(code)}`));
     return { pipe: pipeFor(child), stop: () => void child.kill() };

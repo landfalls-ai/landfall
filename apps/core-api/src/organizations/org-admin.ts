@@ -8,8 +8,8 @@
 // is the resolver; `MeController.listOrganizations` shows the pattern).
 //
 // A refusal is recorded as a denied audit entry, the way the audit read has
-// always recorded it. The invitations and SCIM services keep their own copies
-// of the owner/admin rule (out of scope here).
+// always recorded it. The invitations service uses `requireOrgAdmin` too, and
+// SCIM shares `ADMIN_ROLE_KEYS`.
 import { ForbiddenException } from '@nestjs/common';
 import { withTenant, type PrismaService } from '@landfall/persistence';
 import type { AuditService } from '@landfall/observability';
@@ -38,6 +38,7 @@ export async function requireOrgAdmin(
   userId: string,
   action: string,
   targetType = 'audit_log',
+  message = 'You must be an owner or admin of this organization to do that',
 ): Promise<void> {
   if (await isOrgAdmin(prisma, tenantId, userId)) return;
   await audit.record({
@@ -48,7 +49,7 @@ export async function requireOrgAdmin(
     targetType,
     outcome: 'denied',
   });
-  throw new ForbiddenException('You must be an owner or admin of this organization to do that');
+  throw new ForbiddenException(message);
 }
 
 export interface OrgAdminView {

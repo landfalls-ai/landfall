@@ -75,6 +75,7 @@ rather than widened by default.**
 | `harnesses` | discovered harnesses, instrumentable tier per harness, and the tradeoffs to display (FR-043, FR-033) |
 | `guardrails` | the guardrail RULE SET itself, for the Full tier's PDP (T160/T161) |
 | `health` | the OPERATOR-facing per-component verdict, folded from `status` (T218) |
+| `cliRooms` | the `landfall` CLI room daemon's rooms and every reader's cursor, from a background poll of its Unix socket (specs/20260922-local-room-daemon, FR-012); `available: false` when no daemon runs |
 
 **Two verbs were added after this table was first written, and both are recorded here rather than
 left to be discovered from the code** (found by T217's cross-artifact pass, 2026-09-01 — `guardrails`

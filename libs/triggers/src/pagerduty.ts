@@ -24,6 +24,8 @@
 // add, and the per-tenant secret IS the tenant binding.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { IncidentLink } from '@landfall/contracts';
+import { normalizeTriggerLinks } from './provider';
 import type { CanonicalTrigger } from './types';
 
 /** The header PagerDuty signs every v3 delivery with (lower-cased). */
@@ -122,6 +124,18 @@ export interface PdIncidentData {
   serviceId?: string;
   serviceSummary?: string;
   escalationPolicySummary?: string;
+  /**
+   * `data.links[]` — the `{href, text}` link objects PagerDuty attaches to an
+   * incident (specs/20260921-101054-war-room-chat-context, FR-026). Kept as
+   * PagerDuty sends them; {@link pdTriggerLinks} classifies them.
+   */
+  links?: PdLink[];
+}
+
+/** One PagerDuty incident link, as delivered: `href` is the URL, `text` its caption. */
+export interface PdLink {
+  href: string;
+  text?: string;
 }
 
 /** Why a delivery was refused. AUDIT LOG ONLY — never in a response body. */
@@ -194,7 +208,15 @@ export function hexEquals(a: string, b: string): boolean {
   if (a.length !== b.length) {
     return false;
   }
-  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  // Equal string lengths are not enough: `Buffer.from(_, 'hex')` stops at the
+  // first non-hex character, so two same-length strings can decode to buffers
+  // of different lengths, and `timingSafeEqual` throws on that.
+  const left = Buffer.from(a, 'hex');
+  const right = Buffer.from(b, 'hex');
+  if (left.length !== right.length || left.length * 2 !== a.length) {
+    return false;
+  }
+  return timingSafeEqual(left, right);
 }
 
 /**
@@ -296,6 +318,7 @@ export function parsePdWebhookEnvelope(
   // of the incident resource — read off `event`, not `data`.
   const agent = asRecord(event.agent ?? null);
   const agentId = str(agent, 'id');
+  const links = parsePdLinks(data.links);
 
   return {
     id,
@@ -312,9 +335,45 @@ export function parsePdWebhookEnvelope(
       serviceId: str(service, 'id'),
       serviceSummary: str(service, 'summary'),
       escalationPolicySummary: str(escalationPolicy, 'summary'),
+      ...(links.length ? { links } : {}),
     },
     ...(agentId ? { agent: { id: agentId, type: str(agent, 'type') ?? '' } } : {}),
   };
+}
+
+/** `data.links` → the well-formed `{href, text?}` entries; anything else is skipped. */
+function parsePdLinks(raw: unknown): PdLink[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: PdLink[] = [];
+  for (const item of raw) {
+    const link = asRecord(item);
+    const href = str(link, 'href');
+    if (href === undefined) {
+      continue;
+    }
+    const text = str(link, 'text');
+    out.push({ href, ...(text ? { text } : {}) });
+  }
+  return out;
+}
+
+/**
+ * The incident's PagerDuty links as `incident.triggered` links (FR-026): a
+ * caption mentioning "runbook" is a `runbook` the investigator reads at run
+ * start; every other link is a `dashboard` the room header shows. The caption
+ * is the label. Passed through {@link normalizeTriggerLinks} (http(s) only,
+ * ≤ 10), so the result is directly assignable to `NormalizedTrigger.links`.
+ */
+export function pdTriggerLinks(data: PdIncidentData): IncidentLink[] {
+  return normalizeTriggerLinks(
+    (data.links ?? []).map((l) => ({
+      kind: /runbook/i.test(l.text ?? '') ? ('runbook' as const) : ('dashboard' as const),
+      url: l.href,
+      label: l.text,
+    })),
+  );
 }
 
 /** The `externalRef` stamped onto every timeline event this feature appends. */

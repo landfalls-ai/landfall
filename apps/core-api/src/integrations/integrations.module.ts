@@ -7,13 +7,22 @@
 import { Module } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter, makeDefaultStsFactory } from '@landfall/integrations';
+// specs/20260921-101054-war-room-chat-context (T055): the OBSERVABILITY
+// package's AuditModule, never the app-local `../audit/audit.module` re-export
+// — that one imports OnboardingModule, which closes the documented
+// OnboardingModule → OrganizationsModule → DemoModule → IntegrationsModule
+// cycle (see MailerService's comment below). This one needs only
+// PersistenceModule (`@Global`), same precedent as `instructions.module.ts`.
+import { AuditModule } from '@landfall/observability';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { MailerService } from '../onboarding/mailer.service';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { IntegrationsController } from './integrations.controller';
 import { GithubInstallationController } from './github-installation.controller';
+import { GithubRepoMappingsController } from './github-repo-mappings.controller';
 import { IntegrationsService } from './integrations.service';
 import { GithubRepoMappingService } from './github-repo-mapping.service';
+import { ChangeCardService } from './change-card.service';
 import { CONFIG_STORE } from './config-store.token';
 import { PrismaConfigStore } from './prisma-config-store';
 import { SecretsModule } from '../secrets/secrets.module';
@@ -25,6 +34,11 @@ import { AwsRoleDraftService } from './aws-role-draft.service';
 // 20260906-204144-data-source-sdk (US5, T066): the marketplace's install state, a leaf
 // module (PrismaService only) so this import cannot close a cycle.
 import { SourceInstallModule } from '../marketplace/source-install.module';
+// specs/20261003-020000-k8s-cluster-agent: the cluster agents' liveness (the kubernetes
+// adapter's verify reads it) and the shared stale-integration mail. The core module is a
+// leaf, so this import cannot close a cycle.
+import { ClusterAgentCoreModule } from '../cluster-agents/cluster-agent-core.module';
+import { IntegrationStaleNotifier } from './integration-stale-notifier';
 
 @Module({
   // Feature 20260818-202035 (US5, T032): IncidentsModule is a safe, direct
@@ -44,23 +58,32 @@ import { SourceInstallModule } from '../marketplace/source-install.module';
   // module) instead of going through SignalsService/TenantPluginRegistry.
   // Pluggable-core T029: SecretsBackend comes from the ONE SecretsModule
   // binding (shared with TenantIdpModule) instead of a module-local factory.
-  imports: [IncidentsModule, SecretsModule, SourceInstallModule],
+  imports: [IncidentsModule, SecretsModule, SourceInstallModule, AuditModule, ClusterAgentCoreModule],
   // Feature 20260818 (T013): GithubInstallationController is a SEPARATE
   // controller from IntegrationsController — it is deliberately NOT under
   // `@Controller('o/:slug/integrations')` because its callback route
   // (`GET /o/callback/github/install`) is GitHub's own fixed, platform-wide
   // Setup URL and cannot be slug-scoped (see that controller's header
   // comment and research D8(a)).
-  controllers: [IntegrationsController, GithubInstallationController],
+  // specs/20260921-101054-war-room-chat-context (T055): GithubRepoMappingsController
+  // is a plain member-gated `o/:slug/integrations/github/repo-mappings` route,
+  // no scoping constraint of its own.
+  controllers: [IntegrationsController, GithubInstallationController, GithubRepoMappingsController],
   providers: [
     IntegrationsService,
     GithubRepoMappingService,
+    // specs/20260921-101054-war-room-chat-context (T055, FR-030): the change-
+    // card reactor. Calls GitHub directly via `GithubAppAuth` (see its own
+    // header) rather than `SignalsService`, for the exact module-cycle reason
+    // `GithubRepoMappingService`'s header above already documents.
+    ChangeCardService,
     SessionAuthGuard,
     // MailerService provided directly rather than importing OnboardingModule:
     // OnboardingModule → OrganizationsModule → DemoModule → THIS module is an
     // existing chain, so that import would close a cycle. The service is a
     // stateless transport over the global AppConfigService.
     MailerService,
+    IntegrationStaleNotifier,
     { provide: CONFIG_STORE, useClass: PrismaConfigStore },
     // Feature 046: AWS is now a configurable provider like any other. The adapter
     // is a provider (not a `new` in the service) because the signals path also
@@ -106,6 +129,6 @@ import { SourceInstallModule } from '../marketplace/source-install.module';
   // resolve a tenant's own credentials. This is the import that replaces
   // `createPluginRegistry({ aws: config.aws })` — configuration comes from the
   // organization's stored connections, never from process env (FR-028).
-  exports: [IntegrationsService, CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter],
+  exports: [IntegrationsService, CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter, IntegrationStaleNotifier],
 })
 export class IntegrationsModule {}

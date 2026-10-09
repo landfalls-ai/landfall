@@ -45,14 +45,14 @@ export function passwordResetEmail(input: PasswordResetInput): RenderedEmail {
     subject,
     html: renderEmail({
       subject,
-      preheader: `Set a new password — the link is good for ${input.expiresInMinutes} minutes.`,
+      preheader: `Set a new password. The link is good for ${input.expiresInMinutes} minutes.`,
       navLabel: 'Account',
       hero: {
         eyebrow: 'Account',
         heading: 'Get your bearings back.',
         lead:
-          'Someone asked to reset the password for this address. If that was you, the link below sets a new one — ' +
-          'if it was not, nothing has changed.',
+          'Someone asked to reset the password for this address. If that was you, the link below sets a new one. ' +
+          'If it was not, nothing has changed.',
       },
       body,
       footerNote: 'You received this because a password reset was requested for this address.',
@@ -61,7 +61,7 @@ export function passwordResetEmail(input: PasswordResetInput): RenderedEmail {
       heading: 'Set a new password',
       lines: [
         'Someone asked to reset the password for this address. If that was you,',
-        'use the link below to choose a new one — you will be signed straight',
+        'use the link below to choose a new one, and you will be signed straight',
         'back in. The link works once, and only for this address.',
         '',
         'Did not ask for this? Ignore this email. Your current password keeps',

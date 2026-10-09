@@ -68,6 +68,29 @@ export class ArchitectureMapController {
     return this.service.getMap(slug);
   }
 
+  // -- specs/20261002-second-brain-learning-cycle (contracts/rest.md section 3) --
+  // All three are reads at the class-level `member` permission.
+
+  /** The picture the second brain's Architecture view draws: active
+   * resources and dependencies, each marked as assumed (known only from
+   * incidents) or known. */
+  @Get('picture')
+  getPicture(@Param('slug') slug: string) {
+    return this.service.getPicture(slug);
+  }
+
+  /** Why the brain believes a resource exists. 404 for an unknown one. */
+  @Get('elements/:elementId/why')
+  whyElement(@Param('slug') slug: string, @Param('elementId') elementId: string) {
+    return this.service.whyElement(slug, elementId);
+  }
+
+  /** Why the brain believes one resource depends on another. */
+  @Get('relationships/:relationshipId/why')
+  whyRelationship(@Param('slug') slug: string, @Param('relationshipId') relationshipId: string) {
+    return this.service.whyRelationship(slug, relationshipId);
+  }
+
   @Patch('elements/:elementId')
   @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
   correctElement(@Param('slug') slug: string, @Param('elementId') elementId: string, @Body() patch: Record<string, unknown>, @Req() req: SessionRequest) {

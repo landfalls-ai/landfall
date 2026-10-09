@@ -18,10 +18,13 @@ import {
   type MemoryEntry,
   type MemoryRetriever,
   type OrgMemorySummary,
+  type RankedEntry,
   type RelevantEntries,
 } from '@landfall/org-memory';
 import { EMBEDDING_PROVIDER } from './embedding-provider.token';
 import { toMemoryEntry } from './memory-entry-row';
+import { withTimeout } from '../common/with-timeout';
+import { errorMessage } from '../common/error-message';
 
 /**
  * Cosine-distance cutoff for `findRelevantByEmbedding` (data-model.md, FR-003 —
@@ -42,16 +45,6 @@ export const POSTGRES_EMBEDDING_DIMENSIONS = 1024;
 /** `ORG_MEMORY_EMBED_TIMEOUT_MS`'s schema default, used when no config is supplied. */
 const DEFAULT_EMBED_TIMEOUT_MS = 800;
 
-/** 20260823-grandbo-memory-architecture (research.md R8/review S6): `findRelevant`'s
- * own embed call needs a SHORT timeout independent of any caller's own budget —
- * `chat-reaction.service.ts`'s existing 1500ms wrapper around this whole method must
- * not be starved by a slow embed on top of its own lexical lookup. Duplicated locally
- * rather than imported from `chat-reaction.service.ts` (that file's own copy is
- * private) — the same small-pure-helper tested-duplication precedent this feature
- * already follows elsewhere (research.md R8). */
-async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
-}
 
 @Injectable()
 export class PostgresMemoryRetriever implements MemoryRetriever {
@@ -73,10 +66,12 @@ export class PostgresMemoryRetriever implements MemoryRetriever {
 
   /** Only `active` entries — the same query the store's `listActive` runs;
    * repeated here rather than reaching back into the store so the two ports
-   * stay independently constructible. */
+   * stay independently constructible. specs/20260921-101054-war-room-chat-
+   * context (T052c): excludes an expired entry, same predicate as the store's
+   * own `listActive` — a `null` `expires_at` never expires. */
   private async listActive(tenantId: string): Promise<MemoryEntry[]> {
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.orgMemoryEntry.findMany({ where: { tenantId, status: 'active' } }),
+      tx.orgMemoryEntry.findMany({ where: { tenantId, status: 'active', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } }),
     );
     return rows.map(toMemoryEntry);
   }
@@ -110,7 +105,75 @@ export class PostgresMemoryRetriever implements MemoryRetriever {
     );
     const vectorIds = queryEmbedding ? await this.findRelevantByEmbedding(tenantId, queryEmbedding, CANDIDATE_POOL) : [];
 
-    return { entries: rankEntries(active, lexicalIds, vectorIds, opts?.limit ?? 5), degraded: queryEmbedding === null };
+    // specs/20260921-101054-war-room-chat-context (T054, research.md R12):
+    // rank at CANDIDATE_POOL width first — not the caller's real, usually
+    // much smaller `limit` — so `applyRelatedJudgments` below can re-order
+    // the pool BEFORE the final cut, the same reason the lexical/vector fold
+    // above is fused at pool width before slicing. `rankEntries` sorts then
+    // slices internally, so calling it with a wider limit changes nothing
+    // about the order of the first `limit` entries; when no judgment
+    // applies to anything in the pool the boost is a no-op and the final
+    // slice below is byte-identical to calling `rankEntries` with the real
+    // limit directly — a retriever with no judgments on record behaves
+    // exactly as it did before this change.
+    const pooled = rankEntries(active, lexicalIds, vectorIds, CANDIDATE_POOL);
+    const boosted = await this.applyRelatedJudgments(tenantId, pooled);
+    const limit = opts?.limit ?? 5;
+    const entries = [...boosted].sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id)).slice(0, limit);
+
+    return { entries, degraded: queryEmbedding === null };
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (T054, research.md R12,
+   * FR-029): +0.2 to an entry's fused score when one of its
+   * `sourceIncidentIds` was judged `related` by a room member, -0.2 when
+   * judged `not_related` (`related_incident_judgments`, migration 0068,
+   * written by `RelatedIncidentsService.recordJudgment`).
+   *
+   * "For the same subjectKey" (FR-029) is satisfied IMPLICITLY, not by a
+   * second filter on this table: `related_incident_judgments` carries no
+   * `subjectKey` column at all. Every id in one entry's `sourceIncidentIds`
+   * was written under THAT entry's own `subjectKey` — `buildMemoryWrites`
+   * (`libs/org-memory/src/extraction.ts`) files/revises an entry by subject,
+   * never mixing incidents from two different subjects into one entry's
+   * source list — so a judgment naming one of them as the related candidate
+   * is already scoped to this entry's subject; there is no cross-subject
+   * leak here to guard against.
+   *
+   * One +0.2/-0.2 per ENTRY, not per judgment: a room voting five times on
+   * the same subject should not out-weigh the lexical/vector signal more
+   * than a single vote would. A `related` verdict on one of an entry's
+   * source incidents and a `not_related` verdict on a DIFFERENT one of the
+   * same entry's source incidents nets to zero rather than picking a side.
+   * Best-effort — a judgments-table read failure degrades to "no boost",
+   * never fails the whole ranking.
+   */
+  private async applyRelatedJudgments(tenantId: string, ranked: readonly RankedEntry[]): Promise<RankedEntry[]> {
+    const candidateIncidentIds = [...new Set(ranked.flatMap((r) => r.entry.sourceIncidentIds))];
+    if (candidateIncidentIds.length === 0) return [...ranked];
+
+    const judgments = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.relatedIncidentJudgment.findMany({
+        where: { tenantId, relatedIncidentId: { in: candidateIncidentIds } },
+        select: { relatedIncidentId: true, verdict: true },
+      }),
+    ).catch((e) => {
+      this.logger.warn(`related-incident judgment read failed, ranking unboosted: ${errorMessage(e)}`);
+      return [] as { relatedIncidentId: string; verdict: string }[];
+    });
+    if (judgments.length === 0) return [...ranked];
+
+    const related = new Set(judgments.filter((j) => j.verdict === 'related').map((j) => j.relatedIncidentId));
+    const notRelated = new Set(judgments.filter((j) => j.verdict === 'not_related').map((j) => j.relatedIncidentId));
+    if (related.size === 0 && notRelated.size === 0) return [...ranked];
+
+    return ranked.map((r) => {
+      const isRelated = r.entry.sourceIncidentIds.some((id) => related.has(id));
+      const isNotRelated = r.entry.sourceIncidentIds.some((id) => notRelated.has(id));
+      const adjustment = (isRelated ? 0.2 : 0) - (isNotRelated ? 0.2 : 0);
+      return adjustment === 0 ? r : { ...r, score: r.score + adjustment };
+    });
   }
 
   /**
@@ -145,6 +208,7 @@ export class PostgresMemoryRetriever implements MemoryRetriever {
         SELECT id FROM org_memory_entries
         WHERE tenant_id = ${tenantId}::uuid
           AND status = 'active'
+          AND (expires_at IS NULL OR expires_at > now())
           AND embedding IS NOT NULL
           AND embedding <=> ${vec}::vector < ${MAX_VECTOR_DISTANCE}
         ORDER BY embedding <=> ${vec}::vector
@@ -191,7 +255,7 @@ export class PostgresMemoryRetriever implements MemoryRetriever {
     try {
       vec = await this.embeddingProvider.embed(`${entry.title}\n${entry.summary}`);
     } catch (e) {
-      this.logger.warn(`embed failed for entry ${entry.id}, embedding left NULL: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`embed failed for entry ${entry.id}, embedding left NULL: ${errorMessage(e)}`);
       return;
     }
     if (!vec) return; // provider degraded gracefully — leave embedding NULL

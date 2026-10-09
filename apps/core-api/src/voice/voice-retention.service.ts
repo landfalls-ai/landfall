@@ -10,24 +10,17 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { CronExpression } from '@nestjs/schedule';
 import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { DISTRIBUTED_LOCK, type DistributedLock, type LockHandle } from '@landfall/kv';
-import { orgByTenantId, Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { isUndefinedFunction, orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { extForAudioType, recordingExpiredPayload, recordingObjectKey, VOICE_EVENT_TYPES } from '@landfall/voice';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ObjectStore } from '../object-store/object-store.port';
+import { errorMessage } from '../common/error-message';
 
 const SYSTEM_ACTOR = 'system:voice-retention';
 const LOCK_KEY = 'voice:retention:sweep-lock';
 const LOCK_TTL_MS = 50 * 60 * 1000; // shorter than the hourly cadence (crash fallback only)
 
-/** Postgres `undefined_function` — the SECURITY DEFINER routine has not been migrated in (db push / test env). */
-const UNDEFINED_FUNCTION = '42883';
-function isUndefinedFunction(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.meta as { code?: string } | undefined)?.code === UNDEFINED_FUNCTION
-  );
-}
 
 /** A row exactly as read for the sweep — the fields `expireOne` needs. */
 interface ExpirableRow {
@@ -37,6 +30,7 @@ interface ExpirableRow {
   totalBytes: bigint | number;
   contentType: string | null;
   expiresAt: Date;
+  outputKey: string | null;
 }
 
 /** `GET`-shaped retention view (contracts/voice-retention-admin-api.md). */
@@ -119,7 +113,7 @@ export class VoiceRetentionService implements ScheduledJob {
           const expired = await this.expireOne(tenantId, row, 'retention');
           if (expired) recordingsExpired += 1;
         } catch (e) {
-          this.logger.warn(`voice-retention expireOne failed for ${row.id}: ${e instanceof Error ? e.message : String(e)}`);
+          this.logger.warn(`voice-retention expireOne failed for ${row.id}: ${errorMessage(e)}`);
         }
       }
     }
@@ -134,11 +128,18 @@ export class VoiceRetentionService implements ScheduledJob {
    * `false` (no-op) when the row was already deleted by a prior pass.
    */
   async expireOne(tenantId: string, recording: ExpirableRow, reason: 'retention' | 'admin-expire'): Promise<boolean> {
-    const ext = recording.contentType ? extForAudioType(recording.contentType) : null;
-    if (ext) {
-      for (let seq = 0; seq < recording.chunkCount; seq++) {
-        const key = recordingObjectKey(tenantId, recording.incidentId, recording.id, seq, ext);
-        await this.objectStore.delete(key);
+    if (recording.outputKey) {
+      // Egress recording — one mixed-down file at a known key, not a
+      // per-chunk sequence. Mirrors the read side's own outputKey-first
+      // branch (VoiceRecordingService.fetchChunk/fetchFullAudio).
+      await this.objectStore.delete(recording.outputKey);
+    } else {
+      const ext = recording.contentType ? extForAudioType(recording.contentType) : null;
+      if (ext) {
+        for (let seq = 0; seq < recording.chunkCount; seq++) {
+          const key = recordingObjectKey(tenantId, recording.incidentId, recording.id, seq, ext);
+          await this.objectStore.delete(key);
+        }
       }
     }
 

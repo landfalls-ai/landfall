@@ -105,6 +105,17 @@ describe('projectTracks (feature 027)', () => {
     expect(t.mitigation.status).toBe('proposed');
   });
 
+  it('a record naming a replaced version of the fast lane does not mark the current version applied', () => {
+    const events: RemediationEvent[] = [
+      proposalEvent(fastInput(), 0),
+      proposalEvent(fastInput('rem_fast', 'Scale the affected service out'), 5),
+      { seq: 6, type: 'remediation.applied-externally', actorType: 'human', payload: { remediationId: 'rem_fast', sourceSeq: 0, displayName: 'Dana Ops' } },
+    ];
+    const t = projectTracks(events, true);
+    expect(t.fast.seq).toBe(5);
+    expect(t.fast.status).toBe('proposed');
+  });
+
   it('INV-7: incidentOpen===false → last proposals unchanged + frozen flag (FR-011)', () => {
     const events = [proposalEvent(fastInput(), 0), proposalEvent(mitInput(), 1)];
     const open = projectTracks(events, true);

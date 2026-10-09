@@ -71,6 +71,22 @@ export interface WarRoomHost {
   /** A non-default Socket.IO `path`, when the deployment's reverse proxy needs
    * one (`apps/web`'s `VITE_WS_PATH`). */
   wsPath?: string;
+  /**
+   * Origins of the docs site and the LocalStack sandbox, for the two org
+   * surfaces that link to them (specs/20260914-090029-edge-desktop-parity,
+   * P3a): `apps/web` reads `VITE_DOCS_BASE`/`VITE_SANDBOX_BASE`; the Edge
+   * panel supplies neither and those links simply do not render.
+   */
+  docsBase?: string;
+  sandboxBase?: string;
+  /**
+   * The web app's origin, for links a person pastes elsewhere (feature
+   * 20260921-092354: a widget card's "Copy link"). A GETTER, not a value:
+   * `apps/web` knows it at import time but the Edge panel learns it from the
+   * daemon's status after sign-in, and `configureWarRoomUi` runs once at boot.
+   * Returning `undefined` hides every affordance that would mint such a link.
+   */
+  webBase?: () => string | undefined;
   /** In-app URL builders. See {@link WarRoomRoutes}. */
   href: WarRoomRoutes;
   /**
@@ -83,6 +99,78 @@ export interface WarRoomHost {
    * which is the correct answer for a panel with no address bar.
    */
   handleLinkClick?(event: React.MouseEvent<HTMLAnchorElement>, href: string | undefined): void;
+  /**
+   * HOW the surface reaches the network, when it is not `fetch` and
+   * `socket.io-client` (specs/20260914-090029-edge-desktop-parity,
+   * contracts/transport-seam.md §1). Absent means today's behaviour, and
+   * `apps/web` sets nothing. The Edge panel supplies one that hands every
+   * request to its daemon over the local socket: the renderer never holds a
+   * token, an origin or a socket of its own (`connect-src 'none'`), and the
+   * daemon answers mirror-served reads without touching the network at all.
+   * Exactly three places in this lib consult it — `api/client.ts`'s
+   * `request()`, `api/warroom.ts`'s `fetchArtifactBlob` and
+   * `warroom/hooks/useLiveRoom.ts` — and `apps/edge/test/lib-network-sites.spec.ts`
+   * fails the build on a fourth.
+   */
+  transport?: WarRoomTransport;
+  /**
+   * How a viewer of the room is recorded as present (feature
+   * 20260921-101054, research R1; FR-002). `useLiveRoom` calls `heartbeat`
+   * on mount and every 30 s while the room is open, and `leave` on unmount
+   * and on `pagehide`. `apps/web` wires both to `POST …/edge/presence/
+   * heartbeat|leave`; `leave` there is a keepalive request, because a plain
+   * one is cancelled by the navigation it runs during. The Edge panel leaves
+   * this ABSENT: its viewer is already counted by the daemon's own join, and
+   * a second entry would show one person twice.
+   */
+  presence?: WarRoomPresence;
+  /**
+   * Whether this session may write to the room (FR-034). `false` hides every
+   * control that appends — the composer, the listening toggle, reactions,
+   * replies — while rows and chips still render. Absent means `true`, which
+   * is byte-identical to the behaviour before the flag existed: both hosts
+   * today only ever render for a writable member session.
+   */
+  canWrite?: boolean;
+}
+
+/** See {@link WarRoomHost.presence}. */
+export interface WarRoomPresence {
+  /** Record `tabId` as present in the room. Rejections are swallowed by the
+   * caller: a missed heartbeat is a stale dot, not a broken room. */
+  heartbeat(slug: string, incident: string, tabId: string): Promise<void>;
+  /** Mark `tabId` away. Fire-and-forget: it runs during unload. */
+  leave(slug: string, incident: string, tabId: string): void;
+}
+
+/** A replacement for `fetch` + `socket.io-client`, supplied by a host whose
+ * renderer must not reach the network itself. See {@link WarRoomHost.transport}. */
+export interface WarRoomTransport {
+  /** The same `(url, init)` shape `fetch` receives from `api/client.ts`. Must
+   * resolve a real `Response` so `ok`/`status`/`json()`/`blob()` behave
+   * identically to the network path. */
+  request(
+    url: string,
+    init: { method: string; headers: Record<string, string>; body?: string },
+  ): Promise<Response>;
+  /** Open the live feed for one incident. `sinceSeq` is `null` on a fresh
+   * subscribe; the connection replays from it on a resync. */
+  realtime(opts: { slug: string; incidentId: string; sinceSeq: number | null }): RealtimeConnection;
+}
+
+/** The subset of a Socket.IO socket the war room actually uses. */
+export type RealtimeEvent =
+  | 'connect'
+  | 'disconnect'
+  | 'incident.event'
+  | 'presence.updated'
+  | 'voice.partial'
+  | 'incident.delivery';
+
+export interface RealtimeConnection {
+  on(event: RealtimeEvent, handler: (payload: unknown) => void): void;
+  emit(event: 'resync' | 'incident.subscribe', payload: { incidentId: string; sinceSeq?: number }): void;
+  close(): void;
 }
 
 /**
@@ -102,6 +190,13 @@ export interface WarRoomRoutes {
   status(slug: string, incident: string): string;
   /** Main-Context Governance (feature 20260903-101046): the incident's Context view. */
   context(slug: string, incident: string): string;
+  /** 20260921-112107: the organisation's page for one entity (`key` = `<kind>:<id>`). Optional: a
+   * host without organisation pages omits it and entity chips render as plain text. */
+  resources?(slug: string, key: string): string;
+  /** 20261002-second-brain-learning-cycle: the company second brain, for the room's "learned"
+   * card. Optional like `resources`: a host without organisation pages omits it and the card's
+   * lessons render as plain text. */
+  grandbo?(slug: string): string;
 }
 
 let host: WarRoomHost | undefined;

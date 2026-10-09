@@ -4,7 +4,106 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 <!-- SPECKIT START -->
 
-**Most recently shipped (2026-09-14):** real voice adapters, `specs/20260914-real-voice-adapters/plan.md`:
+**Shipped 2026-10-02 (PRs #2314, #2315, #2316, #2317, #2319, #2320), all deployed:** the Company
+second brain became a learning organism, and three things around it. (1) **It learns by itself**
+(`specs/20261002-second-brain-learning-cycle/`): after every resolved room a learning pass reads the
+admitted findings and writes lessons, assumed architecture, improvements and a learning review, with
+nobody accepting anything; each belief shows why it is held; migration 0070. (2) **Demo sandbox**
+(`specs/20261002-124029-practice-rooms/`, code name `practice`): a Demo button on the Incidents tab,
+a catalog of simulated incidents, per-run LocalStack resources; migration 0069; dark in production
+behind `PRACTICE_ENABLED`. (3) **The brain as a vault** (`specs/20261002-second-brain-vault/`):
+Download for Obsidian, four `brain_*` tools and three prompts on the hosted connector, a Wiki view;
+the vault is a projection (`libs/brain-vault`), never the store. (4) **The CI pipeline was
+redesigned** after measuring it (see the pipeline section below). Records of what was run live,
+including the export opened in Obsidian and a remote client against production:
+`verification/` in each directory. Still owed by the operator: whether to remove the architecture
+the 2026-10-02 rehearsal taught the brain before the 2026-10-04 session
+(`demos/live-session/README.md`), enabling the Demo sandbox in production, the constitution note for
+the sandbox console exception, and the Edge panel checks. Production's web address is
+`app.landfalls.ai` since 2026-10-03 (`WEB_BASE_URL`; `dev.landfalls.ai` still serves the same app and
+stays an allowed origin). The API's public address is still `api-dev.landfalls.ai`: renaming it
+breaks every connected assistant, so it waits for the operator's word.
+
+**Shipped 2026-10-06 (PRs #2345 and the chart follow-up, landfall-cli #38 to #44, CLI v0.9.6):** the Landfall mod for
+Claude Code 2.1.287+, `specs/20261006-claude-code-mods/`. `landfall hooks install` also installs
+`landfall@landfall`, which shows the room above the prompt while the person is not typing (band with
+keys 1 catch up, 2 show the room, 3 later; a toast for an @-mention; `/room`) and never takes a turn;
+the agent still hears the room with the person's next message, and Landfall's own hooks stand down
+under `LANDFALL_MOD`. Channels were rejected (they start turns). Recorded end to end with two real
+sessions in default permission mode by the new `diagnosis-agent:pair-harness`. Charts: after an
+agent's metric read the band offers `Chart ready: <metric> · 4: add it to the room`, and key 4 runs
+`landfall chart` (the room daemon's `query` op, then the workspace spool), with no turn and no
+dialog; a band button's `$.mcp.call` never raises `tool.check`, so it would always ask. Agents chart
+with `share_with_room` `fromQuery`. Recorded again as an AWS incident with three responders, Beacon
+and a commander (`verification-aws-trio.md`, 7 widgets). Since v0.9.6 (2026-10-07) the mod also
+shows the room at a glance: status, severity, who is here and Beacon in the status line, the others
+and where they work under the prompt, everyone with their agents in `/room`
+(`verification-room-glance.md`). Still owed by the
+operator: **rotate `HOMEBREW_TAP_TOKEN`** (expired, 401; the v0.9.x casks were written by hand), a
+Desktop-app check, and Claude Code 2.1.287+ on this Mac.
+
+**Most recently shipped before that (2026-09-21 to 2026-09-27, PRs #2262, #2263, #2264, #2266, #2267, #2268,
+#2273):** the canvas widget review, seven features against one review
+(`specs/20260921-widget-review/review.md`), each with its own spec directory and record. The
+card's resting face is a title, one status dot and a ⋯ menu, with everything the platform knows
+about a widget behind an info panel (#2262). A chart or timeline can be brushed to re-read one
+widget for its own narrower window (#2263). A widget names the resource it is about as a typed
+`EntityRef` rather than a string, and an org-level Resources tab reads them through a partial
+expression index, migration 0068 (#2264). Two new widget types, `events` (audit trail) and `graph`
+(topology), bring the catalog to nine; `findings` was cut and stays cut until somebody captures a
+real GuardDuty and Security Hub payload (#2266). Landfall's own MCP tools render as MCP Apps: the
+connector declares `capabilities.extensions['io.modelcontextprotocol/ui']`, serves a
+self-contained `ui://landfall/canvas.html`, and answers with the incident's real cards, re-executed
+per viewer through the credential wall (#2267). The canvas answers back: an outage stopped reading
+as silence, an empty card offers what would actually help, the wall packs tighter on request, and
+charts and maps describe themselves (#2268). And an incident commander can share the wall's
+arrangement so every non-diverged responder sees it — one new human-only timeline event folded
+client-side, no new route; a viewer's own arrangement always wins once they've made one, which a
+third explicit adoption state (`unset`/`own`/`following`) is what makes buildable at all (#2273,
+`specs/20260921-190000-shared-canvas-wall/`, unblocked 2026-09-27 once the operator answered its
+one held-open decision: an API-key principal stays allowed, inheriting the same exposure every
+other human-only type already has). Still owed by the operator: **a live MCP host check** (attach
+the connector in Claude or VS Code and confirm the frame renders real series — no test in the repo
+can see this, and the two most likely failures are invisible to CI), a real GuardDuty + Security
+Hub capture to unblock `findings`, a real CloudTrail capture to confirm the `events` mapping, and
+the Edge-panel checks each phase's record names.
+
+**Shipped the same day (PR #2265):** War-room chat and context upgrade,
+`specs/20260921-101054-war-room-chat-context/plan.md`: the room reads as one conversation (every
+row left-aligned, author by avatar shape and hue with the accent reserved for Beacon, a five-value
+confidence ladder instead of percentages, citation chips, folded markdown, one live run row fed by
+new `agent.step` narration) and can be told what the incident is about (six kinds of attachment as
+attributed timeline events that reach every agent through `get_brief`, component-scoped runs, a
+versioned org instructions document, runbook links read from the triggering alert, attributed
+steering). Humans can talk to each other: mentions, replies, four reactions, paste-to-artifact,
+unread divider, room search, and Beacon answers only when mentioned or when a question goes
+unanswered for a grace window (`CHAT_REACTION_ALWAYS_REPLY` now defaults OFF, a deliberate
+reversal of the 2026-09-13 directive). Memory is proposed and written only after a human accepts.
+Chrome above the chat is one 34px room bar after an operator review found the first build left the
+conversation 49% of the panel; it is 78% now, and `FR-001a` makes that testable. Migration 0068.
+The CLI follow-up shipped 2026-09-26 as `landfalls-ai/landfall-cli#33`: `get_brief` renders the
+attachments, instructions, focus and listening the frame already carried, and the submodule pin
+moved with it. No `set_context` tool: the server holds `context.attached`, `steer.recorded` and
+`beacon.listening.changed` in `HUMAN_ONLY_EVENT_TYPES`, so an agent principal cannot append them
+— the room's scope is the people's call. Still owed by the operator: the deployed walkthrough on
+`app.landfalls.ai`, a live `get_brief` against a room with something pinned (the local CLI
+credentials have expired and the refresh token is rejected, so re-authenticating needs `landfall
+login`), and a decision on the stale OpenAPI contract (`research.md` R21). Live record:
+`verification.md` there.
+
+**Shipped 2026-09-14 (PR #2241):** Landfall Edge desktop parity,
+`specs/20260914-090029-edge-desktop-parity/plan.md`: the macOS app is a Slack-shaped, multi-page
+app that renders the web app's own pages (`libs/org-ui`, new) and war room (`libs/warroom-ui`)
+through one host seam (`WarRoomHost.transport` to the daemon's `api.request`/`room.events`), signs
+in by browser handoff, ships its Full-tier ACP adapters inside the bundle (no Node/npx on the
+machine), installs the `landfall` CLI in one click, removes itself in user mode, and attaches to
+Buzz Desktop in one owner action (an import snapshot Edge writes; it never holds a Buzz identity).
+The updater is compiled in only for a signed build. Live records: `verification-deployed.md`
+there. Still owed by the operator: the Buzz import itself, the upstream request to Block (drafted
+in `verification-us7.md`), the `landfall-cli` follow-up (write the absolute command path in
+`landfall install`), a clean-account run of quickstart §6, and Apple signing.
+
+**Shipped the same day:** real voice adapters, `specs/20260914-real-voice-adapters/plan.md`:
 LiveKit as the voice room's media transport and any OpenAI-compatible speech API as its engine, both
 chosen by `VOICE_MEDIA_PROVIDER`/`VOICE_STT_PROVIDER` and defaulting to the simulated/mock stand-ins
 everywhere except `dev`. Production wiring landed the same day (PR #2239): a self-hosted LiveKit
@@ -35,12 +134,15 @@ connector signal tools. Docs: `/integrations/remote-source`, `/triggering/remote
 Still owed by the operator: the deployed walkthrough with docs screenshots
 (`verification-deployed-TEMPLATE.md` in that feature's directory), and the CLI follow-up in
 `landfalls-ai/landfall-cli` (`landfalls-ai/landfall-cli#12`, `get_signal_catalog`/`query_signals`
-for `landfall serve`). Known gap, pre-existing and unrelated to this feature: three Edge unit
-suites (`cli-submodule-precondition`, `us5-coexistence`, `minimum-tier-baseline`) fail on `dev`'s
-own tip because the `external/landfall-cli` submodule was bumped past the commit the Minimum-tier
-fixtures were pinned to, in an unrelated PR — verified red on `dev` independently before this
-merge, not touched by it; needs either a fixture re-verification against the current CLI pin or a
-deliberate re-pin, by someone who owns that surface.
+for `landfall serve`). The CLI-submodule-pin gap recorded here (three Edge unit suites red
+because the submodule had drifted past the commit the Minimum-tier fixtures were read from) was
+closed the same day by PR #2196 and has stayed closed: `cli-submodule-precondition`,
+`us5-coexistence` and `minimum-tier-baseline` are green at the current pin. Moving the pin is a
+deliberate, four-part edit, not a bump — the submodule pointer, `CLI_PINNED_COMMIT` in
+`apps/edge/test/setup/require-cli-submodule.ts`, and the `source.pin`/`recordedOn` block in
+`apps/edge/test/fixtures/minimum-tier-tool-surface.json`, each with a note saying what moved in
+the CLI and why the tool counts did or did not change. Those three suites are the thing that
+catches a pin moved without that.
 The feature just before it, Pluggable core
 (`specs/20260906-202137-pluggable-core/plan.md`), keeps its own record. Merged as four stacked PRs
 (#2188 Phase 0, #2189 Phase 1, #2191 Phase 2, #2192 Phase 3, 2026-09-07); every selector defaults
@@ -176,6 +278,14 @@ minute, `--keep` leaves the fleet joined for manual debugging in the browser; ne
 with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
 `.specify/local-investigation-harness/COLLAB-QUICKSTART.md`.
 
+**Recording a demo video of a live room** (2026-09-29): `demos/recording/README.md` is the whole process,
+from seats and the sandbox scenario to the take, the edit, narration and in-room voice. The tools sit
+beside it, and their state lives in `~/.landfall-demo`. `demos/recording/FIXES.md` maps every room bug the
+recordings surfaced to its PR. The short marketing videos built from those recordings (2026-09-30) have their
+own playbook, `demos/video-playbook/README.md`: every video's scenes, transcript and sources, its edit list
+and slides under `cuts/`, and whether its cut is released or held. Recorders make no sound
+(`--mute-audio`, a silent fake mic), because the operator records at night.
+
 **AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
 
 - If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is _only_ that resource.
@@ -183,38 +293,56 @@ with `ADMISSION_GATE_ENABLED=true` to exercise the gate. Guide:
 - Before running any `terraform apply` in `deploy/aws/envs/{dev,prod}`, `git fetch && git log --oneline HEAD..origin/dev` — if the local checkout is behind, `app_source_revision` will show stale and an untargeted apply will trigger the local build regardless of what you actually changed.
 - Also note: `render-env.sh.tftpl`/`user_data.sh.tftpl` hardcode `NODE_ENV=production` on **every** AWS environment including `dev` — that's Node's own runtime mode, unrelated to the Terraform `environment` var (`dev`/`prod`), and it means any gate written as `NODE_ENV !== 'production'` (e.g. `DevServiceLoginModule`) can never open on live AWS `dev` either. **Correction (2026-08-12, feature 20260812-010632):** the app now does have such a variable — `DEPLOY_ENV=${environment}`, threaded by the same two `.tftpl` files (`render-env.sh.tftpl:58`), unset outside AWS. First read in `DevServiceLoginModule` (issue #306); `SelfMonReconcileService` now reads it too, to scope its CloudWatch sweep to its own environment's alarms instead of querying every environment's. An unset `DEPLOY_ENV` (local dev, CI, integration tests) must never be read as a claim about which environment you're in — both existing call sites fall back safely rather than guessing.
 
-## GitHub Actions Pipeline (Three-Tier Optimization)
+## GitHub Actions Pipeline
 
-**Status:** Live as of 2026-08-11 (PR #1635, merged to `dev`)
+**Status:** redesigned 2026-10-02 after measuring 60 days of runs. The repository is private: 2,000
+included minutes a month and a $25 budget that stops Actions when it is spent. September 2026 used
+6,293 minutes and Actions stopped on the 29th. Most of that was spent AFTER a merge, not on pull
+requests (deploy 39%, a full cold re-verify on the push to `dev` 28%, pull request checks 20%, a
+duplicate feature-branch check 9%).
 
-CI runs a **three-tier pipeline** to minimize minutes while maintaining quality gates:
+**A merge to `dev` deploys to production whenever Actions has minutes.** Check `gh run list` for
+`deploy-aws-dev` before saying anything is or is not deployed.
 
-### Tier 1: Feature Branches (Minimal) ⚡
+### What runs when
 
-- **Trigger:** Push to `NNN-*` branches (e.g., `102-cli-api-key-auth`)
-- **Cost:** ~3-5 minutes (lint + typecheck only)
-- **File:** `.github/workflows/verify-feature.yml`
-- **Purpose:** Fail-fast feedback while developing; no approval needed
-- **Skip:** docs, specs, `*.md` files (path-ignore)
+- **Push to a feature branch:** nothing. Verify locally before pushing (see below). The old
+  `verify-feature.yml` ran lint and typecheck on the same commit the PR workflow was already
+  checking, on 78% of pushes; it was removed.
+- **Pull request to `dev`/`main`** (`ci.yml`, job `verify`): lint, typecheck and unit tests of the
+  projects the PR affects. Drafts are skipped; docs-only changes run nothing. A new push cancels the
+  run before it.
+- **Push to `dev`** (`ci.yml`): the same job, over what the merge changed
+  (`nx affected --base=<the commit dev pointed at before>`), not every project. Docs-only merges run
+  nothing.
+- **Deploy** (`deploy-aws-dev.yml`): a `changes` job asks Nx which deployable apps the merge
+  reaches, and only those parts are built and deployed: the two images plus the staged rollout for
+  `core-api`/`sandbox-worker`, and each of `web`, `docs`, `marketing` on its own. A shared input
+  (lockfile, root config, a Dockerfile, a deploy script), or no previous commit, deploys everything.
+  The API health check is a step of the rollout job.
+- **Integration (Testcontainers):** `workflow_dispatch` only (`gh workflow run ci.yml -f full=true`).
+  Locally: one suite at a time, see the integration notes in the session memory and
+  `.github/PIPELINE_OPTIMIZATION.md`.
 
-### Tier 2: PR to `dev`/`main` (Full Verify) ✅
+### Where jobs run (since 2026-10-03)
 
-- **Trigger:** `pull_request` to `dev` or `main`
-- **Cost:** ~10-15 minutes (lint + typecheck + unit tests)
-- **File:** `.github/workflows/ci.yml`
-- **Purpose:** Quality gate before merge approval
-- **Note:** No build (done by deploy workflow independently), no integration tests (manual only)
+`verify` and every deploy job run on **three self-hosted runners on the operator's Mac** (label
+`landfall-mac`, in `~/actions-runner`), chosen by the repository variable `CI_RUNNER`, and bill no
+minutes. Delete that variable and every job is back on a GitHub-hosted runner with no other change:
+do that when the Mac is away. A job for an offline runner waits, it does not fail, so check
+`gh api repos/landfalls-ai/landfall/actions/runners` before concluding a run is stuck. Jobs see a
+separate `HOME` with none of the operator's credentials. Operating notes, how to stop or remove a
+runner, and what the isolation does not cover: `.github/PIPELINE_OPTIMIZATION.md`.
 
-### Tier 3: Integration Tests (On-Demand) 🧪
+### Rules for whoever opens PRs (people and agents)
 
-- **Trigger:** `workflow_dispatch` only (manual)
-- **Cost:** ~20-30 minutes (Testcontainers: Postgres + Redis + NATS + OpenFGA + MailHog)
-- **File:** `.github/workflows/ci.yml` (integration job)
-- **Purpose:** Comprehensive validation before release
-- **Run:** `gh workflow run ci.yml -f full=true` or Actions tab → "Run workflow"
-- **Local:** `pnpm nx run-many -t test:integration`
-
-**Minutes Saved:** ~67% reduction (1,800 min/month → 600 min/month)
+- Run `pnpm nx affected -t lint typecheck test --base=origin/dev` locally before the first push.
+- Open the PR when the work is ready, not as a stream of fix-up pushes: every push to a ready PR is
+  a run.
+- Keep docs and specs in the feature's own PR, or in a docs-only PR (free). Do not split one
+  feature into many small code PRs: each merge costs a verify and a deploy.
+- A workflow change is validated by `actionlint` locally; the deploy workflow is only exercised by
+  the next code merge, so check that merge's run.
 
 See **`.github/PIPELINE_OPTIMIZATION.md`** for complete guide, FAQ, trade-offs, and monitoring.
 
@@ -226,6 +354,7 @@ Read these before doing product/design work. They are the current "code":
 - **`DESIGN_PROMPT.md`** — the prompt that generates the interactive HTML mockup; defines the intended UX (conversation is the hero, canvas is its output).
 - **`COMPETITIVE_LANDSCAPE.md`** — market/competitor reference.
 - **`EDGE_AGENT_INTEGRATION.md`** — architecture for edge agents: each war-room member runs a local MCP **Edge Bridge** giving their coding agent incident-scoped context (shipped as feature 012 + refined by 021/025, with a hosted read-only remote gateway for mobile in 030; PRODUCT_PLAN §4.5-4.6).
+- **`pitch/`** (README.md first): the current investor deck, the 148-question investor Q&A, the strategy review and the materials outcome (27 and 28 September 2026). Each is a snapshot of a private claude.ai artifact with a markdown text copy in `pitch/text/`. This set is the positioning and claim discipline for any messaging, marketing, video, deck or site work: shared context layer for live incidents, pain channels-first, never "replaces", suggest only.
 - **`Landfall demo build and fixes/`** — self-contained HTML mockups (`War Room.dc.html`, etc.) of the vision. Reference/demo artifacts, not the app.
 
 ## The Spec-Driven Development workflow
@@ -333,5 +462,5 @@ Honor these design commitments so the eventual product stays coherent:
 - **Two-way MCP** — _inbound_: each observability/infra system (Datadog, CloudWatch/AWS, Coralogix, Grafana, Slack, PagerDuty, k8s, CI/CD) is a tool adapter with read/write tools separated for guardrails; _outbound_: a Landfall MCP server + `warroom` CLI lets external coding agents join a live incident.
 - **Suggest only, never execute** (constitution v2.0.0, 2026-09-03) — Landfall never approves or runs a state-changing action. Agents suggest a remediation with blast radius and undo; a human applies it outside Landfall and records it as applied externally. The comms gate (a human approves a drafted stakeholder update before it is sent) is the one approval in the product.
 - **Realtime sync** — WebSocket/SSE bus pushes state + UI updates to all room members and agents; must support multi-node fan-out (e.g. Redis pub/sub adapter) from the start.
-- **Stack** (§6): NestJS/Node backend (Go permitted for two cases, per constitution v1.5.0: a narrow profiled hot path, **or** a distributed single-binary CLI an end user installs and runs — which is what `external/landfall-cli` is. Its Go rationale is _distribution_, not performance: one static binary with no runtime dependency for somebody who `brew install`s it. Feature `20260822-golang-cli-rewrite` is the record); Postgres (event store) + Redis + pgvector; Claude via the Anthropic SDK (Opus for orchestration/diagnosis, Haiku for high-frequency tasks); React + typed widget renderer frontend using the `dataviz` design system.
+- **Stack** (§6): NestJS/Node backend (Go permitted for two cases, per constitution v1.5.0: a narrow profiled hot path, **or** a distributed single-binary CLI an end user installs and runs — which is what `external/landfall-cli` is. Its Go rationale is _distribution_, not performance: one static binary with no runtime dependency for somebody who `brew install`s it. Feature `20260822-golang-cli-rewrite` is the record; and, since constitution v2.3.0, a third case: an agent customers install in their own infrastructure, built as a distribution of a CNCF project in its language, which is what the Landfall agent `landfalls-ai/landfall-cluster-agent` is, an OpenTelemetry Collector distribution); Postgres (event store) + Redis + pgvector; Claude via the Anthropic SDK (Opus for orchestration/diagnosis, Haiku for high-frequency tasks); React + typed widget renderer frontend using the `dataviz` design system.
 - **Build/demo/eval without a real outage** — Phase 0 runs entirely on the **LocalStack** simulation harness driven by a scenario engine (§13); scenarios double as deterministic evals. The canonical scenario is the CloudFront 5xx / origin-rollback story used across the plan, mockup, and eval.

@@ -26,6 +26,8 @@ import { safeFetch, SafeFetchError, type SafeFetchOptions } from './safe-fetch';
 export type GuardedFetchOptions = Pick<
   SafeFetchOptions,
   | 'allowInsecureHttp'
+  | 'allowPlainHttpToPrivate'
+  | 'allowedPrivateCidrs'
   | 'addressPolicy'
   | 'maxBytes'
   | 'timeoutMs'

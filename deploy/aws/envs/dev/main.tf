@@ -301,13 +301,20 @@ module "secrets" {
     AWS_ACCESS_KEY_ID     = var.sandbox_worker_aws_access_key_id
     AWS_SECRET_ACCESS_KEY = var.sandbox_worker_aws_secret_access_key
     PUBLIC_BASE_URL       = "https://api-dev.landfalls.ai"
-    WEB_BASE_URL          = "https://dev.landfalls.ai"
-    # Real production bug (2026-08-21): app.landfalls.ai is the web CloudFront
-    # distribution's OTHER alias (see `additional_aliases` below) for this SAME
-    # deployed app — a user landing there (the friendlier-looking domain) got
-    # silently CORS-rejected on login, because WEB_BASE_URL alone can only ever
-    # express one allowed web origin. Additive, never a replacement for it.
-    ADDITIONAL_CORS_ORIGINS = "https://app.landfalls.ai"
+    # 2026-10-03, operator decision: this environment IS production (there is no
+    # separate dev environment, to save money), so the address it gives people is
+    # app.landfalls.ai. Every link the API writes uses this value: invitations,
+    # password resets, room links in pages and alerts, the connector's consent
+    # screen, the links inside a second brain vault. It was dev.landfalls.ai
+    # until then, which put a "dev" address in front of every invited person.
+    WEB_BASE_URL = "https://app.landfalls.ai"
+    # dev.landfalls.ai is the web CloudFront distribution's primary name and
+    # still serves this SAME app (see `domain_name` below), so it stays an
+    # allowed origin. Real production bug (2026-08-21), the other way round: a
+    # user on the host that was NOT the web base was silently CORS-rejected on
+    # login, because WEB_BASE_URL alone can only express one allowed web origin.
+    # Additive, never a replacement for it.
+    ADDITIONAL_CORS_ORIGINS = "https://dev.landfalls.ai"
     # Backfilled 2026-08-21 — see variables.tf's own comment on these four.
     GITHUB_APP_ID             = var.github_app_id
     GITHUB_APP_PRIVATE_KEY    = var.github_app_private_key
@@ -418,11 +425,17 @@ module "secrets" {
     # is filtered by value, and that filter must only ever see plan-time-known
     # values).
     VOICE_MEDIA_PROVIDER = "livekit"
-    # Caddyfile.tftpl's `/rtc/*` handle proxies this path to the livekit container's
-    # signaling port; the actual media (RTP over ICE) never crosses Caddy — it
-    # reaches the instance directly on the ports network.aws_security_group.app_instance
-    # opens for exactly that.
-    LIVEKIT_URL     = "wss://api-dev.landfalls.ai/rtc"
+    # Caddyfile.tftpl's `/rtc/*` handle_path proxies this path to the livekit container's
+    # signaling port with `/rtc` stripped, because livekit-client appends its own
+    # `/rtc`, `/rtc/v1` and `/rtc/validate` to this URL's path; the actual media
+    # (RTP over ICE) never crosses Caddy — it reaches the instance directly on the
+    # ports network.aws_security_group.app_instance opens for exactly that.
+    LIVEKIT_URL = "wss://api-dev.landfalls.ai/rtc"
+    # core-api's own calls to LiveKit (Egress, the voice recording) go over the
+    # compose network, never through Caddy: the server SDK drops LIVEKIT_URL's
+    # `/rtc` path, so on the public URL it reached core-api's 404 instead of
+    # LiveKit and no recording ever started (2026-09-27).
+    LIVEKIT_API_URL = "http://livekit:7880"
     LIVEKIT_API_KEY = "landfall"
 
     # Feature 044 — Keycloak for LANDFALL STAFF ONLY. Empty strings when the
@@ -661,6 +674,11 @@ module "app_instance" {
   # is untouched by this change.
   containerized_db  = false
   use_managed_cache = true
+  # 2026-09-20 (specs/20260919-voice-passive-presence): the bare `host:port` LiveKit's
+  # REDIS_HOST env var and Egress's config-body need — module.cache's own redis_url output
+  # is a full `redis://...` URL (core-api's REDIS_URL shape), not this shape, and this
+  # module has no direct dependency on module.cache to compute it itself.
+  redis_host_port = "${module.cache.endpoint}:${module.cache.port}"
   # Dev keeps the landfall_app/landfall least-privilege role split even on RDS (RLS enforcement
   # — see the "Two roles, deliberately" comment above; prod does NOT set this, since prod
   # connects as the master user directly and has nothing to rotate). See

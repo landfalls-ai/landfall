@@ -1,23 +1,60 @@
 // The design's widget-card idiom: surface bg, hairline border, left accent
-// rail (agent-built), uppercase title, status badge, body by type, and a
-// provenance footer ("✦ executed · from: …").
+// rail (agent-built), uppercase title, body by type.
 //
-// Feature 20260904-130050 (canvas widgets v3): the head carries the window the
-// data was read for, the badge says exactly one of building / live / stale /
-// snapshot / failed / no data (with "updated Ns ago"), a refresh action re-queries
-// a query-backed card, and a card in flight dims instead of flashing empty.
+// Feature 20260904-130050 (canvas widgets v3): the badge says exactly one of
+// building / live / stale / snapshot / failed / no data (with "updated Ns ago"),
+// and a card in flight dims instead of flashing empty.
+//
+// Feature 20260921-092354 (widget menu and info view): the RESTING FACE is the
+// title, the body, ONE status dot and ONE ⋯ menu. The drag handle appears on
+// hover or focus. The window chip, the source glyph, the pinned chip, the
+// refresh button, the versions disclosure and the provenance line left the
+// face; every one of them is in the menu or the info view instead. The
+// `statusBadge` words survive as the dot's tooltip and accessible name
+// (`widgets/status.ts`).
 import React from 'react';
 import type { WidgetVM } from './types';
 import { DEFAULT_FLEX_BASIS, rendererFor } from './registry';
-import { SourceBadge } from '../ds';
-import { attributionLabel } from '../lib/attribution';
+import { StatusDot, entityKeyOf } from '../ds';
+import { agoLabel, sourceUnavailable, statusOf } from './status';
+import { EMPTY_ACTION_LABEL, emptyStateActions, type EmptyAction } from './emptyState';
+import { rangeChipLabel } from './viz/brush';
+
+/** 20260921-102919: the interaction handlers a body may take (brush, hover). */
+export interface WidgetInteractions {
+  onBrush?: (range: { fromMs: number; toMs: number }) => void;
+  onZoomOut?: () => void;
+  sharedHoverMs?: number | null;
+  onHoverChange?: (ms: number | null) => void;
+  /** 20260921-140000: the slug a body needs to link an entity chip to its resource page. */
+  slug?: string;
+  /** 20260921-140000: a body's own ENTITY hover (distinct from the time hover above). */
+  onEntityHover?: (key: string | null) => void;
+  /**
+   * 20260921-180000: what an empty card can offer to do next. Each is optional
+   * because an offer that cannot fire is worse than no offer, and the rule in
+   * `emptyState.ts` drops any the host did not wire.
+   *
+   * `onWidenToIncident` has to come from the page: the canvas window setter lives
+   * there and the panel has never received it. The other two are already reachable.
+   */
+  onWidenToIncident?: () => void;
+  onAskBeacon?: () => void;
+  onRefreshWidget?: () => void;
+  /** Whether the canvas is already on the incident window, so widening is not offered. */
+  wideningWidens?: boolean;
+  /** 20260921-180000: draw the bodies that bake an SVG height shorter. */
+  compact?: boolean;
+}
+
+export { agoLabel };
 
 /** #1045: the data source this widget's content came from — the diagnosis
  * agent's real widget-build path (diagnosis.service.ts's buildAndRenderWidget)
  * stamps a flat `{source, operation, resource, moduleId, sha256}` provenance
  * onto agent.widget.executed, same source id agent.query already carries.
  * Absent/unrecognized shape (e.g. an older dashboard-stream widget) ⇒
- * undefined, and SourceBadge renders nothing rather than a placeholder. */
+ * undefined. */
 export function widgetSource(w: WidgetVM): string | undefined {
   const source = w.provenance?.source;
   return typeof source === 'string' && source ? source : undefined;
@@ -30,65 +67,63 @@ export function isQuarantinedWidget(w: WidgetVM, quarantinedSeqs: Set<number> | 
   return Boolean(w.sourceSeqs?.some((seq) => quarantinedSeqs?.has(seq)));
 }
 
-/** "12s ago" / "3m ago" / "2h ago" for the badge; empty when unknown. */
-export function agoLabel(iso: string | undefined, now: number = Date.now()): string {
-  if (!iso) return '';
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.round(s / 60)}m ago`;
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86400)}d ago`;
+/**
+ * The freshness a card may claim (FR-014): exactly one state, and `live` ONLY for
+ * a widget that is in the batched refresh cycle. Kept as a function returning the
+ * old badge element for callers that still want the text form (the info view);
+ * the card face renders `statusDot` instead.
+ */
+export function statusBadge(w: WidgetVM, quarantined: boolean, now: number = Date.now()): React.ReactElement {
+  const s = statusOf(w, quarantined, now);
+  const cls = s.tone === 'danger' ? 'wg-status--danger' : s.tone === 'warning' ? 'wg-status--warning' : s.tone === 'success' ? 'wg-status--accent' : 'wg-status--muted';
+  return (
+    <span className={`wg-status ${cls}`} title={s.label}>
+      {s.label}
+    </span>
+  );
 }
 
-function clockOf(iso: string | undefined): string {
-  if (!iso) return '';
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+/** Feature 20260921-092354 (FR-003): the one dot on the face; the words ride in the name. */
+export function statusDot(w: WidgetVM, quarantined: boolean, now: number = Date.now()): React.ReactElement {
+  const s = statusOf(w, quarantined, now);
+  return (
+    <button type="button" className="wg-dot" data-state={s.state} aria-label={s.label} title={s.label}>
+      <StatusDot tone={s.tone} pulse={s.pulse} />
+    </button>
+  );
 }
 
 /**
- * The freshness a card may claim (FR-014): exactly one state, and `live` ONLY for
- * a widget that is in the batched refresh cycle (`refresh === 'live'`, which the
- * hook sets only for moduleId-backed widgets whose last fetch succeeded).
- * Incident #27's canvas once showed "live" on 28-minute-stale data because the
- * badge read the render status; it now reads the refresh state alone.
+ * The offers on a card that is showing nothing. The DECISION lives in
+ * `emptyState.ts` as a pure function with its own test; this only draws it.
  */
-export function statusBadge(w: WidgetVM, quarantined: boolean, now: number = Date.now()): React.ReactElement {
-  // #1033: a widget whose content quotes a hypothesis/finding that has since
-  // been flagged wrong and quarantined must stop claiming "live" — checked
-  // first since "known wrong" is the stronger claim to make.
-  if (quarantined && w.status === 'rendered') {
-    return (
-      <span className="wg-status wg-status--danger" title="Flagged wrong and quarantined — content may be out of date">
-        ⚑ flagged wrong
-      </span>
-    );
-  }
-  if (w.status === 'pending' || w.refresh === 'building') return <span className="wg-status wg-status--muted">building…</span>;
-  if (w.status === 'failed') return <span className="wg-status wg-status--danger">failed</span>;
-  if (w.refresh === 'stale' || w.stale) {
-    return (
-      <span className="wg-status wg-status--warning" title={w.error ?? 'the last refresh failed'}>
-        stale · last good{w.error ? ` · ${w.error}` : ''}
-      </span>
-    );
-  }
-  if (w.status === 'no-data') return <span className="wg-status wg-status--muted">no data in this window</span>;
-  if (w.refresh === 'live') {
-    const ago = agoLabel(w.fetchedAt, now);
-    return <span className="wg-status wg-status--accent">live{ago ? ` · updated ${ago}` : ''}</span>;
-  }
-  // Anything else is a snapshot: data-only widgets (edge, status, remediation,
-  // code finding) and query-backed widgets outside the refresh cycle.
-  const at = clockOf(w.capturedAt ?? w.fetchedAt);
-  return <span className="wg-status wg-status--muted">snapshot{at ? ` · ${at}` : ''}</span>;
+function emptyActions(w: WidgetVM, ix: WidgetInteractions): React.ReactElement | null {
+  const actions = emptyStateActions({
+    status: w.status,
+    wideningWidens: ix.wideningWidens === true,
+    unavailable: sourceUnavailable(w),
+    canWiden: Boolean(ix.onWidenToIncident),
+    canAsk: Boolean(ix.onAskBeacon),
+    canRefresh: Boolean(ix.onRefreshWidget),
+  });
+  if (!actions.length) return null;
+  const run = (a: EmptyAction): void => {
+    if (a === 'widen') ix.onWidenToIncident?.();
+    else if (a === 'ask-beacon') ix.onAskBeacon?.();
+    else ix.onRefreshWidget?.();
+  };
+  return (
+    <span className="wg-empty-actions">
+      {actions.map((a) => (
+        <button key={a} type="button" className="wg-empty-action" onClick={() => run(a)}>
+          {EMPTY_ACTION_LABEL[a]}
+        </button>
+      ))}
+    </span>
+  );
 }
 
-function body(w: WidgetVM): React.ReactElement | null {
+function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | null {
   if (w.status === 'pending') {
     // feature 024 (US5): a live "building" skeleton while the agent drafts the
     // widget and runs its query — replaces data once agent.widget.executed lands.
@@ -101,17 +136,72 @@ function body(w: WidgetVM): React.ReactElement | null {
     );
   }
   if (w.status === 'failed') {
-    return <div className="wg-failed">⚠ {w.error}</div>;
+    return (
+      <div className="wg-failed">
+        ⚠ {w.error}
+        {emptyActions(w, ix)}
+      </div>
+    );
   }
   if (w.status === 'no-data' && !w.data) {
-    return <div className="wg-empty">No data in this window{w.error ? ` (${w.error})` : ''}. Try the incident window.</div>;
+    // 20260921-180000: the card's words and the dot's words come from the SAME
+    // decision, so the two can never disagree about whether a source was unreachable
+    // or a window was simply empty.
+    if (sourceUnavailable(w)) {
+      return (
+        <div className="wg-empty wg-empty--unavailable">
+          The source could not be read{w.error ? `: ${w.error}` : ''}. That is not the same as no activity.
+          {emptyActions(w, ix)}
+        </div>
+      );
+    }
+    return (
+      <div className="wg-empty">
+        No data in this window{w.error ? ` (${w.error})` : ''}.{emptyActions(w, ix)}
+      </div>
+    );
   }
   // pluggable-core US5 (T106): the body per type is a registry lookup (registry.ts),
   // no longer a switch here; an unknown type keeps its visible failure line.
   const renderer = rendererFor(w.type);
   if (!renderer) return <div className="wg-failed">Unknown widget type: {w.type}</div>;
   const Body = renderer.Body;
-  return <Body data={w.data} sliding={w.refresh === 'live'} />;
+  // 20260921-102919: a zoomed widget's range is fixed, so it never "slides".
+  return (
+    <Body
+      data={w.data}
+      sliding={w.refresh === 'live' && !w.override}
+      onBrush={ix.onBrush}
+      onZoomOut={ix.onZoomOut}
+      sharedHoverMs={ix.sharedHoverMs}
+      onHoverChange={ix.onHoverChange}
+      slug={ix.slug}
+      onEntityHover={ix.onEntityHover}
+      compact={ix.compact}
+    />
+  );
+}
+
+/**
+ * Every entity key this card holds: the widget's own (phase 3) plus any its DATA names
+ * (feature 20260921-140000 — a topology card names a node per resource, an audit card a
+ * target per event). The canvas cross-highlight asks whether a card CONTAINS the hovered
+ * entity; keying on the single card-level entity, as phase 3 did, dimmed a whole topology
+ * card whenever another card's chip was hovered, which is the opposite of useful.
+ */
+export function widgetEntityKeys(widget: WidgetVM): string[] {
+  const keys = new Set<string>();
+  if (widget.entity) keys.add(entityKeyOf(widget.entity));
+  const d = widget.data as Record<string, unknown> | null;
+  if (d) {
+    if (widget.type === 'graph' && Array.isArray(d.nodes)) {
+      for (const n of d.nodes as Array<{ entity?: { kind: string; id: string } }>) if (n?.entity) keys.add(entityKeyOf(n.entity));
+    }
+    if (widget.type === 'events' && Array.isArray(d.events)) {
+      for (const e of d.events as Array<{ target?: { kind: string; id: string } }>) if (e?.target) keys.add(entityKeyOf(e.target));
+    }
+  }
+  return [...keys].sort();
 }
 
 /** Flex basis per type so the wall reflows like the design (chart and map wide); the registry's value. */
@@ -137,89 +227,101 @@ interface WidgetCardProps {
   /** #1033: seqs flagged wrong and quarantined (feature 029) — a widget whose
    * sourceSeqs intersects this stops claiming "live". */
   quarantinedSeqs?: Set<number>;
-  /** Feature 20260817-095429: actions rendered in the head (expand, pin…). */
-  actions?: React.ReactNode;
-  /** 20260903-223324: rendered after the body — the Remediation widget's suggestion rows. */
+  /** 20260921-092354: the ⋯ menu (a `WidgetMenu`), rendered last in the head. */
+  menu?: React.ReactNode;
+  /** 20260921-092354: the card with an open menu is raised above its siblings. */
+  menuOpen?: boolean;
+  /** Rendered after the body. (Until 2026-09-28 this carried the Remediation
+   * widget's suggestion rows; those are the canvas Suggestions section now.) */
   footer?: React.ReactNode;
   chrome?: WidgetCardChrome;
   /** 20260904-130050: a refresh is in flight for this card (dims, keeps the frame). */
   fetching?: boolean;
-  /** 20260904-130050: re-query the canvas now (one batched call; shown on query-backed cards). */
-  onRefresh?: () => void;
   /** Injected clock for deterministic tests. */
   now?: number;
+  /** 20260921-102919 (brush to zoom): a span selected on the body; only passed for query-backed widgets. */
+  onBrush?: WidgetInteractions['onBrush'];
+  /** 20260921-102919: clear this widget's own window (back control, Escape, menu). */
+  onZoomOut?: () => void;
+  /** 20260921-102919: the canvas-wide hover to mirror, and this card's own hover. */
+  sharedHoverMs?: number | null;
+  onHoverChange?: (ms: number | null) => void;
+  /** 20260921-140000: the slug a body needs to link an entity chip to its resource page. */
+  slug?: string;
+  /** 20260921-140000: an entity hover raised from inside the BODY (a graph node, an
+   *  audit target), distinct from the time hover above. */
+  onEntityHover?: (key: string | null) => void;
+  /** 20260921-112107 (FR-009): another entity is being highlighted and this card does
+   *  not hold it. 20260921-140000 changed the caller's rule from equals to CONTAINS. */
+  dimmed?: boolean;
+  /** 20260921-180000: draw the bodies that bake an SVG height shorter. */
+  compact?: boolean;
+  /** 20260921-180000: what an empty or failed card offers to do next. */
+  onWidenToIncident?: () => void;
+  onAskBeacon?: () => void;
+  onRefreshWidget?: () => void;
+  wideningWidens?: boolean;
 }
 
-/** The body plus (for edge widgets) the older versions, for the expand overlay. */
+/** The body alone (the expand overlay and the info view's versions list). */
 export function WidgetBody({ widget }: { widget: WidgetVM }): React.ReactElement {
   return <>{body(widget)}</>;
 }
 
-/** Feature 20260817-095429 (FR-001): edge widgets name their contributor via the
- * shared attribution helper; agent widgets keep the "executed · from" line. */
-function provenanceLine(w: WidgetVM): React.ReactNode {
-  if (w.attribution) return <>✦ shared by {attributionLabel(w.attribution)}</>;
-  if (w.resource) return <>✦ executed · from: {w.resource}</>;
-  return null;
-}
-
-export function WidgetCard({ widget, flash, quarantinedSeqs, actions, footer, chrome, fetching, onRefresh, now }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, footer, chrome, fetching, now, onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, dimmed, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, wideningWidens }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
   const HandleTag = 'button' as const;
-  const versions = widget.versions ?? [];
-  const refreshable = Boolean(widget.moduleId) && Boolean(onRefresh);
+  const zoomed = Boolean(widget.override);
   return (
     <div
-      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}${fetching ? ' wg-card--fetching' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
+      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}${fetching ? ' wg-card--fetching' : ''}${menuOpen ? ' wg-card--menu-open' : ''}${zoomed ? ' wg-card--zoomed' : ''}${dimmed ? ' wg-card--dimmed' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
       style={{ flex: flexFor(widget.type), ...chromeStyle }}
       data-widget-id={widget.id}
       data-widget-type={widget.type}
+      data-entity={widget.entity ? entityKeyOf(widget.entity) : undefined}
+      // 20260921-140000: every entity this card HOLDS, not just the one the widget is
+      // "about". A topology or audit card names many, and the canvas dim rule asks
+      // whether a card CONTAINS the hovered entity rather than whether its single
+      // entity equals it (phase 3 only ever had single-entity cards).
+      data-entities={widgetEntityKeys(widget).join(' ') || undefined}
       ref={chromeRef}
       {...chromeData}
+      onKeyDown={(e) => {
+        // 20260921-102919 (FR-006): Escape anywhere inside a zoomed card zooms out
+        // (an open menu consumes Escape first to close itself).
+        if (e.key === 'Escape' && zoomed && onZoomOut && !e.defaultPrevented) {
+          e.preventDefault();
+          e.stopPropagation(); // the zoom-out IS the Escape; no ancestor gets a second one
+          onZoomOut();
+        }
+      }}
     >
       <div className="wg-head">
         {chrome?.handle && (
-          <HandleTag type="button" {...(chrome.handle as React.ButtonHTMLAttributes<HTMLButtonElement>)}>
+          <HandleTag type="button" {...(chrome.handle as React.ButtonHTMLAttributes<HTMLButtonElement>)} className={`wg-handle${chrome.handle.className ? ` ${chrome.handle.className}` : ''}`}>
             ⠿
           </HandleTag>
         )}
         <span className="wg-title">{widget.title}</span>
-        {widget.window?.label && (
-          <span className="wg-window" title={`${widget.window.from} → ${widget.window.to}`}>
-            {widget.window.label}
-          </span>
+        {widget.override && (
+          <>
+            <span className="wg-range" title={`${widget.override.from} → ${widget.override.to}`}>
+              {rangeChipLabel(widget.override.from, widget.override.to, now)}
+            </span>
+            {onZoomOut && (
+              <button type="button" className="wg-range-back" aria-label="Zoom out" title="Zoom out (Escape)" onClick={onZoomOut}>
+                ⟲
+              </button>
+            )}
+          </>
         )}
-        {widget.pinned && <span className="wg-pinned" title="Pinned to the shared canvas">pinned</span>}
-        <SourceBadge sourceId={widgetSource(widget)} />
-        {statusBadge(widget, quarantined, now)}
-        {refreshable && (
-          <button type="button" className="wg-action wg-refresh" title="Refresh the canvas now" aria-label="Refresh the canvas now" onClick={() => onRefresh?.()}>
-            ↻
-          </button>
-        )}
-        {actions}
+        {statusDot(widget, quarantined, now)}
+        {menu}
       </div>
-      <div className="wg-body">{body(widget)}</div>
+      <div className="wg-body">{body(widget, { onBrush, onZoomOut, sharedHoverMs, onHoverChange, slug, onEntityHover, compact, onWidenToIncident, onAskBeacon, onRefreshWidget, wideningWidens })}</div>
       {footer}
-      {versions.length > 0 && (
-        <details className="wg-versions">
-          <summary>
-            {versions.length} previous version{versions.length === 1 ? '' : 's'}
-          </summary>
-          {versions.map((v) => (
-            <div key={v.id} className="wg-version">
-              <div className="wg-version-meta">
-                #{v.sourceSeq}
-                {v.attribution ? ` · ${attributionLabel(v.attribution)}` : ''}
-              </div>
-              {body(v)}
-            </div>
-          ))}
-        </details>
-      )}
-      {provenanceLine(widget) && <div className="wg-provenance">{provenanceLine(widget)}</div>}
       {chrome?.grip}
     </div>
   );

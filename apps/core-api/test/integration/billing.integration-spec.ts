@@ -60,7 +60,7 @@ describe('billing (US5) integration', () => {
     await stack?.stop();
   }, 60_000);
 
-  it('starts on the starter plan with starter entitlements (seatLimit 3)', async () => {
+  it('starts on the starter plan with starter entitlements (no member limit)', async () => {
     const res = await request(server)
       .get(`/o/${slug}/billing/subscription`)
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -68,7 +68,8 @@ describe('billing (US5) integration', () => {
 
     expect(res.body.planKey).toBe('starter');
     expect(res.body.state).toBe('trialing');
-    expect(res.body.entitlements.seatLimit).toBe(3);
+    // 2026-10-06 (plan language D4): the starter plan has no member limit.
+    expect(res.body.entitlements.seatLimit).toBeNull();
     expect(res.body.entitlements.featureFlags).toEqual([]);
   });
 

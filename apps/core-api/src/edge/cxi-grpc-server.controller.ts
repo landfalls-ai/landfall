@@ -36,6 +36,7 @@ import {
   type WireDriverCapabilities,
 } from '@landfall/cxi';
 import { PostgresContextDriver } from './postgres-context-driver';
+import { errorMessage } from '../common/error-message';
 
 interface AppendRequest {
   scope: WireScope;
@@ -80,7 +81,7 @@ interface ListPresenceResponse {
 function throwMapped(e: unknown): never {
   const mapped = toGrpcStatus(e);
   if (mapped) throw new RpcException(mapped);
-  throw new RpcException({ code: GrpcStatus.UNKNOWN, message: e instanceof Error ? e.message : String(e) });
+  throw new RpcException({ code: GrpcStatus.UNKNOWN, message: errorMessage(e) });
 }
 
 @Controller()

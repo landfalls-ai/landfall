@@ -380,6 +380,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.externalRef?.id).toBe('cloudwatch:arn:aws:cloudwatch:eu-west-1:123456789012:alarm:core-api-db-cpu-high');
     expect(resolveTrigger(normalizeAutomated(cloudwatchAlarm()))).toEqual({
       entity: r.entity,
+      entityDerived: 'title',
       proposedSeverity: 'sev3',
       severityBasis: 'cloudwatch state=ALARM',
     });
@@ -430,6 +431,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.occurredAt).toBe(new Date(1566248777.677 * 1000).toISOString());
     expect(resolveTrigger(normalizeAutomated(sentryBody()))).toEqual({
       entity: r.entity,
+      entityDerived: 'title',
       proposedSeverity: r.severity.severity,
       severityBasis: r.severity.basis,
     });
@@ -447,7 +449,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.severity.severity).toBe('sev2');
     expect(r.severity.basis).toContain('pagerduty');
     expect(r.normalized.rawSummary).toContain('Checkout on-call');
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: r.severity.basis });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev2', severityBasis: r.severity.basis });
     // Urgency fallback, exactly as the old arm did it.
     const low = { event: { ...pagerdutyEnvelope().event, data: { ...pagerdutyEnvelope().event.data, priority: null, urgency: 'low' } } };
     expect(replay(p, low).severity).toEqual({ severity: 'sev4', basis: expect.stringContaining('urgency=low') });
@@ -466,7 +468,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.title).toBe('CloudFront 5xx rate above threshold');
     expect(r.entity).toEqual({ kind: 'service', id: 'checkout' });
     expect(r.severity).toEqual({ severity: 'sev1', basis: 'opsgenie priority=SEV-1' });
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: 'opsgenie priority=SEV-1' });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'opsgenie priority=SEV-1' });
     expect(replay(p, { ...opsgenieDelivery(), alert: { ...opsgenieDelivery().alert, priority: 'P4' } }).severity).toEqual({
       severity: 'sev3',
       basis: 'opsgenie priority=SEV-3',
@@ -483,6 +485,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(mapped.severity.basis).toMatch(/^github /);
     expect(resolveTrigger(mapped.normalized)).toEqual({
       entity: mapped.entity,
+      entityDerived: 'hint',
       proposedSeverity: 'sev1',
       severityBasis: mapped.severity.basis,
     });
@@ -506,7 +509,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.entity).toEqual({ kind: 'service', id: 'otel-collector' });
     expect(r.severity).toEqual(timeline(alertmanagerSeverity('critical')));
     expect(r.severity.severity).toBe('sev1');
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: r.severity.basis });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: r.severity.basis });
     // The registry path additionally carries the identities the dedicated controller builds itself.
     expect(r.normalized.externalRef).toEqual({
       system: 'alertmanager',
@@ -526,7 +529,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.title).toBe('Buzz: checkout is DOWN for EU customers since 09:41, 5xx from the edge');
     expect(r.entity).toEqual({ kind: 'unknown', id: r.title });
     expect(r.severity).toEqual({ severity: 'sev2', basis: 'buzz keyword=down' });
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: 'buzz keyword=down' });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'title', proposedSeverity: 'sev2', severityBasis: 'buzz keyword=down' });
     expect(replay(p, { ...buzzDelivery(), text: 'can someone look at the dashboard?' }).severity).toEqual({
       severity: 'sev3',
       basis: 'buzz default',
@@ -544,7 +547,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.deliveryIdSource).toBe('derived');
     expect(r.normalized.kind).toBe('trigger');
     expect(r.normalized.occurredAt).toBe('2026-09-07T09:41:00.000Z');
-    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: 'grafana severity=critical' });
+    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'grafana severity=critical' });
     // The same table libs/triggers' preview mapper uses: warn* → sev2, anything else → sev3; resolved → recovery.
     const warn = replay(p, { ...grafanaBody(), commonLabels: { alertname: 'HighP99Latency', severity: 'warning' }, status: 'resolved' });
     expect(warn.severity).toEqual({ severity: 'sev2', basis: 'grafana severity=warning' });
@@ -578,7 +581,9 @@ describe('every fixture replays through the registry to the same title, entity a
     });
     expect(r.normalized.deliveryIdSource).toBe('derived');
     expect(r.normalized.kind).toBe('trigger');
-    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: r.severity.basis });
+    // 20260921-112107: the alert-source hint does not parse, so the entity is the
+    // title placeholder — display only, and never an `entityKey` on the record.
+    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, entityDerived: 'title', proposedSeverity: 'sev2', severityBasis: r.severity.basis });
 
     // A repeat delivery for the SAME incident_id attaches to the same
     // identity (FR-010) even though its content-hash deliveryId differs
@@ -606,10 +611,11 @@ describe('every fixture replays through the registry to the same title, entity a
       rawSummary: 'Checkout is slow',
       rawPayload: {},
     };
-    expect(resolveTrigger(manual)).toEqual({ entity: { kind: 'service', id: 'checkout' }, proposedSeverity: 'sev1', severityBasis: 'manual severity=sev1' });
+    expect(resolveTrigger(manual)).toEqual({ entity: { kind: 'service', id: 'checkout' }, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'manual severity=sev1' });
     expect(resolveTrigger({ ...manual, severityHints: {} }).severityBasis).toBe('manual default');
     expect(resolveTrigger({ ...manual, source: 'edge-investigation', severityHints: {} })).toEqual({
       entity: { kind: 'service', id: 'checkout' },
+      entityDerived: 'hint',
       proposedSeverity: 'sev4',
       severityBasis: 'edge-investigation declared (provisional, unconfirmed)',
     });
@@ -642,5 +648,84 @@ describe('trigger-body-limit — one parser per provider, from maxBodyBytes', ()
       expect(json!.type(req(`/triggers/${id}`, 'text/plain'))).toBe(false);
     }
     expect(registrations.filter((r) => r.kind === 'urlencoded').map((r) => r.providerId)).toEqual(['buzz']);
+  });
+});
+
+// specs/20260921-101054-war-room-chat-context (FR-026, research.md R10, T046):
+// the runbook / dashboard / alert links each provider lifts off its delivery,
+// already filtered (http(s) only, deduplicated, ≤ 10) so they ride verbatim
+// onto `incident.triggered.links`.
+describe('trigger links (FR-026) — Alertmanager, Grafana, PagerDuty', () => {
+  it('alertmanager: runbook_url (batch, then per alert) → runbook; each alert\'s generatorURL → alert; non-http(s) and duplicates dropped', () => {
+    const body = {
+      ...alertmanagerBatch(),
+      commonAnnotations: { summary: 's', runbook_url: 'https://wiki.example.com/runbooks/otel-collector' },
+      alerts: [
+        {
+          ...alertmanagerBatch().alerts[0],
+          annotations: { runbook_url: 'https://wiki.example.com/runbooks/otel-collector' }, // duplicate of the batch-level one
+          generatorURL: 'http://prometheus:9090/graph?g0.expr=up%7Bjob%3D%22otel-collector%22%7D%20%3D%3D%200',
+        },
+        { labels: { alertname: 'Other' }, annotations: { runbook_url: 'javascript:alert(1)' }, generatorURL: 'ftp://nope' },
+      ],
+    };
+    const r = replay(registry.require('alertmanager'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/otel-collector', label: 'Runbook' },
+      { kind: 'alert', url: 'http://prometheus:9090/graph?g0.expr=up%7Bjob%3D%22otel-collector%22%7D%20%3D%3D%200', label: 'OtelCollectorDown' },
+    ]);
+    // The pre-existing fixture carries none → the key is absent, not `[]` (byte-identical payloads).
+    expect(replay(registry.require('alertmanager'), alertmanagerBatch()).normalized).not.toHaveProperty('links');
+  });
+
+  it('grafana: runbook_url → runbook; dashboardURL / panelURL → dashboard, labeled by rule', () => {
+    const base = grafanaBody();
+    const body = {
+      ...base,
+      alerts: [
+        {
+          ...base.alerts[0],
+          annotations: { summary: 'p99', runbook_url: 'https://wiki.example.com/runbooks/p99' },
+          dashboardURL: 'https://grafana.example.com/d/abc/origin',
+          panelURL: 'https://grafana.example.com/d/abc/origin?viewPanel=3',
+        },
+      ],
+    };
+    const r = replay(registry.require('grafana'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/p99', label: 'Runbook: HighP99Latency' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/abc/origin', label: 'Dashboard: HighP99Latency' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/abc/origin?viewPanel=3', label: 'Panel: HighP99Latency' },
+    ]);
+    expect(replay(registry.require('grafana'), base).normalized).not.toHaveProperty('links');
+  });
+
+  it('pagerduty: links[] {href, text} → runbook when the caption says runbook, else dashboard; the caption is the label', () => {
+    const env = pagerdutyEnvelope();
+    const body = {
+      event: {
+        ...env.event,
+        data: {
+          ...env.event.data,
+          links: [
+            { href: 'https://wiki.example.com/runbooks/checkout', text: 'Checkout Runbook' },
+            { href: 'https://grafana.example.com/d/checkout', text: 'Checkout dashboard' },
+            { href: 'not a url', text: 'Runbook (broken)' },
+          ],
+        },
+      },
+    };
+    const r = replay(registry.require('pagerduty'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/checkout', label: 'Checkout Runbook' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/checkout', label: 'Checkout dashboard' },
+    ]);
+    expect(replay(registry.require('pagerduty'), env).normalized).not.toHaveProperty('links');
+  });
+
+  it('caps at ten links per trigger', () => {
+    const alerts = Array.from({ length: 12 }, (_, i) => ({ labels: { alertname: `A${i}` }, generatorURL: `https://prom.example.com/g/${i}` }));
+    const r = replay(registry.require('alertmanager'), { ...alertmanagerBatch(), alerts });
+    expect(r.normalized.links).toHaveLength(10);
   });
 });

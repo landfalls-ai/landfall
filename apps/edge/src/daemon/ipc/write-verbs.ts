@@ -93,7 +93,7 @@ import { EdgeRedactionViolation, serializeCapture } from '@landfall/edge-redacti
 import { SpoolFullError, type Spool } from '../spool/spool';
 import type { SpoolPayloadKind } from '../spool/entry';
 import type { RoomSnapshot } from './read-verbs';
-import type { WriteAck, WriteVerb } from './protocol';
+import { INSTALLABLE_COMPONENTS, type InstallableComponent, type WriteAck, type WriteVerb } from './protocol';
 import type { VerbHandler } from './server';
 
 /**
@@ -132,7 +132,9 @@ export interface HarnessDetachResult {
  * the write is accepted; the owner's approval arrives later, through `hosts`. */
 export interface HostAttachResult {
   outcome: 'pending' | 'verified' | 'failed';
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
+  /** buzz-one-action §2: the sentence and the snapshot, while pending. */
+  instruction?: string;
+  snapshotPath?: string;
   nextStep?: string;
   detail?: string;
 }
@@ -166,8 +168,16 @@ export interface WriteVerbDeps {
    * 20260905-104436). Optional for the same reason `attachHarness` is: absence
    * is an honest refusal, never a silent claim.
    */
-  attachHost?: (hostId: string, input: { channelId: string }) => Promise<HostAttachResult>;
+  attachHost?: (hostId: string, input: { channelId?: string }) => Promise<HostAttachResult>;
   detachHost?: (hostId: string) => HostDetachResult;
+  /**
+   * Self-install §3's one-click CLI install (specs/20260914-090029-edge-
+   * desktop-parity, T085/T087). Starts the install and returns once it is
+   * ACCEPTED, never once it is done — progress is read through `components`.
+   * Optional for the same reason the others are: absence is an honest
+   * refusal, never a silent claim.
+   */
+  installComponent?: (id: InstallableComponent, harnessId: string | undefined) => { ok: true } | { ok: false; reason: string };
 }
 
 /** A local refusal, with the short non-sensitive reason the panel shows. Never
@@ -350,11 +360,12 @@ async function attachThroughHost(
   if (tier !== 'full') {
     return rejected(idempotencyKey, `a session through ${host} runs at the full tier only, not "${tier}"`);
   }
+  // No channel is required (buzz-one-action §1): the owner picks it in Buzz
+  // at import time. One is carried through only if the panel had one.
   const channelId = typeof params.channelId === 'string' ? params.channelId.trim() : '';
-  if (!channelId) return rejected(idempotencyKey, 'attaching through a host needs the channel the agent is drafted into');
   if (!deps.attachHost) return rejected(idempotencyKey, 'this daemon cannot attach through a third-party host');
 
-  const result = await deps.attachHost(host, { channelId });
+  const result = await deps.attachHost(host, channelId ? { channelId } : {});
   if (result.outcome === 'failed') {
     return rejected(idempotencyKey, result.detail ?? `${host} could not be attached`);
   }
@@ -363,7 +374,8 @@ async function attachThroughHost(
     hostAttach: {
       hostId: host,
       state: result.outcome,
-      ...(result.pasteValues ? { pasteValues: result.pasteValues } : {}),
+      ...(result.instruction ? { instruction: result.instruction } : {}),
+      ...(result.snapshotPath ? { snapshotPath: result.snapshotPath } : {}),
       ...(result.nextStep ? { nextStep: result.nextStep } : {}),
       ...(result.detail ? { detail: result.detail } : {}),
     },
@@ -451,6 +463,25 @@ export function createWriteVerbs(deps: WriteVerbDeps): Record<WriteVerb, VerbHan
      * on a tier the daemon cannot execute, which is the invisible failure the
      * delivery surface's downgrade records exist to prevent.
      */
+    /**
+     * `installComponent` — `protocol.ts`'s recorded widening. The panel names
+     * a component from a closed enum and, optionally, a harness id; the
+     * daemon derives the URL, the version, the checksum source, the
+     * destination and the installer's argv. Not spooled: local, not outbound.
+     */
+    installComponent: (params): WriteAck => {
+      const idempotencyKey = keyOf(params);
+      if (!idempotencyKey) return rejected('', 'every write needs a client-generated idempotencyKey');
+      const id = typeof params.id === 'string' ? params.id : '';
+      if (!(INSTALLABLE_COMPONENTS as readonly string[]).includes(id)) {
+        return rejected(idempotencyKey, 'Landfall Edge cannot install that');
+      }
+      const harnessId = typeof params.harnessId === 'string' ? params.harnessId : undefined;
+      if (!deps.installComponent) return rejected(idempotencyKey, 'this daemon cannot install components');
+      const started = deps.installComponent(id as InstallableComponent, harnessId);
+      return started.ok ? accepted(idempotencyKey) : rejected(idempotencyKey, started.reason);
+    },
+
     attach: (params): WriteAck | Promise<WriteAck> => {
       const idempotencyKey = keyOf(params);
       if (!idempotencyKey) return rejected('', 'every write needs a client-generated idempotencyKey');

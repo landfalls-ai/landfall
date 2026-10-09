@@ -68,21 +68,16 @@ export class SimulatedMediaServerAdapter implements MediaServerAdapter {
   }
 }
 
-/** Result of the recording consent check. */
-export interface ConsentResult {
-  ok: boolean;
-  reason?: string;
-}
-
 /**
- * Recording is consent-gated (constitution II). Starting a recording REQUIRES an
- * explicit, affirmative consent flag from the caller; anything falsy is rejected.
- * Pure — the core-api layer calls this before emitting voice.recording_started.
+ * ACCEPTED DEVIATION from constitution Principle II (2026-09-19, operator directive,
+ * `specs/20260919-voice-passive-presence/`): recording used to be REJECTED without an
+ * explicit, affirmative `consent === true` from the caller (the `checkRecordingConsent`
+ * gate this comment replaces). Voice is now primarily a human-to-human channel — joining
+ * never blocks on a dialog — and background audio capture for later, post-investigation
+ * STT starts automatically once two or more people are in the room, with no per-call
+ * human consent step. See the constitution's Platform Constraints section for the
+ * recorded deviation.
  */
-export function checkRecordingConsent(consent: unknown): ConsentResult {
-  if (consent === true) return { ok: true };
-  return { ok: false, reason: 'recording requires explicit participant consent (consent=true)' };
-}
 
 /** Provenance for a simulated/live recording session (engine label is the adapter id). */
 export function recordingProvenance(

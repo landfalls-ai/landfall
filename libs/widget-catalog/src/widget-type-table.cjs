@@ -12,7 +12,7 @@
 // `OP_FOR`. CommonJS on purpose: Node ESM, webpack and ts-jest can all load it.
 'use strict';
 
-/** @typedef {{ type: string; op: "getMetricData" | "getMetricStatistics" | "filterLogEvents" | null; queryBacked: boolean; dataOnly: boolean }} WidgetTypeTableEntry */
+/** @typedef {{ type: string; op: "getMetricData" | "getMetricStatistics" | "filterLogEvents" | "lookupEvents" | null; queryBacked: boolean; dataOnly: boolean }} WidgetTypeTableEntry */
 
 /** Every widget type, in catalog order. @type {Readonly<Record<string, Readonly<WidgetTypeTableEntry>>>} */
 const WIDGET_TYPE_TABLE = Object.freeze({
@@ -23,9 +23,11 @@ const WIDGET_TYPE_TABLE = Object.freeze({
   timeline: Object.freeze({"type":"timeline","op":"filterLogEvents","queryBacked":true,"dataOnly":true}),
   geo: Object.freeze({"type":"geo","op":"getMetricStatistics","queryBacked":true,"dataOnly":true}),
   codeFinding: Object.freeze({"type":"codeFinding","op":null,"queryBacked":false,"dataOnly":false}),
+  events: Object.freeze({"type":"events","op":"lookupEvents","queryBacked":true,"dataOnly":true}),
+  graph: Object.freeze({"type":"graph","op":null,"queryBacked":false,"dataOnly":true}),
 });
 
-/** The default read per buildable type (codegen.mjs `OP_FOR`). @type {Readonly<Record<string, "getMetricData" | "getMetricStatistics" | "filterLogEvents">>} */
+/** The default read per buildable type (codegen.mjs `OP_FOR`). @type {Readonly<Record<string, "getMetricData" | "getMetricStatistics" | "filterLogEvents" | "lookupEvents">>} */
 const OP_FOR = Object.freeze({
   stat: "getMetricData",
   chart: "getMetricData",
@@ -33,11 +35,16 @@ const OP_FOR = Object.freeze({
   logView: "filterLogEvents",
   timeline: "filterLogEvents",
   geo: "getMetricStatistics",
+  events: "lookupEvents",
 });
 
 /** The types an agent may build from a query (tools.mjs `FALLBACK_WIDGET_TYPES`). @type {readonly string[]} */
-const QUERY_BACKED_WIDGET_TYPES = Object.freeze(["stat","chart","table","logView","timeline","geo"]);
+const QUERY_BACKED_WIDGET_TYPES = Object.freeze(["stat","chart","table","logView","timeline","geo","events"]);
+
+/** Types Landfall builds from its own records; requested with a subject, not a query. @type {readonly string[]} */
+const PLATFORM_BUILT_WIDGET_TYPES = Object.freeze(["graph"]);
 
 exports.WIDGET_TYPE_TABLE = WIDGET_TYPE_TABLE;
 exports.OP_FOR = OP_FOR;
 exports.QUERY_BACKED_WIDGET_TYPES = QUERY_BACKED_WIDGET_TYPES;
+exports.PLATFORM_BUILT_WIDGET_TYPES = PLATFORM_BUILT_WIDGET_TYPES;

@@ -2,7 +2,7 @@
 
 <img src="./docs/assets/voyage-storm-to-shore.gif" alt="A ship sailing through a storm to shore" width="100%" />
 
-**Landfall** (situation room) — real-time incident response, where humans and AI agents work the same incident in one live war room. This repo is the monorepo for the platform; see [`PRODUCT_PLAN.md`](./PRODUCT_PLAN.md) for the product vision and [`specs/001-base-infrastructure/`](./specs/001-base-infrastructure/) for the current spec, plan, and tasks.
+**Landfall** (situation room): Incidents fragment across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where the whole crew works from the same live context. This repo is the monorepo for the platform; see [`PRODUCT_PLAN.md`](./PRODUCT_PLAN.md) for the product vision and [`specs/001-base-infrastructure/`](./specs/001-base-infrastructure/) for the current spec, plan, and tasks.
 
 > Naming: the platform is **Landfall**; a single per-incident workspace inside it is a **war room**.
 >
@@ -89,7 +89,7 @@ pnpm nx contracts:gen-client    # regenerate the typed API client from contracts
 ```
 
 `web:test:e2e` points at its own local `vite preview` build by default. To run it against a real deployed
-environment instead, override the base URL: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`.
+environment instead, override the base URL: `E2E_BASE_URL=https://app.landfalls.ai pnpm nx run web:test:e2e`.
 
 CI (`.github/workflows/ci.yml`) has two jobs: **verify** (install → generate Prisma client → lint →
 typecheck → test → build) gates every PR and every push to either `dev` or `main` — the only automatic

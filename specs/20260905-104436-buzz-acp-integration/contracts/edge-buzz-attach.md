@@ -46,6 +46,13 @@ can call any verb); safety rests on the verbs themselves: `join` never returns a
 `FORBIDDEN_VERBS` stays unchanged. Exits when stdin closes.
 
 ## 4. Attach host: `buzz`
+
+> **Superseded (2026-09-14)**: the paste-values step below (`draft-create`, the channel the panel
+> asked for, the two values the owner pasted into Buzz's form) is replaced by
+> `specs/20260914-090029-edge-desktop-parity/contracts/buzz-one-action.md`: Edge writes its own
+> import snapshot, reveals it, and the owner imports it once. Detection, the read-only
+> verification poll, custody (Buzz keeps the identity) and detach stand as written here.
+
 `discover.ts` gains:
 ```ts
 interface AttachHost { id: 'buzz'; displayName: 'Buzz Desktop'; detect(): HostDetection; tiers: ['full'] }

@@ -95,7 +95,7 @@ test.describe('Settings scoping (feature 20260904-091743)', () => {
     const rail = page.getByRole('navigation', { name: 'Landfall' });
     await expect(rail.getByText('Settings', { exact: true })).toBeVisible();
     await expect(rail.getByText('Your settings')).toBeVisible();
-    for (const label of ['General', 'Members', 'Security & SSO', 'Billing', 'Governance', 'Workflows', 'Beacon', 'Audit log']) {
+    for (const label of ['General', 'Members', 'Security & SSO', 'Governance', 'Workflows', 'Beacon', 'Audit log']) {
       await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
     }
     await page.getByRole('button', { name: 'Security & SSO', exact: true }).click();

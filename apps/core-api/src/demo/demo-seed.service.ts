@@ -9,10 +9,14 @@ import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { plantCtfFlags } from '@landfall/simulation';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isGuidedDemoMarker } from '../incidents/incident-events';
 import { IntegrationsService } from '../integrations/integrations.service';
 
 /** The single scenario the guided demo always seeds (spec's resolved Decision 4). */
 const DEMO_SCENARIO = 'cloudfront-5xx';
+
+/** How many of a tenant's `demo.marked` events are read at a time when looking for its guided demo. */
+export const MARKER_PAGE = 200;
 
 @Injectable()
 export class DemoSeedService {
@@ -32,6 +36,9 @@ export class DemoSeedService {
    */
   async seedFirstRunDemo(slug: string, tenantId: string, actorUserId: string): Promise<void> {
     if (!this.config.firstRunDemoEnabled) return;
+    // The Demo sandbox replaces the guided demo for an organization while it is on
+    // there (specs/20261002-124029-practice-rooms, FR-032): nothing is seeded.
+    if (this.config.practiceEnabledFor(slug)) return;
     try {
       if (await this.hasSyntheticIncident(tenantId)) {
         this.logger.debug(`first-run demo already seeded for ${slug}, skipping`);
@@ -61,6 +68,11 @@ export class DemoSeedService {
   async startDemo(slug: string, tenantId: string, actorUserId: string): Promise<{ incidentId: string }> {
     if (!this.config.firstRunDemoEnabled) {
       throw new BadRequestException('The guided demo is not enabled in this environment');
+    }
+    // FR-032: while the Demo sandbox is on for this organization the guided demo is
+    // not seeded, a member-initiated replay included.
+    if (this.config.practiceEnabledFor(slug)) {
+      throw new BadRequestException('The guided demo is replaced by the Demo sandbox for this organization');
     }
     const existingId = await this.findDemoIncidentId(tenantId);
     if (existingId) {
@@ -156,13 +168,29 @@ export class DemoSeedService {
    * one.
    */
   async findDemoIncidentId(tenantId: string): Promise<string | null> {
-    const event = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.timelineEvent.findFirst({
-        where: { type: 'demo.marked', tenantId },
-        orderBy: { occurredAt: 'desc' },
-        select: { incidentId: true },
-      }),
-    );
-    return event?.incidentId ?? null;
+    // The GUIDED demo's marker only (specs/20261002-124029-practice-rooms). A Demo
+    // sandbox room is marked with the same event type and names its run in the
+    // payload; adopting one here would mount the guided demo's wizard on a room
+    // that has no dual-connection gate. The distinction is in the payload, so the
+    // markers are read newest first, a page at a time, and told apart in code by
+    // the same predicate every other reader uses. However many Demo sandbox runs
+    // an organization has played since, its guided demo is still found; the walk
+    // stops at the first guided marker, which is on the first page for every
+    // organization that has played fewer than a page of demos.
+    for (let page = 0; ; page += 1) {
+      const events = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.timelineEvent.findMany({
+          where: { type: 'demo.marked', tenantId },
+          // `id` breaks ties, so the pages never overlap or skip.
+          orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+          select: { incidentId: true, type: true, payload: true },
+          skip: page * MARKER_PAGE,
+          take: MARKER_PAGE,
+        }),
+      );
+      const guided = events.find((e) => isGuidedDemoMarker(e));
+      if (guided) return guided.incidentId;
+      if (events.length < MARKER_PAGE) return null;
+    }
   }
 }

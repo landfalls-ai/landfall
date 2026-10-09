@@ -12,6 +12,7 @@
 import type { ActorRef } from '@landfall/edge-consolidation';
 import type {
   AdmitInput,
+  AutonomousModeInput,
   BuiltEvent,
   DemoteInput,
   FlagInput,
@@ -27,6 +28,7 @@ import type {
   WithdrawInput,
 } from './types';
 import { CLAIM_CLASSES } from './types';
+import { splitStatement } from './statement';
 
 export const VETTING_EVENT_TYPES = {
   flagged: 'context.flagged',
@@ -165,6 +167,11 @@ export const CLAIM_EVENT_TYPES = {
   demoted: 'claim.demoted',
   withdrawn: 'claim.withdrawn',
   policyTightened: 'admission.policy.tightened',
+  // Feature 20260920-132909 (US2): a human explicitly toggling agent-only
+  // admission on/off for a room. Current state is the LATEST of these two by
+  // seq, defaulting to off — a pure fold, no wall clock (see claims.ts).
+  autonomousModeEnabled: 'admission.autonomous_mode.enabled',
+  autonomousModeDisabled: 'admission.autonomous_mode.disabled',
 } as const;
 
 export type ClaimEventType = (typeof CLAIM_EVENT_TYPES)[keyof typeof CLAIM_EVENT_TYPES];
@@ -184,18 +191,25 @@ export const VERIFICATION_ACTOR: ActorRef = {
 /** `claim.staged` — an assertion enters STAGING, not the shared context. */
 export function stagedEvent(input: StageInput, at: string): BuiltEvent {
   const cls = CLAIM_CLASSES.includes(input.claimClass) ? input.claimClass : 'causal';
+  // Spec 20260929-230000: the one-line statement every reader relies on, and
+  // the as-written text only when it differs (statement.ts).
+  const { statement, statementText } = splitStatement(input.statement);
   return {
     type: CLAIM_EVENT_TYPES.staged,
     payload: {
       ...base(input.actor, at),
       claimClass: cls,
-      statement: String(input.statement ?? ''),
+      statement,
+      ...(statementText ? { statementText } : {}),
       provenance: input.provenance ?? [],
       ...(input.descriptorRef ? { descriptorRef: String(input.descriptorRef) } : {}),
       contradicts: (input.contradicts ?? []).filter((n) => Number.isFinite(n)),
       ...(typeof input.confidence === 'number' && Number.isFinite(input.confidence)
         ? { confidence: Math.max(0, Math.min(1, input.confidence)) }
         : {}),
+      // Feature 20260920-132909: stamped ONCE, here, at genesis — never
+      // re-derived from a downstream (possibly-filtered) events array.
+      ...(input.taintedByToolError ? { taintedByToolError: true } : {}),
     },
   };
 }
@@ -279,6 +293,26 @@ export function policyTightenedEvent(input: PolicyTightenInput, at: string): Bui
       reason: String(input.reason ?? ''),
     },
   };
+}
+
+/** `admission.autonomous_mode.enabled` — a human explicitly turns agent-only
+ * admission on for this room (feature 20260920-132909, US2). NEVER inferred
+ * from activity, silence, or presence — only this event turns it on. */
+export function autonomousModeEnabledEvent(input: AutonomousModeInput, at: string): BuiltEvent {
+  return {
+    type: CLAIM_EVENT_TYPES.autonomousModeEnabled,
+    payload: {
+      ...base(input.actor, at),
+      ...(input.reason ? { reason: String(input.reason).slice(0, 500) } : {}),
+    },
+  };
+}
+
+/** `admission.autonomous_mode.disabled` — a human turns it back off. Any human
+ * may do this (unlike enabling, which requires an org admin) — disabling only
+ * ever restores the stricter default. */
+export function autonomousModeDisabledEvent(input: { actor: ActorRef }, at: string): BuiltEvent {
+  return { type: CLAIM_EVENT_TYPES.autonomousModeDisabled, payload: base(input.actor, at) };
 }
 
 /** True when an event is one of the claim/admission event types. */

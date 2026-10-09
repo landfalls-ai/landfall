@@ -8,7 +8,8 @@
 // feature 115: 'markdown' added — rendered WITH formatting applied, via the
 // same sandboxed-iframe mechanism ArtifactCard.tsx already uses for HTML.
 export type SafeRenderMode = 'sandboxed-iframe' | 'inline' | 'text' | 'markdown' | 'download';
-export type ParticipantKind = 'member' | 'guest' | 'agent';
+export type { ParticipantKind } from '../api/warroom';
+import type { ParticipantKind } from '../api/warroom';
 
 export interface ArtifactVM {
   artifactId: string;

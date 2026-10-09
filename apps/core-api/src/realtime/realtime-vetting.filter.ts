@@ -42,6 +42,7 @@ import {
   type ViewerRef,
 } from '../vetting/context-filter';
 import { RealtimePublisher, type EdgeVisibility } from './realtime.publisher';
+import { errorMessage } from '../common/error-message';
 
 /**
  * Event types that either filter could act on.
@@ -88,12 +89,14 @@ export class RealtimeVettingFilter implements EdgeVisibility {
    * FAST PATH, AND IT IS SOUND RATHER THAN CONVENIENT. An event that has just
    * been appended cannot already be quarantined — `projectVetting` quarantines
    * the seq a `context.flagged`/`context.quarantined` event POINTS AT, which is
-   * always an earlier one. And `admittedOnly` only ever withholds a row that IS
-   * a claim (`projection.claims` is its whole working set; every other row is
-   * pushed through untouched). So an event outside both of `libs/vetting`'s
-   * event vocabularies cannot be withheld by either filter at publish time, and
-   * loading the timeline to discover that would put a full-timeline read on
-   * every append.
+   * always an earlier one, and the claim rows it drops with a quarantined claim
+   * are claim events. `admittedOnly` withholds a claim, a gated source row,
+   * and a claim or vetting row ABOUT a withheld one (2026-09-29: a contest's
+   * reason on a teammate's staged claim is exactly as private as the claim),
+   * and every one of those types is in `FILTERABLE_TYPES`. So an event outside
+   * both of `libs/vetting`'s event vocabularies and the gated types cannot be
+   * withheld by either filter at publish time, and loading the timeline to
+   * discover that would put a full-timeline read on every append.
    *
    * Anything inside those vocabularies takes the real path: load, filter,
    * decide.
@@ -123,7 +126,7 @@ export class RealtimeVettingFilter implements EdgeVisibility {
       this.logger.warn(
         `withholding ${String(event.type)} seq ${String(event.seq)} from edge subscribers of ` +
           `incident ${incidentId}: could not evaluate the vetting filter ` +
-          `(${error instanceof Error ? error.message : String(error)})`,
+          `(${errorMessage(error)})`,
       );
       return false;
     }
@@ -137,25 +140,47 @@ export class RealtimeVettingFilter implements EdgeVisibility {
    * an author's own staged claim survives for their own agent instance
    * (`admittedOnly`'s FR-015 ownership rule), and dropping it on replay would
    * hide someone's own work from their own agent.
+   *
+   * ⚠️ JUDGED OVER THE WHOLE TIMELINE, NOT THE SLICE (2026-09-29). `missed` is
+   * only the rows after the client's `sinceSeq` (T037 pushed that bound into
+   * SQL), and admission is a fold over the whole stream: a claim that
+   * contradicts one admitted BEFORE `sinceSeq` must clear a raised bar, and a
+   * fold over the slice alone never sees the earlier admission, so it read such
+   * a claim as admitted and replayed its statement to every edge socket. The
+   * decision is now made over the full timeline, exactly as
+   * `incidents.controller.ts`'s `visibleTo()` does "before any sinceSeq
+   * slice", and only rows of `missed` that pass it are returned. That costs an
+   * edge resync one full-timeline read, the same read the push path already
+   * makes per filterable append; members keep the SQL-bounded replay.
    */
   async filterReplayForViewer<T extends SeqRow>(
     slug: string,
-    events: T[],
+    incidentId: string,
+    missed: T[],
     viewer: ViewerRef,
   ): Promise<T[]> {
+    if (missed.length === 0) return missed;
     const gate = await this.gate
       .effectiveGate(slug)
       .catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
+    const timeline = (await this.incidents.getTimeline(slug, incidentId)) as unknown as SeqRow[];
     // The SAME chokepoint, in the SAME order, as every call site that honours
     // the rule: bookkeeping, quarantine, admission.
-    return agentVisible(events, viewer, {
+    const visible = agentVisible(timeline, viewer, {
       ...('policy' in gate ? { policy: gate.policy } : {}),
       gateEnabled: gate.gateEnabled,
       ...('gateEnabledAt' in gate && gate.gateEnabledAt
         ? { gateEnabledAt: gate.gateEnabledAt }
         : {}),
       now: new Date().toISOString(),
-    }) as unknown as T[];
+    });
+    // Keep the neutral `staged` marker the filter adds for the author's own
+    // agent (FR-015), and nothing else from the second read.
+    const stagedSeqs = new Set(visible.filter((row) => row.staged === true).map((row) => row.seq ?? -1));
+    const visibleSeqs = new Set(visible.map((row) => row.seq ?? -1));
+    return missed
+      .filter((row) => visibleSeqs.has(row.seq ?? -1))
+      .map((row) => (stagedSeqs.has(row.seq ?? -1) ? ({ ...row, staged: true as const } as T) : row));
   }
 
   /**

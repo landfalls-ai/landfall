@@ -127,7 +127,7 @@ export class DiagnosisConsumerService implements OnModuleInit {
         );
         return;
       }
-      await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy);
+      await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy, job.focus ? { focus: job.focus } : {});
       ack();
       this.logger.log(`run finished for incident ${job.incidentId} (org ${job.slug})`);
     } catch (e) {
@@ -136,7 +136,7 @@ export class DiagnosisConsumerService implements OnModuleInit {
           const recovered = await this.diagnosis.recoverAbandonedRun(job.slug, job.incidentId, staleAfterMs);
           if (recovered) {
             try {
-              await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy);
+              await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy, job.focus ? { focus: job.focus } : {});
             } catch (again) {
               if (!(again instanceof ConflictException)) {
                 // Non-conflict = the CLAIM infra failed post-recovery

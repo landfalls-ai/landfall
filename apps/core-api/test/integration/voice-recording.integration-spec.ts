@@ -15,6 +15,7 @@ import { onboardUser } from './flows';
 import { readTokenFromEmail } from './mailhog';
 import { ObjectStore } from '../../src/object-store/object-store.port';
 import { VoiceRetentionService } from '../../src/voice/voice-retention.service';
+import { recordingObjectKey, recordingOutputKey } from '@landfall/voice';
 
 const b64 = (s: string | Buffer): string => Buffer.from(s).toString('base64');
 const AUDIO_BYTES = Buffer.from('fake-webm-audio-bytes-for-testing-only');
@@ -248,7 +249,45 @@ describe('audio recording egress + retention (feature 051) integration', () => {
 
     // A subsequent sweep over this (not-yet-expired) recording's phantom key is a clean no-op.
     const retention = stack.app.get(VoiceRetentionService);
-    await expect(retention.expireOne(await tenantIdFor(slug), { id: recordingId, incidentId, chunkCount: row.chunkCount, totalBytes: row.totalBytes, contentType: 'audio/webm', expiresAt: new Date(row.expiresAt) }, 'admin-expire')).resolves.toBe(true);
+    await expect(
+      retention.expireOne(
+        await tenantIdFor(slug),
+        { id: recordingId, incidentId, chunkCount: row.chunkCount, totalBytes: row.totalBytes, contentType: 'audio/webm', expiresAt: new Date(row.expiresAt), outputKey: null },
+        'admin-expire',
+      ),
+    ).resolves.toBe(true);
+  }, 60_000);
+
+  it('an Egress recording (single mixdown at outputKey) is expired by deleting THAT key, never the legacy per-chunk key', async () => {
+    const { recordingId } = await startRecording();
+    const tenantId = await tenantIdFor(slug);
+    const store = stack.app.get(ObjectStore);
+    const outputKey = recordingOutputKey(tenantId, incidentId, recordingId, '.mp3');
+    await store.put(outputKey, AUDIO_BYTES, 'audio/mpeg');
+
+    // Simulate what VoiceRecordingService.stopRecording persists for a real
+    // Egress recording (single-file mixdown, never per-chunk) — this test
+    // never involves the real LiveKit/Egress adapter, only the DB+store
+    // shape a completed Egress recording leaves behind.
+    await stack.prisma.$executeRawUnsafe(
+      `UPDATE voice_recordings SET output_key = '${outputKey}', content_type = 'audio/mpeg', chunk_count = 1, expires_at = now() - interval '1 hour' WHERE id = '${recordingId}'::uuid`,
+    );
+
+    await expect(store.exists(outputKey)).resolves.toBe(true);
+    const legacyChunkKey = recordingObjectKey(tenantId, incidentId, recordingId, 0, '.mp3');
+
+    const retention = stack.app.get(VoiceRetentionService);
+    await expect(retention.sweep()).resolves.toMatchObject({ recordingsExpired: expect.any(Number) });
+
+    // The real mixdown is gone...
+    await expect(store.exists(outputKey)).resolves.toBe(false);
+    // ...and the sweep never touched the legacy per-chunk key, which was
+    // never written for this recording in the first place.
+    await expect(store.exists(legacyChunkKey)).resolves.toBe(false);
+
+    const afterSweep = await request(server).get(`${base()}/recordings`).set(auth()).expect(200);
+    const row = (afterSweep.body.recordings as RecordingRow[]).find((r) => r.recordingId === recordingId)!;
+    expect(row.state).toBe('deleted');
   }, 60_000);
 
   // ---- US1: retention sweep (SC-005, SC-006, FR-021) -----------------------

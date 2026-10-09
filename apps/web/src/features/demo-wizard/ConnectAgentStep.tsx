@@ -40,8 +40,9 @@ export function ConnectAgentStep({
     <div className="demo-step">
       <h3 className="demo-step-title">2. Connect your coding agent</h3>
       <p className="demo-step-copy">
-        Paste this into any MCP-capable coding agent (Claude Code, Codex, …). It joins this room
-        and starts investigating the same incident your CLI can now see.
+        Paste this into your own coding agent (Claude Code, Codex, or any agent with MCP). It
+        connects your agent to this room as you, so you can ask it to look into the same incident
+        your CLI can now see.
       </p>
       {linkQuery.data && (
         <textarea

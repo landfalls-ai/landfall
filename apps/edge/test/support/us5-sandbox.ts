@@ -22,6 +22,10 @@ export interface Us5Sandbox {
   appRoot: string;
   /** Stands in for the volume root, so the system journal lands inside. */
   systemRoot: string;
+  /** Stands in for the running bundle's `Contents/Resources`
+   * (`LANDFALL_TEST_RESOURCES_ROOT`; specs/20260914-090029-edge-desktop-parity,
+   * T011) — where `buzz-host.ts` looks for the `landfall-edge.sh` shim. */
+  resourcesRoot: string;
   /** Stands in for `$PATH`: put a fake executable here to make a harness
    * "installed". */
   binDir: string;
@@ -48,13 +52,15 @@ export function createUs5Sandbox(): Us5Sandbox {
   const appRoot = join(root, 'Applications');
   const systemRoot = join(root, 'volume');
   const binDir = join(root, 'bin');
-  for (const dir of [home, appRoot, systemRoot, binDir]) mkdirSync(dir, { recursive: true });
+  const resourcesRoot = join(root, 'Landfall Edge.app', 'Contents', 'Resources');
+  for (const dir of [home, appRoot, systemRoot, binDir, resourcesRoot]) mkdirSync(dir, { recursive: true });
 
   const saved = {
     HOME: process.env.HOME,
     PATH: process.env.PATH,
     LANDFALL_TEST_APP_ROOT: process.env.LANDFALL_TEST_APP_ROOT,
     LANDFALL_TEST_SYSTEM_ROOT: process.env.LANDFALL_TEST_SYSTEM_ROOT,
+    LANDFALL_TEST_RESOURCES_ROOT: process.env.LANDFALL_TEST_RESOURCES_ROOT,
   };
 
   process.env.HOME = home;
@@ -64,12 +70,14 @@ export function createUs5Sandbox(): Us5Sandbox {
   process.env.PATH = binDir;
   process.env.LANDFALL_TEST_APP_ROOT = appRoot;
   process.env.LANDFALL_TEST_SYSTEM_ROOT = systemRoot;
+  process.env.LANDFALL_TEST_RESOURCES_ROOT = resourcesRoot;
 
   return {
     root,
     home,
     appRoot,
     systemRoot,
+    resourcesRoot,
     binDir,
     userJournal: join(home, 'Library', 'Application Support', 'Landfall', 'edge-changes.jsonl'),
     installBinary(name: string): void {

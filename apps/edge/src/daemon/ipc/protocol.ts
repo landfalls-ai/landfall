@@ -95,10 +95,169 @@ export const READ_VERBS = [
    * rule `FirstRun.tsx`'s monogram fallback already follows.
    */
   'icons',
+  /**
+   * `room.events` — the LONG-POLL behind the shared war-room surface's live
+   * feed (specs/20260914-090029-edge-desktop-parity, transport-seam §4). The
+   * panel's transport loops it in place of a Socket.IO client: mirror entries
+   * after `sinceSeq`, the presence generation, pending deliveries and the
+   * voice-partial ring, resolved immediately when anything is newer than the
+   * caller's cursors and otherwise held open up to `timeoutMs` (≤ 20 s). A
+   * read like every other here — served from the mirror and two in-memory
+   * buffers, never awaiting the control plane — that merely takes its time
+   * answering when there is nothing new to say.
+   */
+  'room.events',
+  /**
+   * `attention` — what this room is waiting on FROM THIS RESPONDER
+   * (transport-seam §5, data-model §6): proposals awaiting their vote and
+   * deliveries not yet surfaced, folded from the mirror with the same
+   * `@landfall/vetting` fold the page uses, so the Dock badge and the page can
+   * never disagree. Local, credential-free, per call.
+   */
+  'attention',
+  /**
+   * `components` — what this install carries, what it can install, and what
+   * only a vendor can provide (specs/20260914-090029-edge-desktop-parity,
+   * self-install §3; data-model §7). The bundled config and adapters, the
+   * `landfall` CLI (installable: `absent → installing → present | failed`),
+   * the updater (signed builds only), and the third-party pieces with where to
+   * get them. A local read like `harnesses`: paths and versions, never the
+   * network, never a credential.
+   */
+  'components',
+  /**
+   * The `landfall` CLI's room daemon as this machine sees it (feature
+   * 20260922-local-room-daemon, FR-012): which rooms the person's coding agents
+   * have joined and every reader's cursor, so the panel shows the SAME room and
+   * the SAME untold count the person's terminal does. A local-machine read like
+   * `harnesses` — a Unix socket under the user's own runtime dir, polled in the
+   * background and answered from the cache; never the network, never a
+   * credential, no room content beyond ids and cursors. `available: false` when
+   * no daemon is running, which is the common case.
+   */
+  'cliRooms',
 ] as const;
 export type ReadVerb = (typeof READ_VERBS)[number];
 
-/** Write verbs. Enqueued to the outbound spool; see rule 2 above. */
+/**
+ * ⚠️ THE PROXY (specs/20260914-090029-edge-desktop-parity, transport-seam §2).
+ * One verb, `api.request`, through which the shared war-room surface makes
+ * every HTTP call it would have made with `fetch` in the browser. The daemon
+ * — never the panel — supplies the origin (`resolveApiBase()`) and the
+ * bearer (the org session when signed in, the incident session for a guest),
+ * checks `(method, path)` against `proxy-allowlist.ts`, and hands back an
+ * envelope carrying status, ok and body and NOTHING ELSE: no token, no
+ * cookie, no header other than the content type. `FORBIDDEN_VERBS` below is
+ * unaffected because nothing here approves, executes or permits — the
+ * allow-list has no row for any of those and `proxy-allowlist.spec.ts`
+ * asserts it stays that way.
+ *
+ * Panel-callable (`panel/main.ts`'s bridge and `preload.ts`'s `ALLOWED` both
+ * spread it). Not a read (it reaches the network — except for the rows the
+ * mirror answers) and not a write (no spool, no idempotency key: the lib gets
+ * the server's answer or a visible failure, spec FR-009 as amended).
+ */
+export const PROXY_VERBS = ['api.request'] as const;
+export type ProxyVerb = (typeof PROXY_VERBS)[number];
+
+export interface ApiRequestParams {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** MUST start with `/`; MUST NOT contain `://`, `..` or a fragment. The
+   * origin is the daemon's. */
+  path: string;
+  /** JSON body; ≤ 512 KiB serialized (`ipc/server.ts` caps the frame at 1 MiB). */
+  body?: unknown;
+  /** `blob` ⇒ the body comes back base64; over ~700 KB is refused with
+   * `open externally` (research R16). */
+  accept?: 'json' | 'blob';
+}
+
+/** The proxied answer, or the daemon's own refusal. Both are ORDINARY RESULTS
+ * rather than JSON-RPC errors, because the panel's transport rebuilds a
+ * `Response` from either and the lib's `fetchJson` already knows what to do
+ * with a 401 or a 403 — a refusal is a status, not an outage. */
+export type ApiRequestResult =
+  | {
+      outcome: 'answered';
+      status: number;
+      ok: boolean;
+      body: unknown | { base64: string; contentType: string };
+      servedFrom: 'network' | 'mirror';
+      /** Present when `servedFrom === 'mirror'`. */
+      freshnessMs?: number;
+      /** A 401 on the incident session (there is no refresh for it, 8 h TTL):
+       * the page shows the join affordance. */
+      reason?: 'rejoin';
+    }
+  | {
+      outcome: 'rejected-locally';
+      /** 403 for a path outside the allow-list; 401 for a guest on a row that
+       * needs an organization session; 413 for a body or blob over its cap. */
+      status: 401 | 403 | 413;
+      reason: 'not an allowed Landfall call' | 'sign in to use this' | 'body too large' | 'open externally';
+    };
+
+export interface RoomEventsParams {
+  incidentId: string;
+  /** Entries after this seq are returned; `-1` for everything. */
+  sinceSeq: number;
+  /** The `generation` from the previous answer. Anything that changed the
+   * room since — an entry, a frame refresh, a delivery, a voice partial —
+   * bumps it, and a call whose value is behind resolves at once. */
+  generation?: number;
+  /** ≤ 20 000; the panel's RPC client passes a matching longer timeout. */
+  timeoutMs?: number;
+}
+
+export interface RoomEventsResult {
+  /** Mirror entries after `sinceSeq`, in the lib's `IncidentEvent` shape. */
+  events: Array<{ seq: number; type: string; actorType?: string; actorId?: string; payload: Record<string, unknown>; occurredAt: string }>;
+  asOfSeq: number;
+  generation: number;
+  presenceGeneration: number;
+  deliveries: unknown[];
+  voicePartials: Array<{ voiceSeq: number; payload: unknown }>;
+  connected: boolean;
+  freshnessMs: number;
+}
+
+/** data-model §6. */
+export interface Attention {
+  /** `displayId` ("Landfall 153") when the daemon can name the incident
+   * without a raw id — the badge and the notification never show a UUID. */
+  votesWaiting: Array<{ incidentId: string; slug: string; proposalId: string; statement: string; displayId?: string }>;
+  urgentDeliveries: number;
+  asOfSeq: number;
+  freshnessMs: number;
+}
+
+/** Write verbs. Enqueued to the outbound spool; see rule 2 above.
+ *
+ * ⚠️ THE FIRST SIX ARE NOT USED BY THE PANEL ONCE THE INCIDENT PAGE MOUNTS THE
+ * SHARED LIB (specs/20260914-090029-edge-desktop-parity, transport-seam §2
+ * rule 7; spec FR-009 as amended). The lib's own write paths go through
+ * `api.request` and get the server's answer or a visible failure — nothing is
+ * spooled on the page's behalf, because a vote that "succeeded" into a queue
+ * during a partition is exactly the false reassurance FR-009 rules out.
+ * `vote`/`proposeOpen`/`proposeWithdraw`/`lineClaim`/`lineRelease`/
+ * `lineTransferConfirm` stay here for the ACP/MCP surfaces and their tests;
+ * `attach`/`detach` are the panel's.
+ *
+ * ⚠️ `installComponent` IS A RECORDED WIDENING OF THE PANEL-VERB RULES
+ * (specs/20260914-090029-edge-desktop-parity, self-install §3; senior review
+ * F6). `preload.ts` and `FORBIDDEN_VERBS` say no panel-callable verb
+ * "executes a command, spawns a process, or writes to a harness's
+ * configuration"; this one downloads a binary and runs the CLI's own
+ * installer. It is admitted with the same kind of reasoned note `hosts`,
+ * `icons` and `ORG_VERBS` carry, and with these limits, each asserted by
+ * `cli-install.spec.ts` and `us6-contract-prohibited.spec.ts`: `id` is a
+ * closed enum (`'landfall-cli'` only); the release URL, the version and the
+ * checksum source are compiled in (`harness/cli-install.ts`); no path, URL
+ * or argument comes from the renderer beyond a harness id that must match
+ * discovery's registry; the spawned command is the CLI's installer with a
+ * fixed argv. Not spooled — it is local, not outbound — it is
+ * accepted-then-progress, acknowledged `{ outcome: 'accepted' }` and
+ * observed through `components`. */
 export const WRITE_VERBS = [
   'vote',
   'proposeOpen',
@@ -108,8 +267,35 @@ export const WRITE_VERBS = [
   'lineTransferConfirm',
   'attach',
   'detach',
+  'installComponent',
 ] as const;
 export type WriteVerb = (typeof WRITE_VERBS)[number];
+
+/** The one component the panel may ask to be installed (self-install §3). */
+export const INSTALLABLE_COMPONENTS = ['landfall-cli'] as const;
+export type InstallableComponent = (typeof INSTALLABLE_COMPONENTS)[number];
+
+/** data-model §7. Reported by `components`. */
+export interface ComponentStatus {
+  id:
+    | 'control-plane-config'
+    | 'adapter:claude-code'
+    | 'adapter:codex'
+    | InstallableComponent
+    | 'updater'
+    | 'buzz-desktop'
+    | `harness:${string}`;
+  kind: 'bundled' | 'installable' | 'third-party';
+  state: 'present' | 'absent' | 'installing' | 'failed';
+  displayName: string;
+  version?: string;
+  path?: string;
+  /** Why `absent`/`failed`, or a caveat on `present` (the managed CLI is not
+   * on the harness's PATH). Short, non-sensitive. */
+  reason?: string;
+  /** Third-party: where a person gets it. Never fetched by Edge. */
+  obtainFrom?: string;
+}
 
 /**
  * Lifecycle verbs — what the DAEMON is attached to, not what the room contains.
@@ -340,6 +526,7 @@ export const IPC_VERBS = [
   ...ACP_VERBS,
   ...TOOL_VERBS,
   ...ORG_VERBS,
+  ...PROXY_VERBS,
 ] as const;
 export type IpcVerb = (typeof IPC_VERBS)[number];
 
@@ -493,6 +680,32 @@ export interface StatusResult {
     newestDroppedAt?: string;
     message: string;
   };
+  /** Which control plane the daemon resolved, and from where
+   * (specs/20260914-090029-edge-desktop-parity, T008; contracts/self-install.md
+   * §1). `bundled` is the packaged default (`Contents/Resources/edge-config.json`),
+   * `env` a developer's `LANDFALL_*_BASE`, `options` a test's constructor
+   * argument, `unset` the state every sign-in and join throws on. Shown on the
+   * panel's Settings page so "which Landfall am I signed into" is answerable
+   * without reading a plist. */
+  config?: {
+    apiBase?: string;
+    webBase?: string;
+    source: 'options' | 'env' | 'bundled' | 'unset';
+  };
+  /**
+   * WHO THE PANEL IS, as a SUBJECT and never a credential (transport-seam §5).
+   * The shared surface derives "me" from the token in the browser
+   * (`WarRoomPage.tsx`); the panel has no token, so the daemon states the
+   * subject of whichever session it holds — the same `humanActorId` every
+   * participant row already carries. `org` when signed in (that session
+   * authorizes every call), `incident` for a guest joined by link, `null`
+   * for neither. `us6-contract-prohibited.spec.ts` asserts nothing
+   * token-shaped ever appears here.
+   */
+  viewer?: {
+    humanActorId: string | null;
+    source: 'org' | 'incident' | null;
+  };
 }
 
 /** Every read carries its age, so the panel can never present stale state as
@@ -614,20 +827,29 @@ export interface WriteParams {
     channelId?: string;
   };
   detach: { harnessId: string; idempotencyKey: string; host?: string };
+  /** Self-install §3. `harnessId` names which harness the CLI registers
+   * itself with once placed; omitted, it registers none (the binary only). */
+  installComponent: { id: InstallableComponent; harnessId?: string; idempotencyKey: string };
 }
 
 /**
- * What an `attach` naming a host hands back (feature 20260905-104436, T037).
+ * What an `attach` naming a host hands back (feature 20260905-104436, T037;
+ * one owner action since specs/20260914-090029-edge-desktop-parity T099,
+ * contracts/buzz-one-action.md §2).
  *
  * `state` is `pending` until the daemon's read-only poll sees the owner's
- * approved agent naming `landfall-edge`, then `verified`. `pasteValues` are
- * the exact strings the owner types into the third party's create-agent form;
- * Edge never writes them anywhere itself (FR-036 by construction).
+ * imported agent naming `landfall-edge`, then `verified`. While pending, the
+ * daemon has written its own import snapshot (`snapshotPath`, revealed in
+ * Finder) and the sheet shows `instruction`, one sentence; nothing is typed.
+ * Edge never writes into the third party itself (FR-036 by construction).
  */
 export interface HostAttachAck {
   hostId: string;
   state: 'pending' | 'verified' | 'failed' | 'detached';
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
+  /** The one sentence the sheet shows while pending. */
+  instruction?: string;
+  /** Edge's own snapshot file, for the sheet's "Show file" button. */
+  snapshotPath?: string;
   nextStep?: string;
   /** On detach: the one command the OWNER runs, since Edge cannot and must not
    * stop a process the third party supervises. */
@@ -642,7 +864,8 @@ export interface AttachHostStatus {
   installed: boolean;
   /** Why not, when `installed` is false. */
   reason?: string;
-  /** The attachment on THIS machine, if any. */
+  /** The attachment on THIS machine, if any. `channelId` is filled only
+   * when the host's own file reports one (buzz-one-action §1). */
   attachment?: {
     state: 'pending' | 'verified';
     channelId?: string;
@@ -650,12 +873,10 @@ export interface AttachHostStatus {
     displayName?: string;
     verifiedAt?: string;
   };
-  /** What the owner pastes, repeated here so a panel reopened mid-flow can
-   * still show them. */
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
-  /** Channels the host could list for a picker. Empty when the host's CLI
-   * needs an identity Edge does not hold — the panel then asks for an id. */
-  channels?: Array<{ id: string; name: string }>;
+  /** While `pending`: the one sentence and the snapshot file, repeated here
+   * so a panel reopened mid-flow can still show them (buzz-one-action §2). */
+  instruction?: string;
+  snapshotPath?: string;
 }
 
 /** `search` — one query against the room, answered by the control plane's own

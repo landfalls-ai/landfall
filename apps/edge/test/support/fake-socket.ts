@@ -77,6 +77,17 @@ export class FakeSocket implements RoomSocket {
     this.fire('presence.updated', { incidentId });
   }
 
+  /** One `voice.partial` — the live caption hypothesis (feature 048), which
+   * the daemon rings rather than mirrors (transport-seam §4). */
+  voicePartial(partial: object): void {
+    this.fire('voice.partial', partial);
+  }
+
+  /** One `incident.delivery` envelope off the addressed channel. */
+  delivery(envelope: object): void {
+    this.fire('incident.delivery', envelope);
+  }
+
   /** What the client emitted, filtered to one event name. */
   sentOf(event: string): unknown[] {
     return this.sent.filter((s) => s.event === event).map((s) => s.payload);

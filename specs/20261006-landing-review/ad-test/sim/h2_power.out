@@ -1,0 +1,72 @@
+CPM3 imps126000 deff1 n_eff126000 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.0, 'loser': 0.003, 'none': 0.998}
+CPM3 imps126000 deff1 n_eff126000 2x .25/.25/.50: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM3 imps126000 deff1 n_eff126000 graded .25/.375/.50: {'win_right': 0.863, 'win_wrong': 0.0, 'loser': 0.137, 'none': 0.0}
+CPM3 imps126000 deff1 n_eff126000 1.5x .30/.30/.45: {'win_right': 0.994, 'win_wrong': 0.0, 'loser': 0.001, 'none': 0.005}
+CPM3 imps126000 deff1 n_eff126000 low 2x .10/.10/.20: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM3 imps126000 deff1 n_eff126000 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM3 imps126000 deff2 n_eff63000 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.001, 'loser': 0.003, 'none': 0.997}
+CPM3 imps126000 deff2 n_eff63000 2x .25/.25/.50: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM3 imps126000 deff2 n_eff63000 graded .25/.375/.50: {'win_right': 0.776, 'win_wrong': 0.0, 'loser': 0.224, 'none': 0.0}
+CPM3 imps126000 deff2 n_eff63000 1.5x .30/.30/.45: {'win_right': 0.957, 'win_wrong': 0.0, 'loser': 0.004, 'none': 0.038}
+CPM3 imps126000 deff2 n_eff63000 low 2x .10/.10/.20: {'win_right': 0.985, 'win_wrong': 0.0, 'loser': 0.001, 'none': 0.015}
+CPM3 imps126000 deff2 n_eff63000 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM3 imps126000 deff3 n_eff42000 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.002, 'loser': 0.005, 'none': 0.994}
+CPM3 imps126000 deff3 n_eff42000 2x .25/.25/.50: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.001, 'none': 0.0}
+CPM3 imps126000 deff3 n_eff42000 graded .25/.375/.50: {'win_right': 0.629, 'win_wrong': 0.0, 'loser': 0.35, 'none': 0.021}
+CPM3 imps126000 deff3 n_eff42000 1.5x .30/.30/.45: {'win_right': 0.806, 'win_wrong': 0.0, 'loser': 0.011, 'none': 0.183}
+CPM3 imps126000 deff3 n_eff42000 low 2x .10/.10/.20: {'win_right': 0.865, 'win_wrong': 0.0, 'loser': 0.007, 'none': 0.129}
+CPM3 imps126000 deff3 n_eff42000 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM6 imps63000 deff1 n_eff63000 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.003, 'loser': 0.002, 'none': 0.995}
+CPM6 imps63000 deff1 n_eff63000 2x .25/.25/.50: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM6 imps63000 deff1 n_eff63000 graded .25/.375/.50: {'win_right': 0.78, 'win_wrong': 0.0, 'loser': 0.22, 'none': 0.001}
+CPM6 imps63000 deff1 n_eff63000 1.5x .30/.30/.45: {'win_right': 0.96, 'win_wrong': 0.0, 'loser': 0.001, 'none': 0.04}
+CPM6 imps63000 deff1 n_eff63000 low 2x .10/.10/.20: {'win_right': 0.974, 'win_wrong': 0.0, 'loser': 0.004, 'none': 0.022}
+CPM6 imps63000 deff1 n_eff63000 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM6 imps63000 deff2 n_eff31500 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.002, 'loser': 0.004, 'none': 0.994}
+CPM6 imps63000 deff2 n_eff31500 2x .25/.25/.50: {'win_right': 0.996, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.004}
+CPM6 imps63000 deff2 n_eff31500 graded .25/.375/.50: {'win_right': 0.469, 'win_wrong': 0.0, 'loser': 0.437, 'none': 0.093}
+CPM6 imps63000 deff2 n_eff31500 1.5x .30/.30/.45: {'win_right': 0.631, 'win_wrong': 0.0, 'loser': 0.015, 'none': 0.354}
+CPM6 imps63000 deff2 n_eff31500 low 2x .10/.10/.20: {'win_right': 0.719, 'win_wrong': 0.0, 'loser': 0.006, 'none': 0.275}
+CPM6 imps63000 deff2 n_eff31500 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM6 imps63000 deff3 n_eff21000 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.002, 'loser': 0.004, 'none': 0.994}
+CPM6 imps63000 deff3 n_eff21000 2x .25/.25/.50: {'win_right': 0.94, 'win_wrong': 0.0, 'loser': 0.004, 'none': 0.057}
+CPM6 imps63000 deff3 n_eff21000 graded .25/.375/.50: {'win_right': 0.328, 'win_wrong': 0.0, 'loser': 0.377, 'none': 0.295}
+CPM6 imps63000 deff3 n_eff21000 1.5x .30/.30/.45: {'win_right': 0.37, 'win_wrong': 0.0, 'loser': 0.018, 'none': 0.613}
+CPM6 imps63000 deff3 n_eff21000 low 2x .10/.10/.20: {'win_right': 0.441, 'win_wrong': 0.0, 'loser': 0.014, 'none': 0.545}
+CPM6 imps63000 deff3 n_eff21000 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM9 imps42000 deff1 n_eff42000 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.003, 'loser': 0.006, 'none': 0.992}
+CPM9 imps42000 deff1 n_eff42000 2x .25/.25/.50: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM9 imps42000 deff1 n_eff42000 graded .25/.375/.50: {'win_right': 0.612, 'win_wrong': 0.0, 'loser': 0.361, 'none': 0.028}
+CPM9 imps42000 deff1 n_eff42000 1.5x .30/.30/.45: {'win_right': 0.801, 'win_wrong': 0.0, 'loser': 0.008, 'none': 0.191}
+CPM9 imps42000 deff1 n_eff42000 low 2x .10/.10/.20: {'win_right': 0.863, 'win_wrong': 0.0, 'loser': 0.004, 'none': 0.133}
+CPM9 imps42000 deff1 n_eff42000 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM9 imps42000 deff2 n_eff21000 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.002, 'loser': 0.005, 'none': 0.993}
+CPM9 imps42000 deff2 n_eff21000 2x .25/.25/.50: {'win_right': 0.94, 'win_wrong': 0.0, 'loser': 0.005, 'none': 0.056}
+CPM9 imps42000 deff2 n_eff21000 graded .25/.375/.50: {'win_right': 0.331, 'win_wrong': 0.0, 'loser': 0.364, 'none': 0.305}
+CPM9 imps42000 deff2 n_eff21000 1.5x .30/.30/.45: {'win_right': 0.405, 'win_wrong': 0.0, 'loser': 0.013, 'none': 0.582}
+CPM9 imps42000 deff2 n_eff21000 low 2x .10/.10/.20: {'win_right': 0.439, 'win_wrong': 0.0, 'loser': 0.015, 'none': 0.546}
+CPM9 imps42000 deff2 n_eff21000 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM9 imps42000 deff3 n_eff14000 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.004, 'loser': 0.003, 'none': 0.993}
+CPM9 imps42000 deff3 n_eff14000 2x .25/.25/.50: {'win_right': 0.776, 'win_wrong': 0.0, 'loser': 0.008, 'none': 0.216}
+CPM9 imps42000 deff3 n_eff14000 graded .25/.375/.50: {'win_right': 0.192, 'win_wrong': 0.0, 'loser': 0.277, 'none': 0.531}
+CPM9 imps42000 deff3 n_eff14000 1.5x .30/.30/.45: {'win_right': 0.201, 'win_wrong': 0.0, 'loser': 0.015, 'none': 0.784}
+CPM9 imps42000 deff3 n_eff14000 low 2x .10/.10/.20: {'win_right': 0.243, 'win_wrong': 0.0, 'loser': 0.013, 'none': 0.744}
+CPM9 imps42000 deff3 n_eff14000 3x .20/.20/.60: {'win_right': 0.999, 'win_wrong': 0.0, 'loser': 0.001, 'none': 0.001}
+CPM12 imps31500 deff1 n_eff31500 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.004, 'loser': 0.003, 'none': 0.994}
+CPM12 imps31500 deff1 n_eff31500 2x .25/.25/.50: {'win_right': 0.998, 'win_wrong': 0.0, 'loser': 0.001, 'none': 0.002}
+CPM12 imps31500 deff1 n_eff31500 graded .25/.375/.50: {'win_right': 0.495, 'win_wrong': 0.0, 'loser': 0.416, 'none': 0.089}
+CPM12 imps31500 deff1 n_eff31500 1.5x .30/.30/.45: {'win_right': 0.628, 'win_wrong': 0.0, 'loser': 0.015, 'none': 0.356}
+CPM12 imps31500 deff1 n_eff31500 low 2x .10/.10/.20: {'win_right': 0.695, 'win_wrong': 0.0, 'loser': 0.011, 'none': 0.294}
+CPM12 imps31500 deff1 n_eff31500 3x .20/.20/.60: {'win_right': 1.0, 'win_wrong': 0.0, 'loser': 0.0, 'none': 0.0}
+CPM12 imps31500 deff2 n_eff15750 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.002, 'loser': 0.004, 'none': 0.994}
+CPM12 imps31500 deff2 n_eff15750 2x .25/.25/.50: {'win_right': 0.822, 'win_wrong': 0.0, 'loser': 0.009, 'none': 0.17}
+CPM12 imps31500 deff2 n_eff15750 graded .25/.375/.50: {'win_right': 0.237, 'win_wrong': 0.0, 'loser': 0.311, 'none': 0.452}
+CPM12 imps31500 deff2 n_eff15750 1.5x .30/.30/.45: {'win_right': 0.251, 'win_wrong': 0.0, 'loser': 0.011, 'none': 0.738}
+CPM12 imps31500 deff2 n_eff15750 low 2x .10/.10/.20: {'win_right': 0.301, 'win_wrong': 0.0, 'loser': 0.015, 'none': 0.683}
+CPM12 imps31500 deff2 n_eff15750 3x .20/.20/.60: {'win_right': 0.999, 'win_wrong': 0.0, 'loser': 0.001, 'none': 0.001}
+CPM12 imps31500 deff3 n_eff10500 null .30/.30/.30: {'win_right': 0.0, 'win_wrong': 0.003, 'loser': 0.007, 'none': 0.991}
+CPM12 imps31500 deff3 n_eff10500 2x .25/.25/.50: {'win_right': 0.595, 'win_wrong': 0.0, 'loser': 0.01, 'none': 0.395}
+CPM12 imps31500 deff3 n_eff10500 graded .25/.375/.50: {'win_right': 0.152, 'win_wrong': 0.0, 'loser': 0.199, 'none': 0.649}
+CPM12 imps31500 deff3 n_eff10500 1.5x .30/.30/.45: {'win_right': 0.13, 'win_wrong': 0.0, 'loser': 0.015, 'none': 0.855}
+CPM12 imps31500 deff3 n_eff10500 low 2x .10/.10/.20: {'win_right': 0.152, 'win_wrong': 0.0, 'loser': 0.015, 'none': 0.833}
+CPM12 imps31500 deff3 n_eff10500 3x .20/.20/.60: {'win_right': 0.983, 'win_wrong': 0.0, 'loser': 0.003, 'none': 0.015}

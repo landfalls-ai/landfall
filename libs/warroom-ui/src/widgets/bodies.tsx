@@ -6,13 +6,19 @@
 // widget catalog's contracts and the dataviz method. Color comes ONLY from the
 // data's own tone or a series' index (fixed order), never from a widget's title.
 import React from 'react';
-import { Badge, SourceBadge } from '../ds';
-import type { ChartData, CodeFindingData, GeoData, LogViewData, StatData, TableData, TimelineData } from './types';
+import { Badge, EntityChip, SourceBadge } from '../ds';
+import type { AuditActor, AuditEvent, ChartData, CodeFindingData, EventsData, GeoData, GraphData, LogViewData, StatData, TableData, TimelineData } from './types';
 import { codeRefLabel } from '../warroom/messageRenderers';
+import type { Tone } from '@landfall/widget-catalog';
 import { seriesColor, toneColor, toneFromLevel, toneFromValue } from './viz/palette';
 import { Sparkline } from './viz/Sparkline';
 import { TimeSeriesChart, fmtValue } from './viz/TimeSeriesChart';
 import { WorldMap } from './viz/WorldMap';
+import { useMeasure } from './viz/useMeasure';
+import { GRAPH_FALLBACK_WIDTH, layoutGraph } from './viz/graphLayout';
+import { DENSITY_CHART_HEIGHT, DENSITY_GRAPH_HEIGHT } from '../warroom/state/canvasDensity';
+import { BRUSH_MIN_MS } from './viz/brush';
+import type { WidgetBodyProps } from './registry';
 
 function clock(t: string | undefined, seconds = true): string {
   if (!t) return '';
@@ -56,25 +62,69 @@ export function StatBody({ data }: { data: Record<string, unknown> | null }): Re
   );
 }
 
-export function ChartBody({ data, sliding }: { data: Record<string, unknown> | null; sliding?: boolean }): React.ReactElement {
+/** 20260921-102919 (FR-011): the next hidden set after a legend click. Pure, tested. */
+export function toggleSeries(hidden: ReadonlySet<string>, labels: readonly string[], label: string, isolate: boolean): Set<string> {
+  const all = new Set(labels);
+  if (isolate) {
+    const only = new Set(labels.filter((l) => l !== label));
+    return only;
+  }
+  const visible = labels.filter((l) => !hidden.has(l));
+  // A plain click on the sole visible series restores all (so a toggle can never
+  // hide everything).
+  if (visible.length === 1 && visible[0] === label) return new Set();
+  const next = new Set(hidden);
+  if (next.has(label)) next.delete(label);
+  else next.add(label);
+  if (next.size >= all.size) return new Set();
+  return next;
+}
+
+export function ChartBody({ data, sliding, onBrush, onZoomOut, sharedHoverMs, onHoverChange, compact }: WidgetBodyProps): React.ReactElement {
   const chart = data as ChartData | null;
   const series = Array.isArray(chart?.series) ? chart.series.filter((s) => Array.isArray(s.points)) : [];
+  // 20260921-102919 (FR-011): series hidden by the legend, per viewer, per session.
+  const [hidden, setHidden] = React.useState<Set<string>>(() => new Set());
   if (!series.length) return <div className="wg-empty">No series.</div>;
+  const labels = series.map((s) => s.label);
   return (
     <div className="wg-chart">
       {series.length > 1 && (
-        <div className="wg-legend">
-          {series.map((s, i) => (
-            <span key={`${s.label}-${i}`} className="wg-legend-item">
-              <span className="wg-legend-swatch" style={{ background: seriesColor(i) }} />
-              {s.label}
-            </span>
-          ))}
+        <div className="wg-legend" role="group" aria-label="Series (click to hide or show, shift-click to show only)">
+          {series.map((s, i) => {
+            const off = hidden.has(s.label);
+            return (
+              <button
+                key={`${s.label}-${i}`}
+                type="button"
+                className={`wg-legend-item${off ? ' wg-legend-item--off' : ''}`}
+                aria-pressed={!off}
+                title={off ? `Show ${s.label}` : `Hide ${s.label} (shift-click: only ${s.label})`}
+                onClick={(e) => setHidden((cur) => toggleSeries(cur, labels, s.label, e.shiftKey))}
+              >
+                <span className="wg-legend-swatch" style={{ background: seriesColor(i) }} />
+                {s.label}
+              </button>
+            );
+          })}
           {typeof chart?.folded === 'number' && chart.folded > 0 && <span className="wg-legend-note">{chart.folded} more folded into other</span>}
         </div>
       )}
       <div className="wg-chart-plot">
-        <TimeSeriesChart series={series} thresholds={chart?.thresholds} markers={chart?.markers} window={chart?.window} yAxis={chart?.yAxis} sliding={sliding} />
+        <TimeSeriesChart
+          series={series}
+          thresholds={chart?.thresholds}
+          markers={chart?.markers}
+          window={chart?.window}
+          yAxis={chart?.yAxis}
+          height={compact ? DENSITY_CHART_HEIGHT.compact : DENSITY_CHART_HEIGHT.comfortable}
+          sliding={sliding}
+          onBrush={onBrush}
+          onZoomOut={onZoomOut}
+          hiddenSeries={hidden}
+          sharedHoverMs={sharedHoverMs}
+          onHoverChange={onHoverChange}
+        />
       </div>
     </div>
   );
@@ -257,18 +307,107 @@ export function CodeFindingBody({ data }: { data: Record<string, unknown> | null
 
 const KIND_TONE: Record<string, string> = { deploy: 'serious', alarm: 'critical', config: 'warning', flag: 'neutral', rollback: 'good' };
 
-export function TimelineBody({ data }: { data: Record<string, unknown> | null }): React.ReactElement {
+/** A timeline row's time in ms, or null for a bare index / unparseable `t` (never brushable). */
+export function rowTimeMs(t: unknown): number | null {
+  const s = String(t ?? '');
+  if (/^\d{1,6}$/.test(s)) return null;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** 20260921-102919: the [min, max] over a band of rows (provider order may be unsorted). */
+export function bandRange(times: readonly (number | null)[], a: number, b: number): { fromMs: number; toMs: number } | null {
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  const inBand = times.slice(lo, hi + 1).filter((t): t is number => t !== null);
+  if (!inBand.length) return null;
+  return { fromMs: Math.min(...inBand), toMs: Math.max(...inBand) };
+}
+
+export function TimelineBody({ data, onBrush, onZoomOut }: WidgetBodyProps): React.ReactElement {
   const tl = data as TimelineData | null;
   const events = Array.isArray(tl?.events) ? tl.events.slice(0, 50) : [];
+  // 20260921-102919: a band selection over rows with a real time (pointer or keyboard).
+  const times = events.map((e) => rowTimeMs(e.t));
+  const brushable = Boolean(onBrush) && times.some((t) => t !== null);
+  const [band, setBand] = React.useState<{ a: number; b: number } | null>(null);
+  const bandRef = React.useRef<{ a: number; b: number } | null>(null);
+  const [cursor, setCursor] = React.useState<number>(0);
+  const rowAt = (el: EventTarget | null): number | null => {
+    const row = (el as HTMLElement | null)?.closest?.('[data-row]') as HTMLElement | null;
+    const n = row ? Number(row.dataset.row) : NaN;
+    return Number.isFinite(n) ? n : null;
+  };
+  const commit = (sel: { a: number; b: number } | null): void => {
+    if (!sel || !onBrush) return;
+    const range = bandRange(times, sel.a, sel.b);
+    if (range && range.toMs - range.fromMs >= BRUSH_MIN_MS) onBrush(range);
+  };
   if (!events.length) return <div className="wg-empty">—</div>;
+  const selLo = band ? Math.min(band.a, band.b) : -1;
+  const selHi = band ? Math.max(band.a, band.b) : -1;
   return (
-    <div className="wg-timeline">
+    <div
+      className={`wg-timeline${brushable ? ' wg-timeline--brushable' : ''}`}
+      tabIndex={brushable ? 0 : undefined}
+      role={brushable ? 'group' : undefined}
+      aria-label={brushable ? 'Event timeline. Drag across rows or use Shift+Up/Down to select a span, Enter to zoom, Escape to zoom out.' : undefined}
+      data-brushable={brushable ? 'true' : undefined}
+      onPointerDown={(e) => {
+        if (!brushable || e.button !== 0) return;
+        const r = rowAt(e.target);
+        if (r === null) return;
+        e.preventDefault();
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+        bandRef.current = { a: r, b: r };
+        setBand(bandRef.current);
+      }}
+      onPointerMove={(e) => {
+        if (!bandRef.current) return;
+        const r = rowAt(document.elementFromPoint?.(e.clientX, e.clientY) ?? null);
+        if (r === null) return;
+        bandRef.current = { a: bandRef.current.a, b: r };
+        setBand(bandRef.current);
+      }}
+      onPointerUp={(e) => {
+        const sel = bandRef.current;
+        bandRef.current = null;
+        setBand(null);
+        (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+        if (sel && sel.a !== sel.b) commit(sel);
+      }}
+      onKeyDown={(e) => {
+        if (!brushable) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (band) setBand(null);
+          else onZoomOut?.();
+        } else if (e.key === 'Enter' && band) {
+          e.preventDefault();
+          commit(band);
+          setBand(null);
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const next = Math.min(events.length - 1, Math.max(0, cursor + (e.key === 'ArrowDown' ? 1 : -1)));
+          setCursor(next);
+          if (e.shiftKey) setBand((cur) => ({ a: cur?.a ?? cursor, b: next }));
+          else setBand(null);
+        }
+      }}
+    >
       {events.map((e, i) => {
         const correlated = e.correlated === true || (typeof e.correlated === 'number' && e.correlated > 0);
         const kind = e.kind ? String(e.kind) : undefined;
         const tone = e.tone ?? (kind ? KIND_TONE[kind.toLowerCase()] : undefined) ?? 'neutral';
+        const selected = i >= selLo && i <= selHi;
         return (
-          <div key={i} className={`wg-timeline-row${correlated ? ' wg-timeline-row--correlated' : ''}`}>
+          <div
+            key={i}
+            data-row={i}
+            data-t={times[i] ?? undefined}
+            aria-current={brushable && i === cursor ? 'true' : undefined}
+            className={`wg-timeline-row${correlated ? ' wg-timeline-row--correlated' : ''}${selected ? ' wg-timeline-row--sel' : ''}`}
+          >
             <span className="wg-timeline-time">{clock(String(e.t), false) || String(e.t)}</span>
             {kind && (
               <span className={`wg-kind wg-kind--${tone}`}>{kind.toUpperCase()}</span>
@@ -292,4 +431,218 @@ export function GeoBody({ data }: { data: Record<string, unknown> | null }): Rea
   const geo = data as GeoData | null;
   if (!geo || !Array.isArray(geo.points) || !geo.points.length) return <div className="wg-empty">No places to show.</div>;
   return <WorldMap data={geo} />;
+}
+
+// ---- events (audit trail) --------------------------------------------------
+// Feature 20260921-140000. The reason this is not `logView` is that the actor and
+// the target are VALUES: the body groups by actor and links a target to its resource
+// page, neither of which is possible over a line of text.
+
+const OUTCOME_TONE: Record<string, Tone> = { success: 'good', failure: 'critical', denied: 'serious', unknown: 'neutral' };
+
+/**
+ * Actors that appear exactly ONCE in this payload. Derived, never asserted by the
+ * producer: the card can see what is in front of it and nothing more, so it says
+ * "only appearance in this window" rather than making a claim about the actor's
+ * history that a single payload cannot support. (The first draft of the data model
+ * had the producer send a `firstSeenActors` list; the design review pointed out that
+ * this is the same defect the model had already ruled against elsewhere.)
+ */
+export function actorsAppearingOnce(events: readonly AuditEvent[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const e of events) counts.set(e.actor.id, (counts.get(e.actor.id) ?? 0) + 1);
+  return new Set([...counts.entries()].filter(([, n]) => n === 1).map(([id]) => id));
+}
+
+/** Events grouped by actor, most active first, ties by actor id so it is stable. */
+export function groupByActor(events: readonly AuditEvent[]): Array<{ actor: AuditActor; events: AuditEvent[] }> {
+  const groups = new Map<string, { actor: AuditActor; events: AuditEvent[] }>();
+  for (const e of events) {
+    const g = groups.get(e.actor.id);
+    if (g) g.events.push(e);
+    else groups.set(e.actor.id, { actor: e.actor, events: [e] });
+  }
+  return [...groups.values()].sort((a, b) => b.events.length - a.events.length || (a.actor.id < b.actor.id ? -1 : 1));
+}
+
+function ActorLabel({ actor }: { actor: AuditActor }): React.ReactElement {
+  return (
+    <span className="wg-ev-actor" title={actor.label ? `${actor.label} (${actor.id})` : actor.id}>
+      <span className="wg-ev-actor-kind">{actor.kind}</span>
+      {actor.label ?? actor.id}
+    </span>
+  );
+}
+
+function EventRow({ e, once, slug, onEntityHover }: { e: AuditEvent; once: boolean; slug?: string; onEntityHover?: (key: string | null) => void }): React.ReactElement {
+  const tone = OUTCOME_TONE[e.outcome ?? 'unknown'] ?? 'neutral';
+  return (
+    <li className="wg-ev-row" data-outcome={e.outcome ?? 'unknown'}>
+      <span className="wg-ev-t">{clock(e.t)}</span>
+      <ActorLabel actor={e.actor} />
+      <span className="wg-ev-action">{e.action}</span>
+      {e.target ? (
+        <EntityChip entity={e.target} slug={slug} onHoverChange={onEntityHover} className="wg-ev-target" />
+      ) : (
+        <span className="wg-ev-target wg-ev-notarget">no target recorded</span>
+      )}
+      <span className="wg-ev-outcome" style={{ color: toneColor(tone) }}>
+        {e.outcome ?? 'unknown'}
+        {e.errorCode ? ` · ${e.errorCode}` : ''}
+      </span>
+      {once ? (
+        <span className="wg-ev-once" title="This actor appears only once in the events on this card. That is not a claim about the actor's history.">
+          only appearance in this window
+        </span>
+      ) : null}
+      {e.sourceIp ? <span className="wg-ev-ip">{e.sourceIp}</span> : null}
+    </li>
+  );
+}
+
+export function EventsBody({ data, slug, onEntityHover }: WidgetBodyProps): React.ReactElement {
+  const d = data as EventsData | null;
+  const events = Array.isArray(d?.events) ? d.events : [];
+  const [grouped, setGrouped] = React.useState(false);
+  const once = React.useMemo(() => actorsAppearingOnce(events), [events]);
+  // "no events in this window" rather than "no data": the read SUCCEEDED and the
+  // honest answer is that nothing happened.
+  if (!events.length) return <div className="wg-empty">no events in this window</div>;
+  const groups = grouped ? groupByActor(events) : [];
+  return (
+    <div className="wg-events">
+      <div className="wg-ev-head">
+        <button type="button" className="wg-ev-group" aria-pressed={grouped} onClick={() => setGrouped((g) => !g)}>
+          {grouped ? 'Ungroup' : 'Group by actor'}
+        </button>
+        <span className="wg-ev-count">
+          {events.length} event{events.length === 1 ? '' : 's'}
+          {d?.truncated ? ' (truncated)' : ''}
+        </span>
+      </div>
+      {grouped ? (
+        <ul className="wg-ev-groups">
+          {groups.map((g) => (
+            <li key={g.actor.id}>
+              <div className="wg-ev-grouphead">
+                <ActorLabel actor={g.actor} />
+                <span className="wg-ev-count">
+                  {g.events.length} event{g.events.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <ul className="wg-ev-list">
+                {g.events.map((e, i) => (
+                  <EventRow key={`${e.t}-${i}`} e={e} once={false} slug={slug} onEntityHover={onEntityHover} />
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="wg-ev-list">
+          {events.map((e, i) => (
+            <EventRow key={`${e.t}-${i}`} e={e} once={once.has(e.actor.id)} slug={slug} onEntityHover={onEntityHover} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ---- graph (topology) ------------------------------------------------------
+// Hand-written SVG over `layoutGraph`, which is pure arithmetic. An inferred link is
+// drawn dashed and dimmed, and the card says what that means: the architecture map is
+// extracted by a model from uploaded documents, and a responder reading this during an
+// incident has to be able to tell a guess from something a person confirmed.
+
+const TRUST_LABEL: Record<string, string> = {
+  confirmed: 'confirmed by a person',
+  established: 'seen repeatedly, not confirmed',
+  inferred: 'inferred from documents',
+};
+
+export function GraphBody({ data, slug, onEntityHover, compact }: WidgetBodyProps): React.ReactElement {
+  const d = data as GraphData | null;
+  const [ref, measured] = useMeasure<HTMLDivElement>(GRAPH_FALLBACK_WIDTH);
+  const width = Math.max(240, measured);
+  // 20260921-180000: the chart's height has always been a prop; this one was a
+  // constant, so it is the change density actually required here.
+  const height = compact ? DENSITY_GRAPH_HEIGHT.compact : DENSITY_GRAPH_HEIGHT.comfortable;
+  const nodes = Array.isArray(d?.nodes) ? d.nodes : [];
+  // Measurement only supplies the WIDTH; the layout itself is a pure function of it,
+  // so an unmeasured card draws a correct picture at the fallback width rather than
+  // an empty one, and a string-rendered test gets the same answer as a browser.
+  const layout = React.useMemo(() => layoutGraph(d ?? { nodes: [], edges: [] }, width, height), [d, width]);
+  if (!nodes.length) return <div className="wg-empty">nothing connected to show</div>;
+  const anyInferred = layout.nodes.some((p) => p.node.trust === 'inferred') || layout.edges.some((e) => e.edge.trust === 'inferred');
+  return (
+    <div className="wg-graph" ref={ref}>
+      <svg
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`Topology: ${layout.nodes.length} resources and ${layout.edges.length} links.`}
+      >
+        <g>
+          {layout.edges.map((e, i) => {
+            const inferred = e.edge.trust === 'inferred';
+            return (
+              <line
+                key={`${e.edge.from}-${e.edge.to}-${i}`}
+                x1={e.x1}
+                y1={e.y1}
+                x2={e.x2}
+                y2={e.y2}
+                stroke={toneColor(e.edge.tone ?? 'neutral')}
+                strokeWidth={inferred ? 1 : 1.75}
+                strokeDasharray={inferred ? '4 3' : undefined}
+                strokeOpacity={inferred ? 0.45 : 0.8}
+                data-trust={e.edge.trust ?? 'confirmed'}
+              />
+            );
+          })}
+        </g>
+        <g>
+          {layout.nodes.map((p) => (
+            <circle
+              key={p.node.id}
+              cx={p.x}
+              cy={p.y}
+              r={d?.focus === p.node.id ? 9 : 6}
+              fill={toneColor(p.node.tone ?? 'neutral')}
+              stroke={p.node.trust === 'inferred' ? toneColor('neutral') : 'none'}
+              strokeDasharray={p.node.trust === 'inferred' ? '2 2' : undefined}
+              data-node={p.node.id}
+            />
+          ))}
+        </g>
+      </svg>
+      <ul className="wg-graph-legend">
+        {layout.nodes.map((p) => (
+          <li key={p.node.id} className="wg-graph-item">
+            {p.node.entity ? (
+              <EntityChip entity={p.node.entity} slug={slug} onHoverChange={onEntityHover} />
+            ) : (
+              <span className="wg-graph-plain">
+                {p.node.kind ? <span className="wg-graph-kind">{p.node.kind}</span> : null}
+                {p.node.label}
+              </span>
+            )}
+            {p.node.trust && p.node.trust !== 'confirmed' ? <span className="wg-graph-trust">{TRUST_LABEL[p.node.trust]}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {/* A producer's own legend wins; the built-in sentence is the fallback when a
+          payload has inferred links and says nothing about them itself. Rendering both
+          printed the same sentence twice, because the topology builder sets exactly
+          this legend (caught by the end-to-end test, not by review). */}
+      {d?.legend ? (
+        <p className="wg-graph-note">{d.legend}</p>
+      ) : anyInferred ? (
+        <p className="wg-graph-note">Dashed links were inferred from architecture documents and have not been confirmed by anyone.</p>
+      ) : null}
+      {layout.omitted > 0 ? <p className="wg-graph-note">{layout.omitted} more not shown. Open the architecture map to see all of them.</p> : null}
+    </div>
+  );
 }

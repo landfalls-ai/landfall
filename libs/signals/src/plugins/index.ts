@@ -143,6 +143,39 @@ export type {
   VendorStatusWatchedProviderRow,
   VendorAdvisoryRow,
 } from './vendor-status/store-port';
+// specs/20261003-020000-k8s-cluster-agent: the `kubernetes` source over the agent relay port.
+export { KubernetesSourcePlugin, AGENT_ERROR_CODES, agentErrorText, type KubernetesPluginConfig } from './kubernetes/kubernetes.plugin';
+export { KubernetesSourceFactory, kubernetesCredentialSchema } from './kubernetes/factory';
+export {
+  KUBERNETES_SOURCE,
+  KUBERNETES_OPERATIONS,
+  KUBERNETES_OPERATION_IDS,
+  KUBERNETES_READ_TIMEOUT_MS,
+  advertisedOperations,
+} from './kubernetes/operations';
+export { kubernetesToEntries, kubernetesToSeries } from './kubernetes/shapes';
+export type {
+  AgentRelay,
+  AgentRelayRequest,
+  AgentRelayOutcome,
+  AgentRelayRefusal,
+  AgentResultWire,
+  AgentErrorWire,
+  AgentDescription,
+  AgentTargetWire,
+} from './kubernetes/relay';
+// specs/20261003-030000-mysql-signals: the `mysql` source, read through the standalone Landfall MySQL agent.
+export { MysqlSourcePlugin, type MysqlPluginConfig } from './mysql/mysql.plugin';
+export { MysqlSourceFactory, mysqlCredentialSchema } from './mysql/factory';
+export {
+  MYSQL_SOURCE,
+  MYSQL_MODULE,
+  MYSQL_OPERATIONS,
+  MYSQL_OPERATION_IDS,
+  MYSQL_READ_TIMEOUT_MS,
+  advertisedMysqlOperations,
+} from './mysql/operations';
+export { mysqlToSeries } from './mysql/shapes';
 // 20260906-204144-data-source-sdk: the credential-free shape registry the dashboard
 // engine's WidgetExecutor wires in (see the file header for why it is separate from
 // `shape-adapters.ts`'s per-tenant, credentialed lookup).

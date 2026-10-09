@@ -358,6 +358,157 @@
         "wide": false,
         "defaultHeight": 260
       }
+    },
+    {
+      "type": "events",
+      "label": "Audit trail",
+      "purpose": "Control-plane and audit events with the actor and the target as first-class values: who did what, to which resource, and whether it succeeded. Use it whenever the question is who changed something, rather than what a number did.",
+      "bestFor": [
+        "CloudTrail management events in the incident window",
+        "who changed a configuration, and whether the call succeeded",
+        "failed or denied API calls by one principal",
+        "IAM and policy changes around the time an incident opened",
+        "deploys and control-plane actions attributed to a person or a role"
+      ],
+      "dataShape": "{ events: [{ t, actor: { kind, id, label? }, action, target?: { kind, id, label? }, outcome?: \"success\"|\"failure\"|\"denied\"|\"unknown\", sourceIp?, userAgent?, errorCode?, detail? }], truncated?, window? } — newest first; actor.kind is a lower-case token (user, role, service, account, federated, unknown are the named ones, the vocabulary is open); target is an entity, so it links to that resource page and joins the canvas cross-highlight",
+      "example": {
+        "window": {
+          "from": "2026-09-21T01:00:00Z",
+          "to": "2026-09-21T04:00:00Z"
+        },
+        "events": [
+          {
+            "t": "2026-09-21T03:12:44Z",
+            "actor": {
+              "kind": "role",
+              "id": "deploy-ci",
+              "label": "deploy-ci"
+            },
+            "action": "UpdateDistribution",
+            "target": {
+              "kind": "cloudfront_distribution",
+              "id": "E123ABC"
+            },
+            "outcome": "success",
+            "sourceIp": "203.0.113.42"
+          },
+          {
+            "t": "2026-09-21T03:11:02Z",
+            "actor": {
+              "kind": "user",
+              "id": "AIDAEXAMPLE",
+              "label": "jordan"
+            },
+            "action": "PutBucketPolicy",
+            "target": {
+              "kind": "bucket",
+              "id": "checkout-assets"
+            },
+            "outcome": "denied",
+            "errorCode": "AccessDenied"
+          }
+        ]
+      },
+      "options": {
+        "window": true,
+        "queryBacked": true,
+        "dataOnly": true
+      },
+      "layout": {
+        "wide": true,
+        "defaultHeight": 280
+      }
+    },
+    {
+      "type": "graph",
+      "label": "Topology",
+      "purpose": "What a resource connects to, drawn as a graph: what it depends on, what depends on it, and how sure Landfall is about each link. Use it to show blast radius or a dependency chain, rather than describing one in prose.",
+      "bestFor": [
+        "what depends on the failing service",
+        "blast radius of one resource",
+        "the dependency chain between an alert and its cause",
+        "which services share a data store",
+        "what a compromised host can reach"
+      ],
+      "dataShape": "{ nodes: [{ id, label, kind?, tone?, entity?: { kind, id, label? }, trust?: \"confirmed\"|\"established\"|\"inferred\", detail? }], edges: [{ from, to, label?, kind?, tone?, trust?, direction?: \"forward\"|\"both\"|\"none\" }], focus?, omitted?, legend? } — every edge endpoint must name a node that exists; a node with an entity links to that resource page and joins the canvas cross-highlight; trust says whether a person confirmed the link or a model inferred it; the layout is chosen by the renderer, never by the payload",
+      "example": {
+        "focus": "checkout",
+        "legend": "Dashed links were inferred from architecture documents and not confirmed.",
+        "nodes": [
+          {
+            "id": "checkout",
+            "label": "checkout",
+            "entity": {
+              "kind": "service",
+              "id": "checkout"
+            },
+            "tone": "critical",
+            "trust": "confirmed"
+          },
+          {
+            "id": "orders-db",
+            "label": "orders",
+            "entity": {
+              "kind": "database",
+              "id": "orders"
+            },
+            "tone": "warning",
+            "trust": "confirmed"
+          },
+          {
+            "id": "cart",
+            "label": "cart",
+            "entity": {
+              "kind": "service",
+              "id": "cart"
+            },
+            "tone": "good",
+            "trust": "established"
+          },
+          {
+            "id": "pricing",
+            "label": "pricing",
+            "entity": {
+              "kind": "service",
+              "id": "pricing"
+            },
+            "tone": "neutral",
+            "trust": "inferred"
+          }
+        ],
+        "edges": [
+          {
+            "from": "checkout",
+            "to": "orders-db",
+            "kind": "depends_on",
+            "trust": "confirmed",
+            "tone": "critical"
+          },
+          {
+            "from": "cart",
+            "to": "orders-db",
+            "kind": "depends_on",
+            "trust": "confirmed"
+          },
+          {
+            "from": "checkout",
+            "to": "pricing",
+            "kind": "depends_on",
+            "trust": "inferred"
+          }
+        ],
+        "omitted": 0
+      },
+      "options": {
+        "window": false,
+        "queryBacked": false,
+        "dataOnly": true,
+        "built": "platform"
+      },
+      "layout": {
+        "wide": true,
+        "defaultHeight": 320
+      }
     }
   ],
   "presets": [

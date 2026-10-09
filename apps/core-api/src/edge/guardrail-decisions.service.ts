@@ -42,6 +42,7 @@ import type { ActionDecision } from '@landfall/contracts';
 
 import { IncidentsService } from '../incidents/incidents.service';
 import { edgeSpan } from './edge-telemetry';
+import { errorMessage } from '../common/error-message';
 
 /** The room-visible mirror's event type (`data-model.md` §2). */
 export const EDGE_ACTION_REFUSED = 'edge.action.refused';
@@ -207,7 +208,7 @@ export class GuardrailDecisionsService {
         if (attempt === 4) {
           this.logger.warn(
             `Failed to append ${EDGE_ACTION_REFUSED} timeline event: ${
-              error instanceof Error ? error.message : String(error)
+              errorMessage(error)
             }`,
           );
         }

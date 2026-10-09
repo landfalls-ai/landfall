@@ -7,6 +7,18 @@ import { z } from 'zod';
  * `.env.example` so the app validates cleanly in local dev without a `.env`
  * file present.
  */
+/** Development-only session key; refused on a deployed environment (see {@link isUnsafeSessionSecret}). */
+export const DEV_AUTH_SESSION_SECRET = 'dev-only-session-secret-change-me';
+
+/**
+ * True when `secret` must not sign sessions on a deployed environment: empty,
+ * or still the development default that anyone can read in this file.
+ */
+export function isUnsafeSessionSecret(secret: string): boolean {
+  const trimmed = secret.trim();
+  return trimmed === '' || trimmed === DEV_AUTH_SESSION_SECRET;
+}
+
 export const configSchema = z.object({
   NODE_ENV: z.string().default('development'),
   /** Issue #943 — Terraform's own `dev`/`prod` deploy tier, threaded through by
@@ -103,9 +115,17 @@ export const configSchema = z.object({
   // additive to WEB_BASE_URL/PUBLIC_BASE_URL — never a replacement for either.
   ADDITIONAL_CORS_ORIGINS: z.string().default(''),
 
+  // specs/20261003-020000-k8s-cluster-agent: the API base URL an installed cluster agent
+  // dials (`{this}/agents/v1/...`), written into the `helm install` command an
+  // administrator copies. Empty means "derive it from the administrator's own request to
+  // this API" (its Host and X-Forwarded-Proto), which is right behind Caddy in every
+  // environment. Set it locally to http://host.docker.internal:3002 so a chart running in
+  // OrbStack or kind reaches a core-api on the Mac.
+  CLUSTER_AGENT_API_URL: z.string().default(''),
+
   // Native onboarding session JWT (app-level magic-link path). Signs the
   // short-lived Landfall session token; distinct from Keycloak enterprise SSO.
-  AUTH_SESSION_SECRET: z.string().default('dev-only-session-secret-change-me'),
+  AUTH_SESSION_SECRET: z.string().default(DEV_AUTH_SESSION_SECRET),
 
   // Feature 104: the CLI browser-handoff session's refresh-token lifetime,
   // seconds (sliding — resets on every successful refresh). Byte-identical
@@ -113,6 +133,15 @@ export const configSchema = z.object({
   // a separate name because the two systems may need independent tuning
   // later, not because the numbers should differ today.
   CLI_REFRESH_TOKEN_TTL: z.coerce.number().int().default(2_592_000),
+  // How long after a rotation the refresh token it replaced is still accepted
+  // as a retry rather than treated as theft (2026-09-27). A client can lose the
+  // response that carried its new token: a page reloaded or navigated while
+  // the refresh was in flight, a dropped connection. Without a window, its
+  // next attempt presents the old token and reuse detection revokes the whole
+  // session, which signed a real user out. Within the window only the
+  // IMMEDIATELY previous token counts; after it, a replay still revokes the
+  // chain. 0 turns the window off.
+  CLI_REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().min(0).max(300).default(30),
 
   // AWS — the PLATFORM's own identity (the secret manager, the artifact
   // bucket). Never a telemetry credential for any organization; those are
@@ -181,8 +210,26 @@ export const configSchema = z.object({
   //     LocalAI) with no key at all. VOICE_STT_MODEL defaults to whisper-1.
   VOICE_MEDIA_PROVIDER: z.enum(['simulated', 'livekit']).default('simulated'),
   LIVEKIT_URL: z.string().optional(),
+  // Where core-api itself reaches LiveKit's server API (Egress), when that is
+  // not LIVEKIT_URL (2026-09-27). The browser needs the public URL, which can
+  // carry a path (`wss://<domain>/rtc`, behind the reverse proxy); the server
+  // SDK resolves `/twirp/...` against the URL's ORIGIN and drops that path, so
+  // it cannot share it. A deployment that co-locates LiveKit sets the internal
+  // address (`http://livekit:7880`). Unset: LIVEKIT_URL, which is right
+  // whenever that URL has no path (local dev's `ws://localhost:7880`).
+  LIVEKIT_API_URL: z.string().optional(),
   LIVEKIT_API_KEY: z.string().optional(),
   LIVEKIT_API_SECRET: z.string().optional(),
+  // All-participants recording (2026-09-20): the LiveKit Egress worker mixes
+  // every voice-room participant server-side and uploads the result to
+  // ARTIFACTS_BUCKET above. It can't use this instance's own IAM role
+  // directly (LiveKit's S3 output config is a generic S3-compatible client,
+  // not the AWS SDK credential chain), so it assumes THIS role instead — an
+  // ARN Terraform provisions (deploy/aws/modules/app_instance/voice-egress.tf),
+  // narrowly scoped to write-only on the voice-recording key prefix. Never a
+  // stored access key/secret; unset locally, where LocalStack's AWS_* pair
+  // above is used instead.
+  LIVEKIT_EGRESS_S3_ROLE_ARN: z.string().optional(),
   VOICE_STT_PROVIDER: z.enum(['mock', 'openai-compatible']).default('mock'),
   VOICE_STT_URL: z.string().optional(),
   VOICE_STT_API_KEY: z.string().optional(),
@@ -278,9 +325,33 @@ export const configSchema = z.object({
   CHAT_REACTION_MAX_PER_MIN: z.coerce.number().default(6),
   /** The @-mention token that addresses the system agent in chat. */
   CHAT_AGENT_MENTION: z.string().default('@agent'),
-  /** 2026-09-13 (operator directive): Beacon answers EVERY human message in an
-   *  open room; `false` restores the explicit-address gate of 20260818-202035. */
-  CHAT_REACTION_ALWAYS_REPLY: z.string().default('true'),
+  /** Whether Beacon answers EVERY human message in an open room (`'true'`), or
+   *  only a directed address plus an unanswered question (`'false'`).
+   *
+   *  Recorded reversal (specs/20260921-101054-war-room-chat-context, research
+   *  R7, spec FR-021): "Beacon answers EVERY human message" was an operator
+   *  directive of 2026-09-13 (PR #2231) and this defaulted to `'true'`. The
+   *  operator's brief of 2026-09-21 asks for the opposite: Beacon takes a model
+   *  turn only when mentioned, or when a question gets no human reply within a
+   *  short window; plain human-to-human text does not. The default is now
+   *  `'false'`; `'true'` restores the 2026-09-13 behaviour per deployment. The
+   *  reversal is deliberate, not drift. */
+  CHAT_REACTION_ALWAYS_REPLY: z.string().default('false'),
+  /** specs/20260921-101054-war-room-chat-context (FR-021, research R7): how long
+   *  a non-directed question waits for a human answer before Beacon takes the
+   *  turn. Milliseconds, >= 0. The per-organization governance setting
+   *  `chatQuestionGraceMs` overrides it; this is the fleet fallback. */
+  CHAT_REACTION_QUESTION_GRACE_MS: z
+    .string()
+    .default('20000')
+    .transform((raw, ctx) => {
+      const n = Number(raw);
+      if (!/^\d+$/.test(raw.trim()) || !Number.isFinite(n)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'CHAT_REACTION_QUESTION_GRACE_MS must be a non-negative integer (ms)' });
+        return z.NEVER;
+      }
+      return n;
+    }),
 
   // Feature 029: context-vetting quarantine quorum. An item is quarantined when
   // net-concur >= THRESHOLD AND >= MIN_VOTERS distinct concurring voters (with at
@@ -325,6 +396,23 @@ export const configSchema = z.object({
   // (019c's ambient demos are a different, incompatible mechanism — see 036's
   // research.md Decision 5). Default false — matches today's demo-seeding posture.
   FIRST_RUN_DEMO_ENABLED: z.string().default('false'),
+
+  // Demo sandbox (specs/20261002-124029-practice-rooms, code name `practice`): a
+  // member picks a scenario on the Incidents page and the product opens a real
+  // room on a sandbox that belongs to that one run. Ships dark.
+  //   PRACTICE_ENABLED            'off' (default) | 'all' | comma-separated organization slugs.
+  //                               While on for an organization it replaces the older
+  //                               first-run guided demo there (FIRST_RUN_DEMO_ENABLED).
+  //   PRACTICE_MAX_CONCURRENT     runs in progress across every organization; a start past
+  //                               it is refused. The hosted sandbox is one small instance.
+  //   PRACTICE_ENGINE_ENDPOINT_URL where the SERVER reaches the sandbox to build and tick a
+  //                               run (in AWS: the container's own network address, so the
+  //                               tick job stays off the public edge and its rate limit).
+  //                               Unset: DEMO_AWS_ENDPOINT_URL, the public address people and
+  //                               the room's data source use.
+  PRACTICE_ENABLED: z.string().default('off'),
+  PRACTICE_MAX_CONCURRENT: z.coerce.number().int().min(0).default(1),
+  PRACTICE_ENGINE_ENDPOINT_URL: z.string().default(''),
 
   // Feature 042 (superseding 030): the hosted MANAGER CONNECTOR — a remote MCP
   // endpoint for Claude mobile / Claude desktop / ChatGPT mobile, for which
@@ -454,6 +542,19 @@ export const configSchema = z.object({
    *  NODE_ENV === 'production' — see `AppConfigService.integrations`, the exact
    *  same clamp-in-the-config-service shape `tenantIdp.allowInsecureHttp` uses. */
   INTEGRATIONS_ALLOW_INSECURE_URL: z.string().default('false'),
+  /** The per-connection "plain http to a private address" opt-in on Prometheus/Loki/
+   *  Grafana/remote-source is honoured ONLY for the organizations (tenant ids,
+   *  comma-separated) listed here, and ONLY to addresses inside
+   *  INTEGRATIONS_PRIVATE_HTTP_CIDRS. On a multi-tenant deployment an RFC 1918
+   *  address is the platform's own network, so both default to empty, which
+   *  refuses the opt-in everywhere. Not clamped in production: this is the
+   *  production path for the platform's own self-monitoring organization. */
+  INTEGRATIONS_PRIVATE_HTTP_ORG_IDS: z.string().default(''),
+  /** Comma-separated CIDRs plain http under the opt-in may reach (for example
+   *  `10.0.1.60/32`). Every resolved address, on every hop, must be inside one
+   *  AND be private/unique-local; loopback, link-local/metadata, CGNAT and
+   *  public addresses are never allowed whatever is listed. */
+  INTEGRATIONS_PRIVATE_HTTP_CIDRS: z.string().default(''),
 
   // Feature 118 (CXI-2): runtime selection of the ContextDriver implementation
   // (research.md R10). Default 'postgres' is byte-identical to CXI-1's own
@@ -578,6 +679,49 @@ export const configSchema = z.object({
   ORG_MEMORY_BACKEND: z.enum(['postgres', 'memory', 'zep']).default('postgres'),
   ZEP_API_KEY: z.string().default(''),
 
+  /** specs/20261002-second-brain-learning-cycle (FR-027). Whether the
+   *  organization memory learns from an incident when it is resolved. On by
+   *  default: learning is autonomous, with no accept step, and a person
+   *  corrects afterwards (operator decision 2026-10-02, which reverses the
+   *  propose-then-accept rule of 2026-09-21). `'false'` turns the pass off for
+   *  the deployment; nothing is learned and nothing is proposed. */
+  ORG_LEARNING_ENABLED: z.string().default('true'),
+  /** Whether the pass drafts with the investigator's model (`'true'`), or only
+   *  ever stores the admitted findings as stated (`'false'`). Separate from
+   *  the switch above so a deployment can keep learning with no model in the
+   *  loop. The deterministic path is also what a failed or timed-out model
+   *  call falls back to, and what MODEL_PROVIDER=memory always uses. */
+  ORG_LEARNING_USE_MODEL: z.string().default('true'),
+  /** The largest cosine distance at which the host treats a new lesson as the
+   *  same as an existing one about the same subject, when the model named no
+   *  relation between them (review round 2026-10-02, L3). A number in (0, 1];
+   *  smaller is stricter. A matched lesson corroborates the existing one
+   *  instead of becoming a second entry beside it. */
+  ORG_LEARNING_MERGE_DISTANCE: z
+    .string()
+    .default('0.25')
+    .transform((raw, ctx) => {
+      const n = Number(raw);
+      if (raw.trim() === '' || !Number.isFinite(n) || n <= 0 || n > 1) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'ORG_LEARNING_MERGE_DISTANCE must be a number greater than 0 and at most 1' });
+        return z.NEVER;
+      }
+      return n;
+    }),
+  /** How long the pass waits for the model's single turn before it falls back.
+   *  Milliseconds, a positive integer. */
+  ORG_LEARNING_MODEL_TIMEOUT_MS: z
+    .string()
+    .default('120000')
+    .transform((raw, ctx) => {
+      const n = Number(raw);
+      if (!/^\d+$/.test(raw.trim()) || !Number.isFinite(n) || n <= 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'ORG_LEARNING_MODEL_TIMEOUT_MS must be a positive integer (ms)' });
+        return z.NEVER;
+      }
+      return n;
+    }),
+
   /** Phase 2 — the process-level default on-call provider; a tenant's configured
    *  integration overrides it per request. `pagerduty` = today's only provider. */
   ONCALL_PROVIDER: z.enum(['pagerduty', 'memory']).default('pagerduty'),
@@ -601,6 +745,29 @@ export const configSchema = z.object({
 export type AppConfig = z.infer<typeof configSchema>;
 
 /**
+ * Fails boot on AWS when the process would sign sessions with the key in this
+ * file. The default exists so local dev and tests run with no setup; if the
+ * variable goes missing on a real deployment, the schema default fills it in
+ * silently and every session is signed with a value anyone can read here.
+ *
+ * Only `DEPLOY_ENV` (set on AWS, where every container reads the same `.env`)
+ * fails boot. Elsewhere `NODE_ENV=production` also covers processes that never
+ * sign a session (sandbox-worker on Fly has no reason to hold the key), so
+ * those are refused at the point of use instead, in
+ * `AppConfigService.authSessionSecret`.
+ */
+function assertDeployedSecrets(config: AppConfig): string[] {
+  if (config.DEPLOY_ENV.trim() === '') return [];
+  if (isUnsafeSessionSecret(config.AUTH_SESSION_SECRET)) {
+    return [
+      'AUTH_SESSION_SECRET: must be set to a real secret on a deployed environment ' +
+        '(it is empty or still the development default)',
+    ];
+  }
+  return [];
+}
+
+/**
  * Validates and coerces a raw environment record (typically `process.env`).
  *
  * Passed to `ConfigModule.forRoot({ validate })`. Throws an error listing every
@@ -614,6 +781,13 @@ export function validate(config: Record<string, unknown>): AppConfig {
       .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
       .join('\n');
     throw new Error(`Invalid environment configuration:\n${issues}`);
+  }
+
+  const deployedIssues = assertDeployedSecrets(result.data);
+  if (deployedIssues.length > 0) {
+    throw new Error(
+      `Invalid environment configuration:\n${deployedIssues.map((i) => `  - ${i}`).join('\n')}`,
+    );
   }
 
   return result.data;

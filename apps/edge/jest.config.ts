@@ -12,12 +12,23 @@ const config: Config = {
   rootDir: __dirname,
   testEnvironment: 'node',
   globalSetup: '<rootDir>/test/setup/global-setup.ts',
-  testMatch: ['<rootDir>/test/**/*.spec.ts'],
+  // `.spec.tsx` too (specs/20260914-090029-edge-desktop-parity, T001): page
+  // components are server-rendered with `react-dom/server` under the node
+  // environment, the way `libs/warroom-ui`'s own specs already run — no jsdom
+  // is installed in this repo. Before this, no test could render a panel React
+  // component at all (the senior review's F11).
+  testMatch: ['<rootDir>/test/**/*.spec.ts', '<rootDir>/test/**/*.spec.tsx'],
   // Spikes are throwaway by contract (T004) — they are run by hand and are
   // deleted or promoted afterwards, never part of the suite.
   testPathIgnorePatterns: ['/node_modules/', '<rootDir>/test/spikes/'],
+  // The lib's components import `.css` and `.svg`; map them to the same stubs
+  // `libs/warroom-ui/jest.config.ts` uses rather than a second copy.
+  moduleNameMapper: {
+    '\\.css$': '<rootDir>/../../libs/warroom-ui/test/style-stub.js',
+    '\\.(svg|gif|png|jpe?g|ico|otf)$': '<rootDir>/../../libs/warroom-ui/test/file-stub.js',
+  },
   transform: {
-    '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
+    '^.+\\.tsx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
     '^.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true, module: 'commonjs', target: 'es2022', esModuleInterop: true } }],
   },
   transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm/)?@agentclientprotocol)'],

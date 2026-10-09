@@ -66,6 +66,14 @@ export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number];
 // Feature 20260904-130050: every data-only catalog type (geo and timeline included),
 // read from the one widget catalog. codeFinding is NOT among them: it is produced
 // only by the finding path (a real finding seq, a server-built permalink).
+//
+// 20260921-140000: `events` and `graph` join automatically, and that is the right
+// answer rather than an oversight. Both are data-only, both validate through the same
+// closed contract, and neither carries anything a renderer follows — an audit event's
+// sourceIp is text and is never linked, and a graph node's entity resolves to an
+// in-app resource page, not an external URL. The `findings` type, which would have
+// carried an external link supplied by whoever posted the payload, was deliberately
+// kept out of that feature; see its spec for why that is a decision of its own.
 export const EDGE_WIDGET_TYPES: readonly WidgetType[] = dataOnlyTypes();
 export type EdgeWidgetType = WidgetType;
 

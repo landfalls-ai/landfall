@@ -1,12 +1,42 @@
-/* Landing-page layout — Landfall "storm to shore" brand system.
+/* Landing-page layout, Landfall "storm to shore" brand system.
  * The page itself makes the voyage: hero opens in deep, choppy sea-dark and
- * each section eases toward calm shore-teal by the final CTA, mirroring the
- * design doc's own principle for the four incident stages. */
+ * the sections ease toward calm shore-teal by the final CTA, mirroring the
+ * design doc's own principle for the four incident stages.
+ *
+ * Contrast (2026-10-06): every text color below was measured against the
+ * ground it sits on, including alpha text over the gradients, and clears WCAG
+ * AA (4.5:1). Where a value looks oddly specific, that is why. */
 
 .lf-container {
   max-width: 1120px;
   margin: 0 auto;
   padding: 0 24px;
+}
+
+/* ---- Skip link: off screen until a keyboard user tabs to it ---- */
+.lf-skip {
+  position: absolute;
+  left: 12px;
+  top: -100px;
+  z-index: 50;
+  padding: 10px 14px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-size: 13px;
+  text-transform: uppercase;
+}
+.lf-skip:focus {
+  top: 12px;
+}
+
+/* Focus ring color on the dark grounds (see base.css). */
+.lf-hero :focus-visible,
+.lf-section--sea :focus-visible,
+.lf-section--voyage :focus-visible,
+.lf-cta :focus-visible,
+.lf-footer :focus-visible {
+  outline-color: var(--watch);
 }
 
 /* ---- Nav ---- */
@@ -21,6 +51,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   height: 68px;
 }
 .lf-nav-links {
@@ -38,15 +69,20 @@
 .lf-nav-links a:not(.lf-btn):hover {
   color: var(--signal);
 }
+/* The header CTA reads "Create your organization" on wide screens and
+ * "Sign up" on phones, where the long label crowded out the wordmark. */
+.lf-label-short {
+  display: none;
+}
 
-/* Hamburger + slide-down menu, mobile only — same pattern as the docs site's
+/* Hamburger + slide-down menu, mobile only, same pattern as the docs site's
  * topbar. The panel anchors to .lf-nav (sticky, so a positioned ancestor). */
 .lf-nav-toggle {
   display: none;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 38px;
+  width: 44px;
+  height: 40px;
   border: 2px solid var(--ink);
   background: var(--paper);
   color: var(--ink);
@@ -85,7 +121,9 @@
   flex-direction: column;
 }
 .lf-mobile-nav nav a {
-  padding: 9px 0;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   font-family: var(--font-display);
   font-size: 13px;
   text-transform: uppercase;
@@ -106,21 +144,15 @@
   overflow: hidden;
   background: linear-gradient(180deg, var(--deep-sea) 0%, var(--open-water) 60%, var(--current) 100%);
   color: var(--paper);
-  padding: 76px 0 64px;
+  padding: 64px 0 60px;
 }
 .lf-hero-grid {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
+  grid-template-columns: 1.05fr 0.95fr;
   gap: 48px;
   align-items: center;
-}
-.lf-badge-row {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
 }
 .lf-h1 {
   font-size: clamp(30px, 4.6vw, 52px);
@@ -139,42 +171,48 @@
 .lf-lead--onDark {
   color: rgba(238, 244, 255, 0.85);
 }
+.lf-lead--wide {
+  max-width: 62ch;
+}
 .lf-hero-cta {
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
 }
+.lf-hero-cta--center {
+  justify-content: center;
+}
+/* Paper at 0.8 over the hero's lightest ground (--current) is 5.05:1; the
+ * 0.65 it used to be was 3.83:1. */
 .lf-hero-note {
-  margin-top: 16px;
+  margin: 14px 0 0;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: rgba(238, 244, 255, 0.65);
+  line-height: 1.5;
+  color: rgba(238, 244, 255, 0.8);
+  max-width: 56ch;
 }
-/* A first-fold pointer to "what Landfall actually is" for a visitor who isn't
-   ready to commit to the primary CTA yet — the only docs reference otherwise
-   sits in the nav bar or several sections down, past the CLI quickstart CTA. */
-.lf-hero-docs-note {
-  margin-top: 8px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: rgba(238, 244, 255, 0.65);
+.lf-hero-note + .lf-hero-note {
+  margin-top: 6px;
 }
-.lf-hero-docs-link {
-  color: var(--paper);
-  text-decoration: none;
-  border-bottom: 1px solid rgba(238, 244, 255, 0.4);
-}
-.lf-hero-docs-link:hover {
-  border-bottom-color: var(--foam);
-  color: var(--foam);
-}
-.lf-hero-mascot {
+/* The desktop hero visual: the product screenshot once it exists
+ * (product-shot.ts), Beacon until then. Phones skip it: the pitch and the two
+ * buttons are the whole first screen there, and the screenshot appears in the
+ * shared-context section. */
+.lf-hero-visual {
   display: flex;
   justify-content: center;
 }
-.lf-hero-mascot img {
+.lf-hero-mascot {
   width: 200px;
   height: auto;
+}
+.lf-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 2px solid var(--paper);
+  box-shadow: 6px 6px 0 rgba(4, 18, 46, 0.55);
 }
 .lf-bob {
   animation: lf-bob 3.2s var(--ease-camera) infinite;
@@ -182,15 +220,18 @@
 
 /* ---- Sections ---- */
 .lf-section {
-  padding: 84px 0;
+  padding: 76px 0;
   position: relative;
 }
 .lf-section--sea {
   background: linear-gradient(180deg, var(--open-water), var(--current));
   color: var(--paper);
 }
+/* The harness section. It used to end at --shore, where paper body text at
+ * 0.85 was 3.71:1 and the foam eyebrow 2.93:1; ending at --harbor keeps both
+ * above 4.5:1 down to the last line. */
 .lf-section--voyage {
-  background: linear-gradient(180deg, var(--current), var(--shore));
+  background: linear-gradient(180deg, var(--current), var(--harbor));
   color: var(--paper);
 }
 .lf-section--sky {
@@ -200,6 +241,9 @@
   font-size: clamp(24px, 2.8vw, 36px);
   margin: 0 0 18px;
   max-width: 20ch;
+}
+.lf-h2--wide {
+  max-width: 28ch;
 }
 .lf-h2--onDark {
   color: var(--paper);
@@ -211,7 +255,7 @@
   line-height: 1.65;
   color: rgba(4, 18, 46, 0.78);
   max-width: 62ch;
-  margin: 0 0 40px;
+  margin: 0 0 36px;
 }
 .lf-intro--onDark {
   color: rgba(238, 244, 255, 0.85);
@@ -233,13 +277,12 @@
 }
 
 /* ---- Cards ---- */
-.lf-card-icon {
-  width: 44px;
-  height: 44px;
-  margin-bottom: 16px;
-}
 .lf-eyebrow--onDark {
   color: var(--foam);
+}
+/* --signal on --sky is 3.81:1; --current is 5.94:1. */
+.lf-eyebrow--onSky {
+  color: var(--current);
 }
 .lf-step-n {
   display: block;
@@ -247,8 +290,21 @@
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--signal);
+  color: var(--current);
   margin-bottom: 10px;
+}
+/* A step's number and title share one row. */
+.lf-step-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  row-gap: 2px;
+  margin-bottom: 10px;
+}
+.lf-step-head .lf-step-n,
+.lf-step-head .lf-card-title {
+  margin: 0;
 }
 .lf-vet-note {
   margin: 32px 0 0;
@@ -275,31 +331,6 @@
 }
 .lf-card-body--onDark {
   color: rgba(238, 244, 255, 0.82);
-}
-.lf-card--storm {
-  background: var(--deep-sea);
-  border-color: var(--ink);
-}
-.lf-card--shore {
-  background: var(--shore);
-  border-color: var(--ink);
-}
-/* Both of these cards sit on a dark ground, so everything inside them has to
- * flip to paper. The title used to be left out of this: `.lf-card-title`
- * declares no colour of its own and so inherited the page's dark ink, which
- * on `--deep-sea` rendered "Incident triggered" at roughly 1:1 contrast, i.e.
- * invisible. It shipped that way and read as an empty gap above the body copy.
- * Scoping by card modifier rather than adding `--onDark` at each call site
- * means a future card added to either variant cannot reintroduce the bug. */
-.lf-card--storm .lf-card-title,
-.lf-card--shore .lf-card-title {
-  color: var(--paper);
-}
-.lf-card--storm .lf-card-body {
-  color: rgba(238, 244, 255, 0.82);
-}
-.lf-card--shore .lf-card-body {
-  color: rgba(238, 244, 255, 0.9);
 }
 
 /* ---- Illustrated figures ----
@@ -349,63 +380,66 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
-  margin: 0 0 40px;
+  margin: 0 0 36px;
 }
-.lf-figure--wide {
-  max-width: 720px;
+/* The product screenshot in the shared-context section. A photo-like capture,
+ * so it is scaled smoothly, not as pixel art. */
+.lf-figure--shot {
   margin: 32px 0 0;
+  max-width: 960px;
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.lf-figure--shot img {
+  image-rendering: auto;
+}
+.lf-figure--placeholder {
+  max-width: 520px;
+}
+.lf-figure--placeholder img {
+  image-rendering: pixelated;
+}
+.lf-mid-cta {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 28px;
 }
 
-/* ---- Org memory ---- */
+/* ---- Company second brain ---- */
 .lf-memory-grid {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-columns: 1.3fr 0.7fr;
   gap: 48px;
   align-items: center;
-  margin-bottom: 40px;
+  margin-bottom: 32px;
 }
 .lf-memory-portrait {
   display: flex;
   justify-content: center;
 }
 .lf-memory-portrait img {
-  width: 168px;
+  width: 150px;
   height: auto;
 }
 
-/* "DBO" picked out inside "Grandbo": mono (matches .lf-data, the site's
- * existing convention for metrics/ids) plus an underline, no fill/chip, so
- * it reads as an accent rather than a badge. */
-.lf-name-mark {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--signal);
-  text-decoration: underline;
-  text-decoration-color: var(--signal);
-  text-decoration-thickness: 3px;
-  text-underline-offset: 4px;
-}
-
-/* ---- Meet Beacon ---- */
-.lf-beacon-grid {
-  display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  gap: 48px;
-  align-items: center;
-}
-.lf-beacon-portrait {
+/* ---- Transcripts (labeled examples) ---- */
+.lf-transcript-group {
+  margin-top: 24px;
+  max-width: 62ch;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
 }
-.lf-beacon-portrait img {
-  width: 220px;
-  height: auto;
+.lf-transcript-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(238, 244, 255, 0.85);
 }
 .lf-transcript {
-  margin-top: 28px;
   border: 2px solid rgba(238, 244, 255, 0.35);
   background: rgba(4, 18, 46, 0.28);
-  padding: 14px 16px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -413,20 +447,43 @@
 .lf-transcript p {
   margin: 0;
 }
+.lf-transcript-who {
+  color: rgba(238, 244, 255, 0.8);
+}
 
 /* ---- Four stages ---- */
 .lf-voyage-anim {
-  margin: 0 auto 36px;
+  position: relative;
+  margin: 8px auto 36px;
   max-width: 760px;
   border: 2px solid rgba(238, 244, 255, 0.35);
   background: var(--ink);
   line-height: 0;
 }
-.lf-voyage-anim img {
+.lf-voyage-anim video {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 16 / 9;
   image-rendering: pixelated;
+}
+.lf-anim-toggle {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(238, 244, 255, 0.6);
+  background: rgba(4, 18, 46, 0.8);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.lf-anim-toggle:focus-visible {
+  outline-color: var(--watch);
 }
 .lf-stage-grid {
   margin-top: 8px;
@@ -439,23 +496,38 @@
   border: 2px solid rgba(238, 244, 255, 0.35);
   background: rgba(4, 18, 46, 0.18);
 }
-.lf-stage-icon img {
-  width: 40px;
-  height: 40px;
+.lf-stage-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lf-stage-icon {
+  width: 36px;
+  height: 36px;
 }
 .lf-stage-n {
+  display: block;
+  margin-bottom: 4px;
   font-family: var(--font-mono);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--foam);
 }
+.lf-stage-head .lf-card-title {
+  margin: 0;
+}
 
-/* ---- Split (built for / why now) ---- */
+/* ---- Built for / why now / next to what you run ---- */
 .lf-split {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 48px;
+}
+.lf-split--3 {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 36px;
+  margin-top: 8px;
 }
 .lf-split-body {
   font-family: var(--font-body);
@@ -467,18 +539,38 @@
   margin: 0;
 }
 
-/* ---- Bring your own agent ---- */
+/* ---- Your agent joins the crew ---- */
 .lf-byoa-grid {
   display: grid;
   grid-template-columns: 1.1fr 0.9fr;
   gap: 48px;
-  align-items: center;
+  align-items: start;
+}
+.lf-byoa-side {
+  display: flex;
+  flex-direction: column;
 }
 .lf-byoa-links {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
   margin-top: 26px;
+}
+.lf-byoa-docs {
+  margin: 18px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: rgba(238, 244, 255, 0.85);
+}
+.lf-text-link {
+  color: var(--paper);
+  text-decoration: underline;
+  text-decoration-color: rgba(238, 244, 255, 0.5);
+  text-underline-offset: 3px;
+}
+.lf-text-link:hover {
+  color: var(--foam);
+  text-decoration-color: var(--foam);
 }
 .lf-code {
   border: 2px solid rgba(238, 244, 255, 0.35);
@@ -499,86 +591,112 @@
   content: '$ ';
   color: var(--foam);
 }
+/* 0.75, not 0.55: the comments were 3.77:1 at the section's darker end. */
 .lf-code-comment {
-  color: rgba(238, 244, 255, 0.55);
+  color: rgba(238, 244, 255, 0.75);
 }
 .lf-code-comment::before {
   content: '';
 }
 
-/* ---- Final CTA ---- */
+/* ---- Final CTA ----
+ * It used to run --shore to --shallows with paper text, which measured 2.98:1
+ * for the lead and 2.93:1 for the outline button, and the scanline overlay
+ * painted over the text because nothing here was positioned. */
 .lf-cta {
-  background: linear-gradient(180deg, var(--shore), var(--shallows));
+  background: linear-gradient(180deg, var(--harbor), var(--shore));
   color: var(--paper);
-  padding: 90px 0;
+  padding: 84px 0;
   text-align: center;
 }
 .lf-cta-inner {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 18px;
 }
 .lf-cta .lf-lead {
-  max-width: 48ch;
+  max-width: 52ch;
+  color: var(--paper);
+  margin-bottom: 8px;
 }
 .lf-cta .lf-h2 {
   max-width: 24ch;
 }
+.lf-cta-note {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--paper);
+}
 
-/* ---- Footer ---- */
+/* ---- Footer ----
+ * Links are 44px tall tap targets (they were the height of 12px text). */
 .lf-footer {
   background: var(--deep-sea);
   color: var(--paper);
-  padding: 32px 0;
+  padding: 28px 0;
 }
 .lf-footer-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  column-gap: 14px;
+  row-gap: 4px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: rgba(238, 244, 255, 0.7);
 }
+.lf-footer-line {
+  flex: 1 1 320px;
+}
 .lf-footer-links {
-  margin-left: auto;
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
+  column-gap: 8px;
 }
-.lf-footer-links a {
+.lf-footer-links a,
+.lf-footer-contact a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 6px;
   color: var(--paper);
-  text-decoration: none;
-  border-bottom: 1px solid rgba(238, 244, 255, 0.4);
+  text-decoration: underline;
+  text-decoration-color: rgba(238, 244, 255, 0.4);
+  text-underline-offset: 3px;
 }
-.lf-footer-links a:hover {
-  border-bottom-color: var(--foam);
+.lf-footer-contact a {
+  padding: 0 2px;
+}
+.lf-footer-links a:hover,
+.lf-footer-contact a:hover {
   color: var(--foam);
+  text-decoration-color: var(--foam);
+}
+.lf-footer-contact {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 /* ---- Responsive ---- */
 @media (max-width: 900px) {
   .lf-hero-grid,
-  .lf-beacon-grid,
   .lf-memory-grid,
   .lf-byoa-grid {
     grid-template-columns: 1fr;
   }
-  .lf-beacon-portrait,
-  .lf-memory-portrait {
-    order: -1;
+  .lf-hero-visual {
+    display: none;
   }
-  /* The hero mascot deliberately does NOT get `order: -1` like the other two
-   * portraits do. At 390px a 200px Beacon plus the nav filled the entire first
-   * fold on his own, so a phone visitor saw a lighthouse and a button and had
-   * to scroll before reading a single word about the product. More than half
-   * of this site's traffic is mobile, so the pitch goes first there and Beacon
-   * follows it. He still gets a full stage of his own further down. */
-  .lf-hero-mascot img {
-    width: 148px;
+  .lf-byoa-grid {
+    gap: 32px;
   }
   /* Between 620px and 900px the nav links crowd the wordmark hard enough that
-   * "How it works" was overlapping it. The two CTAs are what the nav row is
-   * for; everything else moves into the hamburger menu below. */
+   * they overlapped it. The two CTAs are what the nav row is for; everything
+   * else moves into the hamburger menu below. */
   .lf-nav-links a:not(.lf-btn) {
     display: none;
   }
@@ -592,36 +710,95 @@
     grid-template-columns: repeat(2, 1fr);
   }
   .lf-grid-3 {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .lf-split {
     grid-template-columns: 1fr;
+  }
+  .lf-split,
+  .lf-split--3 {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .lf-memory-grid {
+    gap: 8px;
+  }
+  .lf-memory-portrait {
+    justify-content: flex-start;
+  }
+  .lf-memory-portrait img {
+    width: 84px;
   }
 }
 @media (max-width: 620px) {
+  .lf-section {
+    padding: 44px 0;
+  }
+  .lf-hero {
+    padding: 40px 0 44px;
+  }
   .lf-grid-2,
   .lf-grid-3,
-  .lf-grid-4,
-  .lf-figure-pair {
+  .lf-grid-4 {
     grid-template-columns: 1fr;
   }
-  .lf-footer-row {
-    flex-wrap: wrap;
-    row-gap: 10px;
+  .lf-grid {
+    gap: 14px;
   }
-  .lf-footer-links {
-    margin-left: 0;
-    flex-basis: 100%;
+  .lf-card,
+  .lf-stage {
+    padding: 18px;
+  }
+  /* The two charts stay side by side on a phone: the point is the comparison,
+   * and stacked they took two full screens. */
+  .lf-figure-pair {
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  .lf-figure figcaption {
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+  .lf-memory-portrait {
+    display: none;
+  }
+  .lf-intro {
+    margin-bottom: 28px;
+  }
+  /* Headings use the full width on a phone. At 20ch the wide pixel face broke
+   * most of them into three or four lines. */
+  .lf-h2,
+  .lf-h2--wide,
+  .lf-cta .lf-h2 {
+    max-width: none;
+    font-size: 22px;
+    line-height: 1.3;
+  }
+  .lf-card-title {
+    font-size: 14px;
+  }
+  .lf-card-body {
+    line-height: 1.5;
+  }
+  .lf-intro,
+  .lf-lead {
+    line-height: 1.55;
+  }
+  .lf-label-long {
+    display: none;
+  }
+  .lf-label-short {
+    display: inline;
+  }
+  .lf-lead {
+    font-size: 16px;
   }
 }
 @media (max-width: 460px) {
-  /* One CTA fits an ~360px nav row; the outline "Sign in" yields to it.
-   * Sign-in stays reachable through the app URL itself (bare APP_URL). */
+  /* One CTA and the wordmark fit an ~360px nav row; the outline "Sign in"
+   * yields to them and stays in the menu. The wordmark used to be hidden
+   * here too, so a phone visitor never saw the product's name in the header. */
   .lf-nav-links .lf-btn--outline {
     display: none;
   }
-  /* Icon-only brand so the remaining CTA never crowds the wordmark. */
-  .lf-nav-row .lf-brand .lf-wordmark {
-    display: none;
+  .lf-nav-links {
+    gap: 12px;
   }
 }

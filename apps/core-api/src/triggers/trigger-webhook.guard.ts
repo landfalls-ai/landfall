@@ -86,6 +86,7 @@ import type { GithubTriggerOrg } from './github-webhook.types';
 import { PagerDutyWebhookSecrets } from './pagerduty-secrets';
 import { TriggerProviderRegistry } from './registry';
 import { WebhookRejectionAudit } from './webhook-rejection-audit';
+import { errorMessage } from '../common/error-message';
 
 /** The single, reason-free body every authentication failure returns. */
 const UNIFORM_UNAUTHORIZED = { error: 'unauthorized' } as const;
@@ -316,7 +317,7 @@ export class TriggerWebhookGuard implements CanActivate {
     } catch (error) {
       this.logger.warn(
         `Failed to audit trigger rejection: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

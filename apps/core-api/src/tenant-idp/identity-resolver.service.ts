@@ -26,6 +26,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import type { IdentityProviderKind, Prisma } from '@landfall/persistence';
 import { domainOfEmail } from '@landfall/tenant-idp';
+import { errorMessage } from '../common/error-message';
 
 /** Issuer recorded for a native (email+password) identity. */
 export const NATIVE_ISSUER = 'landfall-core';
@@ -450,7 +451,7 @@ export class IdentityResolverService {
         // read flip.
         this.logger.error(
           `failed to record UserIdentity for user ${params.userId}: ${
-            error instanceof Error ? error.message : String(error)
+            errorMessage(error)
           }`,
         );
       });

@@ -28,6 +28,26 @@ export function nextStatus(current: MemoryEntryStatus | null, eventType: MemoryE
       return current === 'active' || current === 'conflicted' ? 'active' : null;
     case 'memory.entry.deleted':
       return current !== 'deleted' && current !== null ? 'deleted' : null;
+    // specs/20261002-second-brain-learning-cycle. Corroboration is support for
+    // a belief that is in force, so it applies to an active entry only.
+    case 'memory.entry.corroborated':
+      return current === 'active' ? 'active' : null;
+    // A superseded entry is retired, the same resting state as a downgrade:
+    // readable, never offered. Only an active entry can be superseded; a
+    // contested one stays active (it is never moved to `conflicted`, which
+    // would hide it from retrieval and put a human gate back).
+    case 'memory.entry.superseded':
+      return current === 'active' ? 'downgraded' : null;
+    // A link and a withdrawal of one piece of evidence change what is known
+    // ABOUT an entry, not its status. Nothing is recorded against a deleted one.
+    case 'memory.entry.linked':
+    case 'memory.entry.evidence_withdrawn':
+      return current !== null && current !== 'deleted' ? current : null;
+    // Back in force after the claim that superseded it was withdrawn. The
+    // store applies this only to an entry that carries `supersededBy`; a
+    // retirement by a person or by lost evidence has no way back.
+    case 'memory.entry.reinstated':
+      return current === 'downgraded' ? 'active' : null;
     default:
       return null;
   }

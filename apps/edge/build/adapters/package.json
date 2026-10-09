@@ -1,0 +1,9 @@
+{
+  "name": "landfall-edge-adapters",
+  "private": true,
+  "description": "The Full-tier ACP adapters Landfall Edge ships inside its bundle (specs/20260914-090029-edge-desktop-parity, contracts/self-install.md section 2). Exact versions only: they are the pins src/daemon/acp/adapters.ts promotes and the versions discover.ts's capability matrix was measured at; us6-fallback.spec.ts asserts the three agree. Installed by build/vendor-adapters.mjs, never by hand.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.70.0",
+    "@agentclientprotocol/codex-acp": "1.7.0"
+  }
+}

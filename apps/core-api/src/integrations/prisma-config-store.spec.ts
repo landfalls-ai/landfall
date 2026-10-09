@@ -60,6 +60,79 @@ describe('toStoredIntegration (row -> port mapping)', () => {
     const row: ConfigRow = { ...baseRow, nonSecrets: null };
     expect(toStoredIntegration(row).nonSecrets).toEqual({});
   });
+
+  // specs/20261002-124029-practice-rooms: a connection scoped to one incident room.
+  it('carries scopeIncidentId only when the row has one', () => {
+    expect(toStoredIntegration({ ...baseRow, scopeIncidentId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }).scopeIncidentId).toBe('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    expect('scopeIncidentId' in toStoredIntegration({ ...baseRow, scopeIncidentId: null })).toBe(false);
+    expect('scopeIncidentId' in toStoredIntegration(baseRow)).toBe(false);
+  });
+});
+
+describe('PrismaConfigStore and room-scoped connections (demo sandbox)', () => {
+  const INCIDENT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const row = (connectionId: string, scopeIncidentId: string | null): ConfigRow & { tenantId: string } => ({
+    tenantId: '11111111-1111-4111-8111-111111111111',
+    integrationId: 'aws',
+    connectionId,
+    label: null,
+    configured: true,
+    nonSecrets: {},
+    secretKeys: [],
+    secretRef: null,
+    configuredAt: new Date('2026-10-02T10:00:00.000Z'),
+    lastHealthCheckAt: null,
+    lastHealthStatus: null,
+    scopeIncidentId,
+  });
+  function scopedStore() {
+    const rows = [row('default', null), row('demo-1', INCIDENT)];
+    const findMany = jest.fn(async ({ where }: { where: { tenantId: string; scopeIncidentId: string | null } }) =>
+      rows.filter((r) => r.tenantId === where.tenantId && r.scopeIncidentId === where.scopeIncidentId),
+    );
+    const upsert = jest.fn(async () => ({}));
+    const tx = { $executeRaw: jest.fn(async () => 1), integrationConfig: { findMany, upsert, findUnique: jest.fn(async () => null) } };
+    const prisma = { $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)) };
+    const secrets = { put: jest.fn(async () => 'ref'), get: jest.fn(async () => ({})), delete: jest.fn(async () => undefined) };
+    const store = new PrismaConfigStore(prisma as never, secrets as never, { integrationSecrets: { namePrefix: 'landfall' } } as never);
+    return { store, findMany, upsert };
+  }
+  const TENANT_ID = '11111111-1111-4111-8111-111111111111';
+
+  it('list() asks for organization-level rows only (R1)', async () => {
+    const { store, findMany } = scopedStore();
+    expect((await store.list(TENANT_ID)).map((c) => c.connectionId)).toEqual(['default']);
+    expect(findMany.mock.calls[0][0].where).toEqual({ tenantId: TENANT_ID, scopeIncidentId: null });
+  });
+
+  it('listScoped() returns the rows of that incident only', async () => {
+    const { store } = scopedStore();
+    expect((await store.listScoped(TENANT_ID, INCIDENT)).map((c) => [c.connectionId, c.scopeIncidentId])).toEqual([['demo-1', INCIDENT]]);
+    expect(await store.listScoped(TENANT_ID, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')).toEqual([]);
+  });
+
+  // Found by the signals-multi-connection integration suite on a real Postgres:
+  // the column is a UUID, and an incident reference that is not one made Prisma
+  // throw ("Error creating UUID"), a 500 for a caller that merely named a room
+  // the wrong way. No room-scoped connection can belong to such a reference.
+  it.each(['inc-1', '', 'ACME-12', 'not a uuid; drop table'])('listScoped() answers [] for %p without asking the database', async (ref) => {
+    const { store, findMany } = scopedStore();
+    expect(await store.listScoped(TENANT_ID, ref)).toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('save() writes a scope only when the entry states one, on create and on update', async () => {
+    const { store, upsert } = scopedStore();
+    const base: StoredIntegrationWithSecrets = { integrationId: 'aws', connectionId: 'c', configured: true, nonSecrets: {}, secretKeys: [], secrets: {}, configuredAt: '2026-10-02T10:00:00.000Z' };
+    await store.save(TENANT_ID, base);
+    const plain = (upsert.mock.calls[0] as unknown as [{ create: Record<string, unknown>; update: Record<string, unknown> }])[0];
+    expect('scopeIncidentId' in plain.create).toBe(false);
+    expect('scopeIncidentId' in plain.update).toBe(false);
+    await store.save(TENANT_ID, { ...base, scopeIncidentId: INCIDENT });
+    const scoped = (upsert.mock.calls[1] as unknown as [{ create: Record<string, unknown>; update: Record<string, unknown> }])[0];
+    expect(scoped.create['scopeIncidentId']).toBe(INCIDENT);
+    expect(scoped.update['scopeIncidentId']).toBe(INCIDENT);
+  });
 });
 
 describe('effectiveSecrets (blank-value filtering, spec Edge Cases)', () => {

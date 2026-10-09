@@ -10,6 +10,8 @@ import type { ContextItemRef } from '../../api/governance';
 import { loadChatLayout, saveChatLayout } from './chatLayout';
 
 const initialLayout = loadChatLayout();
+/** Monotonic across clears, so a repeat jump to the same seq is a new request. */
+let jumpNonce = 0;
 
 interface WarroomUiState {
   /** Right room panel collapsed to the 56px rail (persisted). */
@@ -20,8 +22,6 @@ interface WarroomUiState {
   videoOpen: boolean;
   /** 'all' or a humanActorId — narrows the stream to one member's trail. */
   subTab: string;
-  /** Voice panel modal open. */
-  voiceOpen: boolean;
   /** 2026-09-13: the crew roster expanded to its full chip list (default: a
    * compact one-line count, since a busy room's roster took the screen). */
   crewExpanded: boolean;
@@ -50,11 +50,26 @@ interface WarroomUiState {
    * Per-viewer UI state, never server state — selecting is not a vote.
    */
   selectedGovernanceRef: ContextItemRef | null;
+  /**
+   * Feature 20260921-092354: a widget card's "Ask Beacon about this widget"
+   * puts a reference in the composer without sending. The nonce makes a
+   * repeat request work and lets a freshly mounted Composer (the chat was
+   * collapsed, so it did not exist) consume it on mount.
+   */
+  composerPrefill: { text: string; nonce: number } | null;
+  /** Feature 20260921-092354: the info panel's "depends on timeline #N" jumps the chat to that seq. */
+  jumpToSeq: { seq: number; nonce: number } | null;
+  /**
+   * Feature 20260921-102919: the time under the pointer on ONE chart, so every
+   * other time-axis chart draws its crosshair at the same instant. Transient,
+   * per viewer, never sent anywhere. The owning chart publishes at most once
+   * per animation frame.
+   */
+  hoverMs: number | null;
   toggleRoom: () => void;
   setChatWidth: (width: number | null) => void;
   toggleVideo: () => void;
   setSubTab: (subTab: string) => void;
-  setVoiceOpen: (open: boolean) => void;
   setCrewExpanded: (expanded: boolean) => void;
   flashWidget: (id: string) => void;
   clearFlash: () => void;
@@ -62,6 +77,10 @@ interface WarroomUiState {
   focusAttention: (target: 'staging' | 'vetting') => void;
   clearAttentionFocus: () => void;
   setSelectedGovernanceRef: (ref: ContextItemRef | null) => void;
+  prefillComposer: (text: string) => void;
+  jumpTo: (seq: number) => void;
+  clearJump: () => void;
+  setHoverMs: (ms: number | null) => void;
 }
 
 export const useWarroomStore = create<WarroomUiState>((set) => ({
@@ -69,12 +88,14 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   chatWidth: initialLayout.width,
   videoOpen: true,
   subTab: 'all',
-  voiceOpen: false,
   crewExpanded: false,
   flashWidgetId: null,
   realtimeConnected: false,
   attentionFocus: null,
   selectedGovernanceRef: null,
+  composerPrefill: null,
+  jumpToSeq: null,
+  hoverMs: null,
   toggleRoom: () =>
     set((s) => {
       const roomCollapsed = !s.roomCollapsed;
@@ -88,7 +109,6 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
     }),
   toggleVideo: () => set((s) => ({ videoOpen: !s.videoOpen })),
   setSubTab: (subTab) => set({ subTab }),
-  setVoiceOpen: (voiceOpen) => set({ voiceOpen }),
   setCrewExpanded: (crewExpanded) => set({ crewExpanded }),
   flashWidget: (flashWidgetId) => set({ flashWidgetId }),
   clearFlash: () => set({ flashWidgetId: null }),
@@ -97,4 +117,8 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
     set((s) => ({ attentionFocus: { target, nonce: (s.attentionFocus?.nonce ?? 0) + 1 } })),
   clearAttentionFocus: () => set({ attentionFocus: null }),
   setSelectedGovernanceRef: (selectedGovernanceRef) => set({ selectedGovernanceRef }),
+  prefillComposer: (text) => set((s) => ({ composerPrefill: { text, nonce: (s.composerPrefill?.nonce ?? 0) + 1 } })),
+  jumpTo: (seq) => set(() => ({ jumpToSeq: { seq, nonce: ++jumpNonce } })),
+  clearJump: () => set({ jumpToSeq: null }),
+  setHoverMs: (hoverMs) => set((s) => (s.hoverMs === hoverMs ? s : { hoverMs })),
 }));

@@ -3,12 +3,20 @@
 // removed as redundant, feature 024): each carries a small initials avatar.
 //
 // 2026-09-13 (operator directive: "the top bar showing all the connected
-// personnel is getting too big"): the roster opens COLLAPSED — one line with a
-// people icon and the counts (humans here, agents, and how many sessions have
-// left) — and expands on click to the chips. Departed sessions sit behind
-// their own "+N left" toggle even when expanded, so dead sessions never crowd
-// the live ones. While someone is speaking in the voice room, their chip is
-// the one that lights up (`speakingHumanActorId`).
+// personnel is getting too big"): the filter opens COLLAPSED — one line with a
+// people icon — and expands on click to the chips. Departed sessions sit
+// behind their own "+N left" toggle even when expanded, so dead sessions never
+// crowd the live ones. While someone is speaking in the voice room, their chip
+// is the one that lights up (`speakingHumanActorId`).
+//
+// Feature 20260921-101054 (R16): the counts this line used to carry ("2
+// people · 1 agent · 3 left") moved to `RosterStrip`, the row above, which is
+// now the roster. This is the FILTER: the chips narrow the feed to one
+// investigator's trail, and the voice control lives here. `rosterCounts` is
+// kept for the "+N left" toggle and for callers that still read it.
+//
+// Hues are `var(--hue-N)` tokens (research R17); a hex-alpha suffix on one is
+// not a colour, so tints go through `color-mix`.
 import React from 'react';
 import { initials, participantName } from '../lib/format';
 import type { IncidentEvent } from '../api/incidents';
@@ -16,6 +24,7 @@ import type { Activity, Presence } from '../api/warroom';
 import { useWarroomStore } from './state/warroomStore';
 import { agentColor } from './agentColor';
 import { chipKey } from './chipKey';
+import { useDismiss } from './hooks/useDismiss';
 import { projectInvestigators, type RosterEntry } from './investigators';
 
 interface CrewFilterProps {
@@ -27,17 +36,31 @@ interface CrewFilterProps {
   /** The human currently speaking in the voice room, if any. */
   speakingHumanActorId?: string | null;
   /** 2026-09-13 (operator directive): the voice control lives HERE, on the
-   * one roster line, not in the incident header — opens the transcript and
-   * the consent-gated recording controls. */
+   * one roster line, not in the incident header.
+   * 2026-09-19: no dialog — clicking the mic joins the voice conversation
+   * directly (or, once joined, toggles this viewer's own mute). Voice is a
+   * human-to-human channel first; there is no recording/transcript UI here
+   * (background STT for post-investigation analysis runs unattended). */
   onVoice?: () => void;
   voiceJoined?: boolean;
-  voiceRecording?: boolean;
+  voiceMicMuted?: boolean;
   /** 2026-09-14: who is in the voice room right now (actor ids from the media
    * server, this viewer included) and which of them it hears speaking. A
    * person in the voice room with no agent joined is not in the edge roster,
    * so they are shown from here. */
   voiceParticipants?: string[];
   speakingIdentities?: string[];
+  /** 2026-09-21 (the room bar): the filter lives INSIDE the one 34px row, so
+   * it may not own a row of its own. Compact keeps every behaviour — the same
+   * chips, the same "+N left" toggle, the same activity summary and sub-tab
+   * note — and moves all of it into a popover anchored to the toggle, closed
+   * by Escape or an outside click like the bar's other popovers. */
+  compact?: boolean;
+}
+
+/** A translucent tint of a participant hue, safe for a `var()` colour. */
+export function hueTint(color: string, percent = 14): string {
+  return `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 }
 
 /** Counts a person once, however many agent sessions they run. */
@@ -60,15 +83,18 @@ export function CrewFilter({
   speakingHumanActorId = null,
   onVoice,
   voiceJoined = false,
-  voiceRecording = false,
+  voiceMicMuted = false,
   voiceParticipants = [],
   speakingIdentities = [],
+  compact = false,
 }: CrewFilterProps): React.ReactElement | null {
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   const expanded = useWarroomStore((s) => s.crewExpanded);
   const setExpanded = useWarroomStore((s) => s.setCrewExpanded);
   const [showLeft, setShowLeft] = React.useState(false);
+  const collapse = React.useCallback(() => setExpanded(false), [setExpanded]);
+  const dismissRef = useDismiss(compact && expanded, collapse);
   // Feature 20260817-095429 (FR-012): every investigator who contributed edge
   // activity, present/away/left — not only whoever is connected right now.
   const roster = React.useMemo(
@@ -107,7 +133,7 @@ export function CrewFilter({
         style={{
           borderColor: color,
           color: active ? '#fff' : color,
-          background: active ? color : `${color}18`,
+          background: active ? color : hueTint(color, 10),
         }}
         onClick={() => setSubTab(p.humanActorId)}
         title={`${p.state === 'present' ? 'Connected now' : p.state === 'away' ? 'Connected, silent' : 'Left the room'}${p.agentInstanceId ? ` · session ${p.agentInstanceId.slice(0, 8)}` : ''}${speaking ? ' · speaking' : ''}`}
@@ -117,7 +143,7 @@ export function CrewFilter({
         <span
           className={`wr-crew-avatar${speaking ? ' wr-crew-avatar--speaking' : ''}`}
           style={{
-            background: `${color}22`,
+            background: hueTint(color),
             borderColor: color,
             color,
             opacity: p.state === 'present' ? 1 : 0.5,
@@ -133,29 +159,79 @@ export function CrewFilter({
     );
   };
 
-  const countLabel = [
-    `${counts.humans} ${counts.humans === 1 ? 'person' : 'people'}`,
-    counts.agents ? `${counts.agents} ${counts.agents === 1 ? 'agent' : 'agents'}` : null,
-    counts.left ? `${counts.left} left` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  // The count line lived here until 20260921-101054; the roster above owns
+  // it now. Only "N left" stays, because departed sessions are not on the
+  // roster (it shows who is here) and this is the one door to their trail.
+  const countLabel = counts.left ? `Filter · ${counts.left} left` : 'Filter';
   // Whoever is speaking shows on the line itself, expanded or not — that is
   // the one presence signal the room needs at a glance.
   const speaker = speakingHumanActorId
     ? live.find((p) => p.humanActorId === speakingHumanActorId)
     : undefined;
 
+  // The expanded content: the chips, the activity summary and the sub-tab
+  // note. In the bar (compact) these sit in a popover anchored to the toggle;
+  // full-width they follow the head as they always have.
+  const body = expanded ? (
+    <>
+      <div className="wr-crew-chips">
+        <button
+          type="button"
+          className={`wr-crew-chip${subTab === 'all' ? ' wr-crew-chip--active' : ''}`}
+          onClick={() => setSubTab('all')}
+        >
+          All
+        </button>
+        {live.map(chip)}
+        {gone.length > 0 && (
+          <button
+            type="button"
+            className="wr-crew-chip wr-crew-chip--left-toggle"
+            onClick={() => setShowLeft((v) => !v)}
+            aria-expanded={showLeft}
+            title={showLeft ? 'Hide sessions that left' : 'Show sessions that left'}
+          >
+            {showLeft ? 'hide' : `+${gone.length}`} left
+          </button>
+        )}
+        {showLeft && gone.map(chip)}
+      </div>
+      {summary.length > 0 && (
+        <div className="wr-activity">
+          <b>Who's doing what:</b>{' '}
+          {summary.map((s) => `${participantName(s)} ${s.doing}`).join(' · ')}
+        </div>
+      )}
+      {subTab !== 'all' && (
+        <div className="wr-subtab-note">
+          Showing{' '}
+          <b>
+            {participantName(roster.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}
+          </b>
+          's sub-tab (their edge-agent trail).{' '}
+          <button type="button" onClick={() => setSubTab('all')}>
+            show all
+          </button>
+        </div>
+      )}
+    </>
+  ) : null;
+
   return (
-    <div className="wr-crew" data-expanded={expanded ? 'true' : 'false'}>
+    <div
+      className={`wr-crew${compact ? ' wr-crew--compact' : ''}`}
+      data-expanded={expanded ? 'true' : 'false'}
+      ref={compact ? dismissRef : undefined}
+    >
       <div className="wr-crew-head">
         <button
           type="button"
           className="wr-crew-toggle"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
-          aria-label={expanded ? 'Collapse the roster' : 'Expand the roster'}
-          title={expanded ? 'Collapse the roster' : 'Show everyone in the room'}
+          aria-haspopup={compact ? 'dialog' : undefined}
+          aria-label={expanded ? 'Collapse the investigator filter' : 'Expand the investigator filter'}
+          title={expanded ? 'Collapse the investigator filter' : "Filter the feed to one investigator's trail"}
         >
           <span className="wr-crew-icon" aria-hidden="true">
             👥
@@ -178,7 +254,7 @@ export function CrewFilter({
                 <span
                   key={id}
                   className={`wr-crew-avatar${talking ? ' wr-crew-avatar--speaking' : ''}`}
-                  style={{ background: `${color}22`, borderColor: color, color }}
+                  style={{ background: hueTint(color), borderColor: color, color }}
                   title={`${nameOf(id)}${talking ? ' · speaking' : ' · in the voice room'}`}
                   data-speaking={talking ? 'true' : undefined}
                 >
@@ -197,7 +273,7 @@ export function CrewFilter({
             <span
               className="wr-crew-avatar wr-crew-avatar--speaking"
               style={{
-                background: `${agentColor(speaker.humanActorId)}22`,
+                background: hueTint(agentColor(speaker.humanActorId)),
                 borderColor: agentColor(speaker.humanActorId),
                 color: agentColor(speaker.humanActorId),
               }}
@@ -211,29 +287,28 @@ export function CrewFilter({
           <span className="wr-mic-wrap wr-crew-voice">
             <button
               type="button"
-              className="wr-crew-voice-btn"
+              className={`wr-crew-voice-btn${voiceJoined && voiceMicMuted ? ' wr-crew-voice-btn--muted' : ''}`}
               onClick={onVoice}
+              aria-pressed={voiceJoined}
               aria-label={
-                voiceJoined
-                  ? 'Voice room (joined) — transcript and recording'
-                  : 'Voice room — transcript and recording'
+                !voiceJoined
+                  ? 'Join the voice conversation'
+                  : voiceMicMuted
+                    ? 'Muted · click to unmute'
+                    : 'In the voice conversation · click to mute'
               }
               title={
-                voiceRecording
-                  ? 'Recording in the voice room · open the transcript'
-                  : voiceJoined
-                    ? 'In the voice room · open the transcript'
-                    : 'Open the voice room'
+                !voiceJoined
+                  ? 'Join the voice conversation'
+                  : voiceMicMuted
+                    ? 'Muted · click to unmute'
+                    : 'In the voice conversation · click to mute'
               }
             >
-              🎙
+              {voiceJoined && voiceMicMuted ? '🔇' : '🎙'}
             </button>
-            {voiceJoined && (
-              <span
-                className={`wr-mic-badge${voiceRecording ? ' wr-mic-badge--recording' : ''}`}
-                title={voiceRecording ? 'Recording in the voice room' : 'Joined the voice room'}
-                aria-hidden="true"
-              />
+            {voiceJoined && !voiceMicMuted && (
+              <span className="wr-mic-badge" title="In the voice conversation" aria-hidden="true" />
             )}
           </span>
         )}
@@ -251,48 +326,14 @@ export function CrewFilter({
           </span>
         )}
       </div>
-      {expanded && (
-        <div className="wr-crew-chips">
-          <button
-            type="button"
-            className={`wr-crew-chip${subTab === 'all' ? ' wr-crew-chip--active' : ''}`}
-            onClick={() => setSubTab('all')}
-          >
-            All
-          </button>
-          {live.map(chip)}
-          {gone.length > 0 && (
-            <button
-              type="button"
-              className="wr-crew-chip wr-crew-chip--left-toggle"
-              onClick={() => setShowLeft((v) => !v)}
-              aria-expanded={showLeft}
-              title={showLeft ? 'Hide sessions that left' : 'Show sessions that left'}
-            >
-              {showLeft ? 'hide' : `+${gone.length}`} left
-            </button>
-          )}
-          {showLeft && gone.map(chip)}
-        </div>
-      )}
-      {expanded && summary.length > 0 && (
-        <div className="wr-activity">
-          <b>Who's doing what:</b>{' '}
-          {summary.map((s) => `${participantName(s)} ${s.doing}`).join(' · ')}
-        </div>
-      )}
-      {expanded && subTab !== 'all' && (
-        <div className="wr-subtab-note">
-          Showing{' '}
-          <b>
-            {participantName(roster.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}
-          </b>
-          's sub-tab (their edge-agent trail).{' '}
-          <button type="button" onClick={() => setSubTab('all')}>
-            show all
-          </button>
-        </div>
-      )}
+      {body != null &&
+        (compact ? (
+          <div className="wr-crew-pop" role="dialog" aria-label="Filter the feed" data-testid="crew-filter-pop">
+            {body}
+          </div>
+        ) : (
+          body
+        ))}
     </div>
   );
 }

@@ -258,7 +258,7 @@ describe('T144 — the real-adapter leg (env-gated, and it does not skip silentl
     const { proxyOptions, duplexPair, FakeEditor } = await import('./support/acp-harness');
 
     const [bin, ...args] = command.split(/\s+/);
-    const child = spawnAdapter({ command: bin!, args });
+    const child = spawnAdapter({ command: bin!, args, kind: 'npx', env: {} });
     const proxy = new AcpProxy(
       proxyOptions({ drainForNextTurn: () => [delivery(4819, `Origin rollback ruled out — ${SENTINEL}`)] }),
     );

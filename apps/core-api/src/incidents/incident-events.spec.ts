@@ -8,6 +8,10 @@ import {
   foldTileFields,
   projectState,
   TILE_MARKER_EVENT_TYPES,
+  isGuidedDemoMarker,
+  isPracticeMarker,
+  isSyntheticTimeline,
+  practiceRunIdOf,
 } from './incident-events';
 
 describe('incident projection — synthetic tag (SC-003 / FR-002)', () => {
@@ -221,6 +225,61 @@ describe('incident projection — incident.triggered fills title/status (T006a, 
       // changed.
       category: null,
       categoryConfirmed: false,
+      // 2026-09-28 (room copy and declare). Same reasoning again: a stream
+      // with no `severity.proposed` and no declared description projects
+      // `null` for all three.
+      proposedSeverity: null,
+      proposedSeverityBasis: null,
+      description: null,
+    });
+  });
+
+  // 2026-09-28 (room copy and declare): a proposal gets its own field and
+  // never becomes the severity of record; a person accepting it does.
+  describe('severity proposal vs decision', () => {
+    it('folds severity.proposed into proposedSeverity only', () => {
+      const state = projectState([
+        { type: 'incident.triggered', payload: { title: 'CloudFront 5xx', source: 'datadog' } },
+        { type: 'severity.proposed', payload: { severity: 'sev2', basis: 'datadog priority=P2' } },
+      ]);
+      expect(state.severity).toBeNull();
+      expect(state.proposedSeverity).toBe('sev2');
+      expect(state.proposedSeverityBasis).toBe('datadog priority=P2');
+    });
+
+    it('a later severity.changed is the decision; the proposal stays as it was', () => {
+      const state = projectState([
+        { type: 'incident.triggered', payload: { title: 'CloudFront 5xx' } },
+        { type: 'severity.proposed', payload: { severity: 'sev2', basis: 'x' } },
+        { type: 'severity.changed', payload: { severity: 'sev1', previous: null } },
+      ]);
+      expect(state.severity).toBe('sev1');
+      expect(state.proposedSeverity).toBe('sev2');
+    });
+
+    it('a malformed proposal leaves the prior value', () => {
+      const state = projectState([
+        { type: 'severity.proposed', payload: { severity: 'sev3', basis: 'first' } },
+        { type: 'severity.proposed', payload: { severity: 3 } },
+      ]);
+      expect(state.proposedSeverity).toBe('sev3');
+      expect(state.proposedSeverityBasis).toBe('first');
+    });
+
+    it('a declared incident carries its title, severity and description from incident.opened', () => {
+      const state = projectState([
+        {
+          type: 'incident.opened',
+          payload: { title: 'Checkout errors', severity: 'sev2', description: '5xx on /pay', displayName: 'Dana', number: 4 },
+        },
+      ]);
+      expect(state).toMatchObject({
+        title: 'Checkout errors',
+        severity: 'sev2',
+        description: '5xx on /pay',
+        status: 'open',
+        number: 4,
+      });
     });
   });
 
@@ -307,6 +366,38 @@ describe('incident projection — the incident tile (alert / context / integrati
     });
     expect(state.alertSource).toBe('datadog');
     expect(state.alertEntity).toBeNull();
+  });
+
+  // 20260921-112107 (research R1): the wire now carries the full EntityRef
+  // (`label`, one-level `relations`); the fold keeps them when well-formed.
+  it('keeps label and relations from a full EntityRef, dropping a malformed relation member', () => {
+    const state = applyEvent(emptyState(), {
+      type: 'incident.triggered',
+      payload: {
+        source: 'cloudwatch',
+        entity: {
+          kind: 'cloudfront_distribution',
+          id: 'E123',
+          label: 'www',
+          relations: [{ kind: 'alb_target_group', id: 'arn:alb' }, { kind: 'service' }, 'nope'],
+        },
+        entityKey: 'cloudfront_distribution:E123',
+      },
+    });
+    expect(state.alertEntity).toEqual({
+      kind: 'cloudfront_distribution',
+      id: 'E123',
+      label: 'www',
+      relations: [{ kind: 'alb_target_group', id: 'arn:alb' }],
+    });
+  });
+
+  it('a bare {kind, id} entity folds without label/relations keys', () => {
+    const state = applyEvent(emptyState(), {
+      type: 'incident.triggered',
+      payload: { source: 'datadog', entity: { kind: 'service', id: 'core-api', relations: [] } },
+    });
+    expect(state.alertEntity).toEqual({ kind: 'service', id: 'core-api' });
   });
 
   it('a later incident.opened does not clear the alert fields — the alert that opened the room stays on its tile', () => {
@@ -519,7 +610,7 @@ describe('incident projection — category (639-incident-classification)', () =>
 // --- Incident-tile list denormalization (dashboard 429-storm fix) -----------
 
 describe('foldTileFields — the list-response tile fold', () => {
-  it('folds all four tile fields from the two marker event types', () => {
+  it('folds the tile fields from the marker event types', () => {
     const tile = foldTileFields([
       {
         type: 'incident.triggered',
@@ -536,7 +627,17 @@ describe('foldTileFields — the list-response tile fold', () => {
       alertSource: 'opsgenie',
       alertContext: 'Opsgenie alert (latency_p99): checkout-service p99 above 800ms',
       alertEntity: { kind: 'service', id: 'checkout-service' },
+      synthetic: false,
     });
+  });
+
+  // specs/20261002-124029-practice-rooms: a demo room's list item says so.
+  it('carries synthetic for a demo room, of either kind, and not for a real one', () => {
+    const triggered = { type: 'incident.triggered', payload: { source: 'cloudwatch', rawSummary: 'sum' } };
+    expect(foldTileFields([triggered, { type: 'demo.marked', payload: { synthetic: true, scenario: 'one-bad-value', practice: { runId: 'r-1' } } }]).synthetic).toBe(true);
+    expect(foldTileFields([{ type: 'demo.marked', payload: { synthetic: true, scenario: 'cloudfront-5xx' } }]).synthetic).toBe(true);
+    expect(foldTileFields([triggered]).synthetic).toBe(false);
+    expect(foldTileFields([triggered, { type: 'demo.marked', payload: {} }]).synthetic).toBe(false);
   });
 
   it('a hand-declared incident (no marker events) folds to the empty tile', () => {
@@ -545,6 +646,7 @@ describe('foldTileFields — the list-response tile fold', () => {
       alertSource: null,
       alertContext: null,
       alertEntity: null,
+      synthetic: false,
     });
   });
 
@@ -559,10 +661,65 @@ describe('foldTileFields — the list-response tile fold', () => {
       alertSource: full.alertSource,
       alertContext: full.alertContext,
       alertEntity: full.alertEntity,
+      synthetic: full.synthetic,
     });
   });
 
   it('TILE_MARKER_EVENT_TYPES names exactly the types that can set a tile field', () => {
-    expect(TILE_MARKER_EVENT_TYPES).toEqual(['incident.triggered', 'selfmon.marked']);
+    expect(TILE_MARKER_EVENT_TYPES).toEqual(['incident.triggered', 'selfmon.marked', 'demo.marked']);
+  });
+});
+
+// --- Demo markers (specs/20261002-124029-practice-rooms) --------------------
+
+describe('demo markers: the guided demo and the Demo sandbox are told apart', () => {
+  const guided = { type: 'demo.marked', payload: { synthetic: true, scenario: 'cloudfront-5xx' } };
+  const practiceMarker = { type: 'demo.marked', payload: { synthetic: true, scenario: 'one-bad-value', practice: { runId: 'run-1' } } };
+
+  it('a Demo sandbox marker names its run; a guided demo marker names none', () => {
+    expect(isPracticeMarker(practiceMarker)).toBe(true);
+    expect(isGuidedDemoMarker(practiceMarker)).toBe(false);
+    expect(practiceRunIdOf(practiceMarker)).toBe('run-1');
+    expect(isPracticeMarker(guided)).toBe(false);
+    expect(isGuidedDemoMarker(guided)).toBe(true);
+    expect(practiceRunIdOf(guided)).toBeNull();
+  });
+
+  it('a marker with no payload at all is a guided demo marker, as every reader treated it before', () => {
+    expect(isGuidedDemoMarker({ type: 'demo.marked' })).toBe(true);
+    expect(isGuidedDemoMarker({ type: 'demo.marked', payload: null })).toBe(true);
+    expect(isPracticeMarker({ type: 'demo.marked' })).toBe(false);
+  });
+
+  it('a malformed practice field does not make a Demo sandbox marker', () => {
+    for (const practice of [null, 'run-1', [], {}, { runId: '' }, { runId: 7 }]) {
+      const event = { type: 'demo.marked', payload: { synthetic: true, practice } };
+      expect(isPracticeMarker(event)).toBe(false);
+      expect(isGuidedDemoMarker(event)).toBe(true);
+    }
+  });
+
+  it('no other event type is a marker of either kind', () => {
+    for (const type of ['chat.message', 'selfmon.marked', 'incident.triggered', undefined, null]) {
+      const event = { type, payload: { synthetic: true, practice: { runId: 'run-1' } } };
+      expect(isPracticeMarker(event)).toBe(false);
+      expect(isGuidedDemoMarker(event)).toBe(false);
+    }
+  });
+
+  it('isSyntheticTimeline is true for either kind of demo, and only when the marker says synthetic', () => {
+    expect(isSyntheticTimeline([{ type: 'incident.triggered', payload: {} }, practiceMarker])).toBe(true);
+    expect(isSyntheticTimeline([guided])).toBe(true);
+    expect(isSyntheticTimeline([{ type: 'demo.marked', payload: {} }])).toBe(false);
+    expect(isSyntheticTimeline([{ type: 'demo.marked', payload: { synthetic: 'true' } }])).toBe(false);
+    expect(isSyntheticTimeline([{ type: 'chat.message', payload: { synthetic: true } }])).toBe(false);
+    expect(isSyntheticTimeline([])).toBe(false);
+  });
+
+  it('a Demo sandbox room reads as synthetic from its seq-0 alert, before its marker has landed', () => {
+    expect(isSyntheticTimeline([{ type: 'incident.triggered', payload: { source: 'cloudwatch', synthetic: true, practice: { runId: 'run-1' } } }])).toBe(true);
+    // A real alert carries no such flag.
+    expect(isSyntheticTimeline([{ type: 'incident.triggered', payload: { source: 'cloudwatch' } }])).toBe(false);
+    expect(isSyntheticTimeline([{ type: 'incident.triggered', payload: null }])).toBe(false);
   });
 });

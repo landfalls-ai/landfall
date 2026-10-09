@@ -3,8 +3,17 @@
 // engine-shaped spec (T019). Runs under `node --test` (ESM-native).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOL_NAMES, buildTools } from '../src/tools.mjs';
+import { TOOL_NAMES, STEP_TEXT_MAX, buildTools, stepTextFor } from '../src/tools.mjs';
 import { buildWidgetSpec } from '../src/codegen.mjs';
+
+/**
+ * specs/20260921-101054-war-room-chat-context (T024): every working tool now
+ * narrates one `{ kind: 'step' }` line BEFORE its read narration. The read-side
+ * assertions below are about the read kinds (query / query-failed / denied), so
+ * they look at the narrated stream with the step lines filtered out.
+ */
+const reads = (narrated) => narrated.filter((e) => e.kind !== 'step');
+const steps = (narrated) => narrated.filter((e) => e.kind === 'step');
 
 /** Any tool name or description implying a state-changing / external write. */
 const FORBIDDEN = /write|execute|exec|delete|remove|put|create|update|mutate|apply|deploy|rollback|scale|restart/i;
@@ -148,10 +157,10 @@ test('#1103: a query returning RawResult.partial+error narrates kind:query-faile
   const [, , queryMetric] = buildTools(ctxWithScope('cloudfront/errorlogs'), ports);
   await queryMetric.invoke({ source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'cloudfront/errorlogs' });
 
-  assert.equal(narrated.length, 1);
-  assert.equal(narrated[0].kind, 'query-failed');
-  assert.equal(narrated[0].resource, 'cloudfront/errorlogs');
-  assert.equal(narrated[0].error, 'deserialization error and non-existent log group');
+  assert.equal(reads(narrated).length, 1);
+  assert.equal(reads(narrated)[0].kind, 'query-failed');
+  assert.equal(reads(narrated)[0].resource, 'cloudfront/errorlogs');
+  assert.equal(reads(narrated)[0].error, 'deserialization error and non-existent log group');
 });
 
 test('#1103: a query returning the bare { error } refusal shape also narrates kind:query-failed', async () => {
@@ -164,7 +173,7 @@ test('#1103: a query returning the bare { error } refusal shape also narrates ki
   const [, , queryMetric] = buildTools(ctxWithScope('cloudfront/errorlogs'), ports);
   await queryMetric.invoke({ source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'cloudfront/errorlogs' });
 
-  assert.equal(narrated[0].kind, 'query-failed');
+  assert.equal(reads(narrated)[0].kind, 'query-failed');
 });
 
 test('#1103: a genuinely successful query still narrates plain kind:query (no regression)', async () => {
@@ -177,9 +186,9 @@ test('#1103: a genuinely successful query still narrates plain kind:query (no re
   const [, , queryMetric] = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports);
   await queryMetric.invoke({ source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'cloudfront/5xxErrorRate' });
 
-  assert.equal(narrated.length, 1);
-  assert.equal(narrated[0].kind, 'query');
-  assert.equal(narrated[0].error, undefined);
+  assert.equal(reads(narrated).length, 1);
+  assert.equal(reads(narrated)[0].kind, 'query');
+  assert.equal(reads(narrated)[0].error, undefined);
 });
 
 // ---------------------------------------------------------------------------
@@ -285,11 +294,11 @@ test('079 (#1156): a DENIED query narrates the FULL attempted triple — source,
     resource: 'coralogix/query',
   });
 
-  assert.equal(narrated.length, 1);
-  assert.equal(narrated[0].kind, 'denied');
-  assert.equal(narrated[0].source, 'coralogix');
-  assert.equal(narrated[0].operation, 'listMetrics');
-  assert.equal(narrated[0].resource, 'coralogix/query');
+  assert.equal(reads(narrated).length, 1);
+  assert.equal(reads(narrated)[0].kind, 'denied');
+  assert.equal(reads(narrated)[0].source, 'coralogix');
+  assert.equal(reads(narrated)[0].operation, 'listMetrics');
+  assert.equal(reads(narrated)[0].resource, 'coralogix/query');
 });
 
 test('079 pairing at the tool layer: one source\'s operation aimed at another source is DENIED and the port is never called', async () => {
@@ -584,9 +593,9 @@ test('raise_hypothesis: self-satisfies the org-memory guard on first call when t
   assert.match(result, /^ok/);
   assert.deepEqual(orgMemoryCalls, ['a leaked connection pool'], 'the guard must consult org memory itself, using the statement as topic, when the model skipped it');
   assert.ok(hypothesisPosted, 'the hypothesis must still be posted — no rejection, no stall');
-  assert.equal(narrated.length, 1);
-  assert.equal(narrated[0].kind, 'query');
-  assert.equal(narrated[0].source, 'org-memory', 'the consultation must become a real, observable timeline event');
+  assert.equal(reads(narrated).length, 1);
+  assert.equal(reads(narrated)[0].kind, 'query');
+  assert.equal(reads(narrated)[0].source, 'org-memory', 'the consultation must become a real, observable timeline event');
 });
 
 test('raise_hypothesis: does NOT re-consult when the model already called query_org_memory itself this run', async () => {
@@ -765,7 +774,7 @@ test('T036: discover_metrics routes to ports.metrics.list with source/namespace/
 
   assert.deepEqual(received, [{ source: 'prometheus', namespace: 'ns', connection: 'main', account: '111' }]);
   assert.deepEqual(JSON.parse(out).raw, { status: 'success', data: ['up'] });
-  assert.deepEqual(narrated, [{ kind: 'query', source: 'prometheus', operation: 'listMetrics', resource: '(discovery)' }]);
+  assert.deepEqual(reads(narrated), [{ kind: 'query', source: 'prometheus', operation: 'listMetrics', resource: '(discovery)' }]);
 });
 
 test('T036: discover_log_groups routes to ports.logs.streams with the prefix; no CloudWatch name is involved', async () => {
@@ -798,8 +807,8 @@ test('T036: a source that declares no descriptor of the kind is DENIED at the gu
   assert.equal(await discover_log_groups.invoke({ source: 'prometheus' }), "DENIED: discovery prometheus/logs.streams is outside this incident's scope.");
   assert.equal(await discover_metrics.invoke({ source: 'datadog' }), "DENIED: discovery datadog/metrics.list is outside this incident's scope.");
   assert.equal(called, false);
-  assert.deepEqual(narrated.map((e) => e.kind), ['denied', 'denied', 'denied']);
-  assert.deepEqual(narrated[0], { kind: 'denied', source: 'loki', operation: 'metrics.list', resource: '(discovery)' });
+  assert.deepEqual(reads(narrated).map((e) => e.kind), ['denied', 'denied', 'denied']);
+  assert.deepEqual(reads(narrated)[0], { kind: 'denied', source: 'loki', operation: 'metrics.list', resource: '(discovery)' });
 });
 
 test('T036: a port refusal (kind-not-declared / not-configured) is returned verbatim and narrated as query-failed', async () => {
@@ -812,8 +821,97 @@ test('T036: a port refusal (kind-not-declared / not-configured) is returned verb
   const { discover_metrics } = toolsByName(kindedCtx(), ports);
   const out = JSON.parse(await discover_metrics.invoke({ source: 'prometheus' }));
   assert.match(out.error, /^kind-not-declared: prometheus declares metrics/);
-  assert.equal(narrated[0].kind, 'query-failed');
-  assert.equal(narrated[0].operation, 'metrics.list');
+  assert.equal(reads(narrated)[0].kind, 'query-failed');
+  assert.equal(reads(narrated)[0].operation, 'metrics.list');
+});
+
+// ---------------------------------------------------------------------------
+// specs/20260921-101054-war-room-chat-context (T024, research.md R5): every
+// working tool narrates one `{ kind: 'step', text }` line BEFORE its real work,
+// so the room's run-progress row has a checklist to fold. Trivial tools narrate
+// nothing; narration never throws into the tool; the runbook step is server-side.
+// ---------------------------------------------------------------------------
+
+test('T024: stepTextFor is pure, short, and worded per tool', () => {
+  assert.equal(
+    stepTextFor('query_metric', { source: 'cloudwatch', operation: 'getMetricData', resource: 'cloudfront/5xxErrorRate' }),
+    'Querying cloudwatch getMetricData for cloudfront/5xxErrorRate',
+  );
+  assert.equal(
+    stepTextFor('query_metric', { source: 'github', operation: 'getFileContents', resource: 'github/query', params: { owner: 'acme', repo: 'checkout', path: 'src/a.ts' } }),
+    'Reading code acme/checkout:src/a.ts (getFileContents)',
+  );
+  assert.equal(stepTextFor('discover_metrics', { source: 'prometheus', namespace: 'app' }), 'Discovering metrics on prometheus in app');
+  assert.equal(stepTextFor('discover_log_groups', { source: 'loki', prefix: 'api' }), 'Discovering log groups on loki matching api');
+  assert.equal(stepTextFor('query_org_memory', { topic: 'checkout timeouts' }), 'Searching org memory for checkout timeouts');
+  assert.equal(stepTextFor('add_widget', { widgetType: 'chart', title: '5xx by region' }), 'Adding a chart widget: 5xx by region');
+  assert.equal(stepTextFor('raise_hypothesis', { statement: 'a leaked pool' }), 'Raising a hypothesis: a leaked pool');
+  assert.equal(stepTextFor('propose_remediation', { description: 'roll back' }), 'Suggesting a remediation: roll back');
+  assert.equal(stepTextFor('post_finding', { text: 'x', resource: 'cloudfront/5xxErrorRate' }), 'Posting a finding on cloudfront/5xxErrorRate');
+  assert.equal(stepTextFor('post_finding', { text: 'x', resource: 'github/query', codeRef: CODE_REF_INPUT }), 'Posting a code finding from acme/checkout:src/checkout.ts');
+  assert.equal(stepTextFor('read_room_activity', {}), 'Reading what other investigators have shared in the room');
+  // trivial tools narrate nothing, and an unknown name is not a crash
+  assert.equal(stepTextFor('check_widget_status', { widgetId: 'w-1' }), undefined);
+  assert.equal(stepTextFor('describe_widget_types', {}), undefined);
+  assert.equal(stepTextFor('nope', null), undefined);
+  // the runbook step is a SERVER-side step (Phase 3); nothing here words one
+  for (const name of TOOL_NAMES) assert.doesNotMatch(stepTextFor(name, {}) ?? '', /runbook/i);
+});
+
+test('T024: a step line is at most 200 chars, one line, whatever the model typed', () => {
+  const text = stepTextFor('raise_hypothesis', { statement: `a\n\n  very ${'long '.repeat(80)}statement` });
+  assert.ok(text.length <= STEP_TEXT_MAX, `got ${text.length}`);
+  assert.doesNotMatch(text, /\n|\s{2,}/);
+});
+
+test('T024: each working tool narrates one step BEFORE its read narration; trivial tools narrate none', async () => {
+  const narrated = [];
+  const ports = {
+    data: { query: async () => ({ raw: {} }) },
+    metrics: { list: async (_c, i) => ({ source: i.source, operation: 'listMetrics', raw: {} }) },
+    logs: { streams: async (_c, i) => ({ source: i.source, operation: 'listLabels', raw: {} }) },
+    room: { updates: async () => [] },
+    orgMemory: { query: async () => ({ entries: [] }) },
+    narrate: (e) => narrated.push(e),
+    widget: async () => ({ ok: true }),
+  };
+  const byName = toolsByName(kindedCtx(), ports);
+
+  await byName.discover_metrics.invoke({ source: 'prometheus' });
+  assert.equal(narrated[0].kind, 'step');
+  assert.equal(narrated[1].kind, 'query', 'the step precedes the read narration');
+
+  await byName.query_metric.invoke({ source: 'prometheus', operation: 'rangeQuery', resource: 'prometheus/query' });
+  await byName.discover_log_groups.invoke({ source: 'loki' });
+  await byName.read_room_activity.invoke({});
+  await byName.query_org_memory.invoke({ topic: 't' });
+  await byName.add_widget.invoke({ widgetType: 'chart', title: 't', source: 'prometheus', operation: 'rangeQuery', resource: 'prometheus/query', rationale: 'r' });
+  await byName.raise_hypothesis.invoke({ statement: 's', confidence: 0.5, evidence: [] });
+  await byName.post_finding.invoke({ text: 'f', resource: 'prometheus/query' });
+  await byName.propose_remediation.invoke({ description: 'd', dryRunPreview: 'p' });
+  assert.equal(steps(narrated).length, 9, 'one step per working tool call');
+  for (const s of steps(narrated)) {
+    assert.equal(typeof s.text, 'string');
+    assert.ok(s.text.length > 0 && s.text.length <= STEP_TEXT_MAX);
+  }
+
+  const before = steps(narrated).length;
+  await byName.check_widget_status.invoke({ resource: 'prometheus/query' });
+  await byName.describe_widget_types.invoke({});
+  assert.equal(steps(narrated).length, before, 'trivial tools narrate no step');
+});
+
+test('T024: a narrate port that throws on a step never turns into a tool error, and a run with no narrate port still works', async () => {
+  // Throws on the step line only: the read narration after it is the pre-existing,
+  // unfenced path and is not what this feature changed.
+  const throwing = { data: { query: async () => ({ raw: { ok: 1 } }) }, narrate: (e) => { if (e.kind === 'step') throw new Error('host down'); } };
+  const { query_metric } = toolsByName(kindedCtx(), throwing);
+  const out = await query_metric.invoke({ source: 'prometheus', operation: 'rangeQuery', resource: 'prometheus/query' });
+  assert.deepEqual(JSON.parse(out), { raw: { ok: 1 } });
+
+  const silent = { data: { query: async () => ({ raw: {} }) } };
+  const tools = toolsByName(kindedCtx(), silent);
+  assert.match(await tools.query_org_memory.invoke({ topic: 't' }), /entries/);
 });
 
 test('T036: without kind ports wired (the fixture/eval path) discovery answers an honest error, never the data port', async () => {
@@ -823,4 +921,61 @@ test('T036: without kind ports wired (the fixture/eval path) discovery answers a
   const out = JSON.parse(await discover_metrics.invoke({ source: 'prometheus' }));
   assert.match(out.error, /^discovery-unavailable: this run has no metrics\.list port/);
   assert.equal(dataCalled, false);
+});
+
+// 2026-09-29: propose_remediation is the only source of the fixes the room is
+// shown as Beacon's suggestions. A durable fix carries nothing extra; a quick,
+// temporary one carries its blast radius and undo in the model's own words, or
+// it is not recorded (feature 027 FR-003).
+test('propose_remediation: a durable fix is handed to the proposal port exactly as before', async () => {
+  const received = [];
+  const { propose_remediation } = toolsByName(kindedCtx(), { proposal: (p) => received.push(p) });
+
+  const out = await propose_remediation.invoke({ description: 'Raise the pool limit.', dryRunPreview: 'Touches the web-edge config.' });
+
+  assert.deepEqual(received, [{ description: 'Raise the pool limit.', dryRunPreview: 'Touches the web-edge config.', status: 'proposed' }]);
+  assert.match(out, /^suggested/);
+  assert.doesNotMatch(out, /\u2014/, 'no em dash in what the agent reads back');
+});
+
+test('propose_remediation: a temporary action carries its blast radius and undo, trimmed', async () => {
+  const received = [];
+  const { propose_remediation } = toolsByName(kindedCtx(), { proposal: (p) => received.push(p) });
+
+  await propose_remediation.invoke({
+    description: 'Go back to v2.3.0.',
+    dryRunPreview: 'Touches the web-edge deployment.',
+    temporary: true,
+    blastRadius: '  Checkout traffic for about a minute. ',
+    undo: ' Deploy v2.3.1 again. ',
+  });
+
+  assert.deepEqual(received, [{
+    description: 'Go back to v2.3.0.',
+    dryRunPreview: 'Touches the web-edge deployment.',
+    status: 'proposed',
+    temporary: true,
+    blastRadius: 'Checkout traffic for about a minute.',
+    undo: 'Deploy v2.3.1 again.',
+  }]);
+});
+
+test('propose_remediation: a temporary action without its blast radius or undo is not recorded, and the model is told why', async () => {
+  const received = [];
+  const { propose_remediation } = toolsByName(kindedCtx(), { proposal: (p) => received.push(p) });
+
+  const noUndo = await propose_remediation.invoke({ description: 'Go back to v2.3.0.', dryRunPreview: 'x', temporary: true, blastRadius: 'Checkout.' });
+  const blankRadius = await propose_remediation.invoke({ description: 'Go back to v2.3.0.', dryRunPreview: 'x', temporary: true, blastRadius: '  ', undo: 'Redeploy.' });
+
+  assert.deepEqual(received, []);
+  for (const out of [noUndo, blankRadius]) assert.match(out, /^not recorded: a temporary action needs both blastRadius and undo/);
+});
+
+test('propose_remediation: lane fields on a durable fix are dropped (temporary is what places it)', async () => {
+  const received = [];
+  const { propose_remediation } = toolsByName(kindedCtx(), { proposal: (p) => received.push(p) });
+
+  await propose_remediation.invoke({ description: 'Raise the pool limit.', dryRunPreview: 'x', temporary: false, blastRadius: 'b', undo: 'u' });
+
+  assert.deepEqual(received, [{ description: 'Raise the pool limit.', dryRunPreview: 'x', status: 'proposed' }]);
 });

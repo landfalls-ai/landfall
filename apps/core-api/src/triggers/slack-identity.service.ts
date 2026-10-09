@@ -46,6 +46,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { errorMessage } from '../common/error-message';
 
 /** How long a resolved (or refused) mapping stays usable. Same 60 s window as
  * every other per-tenant cache on this route's path, and for the same reason:
@@ -108,7 +109,7 @@ export class SlackIdentityService {
     const profile = await this.integrations.readSlackUser(slug, slackUserId).catch((error) => {
       this.logger.warn(
         `Slack profile lookup failed for tenant ${tenantId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       return undefined;

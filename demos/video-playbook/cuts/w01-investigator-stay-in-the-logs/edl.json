@@ -1,0 +1,324 @@
+{
+ "id": "w01-investigator-stay-in-the-logs",
+ "voice": "af_heart",
+ "segments": [
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "09:50:58.009761",
+   "to": "09:51:10.009761",
+   "speed": 4,
+   "crop": [
+    0,
+    0,
+    2232,
+    1255
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "For the investigator",
+     "from": 0,
+     "to": 4.5
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/p1-w01-a.html",
+   "dur": 2.0,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "For the investigator",
+     "from": 0,
+     "to": 1.5
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/p1-w01-b.html",
+   "dur": 1.5,
+   "vo": [
+    {
+     "at": -4.7,
+     "text": "You're on call, deep in your terminal. Then Slack, DMs and Teams ask: any update?"
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "09:44:05.309761",
+   "to": "09:44:23.509761",
+   "speed": 3.5,
+   "crop": [
+    0,
+    97,
+    2232,
+    1255
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 540,
+     "y": 160,
+     "w": 130,
+     "h": 28,
+     "color": "#353535",
+     "from": 1.897,
+     "to": 99
+    },
+    {
+     "type": "mask",
+     "x": 534,
+     "y": 928,
+     "w": 150,
+     "h": 38,
+     "color": "#0b1014"
+    },
+    {
+     "type": "mask",
+     "x": 190,
+     "y": 36,
+     "w": 220,
+     "h": 32,
+     "color": "#0b1014"
+    },
+    {
+     "type": "tag",
+     "text": "One link joins the room, under your name.",
+     "from": 0,
+     "to": 4.5
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "09:44:23.509761",
+   "to": "09:44:30.109761",
+   "speed": 2,
+   "hold": 1.6,
+   "crop": [
+    0,
+    97,
+    2232,
+    1255
+   ],
+   "noSpeedTag": true,
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 540,
+     "y": 160,
+     "w": 130,
+     "h": 28,
+     "color": "#353535"
+    },
+    {
+     "type": "mask",
+     "x": 534,
+     "y": 928,
+     "w": 150,
+     "h": 38,
+     "color": "#0b1014"
+    },
+    {
+     "type": "mask",
+     "x": 190,
+     "y": 36,
+     "w": 220,
+     "h": 32,
+     "color": "#0b1014"
+    },
+    {
+     "type": "speed",
+     "text": "2x",
+     "from": 0,
+     "to": 3.3
+    },
+    {
+     "type": "tag",
+     "text": "Then it waits for you."
+    }
+   ],
+   "vo": [
+    {
+     "at": -4.9,
+     "text": "With one link, your favorite harness, the coding agent you use, joins the incident's war room. It speaks MCP, the plug AI apps use."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "codex",
+   "from": "09:58:58.394995",
+   "to": "09:59:04.694995",
+   "speed": 3,
+   "crop": [
+    0,
+    590,
+    2232,
+    490
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "News arrives with your next message"
+    },
+    {
+     "type": "label",
+     "text": "In Claude Code and Codex. Other harnesses: on their next room call.",
+     "x": 36,
+     "y": 112
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s3-strips.html",
+   "dur": 5.8,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "News arrives with your next message",
+     "from": 0,
+     "to": 2.4
+    },
+    {
+     "type": "label",
+     "text": "In Claude Code and Codex. Other harnesses: on their next room call.",
+     "x": 36,
+     "y": 112,
+     "from": 0,
+     "to": 2.4
+    },
+    {
+     "type": "callout",
+     "text": "Confirmed, then delivered",
+     "x": 740,
+     "y": 670,
+     "dir": "up",
+     "ax": 60,
+     "from": 0.10000000000000009,
+     "to": 99
+    },
+    {
+     "type": "callout",
+     "text": "Ruled out, with a name on it",
+     "x": 570,
+     "y": 434,
+     "dir": "down",
+     "ax": 30,
+     "from": 2.1999999999999997,
+     "to": 99
+    }
+   ],
+   "vo": [
+    {
+     "at": -1.6,
+     "text": "A teammate's finding reaches your agent once someone confirms it. What they ruled out arrives with their name."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "codex",
+   "from": "10:06:01.194995",
+   "to": "10:06:03.694995",
+   "speed": 1,
+   "crop": [
+    0,
+    388,
+    2232,
+    392
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Your agent suggests. You apply and record."
+    },
+    {
+     "type": "box",
+     "x": 1636,
+     "y": 430,
+     "w": 208,
+     "h": 31,
+     "color": "#7ee2b8"
+    },
+    {
+     "type": "box",
+     "x": 1636,
+     "y": 524,
+     "w": 208,
+     "h": 29,
+     "color": "#7ee2b8"
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "shell",
+   "from": "10:07:24.991034",
+   "to": "10:07:36.191034",
+   "speed": 8,
+   "hold": 0.4,
+   "crop": [
+    0,
+    16,
+    2040,
+    388
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Your agent suggests. You apply and record."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bp",
+   "from": "10:14:09.597200",
+   "to": "10:14:11.597200",
+   "speed": 1,
+   "hold": 0.2,
+   "crop": [
+    1890,
+    1455,
+    990,
+    120
+   ],
+   "vo": [
+    {
+     "at": -3.4,
+     "text": "Your agent suggests the fix. You apply it, and record it under your name."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/phone-w01.html",
+   "dur": 7.6,
+   "vo": [
+    {
+     "at": 0.66,
+     "text": "Your manager asks their own Claude, not you. It answers from the room: who did what."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/end-w01.html",
+   "dur": 6.4,
+   "vo": [
+    {
+     "at": 0.1,
+     "text": "When your team runs Landfall, join from your terminal. Stay in the logs."
+    }
+   ]
+  }
+ ]
+}

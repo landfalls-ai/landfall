@@ -30,6 +30,7 @@ import { OidcClientFactory } from './oidc-client.factory';
 import { IdentityResolverService, type RefusalReason } from './identity-resolver.service';
 import { SignInStateStore, type SignInMode } from './sign-in-state.store';
 import { TenantIdpService } from './tenant-idp.service';
+import { errorMessage } from '../common/error-message';
 
 // THE UNIFORM REFUSAL (FR-029) is defined ONCE, in `session-auth.guard.ts`,
 // and re-exported here for the sign-in flow. Two definitions would be two
@@ -217,7 +218,7 @@ export class TenantAuthService {
       await this.auditRefusal(
         record.organizationId,
         'assertion_invalid',
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       // FR-039: an unreachable provider is a `502` for THIS organization only.
       // Already-issued sessions are untouched, and no other org is affected.

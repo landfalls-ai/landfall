@@ -151,6 +151,7 @@ describe('unavailable tiers are shown, with their reason', () => {
 describe('availability comes from discovery, never from the copy', () => {
   it('marks the recommended tier as the one discovery reports as best', () => {
     sandbox.installBinary('claude');
+    sandbox.installBinary('npx'); // the Full tier's npx precondition (T010)
     sandbox.installBinary('landfall');
     const view = viewFor('claude-code');
     const recommended = view.options.filter((o) => o.recommended);
@@ -179,8 +180,6 @@ describe('a HOST row states the Full tier’s cost and the owner’s steps (feat
     hostId: 'buzz',
     displayName: 'Buzz Desktop',
     installed: true,
-    pasteValues: { agentCommand: 'landfall-edge', agentArgs: ['acp'], mcpCommand: '' },
-    channels: [],
   };
 
   it('an absent host is shown with its reason, never hidden (Rule 3)', () => {
@@ -197,11 +196,18 @@ describe('a HOST row states the Full tier’s cost and the owner’s steps (feat
     expect(view.summary).toContain('spawns Landfall Edge');
   });
 
-  it('renders the paste lines in the form’s order, with the empty MCP command explained rather than omitted', () => {
-    const view = buildAttachHostView({ ...base, attachment: { state: 'pending', channelId: 'chan-1' } });
+  it('while pending, carries the daemon’s one sentence and the snapshot file, nothing to paste (buzz-one-action §2)', () => {
+    const view = buildAttachHostView({
+      ...base,
+      attachment: { state: 'pending' },
+      instruction: "In Buzz, import landfall.agent.json (it's selected in Finder), then Save.",
+      snapshotPath: '/Users/me/Library/Application Support/ai.landfalls.edge/buzz/landfall.agent.json',
+    });
     expect(view.state).toBe('pending');
-    expect(view.pasteLines.map((l) => l.label)).toEqual(['Agent command', 'Agent args', 'MCP command']);
-    expect(view.pasteLines.map((l) => l.value)).toEqual(['landfall-edge', 'acp', '(leave empty)']);
+    expect(view.stateLabel).toBe('waiting for Buzz…');
+    expect(view.instruction).toContain('import landfall.agent.json');
+    expect(view.snapshotPath).toMatch(/landfall\.agent\.json$/);
+    expect(JSON.stringify(view)).not.toMatch(/paste|channel/i);
   });
 
   it('a verified attachment names the owner’s archive step for the detach', () => {
@@ -215,27 +221,34 @@ describe('a HOST row states the Full tier’s cost and the owner’s steps (feat
   });
 
   describe('hostCardSections — an attachment record outlives the host (PR #2185 review)', () => {
-    const pasteLines = [{ label: 'Agent command', value: 'landfall-edge' }];
-
     it('a verified attachment on a machine where Buzz is no longer detected still shows its state and Detach', () => {
-      const sections = hostCardSections({ installed: false, state: 'verified', pasteLines });
-      expect(sections).toEqual({ unavailable: true, attachForm: false, paste: true, detach: true });
+      const sections = hostCardSections({ installed: false, state: 'verified' });
+      expect(sections).toEqual({ unavailable: true, attachForm: false, instruction: false, detach: true });
     });
 
-    it('an installed, detached host offers the attach form and nothing to detach', () => {
-      expect(hostCardSections({ installed: true, state: 'detached', pasteLines: [] })).toEqual({
+    it('an installed, detached host offers the attach button and nothing to detach', () => {
+      expect(hostCardSections({ installed: true, state: 'detached' })).toEqual({
         unavailable: false,
         attachForm: true,
-        paste: false,
+        instruction: false,
         detach: false,
       });
     });
 
+    it('pending shows the instruction (and Detach, to abandon the attempt)', () => {
+      expect(hostCardSections({ installed: true, state: 'pending' })).toEqual({
+        unavailable: false,
+        attachForm: false,
+        instruction: true,
+        detach: true,
+      });
+    });
+
     it('an absent host with no attachment shows only its reason', () => {
-      expect(hostCardSections({ installed: false, state: 'detached', pasteLines: [] })).toEqual({
+      expect(hostCardSections({ installed: false, state: 'detached' })).toEqual({
         unavailable: true,
         attachForm: false,
-        paste: false,
+        instruction: false,
         detach: false,
       });
     });

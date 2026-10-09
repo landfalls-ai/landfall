@@ -32,6 +32,11 @@ export interface ConnectMediaRoomOptions {
 
 export async function connectMediaRoom(opts: ConnectMediaRoomOptions): Promise<MediaRoomHandle> {
   const lk = await import('livekit-client');
+  // The SDK logs every connection-state change and signaling attempt at
+  // `info`, so a healthy join wrote several console lines and a failing one
+  // about twenty. Warnings and errors still come through; failures also reach
+  // the viewer through `onDisconnected` and the join's own message.
+  lk.setLogLevel('warn');
   const room = new lk.Room({ adaptiveStream: false, dynacast: false });
   const attached = new Set<HTMLMediaElement>();
   room.on(lk.RoomEvent.TrackSubscribed, (track) => {

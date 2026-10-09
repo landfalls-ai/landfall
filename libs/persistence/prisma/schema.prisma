@@ -63,22 +63,22 @@ enum AuditOutcome {
 
 /// The customer account / tenant. `id` IS the RLS tenant id.
 model Organization {
-  id            String    @id @default(uuid(7)) @db.Uuid
-  slug          String    @unique @db.Citext
-  name          String
-  ownerUserId   String?   @map("owner_user_id") @db.Uuid
-  keycloakOrgId String?   @map("keycloak_org_id")
-  ssoEnabled    Boolean   @default(false) @map("sso_enabled")
-  ssoConfig     Json?     @map("sso_config")
-  scimEnabled   Boolean   @default(false) @map("scim_enabled")
-  scimTokenHash String?   @map("scim_token_hash")
-  guestJoinEnabled Boolean @default(false) @map("guest_join_enabled")
+  id                            String    @id @default(uuid(7)) @db.Uuid
+  slug                          String    @unique @db.Citext
+  name                          String
+  ownerUserId                   String?   @map("owner_user_id") @db.Uuid
+  keycloakOrgId                 String?   @map("keycloak_org_id")
+  ssoEnabled                    Boolean   @default(false) @map("sso_enabled")
+  ssoConfig                     Json?     @map("sso_config")
+  scimEnabled                   Boolean   @default(false) @map("scim_enabled")
+  scimTokenHash                 String?   @map("scim_token_hash")
+  guestJoinEnabled              Boolean   @default(false) @map("guest_join_enabled")
   // Story #192 / task #231: may this org's members declare a local
   // investigation intent from their machine at all? Default OFF, and OFF means
   // the endpoint behaves as if it does not exist (404), not as if it refused —
   // an org that never opted in should not be able to tell that the feature
   // exists. Admin-settable; enforcement is server-side in DeclaredIntentService.
-  edgeAutoAttachEnabled Boolean @default(false) @map("edge_auto_attach_enabled")
+  edgeAutoAttachEnabled         Boolean   @default(false) @map("edge_auto_attach_enabled")
   /// Story #213: how many minutes ahead of an on-call handoff this organization
   /// wants to be warned, when the handoff falls during an open incident. NULL is
   /// the normal state and means "use the platform default" (30 minutes) — it is
@@ -88,7 +88,7 @@ model Organization {
   /// out of it. Tenant CONFIGURATION, not incident-timeline truth, so a plain
   /// mutable column on `organizations` (same precedent as guestJoinEnabled /
   /// edgeAutoAttachEnabled) rather than an event or a table of its own.
-  onCallHandoffWarningMinutes Int? @map("on_call_handoff_warning_minutes")
+  onCallHandoffWarningMinutes   Int?      @map("on_call_handoff_warning_minutes")
   /// Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): an org's
   /// custom investigation guidance, layered alongside — never instead of —
   /// the Diagnosis Agent's fixed default instructions and security rules
@@ -96,14 +96,14 @@ model Organization {
   /// NULL means never customized (the byte-identical-to-default case, not an
   /// empty string) — same tenant-configuration precedent as
   /// onCallHandoffWarningMinutes directly above.
-  agentInstructions String? @map("agent_instructions")
-  triggerIngestTokenHash String? @map("trigger_ingest_token_hash")
+  agentInstructions             String?   @map("agent_instructions")
+  triggerIngestTokenHash        String?   @map("trigger_ingest_token_hash")
   /// Story #207: SHA-256 hash of the shared secret this organization's Opsgenie
   /// webhook integration presents on every call (custom header), mirroring
   /// `triggerIngestTokenHash`'s hash-at-rest shape. NULL until an admin
   /// (re)issues one. A NULL value must reject every request the same way a
   /// non-matching hash does (fail closed, no distinguishing oracle).
-  opsgenieWebhookSecretHash String? @map("opsgenie_webhook_secret_hash")
+  opsgenieWebhookSecretHash     String?   @map("opsgenie_webhook_secret_hash")
   /// 20260824-otel-collector (FR-008b, US3): SHA-256 hash of the shared secret Alertmanager's
   /// `webhook_configs` receiver presents on every call to POST /triggers/alertmanager (a custom
   /// header — Alertmanager cannot compute an HMAC, so this mirrors `opsgenieWebhookSecretHash`'s
@@ -111,18 +111,18 @@ model Organization {
   /// until an admin (re)issues one via `TriggersService.issueAlertmanagerWebhookSecret`; a NULL
   /// value must reject every request the same way a non-matching hash does (fail closed, no
   /// distinguishing oracle).
-  alertmanagerWebhookSecretHash String? @map("alertmanager_webhook_secret_hash")
+  alertmanagerWebhookSecretHash String?   @map("alertmanager_webhook_secret_hash")
   /// 20260905-104436-buzz-acp-integration (US4, FR-019): SHA-256 hash of the shared secret a
   /// Buzz workflow's `call_webhook` step presents on every call to POST /triggers/buzz/:slug
   /// (a custom header — Buzz cannot sign a request, so this mirrors
   /// `alertmanagerWebhookSecretHash` exactly). NULL until an admin (re)issues one via
   /// `TriggersService.issueBuzzWebhookSecret`; a NULL value must reject every request the same
   /// way a non-matching hash does (fail closed, no distinguishing oracle).
-  buzzWebhookSecretHash String? @map("buzz_webhook_secret_hash")
+  buzzWebhookSecretHash         String?   @map("buzz_webhook_secret_hash")
   // feature 031: per-org monotonic allocator for the human-readable incident
   // number. Atomically incremented (row-locked) inside the create transaction;
   // the last-issued value. Tenant-isolated by RLS (the org row IS the tenant).
-  incidentCounter Int      @default(0) @map("incident_counter")
+  incidentCounter               Int       @default(0) @map("incident_counter")
   // feature 034: the tenant's admission-gate settings, as
   // `{ enabled: boolean, enabledAt?: string, kinds: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>> }`.
   // The per-tenant ENABLEMENT FLAG lives inside this JSON so the whole feature
@@ -133,7 +133,7 @@ model Organization {
   // any other route resolves to enforcing (`resolveGateMode`), never to off.
   // A stored value can never weaken the gate: clampToFloor runs again inside
   // decideAdmission (FR-029, defense in depth).
-  admissionPolicy Json?    @map("admission_policy")
+  admissionPolicy               Json?     @map("admission_policy")
   // Feature 20260903-101046 (shared-context governance, FR-021; data-model.md
   // §6, research.md R8): how a RETRACTION of an item an agent has already
   // pulled is delivered — `'urgency-routing' | 'always-interrupt' |
@@ -147,12 +147,12 @@ model Organization {
   // `resolveRetractionDeliveryMode()`; it is deliberately NOT backfilled, so an
   // org that never chose stays distinguishable from one that chose the value
   // the default happens to be (the onCallHandoffWarningMinutes reasoning).
-  retractionDeliveryMode String? @map("retraction_delivery_mode")
+  retractionDeliveryMode        String?   @map("retraction_delivery_mode")
   // Feature 20260904-095747 (main-context integrity, D2): may this org's admins
   // admit a waiting main-context item directly, with a reason? NULL resolves
   // to ON (`AdmissionGateService.adminAdmitEnabled()`); same scalar-column,
   // not-backfilled convention as `retractionDeliveryMode` directly above.
-  adminAdmitEnabled Boolean? @map("admin_admit_enabled")
+  adminAdmitEnabled             Boolean?  @map("admin_admit_enabled")
   // feature 20260818 (incident-lifecycle-workflows): per-org configuration of
   // which connected integrations get queried/proposed-against automatically
   // at each of the four lifecycle stages (Triggered/Converge/Mitigate/
@@ -161,7 +161,7 @@ model Organization {
   // incident-timeline truth, so a plain mutable column rather than an event
   // or a table of its own. NULL ⇒ unconfigured, incident behavior unchanged
   // (FR-014) — never backfilled to an empty-but-present object.
-  workflowConfig Json?    @map("workflow_config")
+  workflowConfig                Json?     @map("workflow_config")
   // Landfall Edge (20260831-105509, T159; `data-model.md` §11,
   // `contracts/control-plane.md` §8): this organization's guardrail rule set —
   // which CLASSES of agent action are refused, or need a named human, while an
@@ -177,33 +177,33 @@ model Organization {
   // answers 404 rather than 403 for a NULL, the `DeclaredIntentService` posture
   // ("a refusal that says 'not allowed' also says 'this exists and your org
   // could turn it on'"). THE ONLY SCHEMA CHANGE IN THIS FEATURE.
-  guardrailConfig Json?   @map("guardrail_config")
+  guardrailConfig               Json?     @map("guardrail_config")
   // ── feature 043: per-tenant OIDC federation ────────────────────────────────
   /// Slice 5. When true, members of this org MUST authenticate through its own
   /// provider; password sign-in is refused for them. Settable ONLY when the
   /// provider is `active` AND the admin setting it has themselves completed a
   /// test sign-in (FR-042). The OWNER always retains a password path (FR-043),
   /// which is why this can never produce an unrecoverable organization.
-  ssoRequired            Boolean @default(false) @map("sso_required")
+  ssoRequired                   Boolean   @default(false) @map("sso_required")
   /// Default OFF (FR-022, Principle II default-deny). When true, a successful
   /// tenant-OIDC sign-in by a non-member whose VERIFIED email is in one of this
   /// org's VERIFIED domains creates a membership with `defaultRoleId`.
-  jitProvisioningEnabled Boolean @default(false) @map("jit_provisioning_enabled")
+  jitProvisioningEnabled        Boolean   @default(false) @map("jit_provisioning_enabled")
   /// The role granted by JIT provisioning. NULL ⇒ JIT is inert regardless of the flag.
-  defaultRoleId          String? @map("default_role_id") @db.Uuid
+  defaultRoleId                 String?   @map("default_role_id") @db.Uuid
   /// TRUE only for Landfall's OWN personnel organization(s). Keycloak credentials
   /// are accepted ONLY for these (FR-050). Operator-set via SQL/Terraform; it is
   /// deliberately absent from every admin API — setting it wrongly would hand a
   /// customer the personnel branch.
-  isInternal             Boolean @default(false) @map("is_internal")
+  isInternal                    Boolean   @default(false) @map("is_internal")
   /// Bumped by the org-wide "revoke all sessions" action (FR-044). A session whose
   /// `sgen` claim is below this is refused on its next request. Stateless revocation.
-  sessionGeneration      Int     @default(0) @map("session_generation")
+  sessionGeneration             Int       @default(0) @map("session_generation")
   /// feature 051: per-organization override of the war-room audio retention
   /// window, in days. NULL ⇒ the platform default (VOICE_RETENTION_DAYS_DEFAULT).
   /// Administrator-settable within [1, VOICE_RETENTION_DAYS_MAX]; clearing it
   /// restores the default. Deliberately NO "unlimited" sentinel exists (SC-008).
-  voiceRetentionDays     Int?    @map("voice_retention_days")
+  voiceRetentionDays            Int?      @map("voice_retention_days")
   /// Feature 056 (epic #191 P0-2): per-org escalation-timer timeout, in minutes.
   /// NULL is the normal state and means "use the platform default" (5 minutes) —
   /// deliberately NOT backfilled, same reasoning as onCallHandoffWarningMinutes
@@ -211,47 +211,55 @@ model Organization {
   /// plain mutable column rather than a dedicated table (research.md R2 — two
   /// migrations since this feature's original draft, 0033/0043, both chose this
   /// shape for the identical kind of per-org setting).
-  escalationTimeoutMinutes Int? @map("escalation_timeout_minutes")
+  escalationTimeoutMinutes      Int?      @map("escalation_timeout_minutes")
   /// Feature 056: the org's admin-configured, ORDERED fallback responder list,
   /// used when no PagerDuty escalation policy resolves for an incident's
   /// service. `FallbackResponder[]` (libs/oncall/src/types.ts) — NULL/empty
   /// both mean "no fallback list configured" (FR-005/FR-006).
-  escalationFallbackResponders Json? @map("escalation_fallback_responders")
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
+  escalationFallbackResponders  Json?     @map("escalation_fallback_responders")
+  /// specs/20260921-101054-war-room-chat-context (data-model.md, research.md R7):
+  /// how long a NON-directed question in the war room waits for a human reply
+  /// before Beacon takes a model turn, in milliseconds. NULL is the normal state
+  /// and means "use the environment default" (`CHAT_REACTION_QUESTION_GRACE_MS`,
+  /// 20 000) — deliberately NOT backfilled, same reasoning as
+  /// onCallHandoffWarningMinutes above. Exposed through governance settings.
+  chatQuestionGraceMs           Int?      @map("chat_question_grace_ms")
+  createdAt                     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  archivedAt                    DateTime? @map("archived_at") @db.Timestamptz(6)
 
-  owner           User?           @relation(fields: [ownerUserId], references: [id])
-  memberships     Membership[]
-  invitations     Invitation[]
-  sessions        Session[]
-  roles           Role[]
-  subscription    Subscription?
-  incidents       Incident[]
-  timelineEvents  TimelineEvent[]
-  auditLogEntries AuditLogEntry[]
-  outboxEvents    OutboxEvent[]
-  sloDefinitions  SloDefinition[]
-  integrationConfigs IntegrationConfig[]
-  sourceInstalls     SourceInstall[]
+  owner                     User?                      @relation(fields: [ownerUserId], references: [id])
+  memberships               Membership[]
+  invitations               Invitation[]
+  sessions                  Session[]
+  roles                     Role[]
+  subscription              Subscription?
+  incidents                 Incident[]
+  timelineEvents            TimelineEvent[]
+  auditLogEntries           AuditLogEntry[]
+  outboxEvents              OutboxEvent[]
+  sloDefinitions            SloDefinition[]
+  integrationConfigs        IntegrationConfig[]
+  integrationAgentTokens    IntegrationAgentToken[]
+  sourceInstalls            SourceInstall[]
   /// 594-scim-onboarding: durable SCIM group→role mapping (replaces the old
   /// in-memory ScimService.groupRoleMap).
-  scimGroupRoleMappings ScimGroupRoleMapping[]
+  scimGroupRoleMappings     ScimGroupRoleMapping[]
   /// 20260825-architecture-auto-mapping: one row per execution of derivation.
-  mappingPasses      MappingPass[]
+  mappingPasses             MappingPass[]
   /// 20260825-architecture-auto-mapping: the evidence behind every derived claim.
-  observations       Observation[]
+  observations              Observation[]
   /// Derived per-incident metrics rollup (feature 047). Droppable/rebuildable.
-  incidentMetrics IncidentMetrics[]
+  incidentMetrics           IncidentMetrics[]
   /// The role granted by JIT provisioning (feature 043). Named relation so it
   /// does not collide with `Role.tenantId`'s own organization back-reference.
-  defaultRole      Role?           @relation("OrgDefaultRole", fields: [defaultRoleId], references: [id])
-  identityProvider TenantIdentityProvider?
-  domainClaims     TenantDomainClaim[]
-  userIdentities   UserIdentity[]
+  defaultRole               Role?                      @relation("OrgDefaultRole", fields: [defaultRoleId], references: [id])
+  identityProvider          TenantIdentityProvider?
+  domainClaims              TenantDomainClaim[]
+  userIdentities            UserIdentity[]
   /// feature 042: hosted-connector connections consented into this organization.
-  mcpGrants        McpGrant[]
+  mcpGrants                 McpGrant[]
   /// feature 20260823-105523: Edge Bridge investigators' proxied-signals grants.
-  signalsProxyGrants SignalsProxyGrant[]
+  signalsProxyGrants        SignalsProxyGrant[]
   /// specs/20260825-architecture-map.
   architectureSources       ArchitectureSource[]
   architectureEvents        ArchitectureEvent[]
@@ -259,41 +267,52 @@ model Organization {
   architectureRelationships ArchitectureRelationship[]
   architectureConflicts     ArchitectureConflict[]
   /// specs/20260825-vendor-status-watch (epic #2029).
-  vendorWatchSubscriptions VendorWatchSubscription[]
-  vendorStatusMatches      VendorStatusMatch[]
+  vendorWatchSubscriptions  VendorWatchSubscription[]
+  vendorStatusMatches       VendorStatusMatch[]
   /// specs/20260910-222116-maintenance-suppression-windows (epic #201).
-  maintenanceWindows  MaintenanceWindow[]
-  suppressedTriggers  SuppressedTrigger[]
+  maintenanceWindows        MaintenanceWindow[]
+  suppressedTriggers        SuppressedTrigger[]
   /// specs/066-tenant-heartbeats (epic #199).
-  heartbeats          Heartbeat[]
+  heartbeats                Heartbeat[]
+  /// specs/20261002-124029-practice-rooms (Demo sandbox).
+  practiceRuns              PracticeRun[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
-  apiKeys          ApiKey[]
+  apiKeys                   ApiKey[]
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
   /// sessions only — a native/unpinned session's chain has no row here).
-  cliRefreshChains CliRefreshChain[]
+  cliRefreshChains          CliRefreshChain[]
   /// feature 105: pending CLI browser-handoff polls pinned to this
   /// organization (tenant-OIDC sessions only, same split as above).
-  cliHandoffGrants CliHandoffGrant[]
+  cliHandoffGrants          CliHandoffGrant[]
   /// feature 051: the audio recording ledger — one row per consent-gated capture span.
-  voiceRecordings  VoiceRecording[]
+  voiceRecordings           VoiceRecording[]
   /// feature 054: Org Memory — the append-only source of truth + its projection.
-  orgMemoryEvents  OrgMemoryEvent[]
+  orgMemoryEvents           OrgMemoryEvent[]
   /// feature 117: the CXI Postgres driver's append-idempotency dedup index.
-  contextAppendIdempotency ContextAppendIdempotency[]
-  orgMemoryEntries OrgMemoryEntry[]
+  contextAppendIdempotency  ContextAppendIdempotency[]
+  orgMemoryEntries          OrgMemoryEntry[]
   /// Grandbo epic: which later incidents' investigations cited a memory entry.
-  orgMemoryCitations OrgMemoryCitation[]
+  orgMemoryCitations        OrgMemoryCitation[]
   /// story #207: derived Opsgenie alert → incident index. Droppable/rebuildable.
-  opsgenieAlertLinks OpsgenieAlertLink[]
+  opsgenieAlertLinks        OpsgenieAlertLink[]
   /// Feature 056/story #211: the org's standing escalation-policy approval
   /// history (append-only — one row per grant, one per revoke).
-  escalationApprovals OnCallEscalationApproval[]
+  escalationApprovals       OnCallEscalationApproval[]
   /// Landfall Edge US8: derived chat-channel → incident index for the INBOUND
   /// bridge. Droppable/rebuildable from `oncall.channel.bound`.
-  chatBridgeBindings ChatBridgeBinding[]
+  chatBridgeBindings        ChatBridgeBinding[]
   /// 20260905-104436-buzz-acp-integration: derived outbound-delivery ledger for
   /// the Buzz channel bridge. Droppable/rebuildable from `buzz.post.*`.
-  buzzDeliveries BuzzDelivery[]
+  buzzDeliveries            BuzzDelivery[]
+  /// specs/20260921-101054-war-room-chat-context (migration 0068).
+  instructionVersions       OrgInstructionVersion[]
+  relatedIncidentJudgments  RelatedIncidentJudgment[]
+  memoryProposalDecisions   MemoryProposalDecision[]
+  /// specs/20261002-second-brain-learning-cycle (migration 0070).
+  orgMemoryLinks            OrgMemoryLink[]
+  incidentLearningReviews   IncidentLearningReview[]
+  improvements              Improvement[]
+  architectureEvidence      ArchitectureEvidence[]
 
   @@map("organizations")
 }
@@ -311,21 +330,29 @@ model User {
   /// MUST always reject password-login attempts, never be treated as a wildcard.
   passwordHash  String?  @map("password_hash")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// 0073_signup_campaign. The campaign codes the visit that created this
+  /// account arrived with: at most the five keys utm_source, utm_medium,
+  /// utm_campaign, utm_content and utm_term, each a short lowercase code. Null
+  /// when the visit carried none. Written once at registration, never
+  /// overwritten, and stamped on the server-side `signup.completed` and
+  /// `org.created` analytics events. A CHECK constraint in the migration
+  /// refuses any other key or value shape, because Prisma cannot express it.
+  signupCampaign Json?   @map("signup_campaign")
 
-  memberships         Membership[]
-  sessions            Session[]
-  ownedOrganizations  Organization[]
-  invitationsSent     Invitation[]
+  memberships        Membership[]
+  sessions           Session[]
+  ownedOrganizations Organization[]
+  invitationsSent    Invitation[]
   /// feature 043. `keycloakSub` above is DEPRECATED by these rows: still
   /// written in slices 1-2, reads stop in slice 3, dropped in migration 0021
   /// in a LATER RELEASE — so a rollback of the read flip has somewhere to land.
-  identities          UserIdentity[]
+  identities         UserIdentity[]
   /// feature 103. Personal, named, revocable CLI/API credentials.
-  apiKeys             ApiKey[]
+  apiKeys            ApiKey[]
   /// feature 104. One row per `landfall login` browser-handoff.
-  cliRefreshChains    CliRefreshChain[]
+  cliRefreshChains   CliRefreshChain[]
   /// feature 105. Pending `landfall login` polls, one per handoff attempt.
-  cliHandoffGrants    CliHandoffGrant[]
+  cliHandoffGrants   CliHandoffGrant[]
 
   @@map("users")
 }
@@ -344,24 +371,24 @@ model User {
 /// providers emit the same `sub` — or share an issuer URL, as every Google
 /// Workspace customer does — mutually unreachable.
 model UserIdentity {
-  id         String       @id @default(uuid(7)) @db.Uuid
-  userId     String       @map("user_id") @db.Uuid
-  provider   IdentityProviderKind
+  id            String               @id @default(uuid(7)) @db.Uuid
+  userId        String               @map("user_id") @db.Uuid
+  provider      IdentityProviderKind
   /// The issuing authority. `landfall-core` for native, the Keycloak realm URL
   /// for staff, the org's OIDC issuer for tenant-oidc, `scim:<tenantId>` for SCIM.
-  issuer     String
+  issuer        String
   /// The subject EXACTLY as the issuer stated it. Never parsed, never treated
   /// as any Landfall identifier, never displayed to a human (024/031 guardrail).
-  subject    String
+  subject       String
   /// Set iff the identity is organization-scoped (tenant_oidc, scim). NULL for
   /// native and keycloak identities, which are not tenant-bound.
-  tenantId   String?      @map("tenant_id") @db.Uuid
+  tenantId      String?              @map("tenant_id") @db.Uuid
   /// The email this identity asserted at link time, and whether the issuer
   /// marked it verified. Drives the linking policy; NOT an identifier.
-  email          String?  @db.Citext
-  emailVerified  Boolean  @default(false) @map("email_verified")
-  linkedAt   DateTime     @default(now()) @map("linked_at") @db.Timestamptz(6)
-  lastUsedAt DateTime?    @map("last_used_at") @db.Timestamptz(6)
+  email         String?              @db.Citext
+  emailVerified Boolean              @default(false) @map("email_verified")
+  linkedAt      DateTime             @default(now()) @map("linked_at") @db.Timestamptz(6)
+  lastUsedAt    DateTime?            @map("last_used_at") @db.Timestamptz(6)
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization? @relation(fields: [tenantId], references: [id])
@@ -392,36 +419,36 @@ enum IdentityProviderKind {
 /// An organization's OWN OIDC identity provider. Landfall is the relying party;
 /// this is the provider it relies on. Keycloak is NOT involved.
 model TenantIdentityProvider {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  tenantId       String   @map("tenant_id") @db.Uuid
-  displayName    String   @map("display_name")
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  tenantId           String          @map("tenant_id") @db.Uuid
+  displayName        String          @map("display_name")
   /// The issuer, exactly as the provider's discovery document states it. The
   /// document is fetched from `<issuer>/.well-known/openid-configuration`
   /// unless `discoveryUrl` overrides it, and its `issuer` MUST equal this value
   /// exactly — no trailing-slash tolerance. A mismatch is a real
   /// misconfiguration or an attack, and neither should be papered over.
-  issuer         String
-  discoveryUrl   String?  @map("discovery_url")
-  clientId       String   @map("client_id")
+  issuer             String
+  discoveryUrl       String?         @map("discovery_url")
+  clientId           String          @map("client_id")
   /// A REFERENCE into the SecretsBackend (feature 041). The secret VALUE is
   /// never in this table, in any column, in any form (FR-003).
   /// Shape: `landfall/tenants/<tenantId>/idp/<providerId>`.
-  clientSecretRef String  @map("client_secret_ref")
-  scopes         String[] @default(["openid", "email", "profile"])
+  clientSecretRef    String          @map("client_secret_ref")
+  scopes             String[]        @default(["openid", "email", "profile"])
   /// Endpoints + supported algorithms resolved from discovery at validation
   /// time, cached so sign-in START makes NO network call (FR-023). Refreshed
   /// only by an explicit re-validation, never on a request path.
-  discoveredMetadata Json @map("discovered_metadata")
-  status         TenantIdpStatus @default(draft)
-  lastVerifiedAt DateTime? @map("last_verified_at") @db.Timestamptz(6)
+  discoveredMetadata Json            @map("discovered_metadata")
+  status             TenantIdpStatus @default(draft)
+  lastVerifiedAt     DateTime?       @map("last_verified_at") @db.Timestamptz(6)
   /// The admin who completed the successful test sign-in that permits
   /// activation. Required by FR-005/FR-042 — activation is gated on this being
   /// set AND equal to the caller.
-  testedByUserId String?   @map("tested_by_user_id") @db.Uuid
-  testedAt       DateTime? @map("tested_at") @db.Timestamptz(6)
-  createdByUserId String   @map("created_by_user_id") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  testedByUserId     String?         @map("tested_by_user_id") @db.Uuid
+  testedAt           DateTime?       @map("tested_at") @db.Timestamptz(6)
+  createdByUserId    String          @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -450,19 +477,19 @@ enum TenantIdpStatus {
 /// attacker registers a free organization, claims `victim.com`, and harvests
 /// every sign-in redirect and every auto-link for that domain.
 model TenantDomainClaim {
-  id           String   @id @default(uuid(7)) @db.Uuid
-  tenantId     String   @map("tenant_id") @db.Uuid
+  id                String            @id @default(uuid(7)) @db.Uuid
+  tenantId          String            @map("tenant_id") @db.Uuid
   /// Normalized: lowercase, IDNA/punycode-encoded, no trailing dot.
-  domain       String   @db.Citext
+  domain            String            @db.Citext
   /// The 256-bit value the org must publish at `_landfall-verification.<domain>`.
   /// Regenerated on every re-claim so a stale record cannot be reused.
-  verificationToken String @map("verification_token")
-  status       DomainClaimStatus @default(pending)
-  verifiedAt   DateTime? @map("verified_at") @db.Timestamptz(6)
+  verificationToken String            @map("verification_token")
+  status            DomainClaimStatus @default(pending)
+  verifiedAt        DateTime?         @map("verified_at") @db.Timestamptz(6)
   /// Last time the scheduled job confirmed the TXT record still exists.
-  lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz(6)
-  createdByUserId String @map("created_by_user_id") @db.Uuid
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastCheckedAt     DateTime?         @map("last_checked_at") @db.Timestamptz(6)
+  createdByUserId   String            @map("created_by_user_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -490,7 +517,7 @@ model Membership {
   tenantId  String           @map("tenant_id") @db.Uuid
   userId    String           @map("user_id") @db.Uuid
   roleId    String?          @map("role_id") @db.Uuid
-  status    MembershipStatus  @default(invited)
+  status    MembershipStatus @default(invited)
   source    MembershipSource
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -680,9 +707,9 @@ model Role {
   key      String
   isSystem Boolean @default(false) @map("is_system")
 
-  organization Organization @relation(fields: [tenantId], references: [id])
-  invitations  Invitation[]
-  memberships  Membership[]
+  organization            Organization   @relation(fields: [tenantId], references: [id])
+  invitations             Invitation[]
+  memberships             Membership[]
   /// feature 043: organizations that JIT-provision new members into this role.
   defaultForOrganizations Organization[] @relation("OrgDefaultRole")
 
@@ -758,12 +785,12 @@ model Incident {
   // Rendered as "{org name} {number}" (e.g. "Acme 42") — the raw uuid is never
   // shown to a user. Also stamped into the `incident.opened` event payload so it
   // is event-sourced/replayable (Principle IV).
-  number   Int
+  number Int
 
   // read-model columns (projected from events, not authoritative)
-  status   String?
-  severity String?
-  title    String?
+  status            String?
+  severity          String?
+  title             String?
   // 639-incident-classification: security | infra | app | (unset). An open,
   // additive String? — deliberately NOT a Prisma enum, matching status/
   // severity/title above, so a new category value never needs a migration
@@ -773,9 +800,9 @@ model Incident {
   category          String?
   categoryConfirmed Boolean @default(false) @map("category_confirmed")
 
-  organization   Organization      @relation(fields: [tenantId], references: [id])
-  timelineEvents TimelineEvent[]
-  metrics        IncidentMetrics?
+  organization       Organization        @relation(fields: [tenantId], references: [id])
+  timelineEvents     TimelineEvent[]
+  metrics            IncidentMetrics?
   opsgenieAlertLinks OpsgenieAlertLink[]
   chatBridgeBindings ChatBridgeBinding[]
   buzzDeliveries     BuzzDelivery[]
@@ -794,11 +821,11 @@ model Incident {
 /// is out of scope for this story (see spec.md edge cases: repeat/re-fire
 /// de-dup at the trigger-source level is story #229's job, not this one's).
 model OpsgenieAlertLink {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  tenantId       String   @map("tenant_id") @db.Uuid
-  opsgenieAlertId String  @map("opsgenie_alert_id")
-  incidentId     String   @map("incident_id") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id              String   @id @default(uuid(7)) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  opsgenieAlertId String   @map("opsgenie_alert_id")
+  incidentId      String   @map("incident_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [tenantId], references: [id])
   incident     Incident     @relation(fields: [incidentId], references: [id])
@@ -826,28 +853,28 @@ model OpsgenieAlertLink {
 /// Slack workspaces can legitimately issue the same channel id, and a bare id
 /// would let whichever tenant bound it first shadow the other.
 model ChatBridgeBinding {
-  id         String   @id @default(uuid(7)) @db.Uuid
-  tenantId   String   @map("tenant_id") @db.Uuid
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
   /// `<provider>:<workspaceRef>:<channelRef>` — the identity an inbound
   /// delivery resolves by.
-  externalId String   @map("external_id")
-  incidentId String   @map("incident_id") @db.Uuid
+  externalId          String    @map("external_id")
+  incidentId          String    @map("incident_id") @db.Uuid
   /// The channel the outbound half posts into (the raw provider ref).
-  channelRef String   @map("channel_ref")
+  channelRef          String    @map("channel_ref")
   /// May votes be cast from this channel? Part of the approved configuration,
   /// so flipping it re-hashes `approvedVersion` and invalidates the standing
   /// approval — see `chatBridgeVersionOf`.
-  inboundVotesEnabled Boolean @default(false) @map("inbound_votes_enabled")
+  inboundVotesEnabled Boolean   @default(false) @map("inbound_votes_enabled")
   /// The standing approval that authorizes posting bridged entries without a
   /// per-message human click (Principle V; feature 056's mechanism). NULL means
   /// no standing approval: entries are DRAFTED and wait for a human, which is
   /// the safe default and is what an unconfigured org gets.
-  approvedVersion    String?  @map("approved_version")
-  approvedByUserId   String?  @map("approved_by_user_id") @db.Uuid
-  approvedByName     String?  @map("approved_by_name")
-  approvedAt         DateTime? @map("approved_at") @db.Timestamptz(6)
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  approvedVersion     String?   @map("approved_version")
+  approvedByUserId    String?   @map("approved_by_user_id") @db.Uuid
+  approvedByName      String?   @map("approved_by_name")
+  approvedAt          DateTime? @map("approved_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [tenantId], references: [id])
   incident     Incident     @relation(fields: [incidentId], references: [id])
@@ -896,38 +923,38 @@ enum BuzzDeliveryStatus {
 /// never the truth (Principle IV). Exists because `comms.send` is at-most-once
 /// and FR-018 needs retry with backoff (research.md D11).
 model BuzzDelivery {
-  id         String   @id @default(uuid(7)) @db.Uuid
-  tenantId   String   @map("tenant_id") @db.Uuid
-  incidentId String   @map("incident_id") @db.Uuid
+  id              String             @id @default(uuid(7)) @db.Uuid
+  tenantId        String             @map("tenant_id") @db.Uuid
+  incidentId      String             @map("incident_id") @db.Uuid
   /// Timeline seq of the event that caused the post — the dedup key with `kind`.
-  sourceSeq  Int      @map("source_seq")
-  kind       BuzzDeliveryKind
+  sourceSeq       Int                @map("source_seq")
+  kind            BuzzDeliveryKind
   /// The latest `comms.message.*` chain that carried this delivery; a retry
   /// drafts a new one, since a sent-or-failed comms message is terminal.
   /// `CommsService` mints `msg-<uuid>` ids, so this is text, not a uuid column.
-  commsMessageId String? @map("comms_message_id")
-  status     BuzzDeliveryStatus @default(pending)
-  attempts   Int      @default(0)
+  commsMessageId  String?            @map("comms_message_id")
+  status          BuzzDeliveryStatus @default(pending)
+  attempts        Int                @default(0)
   /// The sweep reads `status = 'pending' AND next_attempt_at <= now()`.
-  nextAttemptAt DateTime @map("next_attempt_at") @db.Timestamptz(6)
+  nextAttemptAt   DateTime           @map("next_attempt_at") @db.Timestamptz(6)
   /// The incident's thread root (set on the `root` row, copied to later rows).
-  rootEventId    String? @map("root_event_id") @db.Char(64)
+  rootEventId     String?            @map("root_event_id") @db.Char(64)
   /// For a `root` post of a Buzz-triggered incident: the Buzz message that
   /// opened it, so the root is posted as a reply in that thread (FR-021).
-  replyToEventId String? @map("reply_to_event_id") @db.Char(64)
+  replyToEventId  String?            @map("reply_to_event_id") @db.Char(64)
   /// The Nostr event id the relay accepted.
-  externalEventId String? @map("external_event_id") @db.Char(64)
+  externalEventId String?            @map("external_event_id") @db.Char(64)
   /// Content hash, so an unchanged canvas or a re-run never re-posts.
-  payloadHash String  @map("payload_hash")
+  payloadHash     String             @map("payload_hash")
   /// Redacted last error, never a raw relay body.
-  lastError  String?  @map("last_error")
+  lastError       String?            @map("last_error")
   /// In-flight lease: a claim owns the row until this passes; the sweep never
   /// re-claims a leased row, so a slow send cannot be posted twice.
-  leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+  leaseUntil      DateTime?          @map("lease_until") @db.Timestamptz(6)
   /// The token the claim was made with; terminal marks must present it.
-  leaseToken String?  @map("lease_token")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  leaseToken      String?            @map("lease_token")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [tenantId], references: [id])
   incident     Incident     @relation(fields: [incidentId], references: [id])
@@ -1126,11 +1153,63 @@ model IntegrationConfig {
   lastHealthCheckAt DateTime? @map("last_health_check_at") @db.Timestamptz(6)
   lastHealthStatus  String?   @map("last_health_status") // 'connected' | 'failed'
 
+  /// Demo sandbox (specs/20261002-124029-practice-rooms, migration 0069). When set,
+  /// this connection exists for ONE incident room: it is left out of every
+  /// organization-level listing (`ConfigStore.list`), and a read that carries that
+  /// incident and names no connection resolves to it. NULL for every ordinary
+  /// connection. Holds the run id for the moment between the connection being
+  /// created and its incident existing, which is why it is not a foreign key.
+  scopeIncidentId String? @map("scope_incident_id") @db.Uuid
+
+  /// Cluster agent liveness (specs/20261003-020000-k8s-cluster-agent, migration
+  /// 0071). NULL for every connection that is not a `kubernetes` one. The hot
+  /// copy lives in Redis; these are persisted on a state change and at most
+  /// every 5 minutes otherwise. `agentState` is one of never, connected,
+  /// degraded, unreachable, uninstalled, revoked (a CHECK in the migration).
+  /// `agentMeta` holds what the agent last registered: its version, the
+  /// Kubernetes version, the node count and the operations it offers. Never
+  /// workload data.
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  agentState String?   @map("agent_state")
+  agentMeta  Json?     @map("agent_meta")
+
   organization Organization @relation(fields: [tenantId], references: [id])
 
   @@unique([tenantId, integrationId, connectionId])
   @@index([tenantId])
+  @@index([tenantId, scopeIncidentId])
   @@map("integration_configs")
+}
+
+/// A cluster agent's bearer token (specs/20261003-020000-k8s-cluster-agent,
+/// migration 0071, contracts/agent-protocol.md). One live row per Kubernetes
+/// connection; shaped like `ApiKey` (sha256 at rest, last four, last used,
+/// revoked) plus a rotation overlap: both `tokenHash` and `previousHash` are
+/// accepted until `previousValidUntil`. Resolved before any tenant scope by the
+/// SECURITY DEFINER `landfall_resolve_agent_token(hash)`. `boundIdentity` is
+/// the identity the token was first used from (`cluster:<kube-system uid>` or
+/// `container:<agent id>`); an administrator clears it to re-bind. The partial
+/// "one live token per connection" index exists only in the migration.
+model IntegrationAgentToken {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  integrationId      String    @map("integration_id")
+  connectionId       String    @map("connection_id")
+  tokenHash          String    @unique @map("token_hash")
+  lastFour           String    @map("last_four")
+  previousHash       String?   @unique @map("previous_hash")
+  previousValidUntil DateTime? @map("previous_valid_until") @db.Timestamptz(6)
+  boundIdentity      String?   @map("bound_identity")
+  createdBy          String    @map("created_by")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt         DateTime? @map("last_used_at") @db.Timestamptz(6)
+  revokedAt          DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, integrationId, connectionId], map: "integration_agent_tokens_tenant_connection_idx")
+  @@map("integration_agent_tokens")
 }
 
 /// Marketplace install state (20260906-204144-data-source-sdk, US5; research.md
@@ -1286,9 +1365,9 @@ model Observation {
 /// only for the narrow question the timeline cannot answer: do these bytes
 /// still exist.
 model VoiceRecording {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  tenantId   String    @map("tenant_id") @db.Uuid
-  incidentId String    @map("incident_id") @db.Uuid
+  id         String @id @default(uuid(7)) @db.Uuid
+  tenantId   String @map("tenant_id") @db.Uuid
+  incidentId String @map("incident_id") @db.Uuid
 
   /// Consent time — the expiry anchor (research §7).
   startedAt DateTime  @map("started_at") @db.Timestamptz(6)
@@ -1297,7 +1376,7 @@ model VoiceRecording {
 
   /// The window consented to. The EFFECTIVE ceiling is the platform maximum,
   /// applied in code (FR-022); the DB CHECK is only an absolute sanity bound.
-  retentionDays Int @map("retention_days")
+  retentionDays Int      @map("retention_days")
   /// The EFFECTIVE expiry. Only ever moved earlier (FR-024). NOT NULL — see model doc.
   expiresAt     DateTime @map("expires_at") @db.Timestamptz(6)
 
@@ -1305,14 +1384,27 @@ model VoiceRecording {
   contentType String? @map("content_type")
   /// Doubles as the ATOMIC sequence allocator (research §6): the next `seq`
   /// is the value returned by the incrementing UPDATE, minus one.
-  chunkCount Int    @default(0) @map("chunk_count")
+  chunkCount  Int     @default(0) @map("chunk_count")
   /// Advisory (spec §Accepted limitations 3): over-counts if an object write fails.
-  totalBytes BigInt @default(0) @map("total_bytes")
+  totalBytes  BigInt  @default(0) @map("total_bytes")
 
   /// 'active' | 'stopped' | 'deleted'. `deleted` is terminal.
   state     String    @default("active")
   /// Set by the sweep AFTER the bytes are gone.
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  /// 2026-09-19 (specs/20260919-voice-passive-presence): the LiveKit Room
+  /// Composite Egress job mixing every participant's audio server-side, for
+  /// a recording that actually captures everyone in the room rather than one
+  /// browser's own microphone. NULL when Egress wasn't configured/available
+  /// at start time (the old per-browser chunk path below is the fallback).
+  egressId  String? @map("egress_id")
+  /// The ONE object-store key holding the finished, mixed recording once
+  /// Egress completes — set by `stopRecording`. Mutually exclusive in
+  /// practice with the chunk-keyed objects `chunkCount` addresses, but both
+  /// fields stay on one row rather than a second table: a recording has
+  /// exactly one audio source, whichever path produced it.
+  outputKey String? @map("output_key")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1367,7 +1459,8 @@ model OrgMemoryEvent {
   /// Monotonic per entryId, starting at 1.
   seq Int
 
-  /// One of memory.entry.{created,revised,conflict_flagged,downgraded,corrected,deleted}.
+  /// One of memory.entry.{created,revised,conflict_flagged,downgraded,corrected,deleted},
+  /// and since 20261002 {corroborated,superseded,linked,evidence_withdrawn}.
   eventType String @map("event_type")
 
   /// 'system:extraction' | 'system:downgrade-detector' | 'user:<userId>'.
@@ -1405,9 +1498,9 @@ model OrgMemoryEntry {
   tenantId String @map("tenant_id") @db.Uuid
 
   /// 'service' | 'dependency' | 'alert_pattern' | 'vendor' | 'runbook' | 'other'.
-  subjectType String @map("subject_type")
+  subjectType String   @map("subject_type")
   /// Normalized identifier used for matching (e.g. a service name).
-  subjectKey  String @map("subject_key")
+  subjectKey  String   @map("subject_key")
   /// Keyword/tag set used by the structured-matching retrieval (R7).
   tags        String[]
 
@@ -1437,7 +1530,7 @@ model OrgMemoryEntry {
   /// Grandbo epic (Story 3): resolved from the `User` row at creation time
   /// (research.md R12, senior review M4 — never `SessionUser.displayName`,
   /// which is Keycloak-only). Part of the `MemoryEntry` wire shape.
-  createdByName String? @map("created_by_name")
+  createdByName   String? @map("created_by_name")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1454,12 +1547,131 @@ model OrgMemoryEntry {
   /// sequential scan is both faster and more correct there).
   embedding Unsupported("vector(1024)")?
 
+  /// specs/20260921-101054-war-room-chat-context (migration 0068): an entry a
+  /// human accepted from an in-room memory proposal with an expiry. NULL means
+  /// never expires. `listActive`, `listVisible` and both retrievers exclude
+  /// rows with `expires_at < now()`; the Grandbo explorer shows them greyed.
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(6)
+
+  /// specs/20261002-second-brain-learning-cycle (migration 0070). All six are a
+  /// projection of this entry's own events, kept in step by the store.
+  /// 'fact' (written before the learning cycle, or hand-added) | 'lesson'.
+  kind           String  @default("fact")
+  /// 'architecture' | 'stability' | 'continuity' | 'response'. NULL for a fact.
+  lens           String?
+  /// Why the brain holds this, in a sentence or two. NULL for a fact.
+  reasoning      String?
+  /// `[{ incidentId, seq, quote, at, admitted? }]`: the admitted findings this
+  /// rests on, quoted by the host; `admitted: false` marks one withdrawn later.
+  evidence       Json    @default("[]")
+  /// True once a `memory.entry.corrected` event applied. Learning never
+  /// rewrites such an entry (FR-013).
+  humanCorrected Boolean @default(false) @map("human_corrected")
+  /// The entry that replaced this one, when a later lesson superseded it.
+  /// Soft reference.
+  supersededBy   String? @map("superseded_by") @db.Uuid
+
   organization Organization @relation(fields: [tenantId], references: [id])
 
   @@index([tenantId])
   @@index([tenantId, subjectType, subjectKey])
   @@index([tenantId, status])
+  @@index([tenantId, expiresAt])
   @@map("org_memory_entries")
+}
+
+/// specs/20260921-101054-war-room-chat-context (data-model.md, migration 0068):
+/// one APPEND-ONLY version of an organization's agent instructions — the
+/// document Beacon is briefed with, plus per-component sections keyed by
+/// architecture element id. The current document is the row with the highest
+/// `version`; the first save seeds it from `Organization.agentInstructions`
+/// when that column is non-null. Never updated or deleted. Tenant-scoped, RLS.
+model OrgInstructionVersion {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// Monotonic per tenant; unique on (tenantId, version).
+  version           Int
+  /// <= 20 000 chars, validated at the API.
+  body              String
+  /// `{ [architectureElementId]: string }`, each <= 4 000 chars, <= 50 sections.
+  componentSections Json   @default("{}") @map("component_sections")
+  /// The member who saved this version.
+  actorId           String @map("actor_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, version])
+  @@index([tenantId])
+  @@map("org_instruction_versions")
+}
+
+/// specs/20260921-101054-war-room-chat-context (data-model.md, migration 0068):
+/// a human's `related` / `not_related` verdict on a past incident the system
+/// suggested for the one being investigated. Rebuildable from `related.judged`
+/// timeline events; kept as a table so the related-incident retriever can join
+/// without scanning timelines. A later judgment by the same actor replaces the
+/// earlier one (unique on tenant, incident, related incident, actor). Incident
+/// ids are soft references (no FK), matching `OrgMemoryCitation`.
+model RelatedIncidentJudgment {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// The incident being investigated.
+  incidentId        String @map("incident_id") @db.Uuid
+  /// The suggested candidate.
+  relatedIncidentId String @map("related_incident_id") @db.Uuid
+  /// 'related' | 'not_related'.
+  verdict           String
+  actorId           String @map("actor_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// PR review: Prisma's default index name for this unique is 81 bytes,
+  /// over Postgres's 63-byte identifier limit — `map:` matches migration
+  /// 0068's shortened `CREATE UNIQUE INDEX` name so Prisma and Postgres agree
+  /// (an unmapped truncated name would read as drift on `prisma migrate dev`).
+  @@unique([tenantId, incidentId, relatedIncidentId, actorId], map: "related_incident_judgments_tenant_incident_related_actor_key")
+  @@index([tenantId])
+  @@index([tenantId, incidentId])
+  @@index([tenantId, relatedIncidentId])
+  @@map("related_incident_judgments")
+}
+
+/// specs/20260921-101054-war-room-chat-context (data-model.md, migration 0068):
+/// the at-most-once guard for the org-memory write a `memory.proposal.decided`
+/// event authorizes — unique on (tenant, incident, proposedSeq, factKey), so
+/// two processes folding the same decision can write the memory entry only
+/// once (first decision wins). Rebuildable from those events. `entryId` is a
+/// soft reference to the `OrgMemoryEntry` written; null for `rejected`.
+model MemoryProposalDecision {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  incidentId  String  @map("incident_id") @db.Uuid
+  /// The seq of the `memory.proposed` timeline event.
+  proposedSeq Int     @map("proposed_seq")
+  factKey     String  @map("fact_key")
+  entryId     String? @map("entry_id") @db.Uuid
+  /// 'accepted' | 'edited' | 'rejected'.
+  decision    String
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// PR review: Prisma's default index name for this unique is 73 bytes,
+  /// over Postgres's 63-byte identifier limit — `map:` matches migration
+  /// 0068's shortened `CREATE UNIQUE INDEX` name so Prisma and Postgres agree
+  /// (an unmapped truncated name would read as drift on `prisma migrate dev`).
+  @@unique([tenantId, incidentId, proposedSeq, factKey], map: "memory_proposal_decisions_tenant_incident_seq_fact_key")
+  @@index([tenantId])
+  @@index([tenantId, incidentId])
+  @@map("memory_proposal_decisions")
 }
 
 /// Grandbo epic (Story 4, spec.md's Citation Record): records that a
@@ -1476,13 +1688,21 @@ model OrgMemoryCitation {
   tenantId String @map("tenant_id") @db.Uuid
 
   /// The OrgMemoryEntry that was cited. Soft reference.
-  entryId String @map("entry_id") @db.Uuid
+  entryId          String @map("entry_id") @db.Uuid
   /// The later incident whose investigation cited it. Soft reference.
   citingIncidentId String @map("citing_incident_id") @db.Uuid
 
   /// When the diagnosis agent's query_org_memory tool call matched this
   /// entry (research.md R4's operational definition of "cited").
   citedAt DateTime @default(now()) @map("cited_at") @db.Timestamptz(6)
+
+  /// specs/20261002-second-brain-learning-cycle (migration 0070, FR-025).
+  /// 'helped' | 'did_not_apply' | 'wrong', set when the citing incident is
+  /// itself learned. NULL until then.
+  outcome    String?
+  outcomeAt  DateTime? @map("outcome_at") @db.Timestamptz(6)
+  /// 'query' (Beacon asked) | 'room-open' (offered when the investigation started).
+  offeredVia String    @default("query") @map("offered_via")
 
   organization Organization @relation(fields: [tenantId], references: [id])
 
@@ -1492,7 +1712,112 @@ model OrgMemoryCitation {
   @@unique([tenantId, entryId, citingIncidentId])
   @@index([tenantId])
   @@index([tenantId, entryId])
+  @@index([tenantId, citingIncidentId])
   @@map("org_memory_citations")
+}
+
+/// specs/20261002-second-brain-learning-cycle (migration 0070): a reasoned
+/// relation from one belief to another ('confirms' | 'refines' | 'contradicts'
+/// | 'replaces'). An active entry that contradicts or replaces another makes
+/// the other read as contested; nothing here changes either entry's status.
+/// Rebuildable from `memory.entry.linked` events. Entry and incident ids are
+/// soft references, matching `OrgMemoryCitation`.
+model OrgMemoryLink {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  fromEntryId String  @map("from_entry_id") @db.Uuid
+  toEntryId   String  @map("to_entry_id") @db.Uuid
+  relation    String
+  reason      String  @default("")
+  /// The incident whose learning pass drew the relation.
+  incidentId  String? @map("incident_id") @db.Uuid
+  actor       String
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// `map:` matches migration 0070's shortened index name (the default is over
+  /// Postgres's 63-byte identifier limit).
+  @@unique([tenantId, fromEntryId, toEntryId, relation], map: "org_memory_links_tenant_from_to_relation_key")
+  @@index([tenantId])
+  @@index([tenantId, toEntryId])
+  @@map("org_memory_links")
+}
+
+/// specs/20261002-second-brain-learning-cycle (migration 0070): the stored
+/// result of one learning pass for one close of one incident. `status` is
+/// 'drafted' while the validated draft is being applied and 'complete' after;
+/// a pass that crashed halfway is finished from `draft`, never drafted again
+/// (a second model call would word things differently and duplicate them).
+model IncidentLearningReview {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  incidentId  String @map("incident_id") @db.Uuid
+  /// The seq of the closing `status.changed` this pass belongs to.
+  closeSeq    Int    @map("close_seq")
+  /// 'drafted' | 'complete'.
+  status      String @default("drafted")
+  /// 'model' | 'fallback'.
+  generatedBy String @map("generated_by")
+  /// The draft after host validation (quotes copied, unsupported items dropped).
+  draft       Json   @default("{}")
+  /// The review as contracts/rest.md section 2 returns it, minus the columns above.
+  review      Json   @default("{}")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, incidentId, closeSeq], map: "incident_learning_reviews_tenant_incident_close_key")
+  @@index([tenantId])
+  @@map("incident_learning_reviews")
+}
+
+/// specs/20261002-second-brain-learning-cycle (migration 0070): a tracked
+/// recommendation from a learning review. Landfall tracks it; it never carries
+/// out a change (Constitution V). Written once per incident and
+/// recommendation (`dedupeKey`), so a second pass never resets what a person
+/// set on it.
+model Improvement {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  sourceIncidentId String  @map("source_incident_id") @db.Uuid
+  /// The recommendation's normalized title: one row per incident and recommendation.
+  dedupeKey        String  @map("dedupe_key")
+  /// The lesson it follows from, when there is one. Soft reference.
+  sourceEntryId    String? @map("source_entry_id") @db.Uuid
+
+  title    String
+  /// 'investigate' | 'mitigate' | 'repair' | 'detect' | 'prevent'.
+  kind     String
+  /// How someone can tell it is done.
+  endState String @default("") @map("end_state")
+  /// 'p1' | 'p2' | 'p3'.
+  priority String @default("p2")
+  /// 'open' | 'done' | 'dismissed'.
+  status   String @default("open")
+
+  ownerName String? @map("owner_name")
+  linkUrl   String? @map("link_url")
+
+  statusChangedAt DateTime? @map("status_changed_at") @db.Timestamptz(6)
+  /// The display name of the member who last changed the status.
+  statusChangedBy String?   @map("status_changed_by")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, sourceIncidentId, dedupeKey], map: "improvements_tenant_incident_dedupe_key")
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@map("improvements")
 }
 
 /// Feature 056/story #211 (epic #191 P0-2): the audited, revocable, standing
@@ -1508,19 +1833,19 @@ model OnCallEscalationApproval {
   tenantId String @map("tenant_id") @db.Uuid
 
   /// 'granted' | 'revoked'.
-  action String
+  action        String
   /// escalationPolicyVersionOf()'s output (libs/oncall/src/escalation-approval.ts)
   /// for the org's OWN stored escalation config (organizations.escalation_*)
   /// at the moment of this action — NEVER the PagerDuty-side policy content,
   /// which Landfall does not store or own (2026-08-19 spec clarification).
   policyVersion String @map("policy_version")
   /// The admin who took this action.
-  actorUserId String @map("actor_user_id") @db.Uuid
+  actorUserId   String @map("actor_user_id") @db.Uuid
   /// Resolved server-side against `User.displayName ?? User.email` at action
   /// time (never a raw email fallback silently assumed correct, and never
   /// trusted from the client) — mirrors IncidentsService.appendEvent's
   /// existing resolution.
-  actorName String @map("actor_name")
+  actorName     String @map("actor_name")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -1598,30 +1923,30 @@ model OutboxEvent {
 /// tenant data — only a public client id, a self-declared name, and redirect
 /// targets that were validated by `enforceSafeRegistration` before insert.
 model McpOAuthClient {
-  id        String   @id @default(uuid(7)) @db.Uuid
+  id                      String    @id @default(uuid(7)) @db.Uuid
   /// The public OAuth `client_id`.
-  clientId  String   @unique @map("client_id")
+  clientId                String    @unique @map("client_id")
   /// SELF-DECLARED BY THE CLIENT — attacker-controlled text. Sanitized and
   /// length-capped on write, and displayed on the consent screen as UNVERIFIED.
-  clientName String  @map("client_name")
+  clientName              String    @map("client_name")
   /// Validated by `enforceSafeRegistration`: https any host, http LOOPBACK ONLY
   /// (RFC 8252 §7.3 — required for desktop clients), or a reverse-DNS private
   /// scheme. Every other http host and every dangerous scheme is refused.
-  redirectUris String[] @map("redirect_uris")
+  redirectUris            String[]  @map("redirect_uris")
   /// Pinned to ['authorization_code','refresh_token'] — never client-supplied.
-  grantTypes   String[] @map("grant_types")
+  grantTypes              String[]  @map("grant_types")
   /// Pinned to ['code'].
-  responseTypes String[] @map("response_types")
+  responseTypes           String[]  @map("response_types")
   /// Pinned to 'none' — public clients only; a mobile app cannot hold a secret.
-  tokenEndpointAuthMethod String @map("token_endpoint_auth_method")
+  tokenEndpointAuthMethod String    @map("token_endpoint_auth_method")
   /// A subset of {mcp:read, mcp:ack}. The ceiling on what this client may ask for.
-  scopes    String[]
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  scopes                  String[]
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// Set when a grant is first issued to this client. NULL ⇒ never used, and
   /// therefore sweepable.
-  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+  lastUsedAt              DateTime? @map("last_used_at") @db.Timestamptz(6)
   /// Registration expiry. A client never used within 30 days is swept (FR-007).
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  expiresAt               DateTime  @map("expires_at") @db.Timestamptz(6)
 
   authorizationCodes McpAuthorizationCode[]
   grants             McpGrant[]
@@ -1634,27 +1959,27 @@ model McpOAuthClient {
 /// exchange. Lives for 60 seconds. The CODE ITSELF IS NEVER STORED — only its
 /// SHA-256 digest, so a database read cannot mint a token.
 model McpAuthorizationCode {
-  id         String   @id @default(uuid(7)) @db.Uuid
-  codeHash   String   @unique @map("code_hash")
-  clientId   String   @map("client_id")
+  id            String    @id @default(uuid(7)) @db.Uuid
+  codeHash      String    @unique @map("code_hash")
+  clientId      String    @map("client_id")
   /// The organization consented for.
-  tenantId   String   @map("tenant_id") @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
   /// The Landfall `User.id` of the human who consented.
-  userId     String   @map("user_id") @db.Uuid
-  redirectUri String  @map("redirect_uri")
+  userId        String    @map("user_id") @db.Uuid
+  redirectUri   String    @map("redirect_uri")
   /// PKCE S256 challenge; validated by the SDK's token handler.
-  codeChallenge String @map("code_challenge")
+  codeChallenge String    @map("code_challenge")
   /// The RFC 8707 resource URL the resulting grant is pinned to.
-  resource   String
+  resource      String
   /// Set only for an incident-scoped connection.
-  incidentId String?  @map("incident_id") @db.Uuid
+  incidentId    String?   @map("incident_id") @db.Uuid
   /// Exactly what the human ticked.
-  scopes     String[]
-  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  scopes        String[]
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
   /// Single use, enforced by a conditional update on `consumed_at IS NULL`, so
   /// two concurrent exchanges cannot both succeed.
-  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  consumedAt    DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
 
@@ -1666,30 +1991,30 @@ model McpAuthorizationCode {
 /// assistants" in the UI, and THE UNIT OF REVOCATION.
 model McpGrant {
   /// Stamped into every access token as `gid`.
-  id         String   @id @default(uuid(7)) @db.Uuid
-  clientId   String   @map("client_id")
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  clientId            String    @map("client_id")
   /// THE ORGANIZATION THIS CONNECTION MAY READ. Never widened after issue, and
   /// re-checked against the organization resolved from the request path on
   /// every request.
-  tenantId   String   @map("tenant_id") @db.Uuid
-  userId     String   @map("user_id") @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
   /// Non-null ⇒ this connection may read that ONE incident only (FR-033).
-  incidentId String?  @map("incident_id") @db.Uuid
+  incidentId          String?   @map("incident_id") @db.Uuid
   /// The resource URL; every request's path must match it.
-  resource   String
-  scopes     String[]
+  resource            String
+  scopes              String[]
   /// SHA-256 of the CURRENT refresh token, rotated on every use.
-  refreshTokenHash String? @map("refresh_token_hash")
+  refreshTokenHash    String?   @map("refresh_token_hash")
   /// The immediately-prior hash, kept for REUSE DETECTION: presenting it means
   /// the token was replayed after rotation, which revokes the whole grant.
-  previousRefreshHash String? @map("previous_refresh_hash")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+  previousRefreshHash String?   @map("previous_refresh_hash")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt          DateTime? @map("last_used_at") @db.Timestamptz(6)
   /// Sliding, from last use.
-  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
   /// Non-null ⇒ every token descended from this grant is dead. Checked on every
   /// request, so revocation is effective in seconds (SC-012 allows 5 minutes).
-  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(6)
 
   client       McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
   organization Organization   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -1715,20 +2040,20 @@ model McpGrant {
 /// incident-resolve listener (`IncidentResolveRevocationListener`) that sets
 /// `revokedAt` is defense-in-depth, not the primary enforcement.
 model SignalsProxyGrant {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  tenantId       String    @map("tenant_id") @db.Uuid
-  incidentId     String    @map("incident_id") @db.Uuid
+  id              String    @id @default(uuid(7)) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  incidentId      String    @map("incident_id") @db.Uuid
   /// The verified session subject that authorized this grant (a Landfall user
   /// id, or a `guest:` pseudo-id — though guests never actually get a row,
   /// see the minting note above).
-  humanActorId   String    @map("human_actor_id")
+  humanActorId    String    @map("human_actor_id")
   /// Server-issued at `join` via `randomUUID()` — never client-supplied.
-  agentInstanceId String   @map("agent_instance_id") @db.Uuid
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  agentInstanceId String    @map("agent_instance_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// Set by: (a) the matching `leave` call, (b) the incident-resolve
   /// listener (defense-in-depth), (c) never read as sole proof of liveness —
   /// see the model doc comment.
-  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -1752,7 +2077,7 @@ model ArchitectureSource {
   id       String @id @default(uuid(7)) @db.Uuid
   tenantId String @map("tenant_id") @db.Uuid
 
-  /// 'upload' | 'derived' (M8). Exactly one of the two field groups below is
+  /// 'upload' | 'derived' (M8) | 'incident' (20261002). Exactly one of the field groups below is
   /// populated, enforced at the service layer (data-model.md §1's validation note).
   origin String
 
@@ -1762,12 +2087,12 @@ model ArchitectureSource {
   // --- origin: 'upload' only ---
   /// Display only — sanitized, never used to derive the storage key or as a
   /// matching identity (`supersedesSourceId` is the identity mechanism, M9).
-  filename    String?
-  contentType String? @map("content_type")
+  filename           String?
+  contentType        String? @map("content_type")
   /// tenants/{tenantId}/architecture/{id}/{sha256}{ext} — the RAW original bytes.
-  objectKey   String? @map("object_key")
-  sha256      String?
-  sizeBytes   Int?    @map("size_bytes")
+  objectKey          String? @map("object_key")
+  sha256             String?
+  sizeBytes          Int?    @map("size_bytes")
   /// Self-FK: set when the uploader explicitly states this upload replaces an
   /// earlier one (data-model.md §7b — never inferred from filename/timing).
   supersedesSourceId String? @map("supersedes_source_id") @db.Uuid
@@ -1777,6 +2102,11 @@ model ArchitectureSource {
   // --- origin: 'derived' only (M8) ---
   connectionId  String? @map("connection_id")
   integrationId String? @map("integration_id")
+
+  // --- origin: 'incident' only (specs/20261002-second-brain-learning-cycle, migration 0070) ---
+  /// The incident whose learning pass this source stands for. One row per
+  /// incident; `redactedSummary` carries its label.
+  incidentId      String? @map("incident_id") @db.Uuid
   /// Human-readable label for a derived connection, playing redactedText's
   /// "what a reader sees" role for this origin (data-model.md §1).
   redactedSummary String? @map("redacted_summary")
@@ -1796,10 +2126,42 @@ model ArchitectureSource {
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  /// Only an origin 'incident' row sets `incidentId`; NULLs never collide.
+  @@unique([tenantId, incidentId])
   @@index([tenantId])
   @@index([tenantId, status])
   @@index([tenantId, sha256])
   @@map("architecture_sources")
+}
+
+/// specs/20261002-second-brain-learning-cycle (migration 0070): why a resource
+/// or a dependency is believed. One admitted finding of one incident, quoted
+/// by the host, with the reasoning that tied it to the target. Append-only;
+/// written for a human-corrected target too (it sits beside the row and
+/// changes nothing on it). Target and incident ids are soft references.
+model ArchitectureEvidence {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// 'element' | 'relationship'.
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id") @db.Uuid
+  incidentId String   @map("incident_id") @db.Uuid
+  /// The finding's seq on that incident's timeline.
+  seq        Int
+  quote      String
+  reasoning  String   @default("")
+  sourceId   String?  @map("source_id") @db.Uuid
+  /// When the finding was stated.
+  at         DateTime @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, targetType, targetId, incidentId, seq], map: "architecture_evidence_tenant_target_incident_seq_key")
+  @@index([tenantId])
+  @@map("architecture_evidence")
 }
 
 /// specs/20260825-architecture-map — append-only source of truth (data-model.md §2),
@@ -1851,13 +2213,13 @@ model ArchitectureElement {
   /// 'service' | 'component' | 'data_store' | 'external_dependency' — the
   /// CANONICAL, closed vocabulary (M8 — the sibling auto-mapping feature's own
   /// richer categorization maps onto this + externalKind, never a wider enum).
-  elementType String @map("element_type")
+  elementType  String  @map("element_type")
   /// 'managed' | 'saas', meaningful only when elementType = 'external_dependency' (M8).
   externalKind String? @map("external_kind")
   /// Normalized matching identity (FR-015) — a normalized name for an uploaded
   /// document's candidates, or the sibling feature's own collision-safe
   /// subjectKey verbatim for a derived one (M8).
-  elementKey  String @map("element_key")
+  elementKey   String  @map("element_key")
 
   title   String
   summary String @default("")
@@ -1867,12 +2229,12 @@ model ArchitectureElement {
   confidence String
   /// 'active' | 'conflicted' | 'deleted'. 'conflicted' changes ONLY this field
   /// (S5) — content fields stay unchanged until the conflict is resolved.
-  status   String @default("active")
-  revision Int    @default(1)
+  status     String @default("active")
+  revision   Int    @default(1)
 
   /// Denormalized "which sources attest to this" (FR-008) — a SET, deduplicated
   /// on append; authoritative list is the event log.
-  sourceIds String[] @map("source_ids")
+  sourceIds      String[] @map("source_ids")
   /// The createdAt of the most recent event that touched this row (FR-016).
   /// markNotObserved (M8) never bumps this.
   lastObservedAt DateTime @map("last_observed_at") @db.Timestamptz(6)
@@ -1893,12 +2255,12 @@ model ArchitectureElement {
   /// org_memory_entries.tags is itself never queried via SQL either.
   embedding Unsupported("vector(1024)")?
 
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization          Organization               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   outgoingRelationships ArchitectureRelationship[] @relation("ArchitectureRelationshipFrom")
   incomingRelationships ArchitectureRelationship[] @relation("ArchitectureRelationshipTo")
   /// specs/20260825-vendor-status-watch: matches recorded against this element (when
   /// elementType = 'external_dependency').
-  vendorStatusMatches VendorStatusMatch[]
+  vendorStatusMatches   VendorStatusMatch[]
 
   @@index([tenantId])
   @@index([tenantId, elementType, elementKey])
@@ -1919,7 +2281,7 @@ model ArchitectureRelationship {
 
   /// 'depends_on' (underscore) — the ONE canonical v1 value (M8: the sibling
   /// auto-mapping feature's own draft used 'depends-on', hyphenated; corrected).
-  relationshipType String @map("relationship_type") @default("depends_on")
+  relationshipType String @default("depends_on") @map("relationship_type")
   /// {fromElementId}::{relationshipType}::{toElementId} — computed from
   /// RESOLVED element ids, never client input.
   relationshipKey  String @map("relationship_key")
@@ -1941,9 +2303,9 @@ model ArchitectureRelationship {
   /// M1 — see ArchitectureElement.embedding's doc comment; identical rationale.
   embedding Unsupported("vector(1024)")?
 
-  organization Organization         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  fromElement  ArchitectureElement  @relation("ArchitectureRelationshipFrom", fields: [fromElementId], references: [id], onDelete: Cascade)
-  toElement    ArchitectureElement  @relation("ArchitectureRelationshipTo", fields: [toElementId], references: [id], onDelete: Cascade)
+  organization Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fromElement  ArchitectureElement @relation("ArchitectureRelationshipFrom", fields: [fromElementId], references: [id], onDelete: Cascade)
+  toElement    ArchitectureElement @relation("ArchitectureRelationshipTo", fields: [toElementId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, relationshipKey])
   @@index([tenantId])
@@ -1966,10 +2328,10 @@ model ArchitectureConflict {
 
   /// Content fields only (title/summary/confidence/elementType/externalKind) —
   /// never `status` (S5).
-  existingSnapshot Json @map("existing_snapshot")
+  existingSnapshot Json   @map("existing_snapshot")
   /// { absent: true } for the "disappeared from a superseding revision" case
   /// (data-model.md §7d, M9), otherwise the candidate's content.
-  incomingSnapshot Json @map("incoming_snapshot")
+  incomingSnapshot Json   @map("incoming_snapshot")
   incomingSourceId String @map("incoming_source_id") @db.Uuid
 
   /// 'open' | 'resolved' | 'dismissed'.
@@ -1992,30 +2354,30 @@ model ArchitectureConflict {
 /// status-feed content, identical for every reader regardless of tenant. One row per (provider,
 /// providerAdvisoryId), shared across every tenant watching that provider.
 model VendorAdvisory {
-  id                 String   @id @default(uuid(7)) @db.Uuid
+  id                 String    @id @default(uuid(7)) @db.Uuid
   /// One of VENDOR_STATUS_PROVIDERS (@landfall/contracts) — code-level vocabulary, no FK.
   provider           String
   /// The vendor's own incident id (Statuspage.io `incidents[].id`).
-  providerAdvisoryId String   @map("provider_advisory_id")
+  providerAdvisoryId String    @map("provider_advisory_id")
   title              String
   /// Vendor's own scale verbatim: 'critical' | 'major' | 'minor' | 'none'.
   impact             String
   /// Vendor's own status verbatim: 'investigating' | 'identified' | 'monitoring' | 'resolved'.
-  providerStatus     String   @map("provider_status")
+  providerStatus     String    @map("provider_status")
   /// [{id, name, status}], verbatim from the advisory's own components[].
-  affectedComponents Json     @default("[]") @map("affected_components")
+  affectedComponents Json      @default("[]") @map("affected_components")
   /// The advisory's own shortlink.
-  url                String   @default("")
+  url                String    @default("")
   /// Provider's `created_at`.
-  publishedAt        DateTime @map("published_at") @db.Timestamptz(6)
+  publishedAt        DateTime  @map("published_at") @db.Timestamptz(6)
   /// Provider's own `updated_at` — used to detect a new update on re-poll (M3's deliveryId).
-  providerUpdatedAt  DateTime @map("provider_updated_at") @db.Timestamptz(6)
+  providerUpdatedAt  DateTime  @map("provider_updated_at") @db.Timestamptz(6)
   /// Provider's `resolved_at`, null while open.
   resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(6)
   /// The full incident object, verbatim (constitution v2.2.0: raw on the wire).
-  rawPayload         Json     @map("raw_payload")
+  rawPayload         Json      @map("raw_payload")
   /// When Landfall's own poll read this.
-  fetchedAt          DateTime @map("fetched_at") @db.Timestamptz(6)
+  fetchedAt          DateTime  @map("fetched_at") @db.Timestamptz(6)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2032,13 +2394,13 @@ model VendorAdvisory {
 /// blind" tracking. One row per provider, upserted every poll cycle for every provider attempted
 /// (whether or not any tenant currently watches it).
 model VendorProviderHealth {
-  provider             String    @id
-  lastSuccessAt        DateTime? @map("last_success_at") @db.Timestamptz(6)
-  lastAttemptAt        DateTime  @map("last_attempt_at") @db.Timestamptz(6)
-  consecutiveFailures  Int       @default(0) @map("consecutive_failures")
-  lastError            String?   @map("last_error")
+  provider            String    @id
+  lastSuccessAt       DateTime? @map("last_success_at") @db.Timestamptz(6)
+  lastAttemptAt       DateTime  @map("last_attempt_at") @db.Timestamptz(6)
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  lastError           String?   @map("last_error")
   /// Set when consecutiveFailures first crosses 3 (~15 min); cleared on recovery.
-  blindSince           DateTime? @map("blind_since") @db.Timestamptz(6)
+  blindSince          DateTime? @map("blind_since") @db.Timestamptz(6)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2053,17 +2415,17 @@ model VendorWatchSubscription {
   tenantId String @map("tenant_id") @db.Uuid
 
   /// One of VENDOR_STATUS_PROVIDERS.
-  provider String
+  provider          String
   /// 'notify' | 'auto-incident'. FR-011's "notify" default is enforced at the API layer, never a
   /// DB default — a row is never silently written without an explicit choice.
-  responseLevel String  @map("response_level")
+  responseLevel     String   @map("response_level")
   /// One of the advisory `impact` values; meaningful only when responseLevel = 'auto-incident'.
-  severityThreshold String? @map("severity_threshold")
+  severityThreshold String?  @map("severity_threshold")
   /// Disable without deleting (audit trail parity with SourceInstall).
-  enabled  Boolean @default(true)
+  enabled           Boolean  @default(true)
   /// User sub of the admin who last changed this.
-  changedBy String   @map("changed_by")
-  changedAt DateTime @map("changed_at") @db.Timestamptz(6)
+  changedBy         String   @map("changed_by")
+  changedAt         DateTime @map("changed_at") @db.Timestamptz(6)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2081,32 +2443,32 @@ model VendorStatusMatch {
   id       String @id @default(uuid(7)) @db.Uuid
   tenantId String @map("tenant_id") @db.Uuid
 
-  advisoryId             String @map("advisory_id") @db.Uuid
-  architectureElementId  String @map("architecture_element_id") @db.Uuid
+  advisoryId            String @map("advisory_id") @db.Uuid
+  architectureElementId String @map("architecture_element_id") @db.Uuid
   /// MemoryConfidence value copied from the element at match time (FR-006) — a later human
   /// correction to the element shouldn't rewrite history here.
-  elementConfidence String @map("element_confidence")
+  elementConfidence     String @map("element_confidence")
   /// e.g. "advisory component 'CDN/Cache' matched alias 'cdn' against element.title 'Cloudflare
   /// CDN'" (FR-009).
-  matchReasoning String @map("match_reasoning")
+  matchReasoning        String @map("match_reasoning")
   /// Copied from the subscription at match time.
-  responseLevel  String @map("response_level")
+  responseLevel         String @map("response_level")
   /// 'notified' | 'incident-opened' | 'incident-attached' | 'incident-enriched' (v2, deferred,
   /// S4) | 'ignored-recovery-no-open-match'.
-  outcome String
+  outcome               String
 
   /// Set when outcome opens/attaches/enriches an incident. No FK — incidents already tolerate a
   /// soft reference via externalRef the way every other trigger source does.
-  incidentId String? @map("incident_id") @db.Uuid
+  incidentId               String? @map("incident_id") @db.Uuid
   /// Set once a 'notified' match's "Declare incident" action is taken.
   notifiedDeclaredByUserId String? @map("notified_declared_by_user_id") @db.Uuid
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization        Organization       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  advisory             VendorAdvisory     @relation(fields: [advisoryId], references: [id], onDelete: Restrict)
-  architectureElement  ArchitectureElement @relation(fields: [architectureElementId], references: [id], onDelete: Cascade)
+  organization        Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  advisory            VendorAdvisory      @relation(fields: [advisoryId], references: [id], onDelete: Restrict)
+  architectureElement ArchitectureElement @relation(fields: [architectureElementId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, advisoryId, architectureElementId])
   @@index([tenantId])
@@ -2127,16 +2489,16 @@ model MaintenanceWindow {
   enabled Boolean @default(true)
 
   /// 'one_off' | 'recurring'.
-  recurrenceKind String @map("recurrence_kind")
+  recurrenceKind           String    @map("recurrence_kind")
   /// Set iff recurrenceKind = 'one_off'. Must be > oneOffStartAt (FR-011).
-  oneOffStartAt  DateTime? @map("one_off_start_at") @db.Timestamptz(6)
-  oneOffEndAt    DateTime? @map("one_off_end_at") @db.Timestamptz(6)
+  oneOffStartAt            DateTime? @map("one_off_start_at") @db.Timestamptz(6)
+  oneOffEndAt              DateTime? @map("one_off_end_at") @db.Timestamptz(6)
   /// Set iff recurrenceKind = 'recurring'. 0 (Sun) - 6 (Sat), UTC.
-  recurringDaysOfWeekUtc  Int[]    @default([]) @map("recurring_days_of_week_utc")
+  recurringDaysOfWeekUtc   Int[]     @default([]) @map("recurring_days_of_week_utc")
   /// Minutes since UTC midnight (0-1439).
-  recurringStartMinuteUtc Int?     @map("recurring_start_minute_utc")
+  recurringStartMinuteUtc  Int?      @map("recurring_start_minute_utc")
   /// 1-1440. A window may cross UTC midnight — the evaluator handles this (window-schedule.ts).
-  recurringDurationMinutes Int?    @map("recurring_duration_minutes")
+  recurringDurationMinutes Int?      @map("recurring_duration_minutes")
 
   /// Matches NormalizedTrigger.source verbatim when set (e.g. 'datadog', 'pagerduty').
   scopeSource    String? @map("scope_source")
@@ -2170,7 +2532,7 @@ model Heartbeat {
   /// MUST be > 0 (FR-012).
   expectedIntervalSeconds Int @map("expected_interval_seconds")
   /// MUST be >= 0 (FR-012). Additional tolerance before the sweep considers this silent.
-  graceSeconds Int @map("grace_seconds")
+  graceSeconds            Int @map("grace_seconds")
 
   /// NULL until the first successful ping.
   lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(6)
@@ -2202,10 +2564,10 @@ model SuppressedTrigger {
   matchedWindowIds String[] @default([]) @map("matched_window_ids")
 
   source     String
-  entityKind String @map("entity_kind")
-  entityId   String @map("entity_id")
+  entityKind String   @map("entity_kind")
+  entityId   String   @map("entity_id")
   /// What the delivery said, for later human review.
-  rawSummary String @default("") @map("raw_summary")
+  rawSummary String   @default("") @map("raw_summary")
   /// When the provider says this happened.
   occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
   /// When Landfall recorded the suppression (may differ slightly from occurredAt).
@@ -2217,4 +2579,54 @@ model SuppressedTrigger {
   @@index([tenantId])
   @@index([tenantId, occurredAt(sort: Desc)])
   @@map("suppressed_triggers")
+}
+
+/// specs/20261002-124029-practice-rooms (Demo sandbox, code name `practice`). Tenant-scoped,
+/// RLS. One team's play of one catalog scenario: its sandbox (a LocalStack account id and a
+/// bucket), the room it opened, the engine's whole state, and how it ended. Operational state
+/// only: what happened in the room stays on the incident's timeline. At most one row per
+/// tenant is `preparing` or `running` (a partial unique index in migration 0069, which Prisma
+/// cannot express; the service also checks before it inserts).
+model PracticeRun {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// A key from the scenario catalog (`@landfall/simulation` `practice.CATALOG`).
+  scenarioKey String  @map("scenario_key")
+  /// 'preparing' | 'running' | 'ended' | 'failed'.
+  state       String  @default("preparing")
+  /// A short plain reason, set only when `state` is 'failed'.
+  failure     String?
+
+  /// The room. NULL while preparing, and for a run that failed before its room opened.
+  incidentId String? @map("incident_id") @db.Uuid
+
+  /// The run's LocalStack account id: twelve digits, used as the sandbox access key.
+  sandboxAccountId String @map("sandbox_account_id")
+  /// The run's own config bucket (S3 names are global on the sandbox).
+  bucket           String
+  /// The room-scoped AWS connection (`integration_configs.connection_id`) this run created.
+  connectionId     String @map("connection_id")
+
+  /// The scenario's serializable state, handed back to it on every tick. NULL until prepared.
+  engineState Json? @map("engine_state")
+  /// How many of the scenario's hints the team has opened, in order.
+  hintsOpened Int   @default(0) @map("hints_opened")
+
+  startedBy      String    @map("started_by") @db.Uuid
+  startedAt      DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  /// The last time the sandbox changed or somebody did something in the room.
+  lastActivityAt DateTime  @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+  solvedAt       DateTime? @map("solved_at") @db.Timestamptz(6)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
+  /// 'member' | 'idle' | 'age' | 'disabled' | 'failed'.
+  endReason      String?   @map("end_reason")
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, state])
+  @@index([tenantId, incidentId])
+  @@map("practice_runs")
 }

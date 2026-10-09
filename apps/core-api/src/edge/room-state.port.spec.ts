@@ -31,6 +31,8 @@ function fakeDriver(overrides: Partial<ContextDriver> = {}): ContextDriver {
 function makeService(
   driver: ContextDriver,
   incidents: Partial<{ resolveTenantId: (slug: string) => Promise<string> }> = {},
+  instructions: Partial<{ current: (tenantId: string) => Promise<unknown> }> = {},
+  room: { gateEnabled?: boolean; agents?: Record<string, ActorRef> } = {},
 ): RoomStateService {
   const config = {
     redisUrl: 'redis://localhost:6379',
@@ -42,16 +44,27 @@ function makeService(
   const gate = {
     effectiveGate: jest.fn(async () => ({
       policy: 'observed-corroboration',
-      gateEnabled: false,
+      gateEnabled: room.gateEnabled ?? false,
       gateEnabledAt: null,
     })),
   } as never;
-  const edge = {} as never;
+  // An agent read resolves its instance to an actor through the edge service;
+  // `room.agents` stands in for that lookup, keyed by instance id.
+  const edge = {
+    resolveAgentActor: async (_slug: string, _incidentId: string, _human: string, instance: string) => {
+      const actor = room.agents?.[instance];
+      if (!actor) throw new Error(`unknown agent instance ${instance}`);
+      return actor;
+    },
+  } as never;
   // Main-Context Governance: the pull recorder and the joined-human roster are
   // constructor dependencies now; neither is exercised by what this file tests.
   const pulls = { record: jest.fn(async () => ({ recorded: false })) } as never;
   const joinedHumans = { foldRoster: () => ({ members: [], denominator: [], asOfMs: 0 }) } as never;
-  return new RoomStateService(config, incidentsSvc, gate, driver, edge, pulls, joinedHumans);
+  // specs/20260921-101054-war-room-chat-context (FR-025): the instructions
+  // document rides the frame; `instructions.current` is overridable per test.
+  const instructionsSvc = { current: instructions.current ?? (async () => ({ version: 0, body: '', componentSections: {} })) } as never;
+  return new RoomStateService(config, incidentsSvc, gate, driver, edge, pulls, joinedHumans, instructionsSvc);
 }
 
 describe('RoomStateService.listPresence — staleness classification (research.md R4)', () => {
@@ -149,6 +162,77 @@ describe('RoomStateService.readFrame — version/asOfSeq mapping (research.md R1
   });
 });
 
+describe('RoomStateService.readFrame — the instructions document (20260921-101054, FR-025)', () => {
+  const baseEvents = (extra: DriverEvent[] = []): DriverEvent[] => [
+    { seq: 0, type: 'incident.triggered', occurredAt: new Date().toISOString(), payload: { title: 'x' } },
+    ...extra,
+  ];
+  const doc = {
+    version: 3,
+    body: 'Check the CDN first.',
+    componentSections: { 'el-api': 'Team Blue owns the API.', 'el-db': 'Never restart the DB.' },
+  };
+
+  it('is absent while no version was ever saved', async () => {
+    const driver = fakeDriver({ read: jest.fn(async () => baseEvents()) });
+    const svc = makeService(driver);
+    const frame = await svc.readFrame('acme', 'inc-1');
+    expect(frame.instructions).toBeUndefined();
+  });
+
+  it('carries the body and only the sections of PINNED components', async () => {
+    const pinned: DriverEvent = {
+      seq: 1,
+      type: 'context.attached',
+      actorType: 'human',
+      actorId: 'h1',
+      occurredAt: new Date().toISOString(),
+      payload: { kind: 'component', ref: { elementId: 'el-db' }, label: 'DB' },
+    } as DriverEvent;
+    const driver = fakeDriver({ read: jest.fn(async () => baseEvents([pinned])) });
+    const current = jest.fn(async () => doc);
+    const svc = makeService(driver, {}, { current });
+    const frame = await svc.readFrame('acme', 'inc-1');
+    expect(current).toHaveBeenCalledWith('tenant-1');
+    expect(frame.instructions).toEqual({
+      version: 3,
+      body: 'Check the CDN first.',
+      componentSections: { 'el-db': 'Never restart the DB.' },
+    });
+  });
+
+  it('drops a section again once its component is detached', async () => {
+    const attached: DriverEvent = {
+      seq: 1,
+      type: 'context.attached',
+      actorType: 'human',
+      actorId: 'h1',
+      occurredAt: new Date().toISOString(),
+      payload: { kind: 'component', ref: { elementId: 'el-db' }, label: 'DB' },
+    } as DriverEvent;
+    const detached: DriverEvent = {
+      seq: 2,
+      type: 'context.detached',
+      actorType: 'human',
+      actorId: 'h1',
+      occurredAt: new Date().toISOString(),
+      payload: { attachedSeq: 1 },
+    } as DriverEvent;
+    const driver = fakeDriver({ read: jest.fn(async () => baseEvents([attached, detached])) });
+    const svc = makeService(driver, {}, { current: async () => doc });
+    const frame = await svc.readFrame('acme', 'inc-1');
+    expect(frame.instructions).toEqual({ version: 3, body: 'Check the CDN first.', componentSections: {} });
+  });
+
+  it('a failing instructions read costs the block, never the frame', async () => {
+    const driver = fakeDriver({ read: jest.fn(async () => baseEvents()) });
+    const svc = makeService(driver, {}, { current: async () => { throw new Error('db down'); } });
+    const frame = await svc.readFrame('acme', 'inc-1');
+    expect(frame.asOfSeq).toBe(0);
+    expect(frame.instructions).toBeUndefined();
+  });
+});
+
 // 2026-09-13: search reaches inside a shared text file.
 import { searchSnippet } from './room-state.port';
 import type { FrameEvent } from '@landfall/context-frame';
@@ -195,5 +279,130 @@ describe('searchSnippet — what a query matches and what the hit shows', () => 
     expect(searchSnippet(image, 'graph.png')).toBe('graph.png');
     expect(searchSnippet(image, 'stampeded')).toBeNull();
     expect(searchSnippet(file, 'summary.md')!.startsWith('bob-summary.md: ')).toBe(true);
+  });
+});
+
+describe('RoomStateService.readDelta — a ❌ and a resolve note reach get_updates (2026-09-29)', () => {
+  const finding: DriverEvent = {
+    seq: 2,
+    type: 'edge.finding',
+    actorType: 'human',
+    actorId: 'u-dana',
+    payload: { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Dana', text: 'origin pool unhealthy on 3 hosts' },
+  };
+  const ruledOut = (seq: number, targetSeq: number): DriverEvent => ({
+    seq,
+    type: 'chat.reaction',
+    actorType: 'human',
+    actorId: 'u-maya',
+    payload: { targetSeq, kind: 'ruled_out', displayName: 'Maya' },
+  });
+
+  it('names a ruled-out finding that is older than the cursor, and carries the resolve note', async () => {
+    const events: DriverEvent[] = [
+      finding,
+      ruledOut(10, 2),
+      {
+        seq: 11,
+        type: 'status.changed',
+        actorType: 'human',
+        actorId: 'u-dana',
+        payload: { status: 'resolved', note: 'rolled back the origin deploy', displayName: 'Dana' },
+      },
+    ];
+    const svc = makeService(fakeDriver({ read: jest.fn(async () => events) }));
+    const delta = await svc.readDelta('acme', 'inc-1', 'u-ravi', undefined, 9);
+    expect(delta.items.map((i) => [i.seq, i.by, i.summary])).toEqual([
+      [10, 'Maya', 'Maya ruled out: origin pool unhealthy on 3 hosts'],
+      [11, 'Dana', 'resolved: rolled back the origin deploy'],
+    ]);
+  });
+
+  it('never names a withdrawn claim, even though the gate-off timeline still carries its row', async () => {
+    const events: DriverEvent[] = [
+      {
+        seq: 3,
+        type: 'claim.staged',
+        payload: { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Dana', kind: 'agent', claimClass: 'causal', statement: 'withdrawn words', provenance: [], contradicts: [] },
+      },
+      { seq: 4, type: 'claim.withdrawn', payload: { claimSeq: 3, humanActorId: 'u-dana', agentInstanceId: 'ag-dana', kind: 'agent' } },
+      ruledOut(10, 3),
+    ];
+    const svc = makeService(fakeDriver({ read: jest.fn(async () => events) }));
+    const delta = await svc.readDelta('acme', 'inc-1', 'u-ravi', undefined, 9);
+    expect(delta.items).toEqual([]);
+    expect(delta.routineCount).toBe(1);
+  });
+});
+
+describe('RoomStateService — get_brief and get_updates agree on a ❌, through the real visibility filter (2026-09-29)', () => {
+  const raviAgent: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: 'ag-ravi', displayName: 'Ravi', edgeAgentLabel: 'Codex', kind: 'agent' };
+  const danaAgent: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Dana', edgeAgentLabel: 'Claude Code', kind: 'agent' };
+  const agents = { 'ag-ravi': raviAgent, 'ag-dana': danaAgent };
+  const ruledOut = (seq: number, targetSeq: number): DriverEvent => ({
+    seq,
+    type: 'chat.reaction',
+    actorType: 'human',
+    actorId: 'u-lee',
+    payload: { targetSeq, kind: 'ruled_out', displayName: 'Lee' },
+  });
+  const stagedCiting = (seq: number, sourceType: string, sourceSeq: number, author: Record<string, unknown>): DriverEvent => ({
+    seq,
+    type: 'claim.staged',
+    payload: { ...author, claimClass: 'causal', statement: 'the claim that was taken back', provenance: [{ sourceType, sourceSeq, quote: 'x' }], contradicts: [] },
+  });
+  const withdrawn = (seq: number, claimSeq: number, author: Record<string, unknown>): DriverEvent => ({
+    seq,
+    type: 'claim.withdrawn',
+    payload: { claimSeq, ...author },
+  });
+  const maya = { humanActorId: 'u-maya', agentInstanceId: '', displayName: 'Maya', kind: 'member' };
+  const dana = { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Dana', kind: 'agent' };
+
+  async function bothSurfaces(events: DriverEvent[], agentInstanceId: string, humanActorId: string) {
+    const svc = makeService(fakeDriver({ read: jest.fn(async () => events) }), {}, {}, { gateEnabled: true, agents });
+    const frame = await svc.readFrame('acme', 'inc-1', humanActorId, agentInstanceId);
+    const delta = await svc.readDelta('acme', 'inc-1', humanActorId, agentInstanceId, 2);
+    return {
+      disproved: frame.brief.disproved.map((i) => [i.seq, i.statement, i.by]),
+      named: delta.items.filter((i) => i.type === 'chat.reaction').map((i) => i.summary),
+      frameText: JSON.stringify(frame.brief),
+    };
+  }
+
+  it('a Beacon hypothesis cited by a withdrawn claim: both surfaces say Lee ruled it out', async () => {
+    const events: DriverEvent[] = [
+      { seq: 0, type: 'agent.hypothesis.raised', actorType: 'system', actorId: 'diagnosis-agent', payload: { statement: 'DB connection pool exhausted' } },
+      stagedCiting(1, 'hypothesis', 0, maya),
+      withdrawn(2, 1, maya),
+      ruledOut(3, 0),
+    ];
+    const seen = await bothSurfaces(events, 'ag-ravi', 'u-ravi');
+    expect(seen.disproved).toEqual([[0, 'DB connection pool exhausted', 'Lee']]);
+    expect(seen.named).toEqual(['Lee ruled out: DB connection pool exhausted']);
+    expect(seen.frameText).not.toContain('taken back');
+  });
+
+  it('a gated finding whose claim was withdrawn: neither surface names it to another agent, both do to its author', async () => {
+    const events: DriverEvent[] = [
+      {
+        seq: 0,
+        type: 'edge.finding',
+        actorType: 'human',
+        actorId: 'u-dana',
+        payload: { humanActorId: 'u-dana', agentInstanceId: 'ag-dana', displayName: 'Dana', text: 'probe result on host 7', gated: true },
+      },
+      stagedCiting(1, 'finding', 0, dana),
+      withdrawn(2, 1, dana),
+      ruledOut(3, 0),
+    ];
+    const other = await bothSurfaces(events, 'ag-ravi', 'u-ravi');
+    expect(other.disproved).toEqual([]);
+    expect(other.named).toEqual([]);
+    expect(other.frameText).not.toContain('probe result');
+
+    const author = await bothSurfaces(events, 'ag-dana', 'u-dana');
+    expect(author.disproved).toEqual([[0, 'probe result on host 7', 'Lee']]);
+    expect(author.named).toEqual(['Lee ruled out: probe result on host 7']);
   });
 });

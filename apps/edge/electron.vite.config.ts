@@ -19,7 +19,7 @@
 // quit or crash without touching the daemon's capture, mirror, control-plane
 // connection or any live ACP pipe (FR-040, SC-012, asserted by T026).
 //
-// All six entries now exist and `build` passes — it just isn't run in CI
+// All eight entries now exist and `build` passes — it just isn't run in CI
 // (`lint`, `typecheck` and `test` are, per T007), since `package:mac` is the
 // only target that would consume `build`'s output for real, and that's
 // tag-triggered-only per `release-edge.yml`'s macOS-runner-cost guardrail.
@@ -32,6 +32,23 @@ const r = (...segments: string[]) => resolve(__dirname, ...segments);
 
 export default defineConfig({
   main: {
+    // The same transitive-resolution problem the renderer's aliases solve
+    // (below), now on the daemon side (specs/20260914-090029-edge-desktop-
+    // parity, T039): `daemon/attention.ts` imports `@landfall/vetting`, whose
+    // `summary.ts` imports `@landfall/edge-consolidation`, which pnpm never
+    // links into libs/vetting/node_modules — so Rollup fails to resolve it
+    // from THAT file even though apps/edge itself depends on it. Each hop
+    // gets an explicit alias, anchored so only the bare specifier matches.
+    resolve: {
+      alias: [
+        { find: /^@landfall\/edge-consolidation$/, replacement: r('../../libs/edge-consolidation/src/index.ts') },
+        { find: /^@landfall\/vetting$/, replacement: r('../../libs/vetting/src/index.ts') },
+        { find: /^@landfall\/contracts$/, replacement: r('../../libs/contracts/src/index.ts') },
+        { find: /^@landfall\/widget-catalog$/, replacement: r('../../libs/widget-catalog/src/index.ts') },
+        { find: /^@landfall\/context-frame$/, replacement: r('../../libs/context-frame/src/index.ts') },
+        { find: /^@landfall\/edge-redaction$/, replacement: r('../../libs/edge-redaction/src/index.ts') },
+      ],
+    },
     build: {
       outDir: 'dist/main',
       lib: {
@@ -97,6 +114,15 @@ export default defineConfig({
           // Resources/ by electron-builder.yml beside acp-agent.js so the
           // `landfall-edge` shim (build/landfall-edge.sh) can address both.
           'mcp-serve': r('src/mcp-serve/main.ts'),
+          // `daemon/harness/buzz-host.ts` — an EIGHTH entry
+          // (specs/20260914-090029-edge-desktop-parity, T009). `discover.ts`
+          // reaches it through a lazy `require('./buzz-host')` to avoid an
+          // import cycle, and a lazy require is invisible to the bundler: the
+          // packaged daemon logged `Cannot find module './buzz-host'` on every
+          // hosts poll, so the Buzz tile never rendered on a real install
+          // (review finding 02, 2026-09-14). A named entry makes the chunk
+          // exist under the name the require asks for.
+          'buzz-host': r('src/daemon/harness/buzz-host.ts'),
         },
       },
       rollupOptions: {
@@ -131,8 +157,33 @@ export default defineConfig({
           '@landfall/edge-redaction',
           '@landfall/vetting',
           '@landfall/context-frame',
+          // T093: bundled for the same reason; only ever required inside
+          // `startUpdater`, which only a signed build reaches.
+          'electron-updater',
+          // T094 (found live 2026-09-14): the three runtime packages the
+          // entries run OUTSIDE the asar need. `acp-agent.js` (Buzz's
+          // `landfall-edge acp`) required `@agentclientprotocol/sdk` and
+          // `mcp-serve.js` required `@modelcontextprotocol/sdk` by bare name,
+          // and from `Contents/Resources/main/` Node's resolution never
+          // reaches the asar's node_modules — both threw `Cannot find module`
+          // on their first real run. `socket.io-client` is bundled for
+          // consistency: `bundle-layout.spec.ts` asserts no shipped entry has
+          // a bare require left at all.
+          '@agentclientprotocol/sdk',
+          '@modelcontextprotocol/sdk',
+          // ...and the two the MCP SDK's compiled validators require at run
+          // time by bare name (`ajv/dist/runtime/*`, `ajv-formats/dist/formats`).
+          'ajv',
+          'ajv-formats',
+          'socket.io-client',
         ],
       },
+    },
+    // T093: the ONE compile-time fact the updater is gated on. Set by
+    // release-edge.yml from its `can_sign` output; unset (false) everywhere
+    // else, so a local or unsigned build has no updater code path live.
+    define: {
+      __EDGE_SIGNED__: JSON.stringify(process.env.EDGE_SIGNED === 'true'),
     },
   },
   preload: {
@@ -160,8 +211,16 @@ export default defineConfig({
       // subpath entry is listed FIRST because entries are matched in order, and
       // the bare specifier is anchored so it can only match itself.
       alias: [
+        // No media transport in this renderer (CSP `connect-src 'none'`); see
+        // the stub's header and `renderer-bundle.spec.ts`.
+        { find: /^livekit-client$/, replacement: r('src/panel/ui/stubs/livekit-client.ts') },
         { find: '@landfall/warroom-ui/src', replacement: r('../../libs/warroom-ui/src') },
         { find: /^@landfall\/warroom-ui$/, replacement: r('../../libs/warroom-ui/src/index.ts') },
+        // The organization-level surface (specs/20260914-090029-edge-desktop-
+        // parity, T005): same two-entry shape as warroom-ui, for the same
+        // ENOTDIR reason above — subpath first, anchored bare specifier second.
+        { find: '@landfall/org-ui/src', replacement: r('../../libs/org-ui/src') },
+        { find: /^@landfall\/org-ui$/, replacement: r('../../libs/org-ui/src/index.ts') },
         {
           find: /^@landfall\/edge-consolidation$/,
           replacement: r('../../libs/edge-consolidation/src/index.ts'),

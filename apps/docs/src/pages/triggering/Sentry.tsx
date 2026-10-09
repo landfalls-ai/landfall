@@ -11,22 +11,20 @@ export function SentryTriggeringDoc(): React.ReactElement {
         <div className="eyebrow">Triggering integrations · Sentry</div>
         <h1>Opening a war room from a Sentry alert</h1>
         <p className="lead">
-          This page is about opening incidents automatically the moment a Sentry issue-alert
-          fires. It is not about reading telemetry; if you want the investigation agent to query
-          your Sentry issues/events once an incident already exists, see{' '}
-          <a href="/integrations/sentry">Connecting Sentry</a> instead. The two are independent,
-          and most teams eventually set up both.
+          A Sentry issue alert can open a Landfall incident when its delivery reaches Landfall&apos;s
+          shared trigger endpoint. It is not about reading telemetry; see{' '}
+          <a href="/integrations/sentry">Connecting Sentry</a>. The two are independent.
         </p>
 
         <div className="flow">
           <div className="flow-node accent">
             <div className="fl">Sentry</div>
-            <div className="fn">issue-alert rule fires</div>
+            <div className="fn">issue alert rule fires</div>
           </div>
           <div className="flow-arrow">→</div>
           <div className="flow-node">
-            <div className="fl">Webhook action</div>
-            <div className="fn">Sentry's own JSON body</div>
+            <div className="fl">Webhook</div>
+            <div className="fn">Sentry&apos;s own JSON body</div>
           </div>
           <div className="flow-arrow">→</div>
           <div className="flow-node">
@@ -37,34 +35,54 @@ export function SentryTriggeringDoc(): React.ReactElement {
 
         <h2 id="how-it-works">How it works</h2>
         <p>
-          Sentry's own <strong>Internal Integration</strong> webhook action (or an alert rule's
-          "Send a notification via an integration" webhook) posts a fixed body. Unlike Datadog
-          and Coralogix, there is no template for you to write. Landfall recognizes the shape
-          Sentry sends and maps it directly; you only need to point Sentry at the right URL with
-          the right header.
+          Sentry deliveries go to the same endpoint as Datadog, Coralogix and CloudWatch,{' '}
+          <span className="mono">POST {API_URL}/triggers</span>, authenticated by your
+          organization&apos;s ingest token in an <span className="mono">Authorization: Bearer</span>{' '}
+          header. The token decides the organization, so there is one URL and one token for every
+          source on this endpoint.
         </p>
         <p>
-          Sentry posts to the <strong>same endpoint</strong> every other automated source uses,{' '}
-          <span className="mono">POST /triggers</span>, authenticated by the same per-tenant
-          bearer ingest token as Datadog, Coralogix, and CloudWatch. Landfall works out which
-          platform sent the alert from the <em>shape</em> of the body, not from a URL path or a
-          header naming the provider, so there is one URL and one token for every source. See{' '}
-          <a href="/integrations/datadog">Datadog</a> or <a href="/integrations/coralogix">Coralogix</a>{' '}
-          for how the same endpoint handles those.
+          There is no template to write. Landfall recognizes Sentry by the shape of the body: an{' '}
+          <span className="mono">event_id</span> together with an <span className="mono">issue_id</span>{' '}
+          or <span className="mono">issue_url</span>, or, from Sentry&apos;s older per-project
+          WebHooks plugin, a <span className="mono">project_slug</span> next to a nested event ID.
+          Sentry&apos;s own <span className="mono">Sentry-Hook-Signature</span> header is not
+          checked. A Sentry delivery carries nothing Landfall attaches on, so every delivery opens its
+          own incident.
         </p>
+        <div className="callout warn">
+          <span className="callout-label">Sentry cannot send the token itself</span>
+          <p style={{ margin: 0 }}>
+            Sentry&apos;s documentation lists the headers it sends with each webhook:{' '}
+            <span className="mono">Content-Type</span>, <span className="mono">Request-ID</span>,{' '}
+            <span className="mono">Sentry-Hook-Resource</span>,{' '}
+            <span className="mono">Sentry-Hook-Timestamp</span> and{' '}
+            <span className="mono">Sentry-Hook-Signature</span>. An Authorization header is not among
+            them, and Landfall reads the ingest token only from that header. A delivery sent straight
+            from Sentry to Landfall is refused with 401. To use this path today, point Sentry at a
+            relay you run that adds the header and forwards the body unchanged.
+          </p>
+        </div>
 
-        <h2 id="what-youll-need">What you'll need</h2>
+        <h2 id="what-youll-need">What you&apos;ll need</h2>
         <ul>
-          <li>An admin seat on your Landfall organization, to mint the ingest token below.</li>
-          <li>An Internal Integration in Sentry with a Webhook URL field, or an alert rule with a webhook action (<span className="mono">Sentry → Alerts → Rules</span>).</li>
-          <li>At least one issue-alert rule already configured; this guide doesn't create one.</li>
+          <li>An admin on your Landfall organization, to mint the ingest token.</li>
+          <li>
+            An Internal Integration in Sentry (Settings → Developer Settings) and at least one issue
+            alert rule. This guide does not create the rule.
+          </li>
+          <li>
+            A relay that can receive Sentry&apos;s webhook, add the{' '}
+            <span className="mono">Authorization: Bearer</span> header and forward the body to
+            Landfall.
+          </li>
         </ul>
 
-        <h2 id="ingest-token">1. Mint a trigger ingest token</h2>
+        <h2 id="ingest-token">1. Mint the ingest token</h2>
         <p>
-          If you've already minted one for Datadog, Coralogix, or CloudWatch, reuse it: the same
-          token works for every source on this endpoint. Otherwise, this doesn't have a
-          settings-page UI yet, so it's two API calls, made once with your own Landfall account:
+          If you already minted one for Datadog, Coralogix or CloudWatch, reuse it: the same token
+          works for every source on this endpoint. Otherwise, mint it with two API calls as a Landfall
+          admin. There is no settings page for it yet.
         </p>
         <CodeBlock title="Terminal">
           {`SESSION=$(curl -s -X POST ${API_URL}/auth/login \\
@@ -75,40 +93,54 @@ export function SentryTriggeringDoc(): React.ReactElement {
 curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
   -H "Authorization: Bearer $SESSION"`}
         </CodeBlock>
+        <p>
+          The response is <span className="mono">{'{"token":"<redacted>"}'}</span>. The token is shown
+          once; Landfall keeps only a hash of it. Minting again replaces it, so every source that uses
+          the old token stops working until you update it.
+        </p>
 
         <h2 id="sentry-webhook">2. Point Sentry at Landfall</h2>
-        <p>
-          In Sentry, open your Internal Integration (or create one, see{' '}
-          <a href="/integrations/sentry">Connecting Sentry</a> for that same integration's read
-          token, if you want both in one place) and set its Webhook URL:
-        </p>
+        <ol className="steps">
+          <li>
+            <h3>Settings → Developer Settings → your Internal Integration</h3>
+            <p>
+              Set the integration&apos;s webhook URL to your relay, and have the relay forward each
+              delivery to <span className="mono">{API_URL}/triggers</span> with the ingest token.
+              Toggle on <strong>Alert Action</strong>, so alert rules can send to this integration.
+            </p>
+          </li>
+          <li>
+            <h3>Alerts → your issue alert rule → Send a notification via &lt;your integration&gt;</h3>
+            <p>
+              Add this action to every issue alert rule that should open a war room, and save the
+              rule.
+            </p>
+          </li>
+        </ol>
         <div className="table-wrap">
           <table>
             <tbody>
               <tr>
-                <th>Webhook URL</th>
-                <td className="mono">{API_URL}/triggers</td>
+                <th>Webhook URL in Sentry</th>
+                <td>Your relay&apos;s address</td>
               </tr>
               <tr>
-                <th>Header</th>
+                <th>Relay forwards to</th>
+                <td className="mono">POST {API_URL}/triggers</td>
+              </tr>
+              <tr>
+                <th>Header the relay adds</th>
                 <td className="mono">Authorization: Bearer &lt;your ingest token&gt;</td>
               </tr>
               <tr>
-                <th>Alert Rule Action</th>
-                <td>"Send a notification via &lt;your internal integration&gt;" on the alert rule(s) you want to open a war room</td>
+                <th>Alert rule action</th>
+                <td>Send a notification via &lt;your internal integration&gt;</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p>
-          Sentry's own <span className="mono">Sentry-Hook-Signature</span> header (an HMAC-SHA256
-          over the body) is documented but not verified by Landfall for this integration.
-          Authentication here is entirely the bearer ingest token above, the same mechanism every
-          shared-endpoint source uses. If you're curious why, see{' '}
-          <a href="/architecture/integrations">Integrations Architecture</a>.
-        </p>
 
-        <h3 id="mapping">What Sentry's fields become</h3>
+        <h3 id="mapping">What Sentry&apos;s fields become</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -120,54 +152,42 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
             <tbody>
               <tr>
                 <td className="mono">data.event.title / .message / .culprit</td>
-                <td>The incident title, in that order of preference. Defaults to "Sentry issue" if none are present.</td>
+                <td>The incident title, in that order of preference, or &quot;Sentry issue&quot; when none is present.</td>
               </tr>
               <tr>
                 <td className="mono">data.event.level</td>
                 <td>
-                  Severity: <span className="mono">fatal</span> → sev1,{' '}
-                  <span className="mono">error</span> → sev2, everything else (
+                  Severity: <span className="mono">fatal</span> is sev1,{' '}
+                  <span className="mono">error</span> is sev2, and everything else (
                   <span className="mono">warning</span>, <span className="mono">info</span>,{' '}
-                  <span className="mono">debug</span>) → sev3.
+                  <span className="mono">debug</span>) is sev3.
                 </td>
               </tr>
               <tr>
                 <td className="mono">data.event.timestamp</td>
-                <td>The incident's occurrence time, parsed from Sentry's epoch-seconds value.</td>
+                <td>When the incident says the problem started, read from Sentry&apos;s epoch-seconds value.</td>
               </tr>
               <tr>
-                <td className="mono">data.event.project</td>
+                <td className="mono">project_slug</td>
                 <td>
-                  The affected service/entity, <strong>when Sentry's payload carries a project
-                  slug</strong>. Sentry's current webhook shape sends this as a numeric project
-                  id, not a slug; when only the numeric id is present, the incident still opens
-                  correctly, just without a resolved service attached to it (no name is guessed).
-                  If you need the service attached automatically, configure Sentry's older
-                  per-project "WebHooks" plugin instead, which sends a guaranteed
-                  <span className="mono"> project_slug</span> field.
+                  The affected service, <strong>when the payload carries one</strong>. Sentry&apos;s
+                  current webhook sends only a numeric <span className="mono">data.event.project</span>;
+                  the incident still opens, with no service attached and no name guessed. The older
+                  per-project WebHooks plugin always sends a <span className="mono">project_slug</span>.
                 </td>
               </tr>
               <tr>
                 <td className="mono">data.event.culprit</td>
-                <td>Appended to the incident's summary line as context.</td>
+                <td>Added to the incident&apos;s summary line.</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p>
-          Landfall recognizes a body as Sentry's when it carries an{' '}
-          <span className="mono">event_id</span> alongside an <span className="mono">issue_id</span>{' '}
-          or <span className="mono">issue_url</span> (the shape above), or, for the legacy
-          WebHooks plugin, a top-level <span className="mono">project_slug</span> alongside a
-          nested event id. This check runs only after CloudWatch, Datadog, and Coralogix, so it
-          can never change how those three are already recognized.
-        </p>
 
         <h2 id="test-it">3. Test it</h2>
         <p>
-          Sentry's Internal Integration settings have no built-in "send test payload" button for
-          the webhook action, so the fastest check is posting a realistic body yourself. This is
-          close to what a real issue-alert delivery looks like:
+          The quickest check is to post a realistic body yourself, with the header your relay adds.
+          This is close to a real issue alert delivery:
         </p>
         <CodeBlock title="Terminal · Worked example">
           {`curl -i -X POST ${API_URL}/triggers \\
@@ -193,10 +213,23 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
   }'`}
         </CodeBlock>
         <p>
-          Opens an incident titled{' '}
-          <span className="mono">ReferenceError: heck is not defined</span> at{' '}
-          <span className="mono">sev2</span> (from <span className="mono">error</span>), with no
-          service attached, since this fixture carries only a numeric project id.
+          Landfall answers <span className="mono">201</span> with{' '}
+          <span className="mono">&quot;outcome&quot;: &quot;opened&quot;</span>, and the Incidents
+          list shows <span className="mono">ReferenceError: heck is not defined</span> at sev2 with a{' '}
+          <strong>Sentry</strong> badge. No service is attached, because this body carries only a
+          numeric project ID.
+        </p>
+
+        <h2 id="repeats">Repeats and recovery</h2>
+        <p>
+          Sentry deliveries carry no identity Landfall attaches on, so every delivery opens its own
+          incident. Coralogix works the same way; Datadog and CloudWatch attach a repeat to the open
+          incident instead. If a rule fires again and again for one issue, narrow the rule&apos;s
+          conditions in Sentry.
+        </p>
+        <p>
+          Resolving the issue in Sentry records nothing in Landfall, and Landfall never closes an
+          incident because of a Sentry delivery.
         </p>
 
         <h2 id="troubleshooting">Troubleshooting</h2>
@@ -212,43 +245,32 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
               <tr>
                 <td className="mono">401</td>
                 <td>
-                  The token is missing, malformed, or no longer current. Minting a new ingest
-                  token invalidates the previous one; check the Internal Integration's Webhook
-                  URL header has the latest.
+                  The <span className="mono">Authorization: Bearer</span> header is missing or the token
+                  is not current. A delivery straight from Sentry always gets this, because Sentry
+                  does not send the header. Minting a new token also invalidates the old one.
                 </td>
               </tr>
               <tr>
                 <td className="mono">422</td>
                 <td>
-                  The body matched none of the four known shapes, and no incident was created.
-                  Confirm the Alert Rule Action is actually "Send a notification via" your
-                  Internal Integration, not a different notification type.
+                  The body matched none of the shapes this endpoint accepts, and no incident was
+                  created. Check that the alert rule&apos;s action is &quot;Send a notification
+                  via&quot; your Internal Integration, and that the relay forwards the body
+                  unchanged.
                 </td>
               </tr>
               <tr>
-                <td>An incident opens, but with no service attached</td>
+                <td>An incident opens with no service attached</td>
                 <td>
-                  Expected when Sentry's payload carries only a numeric project id (the current
-                  default shape). See the field-mapping table above. Not a bug to fix; a
-                  provenance-only entity is opened rather than guessing a name.
+                  Expected when the payload carries only a numeric project ID, Sentry&apos;s current
+                  default. See the field table above.
                 </td>
               </tr>
               <tr>
                 <td>No <span className="mono">Sentry-Hook-Signature</span> header on the delivery</td>
                 <td>
-                  You're using the legacy per-project "WebHooks" plugin rather than an Internal
-                  Integration; expected, and fine: Landfall doesn't verify that header either
-                  way, and the legacy shape is recognized too (it's the one that reliably carries
-                  a project slug).
-                </td>
-              </tr>
-              <tr>
-                <td>Two incidents for one issue</td>
-                <td>
-                  Every delivery opens its own incident: there is no dedup and no auto-close on
-                  resolve, matching every other shared-endpoint source (Datadog/Coralogix/
-                  CloudWatch). If your alert rule fires repeatedly for the same issue, narrow the
-                  rule's trigger conditions in Sentry.
+                  The delivery comes from the older per-project WebHooks plugin. That is fine:
+                  Landfall does not check this header either way, and it recognizes that body too.
                 </td>
               </tr>
             </tbody>
@@ -266,29 +288,53 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
               <tr>
                 <th>Auth</th>
                 <td>
-                  <span className="mono">Authorization: Bearer &lt;ingest token&gt;</span>{' '}
-                  identifies the organization directly; there is no org path parameter
+                  <span className="mono">Authorization: Bearer &lt;ingest token&gt;</span>. The token
+                  identifies the organization; there is no organization in the path.
                 </td>
               </tr>
               <tr>
-                <th>Mint a token</th>
-                <td className="mono">POST {API_URL}/o/&lt;your-org&gt;/triggers/ingest-token</td>
+                <th>Issue or rotate</th>
+                <td>
+                  <span className="mono">POST {API_URL}/o/&lt;your-org&gt;/triggers/ingest-token</span>{' '}
+                  as an admin. Shown once; minting again replaces the old token.
+                </td>
               </tr>
               <tr>
-                <th>Accepted shapes</th>
-                <td>Datadog webhook, Coralogix alert, CloudWatch alarm, Sentry issue alert: one endpoint, one token</td>
+                <th>Recognized by</th>
+                <td>
+                  <span className="mono">data.event.event_id</span> with{' '}
+                  <span className="mono">issue_id</span> or <span className="mono">issue_url</span>; or{' '}
+                  <span className="mono">project_slug</span> with <span className="mono">event.event_id</span>.
+                  Checked after CloudWatch, Datadog and Coralogix.
+                </td>
+              </tr>
+              <tr>
+                <th>Attach identity</th>
+                <td>None</td>
               </tr>
               <tr>
                 <th>Each delivery</th>
-                <td>Opens one new incident: no dedup, no auto-close on resolve</td>
+                <td>
+                  Opens one new incident, unless an active{' '}
+                  <a href="/administration#maintenance-windows">maintenance window</a> covers it. A
+                  resolved issue records nothing.
+                </td>
               </tr>
               <tr>
                 <th>Rejected payloads</th>
-                <td>422, no incident created; a missing or invalid token is a uniform 401</td>
+                <td>422, no incident created; a missing or invalid token is a 401</td>
+              </tr>
+              <tr>
+                <th>Incident badge</th>
+                <td>Sentry</td>
               </tr>
             </tbody>
           </table>
         </div>
+        <p>
+          Sentry uses the same trigger pipeline as every other source; see{' '}
+          <a href="/architecture/integrations">Integrations architecture</a>.
+        </p>
       </div>
       <OnThisPage />
     </div>
