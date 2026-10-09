@@ -123,10 +123,15 @@ describe('US1: reconciling after a hostile disconnect (FR-003, AS3)', () => {
     // `reconciler.catchUp()` at this point and the test passed — but it would
     // have passed with the connect-time catch-up deleted, which is the one
     // behaviour under test. All this waits for is the asynchronous catch-up the
-    // RECONNECT already started.
-    await flush();
-
-    const timeline = await call<Aged<TimelineRow[]>>('timeline', { sinceSeq: -1 });
+    // RECONNECT already started. It WAITS, it does not trigger: a fixed 10 ms
+    // was enough on a laptop and once too short on a loaded CI runner
+    // (2026-09-21, PR #2260, 19 of 20 rows), so the wait is until the mirror
+    // holds the full count or two seconds pass; the assertions below stay exact
+    // either way.
+    const timeline = await settle(
+      () => call<Aged<TimelineRow[]>>('timeline', { sinceSeq: -1 }),
+      (t) => t.value.length >= TOTAL_ENTRIES,
+    );
     const seqs = timeline.value.map((e) => e.seq);
 
     // EXACT, on all three axes.
@@ -199,4 +204,17 @@ describe('US1: reconciling after a hostile disconnect (FR-003, AS3)', () => {
  * handler completes before the next assertion. */
 async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
+/** Poll `read` until `done` holds or two seconds pass; returns the last read.
+ * Waiting on the OBSERVED state, not on a guessed duration, is what keeps an
+ * asynchronous-catch-up test both honest and stable. */
+async function settle<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+  const deadline = Date.now() + 2000;
+  let last = await read();
+  while (!done(last) && Date.now() < deadline) {
+    await flush();
+    last = await read();
+  }
+  return last;
 }

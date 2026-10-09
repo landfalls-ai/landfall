@@ -16,7 +16,8 @@ import {
   type WidgetTransform,
   type WidgetType,
 } from '@landfall/dashboard-engine';
-import { isTimeWindow, isWidgetType, parseWindow, queryBackedTypes, type TimeWindow } from '@landfall/widget-catalog';
+import { WIDGET_CATALOG, isTimeWindow, isWidgetType, parseWindow, queryBackedTypes, type TimeWindow } from '@landfall/widget-catalog';
+import { entityKey, parseEntityKey } from '@landfall/contracts';
 import type { DescriptorConfig } from './dashboards.engine';
 
 /** The structured widget request the agent's add_widget tool emits (via codegen.mjs). */
@@ -25,7 +26,15 @@ export interface AgentWidgetSpec {
   type: string;
   title: string;
   request: {
-    query: {
+    /**
+     * 20260921-140000: a PLATFORM-BUILT widget (a catalog type whose options say
+     * `built: 'platform'`) names the thing it is about instead of a query, because
+     * Landfall builds it from its own records rather than from a telemetry read.
+     * Mutually exclusive with `query` in practice: the platform branch never looks
+     * at `query` and the query branch never looks at this.
+     */
+    subject?: { entityKey: string };
+    query?: {
       source: string;
       operation: string;
       resource: string;
@@ -48,7 +57,14 @@ export interface RunScopeForWidgets {
   resources?: string[];
   /** The run's capability catalog (source ↔ operations). When present, the pairing
    * is checked exactly like `query_metric`'s `inScope` guard (review finding 6). */
-  capabilities?: Array<{ source: string; operations: Array<{ operation: string }> }>;
+  capabilities?: Array<{
+    source: string;
+    operations: Array<{ operation: string }>;
+    /** Which connection this capability is, when the catalog says. */
+    connectionId?: string;
+    /** Demo sandbox: this connection exists for this incident room only. */
+    roomScoped?: boolean;
+  }>;
 }
 
 export interface MappedWidget {
@@ -63,6 +79,12 @@ export interface MappedWidget {
   operation: string;
   resource: string;
   window?: TimeWindow;
+  /**
+   * 20260921-140000: present ONLY for a platform-built widget. Its presence is what
+   * `WidgetBuildService` branches on to call a builder instead of the executor; the
+   * `scope` above is empty for these, because there is no signed query to scope.
+   */
+  subject?: { kind: string; id: string; key: string };
 }
 export interface RejectedWidget {
   ok: false;
@@ -97,6 +119,40 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
   const { source, operation, resource } = q;
   const reject = (error: string): RejectedWidget => ({ ok: false, widgetId: spec.widgetId, stage: 'scope', error });
 
+  // ---- platform-built widgets (20260921-140000, research R5a) ----------------
+  //
+  // A catalog type whose options say `built: 'platform'` is assembled by Landfall
+  // from its OWN records (today: the architecture map), so it has no source, no
+  // operation, no resource and no signed query, and every check below this block
+  // would refuse it on the first line. It names a SUBJECT instead.
+  //
+  // This branch exists because there was otherwise no path at all by which such a
+  // widget could reach a canvas: `add_widget` is the only agent entry point, it goes
+  // through this function first, and `codeFinding` (the other non-query-backed type)
+  // is not a precedent because nothing ever asks for one — it is synthesised as a
+  // side effect of a finding that carries a code reference.
+  if (isWidgetType(spec.type) && WIDGET_CATALOG[spec.type].options.built === 'platform') {
+    const key = spec.request?.subject?.entityKey;
+    if (!key) return reject(`widget type "${spec.type}" is built by Landfall and must name a subject (an entity key)`);
+    const parsed = parseEntityKey(key);
+    if (!parsed) return reject(`subject "${key}" is not a valid entity key (expected "kind:id")`);
+    return {
+      ok: true,
+      widgetId: spec.widgetId,
+      type: spec.type,
+      transform: 'passthrough',
+      intent: { kind: 'platform' } as unknown as WidgetIntent,
+      // No signed query, so nothing to scope. The builder reads tenant-scoped records
+      // through a store port; it never touches a credential or an external source.
+      scope: { sources: [], operations: [], resources: [] } as unknown as Scope,
+      descriptor: { sourceIndex: 0, operationIndex: 0, resourceIndex: 0 } as unknown as DescriptorConfig,
+      source: 'landfall',
+      operation: 'architecture-map',
+      resource: key,
+      subject: { kind: parsed.kind, id: parsed.id, key: entityKey(parsed) },
+    };
+  }
+
   if (!source || !operation || !resource) return reject('widget query must name a source, operation, and resource');
   if (runScope?.resources && !runScope.resources.includes(resource)) {
     return reject(`resource "${resource}" is outside the incident scope`);
@@ -122,6 +178,38 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
     window = spec.request.window;
   }
 
+  // Demo sandbox: a run that has room-scoped connections for this source (a demo
+  // room's sandbox) builds widgets on THOSE and nothing else. The wall renders a
+  // widget from its signed scope, with a connection id and no incident, so the
+  // scope is the only place this can be held:
+  //   - a connection the agent named that is not one of the room's is REJECTED
+  //     (it would put the organization's real account on a demo wall);
+  //   - with exactly one room connection and none named, that one is PINNED (the
+  //     organization-level inference that would otherwise run at build time knows
+  //     only organization-level connections);
+  //   - with several and none named, the request is REJECTED rather than left
+  //     unpinned for that inference to fill.
+  // A run with no room-scoped connection, every real incident, is untouched.
+  const roomConnections = [
+    ...new Set(
+      (runScope?.capabilities ?? [])
+        .filter((c) => c.source === source && c.roomScoped === true && typeof c.connectionId === 'string' && c.connectionId.length > 0)
+        .map((c) => c.connectionId as string),
+    ),
+  ];
+  let pinned: string | undefined;
+  if (roomConnections.length > 0) {
+    if (q.connection) {
+      if (!roomConnections.includes(q.connection)) {
+        return reject(`connection "${q.connection}" is not this demo room's sandbox connection; a demo room charts its own sandbox only`);
+      }
+    } else if (roomConnections.length === 1) {
+      pinned = roomConnections[0];
+    } else {
+      return reject(`this room has more than one sandbox connection for "${source}"; name one of: ${roomConnections.join(', ')}`);
+    }
+  }
+
   const type = spec.type;
   const transform = asTransform(spec.request.transform);
   const query = {
@@ -144,7 +232,11 @@ export function mapWidgetRequest(spec: AgentWidgetSpec, tenantId: string, runSco
       sources: [source],
       operations: [operation],
       resources: [resource],
-      ...(q.connection ? { connectionId: q.connection, connectionEvidence: 'named by the agent' } : {}),
+      ...(q.connection
+        ? { connectionId: q.connection, connectionEvidence: 'named by the agent' }
+        : pinned
+          ? { connectionId: pinned, connectionEvidence: "the room's own sandbox connection" }
+          : {}),
       ...(Object.keys(query).length ? { query } : {}),
     },
     // descriptor indexes into the single-element scope arrays above (all 0).

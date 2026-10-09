@@ -56,6 +56,13 @@ export interface ConnectedPlugin {
    * a hint from).
    */
   contextHint?: string;
+  /**
+   * Demo sandbox (specs/20261002-124029-practice-rooms): true when this entry is a
+   * connection that exists for ONE incident room (a demo room's sandbox). Set only
+   * by `TenantPluginRegistry.listFor(tenantId, incidentId)`; absent on every
+   * organization-level entry.
+   */
+  roomScoped?: boolean;
 }
 
 /** 20260906-204144-data-source-sdk: the distinct kinds a descriptor list advertises, in first-seen order. */

@@ -31,7 +31,7 @@ interface ProposeBody {
 export const REMEDIATION_NOT_EXECUTABLE = {
   error: 'remediation_not_executable',
   message:
-    'Landfall suggests remediations but does not approve or run them. Apply the change outside Landfall and record it on the Remediation widget.',
+    'Landfall suggests remediations but does not approve or run them. Apply the change outside Landfall, then record it as applied from the suggestion in the war room.',
 } as const;
 
 @Controller('o/:slug/incidents/:incidentId/remediation')

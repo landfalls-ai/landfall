@@ -1,9 +1,10 @@
 // Feature 20260904-130050: the batched, windowed, cached, rebuild-on-miss data path.
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DashboardsService } from './dashboards.service';
 import type { DashboardsEngine } from './dashboards.engine';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { PrismaService } from '@landfall/persistence';
+import type { AppConfigService } from '@landfall/config';
 
 jest.mock('@landfall/persistence', () => ({ PrismaService: class {}, resolveTenantIdBySlug: async (_p: unknown, slug: string) => (slug === 'acme' ? 'tenant-acme' : slug === 'globex' ? 'tenant-globex' : null) }));
 
@@ -23,9 +24,31 @@ function harness(timeline: Array<Record<string, unknown>>) {
     ensureModule: jest.fn(async () => ({ ok: true })),
     renderWidgetWith: jest.fn(async () => ({ data: { series: [] }, provenance: { moduleId: 'm', hash: 'h', pluginCalls: [] }, window: { from: 'f', to: 't' } })),
   } as unknown as DashboardsEngine;
-  const svc = new DashboardsService(incidents, engine, {} as PrismaService);
+  const config = { widgetExecutor: { executor: 'sandbox-worker', workerUrl: 'http://w', workerToken: 't' } } as unknown as AppConfigService;
+  const svc = new DashboardsService(incidents, engine, {} as PrismaService, config);
   return { svc, incidents, engine };
 }
+
+describe('DashboardsService.getWidgetDetail (20260921-092354 widget info view)', () => {
+  const requested = { type: 'agent.widget.requested', seq: 4, occurredAt: '2026-09-04T14:39:00Z', payload: { widgetId: 'w-a', widgetType: 'chart', title: 'Errors', source: 'cloudwatch', resource: 'r', rationale: 'why' } };
+
+  it('folds the widget events into a detail with the deployment executor kind, reading the timeline once by tenant', async () => {
+    const h = harness([requested, validated('w-a', 'mod-a')]);
+    const out = await h.svc.getWidgetDetail('acme', 'inc-1', 'w-a');
+    expect(h.incidents.getTimelineByTenant).toHaveBeenCalledTimes(1);
+    expect((h.incidents.getTimelineByTenant as jest.Mock).mock.calls[0].slice(0, 2)).toEqual(['tenant-acme', 'inc-1']);
+    expect((h.incidents.getTimelineByTenant as jest.Mock).mock.calls[0][3]).toEqual(['agent.widget.requested', 'agent.widget.validated', 'agent.widget.executed', 'agent.widget.failed']);
+    expect(out).toMatchObject({ widgetId: 'w-a', type: 'chart', title: 'Errors', rationale: 'why', moduleId: 'mod-a', sha256: 'sha256:x', executor: { kind: 'sandbox-worker' }, seqs: { requested: 4, validated: 5 }, requestedAt: '2026-09-04T14:39:00Z' });
+    expect(out).not.toHaveProperty('data');
+    expect(h.engine.renderWidgetWith).not.toHaveBeenCalled();
+  });
+
+  it('404s when no event names the widget, and when the organization is unknown', async () => {
+    const h = harness([requested, validated('w-a', 'mod-a')]);
+    await expect(h.svc.getWidgetDetail('acme', 'inc-1', 'w-missing')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(h.svc.getWidgetDetail('nope', 'inc-1', 'w-a')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
 
 describe('DashboardsService.getWidgetsData', () => {
   it('reads the timeline once with a type filter, resolves every id, and reports unknown ids per widget', async () => {
@@ -71,6 +94,51 @@ describe('DashboardsService.getWidgetsData', () => {
     (h.engine.renderWidgetWith as jest.Mock).mockResolvedValueOnce({ error: { kind: 'partial-data', message: 'not-configured: this organization has no "cloudwatch" connection' }, provenance: { moduleId: 'm', hash: 'h', pluginCalls: [] } });
     const res = await h.svc.getWidgetsData('acme', 'inc-1', ['w-a'], 'u', { lookback: '1h' });
     expect(res.widgets['w-a']).toMatchObject({ status: 'no-data', error: { message: expect.stringContaining('not-configured') } });
+  });
+});
+
+describe('DashboardsService.getWidgetsData — per-widget windows (20260921-102919 brush to zoom, R3)', () => {
+  const from = '2026-09-20T14:02:00.000Z';
+  const to = '2026-09-20T14:19:00.000Z';
+
+  it('renders an overridden widget for its own window and the rest for the batch window', async () => {
+    const h = harness([validated('w-a', 'mod-a'), validated('w-b', 'mod-b')]);
+    // The engine reports the window it rendered for (bounds is the 6th argument).
+    (h.engine.renderWidgetWith as jest.Mock).mockImplementation(async (_t: string, _a: string, _m: string, _ty: string, _d: unknown, bounds: { fromMs: number; toMs: number }) => ({
+      data: { series: [] },
+      provenance: { moduleId: 'm', hash: 'h', pluginCalls: [] },
+      window: { from: new Date(bounds.fromMs).toISOString(), to: new Date(bounds.toMs).toISOString() },
+    }));
+    const res = await h.svc.getWidgetsData('acme', 'inc-1', ['w-a', 'w-b'], 'u', { lookback: '3h' }, { 'w-a': { from, to } });
+
+    const calls = (h.engine.renderWidgetWith as jest.Mock).mock.calls as Array<[string, string, string, string, unknown, { fromMs: number; toMs: number }]>;
+    expect(calls).toHaveLength(2);
+    const byModule = new Map(calls.map((c) => [c[2], c[5]]));
+    expect(byModule.get('mod-a')).toEqual({ fromMs: Date.parse(from), toMs: Date.parse(to) });
+    const batch = byModule.get('mod-b')!;
+    expect(batch.toMs - batch.fromMs).toBe(3 * 60 * 60_000);
+    expect(batch).not.toEqual(byModule.get('mod-a'));
+
+    expect(res.widgets['w-a'].window).toEqual({ from, to });
+    expect(res.widgets['w-b'].window).toEqual({ from: res.window.from, to: res.window.to });
+    expect(res.window.label).toBe('last 3 hours');
+  });
+
+  it('rejects a windows key that is not in widgetIds, naming the id, before reading anything', async () => {
+    const h = harness([validated('w-a', 'mod-a')]);
+    await expect(h.svc.getWidgetsData('acme', 'inc-1', ['w-a'], 'u', undefined, { 'w-zzz': { lookback: '1h' } })).rejects.toThrow(
+      'windows names a widget not in widgetIds: w-zzz',
+    );
+    expect(h.incidents.getTimelineByTenant).not.toHaveBeenCalled();
+    expect(h.engine.renderWidgetWith).not.toHaveBeenCalled();
+  });
+
+  it('rejects a reversed per-widget window with a 400 naming the id', async () => {
+    const h = harness([validated('w-a', 'mod-a')]);
+    const p = h.svc.getWidgetsData('acme', 'inc-1', ['w-a'], 'u', undefined, { 'w-a': { from: to, to: from } });
+    await expect(p).rejects.toBeInstanceOf(BadRequestException);
+    await expect(p).rejects.toThrow('window for w-a rejected: window is reversed');
+    expect(h.engine.renderWidgetWith).not.toHaveBeenCalled();
   });
 });
 

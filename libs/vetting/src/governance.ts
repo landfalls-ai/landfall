@@ -34,7 +34,7 @@ import type {
   QuarantineTrigger,
   VettingEvent,
 } from './types';
-import { isHumanKind, voterKey } from './types';
+import { isHumanKind, onAuthorsSide, voterKey } from './types';
 import { projectVetting } from './vetting';
 
 export { GOVERNANCE_EVENT_TYPES };
@@ -76,6 +76,11 @@ export interface GovernancePosition {
   reason?: string;
   at: string;
   castVia?: string;
+  /** 2026-09-28 (operator directive): the author's own vote, implied by
+   * posting the finding. Counted in the tally as one "for"; it can never be the
+   * vote that meets the bar on its own (the bar still needs `bar.corroborators`
+   * voices other than the author). */
+  byPosting?: true;
 }
 export interface GovernanceSignal {
   by: ActorDisplay;
@@ -137,6 +142,8 @@ export interface ContextItem {
   anchorSeq: number;
   state: ContextItemState;
   statement: string;
+  /** As written, line breaks kept (spec 20260929-230000); findings only. */
+  statementText?: string;
   subject?: string;
   proposer: ActorDisplay;
   proposedAt: string;
@@ -151,6 +158,10 @@ export interface ContextItem {
   entry?: EntryTrail;
   removals: RemovalTrail[];
   pulls: PullSummary[];
+  /** Feature 20260920-132909 (US1/FR-004): true when this claim's evidence is
+   * tainted by a failed tool call — visible to anyone deciding whether to
+   * corroborate a still-waiting item, not just discoverable after the fact. */
+  taintedByToolError?: boolean;
   closenessToDecision: number;
   /** The voter keys of everyone whose durable act contributed to this item —
    * author, corroborators, verifier-triggering staging — for FR-021's
@@ -540,11 +551,10 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
   // Feature 20260904-095747 (D1/D3, FR-004): the human an AGENT author acts
   // for is excluded from the tally exactly as `admission.ts` excludes them
   // from the bar, so the card's "0 for" and the bar's "needs a corroborator
-  // other than you" can never disagree.
-  const owningHuman = claim.author.kind === 'agent' && claim.author.humanActorId ? claim.author.humanActorId : undefined;
+  // other than you" can never disagree. 2026-09-29: so is an agent acting for
+  // the person who staged it by hand (`onAuthorsSide`, the one rule).
   const positions: GovernancePosition[] = (claim.positions ?? [])
-    .filter((c) => voterKey(c.actor) !== authorKey)
-    .filter((c) => !(owningHuman && c.actor.kind !== 'agent' && c.actor.humanActorId === owningHuman))
+    .filter((c) => !onAuthorsSide(c.actor, claim.author))
     .map((c) => ({ by: displayOf(c.actor), position: c.position === 'corroborate' ? 'support' : 'oppose', ...(c.reason ? { reason: c.reason } : {}), at: c.at }));
   const verifications = ctx.verificationsBySeq.get(claim.seq) ?? [];
   const bar: FindingBar = {
@@ -556,11 +566,19 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
   };
   const supporters = positions.filter((p) => p.position === 'support');
   const opposers = positions.filter((p) => p.position === 'oppose');
+  // 2026-09-28 (operator directive): whoever posted a finding has voted for it.
+  // The author's vote is shown and counted as the first "for", so the card
+  // reads "1 for" the moment a finding is posted, and `required` is the author
+  // plus the voices the class bar asks for. The bar itself is unchanged: the
+  // author can never be the vote that admits their own claim, so every
+  // finding still needs someone other than its author to agree.
+  const authorVote: GovernancePosition = { by: displayOf(claim.author), position: 'support', reason: 'posted it', at: claim.at, byPosting: true };
+  const voters: GovernancePosition[] = claim.state === 'withdrawn' ? positions : [authorVote, ...positions];
   const tally = {
-    for: supporters.length,
+    for: supporters.length + (claim.state === 'withdrawn' ? 0 : 1),
     against: opposers.length,
-    required: bar.corroborators,
-    humanFor: supporters.filter((p) => isHumanKind(p.by.kind)).length,
+    required: bar.corroborators + 1,
+    humanFor: supporters.filter((p) => isHumanKind(p.by.kind)).length + (claim.state !== 'withdrawn' && isHumanKind(authorVote.by.kind) ? 1 : 0),
     humanAgainst: opposers.filter((p) => isHumanKind(p.by.kind)).length,
   };
 
@@ -609,6 +627,7 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
     anchorSeq: claim.seq,
     state,
     statement: state === 'withdrawn' ? '' : claim.statement,
+    ...(claim.statementText && state !== 'withdrawn' ? { statementText: claim.statementText } : {}),
     proposer: displayOf(claim.author),
     proposedAt: claim.at,
     ...(statedConfidence !== undefined ? { statedConfidence } : {}),
@@ -616,13 +635,14 @@ function findingItem(claim: Claim, ctx: FindingCtx): ContextItem {
     claimClass: claim.class,
     bar,
     tally,
-    positions: state === 'withdrawn' ? [] : positions,
+    positions: state === 'withdrawn' ? [] : voters,
     signals: [],
     verifications,
     ...(entry ? { entry } : {}),
     removals,
     pulls: [],
-    closenessToDecision: state === 'waiting' ? Math.min(1, bar.corroborators > 0 ? Math.max(0, tally.for - tally.against) / bar.corroborators : 1) : 1,
+    ...(claim.outcome?.shortfall?.missing?.toolErrorTaint ? { taintedByToolError: true } : {}),
+    closenessToDecision: state === 'waiting' ? Math.min(1, bar.corroborators > 0 ? Math.max(0, supporters.length - tally.against) / bar.corroborators : 1) : 1,
     contributorKeys: [...new Set(contributorKeys)].sort(),
   };
 }
@@ -757,7 +777,7 @@ function removalsFor(v: ContextItemVetting | undefined, everIn: boolean, bySeq: 
       trigger: h.trigger,
       rejectionReason: v.rejectionReason ?? flag?.reason ?? '',
       ...(restore
-        ? { restored: { by: displayOf(restore.decidedBy), reason: '', at: restore.at, atSeq: restore.seq ?? seqFor(restore.at, [VETTING_EVENT_TYPES.restored]) } }
+        ? { restored: { by: displayOf(restore.decidedBy), reason: restore.reason ?? '', at: restore.at, atSeq: restore.seq ?? seqFor(restore.at, [VETTING_EVENT_TYPES.restored]) } }
         : {}),
     });
   }
@@ -859,7 +879,7 @@ export function buildMainContextSection(projection: GovernanceProjection): MainC
             entry: {
               at: it.entry.at,
               reason: it.entry.reason,
-              votedBy: it.positions.map((p) => ({ by: p.by.displayName, kind: p.by.kind, position: p.position, ...(p.reason ? { reason: p.reason } : {}) })),
+              votedBy: it.positions.filter((p) => !p.byPosting).map((p) => ({ by: p.by.displayName, kind: p.by.kind, position: p.position, ...(p.reason ? { reason: p.reason } : {}) })),
               verifiedBy: it.entry.verifiedBy.map((v) => ({ outcome: v.outcome, at: v.at })),
               ...(it.entry.overriddenBy ? { overriddenBy: it.entry.overriddenBy.displayName } : {}), ...(it.entry.overrideReason ? { overrideReason: it.entry.overrideReason } : {}),
             },
@@ -879,6 +899,6 @@ export function buildMainContextSection(projection: GovernanceProjection): MainC
   return {
     entries,
     withdrawnCount,
-    ...(entries.length === 0 ? { note: 'No item entered the main context.' } : {}),
+    ...(entries.length === 0 ? { note: 'No item entered the shared context.' } : {}),
   };
 }

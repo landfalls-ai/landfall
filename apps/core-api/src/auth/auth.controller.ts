@@ -26,14 +26,23 @@ export class AuthController {
     private readonly me: MeService,
   ) {}
 
-  /** Register a new account; immediately signed in on success (FR-001). */
+  /**
+   * Register a new account; immediately signed in on success (FR-001).
+   *
+   * `campaign` (paid-test measurement, 2026-10-06) is the visit's campaign
+   * codes, read RAW and deliberately outside `RegisterSchema`: it is untrusted
+   * analytics input, so it is never allowed to fail a registration. The
+   * service keeps only the five campaign keys with valid values and drops
+   * everything else (`sanitizeCampaign`).
+   */
   @Post('register')
   @HttpCode(201)
   @Throttle({ default: { limit: 5, ttl: 900_000 } })
   async register(
     @Body(new ZodValidationPipe(RegisterSchema)) body: Register,
+    @Body('campaign') campaign: unknown,
   ): Promise<VerifyResult> {
-    return this.auth.register(body.email, body.password);
+    return this.auth.register(body.email, body.password, campaign);
   }
 
   /**

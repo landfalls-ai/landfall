@@ -16,6 +16,7 @@ import { OG_WEBHOOK_BODY_LIMIT, isOpsgenieWebhookRequest } from './triggers/opsg
 import { GITHUB_WEBHOOK_BODY_LIMIT, isGithubWebhookRequest } from './triggers/github-body-limit';
 import { AM_WEBHOOK_BODY_LIMIT, isAlertmanagerWebhookRequest } from './triggers/alertmanager-body-limit';
 import { registerTriggerBodyParsers } from './triggers/trigger-body-limit';
+import { registerAgentBodyParsers } from './cluster-agents/agent-body-limit';
 
 async function bootstrap(): Promise<void> {
   // `rawBody: true` mirrors main.ts — the GitHub signature guard verifies the
@@ -44,6 +45,9 @@ async function bootstrap(): Promise<void> {
   // BEFORE the permissive parser below so the cap applies (the legacy
   // per-provider routes above keep their own registrations).
   registerTriggerBodyParsers(app);
+  // specs/20261003-020000-k8s-cluster-agent: the cluster agent protocol's caps (a result up to
+  // 4 MiB, every other call 64 KiB), before the permissive parser below.
+  registerAgentBodyParsers(app);
   app.useBodyParser('json', { limit: '12mb' });
 
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));

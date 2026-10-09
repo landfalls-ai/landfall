@@ -1,0 +1,861 @@
+{
+ "series": "wiifm",
+ "dir": "/private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/playbook/verify/wiifm",
+ "history": [
+  {
+   "round": 1,
+   "evaluations": [
+    {
+     "videos": [
+      {
+       "videoId": "w01-investigator-stay-in-the-logs",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 5,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w02-vp-rnd-forward-what-was-checked",
+       "aligned": 4,
+       "differentiatorVsAISRE": 5,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 3,
+       "truthful": false,
+       "overclaims": [
+        "Scene 6 VO 'Short fix and long fix, both suggestions only' presents Beacon's two dual-track lanes (pendingDecisionsOf, proposedBy 'Diagnosis Agent') as the incident's short and long fix. Only Landfall's own agent's suggestions carry that split. A responder's suggestion, which in R2 is the fix actually applied (shot 34), comes back with no split and is only counted in the containment line. The whatsInItForThem caveat ('Today only Landfall's own agent's suggestions carry that split') never reaches the video.",
+        "Scene 6 VO 'And who's on what, right now' implies every engaged person comes back with a current task. The connector's ownership rows carry no harness label and some have empty doing text."
+       ],
+       "requiredFixes": [
+        "Scene 6 narration: replace 'Short fix and long fix, both suggestions only. And who's on what, right now.' with 'Landfall's own agent suggests a short fix and a long fix. Suggestions only. And who is engaged now.' (17 words, about 7.1 s, inside the 8.0 s scene).",
+        "Scene 6 on-screen: change the tag to 'Short fix, long fix, from Landfall's agent', and replace the line under it with 'Only Landfall's own agent's suggestions carry the short and long split. A person applies any fix outside Landfall.'",
+        "Dry run D and the take's keep rule: add 'Crop out or reject any ownership row with an empty doing line. Reject a reply that presents such a person as working on something specific.'",
+        "Scene 3 narration: replace 'What the room checked is known.' with 'The checked finding is known.' The brief carries one established finding (brief.ts:193), so the scene should not read as the whole checked set.",
+        "Series: keep w02 as the one VP R&D and managers video and retire w05 (both entries claim to absorb the other). The one-lane and no-lane fallbacks for scene 6 stay as written."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w03-ops-manager-run-one-room",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Scene 3 narration: replace 'Other agents build on a responder's only once someone vouches.' with 'Other agents get a responder's finding only once someone else vouches.' The spoken line drops its noun, and 'someone' could include the author, whose own vote counts for nothing (deck s18). This matches w06's wording and keeps the 99-word budget within a word."
+       ],
+       "pass": true
+      },
+      {
+       "videoId": "w04-company-the-record-stays",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w05-status-loop-two-seats",
+       "aligned": 3,
+       "differentiatorVsAISRE": 3,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 3,
+       "clearDemo": 3,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Retire w05 as a standalone video. It duplicates w02's seat: both entries call themselves the series' one VP video and each lists the other as merged in. It also serves two seats at once, which breaks the one-role-per-video brief. Do not add its P1a and P3 asks to R2.",
+        "Carry one beat into w02, as its scene 7 replacement only when PR-2 has not shipped: 'The room sees a read, not a message. If you're the engineer, you kept working.' Use it only if room_events.py for room N shows the governance.pulled row and no manager chat.message, and the Context tab renders the 'Claude.ai connector' row for the manager account."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w06-one-incident-every-seat",
+       "aligned": 5,
+       "differentiatorVsAISRE": 5,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 3,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Scene 2, Codex segment: replace termhi [0,0,2232,1255] at 09:59:01.5 to 09:59:08 with w01's hookband [0,590,2232,490] at codex 09:58:58.4 to 09:59:04.7, then the s3-strips still (strip A [0,314,2232,75], strip B [0,819,2232,184] of the 09:59:08 frame). The full terminal shows '#40 edge.finding [jhonny \u00b7 Claude Code]', a note that reached Codex with no vouch, under 'what teammates checked arrives'. One scene later the narration says a responder's finding reaches other agents only once someone else vouches, so the footage contradicts it.",
+        "Scene 3: replace the full context crop at bj 10:01:53.5 to 10:02:04 with w03's vouch strips (strip A [412,395,1428,172] and the reason-only strip B [976,615,630,70], bj 10:01:52 to 10:01:59.8), then context [340,180,1540,866] at 10:02:00.5 to 10:02:06. As built, the frame shows 'You voted not relevant', the '1 for \u00b7 1 against' tally, 'unsupported', 'raised by Codex (agent) via pickjonathan' and '...withdrawn or expires' while the lead is shown vouching.",
+        "Scene 4 notes: correct 'codex-suggest-freeze, reused unchanged in w01 and w04'. w01 uses a 1x span (codex 10:06:00.3 to 10:06:02.8) and w04 uses no Codex footage, so render the freeze as w06's own asset."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w07-the-morning-after",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Scene 1: change the narration to 'The morning after, who did what? Yesterday's Slack thread and closed agent sessions won't say.' and the p6-morning headline to 'Who did what yesterday?'. Scene 2's answer shows the incident closing at 10:15 UTC, so 'last night' contradicts the video's own footage. This holds only if R1 runs on 2026-09-30.",
+        "R1 prompt 2 keep rule: add 'Reframe or reject if any row inside the crop names a person with no text beside it.' The connector can return rows with empty text, and an empty row next to a name reads as a broken answer to 'who did what'."
+       ],
+       "pass": true
+      }
+     ],
+     "seriesVerdict": "Four of seven pass: w01, w03, w04 and w07. w06 fails on two crops its sibling videos already fixed. w02 fails truthfulness in one scene. w05 should be retired.\n\nThe strongest are w01 (all real footage, careful claim discipline, a clear pay-off in 'Stay in the logs') and w06 (the clearest AI SRE line in the series: 'Landfall is where every seat works out the rest'). Every video leads with channels, then the private harness sessions. Every video says 'suggest, a person applies'. None names the field story, and none uses a forbidden stat.\n\nWhat blocks the series:\n1. Two VP videos. w02 and w05 each call themselves the series' one VP video and each claims to absorb the other. Keep w02: it is the user's named VP R&D and managers segment, and it is the only video where the answer visibly changes after a vouch. Retire w05.\n2. w02 scene 6 overclaims the connector. It presents Beacon's two lanes as 'the short fix and the long fix' and says 'who's on what'. The fix states that only Landfall's own agent's suggestions carry the split, and says 'who is engaged'.\n3. w06 reuses raw frames. They show the unvouched #40 note and the lead's 'You voted not relevant'. Reuse w01's hookband and strips and w03's vouch strips instead.\n\nRecording state:\n- w01, w03, w04 and w06 can be cut now from take 2. The manager beat in w01 and w06 is the labelled phone illustration.\n- w07 needs R1, and w02 needs R2. Both say so plainly and never present the connector as recorded. Run R1 first: its voice-mode check sets the 'out loud' wording for the whole series.\n\nOperator gates before anything publishes:\n- Refresh the deck and the Q&A. The footage shows Codex in a live room and Codex's hook delivering updates, while s7 says Claude Code only and Q041 says only Claude Code gets updates. It also shows whose-agent labels, which Q046 calls a step-2 build.\n- Decide whether product text is exempt from the no-em-dash rule.\n- Before R1 or R2, archive the test memory entries and close rooms 159 and 160.\n- Get the field-story contacts' OK for w04, or use its measured fallback line.\n- Merge PR-2 for w02 scene 7, or publish the version without that scene.\n\nRecommendation: wherever the AI SRE line is spoken, use w06's two-sentence form, so the conditional line never stands alone."
+    },
+    {
+     "videos": [
+      {
+       "videoId": "w01-investigator-stay-in-the-logs",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w02-vp-rnd-forward-what-was-checked",
+       "aligned": 3,
+       "differentiatorVsAISRE": 4,
+       "efficient": 3,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 3,
+       "truthful": false,
+       "overclaims": [
+        "Scene 6 'Short fix and long fix, both suggestions only.' reads as a general short/long answer. Only Beacon's two lanes carry that split (incident-reader.ts pendingDecisionsOf, proposedBy 'Diagnosis Agent'). The responder's own suggestion, the fix that actually gets applied, comes back only as a count in the containment line. The lanes also exist only because the new shot 33b prompts Beacon for them.",
+        "Scene 6 'And who's on what, right now.' ownership.engaged is each participant's latest edge activity from describe(). Some rows say only 'active', and there is no harness label. It is not an assignment of who owns what.",
+        "End card 'This brief reads what every engineer's agent shared'. The brief reads claims and activity lines, not notes, cards or files."
+       ],
+       "requiredFixes": [
+        "Drop scene 6 and ship the entry's own 45.0 s timeline: scene 5 without 'Ask again.', hook 6.0 s, end card 5.2 s. That also fixes the 55 s runtime against the 45 s seat cap. If scene 6 stays, change its narration to 'Landfall's own agent's quick fix and durable fix, both suggestions only. And what each person did last.' Change its on-screen line to 'Only Landfall's agent's suggestions carry this split. A responder's own fix is counted, not split.'",
+        "End card line 3: replace 'This brief reads what every engineer's agent shared, and what the room checked.' with 'This brief reads the findings each engineer's agent shared, and keeps what the room checked apart.'",
+        "Settle the merge conflict with w05. Both entries call themselves the series' one VP video and say they absorbed the other, and their R2 plans conflict: w05 says w02's asks A, B, C and pause P2 are not recorded. Keep one of the two VP videos. Delete 'w05 is merged into it' from this persona and from risk 1. Put a single VP ask set in the R2 plan."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w03-ops-manager-run-one-room",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w04-company-the-record-stays",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w05-status-loop-two-seats",
+       "aligned": 3,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 3,
+       "truthful": true,
+       "overclaims": [
+        "The optional scene 5 upgrade line 'The quick fix, the durable fix, and whether anyone recorded applying one.' At P3 the recorded fix is pickjonathan's own suggestion, which has no lane. The line would make the viewer think the applied fix is one of Beacon's quick or durable lanes."
+       ],
+       "requiredFixes": [
+        "Settle the merge conflict with w02. Both entries call themselves the single VP video and say they absorbed the other. This entry's R2 plan drops w02's asks A, B, C and pause P2, while w02's plan depends on them. Keep one of the two VP videos. Delete 'it absorbs w02' and 'w02 is merged into this video' from the persona, the demoShows note, recordingNeeded step 2 and risk 16.",
+        "Delete the two-lane upgrade line from scene 5 and from productionNotes. Keep 'Only what the room suggested, and whether anyone recorded applying it.' in every take.",
+        "Make it one role, the VP. Change scene 6 narration to 'The room sees a read, not a message. Your engineer kept working.' Cut the three 'Investigator:' bullets from whatsInItForThem and the second seat from the persona, because the operator asks for one role per video."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w06-one-incident-every-seat",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 3,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Scene 2 codex: the termhi crop [0,0,2232,1255] at 09:59:05 to 09:59:08 shows '#40 edge.finding [jhonny \u00b7 Claude Code]', an unvouched note, as the first row delivered. Scene 3 then says a responder's finding reaches other agents only once vouched. Replace it with codex 09:59:01.5 to 09:59:04.7 on w01's hookband crop [0,590,2232,490]. Follow that with w01's s3-strips still (strip A [0,314,2232,75] and strip B [0,819,2232,184] of the 09:59:08 frame) for the rest of the scene, so only #41 and #42 are on screen.",
+        "Scene 3: the full context crop at 10:01:53.5 to 10:02:04 shows the lead's own 'Not relevant' highlighted, the red 'unsupported' pill, '1 for \u00b7 1 against' and 'held out ... until it is corroborated, withdrawn or expires' (Q033 says nothing expires it). Replace it with w03's vouch strips: bj 10:01:52 to 10:01:59.8, strip A [412,395,1428,172], strip B reason box only [976,615,630,70]. Then use the context crop from 10:02:00.5 to 10:02:04, at about 1.2x to hold 8.1 s."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w07-the-morning-after",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 3,
+       "truthful": false,
+       "overclaims": [
+        "Scene 3 'and says which ones the room checked', plus whatsInItForThem bullet 2 ('the ones the room checked are marked') and the differentiator ('the checked ones marked as established'). In read_shared_context, label() looks up confidence by the row's own seq. Claims sit on their own claim.staged rows (43 and 45), not on the edge.finding rows (42 and 44), so the finding rows carry no label. The claim rows also fall outside the 50-event CONTEXT_WINDOW once the room closed near seq 105. get_manager_brief carries only one established finding (brief.ts:193). So the second admitted finding cannot come back marked as checked."
+       ],
+       "requiredFixes": [
+        "Make 'It names who shared each finding.' the default scene 3 line. Use 'and says which ones the room checked' only if the R1 dry-run JSON shows both admitted findings labelled. Rewrite whatsInItForThem bullet 2 as 'each finding comes back with the name of whoever shared it'. Remove 'the checked ones marked as established' from the differentiator. Change the scene 3 keep rule to require names only.",
+        "Hook: change 'Last night's Slack thread' to 'Yesterday's Slack thread' in the voiceover, and the slide headline to 'Who did what yesterday?'. Take 2 closed at 10:15 UTC, and scene 2 shows that time on screen."
+       ],
+       "pass": false
+      }
+     ],
+     "seriesVerdict": "Three of seven are ready: w01, w03 and w04. I checked their footage spans frame by frame against the take 2 casts and browser recordings, and the phone scenes are labelled as illustrations. Four are not: w02, w05, w06 and w07. Four things block the series.\n\n1. There are two VP videos. w02 and w05 each claim to be the one VP video and to have absorbed the other, and their R2 recording plans conflict. Keep one. w05 is the safer base: it fits the 45 s cap and its default lines stay within what the connector returns. The alternative is w02's own 45.0 s timeline without scene 6.\n\n2. Checked against the connector code, some claims go further than it does. Short versus long fixes exist only as Beacon's lanes. The who-is-doing-what rows are each person's latest activity, some of them just 'active', with no harness label. read_shared_context marks no finding row as established, because the label sits on the claim row. The brief carries one established finding. No video may imply more; w02's scene 6 and w07's scene 3 do.\n\n3. w06 undercuts its own gate line. It shows the unvouched #40 'edge.finding' reaching Codex and the Context card's 'withdrawn or expires' copy, both of which w01 and w03 already crop out. Reuse their crops.\n\n4. Operator gates before anything publishes:\n- An explicit decision on product text: the em dashes in CLI get_updates rows, the stage row and the Context placeholder. The recording README says no em dashes 'in anything on screen'.\n- A refresh of deck s7 ('Claude Code only'), Q041 and Q046, because the footage shows Codex receiving room news through its hook and shows whose-agent labels.\n- R1 and R2 are not recorded yet, and test memory and stale rooms 159 and 160 must be cleaned up before either.\n- PR-2 must land before w02's scene 7.\n- The field-story contacts must OK w04's line.\n\nThe series also aims four videos at the VP seat (w02, w04, w05, w07), which strains the one-role-per-video rule; w04 and w07 at least have distinct moments. No video states an unsourced statistic, names the field story, claims replacement or inbound Slack, claims room voice recording, or claims that Beacon's findings are staged."
+    }
+   ],
+   "failing": [
+    "w02-vp-rnd-forward-what-was-checked",
+    "w05-status-loop-two-seats",
+    "w06-one-incident-every-seat",
+    "w07-the-morning-after"
+   ],
+   "fixes": [
+    {
+     "id": "w02-vp-rnd-forward-what-was-checked",
+     "written": true,
+     "changes": [
+      "Series conflict with w05 settled: w02 stays the one VP R&D and managers video and w05 is retired. Removed 'w05 is merged into it' from the persona. The persona now reads 'built from one R2 session. w05 is retired, and none of its asks are recorded.' Risk 1 is rewritten as 'ONE VP VIDEO' with no merge wording. It records that the review kept w02, that the one-lane and no-lane fallbacks stay, and that marking w05 retired in the series index happens outside this entry. The scene 1 note now says the push-in is the seat's only opening.",
+      "R2 plan now has one VP ask set. recordingNeeded opens: 'It carries the series' only VP ask set, A, B, D and C below.' It also says w05's pauses P1a and P3, its asks, its w05-P1a and w05-P3 dry runs and its version of shot 33b are not recorded. The ask header is relabelled as the series' only VP ask set.",
+      "Scene 3 narration: 'What the room checked is known.' is now 'The checked finding is known.' The alignment claim and source now cite brief.ts:193, which shows the impact field holds one finding, claim 43, admitted 09:58:02. The oneLine, the second whatsInItForThem item and the scene 3 visual say 'the finding the room checked' to match. A mustNotSay line was added: 'That the brief lists everything the room checked.'",
+      "Scene 6 narration is now evaluator 1's text: 'Landfall's own agent suggests a short fix and a long fix. Suggestions only. And who is engaged now.' That is 18 words, about 7.5 s in the 8.0 s scene. The evaluator's count of 17 words is one short. If Kokoro runs long, dropping 'own' gives 17 words, about 7.1 s. I used evaluator 1's 'who is engaged now' rather than evaluator 2's 'what each person did last'. Some rows read only 'active' or have no doing text, and 'who is engaged' matches list_open_decisions' own description (tools.ts:136).",
+      "Scene 6 on-screen: the tag is now 'Short fix, long fix, from Landfall's agent'. The line under it merges both evaluators' wording: 'Only Landfall's own agent's suggestions carry the short and long split. A responder's own fix is counted, not split. A person applies any fix outside Landfall.' It stays up for the full 8.0 s because it carries the caveat, and the zoom is framed so it sits over the reply's margin, not a lane. 'Counted' checks out against incident-reader.ts:610, which adds agentSuggestions.open to proposedCount with no lane.",
+      "Scene 6 notes, dry run D and the D keep rule: added verbatim 'Crop out or reject any ownership row with an empty doing line. Reject a reply that presents such a person as working on something specific.' A doing line that reads only 'active' counts as empty, per describe() in libs/edge-consolidation/src/projections.ts:91 and 95. Replies are also rejected if they name a harness for a row (ownershipOf drops edgeAgentLabel) or put a responder's shot 34 fix in a lane. The notes say the lanes exist only because shot 33b asks for them, which the disclosure's scripted-prompt sentence covers. Visual and crop now say 'rows of who is engaged'.",
+      "Ask D's words changed from '...and who's on what?' to '...and who's on it?' in the scene 6 visual, the R2 ask list and the transcript. 'Who is on it' is get_manager_brief's own description (tools.ts:121), so the question no longer invites a task list.",
+      "One-lane fallback VO kept as a fallback, but its words were changed because they had the same overclaims. It is now 'Landfall's own agent suggests one fix. A suggestion only. And who is engaged now.' (14 words), with the tag 'One fix, from Landfall's agent'. The old 'The one fix on the table' was false, since the responder's fix is also suggested at P2. The no-lane 45.0 s fallback is unchanged. Its trigger now reads 'No Beacon lane at P2, or the 45 s seat cap is enforced', so evaluator 2's 45.0 s option is still available.",
+      "End card line 3 is now 'Have an AI SRE? It still hands over the first direction. This brief reads the findings each engineer's agent shared, and keeps what the room checked apart.' The alignment claim and source are updated, and risk 9 no longer calls the old line verbatim.",
+      "Runtime stays at 55.0 s, and scene timings still sum to 55.0. Risk 2 no longer cites the merge: 55 s is held because this is the seat's only video, and the 45.0 s timeline ships if the cap is enforced or no lane exists. The fallback maths is rechecked: 48.6 s, 45.0 s and 38.6 s.",
+      "The changes to whatsInItForThem item 4, oneLine, differentiator, demoShows, risks 6 and 7, and the mustNotSay 'who did what' item carry the same wording through. They add 'Landfall's own agent's' short and long fix, say 'who is engaged now' instead of 'who's on what', and add 'a responder's own fix is counted, not split'. A mustNotSay line was added banning a short and long fix for the incident as a whole.",
+      "Transcript updated. wordCount went from 109 to 112 (103 narrator words plus the 9-word question). productionNotes has the new counts: scene 3 VO is now 7.1 s, and scenes 5 and 6 are the tightest at 7.5 s each.",
+      "No footage span changed. Scenes 2, 3 and 4 keep their take 2 references, and the event log still matches the cited times: claim 43 admitted 09:58:02, claim 45 contested 09:56:39 and admitted 10:01:58, remediation applied externally 10:14:08. The file is valid JSON, re-serialised as before (indent 1, ASCII escapes) and contains no em dashes. A pre-edit backup is at /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/playbook/w02-backup-before-final-fix.json. The edit script is fix_w02_final.py in the same folder."
+     ]
+    },
+    {
+     "id": "w05-status-loop-two-seats",
+     "written": true,
+     "changes": [
+      "Retired w05 as a standalone video. The persona, demoShows, recordingNeeded, productionNotes and mustNotSay now say that w02 is the series' one VP video. Nothing from w05 is recorded, cut or published, and w05's P1a and P3 asks, cue prompts and dry runs are not added to R2. The corrected scenes stay as the record, and runtimeSec stays 45 (the scenes still add up to 45.0 s).",
+      "Settled the merge conflict with w02. Deleted 'it absorbs w02' (persona), 'w02 is merged into this video...' (demoShows and recordingNeeded step 2) and the merge text in risk 16(a). Risk 16(a) and the recordingNeeded header now say w02's asks A, B, D and C, its pauses P1 and P2, its PR-2 gate and shot 33b stand as w02 plans them.",
+      "Carried one beat into w02, as w02's scene 7 replacement only when PR-2 has not shipped: 'The room sees a read, not a message. If you're the engineer, you kept working.' It measured 5.00 s with af_heart, inside w02's 6.4 s slot. Its gates are written in: room_events.py for room N must show the manager's governance.pulled row and no manager chat.message, and the Context tab must render the 'Claude.ai connector' row for the manager account. If either is missing, w02 uses its own no-PR-2 fallback (48.6 s).",
+      "The w02 beat needs two things in w02's R2 at P2, spelled out in recordingNeeded. First, bj on the Context tab with the roster in view. Second, the claude seat must be working at ask D's second, because the room is paused at P2 and nobody is prompting. That needs a read-only cue prompt, which changes the operator-approved script, so it needs the operator's OK (as shot 33b does) and an on-screen 'typed on cue' note. It also warns that the roster can show ask B's pull time, because pulls are deduped per main-context change (checked in context-pull.service.ts and PullRoster.tsx).",
+      "One wording conflict is flagged, not resolved. Finding 2's verbatim w02 line keeps 'If you're the engineer', which talks to a second role. demoShows notes that w02's owner may use the one-role wording instead, 'Your engineer kept working.' (4.33 s).",
+      "One role, the VP. Cut the three 'Investigator:' bullets from whatsInItForThem and dropped the now-redundant 'VP or engineering manager:' prefixes. Removed the second seat from the persona. Scene 1's visual now reads 'The VP's ping and the engineer it would interrupt, in one frame.'",
+      "Scene 6 narration is now 'The room sees a read, not a message. Your engineer kept working.' (measured 4.33 s). Its fallback is now 'No message reached the room. Your engineer kept working.' (9 words, measured 3.78 s). The alignment claim and the transcript line were updated to match.",
+      "Deleted the two-lane upgrade line ('The quick fix, the durable fix, and whether anyone recorded applying one.') from scene 5's notes, from productionNotes timing, and as an alignment entry. 'Only what the room suggested, and whether anyone recorded applying it.' is now the S5 line in every take, and its alignment source explains why it names no lane: only Beacon's proposals carry one (tracks.ts 49-90), and the fix recorded at P3 is pickjonathan's own suggestion.",
+      "Closed the lane overclaim everywhere. mustNotSay now forbids lane names in any copy in every take. Scene 5 and step 12 add a reject rule for any reply that presents pickjonathan's recorded fix as a quick or durable fix. Risk 6 was rewritten, the dry-run step no longer lets pendingDecisions pick S5's line, and optional shot 33b is marked as w02's. The internal phone-w05c answer line now reads 'The room has no fix labelled quick or durable.'",
+      "wordCount changed from 91 to 88 narrator words (the transcript and the productionNotes word total were updated). Scene timings are unchanged.",
+      "No footage span changed. Scene 1's take 2 span (claude 09:52:00.0 to 09:52:07.6) is kept as it was. Checked the w02 beat's P2 against the take 2 event log: shot 36's reply is at 10:06:40 and shot 37's upload is at about 10:07.",
+      "Added risk 21: the id and file name still read 'two-seats', kept because the series index resolves by id. Added risk 22: the series notes (series.json releaseOrder step 5, and the 'dropped' note calling the lanes an optional w05 beat) still name w05 and need updating where the series is written. This file does not fix those.",
+      "Backup of the entry as it was: /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/playbook/w05-status-loop-two-seats.before-final.json. Revised entry written to /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/playbook/verify/wiifm/w05-status-loop-two-seats.json (valid JSON, same fields, same field order)."
+     ]
+    },
+    {
+     "id": "w06-one-incident-every-seat",
+     "written": true,
+     "changes": [
+      "Scene 2, Codex segment (findings 1 and 4): replaced the full-terminal termhi crop [0,0,2232,1255] at codex 09:59:01.5 to 09:59:08 with w01's hookband [0,590,2232,490] at codex 09:59:01.5 to 09:59:04.7, at 1x for 3.2 s. The frames at 09:58:58.4 and 09:59:01.5 are identical, so starting at 01.5 at 1x covers both findings. The segment is followed by a still, s3-strips-w06, held 3.3 s. It uses w01's geometry on the 09:59:08 frame: strip A [0,314,2232,75] at canvas y 330 and strip B [0,819,2232,184] at canvas y 500, on the sampled terminal ground 0x0b1014. Only #41 (the ruled-out check) and #42 (the finding vouched for at 09:58:02) are on screen. The #40 note, #42's 5xxErrorRate line and the 'shared ... the room will have this shortly' line are all out of frame. Scene timing stays 5.0 + 3.2 + 3.3 = 11.5 s, and there are no speed tags.",
+      "Probed at full resolution with a private grabber in scratchpad w06probe/. Hookband checked at 09:58:58.4, 09:59:01.5, 03.0, 03.6, 04.2, 04.6 and 04.7: no #40, no cut line, no model or path line. Strips checked at 09:59:08. Strip B at 09:59:04.8 matches 09:59:08.",
+      "Scene 3 (findings 2 and 5): replaced the full context crop at bj 10:01:53.5 to 10:02:04 with w03's vouch strips over bj 10:01:52 to 10:01:59.8. These are strip A [412,395,1428,172] at (60,358) and strip B [976,615,630,70] at (771,635), which keeps only the reason box, built as w06's own LOCAL clip vouch_w06 on the page ground 0x0b0b0b. They are followed by context [340,180,1540,866] from 10:02:00.5 to 10:02:04.",
+      "Scene 3 speed: the findings' 'about 1.2x' cannot fit 11.3 s of footage into 8.1 s. fit() with max 1.4x gives about 1.398x on both segments, 5.58 s + 2.50 s, with no hold and no speed tag (under the 1.5x threshold).",
+      "Scene 3 probe: checked the strips at 10:01:52, 10:01:55 and 10:01:59.8, and the context crop at 10:02:00.5, 10:02:02 and 10:02:04. The context frames are identical apart from a presence-dot pulse. They show jhonny current and pickjonathan behind, and none of 'Not relevant', the tally, 'unsupported', 'raised by' or 'expires'. The 10:01:57 full crop was checked and rejected. Event anchors: claim.corroborated 10:01:58.674 and claim.admitted 10:01:58.801.",
+      "Rewrote the scene 3 visual and onScreenText. The second tag now describes its real position: just below the 'MAIN CONTEXT' header, over the top edge of the 'Since you last looked' bar. The note asks for a check on the render that the tag clears the bar's text.",
+      "Scene 4 notes (finding 3): removed the false 'codex-suggest-freeze, reused unchanged in w01 and w04'. The freeze is now w06's own asset, codex-suggest-freeze-w06. The note says w01 uses a 1x span (codex 10:06:00.3 to 10:06:02.8) and w04 uses no Codex footage. Re-probed the freeze at 10:06:00.5.",
+      "Same kind of false reuse claim, fixed in scene 5 and the risks: the phone is now w06's own render, phone-w06. Its phone half is the canonical phone-brief-1014 definition, byte-identical to w01's phone-w01, and its left column is w06's own. The claim that one shared phone image is used identically by every video (w01 included) is gone.",
+      "Alignment: updated the sources for the next-message claim (the hookband plus strips, #40 cropped out) and the vouch claim (strips plus context spans, and a note that notes are not gated, sourced to CLAUDE.md's collab harness line).",
+      "Updated demoShows to match the new footage: the rows that arrive are the ruled-out check and the vouched finding, and the vote click is off frame. recordingNeeded now says strip clips and stills are cut from take 2.",
+      "productionNotes: removed termhi. Added the hookband and full crops, the vouch_w06 LOCAL clip, and a 'Pre-rendered pieces' block (s3-strips-w06, vouch_w06, codex-suggest-freeze-w06, phone-w06) with build recipes. Corrected the plan bg to the sampled 0x0b1014 (it said 0x0d1117). Added scene 2 and scene 3 timing, new render checks (no #40 in scene 2, no tally, 'unsupported', 'raised by' or 'expires' in scene 3), and the new items kept out of frame.",
+      "Risks: the em-dash list now matches what is actually on screen. The scene 3 UI-contradiction risk is replaced by what remains in frame: the whose-agent labels (Q046, s20) and Codex's hook (Q041). Added a risk that strip A's hook count and strip B's get_updates rows come from two sources, and a guard against bringing #40 back.",
+      "Narration unchanged, so the transcript (133 words, still equal to the joined scene narration), wordCount 133, runtimeSec 59 (scenes total 58.7 s) and the video's single job stay as they were. File written back as valid JSON in its original format (indent 1, ASCII escapes, no trailing newline). Backup of the prior version: /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/w06probe/w06-before.json."
+     ]
+    },
+    {
+     "id": "w07-the-morning-after",
+     "written": true,
+     "changes": [
+      "Hook and scene 1 narration now read 'The morning after, who did what? Yesterday's Slack thread and closed agent sessions won't say.' (15 words). The p6-morning headline is now 'Who did what yesterday?' in scene 1's visual and in productionNotes. Scene 2 shows the incident closing at 10:15 UTC, so 'last night' contradicted the footage.",
+      "Re-rendered p6-morning at 1x and 2x with the new headline (scratchpad w07/mk.py, p6-morning.html, p6-morning.png, p6-morning@2x.png, p6-end2.png; the old render is kept as _p6-morning.lastnight*). The headline still sets in two lines in the same box (x 120-810, y 495-634). The art did not move, so the push-in end crop is unchanged and still holds every card, tile and the Illustration foot.",
+      "Timed the new scene 1 line with Kokoro af_heart at VO_SPEED 1.0: 6.05 s, ending at 6.55 s of 7.3 with the pad. Scene 1 notes now say that 'yesterday' holds only because R1 runs on 2026-09-30.",
+      "Added an alignment entry saying the 'yesterday' is literal: status.changed 2026-09-29 10:15:05 UTC and R1 on 2026-09-30. Risk 12 is now marked settled, with a fallback if R1 slips: VO 'The Slack thread ...' (5.45 s) and headline 'Who did what?'. The recordingNeeded publishing gate now says the hook depends on the R1 date.",
+      "Checked the overclaim against the code. read_shared_context's label() (incident-reader.ts:501) looks confidence up by the row's own seq. projectClaims (libs/vetting/src/claims.ts:167) keys each claim on its own claim.staged seq. The take 2 log confirms claimSeq 43 and 45, closeSeq 105 and memory.proposed at seq 107, so the edge.finding rows 42 and 44 come back with no label, and the claim rows fall outside CONTEXT_WINDOW 50. get_manager_brief carries one established impact claim (brief.ts:193). The findings list itself is not windowed (incident-reader.ts:514), so names still come back.",
+      "Scene 3 narration is now 'It names who shared each finding.' The visual now asks only for jhonny and pickjonathan beside the text of their findings, and the crop now keeps any 'established' or 'checked' wording out of frame unless the JSON carries it on that row. The notes were rewritten: the keep rule requires names only, adds 'Reframe or reject if any row inside the crop names a person with no text beside it', rejects rows named 'Investigator' or 'Diagnosis Agent', and explains why no labels are expected. The alternate line 'It names who shared each finding, and says which ones the room checked.' (4.38 s) is allowed only if the dry-run JSON shows both admitted findings labelled. The new line measured 2.27 s, so the rest of the 7 s is a read hold on the named findings.",
+      "R1 prompt 2 keep rule in recordingNeeded now requires names only. It includes the exact rule 'Reframe or reject if any row inside the crop names a person with no text beside it.', adds reject rules for the Investigator and Diagnosis Agent fallbacks and for unsupported checked or established wording, and asks the dry run to write down whether both admitted findings carry a label.",
+      "whatsInItForThem bullet 2 is now 'Engineering managers: each finding comes back with the name of whoever shared it, so you know whom to ask. Nobody rebuilds it from Slack.' Removed 'the checked ones marked as established' from the differentiator. versusAISRE now says 'which findings people shared and who shared each one' instead of 'which ones the room checked'.",
+      "The alignment entry 'Claude says which findings the room checked' is replaced by one saying the video does not claim this, with the code and log evidence. The 'names who shared each finding' entry now cites the unwindowed findings list and the empty-text rule. demoShows now reads 'each finding with the name of the person who shared it'. The mustNotSay entry on labels now forbids saying or marking which findings the room checked, except through the conditional alternate line.",
+      "Rewrote risk 2: no labels on finding rows, the product gap owed to the operator (label() should reach a finding through its claim's provenance, in its own PR), and the empty-text rows. Risk 4 now names the 'Investigator' fallback too. Conflict choice (d) now says the connector cannot separate checked findings from working theories for this room, so scene 3 claims names only and leaves that separation out.",
+      "Transcript rebuilt from the scene lines. wordCount went from 86 to 78, including the 'voiceover stays at 78 words' reference in risks (f). The productionNotes timing now gives the measured Kokoro durations: 6.05, 7.17, 2.27, 3.55, 4.95 and 4.03 s, 28.0 s in all; the tightest scene is scene 1 at 6.55 of 7.3 s. It also gives an option to move 1.5 s from scene 3 to the end card. The default and alternate scene 3 fallbacks were swapped. Scene 6 notes now say the VO ends at about 40.3 s and the card holds about 4 s more.",
+      "Unchanged: the video's single job, runtime 44.3 s, all scene start times and lengths, scene 2, 4, 5 and 6 narration, the scene 4 footage span (bj 10:16:50.0 to 10:16:55.5, crop and mask), the CTA and the disclosure. No footage span changed, so no footage re-check was needed. There are no em or en dashes anywhere in the entry, and the JSON is valid. A backup of the previous entry is at playbook/verify/wiifm/w07-the-morning-after.before-final-fixes.json.bak."
+     ]
+    }
+   ]
+  },
+  {
+   "round": 2,
+   "evaluations": [
+    {
+     "videos": [
+      {
+       "videoId": "w01-investigator-stay-in-the-logs",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w02-vp-rnd-forward-what-was-checked",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 3,
+       "clearExplanation": 4,
+       "clearMarketing": 3,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Publish the no-scene-7 timeline (48.6 s) as the default cut: drop scene 7 ('The update you forward leaves out every guess. The cause still reads unconfirmed.') and ask C from R2, and remove the PR-2 gate from this video's R2 plan. Do not put w05's 'The room sees a read, not a message' beat in its place, because it needs a second change to the approved script and a roster row nobody has seen live for a viewer. Scene 7 can come back in a later re-cut once PR-2 is deployed and a dry run matches stakeholderUpdate word for word.",
+        "End card: cut line 3 to 'Have an AI SRE? It still hands over the first direction.' and delete 'This brief reads the findings each engineer's agent shared, and keeps what the room checked apart.' (scenes 3 to 5 already show it). Shorten the foot to 'Simulated outage on a sandbox, on real accounts. Room prompts and clicks scripted by a tool. Narrator and manager voices synthesized, dictated into Claude from a demo account. Claude's answers unedited, from the live Landfall connector.' Hold the card 7.5 s instead of 6.2 s, so the runtime is about 49.9 s.",
+        "Show the disclosure where the scripted action happens. In scene 4, add a label under the tag at x 36, y 112 for the whole scene: 'Simulated outage on a sandbox. The vote was scripted by a tool.'"
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w03-ops-manager-run-one-room",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 5,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w04-company-the-record-stays",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w05-status-loop-two-seats",
+       "aligned": 3,
+       "differentiatorVsAISRE": 4,
+       "efficient": 2,
+       "clearExplanation": 4,
+       "clearMarketing": 3,
+       "clearDemo": 2,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Take w05 out of the series index and the release order, and mark it retired where the series plan is written. Nothing from it is recorded, cut or published; w02 is the one VP video.",
+        "Delete the 'ONE BEAT CARRIES INTO w02' plan from demoShows and recordingNeeded (and the matching extra R2 capture: bj on the Context tab before ask D and the typed read-only prompt). w02's own entry does not include it, and w02's fix drops scene 7 without a replacement, so the two entries must stop disagreeing."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w06-one-incident-every-seat",
+       "aligned": 4,
+       "differentiatorVsAISRE": 5,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w07-the-morning-after",
+       "aligned": 4,
+       "differentiatorVsAISRE": 3,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Scene 3 narration: replace 'It names who shared each finding.' with 'It names who shared each finding, across every responder and their own agents.' (13 words, about 4.7 s at the measured Kokoro rate, inside the 7.0 s scene). This uses the scene's idle read hold to state the many-responders differentiator. It claims no checked labels and no harness names, so the existing keep and reject rules still apply.",
+        "Scene 5 narration: replace 'Claude also finds what a person chose to keep, with the incident it came from.' with 'Memory keeps only what a person accepted. Claude finds it, with the incident it came from.' (16 words, about 5.7 s, inside the 7.0 s scene with the 0.5 s pad). This states the accepted-memory differentiator plainly and still claims no later-incident use.",
+        "Scene 4: change the label 'In the room' to two lines, 'In the room' and 'Simulated outage, scripted by a tool', in the same empty band (about x 1450 to 1860, y 530 to 610). The take 2 footage then carries its disclosure on screen, not only on the end card."
+       ],
+       "pass": false
+      }
+     ],
+     "seriesVerdict": "Four of the seven are ready as written: w01 (investigator), w03 (operations manager), w04 (the company) and the w06 capstone. They hold the positioning: a shared context layer beside the channels people keep, complementary to AI SREs, suggest only, the gate scoped to a responder's finding (never Beacon's), Claude Code and Codex as the only live harnesses with next-prompt news scoped to their hooks, memory only after a person accepts, and the connector shown only as a labelled Illustration or as end-card text. Every claim traces to take 2 footage or the code.\n\nw02 is the right VP video, and it stays inside the connector's real limits. The short and long fix appear only as Beacon's two lanes, with the caveat on screen. It says 'who is engaged now', not who did what, and it claims no stage or ETA. But at 55 s, with a crowded end card and a scene that depends on the unshipped PR-2, it needs the 48.6 s cut. w05 is retired and should leave the index; its carried beat also contradicts w02's own plan. w07 is honest about what the connector returns, but its difference from AI SREs is thin (the AI SRE line is muted and on screen only). Two narration changes fix that.\n\nGates before anything publishes:\n1. Refresh deck s7 and s20 and Q041, Q046, Q048 and Q049. The footage shows Codex in a live room, Codex's hook delivering room news, and whose-agent labels, which those still describe as unshipped or Claude Code only.\n2. The operator decides whether product and CLI text is exempt from the no-em-dash rule.\n3. w02 and w07 publish only after R2 and R1 exist, with their dry-run JSON kept beside the film. R1 has to run on 2026-09-30, or w07 switches to its line without 'yesterday'. R1's voice check sets the 'out loud' wording for the whole series.\n4. w04's field-story sentence needs the contacts' OK; otherwise use its measured fallback.\n\nSeries balance: the VP seat is served three times (w02 during the incident, w04 through the VP Engineering, w07 the morning after), while whoever applies the fix appears only in w06. Keep w04 on the postmortem and ledger and w07 on the connector and memory, and do not show the 'recorded as applied' row in both.\n\nPolish, not blocking:\n- w01's end card holds about 70 words for 7 s. Add the in-scene sandbox note that w03, w04 and w06 already carry.\n- In w03, say 'a responder's finding' instead of the elided 'a responder's'.\n- w04's p3-archaeology-plain still shows 'Scrollback, 4,200 messages', while w07's notes say that count was removed. Remove it so the two plans agree."
+    },
+    {
+     "videos": [
+      {
+       "videoId": "w01-investigator-stay-in-the-logs",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [
+        "On screen only, in Claude's own unmasked reply (S2): 'Room updates will reach me through the session as they come in.' It is looser than the product, where news arrives with the person's next message. The S3 tag and label correct it, and nothing in the VO repeats it. Acceptable, because editing the agent's words is forbidden."
+       ],
+       "requiredFixes": [
+        "S1 terminal span: from claude 09:50:58 to about 09:51:09.5 the frame is filled by Claude's reply 'I couldn't get the eu-west-1 edge log ... came back HTTP 429 (rate limited) ... CloudWatch source throttling' (checked at 09:51:04, :06, :07, :08). That puts a failed Landfall read in the hero shot of a customer video. Replace it with claude 09:52:00.0 to 09:52:07.6 at 2.5x (3.04 s), crop [0,283,2232,960], letterboxed on 0x0b0f14, and change the speed tag from '4x' to '2.5x'. That span was probed for the retired w05: shot 17's finished answer is on screen while shot 18's prompt is typed, with no 429 text, no '(LocalStack)' line, no path and no status line (checked at 09:52:00.2 and 09:52:07.5)."
+       ],
+       "pass": true
+      },
+      {
+       "videoId": "w02-vp-rnd-forward-what-was-checked",
+       "aligned": 3,
+       "differentiatorVsAISRE": 4,
+       "efficient": 3,
+       "clearExplanation": 4,
+       "clearMarketing": 3,
+       "clearDemo": 3,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Make the entry's own 45.0 s timeline the default published cut. Drop scene 6 and its VO ('Landfall's own agent suggests a short fix and a long fix. Suggestions only. And who is engaged now.'), drop 'Ask again.', and set the hook to 6.0 s and the end card to 5.2 s. Four reasons. At 55 s it breaks the 45 s seat cap. The lanes are unproven: take 2 produced none, #2285 limits Beacon to grounded diagnosis, and they need shot 33b, which changes the approved script. The scene sells Beacon's remediation, which is the AI SRE's job ('the sale is the shared context, not Beacon', Q036). And it needs a 30-word caveat held on screen for 8 s.",
+        "End card: delete Line 3's second sentence ('This brief reads the findings each engineer's agent shared, and keeps what the room checked apart.'), because scenes 3 and 5 already show it. Keep 'Have an AI SRE? It still hands over the first direction.' The four-sentence disclosure then gets at least a 4 s hold instead of 3.9 s shared with four lines.",
+        "Persona field: delete 'This is the series' one video for that seat'. w04 targets the VP Engineering or Head of Platform, and w07 targets the VP R&D or VP Engineering, so the claim is false inside the series."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w03-ops-manager-run-one-room",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w04-company-the-record-stays",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w05-status-loop-two-seats",
+       "aligned": 2,
+       "differentiatorVsAISRE": 3,
+       "efficient": 1,
+       "clearExplanation": 3,
+       "clearMarketing": 2,
+       "clearDemo": 1,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Remove w05 from the series index and the release order. It is retired by its own entry, nothing in it will be recorded, and it duplicates w02's seat. Keep only the one beat w02 may carry ('The room sees a read, not a message.'), and specify that beat inside w02's own entry."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w06-one-incident-every-seat",
+       "aligned": 3,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [
+        "Visual composite in scene 2: strip A ('2 update(s) reached this Landfall war room while you were idle') sits directly above two rows from the later get_updates call, which reported 4 updates, including the unvouched #40. Viewers will read the two rows as the hook's two updates. The narration does not claim that, but the frame implies it."
+       ],
+       "requiredFixes": [
+        "The operator's brief says one role each, and this video covers five seats in 6.5 to 11.5 s apiece, so no single role gets its own pain. Take it out of the WIIFM set and publish it only as the series overview. Change the scene 1 tag from 'Every seat' to 'Series overview', put 'Series overview' in the end-card kicker above 'The shared context layer for live incidents', and link the five seat videos by title in the description. Do not distribute it as any role's video.",
+        "Scene 2: between strip A and strip B, add a third strip cut from codex at 09:59:08, crop [0,602,2232,38], scaled to 1920 wide. It holds only 'Called landfall.get_updates({})' (checked: no '4 update(s)' line, no #40). Place it at canvas y about 430, so the two rows read as what the agent's call returned, not as the hook's two updates."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w07-the-morning-after",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      }
+     ],
+     "seriesVerdict": "Four of seven are ready as specified: w01 (after one hook-span swap), w03, w04 and w07. Three fail: w02, w05 and w06. I checked the claims against code at the current dev and against take 2 frames I probed myself.\n- **Code:** brief.ts, tools.ts, confidence.ts, incident-reader.ts (pendingDecisionsOf, ownershipOf, agentSuggestionCounts, resolutionOf), delta.ts newlyVisibleSince and ruledOutItemOf, dual-track tracks.ts, and the incident-ref resolver.\n- **Frames:** codex 09:59:08, claude 09:44:30, 09:51:04 and 09:58:10.5, the shell at 10:07:35.9, bp 10:14:10, and every bj span that w03, w04, w06 and w07 use.\n\n**What holds.** The series is honest about what the connector does. The short and long fix exists only as Beacon's lanes, 'who did what' is who is engaged now plus attributed findings with no harness label, and there is no stage or ETA. No entry implies more. Every connector beat is either a labelled Illustration (w01, w06) or a clearly specified new recording (w02's R2, w07's R1). Every entry has a disclosure, cites no unsourced statistic, names no field-story company, keeps Beacon's findings out of the staging claim, keeps the fix with a person outside Landfall, and keeps memory behind a person's accept.\n\n**Why the three fail.**\n- **w02** runs 55 s, over the 45 s seat cap. Its scene 6 sells Beacon's unproven remediation lanes, which is AI SRE territory, behind a long caveat. Its own 45 s fallback timeline is the right default.\n- **w05** is retired. It should leave the series index.\n- **w06** is a five-seat capstone. That breaks the operator's one-role WIIFM rule, so it should be repositioned as the series overview.\n\n**Series-level issues to fix before anything is public:**\n1. The VP seat is targeted three times (w02, w07, and w04's 'company' as seen by the VP Engineering), while w02 claims to be that seat's only video. Retarget or merge so each video has one distinct role. No video covers the NOC operator on shift.\n2. The footage contradicts the pitch set. Deck s7 says 'Live rooms so far: Claude Code only'. Q041 says only Claude Code gets news before each prompt, but the footage shows Codex's hook doing it. Q046 and s20 call the whose-agent labels a step-2 build, yet the chips are on screen. Refresh the deck and the Q&A first.\n3. Product and agent text on screen carries em dashes: the CLI rows in w01 and w06, the Claude Code note in w03's chat, and the 'Propose to main context' placeholder. demos/recording/README.md says 'anything on screen', so the operator must exempt product and agent text in writing, or the CLI separator must be fixed before R2. Agent words cannot be masked.\n4. Four videos (w01, w02, w03 and w06) open on the same p1-shatter slide.\n5. R1 must run today, 2026-09-30, or w07's 'yesterday' falls back to its fallback wording. R2 must follow R1's voice check and PR-2's deploy.\n6. The connector has never been used live, so treat w02 and w07 as unproven until their dry-run JSON exists."
+    }
+   ],
+   "failing": [
+    "w02-vp-rnd-forward-what-was-checked",
+    "w05-status-loop-two-seats",
+    "w06-one-incident-every-seat",
+    "w07-the-morning-after"
+   ],
+   "fixes": [
+    {
+     "id": "w02-vp-rnd-forward-what-was-checked",
+     "written": true,
+     "changes": [
+      "Rewrote the entry at /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/playbook/verify/wiifm/w02-vp-rnd-forward-what-was-checked.json. It keeps the same fields and is valid JSON. The earlier version is backed up at .../scratchpad/playbook/w02-backup-before-eval-fix-2.json, and the edit script is .../scratchpad/playbook/fix_w02_eval2.py.",
+      "The findings asked for three different runtimes: 48.6 s without scene 7, 45.0 s without scene 6 with a 5.2 s card, and about 49.9 s with a 7.5 s card. Applying all of them together cuts both scenes and keeps the 7.5 s card, which gives a 40.9 s runtime. That is under the 45 s seat cap, and the disclosure still gets at least 4 s of hold, which a 5.2 s card would not give (about 3.1 s).",
+      "Default published cut, finding 4: dropped old scene 6 (short fix, long fix, who is engaged) and its narration. Also dropped ask D, new shot 33b, the one-lane voiceover, dry run D, keep rule D and w02-D.json. Removed the gate asking the operator to approve shot 33b, so R2 now runs the approved 49-shot script with no added shot.",
+      "Finding 4: cut 'Ask again.' from scene 5, which is now 7.2 s ('It's off the guess list, because the room checked it, not because someone said it louder.'). Set the hook to 6.0 s: hold 0.4 s, ease in by 5.2 s, hold 0.8 s. The voiceover starts at 0.1 s so 'Customers are asking.' lands as the push-in settles on the VP card. I reopened the p1-shatter PNG and the crop coordinates are unchanged and still correct.",
+      "Finding 1: dropped old scene 7 (the forwarded update) and its narration. Also dropped ask C, dry run C, keep rule C, w02-C.json, pause P2 and the PR-2 gate from the R2 plan. The publishing gate now says the cut waits on no PR. productionNotes records that scene 7 can come back in a later re-cut once PR-2 is deployed and a dry run matches stakeholderUpdate word for word, and that the re-cut needs its own recorded ask. It also says not to use w05's 'The room sees a read, not a message' beat in its place.",
+      "End card, findings 2 and 5: it is now scene 6, running 33.4 to 40.9 s and held for 7.5 s. Line 3 is now only 'Have an AI SRE? It still hands over the first direction.' I deleted the 'This brief reads the findings...' sentence and its alignment row. The foot now reads word for word as the finding asked: 'Simulated outage on a sandbox, on real accounts. Room prompts and clicks scripted by a tool. Narrator and manager voices synthesized, dictated into Claude from a demo account. Claude's answers unedited, from the live Landfall connector.' The narration ends near 2.1 s, or about 3 s if 'landfalls dot A I' has to be spelled out, so the foot holds at least 4.5 s after it.",
+      "Scene 4, finding 3: added a label under the tag at x 36, y 112 for the whole 5.0 s: 'Simulated outage on a sandbox. The vote was scripted by a tool.' Checked against captions.mjs: the tag box ends near y 93, strip A starts at y 330 and strip C sits around y 453 to 627, so nothing overlaps. Added an alignment row sourced to TAKE-SCRIPT.md lines 7 and 8 and to README 'Driving the shots' (browser actions are Playwright functions).",
+      "Persona, finding 6: deleted 'This is the series' one video for that seat' and now say that w04 and w07 reach the same seat afterwards and the day after. The same false claim is gone from risk 1, from scene 1's notes ('the seat's only opening') and from recordingNeeded ('the series' only VP ask set', now 'This video's VP asks are A and B').",
+      "Re-verified the footage against take2-events.txt and the cut plans. The scene 2 span 09:54:24 to 09:54:58 contains edge.finding at 09:54:46 and 09:54:54. The scene 3 left-pane span 10:00:30 to 10:00:50 falls inside cut3's claude 10:00:06 to 10:01:05, and edge.widget is at 10:00:50. The scene 4 span 10:01:53.0 to 10:02:03.0 contains claim.corroborated by jhonny at 10:01:58.674 and claim.admitted at 10:01:58.801, falls inside cut3's bj context span 10:01:50 to 10:02:05, and gives 5.0 s at 2x. The take 2 event log has no Beacon remediation lane, which supports the finding 4 cut.",
+      "The timeline runs with no gaps: 0 to 6.0, 6.0 to 10.2, 10.2 to 21.2, 21.2 to 26.2, 26.2 to 33.4, 33.4 to 40.9. The transcript now matches the six scenes, and only ask B stays on screen and muted. wordCount went from 112 to 79 (70 narrator words plus the 9-word question). productionNotes has the new timeline, the tightest scenes (hook at 5.8 s of narration in 6.0 s, scene 5 at 6.7 s in 7.2 s), a plan to take up to 0.5 s from the end card if the voice runs long, and only the mgrB phone stream (mgrD and mgrC removed).",
+      "Updated the rest to match the shorter cut. oneLine, whatsInItForThem, differentiator and demoShows no longer mention fixes, ownership or forwarding. The fix bullet and the forwarding bullet are removed from whatsInItForThem. Removed the alignment rows for old scenes 6 and 7. mustNotSay now bans any short fix, long fix, remediation lane or ownership claim (take 2 showed no lane, #2285, Q036), and its cause line now refers to asks A and B instead of ask C. Risks are renumbered 1 to 20 with new RUNTIME and CUT SCENES items. Scene 5's note no longer depends on scene 7. The disclosure field describes both placements, and its variants now match the new foot wording.",
+      "Kept unchanged: title, id, hook words, scenes 2 and 3, scene 4's footage and strips, ask A and ask B wording and their keep rules, the manager and capture setup, masks, the versusAISRE text, the CTA, and the no-statistic rule. One note: the id still contains 'forward' because the series index resolves it, even though the forwarding beat is now cut."
+     ]
+    },
+    {
+     "id": "w05-status-loop-two-seats",
+     "written": true,
+     "changes": [
+      "Wrote the revised entry to /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/playbook/verify/wiifm/w05-status-loop-two-seats.json. It has the same fields and is valid JSON (indent 1, ensure_ascii False, as before). The backup is at .../scratchpad/playbook/w05-status-loop-two-seats.before-retire-fix.json.",
+      "demoShows: deleted the 'ONE BEAT CARRIES INTO w02' plan, including its 5.00 s and 4.33 s timings, its room_events and Context-tab conditions, the scene 6 footage split at w02's P2, and the one-role variant. It now says w05 is out of the series index and the release order and carries no scene, footage, capture, timing or fallback into w02. The one line w02 may carry is 'The room sees a read, not a message.', and only w02's own entry can specify it. As w02 stands it does not use the line: without PR-2 it drops scene 7 and puts nothing in its place (w02: 'No PR-2: drop scene 7. 48.6 s'). The archived 'plan as it stood' paragraph is kept.",
+      "recordingNeeded: deleted the 'CARRIES TO w02' paragraph and the extra R2 capture it asked for (bj on the Context tab before ask D, the typed read-only prompt at P2, and the pull-row proof). The field now starts with 'None.', so the renderer no longer flags a recording. It says w05's P1a and P3 asks, cue prompts and dry runs are not added to R2, and that w05 adds no capture, prompt or proof to w02's R2. The archived plan, which is marked not to be run, is kept as the record.",
+      "persona: the line about 'the one beat that carries into w02' is gone. It now says the video is out of the index and release order, nothing from it is recorded, cut or published, and it carries nothing into w02.",
+      "productionNotes: removed the claim that the beat is built inside w02's make_plan_w02.py. It now says no cut script, caption, split render or card is made, and nothing is built into w02. The archived notes below are kept.",
+      "scenes[5] (scene 6) notes: replaced 'This beat carries into w02 as its scene 7 replacement...' with 'Nothing from this scene carries into w02.' No footage span, crop, timing or narration changed in any scene, so nothing needed re-verifying against make_plan3/4 or the take 2 event log.",
+      "risks: 16(a) now says w05 carries nothing into w02 and w02's own entry would specify the line. 21 says the series notes retire the entry by id and the index skips it. 22 now records that the series-level change is done instead of listing it as owed.",
+      "mustNotSay[0]: now also rules out presenting anything from w05 as a beat, footage or capture carried into w02.",
+      "Unchanged and checked: runtimeSec 45 (scenes add up to 45.0), transcript, wordCount 88 (matches the narrator words in the scenes, and every narration line is verbatim in the transcript), no em dashes.",
+      "Series plan, outside this entry, in .../scratchpad/playbook/wiifm.json (backup: wiifm.before-w05-retire.json). releaseOrder no longer lists w05: w02 is step 5 as the one VP video from R2 (asks A, B, D and C), w06 is step 6, and a closing sentence says w05 is retired and has no place in the order. In the same rewrite, stale names were fixed to match the current entries: phone-v2 is now phone-w01, and w06 is cut from take 2 with the VP seat as a labelled illustration. Added series.retired = ['w05-status-loop-two-seats'], a new first entry in the dropped list saying w05 is retired, and two dropped items that named w05 now name w02 (the lanes live only in w02's scene 6). The w05 plan item is marked 'STATUS: RETIRED' with footage 'retired'. The w02, w06 and w07 plan items that pointed at w05's R2 now point at w02's.",
+      "Index, outside this entry: render_playbook.py (backup: render_playbook.before-w05-retire.py) now drops any entry whose id is in series[kind].retired. The file stays in data/ as the record but gets no page, no index row and no place in playbook.html. A throwaway render confirmed this: the w01, w02, w03, w04, w06 and w07 pages are written, w05 is absent from README.md and the HTML, and the release order and dropped list show the retirement. The assembled series.json has to be built from wiifm.json's series so that 'retired' is carried through.",
+      "Not done, needs the owner of w02 or of the series: finding 3's last clause, 'specify that beat inside w02's own entry'. I did not edit w02's file. The other evaluator's finding treats w02's scene 7 drop, with no replacement, as settled, and the beat's footage depends on the R2 capture that finding said to delete. Another fixer may also be writing w02 now. w05 therefore names the line and defers to w02, and the two entries now agree.",
+      "Leftovers outside the finding, not edited: research.statusLoop.recordingPlan in wiifm.json still plans an R2 pause P3 with the prompt 'Has the fix been applied, and is it working?'. w06's optional v2 says 'Scene 5 in R2: record at pause P3'. P3 was a w05-only pause and is no longer part of R2, so both need their owners' attention."
+     ]
+    },
+    {
+     "id": "w06-one-incident-every-seat",
+     "written": true,
+     "changes": [
+      "Scene 2: s3-strips-w06 is now three strips from the codex frame at 09:59:08, not two. Strip C, crop [0,602,2232,38], is scaled to 1920x33 with lanczos and placed at canvas y 430 to 463, between strip A (330 to 395) and strip B (500 to 658). Updated in visual, source.stream, source.crop, source.notes and onScreenText. The visual now says the two rows are what the agent's get_updates call returned, not the hook's two updates.",
+      "Re-checked the new strip at full resolution with the private w06probe grabber (stripC_*.png, plus a three-strip test build, s3-strips-w06-probe.png). It holds only 'Called landfall.get_updates({})'. Rows 0 to 4 are bare ground, and the last lit rows (33 to 36) are only the descenders of 'get_updates' (x 360 to 453). The '4 update(s) from other investigators' line starts at y 640, one row below the crop, so there is no '4 update(s)' line and no #40 row. The strip is pixel-identical at 09:59:05.5, 06.5 and 08, so the still matches a live hold. It matches make_plan3/4's codex render (2232x1352, dsf 2, font 15). It also agrees with the event log: claim.corroborated and claim.admitted at 09:58:02 for the #42 finding, and chat.reaction ruled_out at 09:53:09 for #41.",
+      "Scene 2 records: alignment[2] now names the call line and says it keeps the rows from reading as the hook's two updates. The productionNotes build recipe adds strip C (2232x38+0+602, 1920x33 at y 430, crop before scaling). The Verification list checks the middle strip, and the kept-out-of-frame list adds the call's '4 update(s)' count line. The two-strips risk is rewritten as a three-strips risk, stating that later edits must not drop strip C. The demoShows item (1) now says the rows sit under Codex's own get_updates call line.",
+      "Series overview: the scene 1 tag changed from 'Every seat' to 'Series overview', and scene 1's 'capstone' wording now says series overview.",
+      "End card (scene 7): the kicker is now two lines, 'Series overview' on top and 'The shared context layer for live incidents' under it. Updated in visual, onScreenText and notes, including a render check that the extra line does not push the call to action or the foot down.",
+      "Taken out of the WIIFM set. The persona now says it is the series overview, not a seat video, because 6.5 to 11.5 s per seat gives no single role its own pain. It is published only as the series overview and never sent as any role's video. oneLine is prefixed 'Series overview.' productionNotes opens with a Distribution rule. A new mustNotSay entry bans presenting it as any role's video. The seat-time risk now explains why it left the WIIFM set, and the remaining 'capstone' mentions in productionNotes and risks were changed to 'series overview'.",
+      "Description: cta now carries the full description text, linking the five seat videos by published title. They are 'Stay in the logs' (the investigator), 'One room for the findings' (the operations manager and incident commander), 'Ask the room, not an engineer' (the VP R&D), 'The record outlives the laptops' (the company) and 'The morning after' (the leader who was not in the room). A new alignment entry sources those titles from the w01, w02, w03, w04 and w07 entries. w05 is not linked because it is retired.",
+      "Unchanged: runtime (59 s, scenes total 58.7 s), all narration, the transcript (rebuilt from the scene narrations and identical) and wordCount (recounted, still 133). The single job, every other scene and all JSON fields stay as they were. No new em dashes: the only ones left are quoted product text that was already in the entry. Backup of the previous version: /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/playbook/w06-backup-before-final-fix.json. Edit script: /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/w06probe/apply_final.py."
+     ]
+    },
+    {
+     "id": "w07-the-morning-after",
+     "written": true,
+     "changes": [
+      "Scene 3 narration is now 'It names who shared each finding, across every responder and their own agents.' (13 words). Kokoro af_heart at VO_SPEED 1.0 measured 5.08 s, so with the 0.5 s pad it ends at about 5.6 s of the 7.0 s scene, leaving a 1.4 s read hold. The claim checks out against the take 2 log. jhonny joined with Claude Code at 09:44:19 and pickjonathan with Codex at 09:47:58. All five findings are edge.finding rows posted by each person's own agent (TAKE-SCRIPT lines 135 and 141), there are no agent.finding rows, and the two admitted findings came from different people (claims 43 and 45). The line names no harness and claims no checked labels.",
+      "New scene 3 keep rule, added to the scene notes, to recordingNeeded P2 and to risks (4): because the line says 'across every responder', the crop must show at least one finding named jhonny and one named pickjonathan. If Claude's answer names only one of them, scene 3 uses the old short line 'It names who shared each finding.' (2.27 s, 79 words in all).",
+      "Scene 3's alternate line, used only if both admitted findings come back labelled, now carries the new clause: 'It names who shared each finding, across every responder and their own agents, and which ones the room checked.' That is 19 words and measured 6.83 s, 92 words in all. It needs scene 3 at 7.5 s and the end card at 8.0 s, so the runtime does not change.",
+      "Scene 5 narration is now 'Memory keeps only what a person accepted. Claude finds it, with the incident it came from.' (16 words). It measured 6.03 s, so with the pad it ends at 6.53 s of the 7.0 s scene. The notes say to cut the pad to 0.3 s if a re-take runs past 6.8 s. It still claims no use in a later incident. The alignment source now adds the memory.proposed event at 10:15:06, which is a proposal and not a write, plus the accept at 10:16:44, the reject at 10:16:48, and the CLAUDE.md rule that memory is written only after a person accepts.",
+      "Scene 4 label is now two lines, 'In the room' and 'Simulated outage, scripted by a tool'. It is the captions.mjs 'labels' kind: first item at x 1488, y 530, second at x 1488, y 572. It renders to the box x 1487 to 1860, y 529 to 609, inside the empty band, and stays on for the whole 5.5 s. The visual, onScreenText, notes, productionNotes (w07-inroom asset spec) and the disclosure field now all state that the take 2 footage carries its disclosure on screen. New alignment row sourced to demos/recording/README.md lines 5 and 23-24, TAKE-SCRIPT.md and FIXES.md #2283.",
+      "Re-verified the scene 4 footage for the new label. The span did not change (bj 10:16:50.0 to 10:16:55.5). I re-extracted frames at bj offsets 2005.1, 2007.8 and 2010.5 s with the existing mask and crop. The label band (x 1440 to 1870, y 515 to 625) is flat ground, luma 20, in all three frames. First and last frames still match at 87.9 dB PSNR. The label clears Beacon's header and the memory cards below it, and nothing sits in the bottom band. The rows shown match the take 2 events at 10:14:08, 10:15:05, 10:16:44 and 10:16:48. Test composites are in scratchpad w07/v3/comp_*.png.",
+      "Counts and timing: the transcript was rebuilt from the scene narrations and wordCount is now 86 (was 78). productionNotes timing now reads 86 words, about 35.8 s at 2.4 words a second, and 31.9 s measured with Kokoro (6.05, 7.17, 5.08, 3.55, 6.03, 4.03). The tightest scene is now scene 5. The option to trim scene 3 to 5.5 s was removed because the new line no longer fits it. The no-names fallback now gives its word counts (13 words, 4.10 s, 75 in all). The risks note (f) now says 86 words. Runtime is still 44.3 s, and the scene start times still add up.",
+      "Matching copy: whatsInItForThem[1] (engineering managers) and the differentiator now say 'across every responder and their own agents'. whatsInItForThem[3] (the company) now says 'memory keeps only what a person accepted'. The alignment claims for scenes 3 and 5 were reworded to match the new lines. The file still has the same fields and is valid JSON. It has no em or en dashes and no new '\u00b7' separators; the only '\u00b7' is one already in the file. The file before this pass is saved as w07-the-morning-after.before-v3-fixes.json.bak next to it, and the fix script is scratchpad w07/fix_w07_v3.py."
+     ]
+    }
+   ]
+  },
+  {
+   "round": 3,
+   "evaluations": [
+    {
+     "videos": [
+      {
+       "videoId": "w01-investigator-stay-in-the-logs",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 5,
+       "clearExplanation": 3,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "S2 narration: replace 'Your favorite harness, the coding agent you use, joins with one link. It speaks MCP, the plug AI apps use.' with 'With one link, your favorite harness, the coding agent you use, joins the incident's war room. It speaks MCP, the plug AI apps use.' As written, 'joins' has no object. The voiceover never says where the harness goes or that the incident has one room, so the consolidation half of the story is carried only by a tag and by Claude's own terminal text. The new line is 3 words longer (about 1.2 s). Take 0.6 s from S5's spare hold and 0.6 s from S6's tail, and shift S3 to S6 so the runtime stays 45.0 s.",
+        "End card kicker: replace 'Your seat in the incident' with 'Landfall. The shared context layer for live incidents.' The top-left tag 'For the investigator' already names the seat. Without this change, a first-time viewer never reads what Landfall is."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w02-vp-rnd-forward-what-was-checked",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 5,
+       "clearExplanation": 4,
+       "clearMarketing": 5,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w03-ops-manager-run-one-room",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 5,
+       "clearExplanation": 3,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "S2 narration: replace 'A mention hands out work. One click says on it. A dead end is marked, by name.' with 'In one Landfall room, a mention hands out work, and a dead end is marked, by name.' Both lines are 17 words, so the timing does not change. As written, the voiceover never names Landfall or the room. Right after 'The talk stays in Slack, Teams and the bridge', a viewer hears the mention as happening in Slack. The 'on it' chip stays on screen without narration.",
+        "S3 narration: replace 'Other agents build on a responder's only once someone vouches.' with 'Other agents get a responder's finding only once someone vouches.' Both lines are 10 words. Heard aloud, the bare possessive 'a responder's' does not parse, and this is the sentence that carries the gate."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w04-company-the-record-stays",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w05-status-loop-two-seats",
+       "aligned": 4,
+       "differentiatorVsAISRE": 3,
+       "efficient": 2,
+       "clearExplanation": 4,
+       "clearMarketing": 3,
+       "clearDemo": 1,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Keep w05 out of the series index, the release order and R2, as its own persona and recordingNeeded fields already say. Publish nothing from it, including the interim phone-w05a and phone-w05c illustrations. Scenes 2 to 6 have no footage, and none is planned.",
+        "If it is ever revived, give it a seat w02 does not already hold, and change its end-card title. 'Ask the room, not the engineer.' duplicates w02's 'Ask the room, not an engineer.'"
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w06-one-incident-every-seat",
+       "aligned": 4,
+       "differentiatorVsAISRE": 5,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w07-the-morning-after",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 3,
+       "clearMarketing": 3,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "S2 narration: replace 'Now ask your own Claude. It speaks MCP, the plug AI apps use. It answers from the room's record.' with 'Now ask your own Claude. Landfall speaks MCP, the plug AI apps use, and answers from the incident's war room.' The new line is 20 words, one more, and with the pad it still fits inside the 9.0 s scene. As written, the voiceover never names Landfall. 'The room's record' points to a room the viewer has never seen, and S4 then says 'The room shows...' as if it had been introduced.",
+        "End card: add the eyebrow 'Landfall. The shared context layer for live incidents.' above the headline 'It was written down while they worked.', as w04's card does. Check on the render that the foot stays 120 px above the frame edge. Today the card names the product only through the landfalls.ai address, and the opening slide has no wordmark, so the video never shows its own brand."
+       ],
+       "pass": false
+      }
+     ],
+     "seriesVerdict": "Three of the seven pass as written: w02 (VP, during the incident), w04 (the company, afterwards) and w06 (the series overview). Two more, w01 (investigator) and w03 (operations manager), need only voiceover swaps of the same length or a few words longer. w07 (the morning after) needs one voiceover line and an end-card eyebrow. w05 is retired by its own entry and must stay unpublished.\n\nTruthfulness holds across the set.\n- None of the seven calls Landfall an AI SRE or says it replaces a channel.\n- None claims Slack inbound or Zoom, or that Landfall applies a fix.\n- None says Beacon's findings are staged, cites a statistic, or names the field-story company.\n- The manager connector is never shown as recorded. w01 and w06 use a labelled Illustration that matches brief.ts field for field. w02 and w07 wait on the clearly specified R2 and R1 sessions. w03 mentions it only as card text.\n- No video claims a short versus long fix, an ETA, the room's stage or a full who-did-what history. w07 keeps 'who did what' to 'names who shared each finding', and shows the fix and the close from the room, which matches what the code does.\n\nThe common weakness is in the voiceover. w01, w03 and w07 never say in the narration that the incident has one room where every responder's agent works, or what Landfall is. The pain is clear, but the consolidation half of the operator's brief rests on tags and product text. The fixes above close that without breaking the 45 s cap.\n\nThe AI SRE line is the same conditional sentence everywhere. It does its job without overclaiming. Only w06 finishes the thought ('Landfall is where every seat works out the rest').\n\nOperator gates before anything publishes:\n1. Run R1 today (2026-09-30) or switch w07 to its no-'yesterday' fallback. Run R2 for w02.\n2. Publish w04 with its fallback hook unless the field-story contacts agree in writing. The strategy review limits public use of that account to the internal-tool line.\n3. Refresh the deck and the Q&A before any video goes public. The footage shows Codex in a live room, whose-agent labels, and Codex's prompt hook. Deck s7 and s20 and Q041 and Q046 still describe these as not shipped.\n4. Rule on whether product and CLI text is exempt from the em dash rule.\n5. Clean up the test memory and close stale rooms 159 and 160 before any connector take.\n\nThe VP seat is covered three times (w02, w04, w07), which stretches 'one role each'. Keep w06 labelled and distributed only as the series overview."
+    },
+    {
+     "videos": [
+      {
+       "videoId": "w01-investigator-stay-in-the-logs",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 5,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 3,
+       "truthful": true,
+       "overclaims": [
+        "Not spoken, but implied by the S3 still: the hook's line '2 update(s) reached this Landfall war room while you were idle' sits directly over the #41 and #42 rows, so viewers will read those two rows as the hook's two updates. They were not. In pick-codex-20260929-124225-00.cast the 09:58:58.25 hook list starts with '#48 claim.corroborated [pickjonathan]', and #41 and #42 first reach Codex at 09:59:04.80 in the get_updates output, which reports '4 update(s)'. The spoken claims are true: #42 arrived only after its 09:58:02 admission, and #41 arrived with jhonny's name."
+       ],
+       "requiredFixes": [
+        "S3 still 's3-strips': add strip C between strip A and strip B, as w06's s3-strips-w06 does. Strip C is codex 09:59:08, crop [0,602,2232,38], showing only 'Called landfall.get_updates({})', scaled to 1920x33 at canvas y 430. Strip A stays at y 330 and strip B at y 500. The two rows then read as the output of the agent's own call, not as the hook's count. On the render, check that callout c41 (x 520, y 434, pointing down) stays clear of the 'get_updates({})' text; move it right if it touches. If strip C cannot be built, drop strip A from the still and let the hookband carry the hook line."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w02-vp-rnd-forward-what-was-checked",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 5,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w03-ops-manager-run-one-room",
+       "aligned": 5,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w04-company-the-record-stays",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      },
+      {
+       "videoId": "w05-status-loop-two-seats",
+       "aligned": 2,
+       "differentiatorVsAISRE": 3,
+       "efficient": 1,
+       "clearExplanation": 3,
+       "clearMarketing": 2,
+       "clearDemo": 1,
+       "truthful": false,
+       "overclaims": [
+        "oneLine: 'then asks for the quick and durable fixes. The answer comes from the room's record'. The connector splits a fix into short and long only for Beacon's two lanes. A responder's suggestion comes back with no split.",
+        "S4 'Who found what, and what the room checked', the WIIFM 'Who found what, by name, across every responder and their own agents' and the end-card line 'This answer covers everyone in the room and their own agents' all imply full attribution down to each agent. The connector returns display names only, with no harness label. read_shared_context hides a staged finding from everyone but its author (incident-reader.ts visibleTo), and textOf can return an empty row.",
+        "S6 'The room sees a read, not a message' depends on a pull-roster row that has never been seen live for a viewer-role member."
+       ],
+       "requiredFixes": [
+        "Delete w05 from the playbook's video list, the series index, the release order and any shared page, and record nothing for it (its own persona and demoShows already call it retired). If a beat from it is ever wanted, move it into w02's entry by name and re-verify it there, dropping 'Who found what', 'quick and durable' and 'across every responder and their own agents'."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w06-one-incident-every-seat",
+       "aligned": 4,
+       "differentiatorVsAISRE": 5,
+       "efficient": 3,
+       "clearExplanation": 4,
+       "clearMarketing": 3,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [
+        "Hold w06 out of this WIIFM release. It gives five seats 6.5 to 11.5 s each at 59 s, and no single role recognises its own pain, which fails the brief's one-role test. Publish it only if the operator separately approves a series overview, after the seat videos, labelled 'Series overview'. It can go out as written: its claims, its strip C composite and its full AI SRE line all checked out."
+       ],
+       "pass": false
+      },
+      {
+       "videoId": "w07-the-morning-after",
+       "aligned": 4,
+       "differentiatorVsAISRE": 4,
+       "efficient": 4,
+       "clearExplanation": 4,
+       "clearMarketing": 4,
+       "clearDemo": 4,
+       "truthful": true,
+       "overclaims": [],
+       "requiredFixes": [],
+       "pass": true
+      }
+     ],
+     "seriesVerdict": "Ready now on take 2 footage: w03 and w04. Hold w04 on its fallback line ('The postmortem is dug out of scrollback and transcripts that closed with the laptops.') until the field-story contacts approve public use in writing; the anonymization was agreed for investor material only. w01 needs one edit to its S3 composite (add strip C). The cast shows the hook's '2 update(s)' list began with #48, while #41 and #42 came from a get_updates call that reported 4. w02 (R2) and w07 (R1) pass as plans only: both say plainly that the phone scenes are not recorded, both have exact keep and reject rules, and nothing from either publishes until the recording and its dry-run JSON exist. Neither may use an Illustration in place of the phone. w05 is retired and should leave the set. w06 is a sound overview but not a one-role video, so hold it out of this set. Checked against the code and footage: every connector claim stays within get_manager_brief's single impact finding (brief.ts:193), deriveContainment's 'not yet confirmed' wording and UNKNOWN_CAUSE. Edge findings are class 'observation' (edge-staging.service.ts classForContribution), so no cause was established in take 2, and attribution is by display name with no harness label. No video claims a short or long fix split, an ETA, the room's stage, voice recording, Slack inbound, Zoom or Meet, that Landfall applies a fix, or that Beacon's findings are staged. #42 first reached Codex at 09:59:04.8, after its 09:58:02 admission. The unvouched #40 note, which the CLI also labels edge.finding, reached Codex at 09:54:44 through a hook. That is why every 'once vouched for' line must stay scoped to a responder's finding and #40 must stay off screen. Series-wide before publishing: (1) the AI SRE line in w01, w02, w03, w04 and w07 stops at 'It still hands over the first direction.' and never says what Landfall does next. Add w06's second sentence on screen: 'Landfall is where your team works out the rest.' (2) Refresh deck s7 ('Live rooms so far: Claude Code only'), s20 and Q046 (whose-agent label listed as step 2) and Q041 ('Only Claude Code gets the room's updates pushed'). The footage shows Codex in a live room, whose-agent labels and Codex's UserPromptSubmit hook. (3) The operator must decide whether em dashes in product and CLI text on screen are exempt. (4) Three videos (w02, w04, w07) serve the same signing seat, and w04 and w07 both play 'afterwards'. Release them as a sequence, not as rival pitches."
+    }
+   ],
+   "failing": [
+    "w01-investigator-stay-in-the-logs",
+    "w03-ops-manager-run-one-room",
+    "w05-status-loop-two-seats",
+    "w06-one-incident-every-seat",
+    "w07-the-morning-after"
+   ]
+  }
+ ],
+ "finalPass": false,
+ "stillFailing": [
+  "w01-investigator-stay-in-the-logs",
+  "w03-ops-manager-run-one-room",
+  "w05-status-loop-two-seats",
+  "w06-one-incident-every-seat",
+  "w07-the-morning-after"
+ ]
+}

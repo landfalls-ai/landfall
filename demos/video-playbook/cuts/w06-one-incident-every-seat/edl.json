@@ -1,0 +1,368 @@
+{
+ "id": "w06-one-incident-every-seat",
+ "voice": "af_heart",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/p1-shatter-nobrand.html",
+   "dur": 7.1,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Series overview",
+     "from": 0,
+     "to": 4.5
+    }
+   ],
+   "vo": [
+    {
+     "at": 0.5,
+     "text": "An outage reaches every seat in pieces: Slack, Teams, a bridge call, a private agent."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "09:58:06.0",
+   "to": "09:58:11.0",
+   "speed": 1.0,
+   "dur": 5.0,
+   "crop": [
+    0,
+    567,
+    1395,
+    785
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 0,
+     "w": 1920,
+     "h": 84,
+     "color": "#0c1115"
+    },
+    {
+     "type": "tag",
+     "text": "The investigator",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "note",
+     "text": "Simulated outage on a sandbox. Every prompt and click was scripted.",
+     "from": 0,
+     "to": 5.0
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "codex",
+   "from": "09:59:01.5",
+   "to": "09:59:04.7",
+   "speed": 1.0,
+   "dur": 3.2,
+   "crop": [
+    0,
+    590,
+    2232,
+    490
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 0,
+     "w": 1920,
+     "h": 330,
+     "color": "#0c1115"
+    },
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 749,
+     "w": 1920,
+     "h": 331,
+     "color": "#0c1115"
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s2-strips.html",
+   "dur": 3.3,
+   "vo": [
+    {
+     "at": -7.7,
+     "text": "Investigating? Stay in your favorite harness, the coding agent you already use. In Claude Code or Codex, what teammates checked arrives with your next message."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s3-ledger-overview.html",
+   "dur": 2.8,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The incident commander",
+     "from": 0,
+     "to": 2.8
+    },
+    {
+     "type": "note",
+     "text": "Same room, recorded later that day",
+     "from": 0,
+     "to": 2.8
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s3-ledger-story.html",
+   "dur": 5.6,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The incident commander",
+     "from": 0,
+     "to": 1.68
+    },
+    {
+     "type": "tag",
+     "text": "Reaches other agents once confirmed",
+     "from": 1.69,
+     "to": 5.6
+    },
+    {
+     "type": "note",
+     "text": "Same room, recorded later that day",
+     "from": 0,
+     "to": 5.6
+    },
+    {
+     "type": "box",
+     "x": 300,
+     "y": 558,
+     "w": 690,
+     "h": 90,
+     "from": 0,
+     "to": 5.6
+    },
+    {
+     "type": "box",
+     "x": 300,
+     "y": 702,
+     "w": 875,
+     "h": 52,
+     "from": 0,
+     "to": 5.6
+    }
+   ],
+   "vo": [
+    {
+     "at": -2.3,
+     "text": "Running the incident? One room. A responder's finding reaches other agents only once someone else confirms it."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s4-codex-freeze.html",
+   "dur": 2.2,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Whoever applies the fix",
+     "from": 0,
+     "to": 2.2
+    },
+    {
+     "type": "box",
+     "x": 1636,
+     "y": 458,
+     "w": 212,
+     "h": 24,
+     "from": 0,
+     "to": 2.2
+    },
+    {
+     "type": "box",
+     "x": 1636,
+     "y": 552,
+     "w": 86,
+     "h": 24,
+     "from": 0,
+     "to": 2.2
+    },
+    {
+     "type": "callout",
+     "text": "Every suggestion names its blast radius and its undo",
+     "x": 1150,
+     "y": 752,
+     "dir": "none",
+     "from": 0,
+     "to": 2.2
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "shell",
+   "from": "10:07:00.0",
+   "to": "10:07:34.0",
+   "speed": 20,
+   "dur": 1.7,
+   "crop": [
+    16,
+    10,
+    1600,
+    720
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 0,
+     "w": 1920,
+     "h": 110,
+     "color": "#0c1115"
+    },
+    {
+     "type": "mask",
+     "x": 0,
+     "y": 970,
+     "w": 1920,
+     "h": 110,
+     "color": "#0c1115"
+    },
+    {
+     "type": "tag",
+     "text": "Whoever applies the fix",
+     "from": 0,
+     "to": 1.7
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s4-shell-freeze.html",
+   "dur": 0.4,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Whoever applies the fix",
+     "from": 0,
+     "to": 0.4
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bp",
+   "from": "10:14:06.5",
+   "to": "10:14:10.0",
+   "speed": 1.4,
+   "dur": 2.5,
+   "crop": [
+    1890,
+    1010,
+    990,
+    557
+   ],
+   "vo": [
+    {
+     "at": -3.8,
+     "text": "Applying the fix? An agent suggests it. You apply it outside Landfall, and record it once."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s5-phone.html",
+   "dur": 9.2,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The VP R&D",
+     "from": 0,
+     "to": 4.5
+    }
+   ],
+   "vo": [
+    {
+     "at": 0.5,
+     "text": "Leading R and D? Ask your own Claude. It says what was checked, and what isn't proven yet. Nobody has to be pulled out."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s6-pmfind.html",
+   "dur": 2.3,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The company",
+     "from": 0,
+     "to": 2.3
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s6-pmledger.html",
+   "dur": 2.0,
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "The company",
+     "from": 0,
+     "to": 2.0
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:16:43.0",
+   "to": "10:16:47.0",
+   "speed": 2.5,
+   "hold": 0.6,
+   "dur": 2.2,
+   "crop": [
+    1860,
+    1000,
+    1020,
+    574
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Kept when a person accepts",
+     "from": 0,
+     "to": 2.2
+    }
+   ],
+   "vo": [
+    {
+     "at": -3.8,
+     "text": "Own the outcome? One record says who found it, who checked it and who recorded the fix."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/s7-end.html",
+   "dur": 9.5,
+   "vo": [
+    {
+     "at": 0.5,
+     "text": "Have an AI SRE? It still hands over the first direction. Landfall is where every seat works out the rest."
+    }
+   ]
+  }
+ ]
+}

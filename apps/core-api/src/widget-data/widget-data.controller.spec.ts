@@ -31,10 +31,10 @@ function build() {
   const resolver = new TenantCredentialResolver(store, new AwsIntegrationAdapter());
   const registry = new TenantPluginRegistry(resolver, store);
   const tokens = new WidgetTokenService(SECRET);
-  const invoked: Array<{ tenantId: string; connectionId?: string }> = [];
+  const invoked: Array<{ tenantId: string; connectionId?: string; incidentId?: string }> = [];
   // Record what the registry was asked for, without making a network call.
   jest.spyOn(registry, 'invoke').mockImplementation(async (source, operation, params, ctx) => {
-    invoked.push({ tenantId: ctx.tenantId, connectionId: ctx.connectionId });
+    invoked.push({ tenantId: ctx.tenantId, connectionId: ctx.connectionId, ...(ctx.incidentId ? { incidentId: ctx.incidentId } : {}) });
     return { source, operation, params, fetchedAt: 'now', raw: { ok: true } };
   });
   const audit = { record: jest.fn().mockResolvedValue(undefined) } as never;
@@ -61,6 +61,24 @@ describe('POST /widget-data', () => {
 
     expect(res).toMatchObject({ raw: { ok: true } });
     expect(invoked[0]).toEqual({ tenantId: ORG_A, connectionId: 'production' });
+  });
+
+  // specs/20261003-030000-mysql-signals: a token minted in a room carries its incident, so a
+  // widget in the sandbox worker reads an involvement-gated source for that room only.
+  it('carries the room incident from the token claims to the read', async () => {
+    const { store, tokens, invoked, controller } = build();
+    await store.save(ORG_A, awsConnection('production'));
+    const token = tokens.mint({
+      tenantId: ORG_A,
+      integrationId: 'aws',
+      connectionId: 'production',
+      moduleId: 'm',
+      viewerActorId: 'v',
+      resources: RESOURCES,
+      incidentId: 'inc-1',
+    });
+    await controller.fetch(`Bearer ${token}`, { ...body, incidentId: 'someone-elses' } as never);
+    expect(invoked[0]).toEqual({ tenantId: ORG_A, connectionId: 'production', incidentId: 'inc-1' });
   });
 
   // 627-aws-security-signals, senior design review M1: the regression a naive

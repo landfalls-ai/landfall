@@ -132,6 +132,30 @@ describe('governanceCalls — each action reaches the existing route it reuses',
     await calls.stage('cache miss storm', 'correlation');
     expect(stageClaim).toHaveBeenLastCalledWith(SLUG, INCIDENT, { statement: 'cache miss storm', claimClass: 'correlation' });
   });
+
+  it('challenge flags, then votes to remove with the same reason (spec 20260929-201526, research R2)', async () => {
+    (flagContext as jest.Mock).mockClear();
+    (voteContext as jest.Mock).mockClear();
+    await calls.challenge(41, 'finding', 'the deploy log disagrees', { selfRetract: false });
+    expect(flagContext).toHaveBeenCalledWith(SLUG, INCIDENT, { targetSeq: 41, targetKind: 'finding', reason: 'the deploy log disagrees' });
+    expect(voteContext).toHaveBeenCalledWith(SLUG, INCIDENT, { targetSeq: 41, stance: 'concur', reason: 'the deploy log disagrees' });
+    const flagOrder = (flagContext as jest.Mock).mock.invocationCallOrder[0];
+    const voteOrder = (voteContext as jest.Mock).mock.invocationCallOrder[0];
+    expect(flagOrder).toBeLessThan(voteOrder);
+  });
+
+  it('challenge on your own finding only flags (a self-retraction)', async () => {
+    (flagContext as jest.Mock).mockClear();
+    (voteContext as jest.Mock).mockClear();
+    await calls.challenge(41, 'finding', 'I was wrong', { selfRetract: true });
+    expect(flagContext).toHaveBeenCalledTimes(1);
+    expect(voteContext).not.toHaveBeenCalled();
+  });
+
+  it('says so when the flag landed but the vote was refused (review finding 11)', async () => {
+    (voteContext as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error('a reason is required to remove an item from the shared context')));
+    await expect(calls.challenge(41, 'proposal', 'x', { selfRetract: false })).rejects.toThrow('Challenge recorded; your vote to remove was not: a reason is required to remove an item from the shared context');
+  });
 });
 
 describe('useGovernance — the query it registers', () => {

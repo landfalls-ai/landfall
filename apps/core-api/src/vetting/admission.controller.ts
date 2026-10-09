@@ -47,6 +47,8 @@ interface PositionBody { position?: string; reason?: string; agentInstanceId?: s
 interface WithdrawBody { agentInstanceId?: string }
 interface OverrideBody { decision?: string; reason?: string; agentInstanceId?: string }
 interface TightenBody { bars?: Record<string, unknown>; reason?: string; agentInstanceId?: string }
+interface AutonomousModeEnableBody { reason?: string; agentInstanceId?: string }
+interface AutonomousModeDisableBody { agentInstanceId?: string }
 
 @Controller('o/:slug/incidents/:incidentId/claims')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -154,6 +156,41 @@ export class AdmissionController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   tighten(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: TightenBody, @Req() req: SessionRequest) {
     return this.admission.tighten(slug, incidentId, req.user!.sub, body);
+  }
+
+  /**
+   * ENABLE autonomous mode (feature 20260920-132909, US2). Bar-weakening, so
+   * this is gated inside the service at the SAME tier as
+   * `override({decision:'admit'})` (`assertHumanDecision` + `assertOrgAdmin`)
+   * — an edge session can satisfy this controller's class-level `member`
+   * requirement but can never satisfy `admin`.
+   */
+  @Post('autonomous-mode/enable')
+  @HttpCode(202)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  enableAutonomousMode(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Body() body: AutonomousModeEnableBody,
+    @Req() req: SessionRequest,
+  ) {
+    return this.admission.enableAutonomousMode(slug, incidentId, req.user!.sub, body);
+  }
+
+  /**
+   * DISABLE autonomous mode. Any human/member may do this regardless of
+   * admin status — disabling only ever restores the stricter default.
+   */
+  @Post('autonomous-mode/disable')
+  @HttpCode(202)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  disableAutonomousMode(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Body() body: AutonomousModeDisableBody,
+    @Req() req: SessionRequest,
+  ) {
+    return this.admission.disableAutonomousMode(slug, incidentId, req.user!.sub, body);
   }
 
   /** READ the claims projection (staging area + admitted set + pending count). */

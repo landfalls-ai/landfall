@@ -30,6 +30,7 @@ import { randomUUID } from 'node:crypto';
 import { listOrgAdmins, type OrgAdminView } from './org-admin';
 import { DemoSeedService } from '../demo/demo-seed.service';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { sanitizeCampaign, type CampaignCodes } from '@landfall/product-analytics';
 
 /** `GET/PATCH /o/:slug/governance-settings` (Main-Context Governance FR-021). */
 export interface GovernanceSettingsView {
@@ -39,6 +40,11 @@ export interface GovernanceSettingsView {
    * admit a waiting main-context item directly. A never-configured NULL
    * column reads as `true`. */
   adminAdmitEnabled: boolean;
+  /** specs/20260921-101054-war-room-chat-context (FR-021): how long a
+   * non-directed question waits for a human answer before Beacon takes the
+   * turn, in ms. `null` = never configured; the reaction service then uses the
+   * environment default (`CHAT_REACTION_QUESTION_GRACE_MS`, 20 000). */
+  chatQuestionGraceMs: number | null;
 }
 
 /** A trial lasts 14 days from creation. */
@@ -204,7 +210,14 @@ export class OrganizationsService {
     // slug collision is not counted as a creation — the browser call site this
     // replaces fired on a successful response from one component, and could
     // never have seen an organization created by any other route.
-    this.analytics.capture(ownerUserId, 'org.created', { source: 'onboarding' });
+    //
+    // Paid-test measurement (2026-10-06): stamped with the owner's stored
+    // campaign codes (`users.signup_campaign`, written at registration), so a
+    // paid click is tied to an organization by an event no ad blocker can drop.
+    this.analytics.capture(ownerUserId, 'org.created', {
+      source: 'onboarding',
+      ...(await this.ownerCampaign(ownerUserId)),
+    });
 
     // Mirror the owner membership into OpenFGA so PoliciesGuard checks reflect
     // real membership (US4/T050). Best-effort: the authorizer swallows errors,
@@ -225,6 +238,27 @@ export class OrganizationsService {
       .catch((e) => this.logger.warn(`first-run demo seed failed for ${dto.slug}: ${(e as Error).message}`));
 
     return this.toContract(organization);
+  }
+
+  /**
+   * The campaign codes stored with the owner's account at registration, or
+   * none. Read only for the `org.created` analytics event, so it is
+   * best-effort: any failure (no such user, a read error) yields no codes and
+   * never fails the creation that already happened. `users` is not
+   * tenant-scoped (no RLS), so this is a plain read by primary key. The stored
+   * value is validated again on the way out, so nothing but a campaign code
+   * can reach the event even if the column were written by hand.
+   */
+  private async ownerCampaign(ownerUserId: string): Promise<CampaignCodes> {
+    try {
+      const owner = await this.prisma.user.findUnique({
+        where: { id: ownerUserId },
+        select: { signupCampaign: true },
+      });
+      return sanitizeCampaign(owner?.signupCampaign) ?? {};
+    } catch {
+      return {};
+    }
   }
 
   /**
@@ -393,7 +427,7 @@ export class OrganizationsService {
     const org = await withTenant(this.prisma, tenantId, (tx) =>
       tx.organization.findUnique({
         where: { id: tenantId },
-        select: { retractionDeliveryMode: true, adminAdmitEnabled: true },
+        select: { retractionDeliveryMode: true, adminAdmitEnabled: true, chatQuestionGraceMs: true },
       }),
     );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
@@ -401,7 +435,30 @@ export class OrganizationsService {
       retractionDeliveryMode: resolveRetractionDeliveryMode(org.retractionDeliveryMode),
       retractionDeliveryModes: [...RETRACTION_DELIVERY_MODES],
       adminAdmitEnabled: resolveAdminAdmitEnabled(org.adminAdmitEnabled),
+      chatQuestionGraceMs: typeof org.chatQuestionGraceMs === 'number' ? org.chatQuestionGraceMs : null,
     };
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-021, research R7): the
+   * organization's question grace by TENANT ID, for the chat reaction service,
+   * which already holds the tenant id off the event. `null` when never
+   * configured (or the row is unreadable), so the caller falls back to
+   * `AppConfigService.chatReaction.questionGraceMs`. Never throws.
+   */
+  async getChatQuestionGraceMs(tenantId: string): Promise<number | null> {
+    try {
+      const org = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.organization.findUnique({
+          where: { id: tenantId },
+          select: { chatQuestionGraceMs: true },
+        }),
+      );
+      const v = org?.chatQuestionGraceMs;
+      return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -436,24 +493,30 @@ export class OrganizationsService {
       ...before,
       ...(patch.retractionDeliveryMode ? { retractionDeliveryMode: patch.retractionDeliveryMode } : {}),
       ...(typeof patch.adminAdmitEnabled === 'boolean' ? { adminAdmitEnabled: patch.adminAdmitEnabled } : {}),
+      // `null` is a real value here (clear to the environment default); only an
+      // ABSENT key leaves the setting unchanged.
+      ...(patch.chatQuestionGraceMs !== undefined ? { chatQuestionGraceMs: patch.chatQuestionGraceMs } : {}),
     };
     // One audit row PER SETTING that actually changed (FR-010 of feature
     // 20260904-095747: "in the same way as a change of gate mode"), so the
     // audit view can name the setting and its before/after without decoding a
     // PATCH body; a PATCH that changes nothing writes nothing.
-    const changed: Array<{ setting: 'retractionDeliveryMode' | 'adminAdmit'; before: string | boolean; after: string | boolean }> = [];
+    const changed: Array<{ setting: 'retractionDeliveryMode' | 'adminAdmit' | 'chatQuestionGraceMs'; before: string | boolean | number | null; after: string | boolean | number | null }> = [];
     if (after.retractionDeliveryMode !== before.retractionDeliveryMode) {
       changed.push({ setting: 'retractionDeliveryMode', before: before.retractionDeliveryMode, after: after.retractionDeliveryMode });
     }
     if (after.adminAdmitEnabled !== before.adminAdmitEnabled) {
       changed.push({ setting: 'adminAdmit', before: before.adminAdmitEnabled, after: after.adminAdmitEnabled });
     }
+    if (after.chatQuestionGraceMs !== before.chatQuestionGraceMs) {
+      changed.push({ setting: 'chatQuestionGraceMs', before: before.chatQuestionGraceMs, after: after.chatQuestionGraceMs });
+    }
     if (changed.length === 0) return after;
 
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.organization.update({
         where: { id: tenantId },
-        data: { retractionDeliveryMode: after.retractionDeliveryMode, adminAdmitEnabled: after.adminAdmitEnabled },
+        data: { retractionDeliveryMode: after.retractionDeliveryMode, adminAdmitEnabled: after.adminAdmitEnabled, chatQuestionGraceMs: after.chatQuestionGraceMs },
       }),
     );
     for (const c of changed) {

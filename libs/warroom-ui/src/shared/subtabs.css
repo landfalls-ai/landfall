@@ -6,7 +6,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 18px 0;
+  padding: 8px var(--page-pad-x) 0; /* same gutter as the header and body */
   background: var(--sf);
   border-bottom: 1px solid var(--hair);
   min-width: 0;
@@ -24,6 +24,11 @@
   font-size: 11px;
   color: var(--t3);
   min-width: 0;
+}
+/* An empty trailing slot (a document tab with nothing to portal into it yet)
+   takes no room. */
+.wr-subtab-trailing:empty {
+  display: none;
 }
 /* The note yields first: one line, ellipsis, never a wrapped column that
    pushes the tabs around (seen on the Postmortem tab at 1280px). */

@@ -26,6 +26,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { promises as dnsPromises } from 'node:dns';
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
+import { addressInCidrs } from './cidr';
 import { classifyAddress, classifyHostname, type AddressPolicy, type IpRefusalReason } from './ip-policy';
 
 /** Why a fetch was refused. Audited; never returned to an unauthenticated caller. */
@@ -58,6 +59,37 @@ export class SafeFetchError extends Error {
 export interface SafeFetchOptions {
   /** Permits `http://`. Only ever true in local development (FR-031). */
   allowInsecureHttp?: boolean;
+  /**
+   * Permits `http://` in ANY environment, production included, but only when
+   * EVERY address the URL resolves to is an RFC 1918 private address
+   * (10/8, 172.16/12, 192.168/16) or an IPv6 unique-local address (fc00::/7),
+   * including the IPv4-mapped spellings of those. Loopback, link-local (and so
+   * the cloud metadata service), carrier-grade NAT and every public address
+   * are still refused over plain http, whatever the {@link addressPolicy} tier
+   * would otherwise allow.
+   *
+   * Set only from a connection's own admin-controlled `allowPlainHttpPrivate`
+   * setting (a self-hosted Prometheus/Loki/Grafana/remote source on the same
+   * private network), never from a request body. It narrows plain http to the
+   * one reading that has a legitimate use: traffic that never leaves the
+   * organization's own network. It widens no address class; the tier still
+   * decides which addresses are reachable at all.
+   *
+   * Every redirect hop is judged by the same rule, from scratch.
+   *
+   * Has NO effect without {@link allowedPrivateCidrs}: on a multi-tenant
+   * deployment an RFC 1918 address is the platform's own network, so the
+   * deployment must name the exact ranges this traffic may reach.
+   */
+  allowPlainHttpToPrivate?: boolean;
+  /**
+   * The CIDR ranges plain http under {@link allowPlainHttpToPrivate} may reach
+   * (the deployment's `INTEGRATIONS_PRIVATE_HTTP_CIDRS`). Every resolved address,
+   * on every hop, must be inside one of them AND be private/unique-local, so
+   * listing a loopback, link-local or public range permits nothing. Empty or
+   * absent => plain http is refused.
+   */
+  allowedPrivateCidrs?: readonly string[];
   /**
    * specs/106-url-ssrf-boundary (epic #331 review finding E1, operator-
    * resolved): which {@link AddressPolicy} tier governs this call.
@@ -123,6 +155,24 @@ export const SIZE_CAPS = {
   token: 64 * 1024,
 } as const;
 
+/** Named in the refusal a self-hosted provider's admin sees, so the message
+ * points at the one setting that changes the answer. */
+export const PLAIN_HTTP_PRIVATE_HINT =
+  'an org admin can allow plain http to a private address on this connection';
+
+/**
+ * True when `address` is one plain http may reach under
+ * {@link SafeFetchOptions.allowPlainHttpToPrivate}: an RFC 1918 private or
+ * IPv6 unique-local address, and nothing else. Judged by the REAL, strict
+ * classifier (never a test override), so the answer is exactly "the strict
+ * tier refuses this address for being private", which excludes loopback,
+ * link-local, CGNAT, reserved and public addresses by construction.
+ */
+export function isPlainHttpPrivateAddress(address: string): boolean {
+  const verdict = classifyAddress(address.replace(/^\[|\]$/g, ''), 'public-only');
+  return !verdict.allowed && (verdict.reason === 'private' || verdict.reason === 'unique-local');
+}
+
 export interface SafeFetchResult {
   status: number;
   headers: Record<string, string>;
@@ -144,7 +194,12 @@ export async function resolveAndValidate(
   rawUrl: string,
   opts: Pick<
     SafeFetchOptions,
-    'allowInsecureHttp' | 'addressPolicy' | 'classifyAddressOverride' | 'classifyHostnameOverride'
+    | 'allowInsecureHttp'
+    | 'allowPlainHttpToPrivate'
+    | 'allowedPrivateCidrs'
+    | 'addressPolicy'
+    | 'classifyAddressOverride'
+    | 'classifyHostnameOverride'
   > = {},
 ): Promise<{ url: URL; address: string; family: number }> {
   const tier: AddressPolicy = opts.addressPolicy ?? 'public-only';
@@ -157,14 +212,38 @@ export async function resolveAndValidate(
     throw new SafeFetchError('invalid_url', `not a valid URL: ${rawUrl}`);
   }
 
+  // Plain http reached ONLY through the per-connection private-network opt-in:
+  // every address below must then also pass `isPlainHttpPrivateAddress`. The
+  // local-dev `allowInsecureHttp` path is unchanged and takes precedence.
+  const plainHttpPrivateOnly =
+    url.protocol === 'http:' && !opts.allowInsecureHttp && opts.allowPlainHttpToPrivate === true;
+
   if (url.protocol !== 'https:') {
-    if (!(opts.allowInsecureHttp && url.protocol === 'http:')) {
+    const httpPermitted =
+      url.protocol === 'http:' && (opts.allowInsecureHttp === true || opts.allowPlainHttpToPrivate === true);
+    if (!httpPermitted) {
+      // A self-hosted provider (the allow-private tier) is the one case with a
+      // setting that changes this answer, so the message names it there.
+      const hint = url.protocol === 'http:' && tier === 'allow-private' ? `; ${PLAIN_HTTP_PRIVATE_HINT}` : '';
       throw new SafeFetchError(
         'scheme_not_https',
-        `only https is permitted for provider URLs (got ${url.protocol.replace(':', '')})`,
+        `only https is permitted for provider URLs (got ${url.protocol.replace(':', '')})${hint}`,
       );
     }
   }
+
+  const allowedCidrs = opts.allowedPrivateCidrs ?? [];
+  const requirePlainHttpPrivate = (address: string): void => {
+    if (!plainHttpPrivateOnly) return;
+    // Both, always: the address class (never loopback/link-local/CGNAT/public,
+    // whatever the deployment lists) AND the deployment's named ranges.
+    if (!isPlainHttpPrivateAddress(address) || !addressInCidrs(address, allowedCidrs)) {
+      throw new SafeFetchError(
+        'scheme_not_https',
+        `only https is permitted for provider URLs; plain http is allowed on this connection only to a private address inside this deployment's allowed ranges, and ${url.hostname} is not one`,
+      );
+    }
+  };
 
   const hostVerdict = classifyHostnameFn(url.hostname, tier);
   if (!hostVerdict.allowed) {
@@ -179,6 +258,7 @@ export async function resolveAndValidate(
   const literalHost = url.hostname.replace(/^\[|\]$/g, '');
   const literalVerdict = classifyAddressFn(literalHost, tier);
   if (literalVerdict.allowed) {
+    requirePlainHttpPrivate(literalHost);
     return { url, address: literalHost, family: literalHost.includes(':') ? 6 : 4 };
   }
 
@@ -205,6 +285,10 @@ export async function resolveAndValidate(
         verdict.reason,
       );
     }
+    // Over plain http, EVERY address must also be private/unique-local. A name
+    // answering with one private and one CGNAT/public address is refused,
+    // for the same reason a mixed resolution is refused above.
+    requirePlainHttpPrivate(entry.address);
   }
 
   const chosen = addresses[0]!;

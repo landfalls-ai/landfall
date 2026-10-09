@@ -10,15 +10,13 @@
 // review's own citation), not re-tested here: standing up a full JWT-signed
 // edge-session guard harness for one already-shipped, unchanged safety
 // property was judged disproportionate to this controller's own test scope.
-import { NotFoundException } from '@nestjs/common';
+//
+// The tenant comes from `@OrgTenantId()` (PoliciesGuard resolved and checked
+// it), so an unknown slug never reaches `list`; that 404 is covered by
+// libs/auth's policies-guard spec.
 import { MembersController } from './members.controller';
 
-const resolveTenantIdBySlug = jest.fn(async (_prisma: unknown, slug: string) =>
-  slug === 'acme' ? 't-acme' : undefined,
-);
-
 jest.mock('@landfall/persistence', () => ({
-  resolveTenantIdBySlug: (...args: unknown[]) => (resolveTenantIdBySlug as (...a: unknown[]) => unknown)(...args),
   withTenant: jest.fn(async (prisma: { tx: unknown }, _tenantId: string, fn: (tx: unknown) => Promise<unknown>) =>
     fn(prisma.tx),
   ),
@@ -36,7 +34,7 @@ describe('MembersController.list', () => {
         { user: { id: 'u-dana', displayName: 'Dana Ops', email: 'dana@acme.com' }, role: { key: 'admin' } },
       ]),
     );
-    const result = await controller.list('acme');
+    const result = await controller.list('t-acme');
     expect(result).toEqual({
       items: [
         { userId: 'u-dana', displayName: 'Dana Ops', role: 'admin' },
@@ -50,12 +48,7 @@ describe('MembersController.list', () => {
     const controller = new MembersController(
       prismaWith([{ user: { id: 'u-1', displayName: 'Sam', email: 'sam@acme.com' }, role: null }]),
     );
-    const result = await controller.list('acme');
+    const result = await controller.list('t-acme');
     expect(result.items[0]!.role).toBe('member');
-  });
-
-  it('throws NotFoundException for an unknown org slug', async () => {
-    const controller = new MembersController(prismaWith([]));
-    await expect(controller.list('nope')).rejects.toBeInstanceOf(NotFoundException);
   });
 });

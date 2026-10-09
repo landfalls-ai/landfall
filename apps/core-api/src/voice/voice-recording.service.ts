@@ -22,13 +22,17 @@ import {
   effectiveRetentionDays,
   extForAudioType,
   isExpired,
+  NullEgressAdapter,
   recordingObjectKey,
+  recordingOutputKey,
   type AudioPolicyResult,
+  type EgressAdapter,
   type VoiceRecordingView,
 } from '@landfall/voice';
 import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { LiveKitEgressAdapter } from './livekit-egress.adapter';
 import { ObjectStore } from '../object-store/object-store.port';
 import { isRecordingActive } from './recording-consent';
 
@@ -64,20 +68,59 @@ type AllocationOutcome =
 
 @Injectable()
 export class VoiceRecordingService {
+  // The egress adapter: null/simulated unless config names a real SFU
+  // (`VOICE_MEDIA_PROVIDER=livekit`) — same rule as VoiceService's own
+  // `media` adapter (SC-011: chosen by config, never a credential's
+  // presence). `LiveKitEgressAdapter` is the ONE place besides
+  // livekit-media.adapter.ts that may import `livekit-server-sdk`
+  // (recording-guardrails.spec.ts pins this list).
+  private readonly egress: EgressAdapter;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly objectStore: ObjectStore,
     private readonly config: AppConfigService,
-  ) {}
+  ) {
+    const media = this.config.voiceProviders.media;
+    const aws = this.config.aws;
+    // S3 auth for Egress is EITHER a static key pair (LocalStack only —
+    // this instance has no long-lived AWS credential of its own to hand it
+    // in production) OR an STS role to assume (production: voice-egress.tf
+    // provisions media.egressS3RoleArn) — never neither.
+    const hasS3Auth = Boolean((aws.accessKeyId && aws.secretAccessKey) || media.egressS3RoleArn);
+    this.egress =
+      media.provider === 'livekit' && media.apiUrl && media.apiKey && media.apiSecret && hasS3Auth
+        ? new LiveKitEgressAdapter({
+            url: media.apiUrl,
+            apiKey: media.apiKey,
+            apiSecret: media.apiSecret,
+            s3: {
+              accessKey: aws.accessKeyId,
+              secret: aws.secretAccessKey,
+              assumeRoleArn: media.egressS3RoleArn,
+              region: aws.region,
+              endpoint: aws.endpoint,
+              bucket: this.config.artifacts.bucket,
+            },
+          })
+        : new NullEgressAdapter();
+  }
 
   /**
    * Mints a `recordingId`, computes the effective retention window from the
    * organization's setting (clamped to the platform ceiling), and inserts the
    * ledger row with a non-null `expiresAt` BEFORE any byte is written (FR-003,
-   * FR-017). Refuses 409 `recording_already_active` if a ledger row is
-   * already `active` on this incident — a safety net alongside the
-   * timeline-derived consent gate VoiceService already checked.
+   * FR-017). Refuses 409 `recording_already_active` (with the already-active
+   * `recordingId` in the body) if a ledger row is already `active` on this
+   * incident. 2026-09-19: with recording now auto-started once 2+ people are
+   * in the voice room, every connected browser can race to call this at
+   * once — the loser's caller (useVoice.ts) adopts the winner's
+   * `recordingId` from this body rather than treating the 409 as a real
+   * failure. The ledger row is created FIRST and Egress started SECOND
+   * (best-effort — `this.egress` is a no-op `NullEgressAdapter` unless a
+   * real SFU + object-store credentials are configured), so a slow or
+   * failing SFU never blocks the ledger the rest of the voice feature keys off.
    */
   async startRecording(slug: string, incidentId: string): Promise<{ recordingId: string; retentionDays: number; expiresAt: string }> {
     const tenantId = await this.incidents.resolveTenantId(slug);
@@ -94,7 +137,7 @@ export class VoiceRecordingService {
 
     await withTenant(this.prisma, tenantId, async (tx) => {
       const already = await tx.voiceRecording.findFirst({ where: { tenantId, incidentId, state: 'active' } });
-      if (already) throw new ConflictException({ error: 'recording_already_active' });
+      if (already) throw new ConflictException({ error: 'recording_already_active', recordingId: already.id });
       await tx.voiceRecording.create({
         data: {
           id: recordingId,
@@ -108,6 +151,17 @@ export class VoiceRecordingService {
       });
     });
 
+    const outputKey = recordingOutputKey(tenantId, incidentId, recordingId, '.mp3');
+    const started = await this.egress.startRoomRecording(`${slug}:${incidentId}`, outputKey);
+    if (started) {
+      await withTenant(this.prisma, tenantId, (tx) =>
+        tx.voiceRecording.update({
+          where: { id: recordingId },
+          data: { egressId: started.egressId, outputKey },
+        }),
+      );
+    }
+
     return { recordingId, retentionDays, expiresAt };
   }
 
@@ -115,19 +169,43 @@ export class VoiceRecordingService {
    * Closes the incident's currently-active ledger row (if any) and returns
    * its final counts. Returns `null` when there is no active ledger row —
    * e.g. audio was disabled when the recording started — so the caller emits
-   * today's unchanged stop payload (FR-001).
+   * today's unchanged stop payload (FR-001). When the row has an `egressId`,
+   * stops that job and waits briefly for LiveKit to finish uploading the
+   * mixed file, folding its final size/content-type into the same row a
+   * chunk-based recording would have populated incrementally — everything
+   * downstream (playbackAvailable, transcribeRecording's "holds no audio"
+   * check) reads the row the same way regardless of which path produced it.
    */
   async stopRecording(
     slug: string,
     incidentId: string,
   ): Promise<{ recordingId: string; chunkCount: number; totalBytes: number; contentType: string | null } | null> {
     const tenantId = await this.incidents.resolveTenantId(slug);
+    const row = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.voiceRecording.findFirst({ where: { tenantId, incidentId, state: 'active' } }),
+    );
+    if (!row) return null;
+
+    const egressResult = row.egressId ? await this.egress.stopRoomRecording(row.egressId) : null;
+    const egressSucceeded = Boolean(row.egressId) && egressResult?.complete;
+
     return withTenant(this.prisma, tenantId, async (tx) => {
-      const row = await tx.voiceRecording.findFirst({ where: { tenantId, incidentId, state: 'active' } });
-      if (!row) return null;
       const updated = await tx.voiceRecording.update({
         where: { id: row.id },
-        data: { stoppedAt: new Date(), state: 'stopped' },
+        data: {
+          stoppedAt: new Date(),
+          state: 'stopped',
+          ...(egressSucceeded
+            ? {
+                contentType: 'audio/mpeg',
+                // One mixed file, not a chunk count — `1` keeps every
+                // existing "chunkCount === 0 ⇒ no audio" check meaningful
+                // without teaching it a second, egress-specific condition.
+                chunkCount: 1,
+                totalBytes: BigInt(egressResult?.fileSizeBytes ?? 0),
+              }
+            : {}),
+        },
       });
       return {
         recordingId: updated.id,
@@ -256,12 +334,56 @@ export class VoiceRecordingService {
     if (!Number.isInteger(seq) || seq < 0 || seq >= row.chunkCount || !row.contentType) {
       throw new NotFoundException({ error: 'not_found' });
     }
+    // An Egress mixdown is ONE object at `outputKey` (`chunkCount` is stamped
+    // to 1 purely so the pre-existing "chunkCount === 0 ⇒ no audio" checks
+    // stay meaningful) — never the per-chunk key scheme below, which was
+    // never written for this row. Same not-found/gone checks either way.
+    if (row.outputKey) {
+      const stored = await this.objectStore.get(row.outputKey);
+      if (!stored) throw new NotFoundException({ error: 'not_found' });
+      return { bytes: stored.bytes, contentType: row.contentType, size: stored.bytes.length };
+    }
     const ext = extForAudioType(row.contentType);
     if (!ext) throw new NotFoundException({ error: 'not_found' }); // defensive; a stored row always has an allow-listed type
     const key = recordingObjectKey(tenantId, incidentId, recordingId, seq, ext);
     const stored = await this.objectStore.get(key);
     if (!stored) throw new NotFoundException({ error: 'not_found' });
     return { bytes: stored.bytes, contentType: row.contentType, size: stored.bytes.length };
+  }
+
+  /**
+   * The full audio for a recording, whichever path produced it — an Egress
+   * mixdown (`outputKey`, one object) or the older per-browser chunk upload
+   * (`chunkCount` chunks, concatenated in order). Used only by
+   * `VoiceService.transcribeRecording`; unlike `fetchChunk` this is not a
+   * public route; same not-found/gone checks as `fetchChunk`, just reused
+   * inline rather than factored out, since both share this same handful of
+   * lines and gain nothing from a third indirection.
+   */
+  async fetchFullAudio(slug: string, incidentId: string, recordingId: string): Promise<{ bytes: Buffer; contentType: string } | null> {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const row = await withTenant(this.prisma, tenantId, (tx) => tx.voiceRecording.findUnique({ where: { id: recordingId } }));
+    if (!row || row.tenantId !== tenantId || row.incidentId !== incidentId) return null;
+    const nowIso = new Date().toISOString();
+    if (row.state === 'deleted' || isExpired(row.expiresAt.toISOString(), nowIso)) return null;
+    if (!row.contentType || row.chunkCount === 0) return null;
+
+    if (row.outputKey) {
+      const stored = await this.objectStore.get(row.outputKey);
+      if (!stored) return null;
+      return { bytes: stored.bytes, contentType: row.contentType };
+    }
+
+    const ext = extForAudioType(row.contentType);
+    if (!ext) return null;
+    const parts: Buffer[] = [];
+    for (let seq = 0; seq < row.chunkCount; seq += 1) {
+      const key = recordingObjectKey(tenantId, incidentId, recordingId, seq, ext);
+      const stored = await this.objectStore.get(key);
+      if (!stored) return null;
+      parts.push(stored.bytes);
+    }
+    return { bytes: Buffer.concat(parts), contentType: row.contentType };
   }
 
   private decodeBase64(raw: unknown): Buffer {

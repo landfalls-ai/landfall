@@ -1,0 +1,292 @@
+/* Org dashboard — the one-stop-shop org home on global tokens. */
+
+/* Feature 048: mounted inside `.shell-main` (AppRail owns the left/bottom
+ * 56px offset now) instead of covering the full viewport itself — the old
+ * `position: fixed; inset: 0` would have sat OVER the rail. */
+.od-root {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--t1);
+}
+/* Feature 048 replaced the old `.od-header` (Brand wordmark, raw slug,
+ * SwitchOrgMenu, theme button — all now owned by `AppRail`) with `.od-topbar`;
+ * 2026-09-21 replaced that in turn with the shared `PageHeader`
+ * (`.ds-page-header` in ds.css), which every in-shell page now uses. */
+.od-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+}
+.od-tab {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--t3);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms;
+}
+.od-tab:hover {
+  color: var(--ac);
+}
+.od-tab--active {
+  color: var(--ac);
+  border-bottom-color: var(--ac);
+}
+/* 2026-09-21: the body is fluid — padding comes from `.ds-page-body`, and the
+   980px column that used to centre here is gone (it left a third of a wide
+   screen blank on every tab). Lists, stat rows, grids and the architecture
+   map take the width they are given; only forms are clamped, below. */
+.od-main {
+  min-width: 0;
+}
+/* The settings/admin cards were sized for the 400px auth column
+   (`styles.css`'s `.card`); in a fluid body they need a ceiling of their own —
+   a settings form stretched across a 1600px viewport is harder to scan than
+   one at a readable width. `--form-max` is that ceiling. */
+.od-main .card {
+  max-width: var(--form-max);
+}
+/* #988: stacked Settings cards had 0px gaps between them — every card's own
+   border was the only thing separating one section from the next (e.g.
+   "Enterprise SSO" ending and "Single sign-on" starting at the exact same
+   pixel row). These are plain sibling blocks with no flex/grid gap anywhere
+   above them, so this is the one place to add breathing room. */
+.od-main .card + .card {
+  margin-top: 20px;
+}
+.od-lede {
+  color: var(--t3);
+  margin-top: 0;
+}
+.od-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.od-stat {
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  padding: 16px 18px;
+  min-width: 150px;
+  flex: 1 1 150px;
+}
+.od-stat-value {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.od-stat-value--good {
+  color: var(--gn);
+}
+.od-stat-value--warn {
+  color: var(--am);
+}
+.od-stat-value--crit {
+  color: var(--rd);
+}
+.od-breakdown {
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  padding: 14px 18px;
+  flex: 1 1 280px;
+}
+.od-breakdown-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  font-size: 14px;
+}
+.od-breakdown-row b {
+  font-variant-numeric: tabular-nums;
+}
+/* The incident tile. Two stacked rows: `.od-row-top` (title/badges/status/
+ * date — the original single-line layout) and, only when the incident came
+ * from a trigger, `.od-row-alert` (integration badge + entity + context). */
+.od-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  color: var(--t1);
+  text-decoration: none;
+  transition: border-color 120ms;
+}
+a.od-row:hover {
+  border-color: var(--acbd);
+  text-decoration: none;
+}
+.od-row-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.od-row-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.od-row-date {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--t3);
+}
+/* On a phone the badges took the whole line and the title was cut to three
+ * letters ("Che..."), more so once a demo room adds its Demo pill. The title
+ * gets its own line there; the badges, status and date follow under it. */
+@media (max-width: 640px) {
+  .od-row-top {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .od-row-title {
+    flex: 1 1 100%;
+    white-space: normal;
+  }
+}
+/* The alert line: which integration it came from, what entity it named, and
+ * the trigger normalizer's own summary of it. */
+.od-row-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--t3);
+  overflow: hidden;
+}
+.od-row-alert-entity {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--t2);
+  flex-shrink: 0;
+}
+.od-row-alert-context {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.od-muted {
+  color: var(--t3);
+}
+/* The Incidents tab with nothing in it: the sentence, then whatever the host
+   adds under it (the web's pointer at the demo). */
+.od-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.od-health--good {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gn);
+}
+.od-health--crit {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--rd);
+}
+.od-health--muted {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--t3);
+}
+
+/* Feature 040 US3 — self-monitoring coverage-unknown banner (contracts/coverage-api.md
+   §5). Amber, never green: it reports "unverified", never "healthy". */
+.od-coverage-banner {
+  border: 1px solid var(--ambd);
+  border-left: 3px solid var(--am);
+  border-radius: 10px;
+  background: var(--sf);
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--t2);
+  margin-bottom: 14px;
+}
+
+/* The demo gate on Settings → Members (048). The invite form is withheld until
+   the guided demo is finished or skipped; both exits live HERE, at the point of
+   blocking, rather than the control simply vanishing with the explanation
+   somewhere else. */
+.od-gate {
+  max-width: 460px;
+}
+.od-gate-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+/* A member-initiated replay of the guided demo (Overview tab) — join a fresh
+   simulated incident to show a teammate the dual-connection flow, outside the
+   org's one-time automatic first-run seed. */
+.od-demo-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  background: var(--sf);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.od-demo-prompt-title {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.od-demo-prompt p {
+  margin: 0;
+  font-size: 13px;
+  max-width: 52ch;
+}
+.od-demo-prompt-error {
+  color: var(--rd);
+  margin-top: 6px !important;
+}
+
+/* 2026-09-28 (room copy and declare): the Declare dialog. */
+.od-declare {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.od-declare-lead {
+  margin: 0;
+  font-size: 12.5px;
+}
+.od-declare-field {
+  display: flex;
+  flex-direction: column;
+}
+.od-declare .ds-textarea {
+  resize: vertical;
+  min-height: 64px;
+  font-family: inherit;
+}
+.od-declare-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}

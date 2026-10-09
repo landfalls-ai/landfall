@@ -30,6 +30,13 @@ export const WidgetsDataSchema = z
   .object({
     widgetIds: z.array(z.string().min(1).max(200)).min(1).max(MAX_BATCH_WIDGETS),
     window: TimeWindowSchema.optional(),
+    /**
+     * Per-widget window overrides (specs/20260921-102919-widget-brush-zoom, research R3,
+     * contracts/widget-data-windows.md). Every key MUST appear in `widgetIds` (the service
+     * rejects a stray key with a 400 naming it); each value is parsed with the same rules as
+     * `window`. A widget without an entry is rendered for `window` (or the incident window).
+     */
+    windows: z.record(z.string().min(1).max(200), TimeWindowSchema).optional(),
   })
   .strict();
 export type WidgetsDataBody = z.infer<typeof WidgetsDataSchema>;

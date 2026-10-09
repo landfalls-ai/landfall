@@ -103,6 +103,10 @@ export class VettingController {
    * an edge agent is told what IT must still vote on rather than what its human
    * must. Absent, the behaviour is byte-identical to before this parameter
    * existed.
+   *
+   * Answering as the agent also holds it to the admission gate (2026-09-29):
+   * a teammate's staged claim reaches it as a count in `waitingForPeople`,
+   * never as a statement. See `VettingService.getAttention`.
    */
   @Get('attention')
   attention(

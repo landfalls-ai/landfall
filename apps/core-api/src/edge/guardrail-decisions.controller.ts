@@ -81,7 +81,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { ActionDecisionSchema, type ActionDecision } from '@landfall/contracts';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
+import { PrismaService, withTenant } from '@landfall/persistence';
 
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { SignalsProxyGrantService } from '../signals/signals-proxy-grant.service';
@@ -191,7 +191,7 @@ export class GuardrailDecisionsController {
     @Req() req: SessionRequest,
     @Query('agentInstanceId') agentInstanceId?: string,
   ) {
-    await this.requireLiveGrantForEdgeCaller(req, slug, incidentId, agentInstanceId);
+    await this.requireLiveGrantForEdgeCaller(req, incidentId, agentInstanceId);
     return this.guardrails.read(slug);
   }
 
@@ -247,8 +247,9 @@ export class GuardrailDecisionsController {
     @Body() body: DecisionBody,
     @Req() req: SessionRequest,
   ): Promise<{ ok: true; deduped: boolean }> {
-    // 1. Resolve the tenant. Never a bare by-slug read — see the header.
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    // 1. The tenant PoliciesGuard resolved (never a bare by-slug read — see
+    // the header); unresolved is refused, not skipped.
+    const tenantId = req.orgTenant?.tenantId;
     if (!tenantId) throw outOfScope();
 
     const parsed = ActionDecisionSchema.safeParse(body.decision);
@@ -323,18 +324,17 @@ export class GuardrailDecisionsController {
    * short-circuits — an edge/guest session — where "the guard let you in" means
    * nothing more than "you hold a redeemed ticket for this incident".
    *
-   * The tenant is resolved through the `SECURITY DEFINER` resolver rather than
-   * a bare by-slug read, for the reason in this file's header, and an
-   * unresolvable slug is refused rather than skipped.
+   * The tenant is the one `PoliciesGuard` resolved through the `SECURITY
+   * DEFINER` resolver (never a bare by-slug read, for the reason in this file's
+   * header), and an unresolved one is refused rather than skipped.
    */
   private async requireLiveGrantForEdgeCaller(
     req: SessionRequest,
-    slug: string,
     incidentId: string,
     agentInstanceId: string | undefined,
   ): Promise<void> {
     if (!req.user?.edge) return;
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    const tenantId = req.orgTenant?.tenantId;
     if (!tenantId) throw outOfScope();
     const instanceId = typeof agentInstanceId === 'string' ? agentInstanceId.trim() : '';
     if (!instanceId || !(await this.grants.isLive(tenantId, incidentId, req.user.sub, instanceId))) {

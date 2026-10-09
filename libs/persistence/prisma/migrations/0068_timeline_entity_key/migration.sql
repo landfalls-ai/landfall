@@ -1,0 +1,23 @@
+-- 0068_timeline_entity_key — specs/20260921-112107-widget-resource-identity
+-- (data-model.md §3, research.md R3).
+--
+-- One partial expression index so the resource page can answer "every
+-- incident whose widgets / trigger named this entity" with a bounded number
+-- of indexed reads instead of scanning N timelines. The read side uses the
+-- IDENTICAL `payload->>'entityKey'` expression through `$queryRaw` so the
+-- planner can match it. No table change; RLS unchanged.
+--
+-- No CONCURRENTLY, because Prisma runs every migration inside a transaction
+-- and Postgres refuses a concurrent build there. The consequence, stated
+-- plainly: this build takes a SHARE lock on `timeline_events` and therefore
+-- BLOCKS WRITES to the busiest continuously-written table in the system for
+-- as long as it runs. The deployment is single-instance with no failover
+-- replica, so that is a write outage for its duration. Deploy it in a quiet
+-- window and check the table's size first (`SELECT count(*) FROM
+-- timeline_events;` — a few million rows is seconds, not minutes). If the
+-- table has grown past the point where that is acceptable, build the index
+-- by hand with CONCURRENTLY outside a transaction and land this file as a
+-- no-op: the IF NOT EXISTS above makes that safe and idempotent.
+-- Migrations 0052 and 0054 carry the same class of warning.
+
+CREATE INDEX IF NOT EXISTS timeline_events_entity_key ON timeline_events (tenant_id, type, (payload->>'entityKey'), occurred_at DESC) WHERE (payload->>'entityKey') IS NOT NULL;

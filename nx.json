@@ -25,5 +25,5 @@
       "inputs": ["default", "^production"]
     }
   },
-  "defaultBase": "main"
+  "defaultBase": "dev"
 }

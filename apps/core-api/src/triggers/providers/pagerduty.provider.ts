@@ -11,6 +11,7 @@ import {
   normalizePagerDuty,
   parsePdWebhookEnvelope,
   pdSeverity,
+  pdTriggerLinks,
   type NormalizedTrigger,
   type PdWebhookEvent,
   type Severity,
@@ -46,8 +47,12 @@ export function normalizePagerDutyTrigger(event: PdWebhookEvent): NormalizedTrig
   const canonical = normalizePagerDuty(event, new Date().toISOString());
   const { data } = event;
   const service = data.serviceSummary ?? data.serviceId;
+  // specs/20260921-101054-war-room-chat-context (FR-026): the incident's own
+  // `links[]`, classified by the pure lib parser; absent when PagerDuty sent none.
+  const links = pdTriggerLinks(data);
   return {
     source: 'pagerduty',
+    ...(links.length ? { links } : {}),
     title: canonical.title,
     occurredAt: event.occurredAt || new Date().toISOString(),
     entityHints: service ? [`service:${service}`] : [],

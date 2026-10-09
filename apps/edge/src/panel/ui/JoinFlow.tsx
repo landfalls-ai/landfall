@@ -74,10 +74,12 @@ export function JoinFlow({ onJoin, busy }: JoinFlowProps): JSX.Element {
       <input
         id="edge-join-code"
         type="text"
-        // No `autoFocus`. This panel is non-activating BY DESIGN (T004) — it
-        // appears without taking focus from the investigator's terminal — and a
-        // field that grabbed focus on render would undo the single property the
-        // whole window type exists for.
+        // No `autoFocus`. The window has been a regular, activating window
+        // since 2026-09-11 (`main.ts`'s header records the reversal of T004's
+        // non-activating panel), but this form is one region of a page rather
+        // than the page's purpose, and a field that grabbed focus on every
+        // render would steal it from whatever the investigator was doing on
+        // the same screen.
         placeholder="Paste the /j/… link"
         value={value}
         spellCheck={false}

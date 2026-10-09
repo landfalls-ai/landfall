@@ -12,7 +12,6 @@ import {
   Controller,
   Get,
   HttpCode,
-  Param,
   Post,
   Req,
   Res,
@@ -22,10 +21,8 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { ServerResponse } from 'node:http';
-import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { OrgTenantId, PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
-import { NotFoundException } from '@nestjs/common';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SnsSignatureGuard, type SnsIngestRequest } from './sns-signature.guard';
 import {
@@ -46,7 +43,6 @@ export class SelfMonController {
     private readonly reconcile: SelfMonReconcileService,
     private readonly rejections: SelfMonRejectionAudit,
     private readonly config: AppConfigService,
-    private readonly prisma: PrismaService,
   ) {}
 
   /**
@@ -115,16 +111,10 @@ export class SelfMonController {
   @HttpCode(200)
   @UseGuards(SessionAuthGuard, PoliciesGuard)
   @RequirePermission('member', { objectType: 'organization', param: 'slug' })
-  async coverage(@Param('slug') slug: string): Promise<Record<string, unknown>> {
-    // A direct organization.findUnique matches zero rows under landfall_app's
-    // FORCE ROW LEVEL SECURITY, regardless of whether the org exists — see
-    // selfmon.service.ts's resolveOrg() for the full story of this bug.
-    const orgId = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!orgId) {
-      // Safe behind the session guard: unlike the ingest endpoint, this cannot
-      // be used as an unauthenticated slug-existence oracle.
-      throw new NotFoundException(`Organization not found: ${slug}`);
-    }
+  async coverage(@OrgTenantId() orgId: string): Promise<Record<string, unknown>> {
+    // PoliciesGuard resolved the slug through the SECURITY DEFINER resolver (a
+    // direct organization read matches zero rows under landfall_app's FORCE
+    // ROW LEVEL SECURITY — see selfmon.service.ts's resolveOrg()).
     const org = { id: orgId };
 
     const selfmon = this.config.selfMonitoring;

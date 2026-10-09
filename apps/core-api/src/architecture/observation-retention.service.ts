@@ -12,15 +12,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { isUndefinedFunction, PrismaService, withTenant } from '@landfall/persistence';
 
-const UNDEFINED_FUNCTION = '42883';
-function isUndefinedFunction(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.meta as { code?: string } | undefined)?.code === UNDEFINED_FUNCTION
-  );
-}
 
 @ScheduledJobProvider()
 @Injectable()

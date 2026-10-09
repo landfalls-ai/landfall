@@ -30,6 +30,7 @@ import {
 } from '@landfall/cxi';
 import { IncidentsService } from '../incidents/incidents.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { errorMessage } from '../common/error-message';
 
 const presenceKey = (tenantId: string, incidentId: string): string => `presence:${tenantId}:${incidentId}`;
 
@@ -110,7 +111,7 @@ export class PostgresContextDriver implements ContextDriver {
       await this.redis.hset(presenceKey(scope.tenantId, scope.incidentId), presenceField(record.humanActorId, record.agentInstanceId), JSON.stringify(stored));
       await this.redis.expire(presenceKey(scope.tenantId, scope.incidentId), Math.max(24 * 60 * 60, Math.ceil(ttlMs / 1000)));
     } catch (e) {
-      this.logger.warn(`presence write failed for ${scope.incidentId}: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`presence write failed for ${scope.incidentId}: ${errorMessage(e)}`);
     }
   }
 
@@ -119,7 +120,7 @@ export class PostgresContextDriver implements ContextDriver {
     try {
       raw = await this.redis.hgetall(presenceKey(scope.tenantId, scope.incidentId));
     } catch (e) {
-      this.logger.warn(`presence read failed for ${scope.incidentId}, treating as unknown: ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`presence read failed for ${scope.incidentId}, treating as unknown: ${errorMessage(e)}`);
       return [];
     }
     const now = Date.now();

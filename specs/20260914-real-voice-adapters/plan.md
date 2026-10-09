@@ -1,10 +1,12 @@
 # Real voice adapters
 
-**Status**: implemented 2026-09-14 on branch `20260914-real-voice-adapters`, the last open item of the
+**Status**: implemented and deployed 2026-09-14 (PRs #2236, #2237, #2239), the last open item of the
 2026-09-13 multi-investigator evaluation ("Three Investigators, One Room"). Closes what feature 020
 (`specs/020-voice-collaboration`) deferred as "a human-gated follow-up": the media transport and the
 speech engine behind the ports it defined. Feature 048's streaming port and feature 051's audio
 chunk store are used as they are; nothing durable is added (no migration, no new event type).
+Production wiring (PR #2239) is live on `dev`; STT is deliberately still the mock engine there
+(operator directive: the conversation itself matters, not transcription derivatives).
 
 ## What was true before
 
@@ -72,7 +74,17 @@ so the autopilot would never wire a real credential.
   "Transcribe recording" sends them through the engine (zero words: the fake stream is silence).
   On the SFU, both browsers' tokens are accepted, the room is created and each participant is
   marked active on the signal connection.
-- **Not verified on this machine: the media hop itself.** Every ICE candidate pair the server
+- **Verified end to end, 2026-09-14, after the operator allowed `livekit-server` through the macOS
+  firewall:** the operator's real Chrome (alice) and a Firefox with a microphone (bob) both reached
+  "Audio is live through the livekit room"; Chrome played bob's remote audio track (`readyState 4`,
+  not paused); the roster line read "2 people" with both initials; and the SFU's speaker detection
+  lit "collab-alice · speaking" from room noise on the Chrome microphone. The paragraph below
+  records the diagnosis before that exception, kept because it is the first thing a
+  stealth-firewalled Mac hits. That same session also found people in the voice room without a
+  joined agent were invisible on the roster line (the edge roster only lists agents) — fixed same
+  day, follow-up PR #2237: the media room reports its participants, the roster counts and shows
+  them, and rings whichever the SFU hears speaking.
+- **Before the exception, not provable on this machine: the media hop itself.** Every ICE candidate pair the server
   logged shows its checks sent and nothing received. The macOS application firewall is on with
   stealth mode, which drops unsolicited UDP to unsigned local processes (LiveKit and the test
   browsers); only loopback is exempt, Chromium never gathers loopback candidates, and Playwright's
@@ -80,12 +92,28 @@ so the autopilot would never wire a real credential.
   Chromium's fake microphone also never resolves `getUserMedia` here (the OS microphone gate).
   The hop is standard LiveKit with no Landfall code in it; confirm it in a real Chrome on a machine
   whose firewall admits UDP 7882, or against a deployed server with a public address.
+- **Production wiring, 2026-09-14 (PR #2239), against the live `dev` app instance
+  (`i-082280f57dc7e0dfd`, `api-dev.landfalls.ai`):** self-hosted `livekit/livekit-server:v1.13.6`
+  added to the AWS compose template (env vars only, no mounted config — the compose file is a
+  byte-capped SSM parameter), two new security-group ingress rules (tcp/7881, udp/7882), and a
+  Caddy `/rtc/*` route on the existing HTTPS site — no new DNS record, no new certificate. Applied
+  via a `terraform plan -target=...` read in full before applying (an early draft also reworded the
+  security group's `description`, an immutable field that would have forced a full replace
+  cascading into four other security groups and the live instance's own attachment — caught there,
+  reverted, replanned). Verified against the real deployment: every container back healthy within
+  ~4 minutes of the redeploy (no wedge — the 2026-09-05 outage's swap fix held), `GET
+.../voice/capabilities` on a real incident returned `{media: livekit, simulatedMedia: false}`,
+  and `POST .../voice/token` returned a real signed LiveKit JWT for `wss://api-dev.landfalls.ai/rtc`.
 
 ## Not in this slice
 
-- Production wiring: the AWS compose template has no LiveKit or Whisper service, the instance
-  security group exposes no UDP port, Caddy has no `/rtc` route, and SSM holds no `LIVEKIT_*` or
-  `VOICE_STT_*` parameter. Each is an operator-owned Terraform change; the app is ready for it.
+- **STT in production.** `dev` still runs the mock engine on purpose (operator directive,
+  2026-09-14: the conversation itself is what matters, not transcription derivatives). No
+  Whisper/OpenAI wiring, no new container, no new credential — adding one is a separate,
+  self-contained follow-up whenever it's wanted.
 - Diarization of a shared recording: one track is one speaker (the browser that recorded it).
 - Web Speech API in headless test browsers: not available anywhere headless; verify live captions
   in a real Chrome.
+- A production TURN relay / larger UDP port range for scale beyond a handful of concurrent
+  participants — the single muxed port verified here is the right default for this box's size, not
+  a ceiling that was chosen deliberately for the long run.

@@ -25,6 +25,9 @@
 
   /* ---- Shore: the calm & the signals ---- */
   --shore: #007d79;
+  /* Carbon teal 70. The darker end of a teal ground, so paper text on it
+   * clears WCAG AA (6.98:1); paper on --shallows is only 2.11:1. */
+  --harbor: #005d5d;
   --shallows: #08bdba;
   --foam: #3ddbd9;
   --storm: #da1e28; /* error */

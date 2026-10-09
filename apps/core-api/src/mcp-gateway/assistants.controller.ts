@@ -23,6 +23,7 @@ import {
 import { PrismaService } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import { McpTokenService } from './mcp-token.service';
+import { findGrantOfUser, listLiveGrantsOfUser } from './assistant-grants';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 
 export interface ConnectedAssistantView {
@@ -53,30 +54,15 @@ export class McpAssistantsController {
   @Get()
   async list(@Req() req: SessionRequest): Promise<{ assistants: ConnectedAssistantView[] }> {
     const userId = req.user?.sub ?? '';
-    const grants = await this.prisma.mcpGrant.findMany({
-      where: { userId, revokedAt: null },
-      orderBy: { createdAt: 'desc' },
-      include: { client: { select: { clientName: true } }, organization: { select: { name: true, slug: true } } },
-    });
-
-    const incidentIds = grants.map((g) => g.incidentId).filter((i): i is string => i !== null);
-    const incidents = incidentIds.length
-      ? await this.prisma.incident.findMany({
-          where: { id: { in: incidentIds } },
-          select: { id: true, number: true },
-        })
-      : [];
-    const numberById = new Map(incidents.map((i) => [i.id, i.number]));
-
+    // Read through `assistant-grants.ts`, never bare: this route has no tenant, and
+    // a bare read of `mcp_grants` matches nothing under row level security.
+    const grants = await listLiveGrantsOfUser(this.prisma, userId);
     return {
       assistants: grants.map((g) => ({
         id: g.id,
-        clientNameAsDeclared: g.client.clientName,
-        organization: g.organization.name,
-        incident:
-          g.incidentId && numberById.has(g.incidentId)
-            ? `${g.organization.name} ${numberById.get(g.incidentId)}`
-            : null,
+        clientNameAsDeclared: g.clientName,
+        organization: g.organizationName,
+        incident: g.incidentNumber !== null ? `${g.organizationName} ${g.incidentNumber}` : null,
         scopes: g.scopes,
         createdAt: g.createdAt.toISOString(),
         lastUsedAt: g.lastUsedAt?.toISOString() ?? null,
@@ -95,7 +81,7 @@ export class McpAssistantsController {
   @Delete(':id')
   async revoke(@Req() req: SessionRequest, @Param('id') id: string): Promise<{ revoked: true }> {
     const userId = req.user?.sub ?? '';
-    const grant = await this.prisma.mcpGrant.findFirst({ where: { id, userId } });
+    const grant = await findGrantOfUser(this.prisma, userId, id);
     if (!grant) throw new NotFoundException('no such connected assistant');
 
     await this.tokens.revokeGrant(grant.id);

@@ -10,6 +10,7 @@
 // (Constitution IV) — no new tables, only new event types.
 export * from './types';
 export * from './events';
+export * from './statement';
 export * from './quorum';
 export * from './policy';
 export * from './vetting';
@@ -26,6 +27,11 @@ export * from './kinds';
 export * from './admission';
 export * from './claims';
 export * from './appendix';
+
+// 2026-09-29: the one answer to "may this agent read this claim's words?",
+// shared by the brief and the attention projection so the admission gate
+// cannot leak through one of them while the other holds.
+export * from './claim-visibility';
 
 // Story #203 / task #250 — the PER-PARTICIPANT attention projection. It derives
 // entirely from `projectVetting` + `projectClaims` above and owns no quorum,

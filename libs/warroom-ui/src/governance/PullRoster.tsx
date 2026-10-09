@@ -1,18 +1,11 @@
-// PullRoster — who is working from the current main context
-// (Main-Context Governance, feature 20260903-101046, US3 / FR-016; task T041).
-//
-// One row per joined member, never per agent: a member with two agents is one
-// row with two agent lines (US3 scenario 3). "Current" means some agent or
-// companion bound to them received a main context at or after the last change;
-// a member reading the room by hand is NOT current, and the footnote says so,
-// because the roster answers "whose harness has the picture", not "who is
-// paying attention" (spec clarification, session 2026-09-03).
-//
-// Pure over the roster it is given; `now` is injected so a render is
-// reproducible.
+// PullRoster.tsx — who has the current shared context (Main-Context
+// Governance FR-016; spec 20260929-201526, FR-021: now the body of the
+// header's sync pill rather than a card of its own). One entry per member,
+// each agent with its channel and last pull. A pull counts only when a
+// member's agent receives the context; reading the room in the web app does not.
 import React from 'react';
 
-import { Badge, StatusDot } from '../ds';
+import { StatusDot } from '../ds';
 import type { RosterEntry } from '../api/governance';
 import { actorName, clockTime, relativeTime } from './format';
 
@@ -24,7 +17,7 @@ export function latestPullAt(entry: RosterEntry): string | undefined {
   return latest;
 }
 
-/** The one-phrase state of a roster entry, exactly as FR-016 lists them. */
+/** The one-phrase state of a roster entry. */
 export function rosterStateText(entry: RosterEntry, nowIso: string): string {
   if (entry.current) return 'current';
   if (entry.noAgentBound) return 'no agent or companion bound';
@@ -32,25 +25,29 @@ export function rosterStateText(entry: RosterEntry, nowIso: string): string {
   return last ? `behind · last pull ${relativeTime(last, nowIso)}` : 'behind · never pulled';
 }
 
+/** For the pill: how many members with an agent are up to date. */
+export function syncSummary(roster: readonly RosterEntry[]): { current: number; total: number } {
+  const withAgent = roster.filter((e) => !e.noAgentBound);
+  return { current: withAgent.filter((e) => e.current).length, total: withAgent.length };
+}
+
+function channelName(c: string | undefined): string {
+  return c === 'edge-companion' ? 'edge companion' : c === 'agent-session' ? 'agent session' : c === 'connector' ? 'Claude.ai connector' : 'channel unknown';
+}
+
 function RosterRow({ entry, nowIso }: { entry: RosterEntry; nowIso: string }): React.ReactElement {
   const state = rosterStateText(entry, nowIso);
-  const tone = entry.current ? 'success' : entry.noAgentBound ? 'neutral' : 'warning';
+  const word = entry.current ? 'gov-word--in' : entry.noAgentBound ? 'gov-word--not' : 'gov-word--waiting';
   return (
-    <li className="gov-roster-row" data-current={entry.current} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 12 }}>
+    <li className="gov-roster-row" data-current={entry.current}>
       <StatusDot tone={entry.leaseLive ? 'success' : 'neutral'} pulse={entry.leaseLive} />
       <b>{actorName(entry.member)}</b>
-      <Badge small tone="neutral">{entry.member.kind}</Badge>
-      <Badge small tone={tone}>{state}</Badge>
-      {entry.agents.length > 0 && (
-        <ul style={{ flexBasis: '100%', margin: 0, paddingLeft: 18, color: 'var(--t2)' }}>
-          {entry.agents.map((a) => (
-            <li key={a.agentInstanceId}>
-              {a.label || 'agent'} · {a.channel === 'edge-companion' ? 'edge companion' : a.channel === 'agent-session' ? 'agent session' : a.channel === 'connector' ? 'Claude.ai connector' : 'channel unknown'} ·{' '}
-              {a.lastPullAt ? `last pull ${clockTime(a.lastPullAt)} (${relativeTime(a.lastPullAt, nowIso)})` : 'never pulled'}
-            </li>
-          ))}
-        </ul>
-      )}
+      <span className={`gov-word ${word}`}>{state}</span>
+      {entry.agents.map((a) => (
+        <span key={a.agentInstanceId} className="gov-roster-agents" style={{ flexBasis: '100%', paddingLeft: 18 }}>
+          {a.label || 'agent'} · {channelName(a.channel)} · {a.lastPullAt ? `last pull ${clockTime(a.lastPullAt)} (${relativeTime(a.lastPullAt, nowIso)})` : 'never pulled'}
+        </span>
+      ))}
     </li>
   );
 }
@@ -58,21 +55,18 @@ function RosterRow({ entry, nowIso }: { entry: RosterEntry; nowIso: string }): R
 export function PullRoster({ roster, now }: { roster: RosterEntry[]; now?: string }): React.ReactElement {
   const nowIso = now ?? new Date().toISOString();
   return (
-    <div data-testid="pull-roster">
+    <div data-testid="pull-roster" className="gov-panel">
       {roster.length === 0 ? (
-        <span className="ds-muted" style={{ fontSize: 12 }}>
-          No joined members yet.
-        </span>
+        <span>No joined members yet.</span>
       ) : (
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <ul className="gov-roster">
           {roster.map((e) => (
             <RosterRow key={e.member.humanActorId} entry={e} nowIso={nowIso} />
           ))}
         </ul>
       )}
-      <p className="ds-muted" style={{ fontSize: 11, margin: '4px 0 0' }}>
-        A pull is counted only when a member’s agent session or edge companion receives the main context; reading the room in
-        the web app does not count.
+      <p className="gov-panel-note">
+        A pull counts only when a member’s agent session or edge companion receives the shared context; reading the room in the web app does not count.
       </p>
     </div>
   );

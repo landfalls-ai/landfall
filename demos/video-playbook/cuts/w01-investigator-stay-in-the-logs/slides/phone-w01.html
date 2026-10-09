@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><title>phone-w01</title>
+<link rel="stylesheet" href="../../../kit/slidekit.css">
+<style>
+.frame{flex-direction:row;align-items:center;gap:110px;padding:70px 150px 70px 120px}
+.l{flex:1;display:flex;flex-direction:column;gap:26px}
+.l .headline{font-size:68px;max-width:17ch}
+.l .sub{font-size:32px;max-width:30ch}
+.l .small{font-size:21px;line-height:1.5;max-width:44ch;margin-top:14px}
+.ill{right:auto;left:120px;top:70px}
+.phone{flex:none;width:470px;height:940px;gap:12px;padding:34px 24px 26px}
+.phone .hd{padding-bottom:10px}
+.phone .you{font-size:20px;padding:12px 16px}
+.phone .tool{font-size:14px;padding:7px 11px}
+.phone .ans{font-size:19px;line-height:1.45;padding:12px 16px;white-space:pre-line;max-width:100%}
+.phone .pill{margin-top:auto;text-align:center;font-size:13px;line-height:1.35;color:var(--muted-dark);padding:0 8px}
+</style>
+<body class="dark">
+<div class="ill">Illustration</div>
+<div class="frame">
+  <div class="l">
+    <div class="eyebrow">Your manager's own AI app</div>
+    <div class="headline">Who did what, without pinging you.</div>
+    <div class="sub">They ask Claude. A read-only connector answers from the room's own record.</div>
+    <div class="small">Illustration. The question was typed; the answer text is an excerpt of Claude's real reply through the Landfall connector, 29 Sep 2026. Read-only: it can never approve a fix, run anything, page anyone or message a stakeholder.</div>
+  </div>
+  <div class="phone">
+    <div class="bar"><span>22:33</span><span>5G</span></div>
+    <div class="hd">Claude</div>
+    <div class="you">In Landfall, who worked on Landfall 166, and who did what?</div>
+    <div class="tool">Landfall: get investigation summary</div>
+    <div class="tool">Landfall: get incident status</div>
+    <div class="tool">Landfall: read shared context</div>
+    <div class="ans" id="ans"></div>
+    <div class="pill">Illustration: question typed; answer text is Claude's real reply through the Landfall connector, 29 Sep 2026 (excerpt)</div>
+  </div>
+</div>
+<script>
+document.getElementById('ans').textContent = "[...]\njhonny: ruled things out, then checked the recovery\n• Cleared the CloudFront invalidation (09:52Z). [...]\n• Set the timeline (09:54Z). [...]\n\npickjonathan: found the failure and applied the fix\n• Found the crash loop (09:54Z). [...]\n• Proposed the fix (10:05Z). [...]\n• Applied it outside Landfall. [...]";
+</script>
+</body>

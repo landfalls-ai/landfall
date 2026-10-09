@@ -21,11 +21,17 @@
 //   6. SERIALIZATION → every result passes through `serializeToolResult`, which
 //      redacts and then ASSERTS that no raw identifier or credential escaped.
 //
+//   3c. ORGANIZATION-WIDE ONLY (feature 081, specs/20261002-second-brain-vault):
+//      the two memory reads and the four second brain reads span every
+//      incident of the organization, so a session pinned to one incident is
+//      refused, before the reader is touched.
+//
 //   3b. INCIDENT-SCOPED ONLY (20260906-204144-data-source-sdk) → a capability
 //      flagged `incidentScopedOnly` is refused on an organization-scoped
 //      session, between the write gate and reference resolution, before the
 //      reader is touched.
 
+import { parseBrainChangesArgs, parseBrainIndexArgs, parseBrainReadArgs, parseBrainSearchArgs } from './brain';
 import {
   INCIDENT_SCOPED_MEMORY_REFUSAL,
   NO_CLOSED_MESSAGE,
@@ -40,9 +46,11 @@ import {
   parseIncidentReference,
   resolveIncidentReference,
 } from './incident-ref';
-import { maskRawIdentifiers, serializeToolResult } from './redact';
+import { maskRawIdentifiers, serializeToolResult, serializeToolMeta } from './redact';
+import { UI_CANVAS_URI } from './ui-resource';
 import { PRESENTATION_RULES, isKnownTool, isReadOnlyTool, toolByName } from './tools';
 import type {
+  IncidentCanvasView,
   IncidentReader,
   ResolvedIncident,
   SessionScope,
@@ -52,6 +60,43 @@ import type {
 import { catalogForAgents } from '@landfall/widget-catalog';
 
 /** Build the standard MCP text-content result from a JSON-serializable view. */
+/**
+ * The incident's cards, or undefined. Never throws into the tool: a reader without a
+ * canvas, or a canvas that fails to resolve, means the responder gets the text they
+ * always got rather than an error where an answer used to be.
+ */
+async function readCanvas(
+  reader: IncidentReader,
+  scope: SessionScope,
+  incident: ResolvedIncident,
+): Promise<IncidentCanvasView | undefined> {
+  if (typeof reader.canvas !== 'function') return undefined;
+  try {
+    const view = await reader.canvas(scope, incident);
+    return view.widgets.length ? view : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Attach the canvas to a result's `_meta` for a host that renders MCP Apps.
+ *
+ * The payload goes through `serializeToolMeta`, the same gate every other result
+ * passes: masked, redacted, asserted. The first draft of this feature proposed the
+ * envelope precisely BECAUSE it sits outside the text serializer, which would have made
+ * the widget payload the one thing in this connector to skip redaction.
+ */
+function withUi(result: ToolResult, canvas: IncidentCanvasView): ToolResult {
+  return {
+    ...result,
+    _meta: {
+      ui: { resourceUri: UI_CANVAS_URI },
+      'ai.landfalls/canvas': serializeToolMeta(canvas),
+    },
+  };
+}
+
 function ok(view: unknown): ToolResult {
   const withRules =
     view && typeof view === 'object' && !Array.isArray(view)
@@ -227,6 +272,38 @@ export async function dispatchTool(
     return ok(await reader.queryMemory(scope, topic.topic));
   }
 
+  // specs/20261002-second-brain-vault: the second brain's pages. Org-wide
+  // reads, so an incident-scoped grant is refused BEFORE the reader is
+  // touched, with the same fixed text as the two memory reads above and for
+  // the same reason: the brain spans every incident of the organization, and
+  // a grant pinned to one incident was given no view of the others. Arguments
+  // are validated purely, also before the reader. What comes back was
+  // rendered with internal ids omitted; it goes through `ok()` like every
+  // other result, which asserts that and repairs nothing.
+  if (name === 'brain_index' || name === 'brain_search' || name === 'brain_read' || name === 'brain_recent_changes') {
+    if (typeof scope.incidentScope === 'object') return err(INCIDENT_SCOPED_MEMORY_REFUSAL);
+    if (name === 'brain_index') {
+      const parsed = parseBrainIndexArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      return ok(await reader.brainIndex(scope, { folder: parsed.folder, limit: parsed.limit, offset: parsed.offset }));
+    }
+    if (name === 'brain_search') {
+      const parsed = parseBrainSearchArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      return ok(await reader.brainSearch(scope, parsed.query, parsed.limit));
+    }
+    if (name === 'brain_read') {
+      const parsed = parseBrainReadArgs(args);
+      if (!parsed.ok) return err(parsed.error);
+      // A path that names no page is an ANSWER (`found: false` with the
+      // nearest pages), not an error: the client's next step is to pick one.
+      return ok(await reader.brainRead(scope, parsed.path, { offset: parsed.offset, maxChars: parsed.maxChars }));
+    }
+    const parsed = parseBrainChangesArgs(args);
+    if (!parsed.ok) return err(parsed.error);
+    return ok(await reader.brainRecentChanges(scope, parsed.limit));
+  }
+
   if (name === 'search') {
     // An alias over incident lookup + the memory topic query — exposes nothing
     // the named capabilities do not already expose (research D14/D7). Results
@@ -275,8 +352,15 @@ export async function dispatchTool(
     : {};
 
   switch (name) {
-    case 'get_incident_status':
-      return ok({ ...(await reader.status(scope, incident)), ...assumedNote });
+    case 'get_incident_status': {
+      const view = { ...(await reader.status(scope, incident)), ...assumedNote };
+      // 20260921-160000: the incident's cards ride ALONGSIDE the text, never instead
+      // of it. `ok()` below produces exactly the content it always did, byte for byte,
+      // which is what makes a host that does not implement the UI extension see
+      // today's answer unchanged. A canvas that cannot be read is simply absent.
+      const canvas = await readCanvas(reader, scope, incident);
+      return canvas ? withUi(ok(view), canvas) : ok(view);
+    }
     case 'get_investigation_summary':
       return ok({ ...(await reader.summary(scope, incident)), ...assumedNote });
     case 'read_shared_context':
@@ -300,7 +384,7 @@ export async function dispatchTool(
       /* istanbul ignore next: parsed above; the guard keeps the narrowing honest. */
       if (!signalQuery || !signalQuery.ok) return err('query_signals needs a source and an operation (see get_signal_catalog)');
       const view = await reader.querySignals(scope, incident, signalQuery.args);
-      if ('refused' in view) return err(`not permitted: ${view.reason}`);
+      if ('refused' in view) return err(`not permitted: ${view.detail ?? view.reason}`);
       return ok({ ...maskRawIdentifiers(view), ...assumedNote });
     }
     case 'acknowledge_incident': {

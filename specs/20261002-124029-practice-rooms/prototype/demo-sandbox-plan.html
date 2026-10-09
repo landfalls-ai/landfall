@@ -1,0 +1,632 @@
+<title>Demo Sandbox Plan</title>
+<style>
+  /* Layout: the product's own shell (left menu, page bar, one card column) so the plan reads as the
+     real thing. One prototype, five screens, switched by the tabs under the page bar. Monochrome
+     with the product's semantic colors; level and kind are the only places color carries meaning. */
+  :root {
+    --bg: #ffffff; --sf: #ffffff; --sf2: #fafafa; --wl: #f5f5f4;
+    --hair: rgba(0,0,0,0.09); --bd: #e2e2e0;
+    --t1: #141414; --t2: #55554f; --t3: #94948c;
+    --ac: #141414; --on-ac: #ffffff;
+    --easy: #2e7d46; --easy-bg: rgba(46,125,70,0.10);
+    --medium: #9a6700; --medium-bg: rgba(154,103,0,0.11);
+    --hard: #c0271e; --hard-bg: rgba(192,39,30,0.09);
+    --info: #2a78d6; --info-bg: rgba(42,120,214,0.10);
+    --code-bg: #111614; --code-ink: #e4ebe7; --code-dim: #8b9a93;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f0f0f; --sf: #171717; --sf2: #1c1c1c; --wl: #222221;
+      --hair: rgba(255,255,255,0.10); --bd: #333331;
+      --t1: #f2f2f0; --t2: #b4b4ac; --t3: #7c7c75;
+      --ac: #f2f2f0; --on-ac: #141414;
+      --easy: #6fcf8f; --easy-bg: rgba(111,207,143,0.13);
+      --medium: #e3b341; --medium-bg: rgba(227,179,65,0.13);
+      --hard: #f0807a; --hard-bg: rgba(240,128,122,0.13);
+      --info: #7fb2f0; --info-bg: rgba(127,178,240,0.13);
+      --code-bg: #0a0d0c; --code-ink: #dbe5e0; --code-dim: #7e8d86; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f0f0f; --sf: #171717; --sf2: #1c1c1c; --wl: #222221;
+    --hair: rgba(255,255,255,0.10); --bd: #333331;
+    --t1: #f2f2f0; --t2: #b4b4ac; --t3: #7c7c75;
+    --ac: #f2f2f0; --on-ac: #141414;
+    --easy: #6fcf8f; --easy-bg: rgba(111,207,143,0.13);
+    --medium: #e3b341; --medium-bg: rgba(227,179,65,0.13);
+    --hard: #f0807a; --hard-bg: rgba(240,128,122,0.13);
+    --info: #7fb2f0; --info-bg: rgba(127,178,240,0.13);
+    --code-bg: #0a0d0c; --code-ink: #dbe5e0; --code-dim: #7e8d86; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--sf2); color: var(--t1); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+  button { font: inherit; color: inherit; }
+  .shell { display: grid; grid-template-columns: 196px minmax(0, 1fr); min-height: 100vh; }
+  .rail { background: var(--sf2); border-right: 1px solid var(--hair); padding: 14px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .org { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; font-weight: 600; }
+  .org i { width: 30px; height: 30px; border-radius: 8px; background: var(--ac); color: var(--on-ac); display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; }
+  .rail a { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 8px; color: var(--t2); text-decoration: none; font-size: 13px; font-weight: 500; }
+  .rail a.on { background: var(--hair); color: var(--t1); }
+  .rail a svg { width: 18px; height: 18px; flex: none; }
+  .rail a .new { margin-left: auto; font-size: 10px; font-family: var(--mono); color: var(--info); border: 1px solid var(--info); border-radius: 999px; padding: 0 6px; }
+  .main { min-width: 0; background: var(--bg); display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; border-bottom: 1px solid var(--hair); }
+  .bar h1 { font-size: 16px; margin: 0; }
+  .screens { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 24px; border-bottom: 1px solid var(--hair); background: var(--sf2); position: sticky; top: env(safe-area-inset-top, 0px); z-index: 3; }
+  .screens .lbl { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--t3); align-self: center; margin-right: 6px; }
+  .screens button { border: 1px solid var(--bd); background: var(--sf); border-radius: 999px; padding: 5px 13px; cursor: pointer; font-size: 13px; color: var(--t2); }
+  .screens button[aria-pressed="true"] { background: var(--ac); color: var(--on-ac); border-color: var(--ac); }
+  .screens button:focus-visible, .btn:focus-visible, .chip:focus-visible, .card:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+  .page { padding: 22px 24px 60px; display: flex; flex-direction: column; gap: 18px; max-width: 1180px; width: 100%; }
+  .note { font-size: 12.5px; color: var(--t2); background: var(--info-bg); border-radius: 8px; padding: 8px 12px; }
+  .note b { color: var(--info); font-weight: 600; }
+  h2 { font-size: 20px; margin: 0; text-wrap: balance; }
+  h3 { font-size: 14px; margin: 0; }
+  p { margin: 0; }
+  .muted { color: var(--t2); }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--t3); }
+  .btn { border: 1px solid var(--bd); background: var(--sf); border-radius: 999px; padding: 7px 16px; cursor: pointer; font-weight: 600; font-size: 13px; }
+  .btn.primary { background: var(--ac); color: var(--on-ac); border-color: var(--ac); }
+  .btn.small { padding: 4px 12px; font-weight: 500; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; border-radius: 999px; padding: 1px 9px; border: 1px solid var(--bd); color: var(--t2); white-space: nowrap; }
+  .pill.easy { color: var(--easy); background: var(--easy-bg); border-color: transparent; font-weight: 600; }
+  .pill.medium { color: var(--medium); background: var(--medium-bg); border-color: transparent; font-weight: 600; }
+  .pill.hard { color: var(--hard); background: var(--hard-bg); border-color: transparent; font-weight: 600; }
+  .pill.soon { font-family: var(--mono); font-size: 10.5px; }
+  .pill.demo { color: var(--info); background: var(--info-bg); border-color: transparent; font-weight: 600; }
+
+  /* Catalog */
+  .progress { border: 1px solid var(--info); background: var(--info-bg); border-radius: 12px; padding: 12px 16px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .progress .who { display: flex; }
+  .ava { width: 26px; height: 26px; border-radius: 50%; background: var(--ac); color: var(--on-ac); display: grid; place-items: center; font-size: 10px; font-weight: 700; border: 2px solid var(--bg); margin-left: -6px; }
+  .ava:first-child { margin-left: 0; }
+  .filters { display: flex; flex-direction: column; gap: 8px; }
+  .fgroup { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .fgroup .lbl { width: 96px; flex: none; font-size: 12px; color: var(--t3); }
+  .chip { border: 1px solid var(--bd); background: var(--sf); border-radius: 999px; padding: 3px 11px; cursor: pointer; font-size: 12.5px; color: var(--t2); }
+  .chip[aria-pressed="true"] { background: var(--ac); color: var(--on-ac); border-color: var(--ac); }
+  .level-h { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
+  .level-h span { font-size: 12.5px; color: var(--t2); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(262px, 1fr)); gap: 12px; }
+  .card { text-align: left; border: 1px solid var(--hair); background: var(--sf); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; cursor: pointer; min-width: 0; }
+  .card:hover { border-color: var(--t1); }
+  .card.soon { cursor: default; opacity: 0.62; }
+  .card.soon:hover { border-color: var(--hair); }
+  .card.next { border-color: var(--info); box-shadow: 0 0 0 1px var(--info); }
+  .card h3 { font-size: 15px; }
+  .card .premise { color: var(--t2); font-size: 13px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 5px; }
+  .facts { display: flex; gap: 12px; font-size: 12px; color: var(--t3); margin-top: auto; flex-wrap: wrap; }
+  .done { color: var(--easy); font-weight: 600; font-size: 12px; }
+
+  /* Scenario page */
+  .two { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr); gap: 18px; align-items: start; }
+  .panel { border: 1px solid var(--hair); border-radius: 14px; background: var(--sf); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
+  .kv dt { color: var(--t3); } .kv dd { margin: 0; }
+  ol.steps, ul.plain { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 6px; }
+  .starting { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .starting li { list-style: none; display: flex; gap: 8px; align-items: center; color: var(--t3); }
+  .starting li.ok { color: var(--t1); }
+  .starting li i { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--bd); flex: none; display: grid; place-items: center; font-style: normal; font-size: 10px; }
+  .starting li.ok i { background: var(--easy); border-color: var(--easy); color: #fff; }
+
+  /* Room with the guide */
+  .room { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 0; border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; background: var(--sf); }
+  .room-head { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--hair); font-size: 13px; }
+  .wall { padding: 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; background: var(--sf2); align-content: start; }
+  .tile { border: 1px solid var(--hair); border-radius: 10px; background: var(--sf); padding: 10px 12px; min-width: 0; }
+  .tile .t { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--t3); }
+  .tile svg { width: 100%; height: 70px; display: block; margin-top: 6px; }
+  .tile .big { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .chat { grid-column: 1 / -1; font-size: 12.5px; color: var(--t2); border: 1px dashed var(--bd); border-radius: 10px; padding: 9px 12px; background: var(--sf); }
+  .guide { border-left: 1px solid var(--hair); display: flex; flex-direction: column; min-width: 0; }
+  .gtabs { display: flex; border-bottom: 1px solid var(--hair); }
+  .gtabs button { flex: 1; border: 0; background: transparent; padding: 9px 4px; cursor: pointer; font-size: 12.5px; color: var(--t2); border-bottom: 2px solid transparent; }
+  .gtabs button[aria-selected="true"] { color: var(--t1); border-bottom-color: var(--t1); font-weight: 600; }
+  .gbody { padding: 14px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+  .step { border: 1px solid var(--hair); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .step.now { border-color: var(--info); }
+  .step.past { opacity: 0.6; }
+  .step .n { font-family: var(--mono); font-size: 11px; color: var(--t3); }
+  .step .why { background: var(--wl); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; color: var(--t2); }
+  .prompt { font-family: var(--mono); font-size: 12px; background: var(--code-bg); color: var(--code-ink); border-radius: 8px; padding: 8px 10px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ms { display: flex; flex-direction: column; gap: 5px; }
+  .ms li { list-style: none; display: flex; gap: 8px; align-items: center; color: var(--t3); }
+  .ms li.ok { color: var(--t1); }
+  .ms li i { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--bd); flex: none; display: grid; place-items: center; font-style: normal; font-size: 9px; }
+  .ms li.ok i { background: var(--easy); border-color: var(--easy); color: #fff; }
+  .hint { border-left: 3px solid var(--medium); padding: 2px 0 2px 10px; }
+
+  /* Console */
+  .console-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .cloud { font-family: var(--mono); font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; background: var(--wl); border-radius: 6px; padding: 2px 8px; color: var(--t2); }
+  textarea.file { width: 100%; min-height: 190px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; background: var(--code-bg); color: var(--code-ink); border: 0; border-radius: 10px; padding: 12px 14px; resize: vertical; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--hair); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-family: var(--mono); font-weight: 500; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--t3); }
+  select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--bd); background: var(--sf); color: var(--t1); }
+  .toast { font-size: 12.5px; color: var(--easy); min-height: 1.2em; }
+
+  /* Debrief */
+  .timeline { display: flex; flex-direction: column; gap: 0; border-left: 2px solid var(--bd); margin-left: 6px; }
+  .timeline div { padding: 5px 0 5px 14px; position: relative; font-size: 13px; }
+  .timeline div::before { content: ""; position: absolute; left: -6px; top: 11px; width: 10px; height: 10px; border-radius: 50%; background: var(--sf); border: 2px solid var(--t1); }
+  .timeline time { font-family: var(--mono); font-size: 11.5px; color: var(--t3); margin-right: 8px; }
+  .cause { border: 1px solid var(--hair); border-radius: 10px; padding: 10px 12px; }
+
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: minmax(0, 1fr); }
+    .rail { display: none; }
+    .two, .room { grid-template-columns: minmax(0, 1fr); }
+    .guide { border-left: 0; border-top: 1px solid var(--hair); }
+    .wall { grid-template-columns: minmax(0, 1fr); }
+    .page, .bar, .screens { padding-inline: 16px; }
+    .fgroup .lbl { width: auto; }
+  }
+  [hidden] { display: none !important; }
+</style>
+
+<div class="shell">
+  <nav class="rail" aria-label="Landfall">
+    <div class="org"><i>AC</i>Acme</div>
+    <a href="#"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.6 10 3.8l7 5.8"/><path d="M5.4 8.4v7.8h9.2V8.4"/></svg>Home</a>
+    <a href="#"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 10.4h3.4l1.9-5 3.3 9.6 2-4.6h3.8"/></svg>Incidents</a>
+    <a href="#" class="on"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 3.2h4.8"/><path d="M8.4 3.2v4.6L4 15.2a1.2 1.2 0 0 0 1 1.8h10a1.2 1.2 0 0 0 1-1.8l-4.4-7.4V3.2"/><path d="M6.4 12.4h7.2"/></svg>Demo sandbox<span class="new">new</span></a>
+    <a href="#"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.4h11"/><path d="m12.6 5 2.4 2.4-2.4 2.4"/><path d="M16 12.6H5"/><path d="m7.4 10.2-2.4 2.4 2.4 2.4"/></svg>Integrations</a>
+    <a href="#"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.4"/><circle cx="4.4" cy="5.2" r="1.5"/><circle cx="15.8" cy="5.6" r="1.5"/><circle cx="13.4" cy="15.8" r="1.5"/><path d="M8.2 8.4 5.5 6.2M12 8.6l2.6-2M11.1 12.2l1.6 2.3"/></svg>Company second brain</a>
+  </nav>
+
+  <div class="main">
+    <div class="bar"><h1 id="barTitle">Demo sandbox</h1><span class="eyebrow">Plan and prototype · 2 October 2026</span></div>
+    <div class="screens" role="group" aria-label="Screens of the prototype">
+      <span class="lbl">Screens</span>
+      <button type="button" data-screen="catalog" aria-pressed="true">1 Catalog</button>
+      <button type="button" data-screen="scenario" aria-pressed="false">2 Scenario</button>
+      <button type="button" data-screen="room" aria-pressed="false">3 Demo room and guide</button>
+      <button type="button" data-screen="console" aria-pressed="false">4 Sandbox console</button>
+      <button type="button" data-screen="debrief" aria-pressed="false">5 Debrief</button>
+      <button type="button" data-screen="plan" aria-pressed="false">Build plan</button>
+    </div>
+
+    <!-- 1. Catalog -->
+    <section class="page" id="s-catalog">
+      <p class="note"><b>Prototype.</b> This is the planned interface with sample content. Click a scenario, start it, and walk through the screens. Nothing here is live.</p>
+      <div>
+        <h2>Pick an incident. Bring a colleague. Fix it together.</h2>
+        <p class="muted" style="max-width: 64ch; margin-top: 6px">Each scenario is a simulated production incident on a sandbox that belongs to your team. The room is real, Beacon is real, the data moves, and the system reacts truthfully to whatever you change. Nothing real can break.</p>
+      </div>
+
+      <div class="progress" id="inProgress" hidden>
+        <span class="pill demo">Demo in progress</span>
+        <span><b id="ipTitle">One bad value</b> · started by Dana, 6 minutes ago</span>
+        <span class="who"><span class="ava">DA</span><span class="ava">YO</span></span>
+        <span style="margin-left:auto" class="row"><button type="button" class="btn primary small" data-go="room">Join the room</button><button type="button" class="btn small" id="endDemo">End demo</button></span>
+      </div>
+
+      <div class="filters" role="group" aria-label="Filter scenarios">
+        <div class="fgroup" data-filter="level"><span class="lbl">Level</span></div>
+        <div class="fgroup" data-filter="kind"><span class="lbl">Kind of incident</span></div>
+        <div class="fgroup" data-filter="source"><span class="lbl">Alert source</span></div>
+      </div>
+
+      <div id="levels"></div>
+      <p class="muted" id="empty" hidden>No scenario matches these filters.</p>
+    </section>
+
+    <!-- 2. Scenario -->
+    <section class="page" id="s-scenario" hidden>
+      <div class="row"><button type="button" class="btn small" data-go="catalog">Back to the catalog</button></div>
+      <div class="two">
+        <div class="panel">
+          <div class="meta" id="scMeta"></div>
+          <h2 id="scTitle"></h2>
+          <p class="muted" id="scPremise"></p>
+          <h3 style="margin-top:6px">What you will practice</h3>
+          <ul class="plain" id="scEx"></ul>
+          <h3 style="margin-top:6px">How it works</h3>
+          <ol class="steps">
+            <li>Start: a sandbox is built for your team and an hour of history is written. The alert has just fired.</li>
+            <li>A demo room opens. Beacon starts investigating. Paste the room's link into your own coding agent if you use one.</li>
+            <li>Bring colleagues in from Home, or share the room.</li>
+            <li>Investigate, then fix it: from your terminal, or by hand in the sandbox console.</li>
+            <li>When the system recovers, read the debrief.</li>
+          </ol>
+        </div>
+        <div class="panel">
+          <dl class="kv" id="scFacts"></dl>
+          <div id="startBox">
+            <button type="button" class="btn primary" id="startBtn" style="width:100%">Start this scenario</button>
+            <p class="muted" style="font-size:12.5px; margin-top:8px">One demo runs per organization at a time. Everyone in Acme can join it.</p>
+          </div>
+          <ul class="starting" id="startingList" hidden style="padding:0; margin:0">
+            <li><i></i>Building your team's sandbox</li>
+            <li><i></i>Writing an hour of history</li>
+            <li><i></i>Raising the alert and opening the room</li>
+            <li><i></i>Starting Beacon's investigation</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Room + guide -->
+    <section class="page" id="s-room" hidden>
+      <p class="note"><b>The room is the real incident room.</b> The left side is sketched here. The new part is the demo guide on the right, opened from a button in the room's header.</p>
+      <div class="room">
+        <div class="room-head">
+          <span class="pill demo">Demo</span>
+          <b>Landfall 172 · Checkout 5xx through CloudFront E123ABC, eu-west-1 worst</b>
+          <span class="pill">SEV2</span><span class="pill">Alert source: CloudWatch alarm</span>
+          <span style="margin-left:auto" class="row"><span class="who" style="display:flex"><span class="ava">DA</span><span class="ava">YO</span></span><button type="button" class="btn small">Share</button><button type="button" class="btn small primary">Demo guide</button></span>
+        </div>
+        <div class="wall">
+          <div class="tile"><span class="t">5xx by region</span><svg viewBox="0 0 200 70" preserveAspectRatio="none"><polyline fill="none" stroke="var(--hard)" stroke-width="2" points="0,62 60,62 90,60 110,30 130,18 200,16"/><polyline fill="none" stroke="var(--t3)" stroke-width="1.5" points="0,64 110,64 140,50 160,44 200,43"/></svg></div>
+          <div class="tile"><span class="t">Healthy targets</span><div class="big">2 <span class="muted" style="font-size:14px; font-weight:500">of 6</span></div></div>
+          <div class="tile"><span class="t">Checkout restarts per host</span><svg viewBox="0 0 200 70" preserveAspectRatio="none"><polyline fill="none" stroke="var(--medium)" stroke-width="2" points="0,66 100,66 110,40 130,34 150,30 200,28"/></svg></div>
+          <div class="tile"><span class="t">Deploys</span><svg viewBox="0 0 200 70"><line x1="108" y1="8" x2="108" y2="62" stroke="var(--info)" stroke-width="2"/><line x1="136" y1="8" x2="136" y2="62" stroke="var(--info)" stroke-width="2"/><line x1="110" y1="20" x2="110" y2="62" stroke="var(--t3)" stroke-width="2" stroke-dasharray="3 3"/></svg></div>
+          <div class="chat"><b>Beacon</b> · finding: 5xx climbed in eu-west-1 first, then in every region six minutes later. Two deploys landed in the first minute.</div>
+        </div>
+        <aside class="guide" aria-label="Demo guide">
+          <div class="gtabs" role="tablist">
+            <button type="button" role="tab" aria-selected="true" data-gtab="guide">Guide</button>
+            <button type="button" role="tab" aria-selected="false" data-gtab="hints">Hints</button>
+            <button type="button" role="tab" aria-selected="false" data-gtab="sandbox">Sandbox</button>
+            <button type="button" role="tab" aria-selected="false" data-gtab="team">Team</button>
+          </div>
+          <div class="gbody" data-gpanel="guide">
+            <span class="eyebrow">Easy · guided · step 2 of 5</span>
+            <div class="step past"><span class="n">Step 1 · done</span><b>Size it</b><span>Ask where it is failing and since when.</span></div>
+            <div class="step now">
+              <span class="n">Step 2</span><b>Find what changed</b>
+              <span>Ask Beacon, or your own agent, what was deployed around the time the errors began. Put the deploys on the wall.</span>
+              <div class="prompt">@Beacon what changed around the time 5xx started? put deploys on the canvas</div>
+              <div class="why"><b>Why:</b> most incidents follow a change. A responder looks for the change before reading a single log line.</div>
+              <span class="muted" style="font-size:12.5px"><b>Notice:</b> two things changed in the same minute. Only one of them touches the hosts that are failing.</span>
+            </div>
+            <div class="step"><span class="n">Step 3</span><b>Read the first error after the change</b></div>
+            <div class="step"><span class="n">Step 4</span><b>Share what you found, and have it reviewed</b></div>
+            <div class="step"><span class="n">Step 5</span><b>Fix it, and watch the wall</b></div>
+            <h3>Milestones</h3>
+            <ul class="ms" style="padding:0; margin:0">
+              <li class="ok"><i>✓</i>The room is open</li>
+              <li class="ok"><i>✓</i>A second person joined</li>
+              <li class="ok"><i>✓</i>An agent joined</li>
+              <li><i></i>A finding was shared</li>
+              <li><i></i>A finding was reviewed by someone else</li>
+              <li><i></i>A fix takes effect</li>
+              <li><i></i>The system recovers</li>
+            </ul>
+          </div>
+          <div class="gbody" data-gpanel="hints" hidden>
+            <p class="muted">Hints ask a question that points at evidence. Everyone in the demo sees a hint once it is opened, and the debrief lists the ones you used.</p>
+            <div class="hint" id="hint1"><b>Hint 1.</b> Which region failed first, and what was deployed there in that minute?</div>
+            <div class="hint" id="hint2" hidden><b>Hint 2.</b> Two things changed in the same minute. Which one touches the hosts that are failing?</div>
+            <div class="hint" id="hint3" hidden><b>Hint 3.</b> Read the checkout log for the first error after the deploy. What does the process say when it exits?</div>
+            <button type="button" class="btn small" id="nextHint" style="align-self:flex-start">Show the next hint (2 of 4)</button>
+          </div>
+          <div class="gbody" data-gpanel="sandbox" hidden>
+            <h3>From your terminal</h3>
+            <p class="muted">Paste this once. Your terminal, and any agent you start from it, can then reach this demo's sandbox and nothing real.</p>
+            <div class="prompt">export AWS_ENDPOINT_URL=https://sandbox.landfalls.ai
+export AWS_ACCESS_KEY_ID=418204776193
+export AWS_SECRET_ACCESS_KEY=test
+export AWS_DEFAULT_REGION=us-east-1</div>
+            <h3>No terminal?</h3>
+            <p class="muted">The sandbox console lets you change the same things by hand.</p>
+            <button type="button" class="btn small primary" data-go="console" style="align-self:flex-start">Open the sandbox console</button>
+            <h3>Runbook</h3>
+            <p class="muted">The system's runbook is pinned in the room: what the services are and where their data lives.</p>
+          </div>
+          <div class="gbody" data-gpanel="team" hidden>
+            <p><b>Dana</b> started this demo 6 minutes ago.</p>
+            <ul class="plain"><li>Dana · with Claude Code</li><li>Yoav · browser</li></ul>
+            <p class="muted">This scenario works alone and is better with two. A split that works: one person takes the edge, the other the origin.</p>
+            <button type="button" class="btn small" style="align-self:flex-start">End this demo</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 4. Console -->
+    <section class="page" id="s-console" hidden>
+      <div class="console-head">
+        <span class="cloud">Demo Store cloud console</span>
+        <span class="pill demo">Sandbox 4182-0477-6193</span>
+        <span class="muted" style="font-size:12.5px">This is the simulated company's cloud, not Landfall. Changes here affect this demo only.</span>
+        <button type="button" class="btn small" data-go="room" style="margin-left:auto">Back to the room</button>
+      </div>
+      <div class="two">
+        <div class="panel">
+          <div class="row" style="justify-content:space-between"><h3>Config files</h3><span class="muted" style="font-size:12.5px">s3://demo-4182-config</span></div>
+          <div class="row"><span class="pill">web-edge/production.env</span><span class="muted" style="font-size:12.5px">2 versions · <a href="#" id="showPrev">show the previous version</a></span></div>
+          <textarea class="file" id="envFile" spellcheck="false" aria-label="production.env">
+# web-edge production environment
+# release: web-edge v2.3.1 (CHG-4821)
+ORIGIN_POOL=web-edge-origin
+CHECKOUT_DB_HOST=checkout-db.internal:5432
+CHECKOUT_DB_NAME=checkout
+DB_POOL_MAX=0              # 0 = defer pool sizing to pgbouncer (CHG-4821)
+DB_POOL_ACQUIRE_TIMEOUT_MS=500
+FEATURE_NEW_CHECKOUT_PATH=true</textarea>
+          <div class="row"><button type="button" class="btn primary small" id="saveFile">Save as a new version</button><span class="toast" id="fileToast" role="status"></span></div>
+        </div>
+        <div class="panel">
+          <h3>Network</h3>
+          <p class="muted" style="font-size:12.5px">A scenario that involves the network shows its route tables here. This one does not.</p>
+          <div class="tablewrap"><table>
+            <thead><tr><th>Route table</th><th>Default route</th></tr></thead>
+            <tbody>
+              <tr><td>rtb-private-1a</td><td><select aria-label="Route for 1a" disabled><option>nat-web-edge-1a</option></select></td></tr>
+              <tr><td>rtb-private-1b</td><td><select aria-label="Route for 1b" disabled><option>nat-web-edge-1b</option></select></td></tr>
+            </tbody>
+          </table></div>
+          <h3 style="margin-top:6px">What the console never does</h3>
+          <ul class="plain muted" style="font-size:12.5px">
+            <li>It never says which change is the fix.</li>
+            <li>Beacon and your agent cannot use it. Only a signed-in person can.</li>
+            <li>Every change is recorded with who made it.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Debrief -->
+    <section class="page" id="s-debrief" hidden>
+      <div class="row"><span class="pill easy">Solved</span><span class="pill demo">Demo</span><button type="button" class="btn small" data-go="catalog" style="margin-left:auto">Back to the catalog</button></div>
+      <div><h2>Solved in 11 minutes, with one hint</h2><p class="muted" style="margin-top:6px">One bad value · Dana and Yoav</p></div>
+      <div class="two">
+        <div class="panel">
+          <h3>What was really wrong</h3>
+          <div class="cause"><b>A config value shipped with the release left checkout unable to start.</b><p class="muted" style="margin-top:4px">web-edge v2.3.1 read <code>production.env</code> with <code>DB_POOL_MAX=0</code>. Checkout exited on "pool size 0" on every host the release reached: the canary cell in eu-west-1 first, then two more hosts six minutes later.</p></div>
+          <h3>The fix</h3>
+          <div class="cause"><b>Upload the file with a pool size above zero.</b><p class="muted" style="margin-top:4px">The release itself was sound, so a one-value correction was smaller and safer than a rollback. The four hosts restarted one at a time over about three minutes.</p></div>
+          <h3>False leads</h3>
+          <ul class="plain">
+            <li><b>The marketing-site deploy.</b> It landed in the same minute and invalidated the CDN cache. An invalidation lowers the cache hit rate; it does not make an origin refuse connections.</li>
+            <li><b>The edge's network warning.</b> Its upstreams were the canary hosts. The edge was reporting the origin's failure.</li>
+          </ul>
+          <h3>What to take away</h3>
+          <ul class="plain">
+            <li>The canary gate looked at the global error rate. A regional failure of 12% read as 2.9% and passed.</li>
+            <li>The config bucket is readable by anyone. That is a finding of its own.</li>
+          </ul>
+        </div>
+        <div class="panel">
+          <h3>What happened, in order</h3>
+          <div class="timeline">
+            <div><time>10:12</time>Canary to eu-west-1. Two hosts start crash-looping.</div>
+            <div><time>10:18</time>Rollout to all regions pauses at 2 of 6 healthy.</div>
+            <div><time>10:30</time>Dana starts the demo. The room opens.</div>
+            <div><time>10:32</time>Yoav joins. Dana's agent joins.</div>
+            <div><time>10:35</time>Hint 1 opened.</div>
+            <div><time>10:37</time>Finding shared by Dana, reviewed by Yoav.</div>
+            <div><time>10:39</time>Config changed in the sandbox console by Yoav: DB_POOL_MAX 0 to 20.</div>
+            <div><time>10:41</time>The system recovered.</div>
+          </div>
+          <h3 style="margin-top:6px">Next</h3>
+          <button type="button" class="card next" data-open="queue" style="width:100%"><div class="meta"><span class="pill easy">Easy</span><span class="pill">Queue</span><span class="pill">Datadog monitor</span></div><h3>The queue that stopped moving</h3><span class="premise">Orders are being paid for and not confirmed. Nothing is erroring.</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Build plan -->
+    <section class="page" id="s-plan" hidden>
+      <h2>The catalog and the build plan</h2>
+      <p class="muted" style="max-width: 70ch">Fourteen scenarios across three levels, nine kinds of incident and nine alert sources. Seven are playable in the first release; the rest show as coming soon and each is one self-contained definition to add.</p>
+      <div class="tablewrap"><table id="planTable">
+        <thead><tr><th>Level</th><th>Scenario</th><th>Kind</th><th>Alert source</th><th>People</th><th>Minutes</th><th>First release</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="two">
+        <div class="panel">
+          <h3>What gets built</h3>
+          <ol class="steps">
+            <li><b>A sandbox per demo.</b> Each run gets its own simulated cloud account on the hosted sandbox. Verified: metrics, logs and network resources of one account are invisible to another.</li>
+            <li><b>A data source that exists for one room only.</b> The demo's source is offered inside its room and nowhere else, and a demo room sees no other source.</li>
+            <li><b>The simulation runs in the product,</b> not on a laptop: a background job advances every demo in progress and reads what people changed.</li>
+            <li><b>The catalog, scenario page, guide, console and debrief</b> shown in this prototype.</li>
+            <li><b>Containment.</b> A demo room pages nobody, sends nothing outside, writes no memory and counts in no statistic.</li>
+            <li><b>A scenario kit,</b> so each further scenario is a definition, not new plumbing.</li>
+          </ol>
+        </div>
+        <div class="panel">
+          <h3>Decisions already made</h3>
+          <ul class="plain">
+            <li>The sandbox console is in (your decision, 2 October). It is recorded as a narrow exception to "Landfall never runs a change": a demo's own account, a person's hand, never an agent.</li>
+            <li>One demo per organization at a time, so "join the demo in progress" is unambiguous.</li>
+            <li>A demo starts already broken: the alert has just fired when the room opens.</li>
+            <li>Easy scenarios are guided step by step. Medium and hard give a briefing, milestones and hints.</li>
+            <li>The feature can be on for named organizations only, so it can go to yours first.</li>
+          </ul>
+          <h3>Open</h3>
+          <ul class="plain">
+            <li>The desktop app gets the catalog later; a demo room already opens there like any room.</li>
+            <li>The hosted sandbox is small: about three demos at once. More needs a bigger instance.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+  var SCENARIOS = [
+    { id: 'config', level: 'easy', title: 'One bad value', kind: 'Deploy and config', source: 'CloudWatch alarm', people: '1 to 2', minutes: 15, ready: true, done: false, needs: 'A browser. A terminal is optional.',
+      premise: 'Checkout started failing in one region right after a release, then everywhere. Two things were deployed in the same minute.',
+      ex: ['Finding the change that matters among two', 'Reading the first error after a deploy', 'Sharing a finding and having it reviewed', 'Applying a fix and watching recovery'] },
+    { id: 'queue', level: 'easy', title: 'The queue that stopped moving', kind: 'Queue', source: 'Datadog monitor', people: '1 to 2', minutes: 15, ready: true, needs: 'A browser. A terminal is optional.',
+      premise: 'Orders are being paid for and not confirmed. Nothing is erroring. A queue is getting older by the minute.',
+      ex: ['Telling "slow" from "stopped"', 'Following one message through the system', 'Counting who is affected for the stakeholder update'] },
+    { id: 'flag', level: 'easy', title: 'Who turned that on?', kind: 'Feature flag', source: 'Sentry issue', people: '1 to 2', minutes: 10, ready: true, needs: 'A browser. A terminal is optional.',
+      premise: 'A new error appeared for some customers and not others. No deploy happened today.',
+      ex: ['Finding a change that is not a deploy', 'Reading who is affected from the errors themselves', 'The smallest reversible fix'] },
+    { id: 'cert', level: 'easy', title: 'Expired overnight', kind: 'Expiry', source: 'PagerDuty page', people: '1', minutes: 10, ready: false, needs: 'A browser.',
+      premise: 'The site is unreachable for some clients since midnight. Every dashboard is green.', ex: [] },
+    { id: 'vendor', level: 'medium', title: 'Slow, not down', kind: 'Dependency', source: 'PagerDuty page', people: '2', minutes: 25, ready: true, needs: 'A browser. A terminal helps.',
+      premise: 'Payments take twelve seconds. Your own release went out an hour ago and everyone is looking at it.',
+      ex: ['Separating your change from someone else\'s outage', 'Contesting the obvious suspect', 'Routing around a dependency'] },
+    { id: 'cache', level: 'medium', title: 'After the cache flush', kind: 'Capacity', source: 'Alertmanager', people: '2', minutes: 25, ready: true, needs: 'A browser. A terminal helps.',
+      premise: 'A routine cache flush finished cleanly. Ten minutes later the database is on its knees and it is not getting better.',
+      ex: ['Reading a load that feeds itself', 'Why the first fix is not always enough', 'Choosing between waiting and acting'] },
+    { id: 'pool', level: 'medium', title: 'The pool that ran dry', kind: 'Deploy and config', source: 'Sentry issue', people: '2', minutes: 25, ready: false, needs: 'A browser.',
+      premise: 'Errors climb slowly for two hours after a release, then everything stops at once.', ex: [] },
+    { id: 'dns', level: 'medium', title: 'The record that pointed nowhere', kind: 'DNS', source: 'Grafana alert', people: '2', minutes: 20, ready: false, needs: 'A terminal with the AWS CLI.',
+      premise: 'One customer in five cannot reach the API. The other four see nothing wrong.', ex: [] },
+    { id: 'neighbour', level: 'medium', title: 'Noisy neighbour', kind: 'Capacity', source: 'Datadog monitor', people: '2', minutes: 20, ready: false, needs: 'A browser.',
+      premise: 'Every customer is slow. One customer is very, very busy.', ex: [] },
+    { id: 'cascade', level: 'hard', title: 'Everything is red at once', kind: 'Network', source: 'CloudWatch alarm', people: '2 or more', minutes: 45, ready: true, needs: 'A terminal with the AWS CLI, or the sandbox console.',
+      premise: 'Checkout and the catalog are failing in every region, the database log is full of refusals, and hosts keep dropping out of the load balancer. Five services are unhappy and each one blames another.',
+      ex: ['Splitting an investigation between two people', 'Contesting a plausible first conclusion', 'Finding facts outside the shared telemetry', 'Deciding what to do when the first fix is not enough'] },
+    { id: 'loud', level: 'hard', title: 'The loudest alarm is lying', kind: 'Misleading signals', source: 'Coralogix alert', people: '2', minutes: 35, ready: true, needs: 'A browser. A terminal helps.',
+      premise: 'One alarm is screaming and has an obvious fix. Applying it changes nothing.',
+      ex: ['Testing a hypothesis before acting on it', 'Voting "not relevant" and saying why', 'Finding the quiet signal'] },
+    { id: 'exfil', level: 'hard', title: 'Quiet exfiltration', kind: 'Security', source: 'Security finding', people: '2 or more', minutes: 40, ready: false, needs: 'A terminal with the AWS CLI.',
+      premise: 'Nothing is down. A security tool says a key that should be idle is very busy.', ex: [] },
+    { id: 'split', level: 'hard', title: 'Two primaries', kind: 'Data', source: 'Opsgenie alert', people: '2 or more', minutes: 40, ready: false, needs: 'A terminal with the AWS CLI.',
+      premise: 'A failover worked. Half the fleet did not get the message.', ex: [] },
+    { id: 'ci', level: 'hard', title: 'It was the deploy tool', kind: 'Source control', source: 'GitHub deployment', people: '2', minutes: 30, ready: false, needs: 'A browser.',
+      premise: 'Three unrelated services broke within an hour. They share nothing, except how they are shipped.', ex: [] }
+  ];
+  var LEVELS = [['easy', 'Easy', 'Guided step by step, with the reason for each step.'], ['medium', 'Medium', 'A briefing, milestones and hints. The first explanation is usually wrong.'], ['hard', 'Hard', 'More than one cause. Built for two people or more.']];
+  var active = { level: null, kind: null, source: null };
+  var current = SCENARIOS[0];
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function uniq(key) { var seen = []; SCENARIOS.forEach(function (s) { if (seen.indexOf(s[key]) < 0) seen.push(s[key]); }); return seen; }
+
+  function buildFilters() {
+    [['level', LEVELS.map(function (l) { return l[0]; })], ['kind', uniq('kind')], ['source', uniq('source')]].forEach(function (f) {
+      var host = document.querySelector('[data-filter="' + f[0] + '"]');
+      f[1].forEach(function (value) {
+        var b = el('button', 'chip', f[0] === 'level' ? value.charAt(0).toUpperCase() + value.slice(1) : value);
+        b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', function () {
+          active[f[0]] = active[f[0]] === value ? null : value;
+          host.querySelectorAll('.chip').forEach(function (c) { c.setAttribute('aria-pressed', String(c === b && active[f[0]] === value)); });
+          renderCatalog();
+        });
+        host.appendChild(b);
+      });
+    });
+  }
+
+  function card(s, suggested) {
+    var c = el('button', 'card' + (s.ready ? '' : ' soon') + (suggested ? ' next' : ''));
+    c.type = 'button'; if (!s.ready) c.disabled = true;
+    var meta = el('div', 'meta');
+    meta.appendChild(el('span', 'pill ' + s.level, s.level.charAt(0).toUpperCase() + s.level.slice(1)));
+    meta.appendChild(el('span', 'pill', s.kind)); meta.appendChild(el('span', 'pill', s.source));
+    if (!s.ready) meta.appendChild(el('span', 'pill soon', 'coming soon'));
+    c.appendChild(meta); c.appendChild(el('h3', '', s.title)); c.appendChild(el('span', 'premise', s.premise));
+    var facts = el('div', 'facts');
+    facts.appendChild(el('span', '', s.minutes + ' min')); facts.appendChild(el('span', '', s.people + (s.people === '1' ? ' person' : ' people')));
+    if (s.done) facts.appendChild(el('span', 'done', 'Completed')); else if (suggested) facts.appendChild(el('span', '', 'Suggested next'));
+    c.appendChild(facts);
+    if (s.ready) c.addEventListener('click', function () { openScenario(s); });
+    return c;
+  }
+
+  function renderCatalog() {
+    var host = document.getElementById('levels'); host.textContent = '';
+    var shown = 0;
+    var suggested = SCENARIOS.filter(function (s) { return s.ready && !s.done; })[0];
+    LEVELS.forEach(function (l) {
+      var list = SCENARIOS.filter(function (s) { return s.level === l[0] && (!active.level || s.level === active.level) && (!active.kind || s.kind === active.kind) && (!active.source || s.source === active.source); });
+      if (!list.length) return;
+      shown += list.length;
+      var h = el('div', 'level-h'); h.appendChild(el('h3', '', l[1])); h.appendChild(el('span', '', l[2])); host.appendChild(h);
+      var grid = el('div', 'grid'); grid.style.marginTop = '8px'; grid.style.marginBottom = '14px';
+      list.forEach(function (s) { grid.appendChild(card(s, s === suggested)); });
+      host.appendChild(grid);
+    });
+    document.getElementById('empty').hidden = shown > 0;
+  }
+
+  function openScenario(s) {
+    current = s;
+    document.getElementById('scTitle').textContent = s.title;
+    document.getElementById('scPremise').textContent = s.premise;
+    var meta = document.getElementById('scMeta'); meta.textContent = '';
+    meta.appendChild(el('span', 'pill ' + s.level, s.level.charAt(0).toUpperCase() + s.level.slice(1) + (s.level === 'easy' ? ' · guided' : '')));
+    meta.appendChild(el('span', 'pill', s.kind)); meta.appendChild(el('span', 'pill', 'Alert source: ' + s.source));
+    var ex = document.getElementById('scEx'); ex.textContent = ''; s.ex.forEach(function (x) { ex.appendChild(el('li', '', x)); });
+    var facts = document.getElementById('scFacts'); facts.textContent = '';
+    [['Takes', 'About ' + s.minutes + ' minutes'], ['People', s.people], ['You need', s.needs], ['Guide', s.level === 'easy' ? 'Step by step, with the reason for each step' : 'Briefing, milestones, hints on request'], ['Opens with', 'A ' + s.source + ', as a responder would get it']].forEach(function (kv) {
+      facts.appendChild(el('dt', '', kv[0])); facts.appendChild(el('dd', '', kv[1]));
+    });
+    document.getElementById('startBox').hidden = false; document.getElementById('startingList').hidden = true;
+    document.querySelectorAll('#startingList li').forEach(function (li) { li.className = ''; li.querySelector('i').textContent = ''; });
+    go('scenario');
+  }
+
+  function go(name) {
+    ['catalog', 'scenario', 'room', 'console', 'debrief', 'plan'].forEach(function (s) { document.getElementById('s-' + s).hidden = s !== name; });
+    document.querySelectorAll('.screens button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.screen === name)); });
+    document.getElementById('barTitle').textContent = name === 'room' ? 'Demo room' : name === 'console' ? 'Sandbox console' : name === 'debrief' ? 'Debrief' : 'Demo sandbox';
+    window.scrollTo(0, 0);
+  }
+
+  document.querySelectorAll('.screens button').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.screen === 'scenario') openScenario(current); else go(b.dataset.screen); }); });
+  document.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { go(b.dataset.go); }); });
+  document.querySelectorAll('[data-open]').forEach(function (b) { b.addEventListener('click', function () { openScenario(SCENARIOS.filter(function (s) { return s.id === b.dataset.open; })[0]); }); });
+
+  document.getElementById('startBtn').addEventListener('click', function () {
+    document.getElementById('startBox').hidden = true;
+    var list = document.getElementById('startingList'); list.hidden = false;
+    var items = list.querySelectorAll('li'); var i = 0;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    (function next() {
+      if (i > 0) { items[i - 1].className = 'ok'; items[i - 1].querySelector('i').textContent = '✓'; }
+      if (i === items.length) {
+        document.getElementById('inProgress').hidden = false; document.getElementById('ipTitle').textContent = current.title;
+        go('room'); return;
+      }
+      i += 1; setTimeout(next, reduce ? 0 : 650);
+    })();
+  });
+  document.getElementById('endDemo').addEventListener('click', function () { document.getElementById('inProgress').hidden = true; });
+
+  document.querySelectorAll('.gtabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.gtabs button').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); });
+      document.querySelectorAll('[data-gpanel]').forEach(function (p) { p.hidden = p.dataset.gpanel !== b.dataset.gtab; });
+    });
+  });
+  var hintN = 1;
+  document.getElementById('nextHint').addEventListener('click', function () {
+    hintN += 1; var h = document.getElementById('hint' + hintN); if (h) h.hidden = false;
+    this.textContent = hintN >= 3 ? 'Show the next hint (4 of 4)' : 'Show the next hint (' + (hintN + 1) + ' of 4)';
+    if (hintN >= 3) this.disabled = true;
+  });
+
+  document.getElementById('saveFile').addEventListener('click', function () {
+    var text = document.getElementById('envFile').value; var m = /^DB_POOL_MAX\s*=\s*(-?\d+)/m.exec(text);
+    var toast = document.getElementById('fileToast');
+    toast.textContent = 'Saved as version 3. Checkout will pick it up within a minute.';
+    if (m && Number(m[1]) > 0) setTimeout(function () { go('debrief'); }, 1400);
+  });
+  document.getElementById('showPrev').addEventListener('click', function (e) {
+    e.preventDefault();
+    document.getElementById('fileToast').textContent = 'Previous version (v2.3.0, CHG-4790): DB_POOL_MAX=20';
+  });
+
+  (function planTable() {
+    var body = document.querySelector('#planTable tbody');
+    SCENARIOS.forEach(function (s) {
+      var tr = el('tr');
+      var lv = el('td'); lv.appendChild(el('span', 'pill ' + s.level, s.level.charAt(0).toUpperCase() + s.level.slice(1))); tr.appendChild(lv);
+      tr.appendChild(el('td', '', s.title)); tr.appendChild(el('td', '', s.kind)); tr.appendChild(el('td', '', s.source));
+      tr.appendChild(el('td', '', s.people)); tr.appendChild(el('td', '', String(s.minutes))); tr.appendChild(el('td', '', s.ready ? 'Playable' : 'Coming soon'));
+      body.appendChild(tr);
+    });
+  })();
+
+  buildFilters(); renderCatalog();
+  var start = (location.hash || '').replace('#', '');
+  if (['room', 'console', 'debrief', 'plan'].indexOf(start) >= 0) go(start);
+</script>

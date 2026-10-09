@@ -7,8 +7,9 @@ import request from 'supertest';
 import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
+import { IncidentsService } from '../../src/incidents/incidents.service';
 
-type IncidentItem = { id: string; number: number; title: string | null };
+type IncidentItem = { id: string; number: number; title: string | null; synthetic?: boolean };
 type IncidentPage = { items: IncidentItem[]; nextCursor: string | null };
 
 describe('incident listing pagination (feature 047 US2) integration', () => {
@@ -162,11 +163,25 @@ describe('incident listing pagination (feature 047 US2) integration', () => {
     await onboardOrg(slug);
 
     const demoId = await createIncident(slug, 'Demo incident');
-    await postEvent(slug, demoId, 'demo.marked', { synthetic: true });
+    const realId = await createIncident(slug, 'Real incident');
+    // `demo.marked` is server-only (specs/20261002-124029-practice-rooms): the public
+    // route refuses it, so the marker is appended the way the product appends it.
+    const tl = (await request(server).get(`/o/${slug}/incidents/${demoId}/events`).set(authHeader()).expect(200))
+      .body as Array<{ seq?: number }>;
+    const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+    await request(server)
+      .post(`/o/${slug}/incidents/${demoId}/events`)
+      .set(authHeader())
+      .send({ type: 'demo.marked', expectedSeq, payload: { synthetic: true } })
+      .expect(403);
+    await stack.app.get(IncidentsService).appendSystemEvent(slug, demoId, { type: 'demo.marked', expectedSeq, payload: { synthetic: true } }, 'integration-test');
 
     const res = await page(slug).expect(200);
     const items = (res.body as IncidentPage).items;
     expect(items.some((i) => i.id === demoId)).toBe(true);
+    // The list item says so, which is what the web shows as a Demo pill.
+    expect(items.find((i) => i.id === demoId)?.synthetic).toBe(true);
+    expect(items.find((i) => i.id === realId)?.synthetic).toBeFalsy();
   }, 60_000);
 
   it('FR-022: incidents created during a paging walk do not disturb the remaining pages', async () => {

@@ -90,3 +90,68 @@ test('formatTelemetry: renders one line per agent and per delivery group', () =>
   assert.match(text, /note-broadcast\s+from alice-1\s+1\/1 seen/);
   assert.match(text, /artifact-handoff\s+from alice-1\s+1\/1 seen/);
 });
+
+// ---- specs/20260921-101054-war-room-chat-context (T036): the room-talk plays ----
+import {
+  DIRECTED_QUESTION,
+  findReaction,
+  isPlainRoomTalk,
+  repliesInRange,
+  roomTalkLines,
+} from '../../local-harness/collab/plays';
+
+test('isPlainRoomTalk: mirrors the reaction policy — mentions, a leading Beacon, a ?, or a question opener are not plain', () => {
+  assert.equal(isPlainRoomTalk('I am looking at the cache tier now'), true);
+  assert.equal(isPlainRoomTalk('same here, origin latency went up'), true);
+  assert.equal(isPlainRoomTalk('@agent what changed'), false);
+  assert.equal(isPlainRoomTalk('Beacon, look at this'), false);
+  assert.equal(isPlainRoomTalk('beacon'), false);
+  assert.equal(isPlainRoomTalk('did the deploy go out?'), false);
+  assert.equal(isPlainRoomTalk('what is the hit ratio'), false);
+  assert.equal(isPlainRoomTalk('status is fine'), false);
+  assert.equal(isPlainRoomTalk('Update the board please'), false);
+  assert.equal(isPlainRoomTalk(''), false);
+});
+
+test('roomTalkLines: four lines, each carrying the marker, each plain room talk', () => {
+  for (let i = 0; i < 50; i += 1) {
+    const m = marker('talk');
+    const lines = roomTalkLines(m);
+    assert.equal(lines.length, 4);
+    for (const line of lines) {
+      assert.ok(line.includes(m), `"${line}" lacks the marker`);
+      assert.equal(isPlainRoomTalk(line), true, `"${line}" is not plain room talk`);
+    }
+  }
+});
+
+test('DIRECTED_QUESTION: the mention that must earn exactly one turn is not plain room talk', () => {
+  assert.equal(isPlainRoomTalk(DIRECTED_QUESTION), false);
+  assert.ok(DIRECTED_QUESTION.startsWith('@agent '));
+});
+
+test('repliesInRange: only agent.message rows whose inReplyToSeq falls in the range', () => {
+  const events = [
+    { seq: 10, type: 'chat.message', payload: { text: 'a' } },
+    { seq: 11, type: 'chat.message', payload: { text: 'b' } },
+    { seq: 12, type: 'agent.message', payload: { text: 'reply to 11', inReplyToSeq: 11 } },
+    { seq: 13, type: 'agent.message', payload: { text: 'reply to 3', inReplyToSeq: 3 } },
+    { seq: 14, type: 'agent.message', payload: { text: 'unsolicited' } },
+    { seq: 15, type: 'agent.step', payload: { text: 'step', inReplyToSeq: 10 } },
+  ];
+  assert.deepEqual(repliesInRange(events, 10, 11).map((e) => e.seq), [12]);
+  assert.deepEqual(repliesInRange(events, 12, 20), []);
+  assert.deepEqual(repliesInRange(events, 3, 3).map((e) => e.seq), [13]);
+});
+
+test('findReaction: matches on type, targetSeq and kind', () => {
+  const events = [
+    { seq: 20, type: 'chat.message', payload: { text: 'x' } },
+    { seq: 21, type: 'chat.reaction', payload: { targetSeq: 20, kind: 'on_it' } },
+    { seq: 22, type: 'chat.reaction', payload: { targetSeq: 20, kind: 'confirmed' } },
+    { seq: 23, type: 'chat.reaction', payload: { targetSeq: 19, kind: 'confirmed' } },
+  ];
+  assert.equal(findReaction(events, 20, 'confirmed')?.seq, 22);
+  assert.equal(findReaction(events, 20, 'pin'), undefined);
+  assert.equal(findReaction(events, 18, 'confirmed'), undefined);
+});

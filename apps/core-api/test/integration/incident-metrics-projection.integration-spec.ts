@@ -8,6 +8,7 @@ import { computeOrgMetrics, type IncidentTimeline } from '@landfall/org-metrics'
 import { withTenant, PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
+import { IncidentsService } from '../../src/incidents/incidents.service';
 
 type OrgMetricsBody = {
   totalIncidents: number;
@@ -92,6 +93,19 @@ describe('incident metrics projection (feature 047) integration', () => {
     throw new Error(`append(${type}): still conflicting after 8 attempts`);
   }
 
+  /**
+   * `demo.marked` and `selfmon.marked` are server-only (specs/20261002-124029-practice-rooms):
+   * the public append route refuses them for every principal, so a test marks an
+   * incident the way the product does, in process, as a system event at the head.
+   */
+  async function appendMarker(token: string, slug: string, id: string, type: string, payload: Record<string, unknown>) {
+    const tl = (
+      await request(server).get(`/o/${slug}/incidents/${id}/events`).set(authHeader(token)).expect(200)
+    ).body as Array<{ seq: number }>;
+    const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+    await stack.app.get(IncidentsService).appendSystemEvent(slug, id, { type, expectedSeq, payload }, 'integration-test');
+  }
+
   it('SC-003: projection-derived metrics equal fold-derived metrics for open/ack/resolved/event-less/excluded incidents', async () => {
     const slug = 'proj-equiv-org';
     const token = await onboardOrg(slug);
@@ -113,12 +127,12 @@ describe('incident metrics projection (feature 047) integration', () => {
     // Excluded: demo
     const demo = await createIncident(token, slug);
     await append(token, slug, demo, 'incident.opened', { title: 'Demo', status: 'open', severity: 'sev3' });
-    await append(token, slug, demo, 'demo.marked', { synthetic: true });
+    await appendMarker(token, slug, demo, 'demo.marked', { synthetic: true });
 
     // Excluded: selfmon
     const selfmon = await createIncident(token, slug);
     await append(token, slug, selfmon, 'incident.opened', { title: 'Selfmon', status: 'open', severity: 'sev3' });
-    await append(token, slug, selfmon, 'selfmon.marked', { selfMonitoring: true });
+    await appendMarker(token, slug, selfmon, 'selfmon.marked', { selfMonitoring: true });
 
     const res = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
     const projected = res.body as OrgMetricsBody;
@@ -321,8 +335,13 @@ describe('incident metrics projection (feature 047) integration', () => {
     // exactly the shape the PRE-FIX computeIncidentMetrics left with status: null
     // (no incident.triggered branch existed before this feature).
     const id = await createIncident(token, slug);
-    await append(token, slug, id, 'incident.triggered', { source: 'pagerduty', title: 'CPU high' });
-    await append(token, slug, id, 'severity.proposed', { severity: 'sev2' });
+    // 2026-09-28 (room copy and declare): `incident.triggered` and
+    // `severity.proposed` are server-only now (403 on the public append
+    // route), so they are appended the way the trigger gateway appends them,
+    // in-process as the system. The create already declared seq 0.
+    const incidents = stack.app.get(IncidentsService);
+    await incidents.appendSystemEvent(slug, id, { type: 'incident.triggered', expectedSeq: 1, payload: { source: 'pagerduty', title: 'CPU high' } }, 'pagerduty');
+    await incidents.appendSystemEvent(slug, id, { type: 'severity.proposed', expectedSeq: 2, payload: { severity: 'sev2' } }, 'pagerduty');
 
     // With the fix already live, the append-time projection (refreshProjections)
     // already wrote status: 'open' — force the row back to the PRE-FIX shape

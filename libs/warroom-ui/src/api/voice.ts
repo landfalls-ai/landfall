@@ -1,44 +1,20 @@
-// War-room voice (feature 020): simulated media room join, consent-gated
-// recording, and the read-only transcript summary.
-import { fetchJson, fetchVoid, incidentPath } from './client';
-
-export interface VoiceSummary {
-  segmentCount: number;
-  totalTalkMs: number;
-  languages: string[];
-  speakers: Array<{ speaker: string; utterances: number; talkMs?: number }>;
-  digest: string[];
-}
-
-export async function joinVoice(slug: string, incident: string): Promise<{ simulated: boolean }> {
-  return fetchJson(`${incidentPath(slug, incident)}/voice/token`, { method: 'POST' });
-}
-
-export async function startRecording(
-  slug: string,
-  incident: string,
-  consent: boolean,
-): Promise<void> {
-  await fetchVoid(`${incidentPath(slug, incident)}/voice/recording/start`, {
-    method: 'POST',
-    body: { consent },
-  });
-}
+// War-room voice: join the (simulated or real) media room, and tell the
+// server when to start/stop recording the whole room for later,
+// post-conversation transcription. 2026-09-19: recording is automatic (no
+// consent step — see `libs/voice/src/media.ts`'s ACCEPTED DEVIATION note)
+// and there is no live transcript UI, so the old `joinVoice`/
+// `getVoiceSummary`/streaming-caption endpoints this file used to wrap
+// (`openVoiceStream`/`pushVoiceStreamChunk`/`closeVoiceStream`) have no
+// frontend caller any more and were removed here; the backend routes
+// themselves are untouched. Same day: audio capture moved server-side
+// (a LiveKit Egress job mixing every participant, not one browser's
+// MediaRecorder), so this file no longer uploads audio chunks either — see
+// `pushAudioChunk`'s removal note where it used to be defined.
+import { fetchJson, fetchResponse, fetchVoid, incidentPath } from './client';
 
 export async function stopRecording(slug: string, incident: string): Promise<void> {
   await fetchVoid(`${incidentPath(slug, incident)}/voice/recording/stop`, { method: 'POST' });
 }
-
-export async function getVoiceSummary(slug: string, incident: string): Promise<VoiceSummary> {
-  return fetchJson(`${incidentPath(slug, incident)}/voice/summary`);
-}
-
-// ---------------------------------------------------------------------------
-// 2026-09-14: real voice. The token carries what the browser needs to reach
-// the SFU; the stream endpoints take the browser's own speech results; the
-// audio route takes MediaRecorder chunks; transcribe asks the configured
-// server engine to turn a stored recording into segments.
-// ---------------------------------------------------------------------------
 
 export interface VoiceRoomToken {
   room: string;
@@ -69,79 +45,42 @@ export async function getVoiceCapabilities(
 export interface RecordingStarted {
   recording?: boolean;
   recordingId?: string;
+  /** True when THIS call lost a start race to another browser already in the
+   * room — the recordingId is still real and shared with the winner. */
+  alreadyActive?: boolean;
 }
 
+/**
+ * 2026-09-19: recording auto-starts once 2+ people are in the voice room, so
+ * every connected browser can race to call this at once. A 409
+ * `recording_already_active` is NOT surfaced as a failure — the server
+ * includes the winning `recordingId` in the body, and every loser adopts it
+ * so the whole room converges on one recording rather than the caller
+ * treating a race it lost as the feature being broken.
+ */
 export async function startRecordingWithLedger(
   slug: string,
   incident: string,
-  consent: boolean,
 ): Promise<RecordingStarted> {
-  return fetchJson(`${incidentPath(slug, incident)}/voice/recording/start`, {
-    method: 'POST',
-    body: { consent },
-  });
+  const res = await fetchResponse(`${incidentPath(slug, incident)}/voice/recording/start`, { method: 'POST' });
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    message?: string;
+    recordingId?: string;
+    recording?: boolean;
+  };
+  if (res.ok) return body as RecordingStarted;
+  if (res.status === 409 && body.error === 'recording_already_active' && body.recordingId) {
+    return { recording: true, recordingId: body.recordingId, alreadyActive: true };
+  }
+  throw new Error(body.message || body.error || `recording/start failed: ${res.status}`);
 }
 
-export async function openVoiceStream(
-  slug: string,
-  incident: string,
-): Promise<{ sessionId: string }> {
-  return fetchJson(`${incidentPath(slug, incident)}/voice/stream/open`, { method: 'POST' });
-}
-
-export interface VoiceStreamChunk {
-  utteranceId: string;
-  revision: number;
-  speaker: string;
-  startMs: number;
-  endMs: number;
-  text: string;
-  isFinal: boolean;
-  lang?: string;
-  confidence?: number;
-}
-
-export async function pushVoiceStreamChunk(
-  slug: string,
-  incident: string,
-  sessionId: string,
-  chunk: VoiceStreamChunk,
-): Promise<void> {
-  await fetchVoid(
-    `${incidentPath(slug, incident)}/voice/stream/${encodeURIComponent(sessionId)}/chunk`,
-    {
-      method: 'POST',
-      body: chunk,
-    },
-  );
-}
-
-export async function closeVoiceStream(
-  slug: string,
-  incident: string,
-  sessionId: string,
-): Promise<void> {
-  await fetchVoid(
-    `${incidentPath(slug, incident)}/voice/stream/${encodeURIComponent(sessionId)}/close`,
-    {
-      method: 'POST',
-      body: {},
-    },
-  );
-}
-
-export async function pushAudioChunk(
-  slug: string,
-  incident: string,
-  recordingId: string,
-  contentType: string,
-  dataBase64: string,
-): Promise<void> {
-  await fetchVoid(
-    `${incidentPath(slug, incident)}/voice/recordings/${encodeURIComponent(recordingId)}/audio`,
-    { method: 'POST', body: { contentType, dataBase64 } },
-  );
-}
+// pushAudioChunk (uploading a browser's own MediaRecorder chunks) was removed
+// 2026-09-19: audio capture is now a server-side LiveKit Egress job mixing
+// every participant, so no browser uploads audio bytes any more. The
+// backend route (`voice/recordings/:id/audio`) is untouched — see
+// `apps/core-api/src/voice/voice-recording.controller.ts`.
 
 export async function transcribeRecording(
   slug: string,

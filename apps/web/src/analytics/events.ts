@@ -33,6 +33,8 @@
 // timeline trace. Anything the server can observe, the server owns. See
 // `libs/product-analytics/src/ownership.ts`, which a test enforces.
 
+import type { CampaignCodes } from './posture';
+
 export const EVENT_NAMES = [
   // Marketing site (apps/marketing) — anonymous, pre-signup.
   'landing.viewed',
@@ -62,19 +64,41 @@ export type DemoStep = 'localstack' | 'agent';
 /** Per-event allowed property shape — the compile-time half of the redaction
  * guarantee; `EVENT_PROPS` below is the runtime half. */
 export interface EventPropsMap {
+  // Campaign codes (paid-test measurement, 2026-10-06, M2): the five keys of
+  // `CAMPAIGN_KEYS` in posture.ts, each validated before it is sent.
   'landing.viewed': {
     route: string;
     referrer_host: string;
     device: 'mobile' | 'tablet' | 'desktop';
-    utm_source?: string;
-    utm_medium?: string;
-    utm_campaign?: string;
+  } & CampaignCodes;
+  // Section and CTA ids as the landing page carries them after the
+  // 2026-10-06 rewrite (M3, M4). Emitted by apps/marketing only; carried here
+  // so the shared shape never diverges.
+  'landing.section_viewed': {
+    section: 'hero' | 'problem' | 'byoa' | 'vetting' | 'voyage' | 'memory' | 'status' | 'features' | 'builtfor' | 'cta';
   };
-  'landing.section_viewed': { section: 'hero' | 'voyage' | 'features' | 'cta' };
   'landing.cta_clicked': {
-    cta: 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
+    cta:
+      | 'nav_signup'
+      | 'nav_signin'
+      | 'nav_docs'
+      | 'menu_signup'
+      | 'menu_signin'
+      | 'hero_primary'
+      | 'hero_walkthrough'
+      | 'mid_cta'
+      | 'byoa_quickstart'
+      | 'byoa_github'
+      | 'status_connector'
+      | 'footer_cta'
+      | 'footer_walkthrough'
+      | 'footer_github'
+      | 'footer_contact'
+      | 'cli_repo';
   };
-  'docs.page_viewed': { route: string };
+  // The visit's campaign codes, so a documentation visit can be split by the
+  // campaign that sent it.
+  'docs.page_viewed': { route: string } & CampaignCodes;
   'signup.started': { method: SignupMethod };
   // No properties. The onboarding sequence has exactly ONE step today
   // (create-org), so a `step`/`index` property would be a constant masquerading
@@ -102,10 +126,10 @@ export type AllowedProps<E extends EventName> = EventPropsMap[E];
 
 /** Runtime allowlist consumed by `track()`'s chokepoint (client.ts). */
 export const EVENT_PROPS: Record<EventName, readonly string[]> = {
-  'landing.viewed': ['route', 'referrer_host', 'device', 'utm_source', 'utm_medium', 'utm_campaign'],
+  'landing.viewed': ['route', 'referrer_host', 'device', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'],
   'landing.section_viewed': ['section'],
   'landing.cta_clicked': ['cta'],
-  'docs.page_viewed': ['route'],
+  'docs.page_viewed': ['route', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'],
   'signup.started': ['method'],
   'onboarding.step_viewed': [],
   'session.resumed': [],

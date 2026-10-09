@@ -164,6 +164,7 @@ import { AuditService } from '@landfall/observability';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PagingLinkService } from '../comms/paging-link.service';
 import { AppConfigService } from '@landfall/config';
+import { errorMessage } from '../common/error-message';
 
 /** The Opsgenie action values this story dispatches on. Everything else no-ops. */
 export const OPSGENIE_CREATE_ACTION = 'Create';
@@ -584,7 +585,7 @@ export class OpsgenieWebhookController {
     } catch (error) {
       this.logger.warn(
         `failed to audit ${OPSGENIE_ACTION_IGNORED_AUDIT} — org=${org.slug}: ` +
-          `${error instanceof Error ? error.message : String(error)}`,
+          `${errorMessage(error)}`,
       );
     }
   }
@@ -615,7 +616,7 @@ export class OpsgenieWebhookController {
         metadata: { reason: 'self_authored_echo', eventType, opsgenieAlertId: safeLabel(normalized.opsgenieAlertId) },
       });
     } catch (error) {
-      this.logger.warn(`failed to audit self-authored echo — org=${org.slug}: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`failed to audit self-authored echo — org=${org.slug}: ${errorMessage(error)}`);
     }
   }
 

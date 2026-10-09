@@ -56,6 +56,9 @@ export interface RpcClientOptions {
 }
 
 export const DEFAULT_RPC_TIMEOUT_MS = 5_000;
+/** The ceiling for a per-call override: `room.events` waits ≤ 20 s (its own
+ * cap in `read-verbs.ts`), and this leaves the socket a margin past it. */
+export const MAX_RPC_TIMEOUT_MS = 25_000;
 
 /**
  * One request, one connection.
@@ -73,8 +76,14 @@ export class DaemonRpcClient {
 
   constructor(private readonly options: RpcClientOptions) {}
 
-  async call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  async call<T>(method: string, params: Record<string, unknown> = {}, options: { timeoutMs?: number } = {}): Promise<T> {
     const { socketPath } = this.options;
+    // Per-call override (specs/20260914-090029-edge-desktop-parity, T034): the
+    // `room.events` long-poll is held open up to 20 s by design, and the
+    // default 5 s inactivity timeout below would report a daemon that was
+    // merely waiting as unusable. Bounded so no caller can hold a connection
+    // open indefinitely.
+    const timeoutMs = Math.min(MAX_RPC_TIMEOUT_MS, Math.max(1, options.timeoutMs ?? this.options.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS));
     // Checked BEFORE connecting, so an over-length path is reported as what it
     // is instead of as a connection failure.
     if (!socketPathFits(socketPath)) {
@@ -105,7 +114,7 @@ export class DaemonRpcClient {
         fn();
       };
 
-      socket.setTimeout(this.options.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS, () => {
+      socket.setTimeout(timeoutMs, () => {
         finish(() =>
           reject(
             new DaemonUnavailableError(

@@ -8,6 +8,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@landfall/persistence';
 import type { AuthMethod } from '@landfall/auth';
 import { createHash } from 'node:crypto';
+import { errorMessage } from '../common/error-message';
 
 /** Matches the CLI's own overall handoff timeout — this is a pending-handoff
  * window, not a session (contrast `CLI_REFRESH_TOKEN_TTL`'s 30 days). */
@@ -62,7 +63,7 @@ export class CliHandoffGrantService {
       // own timeout" is a strictly better failure than the push flow's
       // response failing over a side channel that isn't its job.
       this.logger.debug(
-        `cli-handoff-grant store skipped: ${error instanceof Error ? error.message : String(error)}`,
+        `cli-handoff-grant store skipped: ${errorMessage(error)}`,
       );
     }
   }

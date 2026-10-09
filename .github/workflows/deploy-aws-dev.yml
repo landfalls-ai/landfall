@@ -18,6 +18,14 @@
 name: deploy-aws-dev
 
 on:
+  # A manual run deploys everything from the tip of `dev`: there is no previous
+  # commit to compare with, so the `changes` job chooses all four parts. Use it
+  # to retry a deploy, or to roll out after a workflow-only fix (a merge that
+  # touches only this folder starts no deploy by itself):
+  #   gh workflow run deploy-aws-dev.yml --ref dev --repo landfalls-ai/landfall
+  # The deploy role trusts `refs/heads/dev` only, so a run from another branch
+  # fails at sign-in to AWS rather than deploying it.
+  workflow_dispatch:
   push:
     branches: ['dev']
     # Found live 2026-08-21: a Terraform-only push (deploy/aws/**, zero apps/libs changes) still
@@ -43,6 +51,7 @@ on:
       - 'specs/**'
       - 'docs/**'
       - 'demos/**'
+      - 'pitch/**'  # investor and strategy documents (pitch/README.md); nothing here ships
       - 'Landfall demo build and fixes/**'
       - 'deploy/aws/**'
       - 'deploy/observability/**'
@@ -69,14 +78,81 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Which parts of the product this push changed (2026-10-02). Until then every push to
+  # `dev` built both images, rolled the box and rebuilt and uploaded all three sites, whatever
+  # it touched: seven jobs and about 13 billed minutes per merge, 39% of the repository's
+  # Actions minutes. A change confined to the API does not need three site builds, and a
+  # change confined to a site does not need two image builds and a rollout of the box.
+  #
+  # The decision errs toward deploying. Everything is deployed when there is no previous
+  # commit to compare with, when a shared input changed (the lockfile, root configuration, a
+  # Dockerfile, a deploy script), or when the affected set cannot be computed. Otherwise Nx's
+  # own project graph says which deployable apps the changed files reach.
+  changes:
+    # Every job here runs where the repository variable CI_RUNNER says (the
+    # operator's Mac, label `landfall-mac`, since 2026-10-03), and on a
+    # GitHub-hosted runner when it is unset. ci.yml's `verify` job has the note.
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 8
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      web: ${{ steps.detect.outputs.web }}
+      docs: ${{ steps.detect.outputs.docs }}
+      marketing: ${{ steps.detect.outputs.marketing }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Decide what this push needs to deploy
+        id: detect
+        run: |
+          set -euo pipefail
+          everything() {
+            echo "$1: deploying everything"
+            printf 'backend=true\nweb=true\ndocs=true\nmarketing=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          BEFORE="${{ github.event.before }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            everything "no previous commit to compare with"
+          fi
+          CHANGED="$(git diff --name-only "$BEFORE" HEAD)"
+          echo "Changed files:"; echo "$CHANGED" | sed 's/^/  /'
+          if echo "$CHANGED" | grep -qE '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|nx\.json|tsconfig\.base\.json|\.npmrc|\.dockerignore|\.nxignore|tools/|deploy/docker/|deploy/aws/scripts/|external/)'; then
+            everything "a shared input changed"
+          fi
+          AFFECTED="$(pnpm nx show projects --affected --base="$BEFORE" --head=HEAD --json 2>/dev/null)" || AFFECTED=''
+          if ! echo "$AFFECTED" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{if(!Array.isArray(JSON.parse(s)))process.exit(1)}catch{process.exit(1)}})'; then
+            everything "the affected projects could not be computed"
+          fi
+          echo "Affected projects: $AFFECTED"
+          has() { echo "$AFFECTED" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit(JSON.parse(s).includes(process.argv[1])?0:1))' "$1"; }
+          flag() { if "$@"; then echo true; else echo false; fi; }
+          backend() { has core-api || has sandbox-worker; }
+          {
+            echo "backend=$(flag backend)"
+            echo "web=$(flag has web)"
+            echo "docs=$(flag has docs)"
+            echo "marketing=$(flag has marketing)"
+          } | tee -a "$GITHUB_OUTPUT"
+
   build-push:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    timeout-minutes: 30
     # Native arm64 runner, not QEMU-emulated amd64 (2026-08-03 cost/speed fix): every app instance
     # in this deploy path is Graviton/arm64 (research.md Decision 1), and `docker/setup-qemu-action`
     # cross-compilation on ubuntu-latest (amd64) was taking 6-30+ minutes PER SERVICE — QEMU
     # emulation of anything doing real compilation (Prisma, native npm deps) is drastically slower
     # than running natively. GitHub's arm64 Linux runners bill at the same 1x rate as amd64 Linux
     # (unlike Windows 2x / macOS 10x), so this is a pure win, not a cost tradeoff.
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04-arm' }}
     strategy:
       fail-fast: false
       # `gateway` and `billing` were removed from the repo entirely (#179, and
@@ -103,7 +179,12 @@ jobs:
           # every OTHER behavior stays byte-for-byte identical, per this script's own header
           # comment. Without this, every build reran `npm install`/Prisma-generate/etc. from
           # scratch on every deploy; with it, only layers that actually changed rebuild.
-          BUILDX_CACHE: gha
+          #
+          # On a self-hosted runner the layer cache is a folder on that machine
+          # instead: sending it to GitHub's cache and fetching it back on every
+          # deploy would move gigabytes over a home connection for nothing.
+          BUILDX_CACHE: ${{ runner.environment == 'github-hosted' && 'gha' || 'local' }}
+          BUILDX_CACHE_DIR: ${{ runner.tool_cache }}/buildx-cache
         run: |
           ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
           ECR_REPO_URL="${ACCOUNT_ID}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/landfall-dev-${{ matrix.service }}"
@@ -118,8 +199,10 @@ jobs:
             "${{ github.sha }}"
 
   redeploy:
-    needs: build-push
-    runs-on: ubuntu-latest
+    needs: [changes, build-push]
+    if: needs.changes.outputs.backend == 'true'
+    timeout-minutes: 30
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
@@ -154,22 +237,25 @@ jobs:
           # never completing) and the API was down for ~40 minutes until an EC2 reboot. Yesterday's
           # three deploys survived the same sequence by luck. So: pull, then recreate ONE service
           # at a time and wait for its health check before the next, core-api first because its
-          # boot applies the migrations the others expect. `--no-deps` keeps compose from
-          # touching anything else. The Terraform redeploy path (the app_instance module's
-          # `redeploy_commands`) provisions a 2 GB swapfile so a burst degrades to slow instead
-          # of taking the host down. The gate matches the literal `(healthy)`: `unhealthy`
-          # contains `healthy`, so a bare substring match waved a failing service through
-          # (caught in review); `unhealthy`, `Exited` and `Restarting` fail the rollout at once.
-          # core-api and sandbox-worker have no healthcheck: core-api is ready when Nest logs
-          # its start line, sandbox-worker when it has stayed Up for 20 s.
-          COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" '{
+          # boot applies the migrations the others expect — deploy/aws/scripts/
+          # staged-service-rollout.sh (see its own header for why this is a shared script and not
+          # a second inline copy: that duplication is exactly what let Terraform's own redeploy
+          # path miss this fix and reproduce the same wedge on 2026-09-20). The Terraform redeploy
+          # path (the app_instance module's `redeploy_commands`) provisions a 2 GB swapfile so a
+          # burst degrades to slow instead of taking the host down.
+          # Not `base64 -w0 <file>`: that is GNU only, and this job also runs on a Mac
+          # (found on the first deploy from the self-hosted runner, which stopped here
+          # before anything was sent to the box).
+          ROLLOUT_B64="$(base64 < deploy/aws/scripts/staged-service-rollout.sh | tr -d '\n')"
+          COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" --arg rollout "$ROLLOUT_B64" '{
             Parameters: {
               commands: [
                 "set -e",
                 "cd /opt/landfall",
                 $login,
                 "docker compose pull",
-                "for svc in core-api trigger-ingest realtime-gateway background-worker sandbox-worker; do docker compose up -d --no-deps $svc; ok=0; st=; for i in $(seq 1 36); do sleep 5; st=$(docker compose ps $svc --format \"{{.Status}}\"); case \"$st\" in *unhealthy*|Exited*|Restarting*|\"\") echo \"$svc failed: ${st:-not running}\"; docker compose logs --tail 40 $svc; exit 1;; *\"(healthy)\"*) ok=1; break;; esac; if [ \"$svc\" = core-api ] && docker compose logs --tail 300 core-api 2>&1 | grep -q \"Nest application successfully started\"; then ok=1; break; fi; if [ \"$svc\" = sandbox-worker ] && [ $i -ge 4 ]; then case \"$st\" in Up*) ok=1; break;; esac; fi; done; if [ $ok = 1 ]; then echo \"$svc ready: $st\"; else echo \"$svc did not become ready: $st\"; docker compose logs --tail 40 $svc; exit 1; fi; done",
+                ("echo " + $rollout + " | base64 -d > staged-service-rollout.sh && chmod +x staged-service-rollout.sh"),
+                "./staged-service-rollout.sh core-api trigger-ingest realtime-gateway background-worker sandbox-worker",
                 "docker compose up -d --remove-orphans",
                 "docker compose run --rm openfga migrate || true",
                 "docker image prune -af || true"
@@ -178,16 +264,36 @@ jobs:
           }')
           export COMMANDS_JSON
           deploy/aws/scripts/redeploy-compose.sh
+      - name: Health check
+        # A botched deploy fails the workflow visibly instead of silently leaving dev broken.
+        # `redeploy-compose.sh` reporting the SSM command as Success means `docker compose up
+        # -d` returned, not that core-api has finished Nest bootstrap and Prisma connect yet (a
+        # few seconds, per its own boot logs). A single immediate curl caught exactly that
+        # window once, so this retries: it exits the instant the API is healthy and still fails
+        # a broken deploy after the ceiling. It was a job of its own until 2026-10-02 and billed
+        # a whole runner minute per deploy for a few seconds of curl.
+        run: |
+          for _ in $(seq 1 10); do
+            if curl --fail --silent --show-error https://api-dev.landfalls.ai/health/live; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::api-dev.landfalls.ai/health/live did not become healthy"
+          exit 1
 
   deploy-web:
-    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    timeout-minutes: 15
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -222,26 +328,37 @@ jobs:
         #      claim would be false; CloudFront's own TTLs govern them, as before.
         #   3. index.html: no-cache, so browsers revalidate and a deploy is picked up immediately
         #      instead of whenever a heuristic-cached copy happens to expire.
-        # Pass 2's --exclude "assets/*" also keeps --delete from touching what pass 1 owns
-        # (sync excludes apply to the deletion scan too).
+        # The pruning pass's --exclude "assets/*" also keeps --delete from touching what pass 1
+        # owns (sync excludes apply to the deletion scan too).
+        #
+        # Order (2026-10-06): nothing is deleted until the new index.html is live. Pass 1 used to
+        # run with --delete, so a sync that failed after it (an upload timeout on the self-hosted
+        # runner did exactly this to landfalls.ai) left the live index.html pointing at hashed
+        # files that were already gone. Hashed assets are now never deleted: they are immutable,
+        # small, and an open tab that lazy-loads a chunk after a deploy still finds it. Stale
+        # stable-path files are pruned last, after the new index.html is up.
         run: |
-          aws s3 sync apps/web/dist/assets/ "s3://landfall-dev-web/assets/" --delete --cache-control "public,max-age=31536000,immutable"
-          aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete --exclude "index.html" --exclude "assets/*"
+          aws s3 sync apps/web/dist/assets/ "s3://landfall-dev-web/assets/" --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --exclude "index.html" --exclude "assets/*"
           aws s3 cp apps/web/dist/index.html "s3://landfall-dev-web/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
+          aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete --exclude "index.html" --exclude "assets/*"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
   # Public docs site (apps/docs) — same shape as deploy-web above, a separate S3 bucket +
   # CloudFront distribution via the same static_site Terraform module.
   deploy-docs:
-    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    timeout-minutes: 15
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -296,8 +413,10 @@ jobs:
           done < "$ROUTES_FILE"
           echo "protecting ${#PROTECT[@]} sync filters for $(wc -l < "$ROUTES_FILE") prerendered routes"
 
-          aws s3 sync apps/docs/dist/assets/ "s3://landfall-dev-docs/assets/" --delete --cache-control "public,max-age=31536000,immutable"
-          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete \
+          # Nothing is deleted until every new page is live (see deploy-web's note): hashed
+          # assets are never deleted, and stale stable-path files are pruned after the pages.
+          aws s3 sync apps/docs/dist/assets/ "s3://landfall-dev-docs/assets/" --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" \
             --exclude "index.html" --exclude "assets/*" --exclude "_pages/*" "${PROTECT[@]}"
           aws s3 cp apps/docs/dist/index.html "s3://landfall-dev-docs/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
 
@@ -306,6 +425,9 @@ jobs:
             aws s3 cp "apps/docs/dist/_pages/$key" "s3://landfall-dev-docs/$key" \
               --content-type "text/html; charset=utf-8" --cache-control "no-cache"
           done < "$ROUTES_FILE"
+
+          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete \
+            --exclude "index.html" --exclude "assets/*" --exclude "_pages/*" "${PROTECT[@]}"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
@@ -319,15 +441,17 @@ jobs:
   # `terraform apply -target=module.deploy_role` in envs/dev), and until an operator has applied
   # that, running the job would fail every dev push. Flip the variable to 'true' after applying.
   deploy-marketing:
-    if: vars.MARKETING_DEPLOY_ENABLED == 'true'
-    runs-on: ubuntu-latest
+    needs: changes
+    if: vars.MARKETING_DEPLOY_ENABLED == 'true' && needs.changes.outputs.marketing == 'true'
+    timeout-minutes: 15
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - run: corepack enable
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -349,31 +473,11 @@ jobs:
         # Matters MOST here: this is the one page Google actually indexes and social previews
         # unfurl. robots.txt, sitemap.xml, the og-images, and the favicons all ride pass 2 and so
         # never get the immutable header.
+        # Nothing is deleted until the new index.html is live (see deploy-web's note).
         run: |
-          aws s3 sync apps/marketing/dist/assets/ "s3://landfall-prod-marketing/assets/" --delete --cache-control "public,max-age=31536000,immutable"
-          aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --delete --exclude "index.html" --exclude "assets/*"
+          aws s3 sync apps/marketing/dist/assets/ "s3://landfall-prod-marketing/assets/" --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --exclude "index.html" --exclude "assets/*"
           aws s3 cp apps/marketing/dist/index.html "s3://landfall-prod-marketing/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
+          aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --delete --exclude "index.html" --exclude "assets/*"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.MARKETING_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
-
-  # A botched deploy fails the workflow visibly instead of silently leaving dev broken. v1,
-  # core-api only — extending this per-service is a documented future improvement, not blocking.
-  verify:
-    needs: [redeploy, deploy-web, deploy-docs]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Health check
-        # `redeploy` reporting the SSM command as Success means `docker compose up -d` returned —
-        # not that core-api has finished Nest bootstrap + Prisma connect yet (a few seconds, per
-        # its own boot logs). A single immediate curl caught exactly that window once. Retry
-        # instead of widening a fixed sleep: this exits the instant it's actually healthy, on any
-        # normal deploy, and still fails a genuinely broken one after the ceiling.
-        run: |
-          for i in $(seq 1 10); do
-            if curl --fail --silent --show-error https://api-dev.landfalls.ai/health/live; then
-              exit 0
-            fi
-            sleep 3
-          done
-          echo "::error::api-dev.landfalls.ai/health/live did not become healthy"
-          exit 1

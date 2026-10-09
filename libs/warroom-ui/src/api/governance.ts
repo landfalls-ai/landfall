@@ -29,7 +29,8 @@ import type { AdmissionTrigger, ClaimClass, EvidenceLevel, GateMode } from './ad
 
 export type ContextItemKind = 'finding' | 'proposal';
 export type ContextItemState = 'waiting' | 'in-context' | 'removed' | 'rejected' | 'withdrawn';
-export type ParticipantKind = 'member' | 'guest' | 'agent';
+export type { ParticipantKind } from './warroom';
+import type { ParticipantKind } from './warroom';
 /** Which channel an agent pulled the main context through (data-model §3). */
 export type PullChannel = 'agent-session' | 'edge-companion' | 'connector';
 export type RetractionDeliveryMode = 'urgency-routing' | 'always-interrupt' | 'next-interaction';
@@ -63,6 +64,8 @@ export interface GovernancePosition {
   reason?: string;
   at: string;
   castVia?: string;
+  /** The author's vote, implied by posting the finding (2026-09-28). */
+  byPosting?: true;
 }
 /** Agent evidence on an item. Shown, NEVER counted toward the bar. */
 export interface GovernanceSignal {
@@ -133,6 +136,10 @@ export interface ContextItem {
   state: ContextItemState;
   /** `''` when withdrawn (FR-012). */
   statement: string;
+  /** The statement as its author wrote it, line breaks kept, when it differs
+   * from the flattened `statement` (spec 20260929-230000, FR-018). Absent on
+   * older claims; blank when withdrawn. Untrusted display data. */
+  statementText?: string;
   subject?: string;
   proposer: ActorDisplay;
   proposedAt: string;
@@ -147,6 +154,10 @@ export interface ContextItem {
   entry?: EntryTrail;
   removals: RemovalTrail[];
   pulls: PullSummary[];
+  /** Feature 20260920-132909 (US1/FR-004): true when this claim's evidence is
+   * tainted by a failed tool call — visible to anyone deciding whether to
+   * corroborate it, not just discoverable after the fact. */
+  taintedByToolError?: boolean;
   /** 0..1, the ordering key for the waiting list (FR-009). */
   closenessToDecision: number;
   contributorKeys: string[];

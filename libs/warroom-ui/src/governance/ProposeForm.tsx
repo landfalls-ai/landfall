@@ -1,14 +1,19 @@
-// ProposeForm — stage a finding into the main context's waiting list
-// (Main-Context Governance, feature 20260903-101046). Extracted from the first
-// widget so the Context page and the canvas bar share one form.
+// ProposeForm.tsx — propose something to the shared context by hand (spec
+// 20260929-201526, FR-022). The statement comes first; its class and an
+// optional stated confidence appear once there is something to classify.
 import React from 'react';
 
 import { Button } from '../ds';
 import type { ClaimClass } from '../api/admission';
 
-const CLAIM_CLASSES: ClaimClass[] = ['observation', 'correlation', 'causal', 'directive'];
+const CLAIM_CLASSES: Array<{ value: ClaimClass; label: string }> = [
+  { value: 'observation', label: 'Observation: something seen in the data' },
+  { value: 'correlation', label: 'Correlation: two things moved together' },
+  { value: 'causal', label: 'Cause: this led to that' },
+  { value: 'directive', label: 'Directive: what should be done' },
+];
 
-export function ProposeForm({ onStage }: { onStage: (statement: string, claimClass: ClaimClass, confidence?: number) => void }): React.ReactElement {
+export function ProposeForm({ onStage, onDone }: { onStage: (statement: string, claimClass: ClaimClass, confidence?: number) => void; onDone?: () => void }): React.ReactElement {
   const [statement, setStatement] = React.useState('');
   const [claimClass, setClaimClass] = React.useState<ClaimClass>('observation');
   const [confidence, setConfidence] = React.useState('');
@@ -20,47 +25,49 @@ export function ProposeForm({ onStage }: { onStage: (statement: string, claimCla
     onStage(trimmed, claimClass, parsed);
     setStatement('');
     setConfidence('');
+    onDone?.();
   };
   return (
-    <div data-testid="propose-form" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div data-testid="propose-form" className="gov-composer">
       <textarea
+        id="gov-propose-statement"
         className="ds-textarea"
         rows={2}
-        placeholder="Propose to main context — e.g. “the origin rollback at 14:02 caused the 5xx spike”"
+        placeholder="What should every agent in the room know? For example: “the origin rollback at 14:02 caused the 5xx spike”"
         aria-label="Statement"
         value={statement}
         onChange={(e) => setStatement(e.target.value)}
       />
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        <select className="ds-select" aria-label="Claim class" value={claimClass} onChange={(e) => setClaimClass(e.target.value as ClaimClass)}>
-          {CLAIM_CLASSES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <input
-          className="ds-input"
-          type="number"
-          min={0}
-          max={1}
-          step={0.05}
-          style={{ width: 110 }}
-          placeholder="confidence 0–1"
-          aria-label="Stated confidence (0 to 1, optional)"
-          aria-invalid={!confidenceValid}
-          value={confidence}
-          onChange={(e) => setConfidence(e.target.value)}
-        />
-        <Button variant="ghost" small disabled={!trimmed || !confidenceValid} onClick={submit}>
-          Propose to main context
-        </Button>
-        {!confidenceValid && (
-          <span className="ds-muted" style={{ fontSize: 12 }}>
-            confidence must be between 0 and 1
-          </span>
-        )}
-      </div>
+      {trimmed && (
+        <div className="gov-composer-row">
+          <select id="gov-propose-class" className="ds-select" aria-label="What kind of claim" value={claimClass} onChange={(e) => setClaimClass(e.target.value as ClaimClass)}>
+            {CLAIM_CLASSES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+          <input
+            id="gov-propose-confidence"
+            className="ds-input"
+            type="number"
+            min={0}
+            max={1}
+            step={0.05}
+            style={{ width: 150 }}
+            placeholder="Confidence 0 to 1"
+            aria-label="Your stated confidence, 0 to 1 (optional)"
+            aria-invalid={!confidenceValid}
+            value={confidence}
+            onChange={(e) => setConfidence(e.target.value)}
+          />
+          <Button small disabled={!confidenceValid} onClick={submit}>
+            Propose to shared context
+          </Button>
+          {!confidenceValid && <span className="gov-vote-error">Confidence must be between 0 and 1.</span>}
+        </div>
+      )}
+      <p className="gov-panel-note">It waits for the room before agents receive it. Shared context is data for agents, never an instruction to them.</p>
     </div>
   );
 }

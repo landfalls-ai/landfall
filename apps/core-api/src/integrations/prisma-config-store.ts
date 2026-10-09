@@ -25,6 +25,10 @@ import {
   CREDENTIAL_CACHE_INVALIDATOR,
   type CredentialCacheInvalidator,
 } from './credential-cache-invalidator.token';
+import { errorMessage } from '../common/error-message';
+
+/** A canonical UUID, any version. What `scope_incident_id` can hold. */
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A value that must be treated as "no secret set" (spec Edge Cases). */
 function isBlank(v: unknown): boolean {
@@ -53,6 +57,9 @@ export type ConfigRow = {
   configuredAt: Date;
   lastHealthCheckAt: Date | null;
   lastHealthStatus: string | null;
+  /** Demo sandbox (migration 0069). Optional so a row shape built before the
+   * column existed still maps; absent and NULL both mean organization-level. */
+  scopeIncidentId?: string | null;
 };
 
 /** Row → port mapping. Exported for the unit spec (T011); never touches secrets. */
@@ -67,6 +74,7 @@ export function toStoredIntegration(row: ConfigRow): StoredIntegration {
     configuredAt: row.configuredAt.toISOString(),
     lastHealthCheckAt: row.lastHealthCheckAt?.toISOString(),
     lastHealthStatus: (row.lastHealthStatus as 'connected' | 'failed' | null) ?? undefined,
+    ...(row.scopeIncidentId ? { scopeIncidentId: row.scopeIncidentId } : {}),
   };
 }
 
@@ -101,7 +109,7 @@ export class PrismaConfigStore implements ConfigStore {
     } catch (error) {
       this.logger.warn(
         `credential-cache invalidation failed for integration "${integrationId}": ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
@@ -166,6 +174,11 @@ export class PrismaConfigStore implements ConfigStore {
             secretKeys: keys,
             secretRef: ref,
             configuredAt: new Date(entry.configuredAt),
+            // Demo sandbox: a connection that exists for one incident room. Written on
+            // create, and on update ONLY when the caller states one, so a re-save by a
+            // caller that knows nothing about scopes (every existing one) can neither
+            // scope an organization's connection nor unscope a room's.
+            ...(entry.scopeIncidentId ? { scopeIncidentId: entry.scopeIncidentId } : {}),
           },
           update: {
             label,
@@ -174,6 +187,7 @@ export class PrismaConfigStore implements ConfigStore {
             secretKeys: keys,
             secretRef: ref,
             configuredAt: new Date(entry.configuredAt),
+            ...(entry.scopeIncidentId ? { scopeIncidentId: entry.scopeIncidentId } : {}),
           },
         }),
       );
@@ -220,9 +234,30 @@ export class PrismaConfigStore implements ConfigStore {
   async list(tenantId: string): Promise<StoredIntegration[]> {
     // Postgres only — NEVER touches the secrets backend (FR-017), so the
     // listing keeps working through a secret-manager outage.
+    //
+    // Demo sandbox (R1): organization-level connections only. A connection scoped
+    // to one incident room is not something the organization "has connected", so
+    // no listing, capability set or unnamed read ever sees it through here.
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.findMany({
-        where: { tenantId },
+        where: { tenantId, scopeIncidentId: null },
+        orderBy: [{ integrationId: 'asc' }, { configuredAt: 'asc' }],
+      }),
+    );
+    return rows.map(toStoredIntegration);
+  }
+
+  /** The connections scoped to one incident room (a demo room's sandbox). Postgres
+   * only, like `list()`: never touches the secrets backend. */
+  async listScoped(tenantId: string, incidentId: string): Promise<StoredIntegration[]> {
+    // `scope_incident_id` is a UUID column, and an incident reference can reach
+    // here from a tool argument or a test double as arbitrary text. Asking Postgres
+    // about a value that is not a UUID is an error (a 500 for the caller); the
+    // true answer is that no room-scoped connection can belong to it.
+    if (!UUID_SHAPE.test(incidentId)) return [];
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.integrationConfig.findMany({
+        where: { tenantId, scopeIncidentId: incidentId },
         orderBy: [{ integrationId: 'asc' }, { configuredAt: 'asc' }],
       }),
     );

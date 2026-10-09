@@ -6,9 +6,12 @@ import { jwtVerify } from 'jose';
 
 const NOW = new Date('2026-08-11T12:00:00.000Z');
 
-function fakeConfig(overrides: Partial<{ cliRefreshTokenTtlSeconds: number }> = {}) {
+function fakeConfig(
+  overrides: Partial<{ cliRefreshTokenTtlSeconds: number; cliRefreshReuseGraceSeconds: number }> = {},
+) {
   return {
     cliRefreshTokenTtlSeconds: overrides.cliRefreshTokenTtlSeconds ?? 2_592_000,
+    cliRefreshReuseGraceSeconds: overrides.cliRefreshReuseGraceSeconds ?? 30,
     authSessionSecret: 'test-secret-for-cli-refresh-spec',
   } as any;
 }
@@ -225,6 +228,70 @@ describe('CliRefreshService', () => {
     expect(prisma.cliRefreshChain.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ id: 'chain-1', revokedAt: null }) }),
     );
+  });
+
+  describe('reuse grace window (2026-09-27: a reload mid-refresh revoked a real session)', () => {
+    const rotatedChain = (rotatedMsAgo: number) => ({
+      id: 'chain-1',
+      userId: 'user-1',
+      tenantId: null,
+      amr: 'pwd',
+      sgen: null,
+      refreshTokenHash: hashRefreshToken('lf_refresh_current'),
+      previousRefreshHash: hashRefreshToken('lf_refresh_old'),
+      lastUsedAt: new Date(NOW.getTime() - rotatedMsAgo),
+      revokedAt: null,
+      expiresAt: new Date(NOW.getTime() + 1_000_000),
+    });
+
+    it('the token replaced 300ms ago is a retry: it rotates again and revokes nothing', async () => {
+      const prisma = fakePrisma(rotatedChain(300));
+      const config = fakeConfig();
+      const audit = fakeAudit();
+      const service = new CliRefreshService(prisma, config, new SessionIssuer(config), audit);
+
+      const result = await service.refresh('lf_refresh_old');
+
+      expect(result?.refreshToken).toMatch(/^lf_refresh_/);
+      expect(prisma.cliRefreshChain.updateMany).not.toHaveBeenCalled();
+      const update = prisma.cliRefreshChain.update.mock.calls[0][0];
+      // Rotates from the chain's CURRENT token, so the replayed one is now unknown.
+      expect(update.where).toEqual(
+        expect.objectContaining({ id: 'chain-1', refreshTokenHash: hashRefreshToken('lf_refresh_current') }),
+      );
+      expect(update.data.previousRefreshHash).toBe(hashRefreshToken('lf_refresh_current'));
+      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ metadata: { retried: true } }));
+    });
+
+    it('the same replay after the window is still reuse, and revokes the chain', async () => {
+      const prisma = fakePrisma(rotatedChain(31_000));
+      const config = fakeConfig();
+      const service = new CliRefreshService(prisma, config, new SessionIssuer(config), fakeAudit());
+
+      expect(await service.refresh('lf_refresh_old')).toBeNull();
+      expect(prisma.cliRefreshChain.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ id: 'chain-1', revokedAt: null }) }),
+      );
+    });
+
+    it('a window of 0 turns the grace off', async () => {
+      const prisma = fakePrisma(rotatedChain(300));
+      const config = fakeConfig({ cliRefreshReuseGraceSeconds: 0 });
+      const service = new CliRefreshService(prisma, config, new SessionIssuer(config), fakeAudit());
+
+      const result = await service.resolveRefreshToken('lf_refresh_old');
+      expect(result && 'reused' in result && result.reused).toBe(true);
+    });
+
+    it('a refresh that loses the rotation race is refused rather than handed a dead pair', async () => {
+      const prisma = fakePrisma(rotatedChain(60_000));
+      prisma.cliRefreshChain.update.mockRejectedValueOnce(Object.assign(new Error('not found'), { code: 'P2025' }));
+      const config = fakeConfig();
+      const service = new CliRefreshService(prisma, config, new SessionIssuer(config), fakeAudit());
+
+      expect(await service.refresh('lf_refresh_current')).toBeNull();
+      expect(prisma.cliRefreshChain.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   it('refresh() with a pinned chain whose org sessionGeneration has advanced is refused AND revoked (FR-006)', async () => {

@@ -24,11 +24,30 @@
 // quarantined material from agent context, and #198/#247 closed the edge read
 // path that leaked it; an attention feed that echoed the text back would
 // re-open exactly that hole for the one reader most likely to act on it. (a)
-// and (c) DO carry the claim statement, because you cannot take a position on a
-// claim you cannot read — this is the same deliberate vetting surface
-// `GET …/claims` already is, and it is member-gated for the same reason.
-// Statements remain UNTRUSTED DATA: display-only, never an instruction, exactly
-// as they are everywhere else.
+// and (c) DO carry the claim statement for a HUMAN reader, because you cannot
+// take a position on a claim you cannot read — this is the same deliberate
+// vetting surface `GET …/claims` already is, and it is member-gated for the
+// same reason. Statements remain UNTRUSTED DATA: display-only, never an
+// instruction, exactly as they are everywhere else.
+//
+// AN AGENT READER IS NARROWED (2026-09-29). The admission gate keeps a staged
+// claim out of every other agent's get_brief, get_updates and search until the
+// room admits it, and this projection used to hand that same statement to any
+// agent that asked what it owed a vote on: the bridge prepends vote requests to
+// the agent's next tool result, so the gate leaked through its own voting
+// channel. For a participant of kind `agent`, (a) and (c) now carry a claim
+// only when the agent may already read it under `agentMayReadClaim` (the one
+// rule the brief applies too: admitted, or staged by the agent's own human or
+// by this agent) and it has not been quarantined. Every other claim still
+// awaiting a position is reported as a COUNT with one plain sentence
+// (`waitingForPeople`), never with its statement, author or seq. Human readers
+// get exactly what they got before. A claim the agent's own person staged is
+// readable but never asked about: the agent is on that person's side, and the
+// claim needs a vote from someone else. The same goes for a person and a claim
+// their own agent posted. While a person has switched autonomous mode on, a
+// staged plain observation is readable by every agent (`agentMayReadClaim`'s
+// one exception), so those are asked about in full: agreeing on them is the
+// whole point of the mode.
 //
 // SCOPE, STATED RATHER THAN ASSUMED. A 029 item flagged by someone else, which
 // this participant neither posted nor cited, is NOT reported — the ticket's
@@ -36,11 +55,13 @@
 // every open vote in the room. That is a real gap for a "vote on anything"
 // prompt and is left visible here rather than silently filled.
 
+import { agentMayReadClaim } from './claim-visibility';
 import { projectClaims, type ProjectClaimsOptions } from './claims';
 import { DEFAULT_POLICY, type QuarantinePolicy } from './policy';
 import { projectVetting } from './vetting';
 import {
   isAgentActor,
+  onAuthorsSide,
   voterKey,
   type ActorRef,
   type Claim,
@@ -127,6 +148,18 @@ export interface AttentionCounts {
   total: number;
 }
 
+/**
+ * Staged claims an AGENT reader is not allowed to read yet, reported as a
+ * number and nothing else. They are still waiting on the room; they are just
+ * not this agent's to see until a person vouches for them.
+ */
+export interface WaitingForPeople {
+  count: number;
+  /** One plain sentence a consumer can show as-is. Carries no statement,
+   * name or seq. */
+  text: string;
+}
+
 export interface AttentionProjection {
   /** Who this was computed for — a display name + kind, never a raw id. */
   participant: { displayName: string; kind: ParticipantKind | undefined };
@@ -136,6 +169,11 @@ export interface AttentionProjection {
   counts: AttentionCounts;
   /** When false the room is closed, vetting is frozen, and every list is empty. */
   incidentOpen: boolean;
+  /** AGENT readers only, and only when non-zero: staged claims from other
+   * participants awaiting a position that this agent may not read. Not part
+   * of `counts`: there is nothing here the agent can act on. Absent for every
+   * human reader, whose projection is unchanged. */
+  waitingForPeople?: WaitingForPeople;
 }
 
 export interface ProjectAttentionOptions {
@@ -195,16 +233,36 @@ export function projectAttention(
 
   const freshnessMs = decayWindow(claims.policy.freshnessMs);
 
+  // An agent reader sees a claim's words only where the gate already lets it
+  // (see the module header). A human reader is never narrowed here.
+  const agentReader = isAgentActor(participant);
+  const admittedSeqs = new Set(claims.admittedSeqs);
+  const quarantinedSeqs = new Set(vetting.quarantinedSeqs);
+  const readOpts = { autonomousMode: claims.isAutonomousModeOn === true };
+  const readable = (claim: Claim): boolean =>
+    !agentReader || (!quarantinedSeqs.has(claim.seq) && agentMayReadClaim(claim, participant, admittedSeqs, readOpts));
+
   // ---- (a) staged claims awaiting THIS participant's position.
   // With the gate disabled `projectClaims` admits everything (invariant 15), so
   // this list is empty — correct and honest: there is nothing to vote on.
   const votesAwaited: AwaitedVote[] = [];
+  let heldForPeople = 0;
   for (const claim of claims.claims) {
     if (claim.state !== 'staged') continue; // admitted/withdrawn await nothing
-    const authorKey = voterKey(claim.author);
-    if (authorKey === me) continue; // never your own — self-corroboration is worth nothing
-    const positions = activePositions(claim, authorKey);
+    // Never your own: a vote from the author's side is worth nothing
+    // (`onAuthorsSide`, the rule `decideAdmission` counts by). That is the
+    // author, the person an authoring agent acts for, and (2026-09-29) an
+    // agent acting for the person who staged it by hand. Not counted in
+    // `waitingForPeople` either: nothing about it is waiting on this reader.
+    if (onAuthorsSide(participant, claim.author)) continue;
+    const positions = activePositions(claim);
     if (positions.some((p) => voterKey(p.actor) === me)) continue; // already answered
+    if (!readable(claim)) {
+      // Counted, never described: the statement is exactly what the gate is
+      // holding back from this agent.
+      heldForPeople += 1;
+      continue;
+    }
     const expiresInMs = remainingMs(claim, freshnessMs);
     votesAwaited.push({
       claimSeq: claim.seq,
@@ -262,6 +320,9 @@ export function projectAttention(
       if (claim.state === 'withdrawn') continue;
       const relation = expiringRelation(claim, me);
       if (!relation) continue;
+      // An agent that took a position on a claim it may not read (before this
+      // narrowing existed, or by seq alone) is still not handed its words.
+      if (!readable(claim)) continue;
       const expiresInMs = remainingMs(claim, freshnessMs);
       if (expiresInMs === undefined) continue;
       // Nearing = past `ratio` of the window. Already-expired claims stay in the
@@ -292,15 +353,34 @@ export function projectAttention(
     total: votesAwaited.length + flaggedOwnContext.length + expiringClaims.length,
   };
 
-  return { participant: who, votesAwaited, flaggedOwnContext, expiringClaims, counts, incidentOpen: true };
+  return {
+    participant: who,
+    votesAwaited,
+    flaggedOwnContext,
+    expiringClaims,
+    counts,
+    incidentOpen: true,
+    ...(heldForPeople > 0 ? { waitingForPeople: { count: heldForPeople, text: waitingForPeopleText(heldForPeople) } } : {}),
+  };
+}
+
+/**
+ * The sentence an agent reads in place of the claims it may not see. Plain
+ * words, no statement, no name, no seq: it says that people are deciding, and
+ * nothing about what.
+ */
+export function waitingForPeopleText(count: number): string {
+  return count === 1
+    ? "1 finding from a teammate is waiting for a person's vote"
+    : `${count} findings from teammates are waiting for a person's vote`;
 }
 
 // ---- internals -------------------------------------------------------------
 
-/** The claim's active positions with the author's own excluded — the same set
- * `decideAdmission` counts (invariant 8). */
-function activePositions(claim: Claim, authorKey: string) {
-  return (claim.positions ?? []).filter((p) => p?.actor && voterKey(p.actor) !== authorKey);
+/** The claim's active positions with the author's side excluded — the same
+ * set `decideAdmission` counts (invariant 8). */
+function activePositions(claim: Claim) {
+  return (claim.positions ?? []).filter((p) => p?.actor && !onAuthorsSide(p.actor, claim.author));
 }
 
 /** ms left before the freshness deadline; `undefined` when there is no decay

@@ -32,6 +32,11 @@ export class SourcePluginFactoryRegistry {
     return [...this.factories.values()];
   }
 
+  /** specs/20261003-020000-k8s-cluster-agent (S8): the source ids gated by incident involvement. */
+  involvementGated(): Set<string> {
+    return new Set(this.list().filter((f) => f.requiresInvolvement === true).map((f) => f.sourceId));
+  }
+
   /** Source id → integration id, for every registered factory. */
   sourceToIntegration(): Record<string, string> {
     return Object.fromEntries(this.list().map((f) => [f.sourceId, f.integrationId]));

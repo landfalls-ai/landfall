@@ -22,6 +22,7 @@
 // NO PROPERTY HERE MAY EVER CARRY a raw id, email, name, title, or free text
 // (contracts/events.md — the never-sent list).
 
+import type { CampaignCodes } from './browser-posture';
 import {
   SERVER_EVENT_NAMES,
   SERVER_EVENT_PROPS,
@@ -79,11 +80,43 @@ export const EVENT_NAMES = [...BROWSER_EVENT_NAMES, ...SERVER_EVENT_NAMES] as co
 
 export type EventName = BrowserEventName | ServerEventName;
 
-/** Marketing CTA identifiers (data-model.md §5). */
-export type CtaId = 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
+/** Marketing CTA identifiers (data-model.md §5), as the landing page carries
+ * them after the 2026-10-06 rewrite (paid-test measurement, M4): every
+ * self-serve action on the page has its own id. `apps/marketing`'s copy of
+ * this union is the one the page compiles against; this one is the reference
+ * the dashboards are written to. `hero_secondary` and `hero_docs` went with
+ * the buttons they named. */
+export type CtaId =
+  | 'nav_signup'
+  | 'nav_signin'
+  | 'nav_docs'
+  | 'menu_signup'
+  | 'menu_signin'
+  | 'hero_primary'
+  | 'hero_walkthrough'
+  | 'mid_cta'
+  | 'byoa_quickstart'
+  | 'byoa_github'
+  | 'status_connector'
+  | 'footer_cta'
+  | 'footer_walkthrough'
+  | 'footer_github'
+  | 'footer_contact'
+  | 'cli_repo';
 
-/** Marketing landing-page section identifiers (data-model.md §5). */
-export type LandingSection = 'hero' | 'voyage' | 'features' | 'cta';
+/** Marketing landing-page section identifiers, in page order after the
+ * 2026-10-06 rewrite (paid-test measurement, M3). */
+export type LandingSection =
+  | 'hero'
+  | 'problem'
+  | 'byoa'
+  | 'vetting'
+  | 'voyage'
+  | 'memory'
+  | 'status'
+  | 'features'
+  | 'builtfor'
+  | 'cta';
 
 /** How a person signed up/in (data-model.md §5). */
 export type SignupMethod = 'password' | 'magic_link' | 'oauth' | 'invitation';
@@ -107,17 +140,20 @@ export type RemediationTrackKind = 'fast-stabilization' | 'production-mitigation
  * half, and it covers both halves of the canon.
  */
 export interface BrowserEventPropsMap {
+  // Campaign codes (paid-test measurement, M2): the five keys of
+  // `CAMPAIGN_KEYS`, each validated against `CAMPAIGN_VALUE_PATTERN` before it
+  // is sent (browser-posture.ts). `utm_content` and `utm_term` were added on
+  // purpose on 2026-10-06 so each ad creative can be read on its own.
   'landing.viewed': {
     route: string;
     referrer_host: string;
     device: 'mobile' | 'tablet' | 'desktop';
-    utm_source?: string;
-    utm_medium?: string;
-    utm_campaign?: string;
-  };
+  } & CampaignCodes;
   'landing.section_viewed': { section: LandingSection };
   'landing.cta_clicked': { cta: CtaId };
-  'docs.page_viewed': { route: string };
+  // The same campaign codes, so a documentation visit (the quickstart, most
+  // of all) can be split by the campaign that sent it.
+  'docs.page_viewed': { route: string } & CampaignCodes;
   'signup.started': { method: SignupMethod };
   // No properties. The onboarding sequence has exactly ONE step today
   // (create-org), so a `step`/`index` property would be a constant masquerading
@@ -150,10 +186,10 @@ export type AllowedProps<E extends EventName> = E extends keyof EventPropsMap
 
 /** Browser half of the runtime allowlist. */
 export const BROWSER_EVENT_PROPS: Record<BrowserEventName, readonly string[]> = {
-  'landing.viewed': ['route', 'referrer_host', 'device', 'utm_source', 'utm_medium', 'utm_campaign'],
+  'landing.viewed': ['route', 'referrer_host', 'device', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'],
   'landing.section_viewed': ['section'],
   'landing.cta_clicked': ['cta'],
-  'docs.page_viewed': ['route'],
+  'docs.page_viewed': ['route', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'],
   'signup.started': ['method'],
   'onboarding.step_viewed': [],
   'session.resumed': [],

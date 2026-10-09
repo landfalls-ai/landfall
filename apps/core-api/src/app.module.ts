@@ -25,6 +25,7 @@ import { TriggersModule } from './triggers/triggers.module';
 import { SlackBridgeModule } from './triggers/slack-bridge.module';
 import { SignalsModule } from './signals/signals.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
+import { ResourcesModule } from './resources/resources.module';
 import { WidgetDataModule } from './widget-data/widget-data.module';
 import { LiveMetricsModule } from './live-metrics/live-metrics.module';
 import { DiagnosisModule } from './diagnosis/diagnosis.module';
@@ -61,15 +62,22 @@ import { SelfMonitoringModule } from './selfmon/selfmon.module';
 import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
+import { ImprovementsModule } from './improvements/improvements.module';
 import { ArchitectureMapModule } from './architecture-map/architecture-map.module';
 import { VendorStatusModule } from './vendor-status/vendor-status.module';
 import { HeartbeatsModule } from './heartbeats/heartbeats.module';
 import { HeartbeatSweepModule } from './heartbeat-sweep/heartbeat-sweep.module';
+import { PracticeModule } from './practice/practice.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { MailModule } from './mail/mail.module';
 import { FlagsModule } from './flags/flags.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { BuzzModule } from './buzz/buzz.module';
+import { InstructionsModule } from './instructions/instructions.module';
+// specs/20261003-020000-k8s-cluster-agent: the cluster agent's protocol (also mounted in
+// trigger-ingest, where Caddy routes /agents/*) and its session-facing routes and sweep.
+import { ClusterAgentProtocolModule } from './cluster-agents/cluster-agent-protocol.module';
+import { ClusterAgentsModule } from './cluster-agents/cluster-agents.module';
 
 @Module({
   imports: [
@@ -142,9 +150,22 @@ import { BuzzModule } from './buzz/buzz.module';
     WatcherModule,
     // Feature 003 — dynamic dashboard engine (per-incident, event-sourced on the timeline).
     DashboardsModule,
+    // 20260921-112107 widget resource identity: `GET /o/:slug/resources?key=` —
+    // the organisation's per-entity page (incidents whose widgets/trigger named it).
+    ResourcesModule,
     // Feature 046: the capability-token endpoint sandboxed widget code calls
     // instead of holding a credential (FR-030/FR-040).
     WidgetDataModule,
+    // specs/20260921-101054-war-room-chat-context (FR-025): the organization's
+    // versioned instructions document. Listed before its two consumers
+    // (DiagnosisModule, EdgeModule) purely for reading order; it imports
+    // neither and depends on Audit/Prisma/Config only.
+    InstructionsModule,
+    // specs/20261003-020000-k8s-cluster-agent: /agents/v1/* (served by trigger-ingest in
+    // production, mounted here so one local process speaks the protocol), the cluster token
+    // and involvement routes, and the liveness sweep (owned by the background-worker).
+    ClusterAgentProtocolModule,
+    ClusterAgentsModule,
     DiagnosisModule,
     LiveMetricsModule,
     EdgeModule,
@@ -179,6 +200,10 @@ import { BuzzModule } from './buzz/buzz.module';
     // closes the loop between incidents (extraction on close, downgrade
     // detection, admin view/correct/delete, Edge Bridge history + summary).
     OrgMemoryModule,
+    // specs/20261002-second-brain-learning-cycle: the Improvements list
+    // (GET/PATCH /o/:slug/improvements). Listed explicitly, like every module
+    // here, though OrgMemoryModule also imports it for the learning pass.
+    ImprovementsModule,
     // specs/20260825-architecture-map: explicit direct import (not relied on
     // transitively via OrgMemoryModule) matching this codebase's own
     // "list every module explicitly" convention (see OrgMemoryModule itself).
@@ -220,6 +245,13 @@ import { BuzzModule } from './buzz/buzz.module';
     // Also imported by OrganizationsModule (the actual seed trigger point);
     // listed here too for discoverability alongside every other feature module.
     DemoModule,
+    // Demo sandbox (specs/20261002-124029-practice-rooms, code name `practice`): a member
+    // picks a scenario on the Incidents page and the product opens a real room on a
+    // sandbox built for that run. Dark by default (`PRACTICE_ENABLED=off`): its routes
+    // answer "not enabled" and nothing else happens. Dual-imported here AND in
+    // worker-app.module.ts (the HeartbeatSweepModule precedent): the routes act here,
+    // `PracticeTickJob` only where BACKGROUND_ROLES includes 'sweeps'.
+    PracticeModule,
     // Feature 040 — Landfall monitors its own infrastructure. Config-gated and
     // DEFAULT-OFF: adds a public, incident-creating endpoint, so when
     // SELFMON_ENABLED is not 'true' the route does not exist at all.

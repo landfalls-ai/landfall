@@ -129,6 +129,12 @@ export interface IncidentSummary {
   severity: string | null;
 }
 
+/** What the list route actually sends — `id`, plus the fields above. */
+interface RawIncidentRow extends Omit<IncidentSummary, 'incidentId'> {
+  id?: string;
+  incidentId?: string;
+}
+
 export interface PostmortemSummary {
   incidentId: string;
   number: number;
@@ -624,10 +630,23 @@ export class ControlPlaneClient {
 
   /** Org-wide incidents (existing route, reused as-is — research.md R5). */
   async listOrgIncidents(slug: string): Promise<IncidentSummary[]> {
-    const result = await this.getJson<{ items: IncidentSummary[] } | IncidentSummary[]>(
+    const result = await this.getJson<{ items: RawIncidentRow[] } | RawIncidentRow[]>(
       `/o/${encodeURIComponent(slug)}/incidents`,
     );
-    return Array.isArray(result) ? result : result.items;
+    // The shipped route names the id `id` (`incidents.controller.ts`'s list
+    // shape, verified live 2026-09-14 against api.landfalls.ai); this client
+    // was written against `incidentId`, so every "Open" on the dashboard
+    // sent an empty id and the daemon answered "an incident is required"
+    // (specs/20260914-090029-edge-desktop-parity, T051). Both spellings are
+    // accepted so a stub written the old way keeps working.
+    const rows = Array.isArray(result) ? result : result.items;
+    return rows.map((row) => ({
+      incidentId: row.incidentId ?? row.id ?? '',
+      number: row.number,
+      title: row.title,
+      status: row.status,
+      severity: row.severity,
+    }));
   }
 
   /** Org-wide postmortems list (research.md R5a — new endpoint, single

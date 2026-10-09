@@ -16,6 +16,7 @@
 //     (`widget.pinned {sourceSeq}`) can name the widget it refers to.
 import type { WidgetVM } from './types';
 import { attributionFromPayload, attributionLabel } from '../lib/attribution';
+import { readEntity } from './projectWidgets';
 
 interface EdgeWidgetEvent {
   seq?: number;
@@ -40,6 +41,8 @@ function toVm(e: EdgeWidgetEvent): WidgetVM & { humanActorId: string } {
     refresh: 'snapshot',
     capturedAt: typeof p.capturedAt === 'string' ? p.capturedAt : e.occurredAt,
     sourceSeq: typeof e.seq === 'number' ? e.seq : undefined,
+    // 20260921-112107: a contributor may name the entity; absent otherwise.
+    ...(readEntity(p.entity) ? { entity: readEntity(p.entity) } : {}),
     humanActorId: String(p.humanActorId ?? ''),
     attribution: {
       displayName: who.displayName ?? undefined,

@@ -28,7 +28,7 @@ LABEL="ai.landfalls.edge"
 AGENT_PLIST="/Library/LaunchAgents/${LABEL}.plist"
 APP="/Applications/Landfall Edge.app"
 UNINSTALL_SYMLINK="/usr/local/bin/landfall-edge-uninstall"
-UNINSTALL_TARGET="${APP}/Contents/Resources/uninstall.js"
+UNINSTALL_TARGET="${APP}/Contents/Resources/main/uninstall.js"
 EDGE_SYMLINK="/usr/local/bin/landfall-edge"
 EDGE_TARGET="${APP}/Contents/Resources/landfall-edge.sh"
 

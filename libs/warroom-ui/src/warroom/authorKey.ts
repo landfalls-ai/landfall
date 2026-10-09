@@ -15,16 +15,44 @@ export interface AuthorLike {
   payload?: Record<string, unknown> | null;
 }
 
+/**
+ * Whether a `claim.staged` payload is the CENTRAL agent's own claim (Beacon)
+ * rather than a human's or their companion agent's.
+ *
+ * 2026-09-21 review (non-blocking): `authorKey` and `messageRenderers.tsx`'s
+ * `claim.staged` case used to derive this independently, with diverging
+ * coercion (`String(x ?? '')` here vs. `typeof x === 'string' ? x : ''`
+ * there) — harmless for the two fields' actual shapes today (the server
+ * either omits them or sends a string), but two copies of one rule agreeing
+ * by coincidence is exactly the kind of thing that silently drifts. Unified
+ * into the one helper both now call.
+ */
+export function isCentralAgentClaim(payload: Record<string, unknown> | null | undefined): boolean {
+  const human = typeof payload?.['humanActorId'] === 'string' ? (payload['humanActorId'] as string) : '';
+  const name = typeof payload?.['displayName'] === 'string' ? (payload['displayName'] as string) : '';
+  return !human || name === 'Diagnosis Agent' || name === 'diagnosis-agent';
+}
+
 export function authorKey(e: AuthorLike): string | null {
   if (e.type === 'chat.message') return `human:${String(e.actorId ?? '')}`;
+  // 20260921-101054 (T020): a run's progress (`agent.run.*`, `agent.step`) is
+  // folded into one live row by ChatStream and never speaks in the stream, so
+  // it has no voice here and breaks a turn like any system line.
+  if (e.type === 'agent.step') return null;
   if (
     e.type === 'agent.message' ||
     e.type === 'agent.finding' ||
-    e.type === 'agent.hypothesis.raised' ||
-    e.type === 'claim.staged'
+    e.type === 'agent.hypothesis.raised'
   )
     return 'agent';
-  if (e.type === 'edge.finding' || e.type === 'edge.hypothesis') {
+  if (e.type === 'claim.staged') {
+    // 2026-09-13: an admitted claim renders under ITS AUTHOR (messageRenderers
+    // `claim.staged`): a human's (or their agent's) claim is that companion's
+    // voice, only the central agent's own claims are Beacon's.
+    const human = String(e.payload?.['humanActorId'] ?? '');
+    return isCentralAgentClaim(e.payload) ? 'agent' : `edge:${human}`;
+  }
+  if (e.type === 'edge.finding' || e.type === 'edge.hypothesis' || e.type === 'edge.query') {
     const human = String(e.payload?.['humanActorId'] ?? '');
     return human ? `edge:${human}` : null;
   }

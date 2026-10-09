@@ -21,6 +21,7 @@ import { KeycloakPersonnelGate } from '../onboarding/keycloak-personnel.gate';
 import type { ViewerRef } from '../vetting/context-filter';
 import { RealtimeVettingFilter } from './realtime-vetting.filter';
 import { edgeIncidentRoom, incidentRoom, participantRoom, RealtimePublisher } from './realtime.publisher';
+import { errorMessage } from '../common/error-message';
 
 /** Verified session identity + tenant context stashed on the socket. */
 interface SocketState {
@@ -171,7 +172,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
           next();
         })
         .catch((error: unknown) => {
-          this.logger.debug(`Rejecting WS connection: ${error instanceof Error ? error.message : String(error)}`);
+          this.logger.debug(`Rejecting WS connection: ${errorMessage(error)}`);
           // Uniform with the REST surface (FR-029): one message for a missing
           // token, a bad signature, a wrong-incident edge session and a
           // cross-organization pin.
@@ -196,7 +197,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     } catch (error) {
       this.logger.debug(
         `Rejecting WS connection: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       client.emit('error', {
@@ -351,7 +352,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     // `visibleTo()` leaves them, because the war-room UI renders the quarantine
     // badges and needs the rows to render them on.
     const events = state.edge
-      ? await this.vetting.filterReplayForViewer(state.slug, missed, this.viewerFor(state))
+      ? await this.vetting.filterReplayForViewer(state.slug, incidentId, missed, this.viewerFor(state))
       : missed;
 
     // Batched into one frame rather than one `emit` per event: two thousand

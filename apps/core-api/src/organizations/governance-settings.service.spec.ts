@@ -26,7 +26,11 @@ const SLUG = 'acme';
 const ACTOR = '00000000-0000-7000-8000-0000000000aa';
 
 /** The one organization row these settings live on. Mutated by `update`. */
-const row: { retractionDeliveryMode: string | null; adminAdmitEnabled: boolean | null } = { retractionDeliveryMode: null, adminAdmitEnabled: null };
+const row: { retractionDeliveryMode: string | null; adminAdmitEnabled: boolean | null; chatQuestionGraceMs: number | null } = {
+  retractionDeliveryMode: null,
+  adminAdmitEnabled: null,
+  chatQuestionGraceMs: null,
+};
 const updates: Array<Record<string, unknown>> = [];
 
 jest.mock('@landfall/persistence', () => ({
@@ -63,6 +67,7 @@ function makeService(): { service: OrganizationsService; audit: { record: jest.M
 beforeEach(() => {
   row.retractionDeliveryMode = null;
   row.adminAdmitEnabled = null;
+  row.chatQuestionGraceMs = null;
   updates.length = 0;
   jest.clearAllMocks();
 });
@@ -74,6 +79,7 @@ describe('OrganizationsService governance settings — adminAdmitEnabled (T020)'
       retractionDeliveryMode: 'urgency-routing',
       retractionDeliveryModes: ['urgency-routing', 'always-interrupt', 'next-interaction'],
       adminAdmitEnabled: true,
+      chatQuestionGraceMs: null,
     });
   });
 
@@ -90,7 +96,7 @@ describe('OrganizationsService governance settings — adminAdmitEnabled (T020)'
 
     expect(after.adminAdmitEnabled).toBe(false);
     expect(after.retractionDeliveryMode).toBe('urgency-routing');
-    expect(updates).toEqual([{ retractionDeliveryMode: 'urgency-routing', adminAdmitEnabled: false }]);
+    expect(updates).toEqual([{ retractionDeliveryMode: 'urgency-routing', adminAdmitEnabled: false, chatQuestionGraceMs: null }]);
     expect(audit.record).toHaveBeenCalledTimes(1);
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -123,7 +129,7 @@ describe('OrganizationsService governance settings — adminAdmitEnabled (T020)'
 
     await service.setGovernanceSettings(SLUG, { adminAdmitEnabled: false, retractionDeliveryMode: 'always-interrupt' }, ACTOR);
 
-    expect(updates).toEqual([{ retractionDeliveryMode: 'always-interrupt', adminAdmitEnabled: false }]);
+    expect(updates).toEqual([{ retractionDeliveryMode: 'always-interrupt', adminAdmitEnabled: false, chatQuestionGraceMs: null }]);
     const metas = audit.record.mock.calls.map((c) => (c[0] as { metadata: unknown }).metadata);
     expect(metas).toEqual([
       { setting: 'retractionDeliveryMode', before: 'urgency-routing', after: 'always-interrupt' },
@@ -138,5 +144,72 @@ describe('OrganizationsService governance settings — adminAdmitEnabled (T020)'
     await service.setGovernanceSettings(SLUG, { adminAdmitEnabled: true }, ACTOR);
 
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ metadata: { setting: 'adminAdmit', before: false, after: true } }));
+  });
+});
+
+// specs/20260921-101054-war-room-chat-context (T034, FR-021, research R7): the
+// per-organization question grace, read and written beside the other two
+// settings with the same one-audit-row-per-changed-setting contract.
+describe('OrganizationsService governance settings — chatQuestionGraceMs (20260921-101054, T034)', () => {
+  it('GET: a never-configured (NULL) column reads as null (the environment default applies)', async () => {
+    const { service } = makeService();
+    await expect(service.getGovernanceSettings(SLUG)).resolves.toMatchObject({ chatQuestionGraceMs: null });
+  });
+
+  it('GET: a stored value reads back as that number', async () => {
+    row.chatQuestionGraceMs = 5000;
+    const { service } = makeService();
+    await expect(service.getGovernanceSettings(SLUG)).resolves.toMatchObject({ chatQuestionGraceMs: 5000 });
+  });
+
+  it('PATCH a number persists it and writes governance.settings.changed { setting: chatQuestionGraceMs, before: null, after: 5000 }', async () => {
+    const { service, audit } = makeService();
+
+    const after = await service.setGovernanceSettings(SLUG, { chatQuestionGraceMs: 5000 }, ACTOR);
+
+    expect(after.chatQuestionGraceMs).toBe(5000);
+    expect(updates).toEqual([{ retractionDeliveryMode: 'urgency-routing', adminAdmitEnabled: true, chatQuestionGraceMs: 5000 }]);
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: TENANT,
+        actorId: ACTOR,
+        action: 'governance.settings.changed',
+        targetType: 'organization',
+        targetId: SLUG,
+        metadata: { setting: 'chatQuestionGraceMs', before: null, after: 5000 },
+      }),
+    );
+  });
+
+  it('PATCH null clears a stored value back to the environment default, audited 5000 → null', async () => {
+    row.chatQuestionGraceMs = 5000;
+    const { service, audit } = makeService();
+
+    const after = await service.setGovernanceSettings(SLUG, { chatQuestionGraceMs: null }, ACTOR);
+
+    expect(after.chatQuestionGraceMs).toBeNull();
+    expect(row.chatQuestionGraceMs).toBeNull();
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ metadata: { setting: 'chatQuestionGraceMs', before: 5000, after: null } }));
+  });
+
+  it('PATCH with the current value, or with the key absent, writes no update and no audit row', async () => {
+    row.chatQuestionGraceMs = 5000;
+    const { service, audit } = makeService();
+
+    await service.setGovernanceSettings(SLUG, { chatQuestionGraceMs: 5000 }, ACTOR);
+    await service.setGovernanceSettings(SLUG, { adminAdmitEnabled: true }, ACTOR);
+
+    expect(updates).toEqual([]);
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('getChatQuestionGraceMs(tenantId): the stored number, or null when never configured', async () => {
+    const { service } = makeService();
+    await expect(service.getChatQuestionGraceMs(TENANT)).resolves.toBeNull();
+    row.chatQuestionGraceMs = 0;
+    await expect(service.getChatQuestionGraceMs(TENANT)).resolves.toBe(0);
+    row.chatQuestionGraceMs = 30_000;
+    await expect(service.getChatQuestionGraceMs(TENANT)).resolves.toBe(30_000);
   });
 });

@@ -35,4 +35,24 @@ describe('SignalsDataProxy (20260906-204144-data-source-sdk, T043)', () => {
     expect(res.raw).toBe(vendor);
     expect(seen[0]).toEqual({ source: 'fake', operation: 'rangeQuery', params: { metric: 'fake_latency_ms' } });
   });
+
+  // specs/20261003-030000-mysql-signals: a widget in a room reads an involvement-gated source
+  // (a cluster, a MySQL agent's databases) for that room's incident, so the proxy hands the
+  // incident to the registry; a widget outside a room passes none.
+  it('passes the room incident to the registry, and nothing when there is none', async () => {
+    const ctxs: unknown[] = [];
+    const registry = {
+      invoke: async (source: string, operation: string, params: Record<string, unknown>, ctx: unknown) => {
+        ctxs.push(ctx);
+        return { source, operation, params, fetchedAt: '2026-01-01T00:00:00.000Z', raw: {} };
+      },
+    } as unknown as PluginRegistry;
+    const proxy = new SignalsDataProxy(registry, () => null);
+    await proxy.fetch({ ...CTX, connectionId: 'orders', incidentId: 'inc-1' }, { source: 'mysql', operation: 'mysql.error_spikes', params: {} });
+    await proxy.fetch(CTX, { source: 'mysql', operation: 'mysql.error_spikes', params: {} });
+    expect(ctxs).toEqual([
+      { tenantId: 't1', actorId: 'a1', connectionId: 'orders', incidentId: 'inc-1' },
+      { tenantId: 't1', actorId: 'a1' },
+    ]);
+  });
 });

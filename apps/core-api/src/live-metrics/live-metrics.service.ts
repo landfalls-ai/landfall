@@ -83,7 +83,7 @@ export class LiveMetricsService {
     const now = Date.now();
     // 20260906-204144-data-source-sdk (T047): the source's own `toSeries` shapes every
     // answer; resolved once per call, not once per widget.
-    const adapters = await shapeAdaptersFor(this.signals, { tenantId, actorId: ACTOR }, SOURCE);
+    const adapters = await shapeAdaptersFor(this.signals, { tenantId, actorId: ACTOR, incidentId }, SOURCE);
     const widgets = await Promise.all(
       this.defs(profile).map((d) => this.buildWidget(d, tenantId, incidentId, now, adapters)),
     );

@@ -47,29 +47,69 @@ files:
   - package.json
 
 extraResources:
-  # The uninstaller lives INSIDE the bundle and is reached through a symlink at
-  # /usr/local/bin/landfall-edge-uninstall (installed by the pkg's postinstall).
-  # In the bundle so an upgrade replaces it; addressed by a stable path so Jamf,
+  # The control plane this build talks to (specs/20260914-090029-edge-desktop-
+  # parity, T007; contracts/self-install.md §1). Read by the daemon at
+  # `<process.resourcesPath>/edge-config.json` as the lowest-priority source
+  # (options > environment > this file). It is in the bundle rather than in a
+  # LaunchAgent plist because the hook bridge and the ACP agent are spawned by
+  # the harness and the editor, not by launchd — a plist environment would
+  # never reach them.
+  - from: build/edge-config.json
+    to: edge-config.json
+  # The whole `dist/main` tree, as `Contents/Resources/main/` (T094, found
+  # live 2026-09-14). electron-vite splits code shared between its entries
+  # into sibling chunks (`./rpc-client-<hash>.js`, `./reverse-<hash>.js`,
+  # ...), and every entry a third party runs OUTSIDE the asar — the
+  # uninstaller, `acp-agent.js` (Buzz's `landfall-edge acp`), `mcp-serve.js`
+  # — requires those chunks by relative path. Copying the three files alone,
+  # as this block used to, shipped scripts that threw `Cannot find module
+  # './reverse-….js'` on the first run. So the directory is copied whole and
+  # the shim (`build/landfall-edge.sh`), the postinstall symlink and the
+  # Settings removal all address `Resources/main/<entry>.js`.
+  #
+  # The uninstaller lives INSIDE the bundle and is reached through a symlink
+  # at /usr/local/bin/landfall-edge-uninstall (installed by the pkg's
+  # postinstall); Settings → Remove Landfall Edge… runs the same file. In the
+  # bundle so an upgrade replaces it; addressed by a stable path so Jamf,
   # Kandji and Munki can be pointed at it once. See src/uninstall/index.ts.
-  - from: dist/main/uninstall.js
-    to: uninstall.js
+  #
   # The `landfall-edge` command (build/landfall-edge.sh, symlinked at
-  # /usr/local/bin/landfall-edge by postinstall) and the two entries it
-  # dispatches to. OUTSIDE the asar on purpose: a third-party ACP client (Buzz
-  # Desktop's buzz-acp) spawns `landfall-edge acp` per session, and the shim
-  # needs a real file path to hand the bundled Node, not an asar member.
+  # /usr/local/bin/landfall-edge by postinstall) dispatches to `main/
+  # acp-agent.js` and `main/mcp-serve.js`. OUTSIDE the asar on purpose: a
+  # third-party ACP client (Buzz Desktop's buzz-acp) spawns `landfall-edge
+  # acp` per session, and the shim needs a real file path to hand the bundled
+  # Node, not an asar member.
   - from: build/landfall-edge.sh
     to: landfall-edge.sh
-  - from: dist/main/acp-agent.js
-    to: acp-agent.js
-  - from: dist/main/mcp-serve.js
-    to: mcp-serve.js
+  - from: dist/main
+    to: main
+  # The Full-tier ACP adapters (T082; contracts/self-install.md §2), installed
+  # at build time by build/vendor-adapters.mjs at the versions
+  # build/adapters/package.json pins. OUTSIDE the asar so the daemon's own
+  # binary can run them as Node (`ELECTRON_RUN_AS_NODE=1 <app> <entry>`), which
+  # is what removes the npx-on-PATH precondition from the Full tier.
+  - from: build/adapters/node_modules
+    to: adapters/node_modules
+
+# The update feed (T093; self-install §5). `generic` means electron-builder
+# writes `latest-mac.yml` beside the DMG/zip and electron-updater reads it
+# from this URL; nothing is uploaded from here (`package:mac` passes
+# `--publish never`) — release-edge.yml copies the three files to the feed,
+# and only for a SIGNED build, because an unsigned bundle has no updater
+# (src/panel/updater.ts). The URL is the same `updateFeed` as
+# build/edge-config.json; updater.spec.ts asserts the two agree.
+publish:
+  provider: generic
+  url: https://edge-dl.landfalls.ai
 
 mac:
   category: public.app-category.developer-tools
-  # An LSUIElement/accessory app: no Dock tile, no app-switcher entry. T004's
-  # spike proved the non-activating panel keeps focus in the investigator's
-  # terminal, and a regular app would take it back on the first show().
+  # A regular, Dock-visible, activating app since 2026-09-11 (operator
+  # directive; `src/panel/main.ts`'s header records the reversal of T004's
+  # non-activating accessory-panel design). `type: distribution` is about the
+  # signing/provisioning profile, not about LSUIElement — the app has a Dock
+  # tile and an app-switcher entry, and the tray icon is a shortcut beside
+  # them, not the only affordance (T054).
   type: distribution
   target:
     - target: dir

@@ -49,6 +49,7 @@ import { ProviderNotConfiguredError, type PdScheduleResult, type PdScheduleShift
 import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isSyntheticTimeline } from '../incidents/incident-events';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
 import { EdgeShareService } from '../edge/edge-share.service';
@@ -375,6 +376,17 @@ export class OnCallService {
   /** OCC append of `oncall.schedule.resolved`; lookupSeq is set to the landing seq
    * (mirrors `appendResolvedEvent`). */
   private async appendScheduleResolvedEvent(slug: string, incidentId: string, resolution: Omit<ScheduleResolution, 'lookupSeq'>): Promise<number> {
+    // 2026-09-28: append only when the answer CHANGED. Every viewer's on-call
+    // panel mount (and the handoff sweep) re-resolves, so an unchanged schedule
+    // used to add one identical row every few minutes to an open room (room 160
+    // gathered seven in an afternoon), each one waking every agent's hooks.
+    // The latest resolution stands until the picture itself moves; `at` and
+    // `query` are when and how we asked, not what we learned.
+    const existing = await this.timeline(slug, incidentId);
+    if (existing.some((e) => e.type === ONCALL_EVENT_TYPES.scheduleResolved)) {
+      const latest = projectScheduleResolution(existing);
+      if (sameScheduleAnswer(latest, resolution)) return latest.lookupSeq;
+    }
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
@@ -914,12 +926,17 @@ export class OnCallService {
    * simulated channel ref. Idempotent — returns the existing binding if present.
    */
   async ensureChannel(slug: string, incidentId: string): Promise<{ channelRef: string; created: boolean }> {
-    const existing = projectChannelMirror(await this.timeline(slug, incidentId), await this.isOpen(slug, incidentId));
+    const timeline = await this.timeline(slug, incidentId);
+    const existing = projectChannelMirror(timeline, await this.isOpen(slug, incidentId));
     if (existing) return { channelRef: existing.channelRef, created: existing.created };
 
     let channelRef: string;
     let created: boolean;
-    const real = await this.integrations.isRealEgress(slug).catch(() => false);
+    // A demo room (specs/20261002-124029-practice-rooms, FR-026) never creates a
+    // real channel in the organization's workspace: it binds the same simulated
+    // ref an organization without real egress gets, so the flow can still be
+    // walked through and nothing leaves the product.
+    const real = isSyntheticTimeline(timeline) ? false : await this.integrations.isRealEgress(slug).catch(() => false);
     if (real) {
       // pluggable-core US4: the tenant's Slack chat port. "Not configured" binds a
       // simulated ref as before; any other failure (a real Slack API error) still
@@ -1039,7 +1056,7 @@ export class OnCallService {
     const user = await this.prisma.user
       .findUnique({ where: { id: actorUserId }, select: { displayName: true, email: true } })
       .catch(() => null);
-    return user?.displayName?.trim() || user?.email || actorUserId;
+    return user?.displayName?.trim() || user?.email?.split('@')[0] || actorUserId;
   }
 
   private async tenantId(slug: string): Promise<string> {
@@ -1064,4 +1081,22 @@ export class OnCallService {
     }
     throw new ConflictException('could not append oncall event after retries');
   }
+}
+
+/** Whether two schedule resolutions say the same thing: outcome, schedule,
+ * detail and who is on call (current and next shift, responders and times).
+ * When and how the lookup ran (`at`, `query`, `lookupSeq`) is ignored. */
+export function sameScheduleAnswer(
+  a: Omit<ScheduleResolution, 'lookupSeq'>,
+  b: Omit<ScheduleResolution, 'lookupSeq'>,
+): boolean {
+  const shift = (s: ScheduleResolution['current']) =>
+    s ? { startsAt: s.startsAt, endsAt: s.endsAt, responders: s.responders.map((r) => r.responderId).sort() } : null;
+  return (
+    a.outcome === b.outcome &&
+    a.scheduleRef === b.scheduleRef &&
+    (a.detail ?? '') === (b.detail ?? '') &&
+    JSON.stringify(shift(a.current)) === JSON.stringify(shift(b.current)) &&
+    JSON.stringify(shift(a.next)) === JSON.stringify(shift(b.next))
+  );
 }

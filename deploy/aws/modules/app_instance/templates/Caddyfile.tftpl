@@ -47,8 +47,22 @@ ${api_domains} {
 	# on first paint — reproduced live as Keycloak's untranslated "somethingWentWrong" screen,
 	# with 10 of a 30-request burst 429'd. Static assets are not an abuse surface worth metering:
 	# the credential-guessing endpoints keep their own strict zone below.
+	#
+	# CORS preflights are exempt too (2026-09-27): the SPA is cross-origin, so every
+	# authenticated fetch it makes is preceded by an OPTIONS the browser sends on its own.
+	# Counting those halved the real budget: opening a war room is ~20 GETs plus ~20
+	# preflights in the same second, and a tab switch or two on top 429'd the origin.
+	# Caddy's 429 carries no CORS headers, so the console reported it as a CORS failure.
+	# A preflight carries no credentials and core-api answers it without touching a
+	# handler; the request it precedes is still metered.
+	#
+	# The cluster agent protocol (/agents/*) is exempt from this per-IP zone and metered in
+	# its own zone below, keyed by the agent's connection header: many customer clusters can
+	# sit behind one egress IP, and one agent is about 4.4 requests a minute.
 	@rate_limited {
 		not path /auth/resources/* /auth/js/*
+		not path /agents/*
+		not method OPTIONS
 	}
 	rate_limit @rate_limited {
 		zone dynamic_api {
@@ -81,6 +95,31 @@ ${api_domains} {
 			# "connection refused" (Loki, 2026-09-03 18:57:46Z, forty seconds before
 			# "Nest application successfully started"). Retry the dial for up to 45 s
 			# so a request that lands mid-restart waits instead of failing.
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
+	}
+
+	# ── specs/20261003-020000-k8s-cluster-agent: the cluster agent protocol ──
+	# Landfall Agent Protocol v1 (`/agents/v1/register|heartbeat|poll|matches|results/*|
+	# deregister`), served by trigger-ingest (the public, credential-authenticated intake
+	# process; core-api keeps the routes mounted too, so pointing this at core-api:3001 is
+	# the whole rollback). Placed ABOVE the default `handle` so it wins. A poll is held up to
+	# 25 s; Caddy streams the response and imposes no read timeout of its own. The zone is
+	# keyed by X-Landfall-Connection (an unauthenticated caller can choose that header, so
+	# the per-IP zone above would be the only thing metering it; the app's own throttler,
+	# 300 a minute per IP, still applies behind this).
+	handle /agents/* {
+		rate_limit {
+			zone cluster_agents {
+				key {http.request.header.X-Landfall-Connection}
+				events 30
+				window 10s
+			}
+		}
+		reverse_proxy trigger-ingest:3012 {
+			# Same dial retry as every other upstream: a deploy recreates the container and
+			# the new one takes 10-40 s to listen. An agent treats a dropped poll as a reconnect.
 			lb_try_duration 45s
 			lb_try_interval 500ms
 		}
@@ -272,6 +311,25 @@ ${api_domains} {
 		}
 	}
 
+	# 2026-09-14 real voice adapters — LiveKit's signaling websocket. Only signaling crosses
+	# this proxy — the actual media (RTP over ICE) reaches the instance directly on the two
+	# ports network.aws_security_group.app_instance opens for it; Caddy never carries audio.
+	#
+	# `handle_path`, which STRIPS the `/rtc` prefix (2026-09-27). This used to be `handle`
+	# on the belief that livekit-client connects at exactly the URL it is given. It does
+	# not: it APPENDS its own `/rtc` (and `/rtc/v1`, `/rtc/validate`) to that URL's path, so
+	# LIVEKIT_URL=wss://<this domain>/rtc reached LiveKit as `/rtc/rtc/...` and 404'd.
+	# Every war-room open then retried ten times and logged ~20 console lines, and no
+	# browser has ever joined the SFU through this route. Stripping `/rtc` hands LiveKit
+	# exactly the paths it serves. (The server SDK's Egress client is NOT served by this
+	# route: it resolves `/twirp/...` against LIVEKIT_URL's origin, dropping `/rtc`.)
+	handle_path /rtc/* {
+		reverse_proxy livekit:7880 {
+			lb_try_duration 45s
+			lb_try_interval 500ms
+		}
+	}
+
 	# sandbox-worker (dashboard widget codegen/execution)
 	handle /sandbox/* {
 		reverse_proxy sandbox-worker:3005 {
@@ -393,13 +451,16 @@ ${api_domains} {
 # Feature 036 — the hosted, first-run-guided-demo LocalStack instance. Deliberately
 # public and unauthenticated (LocalStack Community has no per-user auth model to
 # proxy against — research.md Decision 2/3 of specs/036-first-run-guided-demo). The
-# ONLY guardrail is a stricter per-IP rate limit than the authenticated API gets,
-# since every request here is by construction unauthenticated.
+# ONLY guardrail is a per-IP rate limit, since every request here is by construction
+# unauthenticated. 2026-10-01: 60 per 10 s, the same as the authenticated API (it was
+# 20, sized for the first-run wizard). Every read the platform makes of the sandbox
+# (Beacon, each responder's agent, every canvas card for every viewer) arrives from
+# the app box's one address, so a two-person investigation shares one bucket.
 ${sandbox_domain} {
 	rate_limit {
 		zone sandbox {
 			key {remote_host}
-			events 20
+			events 60
 			window 10s
 		}
 	}

@@ -22,12 +22,17 @@ describe('CLI session refresh — full lifecycle (feature 104)', () => {
 
   beforeAll(async () => {
     delete process.env['TENANT_IDP_ENABLED'];
+    // This suite proves reuse detection itself, replaying a token moments
+    // after it rotated; the retry grace window (session-refresh's suite
+    // covers it) would read those replays as retries.
+    process.env['CLI_REFRESH_REUSE_GRACE_SECONDS'] = '0';
     stack = await startStack();
     server = stack.app.getHttpServer();
     sessionToken = await onboardUser(stack.app, 'cli-refresh-104@example.com');
   }, 300_000);
 
   afterAll(async () => {
+    delete process.env['CLI_REFRESH_REUSE_GRACE_SECONDS'];
     await stack?.stop();
   }, 60_000);
 

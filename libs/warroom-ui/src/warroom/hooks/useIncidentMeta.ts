@@ -1,11 +1,28 @@
 import { useQuery } from '@tanstack/react-query';
 import { getIncidentState } from '../../api/incidents';
 import type { LifecycleStage } from '../../api/incidents';
+import { useWarroomStore } from '../state/warroomStore';
+import { roomRefetchInterval } from './roomPolling';
 
 export interface IncidentMeta {
   title: string | null;
   status: string | null;
   severity: string | null;
+  /**
+   * 2026-09-28 (room copy and declare): a trigger's proposed severity, kept
+   * apart from `severity` (a proposal is not a decision). The header shows it
+   * as a proposal a member can accept.
+   */
+  proposedSeverity: string | null;
+  proposedSeverityBasis: string | null;
+  /**
+   * What opened the room (`incident.triggered.source`: `datadog`,
+   * `edge-investigation`, ...), or null for a hand-declared one. The severity
+   * chip's hover words a proposal by it.
+   */
+  alertSource: string | null;
+  /** 2026-09-28: the short description given when the incident was declared. */
+  description: string | null;
   /** Feature 20260818 (incident-lifecycle-workflows): a separate axis from
    * `status`, not a replacement — see StageControl.tsx. */
   stage: LifecycleStage | null;
@@ -38,18 +55,31 @@ export interface IncidentMeta {
   loading: boolean;
 }
 
-/** Projected incident state (title/status/severity + human id) for the header, 5s poll. */
+export const incidentStateKey = (slug: string, incident: string): [string, string, string] => [
+  'incident-state',
+  slug,
+  incident,
+];
+
+/** Projected incident state (title/status/severity + human id) for the header.
+ * Polled every 5s only while the socket is down; a pushed state-changing event
+ * refetches it otherwise (see roomPolling.ts). */
 export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
+  const realtimeConnected = useWarroomStore((s) => s.realtimeConnected);
   const { data, isLoading } = useQuery({
-    queryKey: ['incident-state', slug, incident],
+    queryKey: incidentStateKey(slug, incident),
     queryFn: () => getIncidentState(slug, incident),
-    refetchInterval: 5000,
+    refetchInterval: roomRefetchInterval(realtimeConnected),
   });
   const inner = data?.state ?? {};
   return {
     title: (inner.title as string | null | undefined) ?? null,
     status: (inner.status as string | null | undefined) ?? null,
     severity: (inner.severity as string | null | undefined) ?? null,
+    proposedSeverity: (inner.proposedSeverity as string | null | undefined) ?? null,
+    proposedSeverityBasis: (inner.proposedSeverityBasis as string | null | undefined) ?? null,
+    alertSource: (inner.alertSource as string | null | undefined) ?? null,
+    description: (inner.description as string | null | undefined) ?? null,
     stage: (inner.stage as LifecycleStage | null | undefined) ?? null,
     number: (inner.number as number | null | undefined) ?? null,
     displayId: (inner.displayId as string | null | undefined) ?? null,

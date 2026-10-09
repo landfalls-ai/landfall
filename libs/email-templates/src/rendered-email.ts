@@ -51,7 +51,7 @@ export function renderText(parts: {
     ...(parts.url && parts.urlLabel ? [`${parts.urlLabel}:`, parts.url, ''] : []),
     ...(parts.validity ? [parts.validity, ''] : []),
     '--',
-    'Landfall is the moment a storm hits the coast — and the moment a sailor',
+    'Landfall is the moment a storm hits the coast, and the moment a sailor',
     'first sights land after a long crossing. Impact and arrival. The product',
     'lives between those two beats.',
     '',

@@ -17,13 +17,15 @@ import type {
   Aged,
   AgedOrg,
   AttachHostStatus,
+  ComponentStatus,
   EdgeRpcEnvelope,
+  InstallableComponent,
   IpcVerb,
   StatusResult,
   WriteAck,
 } from '../../daemon/ipc/protocol';
-import type { TimelineRow } from '../../daemon/ipc/read-verbs';
 import type { DiscoveredHarness } from '../../daemon/harness/discover';
+import type { CliDaemonRooms } from '../../daemon/cli-daemon';
 
 /** The bridge `preload.ts` exposes. Declared rather than imported: importing
  * `preload.ts` would execute `contextBridge.exposeInMainWorld` at module scope,
@@ -32,6 +34,8 @@ export interface EdgeBridgeApi {
   call<T = unknown>(
     verb: IpcVerb,
     params?: Record<string, unknown>,
+    /** T034: a longer wait for the `room.events` long-poll; clamped in main. */
+    options?: { timeoutMs?: number },
   ): Promise<EdgeRpcEnvelope<T>>;
   verbs(): readonly string[];
 }
@@ -42,16 +46,51 @@ export interface EdgeBridgeApi {
 export interface EdgeSettingsBridgeApi {
   get(): Promise<AppSettings>;
   set(next: Partial<AppSettings>): Promise<AppSettings>;
+  /** Settings → Remove Landfall Edge… (T092): the bundled uninstaller's
+   * report; `dryRun` for the confirmation sheet. */
+  remove(options: { dryRun: boolean }): Promise<UninstallReport>;
 }
 
 export interface AppSettings {
   launchAtLogin: boolean;
 }
 
+export interface UninstallReport {
+  version: 1;
+  ok: boolean;
+  exitCode: 0 | 1;
+  outcomes: Array<{ displayName: string; status: string; detail?: string; path?: string; removedEntries?: number }>;
+}
+
+export async function removeEdge(options: { dryRun: boolean }): Promise<UninstallReport> {
+  const bridge = window.landfallEdgeSettings;
+  if (!bridge) throw new Error('This window has no bridge to Landfall Edge.');
+  return bridge.remove(options);
+}
+
+/** What the renderer tells the main process about where it is, so the
+ * application menu can enable/disable items (panel-navigation §3). */
+export interface PageReport {
+  page: string;
+  admin: boolean;
+  signedIn: boolean;
+  canGoBack: boolean;
+}
+
+/** The navigation bridge `preload.ts` exposes
+ * (specs/20260914-090029-edge-desktop-parity, T052): exactly two methods. A
+ * menu item or a notification click arrives as a `Destination` (or the
+ * `back` sentinel); the renderer reports its page after every change. */
+export interface EdgeNavBridgeApi {
+  onNavigate(cb: (dest: unknown) => void): () => void;
+  report(report: PageReport): void;
+}
+
 declare global {
   interface Window {
     landfallEdge?: EdgeBridgeApi;
     landfallEdgeSettings?: EdgeSettingsBridgeApi;
+    landfallEdgeNav?: EdgeNavBridgeApi;
   }
 }
 
@@ -68,6 +107,10 @@ declare global {
  * field is a panel that goes blank mid-incident.
  */
 export interface PanelFrame {
+  /** The room's identity, added by the daemon's `frame` verb the moment it
+   * joins — before the first hydration lands (read-verbs.ts). */
+  incidentId?: string;
+  slug?: string;
   incident?: {
     title?: string | null;
     severity?: string | null;
@@ -115,11 +158,15 @@ const NO_BRIDGE: EdgeRpcEnvelope<never> = {
     'This window is not running inside Landfall Edge, so it has no way to reach the daemon.',
 };
 
-async function call<T>(verb: IpcVerb, params?: Record<string, unknown>): Promise<EdgeRpcEnvelope<T>> {
+export async function call<T>(
+  verb: IpcVerb,
+  params?: Record<string, unknown>,
+  options?: { timeoutMs?: number },
+): Promise<EdgeRpcEnvelope<T>> {
   const bridge = window.landfallEdge;
   if (!bridge) return NO_BRIDGE;
   try {
-    return await bridge.call<T>(verb, params);
+    return await bridge.call<T>(verb, params, options);
   } catch (error) {
     // The bridge itself rejected — an unknown verb, or a non-cloneable param.
     // A panel bug, not a daemon state, and reported as such rather than as
@@ -144,39 +191,13 @@ export async function readFrame(): Promise<Aged<PanelFrame | null> | undefined> 
   return envelope.ok ? envelope.result : undefined;
 }
 
-export async function readTimeline(
-  sinceSeq: number,
-  limit?: number,
-): Promise<Aged<TimelineRow[]> | undefined> {
-  const envelope = await call<Aged<TimelineRow[]>>('timeline', {
-    sinceSeq,
-    ...(limit !== undefined ? { limit } : {}),
-  });
-  return envelope.ok ? envelope.result : undefined;
-}
-
-/**
- * Cast a vote (Landfall Edge T111/T112).
- *
- * ⚠️ THE PANEL NAMES NO VOTER. There is no `humanActorId` here and nowhere to
- * put one: the daemon's edge-session subject is the voter, verified server-side
- * as `req.user.sub`. This is the panel-side face of write-verb rule 1.
- *
- * ⚠️ AND IT RETURNS ACCEPTANCE, NOT A VERDICT. `WriteAck` says the daemon
- * durably queued the vote; whether the proposal passed arrives back through the
- * mirror like every other state change (rule 3). A caller that treated the
- * resolution of this promise as "the proposal is now decided" would be the
- * second source of truth the whole design refuses — which is why nothing is
- * returned from it.
- */
-export async function castVote(
-  proposalId: string,
-  position: 'support' | 'oppose',
-  idempotencyKey: string,
-): Promise<WriteAck | undefined> {
-  const envelope = await call<WriteAck>('vote', { proposalId, position, idempotencyKey });
-  return envelope.ok ? envelope.result : undefined;
-}
+// `readTimeline`/`castVote` used to live here for the hand-written war room.
+// Deleted 2026-09-14 (specs/20260914-090029-edge-desktop-parity, T048): the
+// incident page mounts the shared lib, whose reads and writes go through the
+// host transport (`transport.ts` → `api.request`), and a vote it casts gets
+// the server's answer or a visible failure rather than a spooled ack (spec
+// FR-009 as amended). The daemon's `timeline`/`vote` verbs remain for the
+// ACP/MCP surfaces and their tests.
 
 /** FR-043 discovery, read through the daemon (T129): the renderer has no
  * filesystem, so the probe runs there and the list arrives here. */
@@ -200,6 +221,32 @@ export async function readHarnessIcons(): Promise<Record<string, string>> {
   return envelope.ok ? envelope.result.value : {};
 }
 
+/** What this install carries, can install, or must get from a vendor
+ * (specs/20260914-090029-edge-desktop-parity, T087/T090; data-model §7). */
+export async function readComponents(): Promise<ComponentStatus[]> {
+  const envelope = await call<Aged<ComponentStatus[]>>('components');
+  return envelope.ok ? envelope.result.value : [];
+}
+
+/** The `landfall` CLI's room daemon as the Edge daemon last saw it (feature
+ * 20260922-local-room-daemon, FR-012). `available: false` is the common case
+ * (no agent has joined a room from this machine), never an error. */
+export async function readCliRooms(): Promise<CliDaemonRooms> {
+  const envelope = await call<Aged<CliDaemonRooms>>('cliRooms');
+  return envelope.ok ? envelope.result.value : { available: false, socketPath: '', rooms: [] };
+}
+
+/** Self-install §3: start the one-click install. Acceptance, never a
+ * verdict — progress arrives through `components`. */
+export async function installComponent(
+  id: InstallableComponent,
+  harnessId: string | undefined,
+  idempotencyKey: string,
+): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('installComponent', { id, ...(harnessId ? { harnessId } : {}), idempotencyKey });
+  return envelope.ok ? envelope.result : undefined;
+}
+
 /** Attach a harness at a tier (T130). Acceptance, never a verdict. */
 export async function attachHarness(harnessId: string, tier: string, idempotencyKey: string): Promise<WriteAck | undefined> {
   const envelope = await call<WriteAck>('attach', { harnessId, tier, idempotencyKey });
@@ -207,11 +254,13 @@ export async function attachHarness(harnessId: string, tier: string, idempotency
 }
 
 /**
- * Attach through a HOST (feature 20260905-104436, T039). The ack carries the
- * paste values the owner needs; the owner's approval arrives through `hosts`.
+ * Attach through a HOST (feature 20260905-104436, T039; one owner action
+ * since specs/20260914-090029-edge-desktop-parity, T099). No channel: the
+ * daemon writes its snapshot and reveals it; the owner's import arrives
+ * through `hosts`. Calling it again while pending reveals the file again.
  */
-export async function attachHost(hostId: string, channelId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
-  const envelope = await call<WriteAck>('attach', { harnessId: 'claude-code', tier: 'full', host: hostId, channelId, idempotencyKey });
+export async function attachHost(hostId: string, idempotencyKey: string): Promise<WriteAck | undefined> {
+  const envelope = await call<WriteAck>('attach', { harnessId: 'claude-code', tier: 'full', host: hostId, idempotencyKey });
   return envelope.ok ? envelope.result : undefined;
 }
 
@@ -229,6 +278,9 @@ export interface OrgSessionSummary {
   email?: string;
   orgName?: string;
   orgSlug?: string;
+  /** `owner`/`admin`/`member` in the active org; gates the org Settings
+   * destination (`NavRail`), never a permission the daemon enforces. */
+  role?: string;
   expiresAt?: string;
   expiresSoon?: boolean;
 }
@@ -252,9 +304,12 @@ export async function readOrgSession(): Promise<AgedOrg<OrgSessionSummary>> {
 }
 
 /** `org.list` — every organization this user belongs to (FR-006a). */
-export async function readOrgList(): Promise<OrgListItem[]> {
+export async function readOrgList(): Promise<{ orgs: OrgListItem[]; stale: boolean }> {
   const envelope = await call<AgedOrg<OrgListItem[]>>('org.list');
-  return envelope.ok ? envelope.result.value : [];
+  // `stale` is the daemon saying "I could not reach the control plane"; an
+  // empty list wearing it is NOT "you belong to no organization", and the
+  // picker must not say so (seen live after a 429 at sign-in, 2026-09-14).
+  return envelope.ok ? { orgs: envelope.result.value, stale: envelope.result.stale } : { orgs: [], stale: true };
 }
 
 /** Triggers the browser-handoff sign-in (research.md R1). Acceptance, never

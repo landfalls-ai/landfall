@@ -23,6 +23,7 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { AuditService } from '@landfall/observability';
+import { errorMessage } from '../common/error-message';
 
 /** The reason a request was rejected. Goes to the AUDIT LOG, never the response. */
 export type RejectionReason =
@@ -90,7 +91,7 @@ export class SelfMonRejectionAudit {
       // would otherwise become its own log-volume amplifier.
       this.logger.debug(
         `failed to audit a selfmon rejection: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }

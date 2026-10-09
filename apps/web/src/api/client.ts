@@ -1,5 +1,6 @@
 // Shared HTTP client: base URL, bearer-token storage, and a typed fetch
 // helper every domain module builds on.
+import { isRefreshRefusal } from './refreshRefusal';
 
 export const API_BASE: string =
   (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:3001';
@@ -122,7 +123,10 @@ async function doRefresh(): Promise<boolean> {
         body: JSON.stringify({ refreshToken: rt }),
       });
       if (!res.ok) {
-        clearSession();
+        // Only a refusal ends the session. A 5xx (a deploy restarting the
+        // API) or a 429 (the edge rate limit) says nothing about the token,
+        // and clearing it there signed people out for a blip (2026-09-27).
+        if (isRefreshRefusal(res.status)) clearSession();
         return false;
       }
       const body = (await res.json()) as { accessToken: string; refreshToken: string };
@@ -196,8 +200,10 @@ async function doRefresh(): Promise<boolean> {
 // handled, the disagreement would surface as one of them silently signing a
 // responder out mid-incident.
 export {
+  apiBase,
   authHeaders,
   fetchJson,
+  fetchResponse,
   fetchVoid,
   incidentPath,
   orgPath,

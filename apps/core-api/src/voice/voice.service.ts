@@ -12,13 +12,11 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
-  NotFoundException,
   BadGatewayException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   buildVoiceSummary,
-  checkRecordingConsent,
   MockSttAdapter,
   MockStreamingSttAdapter,
   orderSegments,
@@ -179,9 +177,10 @@ export class VoiceService {
   /**
    * Batch-transcribe a stored audio recording through the configured speech
    * engine (2026-09-14) and append the segments as `voice.segment` rows with
-   * `mode: 'batch'` and the recording id as provenance. The chunks a browser's
-   * MediaRecorder uploaded are joined in order: the first carries the
-   * container header, so their concatenation is one playable file.
+   * `mode: 'batch'` and the recording id as provenance. 2026-09-19: the audio
+   * itself is now, in the common case, one LiveKit Egress mixdown of every
+   * participant rather than one browser's MediaRecorder chunks —
+   * `fetchFullAudio` resolves whichever path produced this recording.
    */
   async transcribeRecording(
     slug: string,
@@ -193,23 +192,15 @@ export class VoiceService {
   ) {
     if (!this.audioStt)
       throw new ConflictException('no speech engine is configured (VOICE_STT_PROVIDER)');
-    const { recordings } = await this.recordings.listRecordings(slug, incidentId);
-    const rec = recordings.find((r) => r.recordingId === recordingId);
-    if (!rec) throw new NotFoundException('recording not found');
-    if (!rec.contentType || rec.chunkCount === 0)
-      throw new BadRequestException('the recording holds no audio');
-    const parts: Uint8Array[] = [];
-    for (let seq = 0; seq < rec.chunkCount; seq += 1) {
-      const chunk = await this.recordings.fetchChunk(slug, incidentId, recordingId, seq);
-      parts.push(chunk.bytes);
-    }
-    const audio = Buffer.concat(parts.map((p) => Buffer.from(p)));
+    const full = await this.recordings.fetchFullAudio(slug, incidentId, recordingId);
+    if (!full) throw new BadRequestException('the recording holds no audio');
+    const audio = full.bytes;
     let transcript;
     try {
       transcript = await this.audioStt.transcribeAudio({
         incidentId,
         audio,
-        contentType: rec.contentType,
+        contentType: full.contentType,
         speaker: speaker || 'unknown',
         lang,
       });
@@ -232,15 +223,15 @@ export class VoiceService {
   }
 
   /**
-   * Start a recording — REJECTED without explicit consent (unchanged, GR-002)
-   * — and emit voice.recording_started. When audio capture is enabled
-   * (feature 051), also mints the ledger row and stamps the consented
-   * retention terms onto the payload; when disabled the payload is
-   * byte-identical to before this feature (FR-001/SC-013).
+   * Start a recording and emit voice.recording_started. 2026-09-19: the explicit
+   * per-call consent gate (GR-002) was removed — background audio capture for later,
+   * post-investigation STT is now automatic once the room has two or more people (see
+   * `libs/voice/src/media.ts`'s ACCEPTED DEVIATION note) — so this always succeeds.
+   * When audio capture is enabled (feature 051), also mints the ledger row and stamps
+   * the retention terms onto the payload; when disabled the payload is byte-identical
+   * to before this feature (FR-001/SC-013).
    */
-  async startRecording(slug: string, incidentId: string, consent: unknown, actor: string) {
-    const gate = checkRecordingConsent(consent);
-    if (!gate.ok) throw new BadRequestException(gate.reason);
+  async startRecording(slug: string, incidentId: string, actor: string) {
     const provenance = recordingProvenance(this.media, 'live');
 
     const recording = this.config.voiceAudio.enabled

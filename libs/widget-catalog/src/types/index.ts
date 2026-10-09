@@ -1,4 +1,4 @@
-// types/index.ts — the seven built-in widget types, registered into the shared registry
+// types/index.ts — the nine built-in widget types, registered into the shared registry
 // in `WIDGET_TYPES` order (pluggable-core US5). Importing this module is what populates
 // the registry; catalog.ts does so before it takes its snapshot.
 //
@@ -13,8 +13,10 @@ import { logViewWidgetType } from './logView';
 import { timelineWidgetType } from './timeline';
 import { geoWidgetType } from './geo';
 import { codeFindingWidgetType } from './codeFinding';
+import { eventsWidgetType } from './events';
+import { graphWidgetType } from './graph';
 
-export { statWidgetType, chartWidgetType, tableWidgetType, logViewWidgetType, timelineWidgetType, geoWidgetType, codeFindingWidgetType };
+export { statWidgetType, chartWidgetType, tableWidgetType, logViewWidgetType, timelineWidgetType, geoWidgetType, codeFindingWidgetType, eventsWidgetType, graphWidgetType };
 
 /** Exhaustive by construction: a new `WidgetType` member without a plugin here fails to compile. */
 export const BUILTIN_WIDGET_TYPES: { readonly [T in WidgetType]: WidgetTypePlugin<T> } = {
@@ -25,8 +27,11 @@ export const BUILTIN_WIDGET_TYPES: { readonly [T in WidgetType]: WidgetTypePlugi
   timeline: timelineWidgetType,
   geo: geoWidgetType,
   codeFinding: codeFindingWidgetType,
+  events: eventsWidgetType,
+  graph: graphWidgetType,
 };
 
-for (const plugin of [statWidgetType, chartWidgetType, tableWidgetType, logViewWidgetType, timelineWidgetType, geoWidgetType, codeFindingWidgetType]) {
+// Registration order MUST equal `WIDGET_TYPES` order or `widgetTypeSelfCheck` fails.
+for (const plugin of [statWidgetType, chartWidgetType, tableWidgetType, logViewWidgetType, timelineWidgetType, geoWidgetType, codeFindingWidgetType, eventsWidgetType, graphWidgetType]) {
   registerWidgetType(plugin);
 }

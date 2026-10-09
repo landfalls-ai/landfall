@@ -1,8 +1,9 @@
 // Native email+password registration (feature 037, US1) — immediately signs
 // the new user in, no email round-trip required.
 import React, { useEffect, useState } from 'react';
-import { register, setSession, type VerifyResponse } from '../../api';
+import { DOCS_BASE, register, setSession, type VerifyResponse } from '../../api';
 import { track } from '../../analytics/client';
+import { getVisitCampaign } from '../../analytics/campaign';
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -31,7 +32,11 @@ export function RegisterForm({
     setError(null);
     setStatus('loading');
     try {
-      const result = await register(email.trim(), password);
+      // The campaign codes this visit arrived with, if any (held in memory
+      // since the app loaded; see analytics/campaign.ts). The server stores
+      // them with the account, which is how a paid click is tied to a
+      // signup no ad blocker can hide.
+      const result = await register(email.trim(), password, getVisitCampaign());
       setSession(result);
       // `signup.completed` is NOT fired here. Feature 102 moved it to the
       // server, which knows a registration succeeded no matter which path
@@ -54,6 +59,7 @@ export function RegisterForm({
         <input
           id="register-email"
           type="email"
+          autoComplete="email"
           required
           autoFocus
           placeholder="you@company.com"
@@ -64,6 +70,9 @@ export function RegisterForm({
         <input
           id="register-password"
           type="password"
+          // `new-password` lets a phone's password manager offer a strong one,
+          // so the 12-character minimum need not be typed by hand.
+          autoComplete="new-password"
           required
           minLength={MIN_PASSWORD_LENGTH}
           aria-describedby="register-password-hint"
@@ -84,6 +93,13 @@ export function RegisterForm({
         >
           {status === 'loading' ? 'Creating account…' : 'Create account'}
         </button>
+        <p className="field-hint">
+          What we collect is in our{' '}
+          <a href={`${DOCS_BASE}/privacy`} target="_blank" rel="noreferrer">
+            privacy notice
+          </a>
+          .
+        </p>
       </form>
       <button type="button" className="link" onClick={onSwitchToLogin}>
         Already have an account? Sign in

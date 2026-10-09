@@ -3,10 +3,15 @@
 // leakage; failed remediations shown as failed.
 
 import {
+  actorLine,
   buildPostmortem,
   draftedEvent,
+  establishedFindingsSentence,
   HEADLINE_REASONS,
   NO_ROOT_CAUSE_SENTENCE,
+  PINNED_GATED_TEXT,
+  remediationSentence,
+  SUMMARY_FINDING_MAX_CHARS,
   type ScribeEvent,
 } from '../src';
 import {
@@ -871,7 +876,7 @@ describe('20260904-095747 D4: the headline requires admission (FR-013/FR-014/FR-
     // so the record does not contradict the room's own view of a concluded
     // hypothesis. It is still never called a root cause.
     expect(d.summary).toContain(
-      'The leading hypothesis, "never accepted" (90% confidence), is not in the main context: To admit this causal claim',
+      'The leading hypothesis, "never accepted" (90% confidence), is not in the shared context: To admit this causal claim',
     );
     expect(d.summary).not.toContain('Likely root cause');
     expect(d.summary).not.toContain('..');
@@ -954,6 +959,180 @@ describe('20260904-095747 D4: the headline requires admission (FR-013/FR-014/FR-
       buildPostmortem(INC, events, 'Acme 9', opts),
     );
     expect(buildPostmortem(INC, events, 'Acme 9', opts).rootCause?.statement).toBe('h');
+  });
+});
+
+/**
+ * 2026-09-28 room-trust fixes: a room that admitted findings but no hypothesis
+ * used to produce a record reading "no root cause" and nothing else, with the
+ * admitted finding only visible far down in Main context. The record now names
+ * the admitted non-hypothesis claims as `establishedFindings`, and the summary
+ * leads with them.
+ */
+describe('established findings: admitted non-hypothesis claims', () => {
+  const iso = (seq: number) => new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString();
+  const closed = (seq: number): ScribeEvent => ev('status.changed', { status: 'resolved' }, seq);
+  const ADMIN = { humanActorId: 'u-admin', agentInstanceId: '', displayName: 'Ari Admin', kind: 'member' as const };
+  const LEE = { humanActorId: 'u-lee', agentInstanceId: '', displayName: 'Lee Oncall', kind: 'member' as const };
+  const stage = (
+    seq: number,
+    statement: string,
+    claimClass: 'observation' | 'correlation' | 'causal' | 'directive' = 'observation',
+    actor: typeof BOT | typeof DANA = BOT,
+  ): ScribeEvent => {
+    const b = stagedEvent({ claimClass, statement, provenance: [], actor }, iso(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+  const corroborate = (claimSeq: number, seq: number, actor: typeof DANA | typeof BOT): ScribeEvent => {
+    const b = positionEvent({ claimSeq, position: 'corroborate', actor }, iso(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+  const admit = (
+    claimSeq: number,
+    seq: number,
+    trigger: 'bar-met' | 'human-override' = 'bar-met',
+    actor: typeof DANA = DANA,
+  ): ScribeEvent => {
+    const b = admittedEvent(
+      { claimSeq, trigger, actor, ...(trigger === 'human-override' ? { reason: 'confirmed on the dashboard' } : {}) },
+      iso(seq),
+    );
+    return { seq, type: b.type, payload: b.payload };
+  };
+
+  it('findings only (closed): names the finding, and the summary leads with it', () => {
+    const d = buildPostmortem(INC, [
+      stage(10, 'origin p99 latency tripled at 09:58'),
+      corroborate(10, 11, DANA),
+      admit(10, 12),
+      closed(13),
+    ]);
+    expect(d.rootCauseEstablished).toBe(false);
+    expect('rootCause' in d).toBe(false);
+    expect(d.establishedFindings).toEqual([
+      {
+        seq: 10,
+        statement: 'origin p99 latency tripled at 09:58',
+        claimClass: 'observation',
+        // 2026-09-28 readable record: the diagnosis agent is named as the room
+        // knows it, not by the display name its claims were staged under.
+        by: 'Beacon',
+        admittedBy: ['Dana Ops'],
+        at: iso(12),
+      },
+    ]);
+    expect(d.summary.startsWith(NO_ROOT_CAUSE_SENTENCE.closed)).toBe(true);
+    expect(d.summary).toContain(
+      `${NO_ROOT_CAUSE_SENTENCE.closed} One finding was established: "origin p99 latency tripled at 09:58".`,
+    );
+    expect(d.summary).not.toBe('No incident activity recorded yet.');
+    expect(d.summary).not.toContain('leading hypothesis');
+  });
+
+  it('an admin override names the admin as the one who admitted it', () => {
+    const d = buildPostmortem(INC, [stage(10, 'cache hit ratio fell to 12%'), admit(10, 11, 'human-override', ADMIN)]);
+    expect(d.establishedFindings).toHaveLength(1);
+    expect(d.establishedFindings[0].admittedBy).toEqual(['Ari Admin']);
+    expect(d.establishedFindings[0].at).toBe(iso(11));
+  });
+
+  it('never counts the author as their own corroborator, and lists distinct corroborators once', () => {
+    const d = buildPostmortem(INC, [
+      stage(10, 'deploy 4812 went out at 09:55', 'correlation', DANA),
+      corroborate(10, 11, DANA), // the author: recorded, never counted
+      corroborate(10, 12, LEE),
+      corroborate(10, 13, BOT),
+      admit(10, 14),
+    ]);
+    expect(d.establishedFindings[0]).toMatchObject({
+      by: 'Dana Ops',
+      claimClass: 'correlation',
+      admittedBy: ['Lee Oncall', 'Beacon'],
+    });
+  });
+
+  it("never names a person author's own agent as a corroborator (2026-09-29)", () => {
+    const danasAgent = { humanActorId: DANA.humanActorId, agentInstanceId: 'edge-dana-1', displayName: 'Claude Code', kind: 'agent' as const };
+    const d = buildPostmortem(INC, [
+      stage(10, 'deploy 4812 went out at 09:55', 'correlation', DANA),
+      corroborate(10, 11, danasAgent), // her own agent: on her side, never counted
+      corroborate(10, 12, LEE),
+      admit(10, 13),
+    ]);
+    expect(d.establishedFindings[0]).toMatchObject({ by: 'Dana Ops', admittedBy: ['Lee Oncall'] });
+  });
+
+  it('excludes staged, withdrawn, quarantined and hypothesis claims', () => {
+    const flag = flaggedEvent({ targetSeq: 30, targetKind: 'finding', reason: 'wrong region', actor: DANA }, 't');
+    const quarantine = quarantinedEvent(
+      { targetSeq: 30, trigger: 'tally', rejectionReason: 'wrong region', actor: DANA },
+      't',
+    );
+    const withdrawn = withdrawnEvent({ claimSeq: 40, actor: BOT }, 't');
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'the rollback regressed the origin', confidence: 0.7 }, 1),
+      ...admitHypothesis(1, 5, 6), // admitted, but it is a hypothesis: the headline, not a finding
+      stage(20, 'still waiting for a corroborator'),
+      stage(30, 'admitted then removed'),
+      admit(30, 31),
+      { seq: 32, type: flag.type, payload: flag.payload },
+      { seq: 33, type: quarantine.type, payload: quarantine.payload },
+      stage(40, 'retracted by its author'),
+      { seq: 41, type: withdrawn.type, payload: withdrawn.payload },
+      stage(50, 'the one that stands'),
+      admit(50, 51),
+    ]);
+    expect(d.rootCause?.statement).toBe('the rollback regressed the origin');
+    expect(d.establishedFindings.map((f) => f.seq)).toEqual([50]);
+    // with a root cause, the summary keeps its headline and adds no findings sentence
+    expect(d.summary).toContain('Likely root cause: the rollback regressed the origin');
+    expect(d.summary).not.toContain('finding was established');
+  });
+
+  it('several findings: counted, the earliest named, a long statement shortened', () => {
+    const long = `${'x'.repeat(200)}.`;
+    const d = buildPostmortem(INC, [
+      stage(12, 'second, admitted later'),
+      stage(10, long),
+      admit(12, 13),
+      admit(10, 14),
+    ]);
+    expect(d.establishedFindings.map((f) => f.seq)).toEqual([10, 12]);
+    expect(d.summary.startsWith(NO_ROOT_CAUSE_SENTENCE.open)).toBe(true);
+    expect(d.summary).toContain(`2 findings were established, starting with "${'x'.repeat(SUMMARY_FINDING_MAX_CHARS - 1)}…".`);
+    expect(d.summary).not.toContain('x'.repeat(SUMMARY_FINDING_MAX_CHARS));
+    expect(establishedFindingsSentence([])).toBe('');
+  });
+
+  it('with an unadmitted hypothesis too: the finding comes first, then the leading hypothesis', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'never accepted', confidence: 0.9 }, 1),
+      proposeHypothesis(1, 5),
+      stage(10, 'error rate crossed 4%'),
+      admit(10, 11),
+      closed(12),
+    ]);
+    expect(d.rootCauseEstablished).toBe(false);
+    const findingAt = d.summary.indexOf('One finding was established: "error rate crossed 4%".');
+    const leadingAt = d.summary.indexOf('The leading hypothesis, "never accepted"');
+    expect(findingAt).toBeGreaterThan(0);
+    expect(leadingAt).toBeGreaterThan(findingAt);
+  });
+
+  it('neither a hypothesis nor a finding admitted: empty list, and the summary is unchanged', () => {
+    const d = buildPostmortem(INC, [stage(10, 'nobody vouched for this'), closed(11)]);
+    expect(d.establishedFindings).toEqual([]);
+    expect(d.summary).not.toContain('finding');
+    expect(buildPostmortem(INC, []).establishedFindings).toEqual([]);
+  });
+
+  it('gate off: every non-hypothesis claim passed through, with nobody named as admitting it', () => {
+    const d = buildPostmortem(INC, [stage(10, 'passes straight through')], undefined, {
+      admission: { gateEnabled: false },
+    });
+    expect(d.establishedFindings).toEqual([
+      expect.objectContaining({ seq: 10, admittedBy: [], at: iso(10) }),
+    ]);
   });
 });
 
@@ -1379,6 +1558,287 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     expect(entry?.actor).toBe('Dana Ops');
   });
 
+  // ── 2026-09-28: every suggestion can be recorded as applied ─────────────
+  describe("suggestions applied outside Landfall, Beacon's and any agent's", () => {
+    const agentSuggestion = (seq: number, description = 'drain the connection pool') =>
+      ev(
+        'edge.action.proposed',
+        { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code', kind: 'member', description },
+        seq,
+      );
+    const applied = (seq: number, payload: Record<string, unknown>, actorId = 'u-dana'): ScribeEvent => ({
+      ...ev('remediation.applied-externally', { displayName: 'Dana Ops', ...payload }, seq),
+      actorId,
+    });
+
+    it("an agent's suggestion is a ledger row, and a record naming only its seq applies it", () => {
+      const d = buildPostmortem(INC, [
+        agentSuggestion(3),
+        applied(5, { sourceSeq: 3, action: 'drained it with kubectl', note: 'pool recovered in a minute' }),
+      ]);
+      expect(d.remediations).toHaveLength(1);
+      expect(d.remediations[0]).toMatchObject({
+        remediationId: 'agent-suggestion-3',
+        description: 'drain the connection pool',
+        status: 'applied-externally',
+        sourceSeq: 3,
+        origin: 'agent',
+        suggestedBy: 'Ravi IC',
+        suggestedByAgentLabel: 'Claude Code',
+        suggestedByActorId: 'u-ravi',
+        suggestedAt: ev('x', {}, 3).occurredAt,
+        appliedBy: 'Dana Ops',
+        appliedByActorId: 'u-dana',
+        appliedAt: ev('x', {}, 5).occurredAt,
+        appliedAction: 'drained it with kubectl',
+        appliedNote: 'pool recovered in a minute',
+      });
+      // Readable record: who, what happened, and the suggestion's own words.
+      const entry = d.timeline.find((t) => t.kind === 'remediation-applied-externally');
+      expect(entry).toMatchObject({
+        seq: 5,
+        actor: 'Dana Ops',
+        actorName: 'Dana Ops',
+        description: 'recorded a suggestion as applied outside Landfall',
+        text: 'drain the connection pool (drained it with kubectl; pool recovered in a minute)',
+      });
+      // The suggestion itself stays on the timeline under the agent's owner, in suggest-only words.
+      const suggested = d.timeline.find((t) => t.kind === 'edge-action.proposed');
+      expect(suggested).toMatchObject({
+        actor: 'u-ravi',
+        actorName: 'Ravi IC',
+        agentLabel: 'Claude Code',
+        actorKind: 'member',
+        description: 'suggested a fix',
+        text: 'drain the connection pool',
+      });
+      // 2026-09-28 (merge review): the ledger names the suggestion the way
+      // its timeline row does, never "Ravi IC's agent" beside
+      // "Ravi IC (Claude Code) suggested a fix".
+      const ledgerWho = actorLine({ actorName: d.remediations[0].suggestedBy, agentLabel: d.remediations[0].suggestedByAgentLabel });
+      expect(ledgerWho).toBe('Ravi IC (Claude Code)');
+      expect(ledgerWho).toBe(actorLine(suggested));
+    });
+
+    it("a record of Beacon's suggestion that names only its seq still lands on its row", () => {
+      const d = buildPostmortem(INC, [
+        ev(
+          'remediation.proposed',
+          { remediationId: 'rem-f', description: 'roll back origin', track: 'fast-stabilization', agentInstanceId: 'diagnosis-agent' },
+          2,
+        ),
+        applied(4, { sourceSeq: 2, action: 'rolled back from the deploy console' }),
+      ]);
+      expect(d.remediations).toEqual([
+        expect.objectContaining({
+          remediationId: 'rem-f',
+          status: 'applied-externally',
+          origin: 'beacon',
+          suggestedBy: 'Beacon',
+          appliedBy: 'Dana Ops',
+          appliedAction: 'rolled back from the deploy console',
+        }),
+      ]);
+      expect(d.timeline.find((t) => t.kind === 'remediation-suggested')).toMatchObject({
+        seq: 2,
+        actor: 'Beacon',
+        actorName: 'Beacon',
+        actorKind: 'agent',
+        description: 'suggested a fix',
+        text: 'roll back origin',
+      });
+    });
+
+    it('names who suggested it: a member by name, a workflow step as one', () => {
+      const d = buildPostmortem(INC, [
+        agentSuggestion(1, 'look at the pool'), // teaches the fold u-ravi's name
+        ev('remediation.proposed', { remediationId: 'rem-m', description: 'page the DBA', humanActorId: 'u-ravi' }, 2),
+        ev('remediation.proposed', { remediationId: 'rem-w', description: 'restart workers', origin: 'workflow' }, 3),
+      ]);
+      const byId = Object.fromEntries(d.remediations.map((r) => [r.remediationId, r]));
+      expect(byId['rem-m']).toMatchObject({ origin: 'member', suggestedBy: 'Ravi IC', suggestedByActorId: 'u-ravi' });
+      expect(byId['rem-w']).toMatchObject({ origin: 'workflow', suggestedBy: 'A workflow step' });
+      expect(d.timeline.find((t) => t.seq === 2)).toMatchObject({ actor: 'Ravi IC', actorName: 'Ravi IC', text: 'page the DBA' });
+      expect(d.timeline.find((t) => t.seq === 3)).toMatchObject({ actorName: 'A workflow step', description: 'suggested a fix' });
+    });
+
+    it('the first record for a suggestion wins, the same way the war room folds it', () => {
+      const d = buildPostmortem(INC, [
+        agentSuggestion(3),
+        applied(5, { sourceSeq: 3, action: 'drained it' }),
+        applied(6, { sourceSeq: 3, action: 'drained it again' }, 'u-other'),
+      ]);
+      expect(d.remediations[0]).toMatchObject({ appliedAction: 'drained it', appliedByActorId: 'u-dana' });
+      // Both records are real events, so both stay on the timeline, as in the chat.
+      expect(d.timeline.filter((t) => t.kind === 'remediation-applied-externally').map((t) => t.seq)).toEqual([5, 6]);
+    });
+
+    it('a record naming no known suggestion adds no row, but stays on the timeline', () => {
+      const d = buildPostmortem(INC, [agentSuggestion(3), applied(5, { sourceSeq: 99, action: 'x' })]);
+      expect(d.remediations.map((r) => r.status)).toEqual(['proposed']);
+      // No suggestion's words to name: what was done, alone.
+      expect(d.timeline.find((t) => t.kind === 'remediation-applied-externally')).toMatchObject({
+        description: 'recorded a suggestion as applied outside Landfall',
+        text: 'x',
+      });
+    });
+
+    // Beacon keeps ONE remediationId per lane for the whole incident; a
+    // re-proposal only bumps the version. The record must stay with the
+    // version it names.
+    const lane = (seq: number, description: string, version: string): ScribeEvent =>
+      ev(
+        'remediation.proposed',
+        { remediationId: 'rem-fast', version, track: 'fast-stabilization', kind: 'action', description, agentInstanceId: 'diagnosis-agent' },
+        seq,
+      );
+
+    it('a record naming a version Beacon has since replaced stays with that version (an older timeline)', () => {
+      const d = buildPostmortem(INC, [
+        lane(10, 'Roll the origin back', 'v1'),
+        lane(20, 'Scale the affected service out', 'v2'),
+        applied(30, { sourceSeq: 10, remediationId: 'rem-fast', action: 'rolled back from CI' }),
+      ]);
+      // The timeline names the suggestion the record is about, not the lane's current one.
+      expect(d.timeline.find((t) => t.kind === 'remediation-applied-externally')?.text).toBe(
+        'Roll the origin back (rolled back from CI)',
+      );
+      // The current version is still only suggested; the applied one is its own row, just before it.
+      expect(d.remediations.map((r) => [r.sourceSeq, r.description, r.status])).toEqual([
+        [10, 'Roll the origin back', 'applied-externally'],
+        [20, 'Scale the affected service out', 'proposed'],
+      ]);
+      expect(d.remediations[0]).toMatchObject({ suggestedBy: 'Beacon', appliedBy: 'Dana Ops', appliedAction: 'rolled back from CI' });
+      expect(d.remediations[1].appliedAction).toBeUndefined();
+    });
+
+    it('then recording the current version records it too, on the ledger and the timeline', () => {
+      const d = buildPostmortem(INC, [
+        lane(10, 'Roll the origin back', 'v1'),
+        lane(20, 'Scale the affected service out', 'v2'),
+        applied(30, { sourceSeq: 10, remediationId: 'rem-fast', action: 'rolled back from CI' }),
+        applied(40, { sourceSeq: 20, remediationId: 'rem-fast', action: 'scaled to 6' }, 'u-ravi'),
+      ]);
+      expect(d.remediations.map((r) => [r.sourceSeq, r.status, r.appliedAction])).toEqual([
+        [10, 'applied-externally', 'rolled back from CI'],
+        [20, 'applied-externally', 'scaled to 6'],
+      ]);
+      expect(d.timeline.filter((t) => t.kind === 'remediation-applied-externally').map((t) => t.text)).toEqual([
+        'Roll the origin back (rolled back from CI)',
+        'Scale the affected service out (scaled to 6)',
+      ]);
+      expect(d.summary).toContain('2 fixes were suggested; all were recorded as applied outside Landfall.');
+    });
+
+    it('a re-proposal after a version was recorded as applied keeps the applied one in the record', () => {
+      const d = buildPostmortem(INC, [
+        lane(10, 'Roll the origin back', 'v1'),
+        applied(15, { sourceSeq: 10, action: 'rolled back from CI' }),
+        lane(20, 'Scale the affected service out', 'v2'),
+      ]);
+      expect(d.remediations.map((r) => [r.sourceSeq, r.description, r.status])).toEqual([
+        [10, 'Roll the origin back', 'applied-externally'],
+        [20, 'Scale the affected service out', 'proposed'],
+      ]);
+      expect(d.remediations[1]).not.toHaveProperty('appliedBy');
+      expect(d.summary).toContain('2 fixes were suggested; 1 was recorded as applied outside Landfall.');
+    });
+
+    it('an empty Beacon lane suggested nothing, so it is not a row', () => {
+      const d = buildPostmortem(INC, [
+        ev(
+          'remediation.proposed',
+          {
+            remediationId: 'rem-n',
+            track: 'production-mitigation',
+            kind: 'none',
+            insufficientEvidence: true,
+            description: 'Root cause undetermined',
+            dryRunPreview: '(no action)',
+          },
+          1,
+        ),
+      ]);
+      expect(d.remediations).toHaveLength(0);
+    });
+
+    it('the summary counts suggestions and what was recorded as applied, never executions', () => {
+      const d = buildPostmortem(INC, [
+        agentSuggestion(3),
+        ev('remediation.proposed', { remediationId: 'rem-f', description: 'roll back origin' }, 4),
+        applied(5, { sourceSeq: 3, action: 'drained it' }),
+      ]);
+      expect(d.summary).toContain('2 fixes were suggested; 1 was recorded as applied outside Landfall.');
+      expect(d.summary).not.toMatch(/executed|approved/);
+    });
+
+    it('remediationSentence covers none, all and older records', () => {
+      const r = (status: string) => ({ remediationId: status, status });
+      expect(remediationSentence([r('proposed')])).toBe('One fix was suggested; none was recorded as applied yet.');
+      expect(remediationSentence([r('applied-externally')])).toBe('One fix was suggested; it was recorded as applied outside Landfall.');
+      expect(remediationSentence([r('applied-externally'), r('applied-externally')])).toBe(
+        '2 fixes were suggested; all were recorded as applied outside Landfall.',
+      );
+      expect(remediationSentence([r('executed'), r('failed')])).toBe('2 fixes were suggested. Older records: 1 executed, 1 failed.');
+    });
+
+    // Readable record, merged with the ledger: who suggested a fix and who
+    // recorded it are named by the same rules as the timeline's names.
+    it('never names a suggester or recorder by a raw id or a full email', () => {
+      const d = buildPostmortem(INC, [
+        // nothing on this timeline names u-ravi or u-lee
+        ev('edge.action.proposed', { humanActorId: 'u-ravi', agentInstanceId: 'r1', kind: 'member', description: 'drain the pool' }, 1),
+        ev('remediation.proposed', { remediationId: 'rem-m', description: 'page the DBA', humanActorId: 'u-lee' }, 2),
+        // the server stamps a human-only record with `displayName || email`
+        { ...ev('remediation.applied-externally', { sourceSeq: 1, displayName: 'dana@acme.com', action: 'drained it' }, 3), actorId: 'u-dana' },
+        // a record whose recorder nobody named
+        { ...ev('remediation.applied-externally', { sourceSeq: 2, action: 'paged them' }, 4), actorId: 'u-nobody' },
+      ]);
+      const byId = Object.fromEntries(d.remediations.map((r) => [r.remediationId, r]));
+      expect(byId['agent-suggestion-1']).toMatchObject({
+        suggestedBy: 'a teammate',
+        suggestedByActorId: 'u-ravi',
+        appliedBy: 'dana',
+        appliedByActorId: 'u-dana',
+      });
+      expect(byId['rem-m']).toMatchObject({ suggestedBy: 'a teammate', suggestedByActorId: 'u-lee', appliedByActorId: 'u-nobody' });
+      expect(byId['rem-m'].appliedBy).toBeUndefined();
+      const rows = d.timeline.filter((t) => t.kind === 'remediation-applied-externally');
+      expect(rows.map((t) => [t.actorName, t.text])).toEqual([
+        ['dana', 'drain the pool (drained it)'],
+        [undefined, 'page the DBA (paged them)'],
+      ]);
+      const printed = JSON.stringify([
+        d.remediations.map((r) => [r.suggestedBy, r.appliedBy]),
+        d.timeline.map((t) => [t.actorName, t.description, t.text]),
+      ]);
+      expect(printed).not.toMatch(/u-ravi|u-lee|u-dana|u-nobody|@acme\.com/);
+    });
+
+    it("an agent's suggestion is named after the person the timeline names, whenever that name arrives", () => {
+      const d = buildPostmortem(INC, [
+        ev('edge.action.proposed', { humanActorId: 'u-ravi', agentInstanceId: 'r1', kind: 'member', description: 'drain the pool' }, 1),
+        ev('edge.participant.joined', { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', kind: 'member' }, 2),
+      ]);
+      expect(d.remediations[0].suggestedBy).toBe('Ravi IC');
+      expect(d.remediations[0].suggestedByAgentLabel).toBeUndefined();
+      expect(d.timeline.find((t) => t.kind === 'edge-action.proposed')?.actorName).toBe('Ravi IC');
+    });
+
+    it('names the suggestion a record is about even when the record arrives first', () => {
+      const events = [
+        ev('remediation.proposed', { remediationId: 'rem-f', description: 'roll back origin' }, 1),
+        { ...ev('remediation.applied-externally', { remediationId: 'rem-f', displayName: 'Dana Ops', note: 'via CI' }, 2), actorId: 'u-dana' },
+      ];
+      const forward = buildPostmortem(INC, events).timeline;
+      expect(buildPostmortem(INC, [...events].reverse()).timeline).toEqual(forward);
+      expect(forward.map((t) => [t.actorName, t.description, t.text])).toEqual([
+        ['Beacon', 'suggested a fix', 'roll back origin'],
+        ['Dana Ops', 'recorded a suggestion as applied outside Landfall', 'roll back origin (via CI)'],
+      ]);
+    });
+  });
+
   it('a provider repeat and recovery are timeline entries with the provider as actor (20260904-090804)', () => {
     const d = buildPostmortem(INC, [
       ev(
@@ -1417,9 +1877,18 @@ describe('US7 — the post-incident record (T176/T177/T178)', () => {
     const kinds = d.timeline.map((t) => t.kind);
     expect(kinds).toContain('alert-repeated');
     expect(kinds).toContain('alert-recovered');
+    // 2026-09-28 readable record: the provider by the name people know, the
+    // verb in the description, and the provider's own message as the text.
     expect(d.timeline.find((t) => t.kind === 'alert-recovered')).toMatchObject({
       actor: 'datadog',
-      text: 'datadog reported the alert recovered: p99 back under 2s',
+      actorName: 'Datadog',
+      description: 'reported the alert recovered',
+      text: 'p99 back under 2s',
+    });
+    expect(d.timeline.find((t) => t.kind === 'alert-repeated')).toMatchObject({
+      actorName: 'Datadog',
+      description: 'notified again',
+      text: 'p99 still above 2s',
     });
   });
 
@@ -1793,7 +2262,7 @@ describe('shared-context governance: mainContext section (T069, FR-026)', () => 
     expect(buildPostmortem(INC, withdrawnOnly).mainContext).toEqual({
       entries: [],
       withdrawnCount: 1,
-      note: 'No item entered the main context.',
+      note: 'No item entered the shared context.',
     });
   });
 
@@ -1841,5 +2310,104 @@ describe('shared-context governance: mainContext section (T069, FR-026)', () => 
     expect(buildPostmortem(INC, governed(), 'Acme 7', opts)).toEqual(
       buildPostmortem(INC, governed(), 'Acme 7', opts),
     );
+  });
+});
+
+/**
+ * research R15 / feature 20260921-101054-war-room-chat-context: a
+ * `chat.reaction {kind: 'pin'}` makes its target a postmortem row, mirroring
+ * the live Context-tab fold `libs/warroom-ui/src/governance/pinned.ts`
+ * already does — including that fold's own admission-gate leak fix
+ * (BLOCKING 2, 2026-09-21 review): a pinned `claim.staged` row that never
+ * cleared admission must never contribute its raw text to this record.
+ */
+describe('scribe postmortem draft: pinned rows (research R15)', () => {
+  function pin(targetSeq: number, seq: number, opts: { displayName?: string; remove?: boolean } = {}): ScribeEvent {
+    return {
+      seq,
+      type: 'chat.reaction',
+      occurredAt: new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString(),
+      actorId: 'u-dana',
+      payload: {
+        targetSeq,
+        kind: 'pin',
+        ...(opts.remove ? { remove: true } : {}),
+        ...(opts.displayName ? { displayName: opts.displayName } : {}),
+      },
+    };
+  }
+
+  const CHAT_MSG: ScribeEvent = {
+    seq: 30,
+    type: 'chat.message',
+    occurredAt: '2026-07-23T10:05:00Z',
+    payload: { text: 'origin pool exhausted, need eyes', displayName: 'Dana Ops' },
+  };
+
+  it('a pinned row appears in the record with its text, author, and who pinned it', () => {
+    const d = buildPostmortem(INC, [...populated(), CHAT_MSG, pin(30, 31, { displayName: 'Dana Ops' })]);
+    expect(d.pinned?.entries).toEqual([
+      expect.objectContaining({
+        targetSeq: 30,
+        text: 'origin pool exhausted, need eyes',
+        author: 'Dana Ops',
+        pinnedBy: 'Dana Ops',
+        gated: false,
+      }),
+    ]);
+  });
+
+  it('an un-pinned row (remove: true) does not appear', () => {
+    const events = [
+      ...populated(),
+      CHAT_MSG,
+      pin(30, 31, { displayName: 'Dana Ops' }),
+      pin(30, 32, { remove: true }),
+    ];
+    expect(buildPostmortem(INC, events).pinned).toBeUndefined();
+  });
+
+  it('an un-admitted staged claim never contributes its raw text — the gate holds here too', () => {
+    const staged = stagedEvent(
+      { claimClass: 'causal', statement: 'a claim nobody ever admitted', actor: DANA },
+      '2026-07-23T10:10:00Z',
+    );
+    const stagedEv: ScribeEvent = { seq: 40, type: staged.type, payload: staged.payload };
+    const d = buildPostmortem(INC, [...populated(), stagedEv, pin(40, 41, { displayName: 'Dana Ops' })]);
+    expect(d.pinned?.entries).toHaveLength(1);
+    const entry = d.pinned!.entries[0];
+    expect(entry.gated).toBe(true);
+    expect(entry.text).toBe(PINNED_GATED_TEXT);
+    expect(entry.text).not.toContain('a claim nobody ever admitted');
+    expect(entry.author).toBeUndefined();
+    // The pinned section itself never carries the raw statement — unlike the
+    // segregated, clearly-labeled `consideredNotAdmitted`/`mainContext`
+    // appendices, which show unadmitted claim content ON PURPOSE (that is
+    // their whole point) but are never mistaken for a finding.
+    expect(JSON.stringify(d.pinned)).not.toContain('a claim nobody ever admitted');
+  });
+
+  it('a pinned claim that WAS admitted shows its text — the gate only withholds the un-admitted', () => {
+    const staged = stagedEvent(
+      { claimClass: 'causal', statement: 'origin regression confirmed', actor: DANA },
+      '2026-07-23T10:10:00Z',
+    );
+    const stagedEv: ScribeEvent = { seq: 50, type: staged.type, payload: staged.payload };
+    const admitted = admittedEvent({ claimSeq: 50, trigger: 'bar-met', actor: DANA }, '2026-07-23T10:11:00Z');
+    const admittedEv: ScribeEvent = { seq: 51, type: admitted.type, payload: admitted.payload };
+    const d = buildPostmortem(INC, [
+      ...populated(),
+      stagedEv,
+      admittedEv,
+      pin(50, 52, { displayName: 'Dana Ops' }),
+    ]);
+    const entry = d.pinned!.entries[0];
+    expect(entry.gated).toBe(false);
+    expect(entry.text).toBe('origin regression confirmed');
+    expect(entry.author).toBe('Dana Ops');
+  });
+
+  it('no pins at all renders no section', () => {
+    expect(buildPostmortem(INC, populated()).pinned).toBeUndefined();
   });
 });

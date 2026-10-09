@@ -37,6 +37,10 @@ import { resolveContextDriver } from './resolve-context-driver';
 import { CONTEXT_DRIVER } from './context-driver.token';
 import { EdgeStagingService } from './edge-staging.service';
 import { ContextPullService } from './context-pull.service';
+// specs/20260921-101054-war-room-chat-context (FR-025, R9): RoomStateService
+// passes the org's current instructions document into the frame. The module
+// depends on Audit/Prisma/Config only, so it adds no edge to the cycle above.
+import { InstructionsModule } from '../instructions/instructions.module';
 
 @Module({
   // `forwardRef` on TriggersModule: EdgeModule → TriggersModule closes a
@@ -51,6 +55,7 @@ import { ContextPullService } from './context-pull.service';
     forwardRef(() => TriggersModule),
     AuditModule,
     SignalsProxyGrantModule,
+    InstructionsModule,
   ],
   controllers: [
     EdgeController,

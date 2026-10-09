@@ -127,6 +127,19 @@ export function recordingObjectKey(
   return `tenants/${safe(tenantId)}/incidents/${safe(incidentId)}/recordings/${safe(recordingId)}/${paddedSeq}${dot}`;
 }
 
+/**
+ * The object-store key for an Egress-produced recording (2026-09-19, specs/
+ * 20260919-voice-passive-presence) — one mixed file for the whole recording,
+ * unlike `recordingObjectKey`'s per-chunk keys. Same sanitization, same
+ * tenant/incident-prefixed shape, so both live under the one existing bucket
+ * with no new isolation boundary to reason about.
+ */
+export function recordingOutputKey(tenantId: string, incidentId: string, recordingId: string, ext: string): string {
+  const safe = (s: string) => String(s).replace(/[^A-Za-z0-9_-]/g, '_');
+  const dot = ext.startsWith('.') ? ext : `.${ext}`;
+  return `tenants/${safe(tenantId)}/incidents/${safe(incidentId)}/recordings/${safe(recordingId)}/mixdown${dot}`;
+}
+
 /** Platform-wide retention defaults/ceiling (data-model §6). */
 export const RETENTION_DEFAULTS: { defaultDays: number; maxDays: number; minDays: number } = {
   defaultDays: 30,

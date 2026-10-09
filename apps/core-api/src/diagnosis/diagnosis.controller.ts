@@ -1,7 +1,10 @@
-import { ConflictException, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { DiagnoseBodySchema, type DiagnoseBody } from '@landfall/contracts';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { presenceFromTimeline } from '../oncall/oncall-presence';
+import { isGuidedDemoMarker } from '../incidents/incident-events';
 import { DiagnosisLauncher } from './diagnosis-launcher';
 import { IncidentsService } from '../incidents/incidents.service';
 
@@ -14,9 +17,21 @@ export class DiagnosisController {
     private readonly incidents: IncidentsService,
   ) {}
 
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-027, contracts/http.md):
+   * the body is optional — `{ focus?: string }` (≤ 500), a person's suspicion
+   * line the run records as `focus`/`focusedBy` on `agent.run.started` and
+   * hands the investigator as untrusted DATA. An empty body (every
+   * pre-existing caller) behaves exactly as before.
+   */
   @Post('diagnose')
   @HttpCode(202)
-  async diagnose(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+  async diagnose(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Req() req: SessionRequest,
+    @Body(new ZodValidationPipe(DiagnoseBodySchema)) body: DiagnoseBody = {},
+  ) {
     await this.guardDemoGate(slug, incidentId);
     // 112-diagnosis-run-scope-fix (US3): "is a run already active" used to
     // be guarded HERE, as a read-then-decide check before calling
@@ -35,7 +50,7 @@ export class DiagnosisController {
     // DIAGNOSIS_EXECUTION=queue sends the run to the background worker. In
     // queue mode the atomic claim happens at execution time in the worker;
     // inline mode keeps the 409-on-active behavior byte-identical.
-    return this.launcher.launch(slug, incidentId, req.user!.sub);
+    return this.launcher.launch(slug, incidentId, req.user!.sub, undefined, body?.focus ? { focus: body.focus } : {});
   }
 
   /**
@@ -62,7 +77,11 @@ export class DiagnosisController {
    */
   private async guardDemoGate(slug: string, incidentId: string): Promise<void> {
     const timeline = await this.incidents.getTimeline(slug, incidentId);
-    if (!timeline.some((e) => e.type === 'demo.marked')) return;
+    // The GUIDED demo only (specs/20261002-124029-practice-rooms). A Demo sandbox
+    // room carries the same `demo.marked` type with a `practice` run on it; it has
+    // no wizard and no dual-connection gate, and its "Start investigation" button
+    // works like any room's.
+    if (!timeline.some(isGuidedDemoMarker)) return;
 
     const { state } = await this.incidents.getState(slug, incidentId);
     if (state?.status === 'archived') return;

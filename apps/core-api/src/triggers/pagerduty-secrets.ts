@@ -27,6 +27,7 @@ import {
   CREDENTIAL_CACHE_INVALIDATOR,
   type CredentialCacheInvalidator,
 } from '../integrations/credential-cache-invalidator.token';
+import { errorMessage } from '../common/error-message';
 
 /** How long a resolved secret set stays usable without re-reading it. */
 export const SECRET_CACHE_TTL_MS = 60_000;
@@ -121,14 +122,14 @@ export class PagerDutyWebhookSecrets {
           this.logger.warn(
             `could not resolve the PagerDuty webhook secret for tenant ${tenantId} connection ${
               connection.connectionId
-            }: ${error instanceof Error ? error.message : String(error)}`,
+            }: ${errorMessage(error)}`,
           );
         }
       }
     } catch (error) {
       this.logger.warn(
         `could not list PagerDuty connections for tenant ${tenantId}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       // Nothing could be enumerated, so nothing can be trusted. The empty result

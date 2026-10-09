@@ -16,7 +16,7 @@
 // `extractText` below), not a `void` fire-and-forget the way a full run is.
 import { Agent } from '@strands-agents/sdk';
 import { buildTools } from './tools.mjs';
-import { renderScope } from './runner.mjs';
+import { renderClock, renderScope } from './runner.mjs';
 
 export const DIRECTED_ANSWER_SYSTEM_PROMPT = `You are the Landfall Diagnosis Agent, answering ONE direct follow-up
 question from a team member in an already-open incident — you are NOT starting a fresh multi-phase investigation.
@@ -67,7 +67,7 @@ Be concise — this is a direct answer, not a full report.`;
  * @param {string} [knownSoFar]
  */
 export function buildDirectedPrompt(ctx, question, knownSoFar) {
-  const scopeLine = renderScope(ctx);
+  const scopeLine = `${renderClock(ctx)}${renderScope(ctx)}`;
   const knownLine = knownSoFar ? `What's already known so far: ${knownSoFar}\n` : '';
   return (
     `Incident ${ctx.incidentId} (${ctx.entityHint}) is open. ${knownLine}A team member just asked you directly:\n` +

@@ -45,6 +45,7 @@ import { SignInStateStore } from './sign-in-state.store';
 import { OrgSignInService, keycloakIssuerOf } from './org-signin.service';
 import { CliRefreshService } from './cli-refresh.service';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { errorMessage } from '../common/error-message';
 
 /**
  * The `providerId` written into the sign-in state for this branch. There is no
@@ -227,7 +228,7 @@ export class KeycloakAuthService {
       await this.auditRefusal(
         record.organizationId,
         'assertion_invalid',
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
       throw authenticationRefused();
     }

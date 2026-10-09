@@ -345,6 +345,15 @@ describe('20260906-204144-data-source-sdk, the two signal tools', () => {
     expect(body(res).error).toBe('not permitted: unknown-operation');
   });
 
+  it('a refusal that carries a detail (a source outside the room\'s attached sources) says it in words', async () => {
+    const r = reader();
+    const res = await dispatchTool('query_signals', { source: 'datadog', operation: 'queryMetrics' }, pinned(), r);
+    expect(res.isError).toBe(true);
+    expect(body(res).error).toBe(
+      'not permitted: outside-room-scope: datadog is not one of the sources attached to this room (Loki). get_signal_catalog lists only those.',
+    );
+  });
+
   it('an incident-scoped session cannot reach another incident\'s signals by naming it', async () => {
     const r = reader([acme42, acme43]);
     const res = await dispatchTool('get_signal_catalog', { incident: 'Acme 43' }, pinned(), r);
@@ -400,5 +409,215 @@ describe('feature 081 — the widened search alias (research D7)', () => {
     expect(body(off).error).toBe('unknown tool: search');
     expect(String(body(unknown).error)).toContain('unknown tool');
     expect(r.calls).toEqual([]);
+  });
+});
+
+// specs/20261002-second-brain-vault (contracts/vault.md section 4).
+describe('the second brain reads: brain_index, brain_search, brain_read, brain_recent_changes', () => {
+  it('brain_index needs no arguments and returns the overview: top-level pages, and each folder with its count and first pages', async () => {
+    const r = reader();
+    const res = await dispatchTool('brain_index', {}, scope(), r);
+    expect(res.isError).toBeUndefined();
+    expect(r.calls).toEqual(['brainIndex']);
+    const view = body(res);
+    expect(view.generatedAt).toBe('2026-10-02T16:00:00.000Z');
+    expect(view.top).toEqual([{ path: 'index.md', title: 'Index', kind: 'index', summary: 'Every page, one line each.' }]);
+    expect(view.folders).toEqual([{ folder: 'lessons', count: 1, more: 0, pages: [expect.objectContaining({ path: 'lessons/Cache stampede follows a cold deploy.md' })] }]);
+    expect(typeof view.next).toBe('string');
+    // ONE representation: the pages are not sent a second time as the text of index.md.
+    expect(view).not.toHaveProperty('index');
+    expect(view).not.toHaveProperty('pages');
+    // Every result says it is data, like every other capability's.
+    expect(Array.isArray(view.presentationRules)).toBe(true);
+  });
+
+  it('brain_index lists one folder a part at a time: folder, limit (default 50, 1 to 100) and offset', async () => {
+    const r = reader();
+    const res = await dispatchTool('brain_index', { folder: 'lessons' }, scope(), r);
+    expect(res.isError).toBeUndefined();
+    expect(body(res)).toMatchObject({ folder: 'lessons', count: 1, offset: 0, nextOffset: null, pages: [{ path: 'lessons/Cache stampede follows a cold deploy.md' }] });
+    await dispatchTool('brain_index', { folder: 'Lessons/', limit: 100, offset: 200 }, scope(), r);
+    await dispatchTool('brain_index', { folder: 'skills', limit: '5', offset: '10' }, scope(), r);
+    await dispatchTool('brain_index', { folder: 'resources', offset: 0 }, scope(), r);
+    // An explicit zero offset with no folder is still the overview.
+    await dispatchTool('brain_index', { offset: 0 }, scope(), r);
+    await dispatchTool('brain_index', undefined, scope(), r);
+    expect(r.calls).toEqual(['brainIndex:lessons:50:0', 'brainIndex:lessons:100:200', 'brainIndex:skills:5:10', 'brainIndex:resources:50:0', 'brainIndex', 'brainIndex']);
+  });
+
+  it('brain_index refuses a folder the vault does not have, a bad limit or offset, and paging with no folder, before the reader is touched', async () => {
+    const r = reader();
+    for (const folder of ['secrets', '../lessons', 'lessons/x', 7, true, '.obsidian']) {
+      const res = await dispatchTool('brain_index', { folder }, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: folder must be one of lessons, resources, incidents, improvements, notes, views, maps, skills');
+    }
+    for (const limit of [0, 101, 2.5, -1, 'many', true]) {
+      const res = await dispatchTool('brain_index', { folder: 'lessons', limit }, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: limit must be an integer between 1 and 100');
+    }
+    for (const offset of [-1, 1.5, 'next', true]) {
+      const res = await dispatchTool('brain_index', { folder: 'lessons', offset }, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: offset must be a whole number, zero or more');
+    }
+    for (const args of [{ limit: 10 }, { offset: 50 }, { limit: 10, offset: 50 }]) {
+      const res = await dispatchTool('brain_index', args, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: limit and offset list one folder, so pass folder with them');
+    }
+    expect(r.calls).toEqual([]);
+  });
+
+  it('brain_search dispatches a validated query, with the default limit of 8', async () => {
+    const r = reader();
+    const res = await dispatchTool('brain_search', { query: '  cache   stampede ' }, scope(), r);
+    expect(res.isError).toBeUndefined();
+    expect(r.calls).toEqual(['brainSearch:cache stampede:8']);
+    expect((body(res).results as Array<{ snippet: string }>)[0].snippet).toContain('hit rate');
+  });
+
+  it('brain_search honours a limit from 1 to 20, as a number or as digits', async () => {
+    const r = reader();
+    await dispatchTool('brain_search', { query: 'cache', limit: 20 }, scope(), r);
+    await dispatchTool('brain_search', { query: 'cache', limit: 1 }, scope(), r);
+    await dispatchTool('brain_search', { query: 'cache', limit: '5' }, scope(), r);
+    expect(r.calls).toEqual(['brainSearch:cache:20', 'brainSearch:cache:1', 'brainSearch:cache:5']);
+  });
+
+  it('brain_search refuses a bad query or limit with fixed text, before the reader is touched', async () => {
+    const r = reader();
+    for (const args of [{}, { query: '' }, { query: 'a' }, { query: 'x'.repeat(201) }, { query: 42 }]) {
+      const res = await dispatchTool('brain_search', args, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: query must be between 2 and 200 characters');
+    }
+    for (const limit of [0, 21, 2.5, -1, 'many', true]) {
+      const res = await dispatchTool('brain_search', { query: 'cache', limit }, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: limit must be an integer between 1 and 20');
+    }
+    expect(r.calls).toEqual([]);
+  });
+
+  it('brain_read returns the page as Markdown with its links', async () => {
+    const r = reader();
+    const res = await dispatchTool('brain_read', { path: 'lessons/Cache stampede follows a cold deploy.md' }, scope(), r);
+    expect(res.isError).toBeUndefined();
+    expect(r.calls).toEqual(['brainRead:lessons/Cache stampede follows a cold deploy.md']);
+    const view = body(res);
+    expect(view.path).toBe('lessons/Cache stampede follows a cold deploy.md');
+    expect(view.markdown).toContain('[[incidents/Acme 3 Checkout errors#^ev-8|Acme 3, finding 8]]');
+    expect(view.outgoing).toEqual([{ path: 'incidents/Acme 3 Checkout errors.md', title: 'Acme 3: Checkout errors' }]);
+    expect(view.backlinks).toEqual([{ path: 'index.md', title: 'Index' }]);
+    expect(view).toMatchObject({ offset: 0, truncated: false, nextOffset: null, outgoingTotal: 1, backlinksTotal: 1 });
+  });
+
+  it('brain_read reads a part of a page: offset (default 0) and maxChars (default 40000, 1000 to 80000)', async () => {
+    const r = reader();
+    const path = 'lessons/Cache stampede follows a cold deploy.md';
+    await dispatchTool('brain_read', { path, offset: 40_000 }, scope(), r);
+    await dispatchTool('brain_read', { path, maxChars: 1_000 }, scope(), r);
+    await dispatchTool('brain_read', { path, offset: '80000', maxChars: '80000' }, scope(), r);
+    // A link's fragment travels with the path: the reader takes it off.
+    await dispatchTool('brain_read', { path: 'lessons/Cache stampede follows a cold deploy#^ev-8' }, scope(), r);
+    expect(r.calls).toEqual([`brainRead:${path}:40000:40000`, `brainRead:${path}:0:1000`, `brainRead:${path}:80000:80000`, 'brainRead:lessons/Cache stampede follows a cold deploy#^ev-8']);
+    for (const maxChars of [0, 999, 80_001, 2.5, 'all', true]) {
+      const res = await dispatchTool('brain_read', { path, maxChars }, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: maxChars must be an integer between 1000 and 80000');
+    }
+    for (const offset of [-1, 0.5, 'end']) {
+      const res = await dispatchTool('brain_read', { path, offset }, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: offset must be a whole number, zero or more');
+    }
+    expect(r.calls).toHaveLength(4);
+  });
+
+  it('brain_read answers an unknown path with found: false and the nearest pages, not with an error', async () => {
+    const r = reader();
+    const res = await dispatchTool('brain_read', { path: 'lessons/No such lesson.md' }, scope(), r);
+    expect(res.isError).toBeUndefined();
+    expect(body(res)).toMatchObject({ found: false, nearest: [{ path: 'lessons/Cache stampede follows a cold deploy.md', title: 'Cache stampede follows a cold deploy' }] });
+  });
+
+  it('brain_read refuses a missing or traversal-shaped path with fixed text, before the reader is touched', async () => {
+    const r = reader();
+    for (const args of [{}, { path: '' }, { path: '   ' }, { path: '../etc/passwd' }, { path: 'lessons/../../x' }, { path: '/etc/passwd' }, { path: 'lessons\\x.md' }, { path: `lessons/${'x'.repeat(500)}` }, { path: 7 }]) {
+      const res = await dispatchTool('brain_read', args, scope(), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('invalid arguments: path must be a page path from brain_index or brain_search');
+    }
+    expect(r.calls).toEqual([]);
+  });
+
+  it('brain_recent_changes defaults to 20, accepts 1 to 50, and refuses anything else', async () => {
+    const r = reader();
+    const res = await dispatchTool('brain_recent_changes', {}, scope(), r);
+    expect(res.isError).toBeUndefined();
+    expect(body(res).changes).toEqual([{ date: '2026-09-27', action: 'refined', title: 'Cache stampede follows a cold deploy', path: 'lessons/Cache stampede follows a cold deploy.md' }]);
+    await dispatchTool('brain_recent_changes', { limit: 50 }, scope(), r);
+    await dispatchTool('brain_recent_changes', undefined, scope(), r);
+    expect(r.calls).toEqual(['brainRecentChanges:20', 'brainRecentChanges:50', 'brainRecentChanges:20']);
+    for (const limit of [0, 51, 1.5, 'all']) {
+      const refused = await dispatchTool('brain_recent_changes', { limit }, scope(), r);
+      expect(refused.isError).toBe(true);
+      expect(body(refused).error).toBe('invalid arguments: limit must be an integer between 1 and 50');
+    }
+    expect(r.calls).toHaveLength(3);
+  });
+
+  it('REFUSES all four for an incident-scoped grant, before the reader, like query_org_memory', async () => {
+    const pinned = scope({ incidentScope: { incidentId: 'incident-42' } });
+    for (const [name, args] of [
+      ['brain_index', {}],
+      ['brain_search', { query: 'cache' }],
+      ['brain_read', { path: 'index.md' }],
+      ['brain_recent_changes', {}],
+    ] as const) {
+      const r = reader();
+      const res = await dispatchTool(name, args, pinned, r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toBe('not permitted: this connection is scoped to one incident');
+      expect(r.calls).toEqual([]);
+    }
+  });
+
+  it('requires mcp:read like every read', async () => {
+    for (const [name, args] of [
+      ['brain_index', {}],
+      ['brain_search', { query: 'cache' }],
+      ['brain_read', { path: 'index.md' }],
+      ['brain_recent_changes', {}],
+    ] as const) {
+      const r = reader();
+      const res = await dispatchTool(name, args, scope({ scopes: [] }), r);
+      expect(res.isError).toBe(true);
+      expect(body(res).error).toContain('mcp:read');
+      expect(r.calls).toEqual([]);
+      // The ack scope alone does not open a read.
+      const ackOnly = await dispatchTool(name, args, scope({ scopes: ['mcp:ack'] }), r);
+      expect(ackOnly.isError).toBe(true);
+      expect(r.calls).toEqual([]);
+    }
+  });
+
+  it('never resolves an incident: no lookup is made for a brain read', async () => {
+    const r = reader([acme42, acme43]);
+    await dispatchTool('brain_index', {}, scope(), r);
+    await dispatchTool('brain_read', { path: 'index.md' }, scope(), r);
+    expect(r.calls).not.toContain('lookup');
+  });
+
+  it('does not repair a page that carries an internal id: the result is refused whole', async () => {
+    // The reader renders with ids omitted, so this cannot happen in a correct
+    // build. If it ever does, the existing rule stands: nothing is masked for
+    // the brain, the read fails.
+    const leaky = new SpyReader({
+      brainRead: async () => ({ path: 'index.md', title: 'Index', kind: 'index', markdown: 'landfall_id: 0199a0f0-0000-7000-8000-0000000000aa', offset: 0, totalChars: 49, truncated: false, nextOffset: null, next: null, outgoing: [], outgoingTotal: 0, backlinks: [], backlinksTotal: 0 }),
+    });
+    await expect(dispatchTool('brain_read', { path: 'index.md' }, scope(), leaky)).rejects.toThrow('redaction violation');
   });
 });

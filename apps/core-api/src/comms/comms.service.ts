@@ -2,7 +2,7 @@
 // incident state, and gates every outbound message (draft → HUMAN approval →
 // send-at-most-once) through a CommsAdapter — the only registered one is dry-run
 // simulation (no real external send). Inbound replies are read-only context.
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import {
@@ -31,13 +31,40 @@ import {
   type CommsAdapter,
   type CommsEvent,
   type EmailSendPort,
+  type EstablishedFindingInput,
   type IncidentStateInput,
   type OutboundAction,
 } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
+import { sanitizeDisplayName } from '@landfall/edge-consolidation';
+import { classifyClaims } from '@landfall/mcp-gateway';
+import { projectClaims, projectVetting, type VettingEvent } from '@landfall/vetting';
+import type { TimelineEvent } from '@landfall/contracts';
+import { AdmissionGateService } from '../vetting/admission-gate.service';
+import { toClaimLikes, verifiedSeqsOf } from '../org-memory/claim-mapping';
 import { MailTransport } from '../mail/mail-transport.port';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isSyntheticTimeline } from '../incidents/incident-events';
 import { IntegrationsService } from '../integrations/integrations.service';
+
+/**
+ * Where the Comms tab's status update goes when the page names no channel. The
+ * tab reads it back from `statusUpdate().delivery.channel`, so the page and the
+ * server agree on one channel instead of each hard-coding it.
+ */
+export const DEFAULT_STATUS_CHANNEL = '#incidents';
+
+/** Whether an approved message to `channel` would actually be delivered. */
+export interface CommsDelivery {
+  channel: string;
+  /** True only when the adapter `send()` would pick can actually reach its
+   * provider for this tenant (see `deliveryFor`). False otherwise: the message
+   * is recorded in the room and goes nowhere a stakeholder would see it. */
+  connected: boolean;
+}
+
+/** The provider follow-ups that say whether an alert is still firing. */
+const FOLLOW_UP_TYPES = new Set(['trigger.recovered', 'trigger.repeated']);
 
 interface DraftBody {
   channel: string;
@@ -80,6 +107,13 @@ export class CommsService {
     // @Global()-exported by MailModule, so this needs no CommsModule change
     // at all (research.md R8, revised).
     private readonly mailTransport: MailTransport,
+    // 2026-09-28 (comms copy): the draft quotes what the room has ADMITTED, so
+    // it reads the same effective gate the Context tab, the postmortem headline
+    // and the connector brief read. Provided directly in CommsModule (it needs
+    // only the two global modules), the IncidentsModule precedent. Optional so
+    // a unit harness that builds this service by hand keeps compiling; without
+    // it the draft falls back to the ENFORCING gate, the conservative reading.
+    @Optional() private readonly admissionGate?: AdmissionGateService,
   ) {
     const url = this.config.commsWebhookUrl;
     this.baseAdapters = url ? [new MockHttpCommsAdapter(url), new SimulationCommsAdapter()] : [new SimulationCommsAdapter()];
@@ -148,25 +182,145 @@ export class CommsService {
     return [...chatAdapters, pagerduty, opsgenie, ...this.baseAdapters];
   }
 
-  /** Projected stakeholder status-update draft (sends nothing). */
-  async statusUpdate(slug: string, incidentId: string, opts?: { impact?: string; nextUpdateMins?: number }) {
-    const state = await this.incidents.getState(slug, incidentId);
-    const inner = (state.state ?? {}) as { severity?: string | null; status?: string | null; entity?: string | null };
+  /**
+   * The Comms tab's read: the status-update draft (sends nothing) plus whether
+   * an approved message to the tab's channel would be delivered anywhere, so
+   * the page can say so BEFORE a person approves rather than after.
+   */
+  async statusUpdate(slug: string, incidentId: string, opts?: { impact?: string; nextUpdateMins?: number; channel?: string }) {
+    const channel = opts?.channel?.trim() || DEFAULT_STATUS_CHANNEL;
+    const [draft, delivery] = await Promise.all([this.buildStatusUpdateDraft(slug, incidentId, opts), this.deliveryFor(slug, channel, incidentId)]);
+    return { ...draft, delivery };
+  }
+
+  /**
+   * Whether this incident is a demo room (specs/20261002-124029-practice-rooms,
+   * FR-026): the first-run guided demo or a Demo sandbox run, marked by the server
+   * with `demo.marked { synthetic: true }` (a type no client can post). Nothing
+   * said in a demo room leaves the product: every send from one goes to the
+   * dry-run simulation adapter, whatever the organization has connected and
+   * whatever its egress switch says. Channel mirrors, Buzz posts and pages all
+   * egress through `send`, so this one gate covers them.
+   */
+  private async isDemoRoom(slug: string, incidentId: string): Promise<boolean> {
+    return isSyntheticTimeline(await this.events(slug, incidentId));
+  }
+
+  /**
+   * The status-update draft, built from the incident's real state (2026-09-28):
+   * its title and room id, its severity (absent, not "SEV-?", when unset), its
+   * status and lifecycle stage, whether its alert has since recovered, and the
+   * findings the room has established. "Established" is decided exactly as the
+   * connector brief decides it (`classifyClaims` over the claims projection
+   * under the tenant's effective gate, quarantined claims dropped), which
+   * establishes nothing claim-shaped while the gate is off or in shadow.
+   */
+  private async buildStatusUpdateDraft(slug: string, incidentId: string, opts?: { impact?: string; nextUpdateMins?: number }) {
+    const [state, timeline] = await Promise.all([this.incidents.getState(slug, incidentId), this.incidents.getTimeline(slug, incidentId)]);
+    const inner = (state.state ?? {}) as {
+      title?: string | null;
+      displayId?: string | null;
+      severity?: string | null;
+      status?: string | null;
+      stage?: string | null;
+      alertEntity?: { id?: string; label?: string } | null;
+    };
+    const lastFollowUp = [...timeline].reverse().find((e) => FOLLOW_UP_TYPES.has(e.type ?? ''));
     const input: IncidentStateInput = {
+      title: inner.title ?? undefined,
+      displayId: inner.displayId ?? undefined,
       severity: inner.severity ?? undefined,
       status: inner.status ?? undefined,
-      entity: inner.entity ?? undefined,
+      stage: inner.stage ?? undefined,
+      alertRecovered: lastFollowUp?.type === 'trigger.recovered',
+      entity: inner.alertEntity?.label ?? inner.alertEntity?.id ?? undefined,
+      findings: await this.establishedFindings(slug, timeline),
       impact: opts?.impact,
       nextUpdateMins: opts?.nextUpdateMins,
     };
     return buildStatusUpdate(input);
   }
 
+  /**
+   * The room's ESTABLISHED findings, oldest first: exactly what `classifyClaims`
+   * (the connector brief's and org memory's confidence rule) calls
+   * `established`, so the stakeholder draft can never be more confident than
+   * the brief a responder's agent reads.
+   *
+   * That rule is why the gate mode matters here. With the gate `off` or in
+   * `shadow`, `projectClaims` puts EVERY claim in `admittedSeqs` as a
+   * pass-through (libs/vetting `ClaimsProjection`), so reading that set
+   * directly would quote an agent's unreviewed guess as the cause. The
+   * classifier's gate-off branch makes nothing claim-shaped established, and
+   * so the draft says "investigating" with no cause until the room turns the
+   * gate on and admits something. Disabling the check makes the draft more
+   * cautious, never less.
+   */
+  private async establishedFindings(slug: string, timeline: readonly TimelineEvent[]): Promise<EstablishedFindingInput[]> {
+    const events: VettingEvent[] = timeline.map((e) => ({
+      seq: e.seq,
+      type: e.type ?? '',
+      actorType: (e.actorType as 'human' | 'system' | undefined) ?? undefined,
+      actorId: e.actorId ?? undefined,
+      occurredAt: e.occurredAt ?? undefined,
+      payload: (e.payload ?? {}) as Record<string, unknown>,
+    }));
+    const gate = this.admissionGate ? await this.admissionGate.effectiveGate(slug).catch(() => null) : null;
+    // No gate read (no service, or the read failed) ⇒ ENFORCING: quote only
+    // what was explicitly admitted. A gate that WAS read and is off or shadow
+    // is taken at its word, and the classifier then establishes nothing.
+    const gateEnabled = gate ? gate.gateEnabled : true;
+    const claims = projectClaims(events, {
+      ...(gate?.policy ? { policy: gate.policy } : {}),
+      gateEnabled,
+      ...(gate?.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+    });
+    const established = classifyClaims(toClaimLikes(claims.claims), {
+      gateEnabled,
+      admittedSeqs: new Set(claims.admittedSeqs),
+      quarantinedSeqs: new Set(projectVetting(events).quarantinedSeqs),
+      verifiedSeqs: verifiedSeqsOf(events),
+    }).filter((c) => c.confidence === 'established');
+    return established.map((c) => ({ statement: c.statement, claimClass: c.claimClass }));
+  }
+
+  /**
+   * Would an approved message to `channel` reach anyone? First the same
+   * adapter selection `send()` makes, then whether THAT adapter's provider is
+   * usable for this tenant. Selection alone is not enough: every chat adapter
+   * is registered once ANY chat provider is connected, and the paging
+   * adapters always are, so an org with only Teams would see a `#channel`
+   * picked by the Slack adapter that then fails "slack not configured".
+   *
+   * Connected only when:
+   *   - a provider adapter is picked and `commsProviderReady` says the tenant
+   *     can send through it (egress or write flag, exactly one connection);
+   *   - email is picked and mail goes out over SMTP (the in-memory transport
+   *     delivers nothing);
+   * and never for the dry-run simulation adapter or the local test webhook
+   * (`COMMS_WEBHOOK_URL`, dev and CI only), which reach no stakeholder. A
+   * lookup failure reads as not connected: the page must never promise a
+   * delivery it cannot vouch for.
+   */
+  async deliveryFor(slug: string, channel: string, incidentId?: string): Promise<CommsDelivery> {
+    try {
+      // A demo room delivers nowhere, and the page says so before anyone approves.
+      if (incidentId && (await this.isDemoRoom(slug, incidentId))) return { channel, connected: false };
+      const adapter = selectAdapter(await this.adaptersFor(slug), channel);
+      if (!adapter || adapter.id === 'simulation' || adapter.id === 'mock-http') return { channel, connected: false };
+      if (adapter.id === 'email') return { channel, connected: this.mailTransport.name === 'smtp' };
+      return { channel, connected: await this.integrations.commsProviderReady(slug, adapter.id) };
+    } catch {
+      return { channel, connected: false };
+    }
+  }
+
   async draft(slug: string, incidentId: string, author: string, b: DraftBody, extra?: Record<string, unknown>) {
     if (isPagingChannel(b.channel)) {
       await this.assertPagingDraftAllowed(slug, incidentId, b);
     }
-    const body = b.body ?? (b.milestone ? buildMilestoneMessage(b.milestone, b.detail ?? '') : (await this.statusUpdate(slug, incidentId, { impact: b.impact, nextUpdateMins: b.nextUpdateMins })).text);
+    const body = b.body ?? (b.milestone ? buildMilestoneMessage(b.milestone, b.detail ?? '') : (await this.buildStatusUpdateDraft(slug, incidentId, { impact: b.impact, nextUpdateMins: b.nextUpdateMins })).text);
     const messageId = `msg-${randomUUID()}`;
     const ev = draftedEvent(messageId, b.channel, body, b.kind ?? (b.milestone ? 'milestone' : 'status-update'), new Date().toISOString(), b.actions ?? []);
     // feature 028: paging/mirror drafts carry extra payload fields (idempotencyKey,
@@ -256,16 +410,37 @@ export class CommsService {
     if (opts?.viaStandingApproval && isPagingChannel(m.channel)) {
       throw new ForbiddenException('a standing/auto approval cannot authorize a PagerDuty/Opsgenie write; a human must approve this message directly');
     }
-    const ev = approvedEvent(messageId, version || m.version, author, new Date().toISOString());
+    const ev = approvedEvent(messageId, version || m.version, author, new Date().toISOString(), await this.approverName(author));
     await this.append(slug, incidentId, ev.type, ev.payload, author);
     return { messageId, status: 'approved' as const };
   }
 
+  /**
+   * The approver's display name, for the ledger (2026-09-28): it used to print
+   * the raw user id. The same lookup `ParticipantActorService` stamps names
+   * with. `undefined` for a non-user approver (a standing approval's system
+   * actor) or on any lookup failure; the name is display only and never part
+   * of the gate.
+   */
+  private async approverName(author: string): Promise<string | undefined> {
+    try {
+      const user = await this.prisma.user.findUnique({ where: { id: author }, select: { displayName: true, email: true } });
+      if (!user) return undefined;
+      return sanitizeDisplayName(user.displayName) || user.email.split('@')[0] || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Gated send: re-derive state, apply canSend, then invoke the (simulation) adapter. */
   async send(slug: string, incidentId: string, sender: string, messageId: string) {
-    const m = reduceMessage(messageId, await this.events(slug, incidentId));
+    const events = await this.events(slug, incidentId);
+    const m = reduceMessage(messageId, events);
     if (!m) throw new NotFoundException(`message ${messageId} not found`);
-    const adapters = await this.adaptersFor(slug);
+    // A demo room sends nothing outside the product: the dry-run simulation adapter
+    // is the only one it is ever offered (see `isDemoRoom`). Decided from the same
+    // timeline read the message itself was reduced from.
+    const adapters = isSyntheticTimeline(events) ? [new SimulationCommsAdapter()] : await this.adaptersFor(slug);
     const adapter = selectAdapter(adapters, m.channel);
     const decision = canSend(m, adapter !== undefined);
     if (!decision.ok) return { messageId, status: 'rejected' as const, reason: decision.reason };

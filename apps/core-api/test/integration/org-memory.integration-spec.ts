@@ -24,6 +24,16 @@
 //     post-close quarantine vote downgrades (never deletes) the entry.
 //   US7 — the Edge-Bridge-reachable, member-gated incident-history and
 //     org-wide-summary routes.
+//
+// specs/20261002-second-brain-learning-cycle. Memory is written again at
+// close, with no accept step, by the learning pass. This suite cannot load the
+// ESM engine under Jest, so the pass always takes its deterministic path here:
+// one lesson per admitted finding, word for word. Three expectations changed
+// with the merge rules: a later incident that says the same thing about the
+// same subject CORROBORATES the lesson (its text is not rewritten); a later
+// incident that says something else leaves both lessons active (nothing is
+// ever moved to `conflicted` by learning); and the legacy `conflicted` status
+// the admin correction resolves is produced through the store directly.
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { startStack, type IntegrationStack } from './bootstrap';
@@ -222,7 +232,10 @@ describe('Org Memory (feature 054)', () => {
       const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
       const entry = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
       expect(entry).toBeTruthy();
-      expect(entry.confidence).toBe('established');
+      // One incident makes an assumption, not a belief (review round
+      // 2026-10-02, R8): a lesson starts unconfirmed on either path and is
+      // established by a second incident.
+      expect(entry.confidence).toBe('unconfirmed');
       expect(entry.status).toBe('active');
       expect(String(entry.summary)).toContain('checkout-api');
     }, 60_000);
@@ -262,7 +275,7 @@ describe('Org Memory (feature 054)', () => {
       expect(entries.some((x) => (x.sourceIncidentIds as string[]).includes(id))).toBe(false);
     }, 60_000);
 
-    it('a second incident updating the same subject revises in place, preserving attribution to both incidents (FR-006)', async () => {
+    it('a second incident saying the same about the same subject corroborates the lesson in place: one entry, both incidents, text untouched (20261002 FR-010)', async () => {
       const id1 = await openIncident();
       const seq1 = await stageClaimAbout(id1, 'payments-service', 'payments-service checkout failure caused by connection exhaustion');
       await admitClaim(id1, seq1);
@@ -279,10 +292,16 @@ describe('Org Memory (feature 054)', () => {
       await closeIncident(id2);
 
       const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id2)));
-      const revised = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id2))!;
-      expect(revised.sourceIncidentIds).toEqual(expect.arrayContaining([id1, id2]));
-      expect(String(revised.summary)).toContain('pool size misconfigured');
-      expect((revised.revision as number)).toBeGreaterThan(1);
+      const corroborated = entries.filter((x) => (x.sourceIncidentIds as string[]).includes(id2));
+      // No twin beside the first lesson.
+      expect(corroborated).toHaveLength(1);
+      expect(corroborated[0].sourceIncidentIds).toEqual(expect.arrayContaining([id1, id2]));
+      // The belief's own words are the first incident's; the second incident's
+      // finding is its evidence, quoted.
+      expect(String(corroborated[0].summary)).not.toContain('pool size misconfigured');
+      expect(JSON.stringify(corroborated[0].evidence)).toContain('pool size misconfigured');
+      expect((corroborated[0].evidence as unknown[]).length).toBe(2);
+      expect((corroborated[0].revision as number)).toBeGreaterThan(1);
     }, 60_000);
 
     it('is idempotent — redelivering a second "resolved" transition never duplicates the entry', async () => {
@@ -294,8 +313,9 @@ describe('Org Memory (feature 054)', () => {
       const revisionAfterFirstClose = (await adminList()).find((x) => (x.sourceIncidentIds as string[]).includes(id))!
         .revision as number;
 
-      // A second resolved-status append on the same incident — must not
-      // re-run extraction (the memory.extraction.completed marker already exists).
+      // A second resolved-status append on the same incident is a new close,
+      // so the pass runs again; it finds the same finding, lens and subject
+      // already held and writes nothing.
       await postEvent(id, 'status.changed', { status: 'resolved' });
       await sleep(3_000);
 
@@ -331,7 +351,11 @@ describe('Org Memory (feature 054)', () => {
       const read = stack.app.get(OrgMemoryReadService);
       const relevant = await read.findRelevant(tenantId, 'auth-service token refresh storm identity provider');
       expect(relevant.length).toBeGreaterThan(0);
-      expect(relevant[0].sourceIncidentIds).toContain(id);
+      // Not `relevant[0]`: since the brain learns architecture from incidents, a
+      // resource the same incident revealed can be in this list too, and when the
+      // learning pass finishes before this read it may rank first. What FR-007 asks
+      // is that a result cites the incident, not that it is the top one.
+      expect(relevant.flatMap((r) => r.sourceIncidentIds)).toContain(id);
     }, 60_000);
 
     it('returns an honest empty result for an organization with no relevant memory (FR-008, SC-005)', async () => {
@@ -378,8 +402,8 @@ describe('Org Memory (feature 054)', () => {
   // US5 — conflict detection
   // ---------------------------------------------------------------------------
 
-  describe('US5 — conflicting established facts are flagged, never auto-resolved', () => {
-    it('a genuinely incompatible established claim on the same subject flags conflicted (FR-011, SC-007)', async () => {
+  describe('US5: a later incident that disagrees never hides or rewrites the earlier lesson', () => {
+    it('both lessons stay active and readable; learning never moves an entry to conflicted (20261002 FR-012)', async () => {
       const id1 = await openIncident();
       const seq1 = await stageClaimAbout(id1, 'inventory-service', 'inventory-service sync lag traced to database replication delay');
       await admitClaim(id1, seq1);
@@ -395,13 +419,15 @@ describe('Org Memory (feature 054)', () => {
       await admitClaim(id2, seq2);
       await closeIncident(id2);
 
-      const entries = await waitForEntries(
-        (e) => e.some((x) => x.status === 'conflicted' && (x.sourceIncidentIds as string[]).includes(id1)),
-      );
-      const conflicted = entries.find((x) => x.status === 'conflicted' && (x.sourceIncidentIds as string[]).includes(id1))!;
-      expect(conflicted).toBeTruthy();
-      // Never silently resolved: the original content is still there, untouched.
-      expect(String(conflicted.summary)).toContain('replication delay');
+      const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id2)));
+      const first = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id1))!;
+      const second = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id2))!;
+      expect(first.id).not.toBe(second.id);
+      // Never silently resolved: the original is still there, untouched and in force.
+      expect(first.status).toBe('active');
+      expect(String(first.summary)).toContain('replication delay');
+      expect(second.status).toBe('active');
+      expect(entries.some((x) => x.status === 'conflicted' && (x.subjectKey as string) === 'inventory-service')).toBe(false);
     }, 60_000);
   });
 
@@ -457,18 +483,27 @@ describe('Org Memory (feature 054)', () => {
       await closeIncident(id1);
       await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id1)));
 
+      const written = (await adminList()).find((x) => (x.sourceIncidentIds as string[]).includes(id1))!;
+
+      // Learning never flags a conflict (20261002). The `conflicted` status
+      // still exists for entries the older fold flagged, so one is produced
+      // the way that fold did it, through the store.
       const id2 = await openIncident();
-      const seq2 = await stageClaimAbout(
-        id2,
-        'reporting-service',
-        'reporting-service export job fails because of a totally different scheduling race condition, unrelated to memory',
+      await stack.app.get(OrgMemoryRepository).applyWrite(
+        tenantId,
+        {
+          kind: 'conflict',
+          entryId: written.id as string,
+          proposedTitle: 'reporting-service export job fails because of a scheduling race',
+          proposedSummary: 'reporting-service export job fails because of a totally different scheduling race condition, unrelated to memory',
+          sourceIncidentId: id2,
+          sourceClaimRef: { incidentId: id2, seq: 1 },
+        },
+        'system:extraction',
       );
-      await admitClaim(id2, seq2);
-      await closeIncident(id2);
-      const entries = await waitForEntries(
-        (e) => e.some((x) => x.status === 'conflicted' && (x.sourceIncidentIds as string[]).includes(id1)),
-      );
-      const conflicted = entries.find((x) => x.status === 'conflicted')!;
+      const entries = await adminList();
+      const conflicted = entries.find((x) => x.id === written.id)!;
+      expect(conflicted.status).toBe('conflicted');
 
       await request(server)
         .patch(`/o/${slug}/memory/${conflicted.id as string}`)
@@ -852,7 +887,7 @@ describe('Org Memory (feature 054)', () => {
       for (const e of mine) {
         expect(e.subjectType).toBe('service');
         expect(e.subjectKey).toBe('checkout-api');
-        expect(e.confidence).toBe('established');
+        expect(e.confidence).toBe('unconfirmed'); // one incident: an assumption until a second supports it
         expect(e.status).toBe('active');
       }
       expect(JSON.stringify(entries)).not.toContain('WAITING-CLAIM-MARKER');
@@ -873,7 +908,7 @@ describe('Org Memory (feature 054)', () => {
       expect(String(entry.subjectKey)).not.toMatch(/unusual-token/);
     }, 60_000);
 
-    it('a reopen-and-close re-runs extraction and REVISES the existing entry instead of duplicating it', async () => {
+    it('a reopen-and-close re-runs the pass and adds the new finding to the existing lesson instead of duplicating it', async () => {
       const id = await openIncident();
       const finding = await postEvent(id, 'agent.finding', { text: 'ledger-service replication lag', resource: 'ledger-service' });
       const c1 = await stageClaimCiting(id, 'ledger-service sync lag traced to database replication delay', finding);
@@ -887,12 +922,15 @@ describe('Org Memory (feature 054)', () => {
       await admitClaim(id, c2);
       await closeIncident(id);
 
-      const after = await waitForEntries((e) => forIncident(e, id).some((x) => String(x.summary).includes('replica disk saturation')));
+      // The second finding says the same thing with more detail, so it lands as
+      // evidence on the lesson the first close wrote (20261002 FR-010).
+      const after = await waitForEntries((e) => forIncident(e, id).some((x) => JSON.stringify(x.evidence).includes('replica disk saturation')));
       const mine = forIncident(after, id);
       expect(mine).toHaveLength(1);
       expect(mine[0].id).toBe(before.id);
       expect(mine[0].revision as number).toBeGreaterThan(before.revision as number);
       expect(mine[0].subjectKey).toBe('ledger-service');
+      expect((mine[0].evidence as unknown[]).length).toBe(2);
     }, 90_000);
 
     it('AS6 / FR-019: the backfill downgrades a pre-existing tag-keyed entry from an unadmitted claim, with the reason, and it leaves query_org_memory', async () => {

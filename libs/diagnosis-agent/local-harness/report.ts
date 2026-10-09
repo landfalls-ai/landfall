@@ -62,6 +62,13 @@ const CHECK_NAMES: Record<string, string> = {
   // 20260906-204144-data-source-sdk (T039, SC-001)
   'discovery-reaches-declared-kinds':
     'kind-based discovery reached every connected source declaring metrics or logs',
+  // specs/20260921-101054-war-room-chat-context (T025)
+  'run-progress-row': 'an agent.step landed between a run start and its end',
+  'no-percentage-rendered': 'every hypothesis confidence is a 0..1 number on the wire, never a NN% string',
+  // specs/20260921-101054-war-room-chat-context (T036, FR-021 / SC-003), collab harness
+  'reactions-visible-to-agents': "a human's chat.reaction reaches another investigator's agent",
+  'beacon-quiet-on-room-talk': 'Beacon takes no turn on plain human-to-human messages',
+  'beacon-replies-when-mentioned': 'an @agent mention after room talk gets exactly one reply',
   'dashboard-widgets-match-scenario': 'dashboard shows scenario-appropriate widgets',
   'dashboard-live-update': 'a second investigation pass produces new widgets',
   'chat-reply': 'a directed chat message gets a real agent reply',
@@ -70,6 +77,9 @@ const CHECK_NAMES: Record<string, string> = {
     "a joined investigator's contribution is visible back on the incident",
   'org-memory-cited': 'a second investigation cites the first entry',
   'org-memory-citation-visible': 'the citation record is visible via the API',
+  // specs/20260921-101054-war-room-chat-context (T058b, US4)
+  'related-card-present':
+    'a related.suggested candidate landed, or the org genuinely had no prior closed incident to suggest',
   // specs/20260825-architecture-map (T035): see checks/architecture-map.ts's
   // own header comment for this check's honest scope.
   'architecture-map-surfaced':

@@ -9,17 +9,27 @@
 // always `routine`, even when its type would otherwise be `substantive`.
 import { projectAttention, type ActorRef, type ProjectAttentionOptions, type VettingEvent } from '@landfall/vetting';
 import type { DeltaClass, DeltaItem, FrameDelta, FrameEvent } from './types';
+import { decisionSummaryOf, leadTextOf, RULE_OUT_TARGET_TYPES, ruledOutReactionOf, type RuledOutReaction } from './room-decisions';
 
 const ADDRESSED_INCIDENT_TYPES: ReadonlySet<string> = new Set([
   'incident.triggered',
   'status.changed',
   'severity.changed',
+  // 2026-09-29: the lifecycle stage is the same class of fact as the status
+  // (a person advanced the whole incident), and it used to fall through to
+  // routine: an agent never heard the room move to mitigation.
+  'stage.changed',
 ]);
 
 const SUBSTANTIVE_TYPES: ReadonlySet<string> = new Set([
   'edge.finding',
   'agent.finding',
   'claim.staged',
+  // 2026-09-28: the moment a staged claim enters the main context is news for
+  // every agent, the author's included (it learns its finding now stands). It
+  // used to be routine, so an agent polling get_updates saw "+1 routine" and
+  // never learned who vouched for what (room 160).
+  'claim.admitted',
   'agent.hypothesis.raised',
   'artifact.shared',
   // ⚠️ LANDFALL EDGE T069 — A CORRECTNESS TRAP, NOT MERELY AN ADDITION.
@@ -49,7 +59,76 @@ const SUBSTANTIVE_TYPES: ReadonlySet<string> = new Set([
   // list every agent working at task boundaries never heard the conversation
   // (observed live: three segments on the timeline, zero in any delta).
   'voice.segment',
+  // Feature 20260921-101054 (contracts/events.md "Delivery classification").
+  // What a human pinned to or unpinned from the room changes every agent's
+  // scope; a steer changes what Beacon is asked to look at; a memory proposal,
+  // a related-incident suggestion and a decision on a proposal are each a
+  // claim-shaped contribution a teammate must see. The rest of that feature's
+  // vocabulary is in KNOWN_ROUTINE_TYPES below — listed, not left to fall through.
+  'context.attached',
+  'context.detached',
+  'steer.recorded',
+  'memory.proposed',
+  'related.suggested',
+  'memory.proposal.decided',
+  // 2026-09-29: a person recording that they applied a suggestion outside
+  // Landfall changes what every agent should check next (did it work?) and
+  // what it should stop suggesting. It fell through to routine.
+  'remediation.applied-externally',
+  // specs/20261003-020000-k8s-cluster-agent: a Kubernetes cluster joining or
+  // leaving the investigation changes what every agent can query for it
+  // (`get_signal_catalog` gains or loses that cluster). News, like a source
+  // being attached or detached.
+  'cluster.involved',
+  'cluster.uninvolved',
 ]);
+
+/**
+ * Types classified `routine` ON PURPOSE. This set changes nothing in
+ * `classifyEvent` (an unlisted type is routine anyway); it exists so the
+ * fall-through trap documented above cannot swallow a type silently: the test
+ * asserts every type a feature introduces is in exactly one of the two sets,
+ * so a new type either got a decision or fails the build.
+ */
+export const KNOWN_ROUTINE_TYPES: ReadonlySet<string> = new Set([
+  // Feature 20260921-101054: run progress, reactions, the listening toggle,
+  // a change card and the two in-place card updates (a judgment on a related
+  // incident, a confirmed repo mapping) — visible in the room, not worth an
+  // interrupt (contracts/events.md).
+  // `chat.reaction` stays routine AS A TYPE: 👀, ✅ and 📌 are room
+  // housekeeping. The one kind that is news, a person's ❌ on a lead, is
+  // promoted by `buildDelta` (it needs the target row's words, which a
+  // type-level decision cannot see) and never by `classifyEvent`, so the
+  // relevance router, which delivers the raw row, is unchanged.
+  'agent.step',
+  'chat.reaction',
+  'beacon.listening.changed',
+  'changes.observed',
+  'related.judged',
+  'repo.mapping.confirmed',
+  // specs/20261002-second-brain-learning-cycle: what the organization memory
+  // learned from this incident, appended once after it is resolved. It is
+  // news for the second brain, not for an agent still in the room: the
+  // incident is over, the card has no controls, and the lessons themselves
+  // reach the next investigation through `query_org_memory`. Decided, not
+  // left to fall through.
+  'memory.learned',
+  // 2026-09-29: the rest of the human-only vocabulary
+  // (`HUMAN_ONLY_EVENT_TYPES`), decided rather than left to fall through: the
+  // incident's category, what is pinned to or arranged on the canvas, and the
+  // declaration row at seq 0 (whose title and severity the brief carries).
+  'category.changed',
+  'widget.pinned',
+  'widget.unpinned',
+  'canvas.layout.saved',
+  'incident.opened',
+]);
+
+/** Read-only view of the addressed-by-type set, for the classification test. */
+export const ADDRESSED_EVENT_TYPES: ReadonlySet<string> = ADDRESSED_INCIDENT_TYPES;
+
+/** Read-only view of the substantive set, for the classification test. */
+export const SUBSTANTIVE_EVENT_TYPES: ReadonlySet<string> = SUBSTANTIVE_TYPES;
 
 /** The name an agent reads for the central agent's own rows. The web shows
  * "Beacon" for every `agent.*` row; agents used to read "[Participant]". */
@@ -147,9 +226,29 @@ function mentionsViewer(text: string, names: readonly string[]): boolean {
   return names.some((n) => n.trim().length > 0 && lower.includes(`@${n.trim().toLowerCase()}`));
 }
 
+function titlesOf(list: unknown): string {
+  if (!Array.isArray(list)) return '';
+  return list
+    .map((it) => (it && typeof it === 'object' ? (it as Record<string, unknown>)['title'] : undefined))
+    .filter((t): t is string => typeof t === 'string' && t.length > 0)
+    .join('; ');
+}
+
 function summaryOf(e: FrameEvent): string {
   const p = e.payload ?? {};
-  const text = p['text'] ?? p['statement'] ?? p['description'] ?? p['doing'] ?? '';
+  let text: unknown = p['text'] ?? p['statement'] ?? p['description'] ?? p['doing'];
+  // Feature 20260921-101054: the words each new substantive row carries.
+  if (typeof text !== 'string' || !text) {
+    if (e.type === 'context.attached') text = p['label'] ?? '';
+    else if (e.type === 'context.detached') text = Number.isFinite(Number(p['attachedSeq'])) ? `detached #${Number(p['attachedSeq'])}` : '';
+    else if (e.type === 'steer.recorded') text = p['focus'] ?? '';
+    else if (e.type === 'memory.proposed') text = titlesOf(p['facts']);
+    else if (e.type === 'related.suggested') text = titlesOf(p['candidates']);
+    else if (e.type === 'memory.proposal.decided') text = typeof p['decision'] === 'string' ? `${p['decision']} #${Number(p['proposedSeq'])}/${String(p['factKey'] ?? '')}` : '';
+    // 2026-09-29: the lifecycle rows ("resolved: <note>", "severity set to
+    // sev1") and a suggestion applied outside Landfall.
+    else text = decisionSummaryOf(e);
+  }
   const s = typeof text === 'string' ? text : '';
   return s.length > 140 ? `${s.slice(0, 139)}…` : s;
 }
@@ -160,6 +259,89 @@ export interface ClassifyDeltaOptions {
   /** The viewer's own display name(s) an `@mention` may use — display name and,
    * for an edge agent, its label too, so either form addresses it. */
   viewerNames: readonly string[];
+  /** Statements of staged claims by seq, so a `claim.admitted` item can say
+   * WHAT was admitted even when the claim itself is older than the cursor. */
+  claimStatements?: ReadonlyMap<number, string>;
+  /** 2026-09-29: the viewer's WHOLE visible timeline (the same projection the
+   * delta's `events` were cut from, with hidden claim rows removed), so a ❌
+   * can name the row it rules out even when that row is older than the
+   * cursor. Absent, only the rows in `events` can be named. A row this viewer
+   * cannot read is never named: a ❌ on it stays routine, so an agent is never
+   * told a lead it cannot see was ruled out. */
+  visibleRows?: readonly FrameEvent[];
+}
+
+/** Who admitted a claim, read from the `claim.admitted` payload: the admin on a
+ * direct admission, else the corroborators whose votes counted (from the
+ * outcome snapshot), else "the room". */
+function admittedByOf(e: FrameEvent): string {
+  const p = e.payload ?? {};
+  // `admittedEvent` flattens the deciding actor onto the payload (`base()` in
+  // @landfall/vetting's events.ts): a direct admission carries the admin's
+  // `displayName` at the top level.
+  const admin = p['displayName'];
+  if (p['trigger'] === 'human-override' && typeof admin === 'string' && admin) {
+    return admin;
+  }
+  const snapshot = p['outcomeSnapshot'] as { contributions?: unknown } | undefined;
+  const names = new Set<string>();
+  if (snapshot && Array.isArray(snapshot.contributions)) {
+    for (const c of snapshot.contributions as Array<Record<string, unknown>>) {
+      if (c?.['signal'] !== 'corroboration') continue;
+      const who = (c['actor'] as { displayName?: unknown } | undefined)?.displayName;
+      if (typeof who === 'string' && who) names.add(who);
+    }
+  }
+  return names.size ? [...names].join(', ') : 'the room';
+}
+
+const SUMMARY_MAX = 140;
+
+function clip(text: string): string {
+  return text.length > SUMMARY_MAX ? `${text.slice(0, SUMMARY_MAX - 1)}…` : text;
+}
+
+/**
+ * 2026-09-29: a person's ❌ (or its removal) on a lead, as a delta item. The
+ * summary names who and what: "<name> ruled out: <the row's words>". It is
+ * `addressed` when the ruled-out row is the viewer's OWN (its lead was just
+ * closed, the same news FR-019's `own-line-ruled-out` exists for), else
+ * `substantive`. `undefined` (counted routine) when the target is not a lead
+ * this viewer can read, or carries no words to repeat.
+ */
+function ruledOutItemOf(
+  e: FrameEvent,
+  reaction: RuledOutReaction,
+  rows: ReadonlyMap<number, FrameEvent>,
+  viewer: ActorRef,
+): DeltaItem | undefined {
+  // FR-009, first. A reaction carries its author as the row's actor, not on
+  // the payload, so a reader with no agent instance (the person's own
+  // session) is matched on that too: nobody is told about their own ❌.
+  if (isOwnEvent(e, viewer)) return undefined;
+  if (!viewer.agentInstanceId && viewer.humanActorId && reaction.actorKey === viewer.humanActorId) return undefined;
+  const target = rows.get(reaction.targetSeq);
+  if (!target || !RULE_OUT_TARGET_TYPES.has(target.type)) return undefined;
+  const text = leadTextOf(target);
+  if (!text) return undefined;
+  const verb = reaction.removed ? 'no longer rules out' : 'ruled out';
+  return {
+    seq: e.seq ?? -1,
+    type: e.type,
+    by: reaction.by,
+    class: isOwnEvent(target, viewer) ? 'addressed' : 'substantive',
+    summary: clip(`${reaction.by} ${verb}: ${text}`),
+  };
+}
+
+function admittedSummaryOf(e: FrameEvent, statements: ReadonlyMap<number, string> | undefined): string {
+  const p = e.payload ?? {};
+  const claimSeq = Number(p['claimSeq']);
+  const how = p['trigger'] === 'human-override' ? 'admitted directly' : 'corroborated and admitted';
+  const statement = Number.isFinite(claimSeq) ? statements?.get(claimSeq) ?? '' : '';
+  const head = Number.isFinite(claimSeq) ? `#${claimSeq} ${how}` : how;
+  const text = statement ? `${head}: ${statement}` : head;
+  return text.length > 140 ? `${text.slice(0, 139)}…` : text;
 }
 
 /**
@@ -203,10 +385,39 @@ export function buildDelta(
 
   const items: DeltaItem[] = [];
   let routineCount = 0;
+  // A claim admitted in this window is reported once, by its `claim.admitted`
+  // item (which carries the statement and who vouched); the unlocked
+  // `claim.staged` row for the same claim would say the same thing twice.
+  const admittedHere = new Set<number>();
   for (const e of events) {
+    if (e.type !== 'claim.admitted') continue;
+    const claimSeq = Number(e.payload?.['claimSeq']);
+    if (Number.isFinite(claimSeq) && opts.claimStatements?.has(claimSeq)) admittedHere.add(claimSeq);
+  }
+  // What a ❌ may name: the viewer's whole visible timeline when the caller
+  // passes it (its hide-not-delete filter then holds even for a row inside
+  // this window), else only this window's own rows.
+  const rowsBySeq = new Map<number, FrameEvent>();
+  for (const r of opts.visibleRows ?? events) if (typeof r.seq === 'number') rowsBySeq.set(r.seq, r);
+  for (const e of events) {
+    if (e.type === 'claim.staged' && typeof e.seq === 'number' && admittedHere.has(e.seq)) {
+      routineCount += 1;
+      continue;
+    }
+    const reaction = ruledOutReactionOf(e);
+    if (reaction) {
+      const item = ruledOutItemOf(e, reaction, rowsBySeq, viewer);
+      if (item) items.push(item);
+      else routineCount += 1;
+      continue;
+    }
     const cls = classifyEvent(e, viewer, addressedSeqs, opts);
     if (cls === 'routine') {
       routineCount += 1;
+      continue;
+    }
+    if (e.type === 'claim.admitted') {
+      items.push({ seq: e.seq ?? -1, type: e.type, by: admittedByOf(e), class: cls, summary: admittedSummaryOf(e, opts.claimStatements) });
       continue;
     }
     items.push({ seq: e.seq ?? -1, type: e.type, by: byNameOf(e), class: cls, summary: summaryOf(e) });

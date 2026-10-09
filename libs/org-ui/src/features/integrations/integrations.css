@@ -1,0 +1,410 @@
+/* Integrations — master/detail per the design mockup. */
+
+.integ-root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--t1);
+}
+.integ-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 20px;
+  border-bottom: 1px solid var(--hair);
+  background: var(--sf);
+}
+.integ-counter {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--t3);
+}
+.integ-counter b {
+  color: var(--gn);
+}
+.integ-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* catalog (left) */
+.integ-catalog {
+  flex: 1 1 520px;
+  overflow-y: auto;
+  padding: 22px 26px 32px;
+  min-width: 0;
+}
+.integ-catalog-inner {
+  max-width: 920px;
+  margin: 0 auto;
+}
+.integ-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  margin-bottom: 4px;
+}
+.integ-desc {
+  font-size: 14px;
+  color: var(--t2);
+  margin: 0 0 18px;
+}
+.integ-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+/* Feature 20260818 (US1) — one heading + grid per capability-shape group
+ * (context sources / paging & on-call / chat / source control), replacing
+ * the single flat grid. */
+.integ-group + .integ-group {
+  margin-top: 22px;
+}
+.integ-group-label {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--t2);
+  margin: 0 0 10px;
+}
+.integ-card {
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  padding: 14px 15px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms, transform 120ms;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.integ-card:hover {
+  border-color: var(--acbd);
+  transform: translateY(-1px);
+}
+.integ-card--selected {
+  border-color: var(--acbd);
+  box-shadow: 0 0 0 3px var(--acdim);
+}
+.integ-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.integ-logo {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 16px;
+  background: var(--acdim);
+  border: 1px solid var(--acbd);
+  color: var(--ac);
+}
+.integ-logo--lg {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 20px;
+}
+/* The brand mark inside the slot. The slot's own size, radius, background and
+   border are unchanged — only its contents swapped (letter → logo), so a card
+   with a mark and a card still on the monogram fallback line up exactly.
+   Applies to both mark shapes: an inline <svg> built from simple-icons path
+   data, and an <img> vendored from a holder's own asset.
+
+   `object-fit: contain` is not cosmetic — several brand guidelines (see
+   assets/brands/README.md) forbid altering a logo's proportions, and this
+   guarantees a non-square asset letterboxes rather than stretching. */
+.integ-logo-mark {
+  width: 20px;
+  height: 20px;
+  display: block;
+  object-fit: contain;
+}
+.integ-logo--lg .integ-logo-mark {
+  width: 26px;
+  height: 26px;
+}
+.integ-name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.integ-kind {
+  font-size: 11px;
+  color: var(--t3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.integ-card-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--t3);
+}
+.integ-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.integ-status--on {
+  color: var(--gn);
+}
+
+/* detail (right) */
+.integ-detail {
+  flex: 0 0 400px;
+  min-width: 360px;
+  border-left: 1px solid var(--hair);
+  background: var(--sf);
+  overflow-y: auto;
+  padding: 22px 20px 32px;
+  animation: wrIn 0.2s ease-out;
+}
+.integ-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.integ-detail-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+}
+.integ-detail-sub {
+  font-size: 12px;
+  color: var(--t3);
+}
+.integ-section {
+  margin-top: 18px;
+}
+.integ-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.integ-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+.integ-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.integ-check input {
+  margin-top: 3px;
+  flex: none;
+}
+.integ-check-help {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--t3);
+  line-height: 1.4;
+}
+.integ-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.integ-scope {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  padding: 2px 8px;
+  color: var(--t2);
+}
+.integ-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.integ-health {
+  font-size: 12px;
+  font-weight: 600;
+}
+.integ-health--ok {
+  color: var(--gn);
+}
+.integ-health--bad {
+  color: var(--rd);
+}
+.integ-note {
+  margin-top: 18px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--t2);
+}
+.integ-placeholder {
+  color: var(--t3);
+  font-size: 13px;
+  text-align: center;
+  margin-top: 60px;
+}
+
+@media (max-width: 900px) {
+  .integ-detail {
+    flex-basis: 340px;
+    min-width: 300px;
+  }
+}
+
+/* Feature 048 (task 6) — mounted inline inside the org dashboard's Integrations
+ * tab rather than as its own full-viewport page: drop the fixed positioning
+ * and let it size to its parent's normal-flow layout instead. `IntegrationsPage`
+ * (`?integrations=1`) no longer renders this markup at all (it redirects), so
+ * the original fixed-viewport rules above stay dead code only long enough to
+ * be deleted in a follow-up — not worth the churn here. */
+.integ-root--embedded {
+  position: static;
+  inset: auto;
+  background: transparent;
+  min-height: 60vh;
+}
+.integ-root--embedded .integ-body {
+  min-height: 60vh;
+}
+.integ-root--embedded .integ-catalog {
+  padding: 0 0 24px;
+  overflow-y: visible;
+}
+.integ-root--embedded .integ-catalog-inner {
+  max-width: none;
+  margin: 0;
+}
+.integ-root--embedded .integ-detail {
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  margin-left: 16px;
+}
+
+/* Kubernetes clusters pane (specs/20261003-020000-k8s-cluster-agent) */
+.k8s-clusters {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.k8s-cluster {
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--bg, transparent);
+}
+.k8s-cluster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.k8s-cluster-name {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 13px;
+}
+.k8s-cluster-head .integ-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.k8s-cluster-meta,
+.k8s-cluster-facts {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--t3);
+}
+.k8s-cluster-facts {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--t2);
+}
+.k8s-cluster-help {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--t2);
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.k8s-cluster-actions {
+  margin-top: 10px;
+}
+.integ-copy-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+}
+.integ-copy-value {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  padding: 6px 8px;
+  /* Commands keep their own line breaks; a long line scrolls rather than breaking a flag. */
+  white-space: pre;
+  overflow-x: auto;
+}
+.k8s-databases {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.k8s-databases li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+}
+.k8s-db-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 0;
+}
+.k8s-databases .integ-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.k8s-db-reason {
+  flex-basis: 100%;
+  color: var(--t3);
+  font-size: 11.5px;
+  line-height: 1.4;
+}

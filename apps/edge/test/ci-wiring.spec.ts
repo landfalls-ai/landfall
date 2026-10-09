@@ -1,11 +1,12 @@
-// T007 — this feature's three new projects join the EXISTING three-tier CI
-// pipeline, and packaging never does.
+// T007 — this feature's three new projects join the EXISTING CI pipeline, and
+// packaging never does.
 //
 // Both halves are asserted here rather than described in a comment, because
 // both are silent failures:
 //
 //   * `ci.yml`'s verify job runs `nx affected -t lint typecheck test` on a PR
-//     and `nx run-many -t lint typecheck test` on a push. A project that does
+//     and on a push to dev, and `nx run-many -t lint typecheck test` when there
+//     is nothing to compare with (a manual dispatch). A project that does
 //     not DECLARE those three targets is simply skipped — no error, no warning,
 //     an untested project sitting in a green pipeline. So the wiring is the
 //     presence of the targets, and that is what this file checks.
@@ -141,15 +142,31 @@ describe('CI wiring for the Landfall Edge projects (T007)', () => {
       }
     });
 
-    it('verify-feature.yml (Tier 1) is lint+typecheck only, and no packaging step', () => {
-      const tier1 = readFileSync(
-        join(REPO_ROOT, '.github', 'workflows', 'verify-feature.yml'),
-        'utf8',
-      );
-      expect(tier1).toContain('-t lint typecheck');
-      const yaml = executableYaml(tier1);
-      expect(yaml).not.toMatch(/runs-on:\s*macos/);
-      expect(yaml).not.toContain('package:mac');
+    it('no workflow runs on a feature-branch push: verify-feature.yml stays removed', () => {
+      // It was removed on 2026-10-02. On 78% of pushes it checked the commit the
+      // pull request workflow was already checking, and cost 9% of the
+      // repository's Actions minutes. A branch is verified locally before it is
+      // pushed and by ci.yml once it is a pull request.
+      expect(existsSync(join(REPO_ROOT, '.github', 'workflows', 'verify-feature.yml'))).toBe(false);
+    });
+
+    it('a job runs where the CI_RUNNER variable says, and on a hosted ubuntu runner when it is unset', () => {
+      // 2026-10-03: verify and the deploy jobs moved to self-hosted runners on the
+      // operator's Mac, chosen by a repository variable. The fallback is what keeps
+      // the pipeline usable when that Mac is away: unset the variable and every job
+      // is back on a hosted runner. A hard-coded self-hosted label would remove
+      // that way back, and a hard-coded hosted macOS label would bill 10x.
+      for (const file of ['ci.yml', 'deploy-aws-dev.yml']) {
+        const yaml = executableYaml(readFileSync(join(REPO_ROOT, '.github', 'workflows', file), 'utf8'));
+        const runners = yaml
+          .split('\n')
+          .filter((line) => /^\s*runs-on:/.test(line))
+          .map((line) => line.replace(/^\s*runs-on:\s*/, '').trim());
+        expect(runners.length).toBeGreaterThan(0);
+        for (const runner of runners) {
+          expect(runner).toMatch(/^(ubuntu-[a-z0-9.-]+|\$\{\{ vars\.CI_RUNNER \|\| 'ubuntu-[a-z0-9.-]+' \}\})$/);
+        }
+      }
     });
 
     it('no workflow other than a tag-triggered release-edge.yml may use a macOS runner', () => {

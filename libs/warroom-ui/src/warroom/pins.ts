@@ -1,20 +1,9 @@
-// pins.ts — feature 20260817-095429 (FR-014). Which sub-investigation widgets
-// are pinned to the SHARED canvas: a fold over the additive, human-authored
-// `widget.pinned` / `widget.unpinned` events (payload.sourceSeq = the seq of
-// the `edge.widget` event). Last event per sourceSeq wins. Pure.
-export interface PinEventLike {
-  type: string;
-  payload?: Record<string, unknown> | null;
-}
-
-export function pinnedWidgetSeqs(events: readonly PinEventLike[]): Set<number> {
-  const pinned = new Set<number>();
-  for (const e of events) {
-    if (e.type !== 'widget.pinned' && e.type !== 'widget.unpinned') continue;
-    const seq = e.payload?.sourceSeq;
-    if (typeof seq !== 'number') continue;
-    if (e.type === 'widget.pinned') pinned.add(seq);
-    else pinned.delete(seq);
-  }
-  return pinned;
-}
+// pins.ts — feature 20260817-095429 (FR-014). Which sub-investigation widgets are
+// pinned to the SHARED canvas.
+//
+// The fold moved to `@landfall/widget-catalog` in feature 20260921-160000, beside the
+// widget fold, because the MCP connector's canvas read needs both and a canvas that
+// ignores pins is a different canvas from the war room's. Re-exported here so nothing
+// downstream changed.
+export { pinnedWidgetSeqs } from '@landfall/widget-catalog';
+export type PinEventLike = { type: string; payload?: Record<string, unknown> | null };

@@ -16,7 +16,10 @@
 //     not notice that the real value in production is a Postgres uuid.
 import {
   buildPostmortem,
+  ledgerLine,
   NO_ROOT_CAUSE_EXPORT_LINE,
+  noRootCauseExportLine,
+  noRootCauseWithFindingsText,
   renderPostmortemMarkdown,
   type PostmortemDraft,
   type ScribeEvent,
@@ -157,7 +160,7 @@ describe('renderPostmortemMarkdown (T190)', () => {
       '## Decisions',
       '## Ruled out',
       '## Lines of investigation',
-      '## Main context',
+      '## Shared context',
     ]) {
       expect(content).toContain(heading);
     }
@@ -256,7 +259,7 @@ describe('renderPostmortemMarkdown (T190)', () => {
   });
 
   // ── THE MAIN CONTEXT REACHES THE FILE (shared-context governance T070, FR-026) ──
-  describe('renders the Main context section', () => {
+  describe('renders the Shared context section', () => {
     const danaAgent = {
       humanActorId: 'u-dana',
       agentInstanceId: 'ag-dana',
@@ -365,11 +368,11 @@ describe('renderPostmortemMarkdown (T190)', () => {
 
     it('after "Considered, not admitted", with names and reasons on the entry, pull and removal trails', () => {
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, governed(), DISPLAY_ID));
-      expect(content).toContain('## Main context');
+      expect(content).toContain('## Shared context');
       expect(content.indexOf('## Considered, not admitted')).toBeLessThan(
-        content.indexOf('## Main context'),
+        content.indexOf('## Shared context'),
       );
-      const section = content.slice(content.indexOf('## Main context'));
+      const section = content.slice(content.indexOf('## Shared context'));
       expect(section).toContain('### finding — Origin latency doubled at 09:58');
       expect(section).toContain('Proposed by: Claude Code (agent)');
       expect(section).toContain('reason `bar-met`');
@@ -413,7 +416,7 @@ describe('renderPostmortemMarkdown (T190)', () => {
         ),
       ];
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, admitted, DISPLAY_ID));
-      const section = content.slice(content.indexOf('## Main context'));
+      const section = content.slice(content.indexOf('## Shared context'));
       expect(section).toContain('reason `human-override`');
       expect(section).toContain(
         'Overridden by: admitted by Lee SRE: confirmed on the LB health panel',
@@ -453,13 +456,13 @@ describe('renderPostmortemMarkdown (T190)', () => {
         ),
       ];
       const { content } = renderPostmortemMarkdown(buildPostmortem(INC, waitingOnly, DISPLAY_ID));
-      expect(content).toContain('No item entered the main context.');
+      expect(content).toContain('No item entered the shared context.');
       expect(content).toContain('1 item(s) were withdrawn by their author');
       expect(content).not.toContain('gone');
       const noGovernance = renderPostmortemMarkdown(
         buildPostmortem(INC, [ev('agent.finding', { text: 'origin 502s' }, 1)], DISPLAY_ID),
       );
-      expect(noGovernance.content).not.toContain('## Main context');
+      expect(noGovernance.content).not.toContain('## Shared context');
     });
   });
 });
@@ -508,9 +511,13 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
       DISPLAY_ID,
     );
     expect(draft.rootCauseEstablished).toBe(false);
+    expect(draft.establishedFindings).toEqual([]);
     const { content } = renderPostmortemMarkdown(draft);
     expect(content).toContain('## Root cause');
+    // neither a hypothesis nor a finding entered: today's wording, unchanged
     expect(content).toContain(NO_ROOT_CAUSE_EXPORT_LINE);
+    expect(noRootCauseExportLine(0)).toBe(NO_ROOT_CAUSE_EXPORT_LINE);
+    expect(content).not.toContain('## Established findings');
     expect(content).toContain('No root cause was established.');
     // the hypothesis is listed as considered, with the staged claim's shortfall
     const reason = draft.consideredHypotheses[0].reason!;
@@ -535,13 +542,14 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
       summary: 'Likely root cause: A.',
       rootCauseEstablished: true,
       rootCause: { statement: 'A', confidence: 0.8, seq: 1 },
+      establishedFindings: [],
       consideredHypotheses: [
         { statement: 'B admitted but outranked', confidence: 0.5, seq: 2 },
         {
           statement: 'C never proposed',
           confidence: 0.9,
           seq: 3,
-          reason: 'never proposed to the main context',
+          reason: 'never proposed to the shared context',
         },
       ],
       timeline: [],
@@ -555,7 +563,170 @@ describe('20260904-095747: unestablished root cause and considered-hypothesis re
     expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);
     expect(content).toContain('- B admitted but outranked\n');
     expect(content).toContain(
-      '- C never proposed (not established: never proposed to the main context)',
+      '- C never proposed (not established: never proposed to the shared context)',
     );
+  });
+
+  // 2026-09-28 room-trust fixes: an admitted finding with no admitted
+  // hypothesis used to export as "None established" with the finding buried
+  // under Main context. The file now points at, and lists, what was admitted.
+  const DANA = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' as const };
+  const stageFinding = (seq: number, statement: string): ScribeEvent => {
+    const b = stagedEvent({ claimClass: 'observation', statement, provenance: [], actor: BOT }, at(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+  const corroborate = (claimSeq: number, seq: number): ScribeEvent => {
+    const b = positionEvent({ claimSeq, position: 'corroborate', actor: DANA }, at(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+  const admit = (claimSeq: number, seq: number): ScribeEvent => {
+    const b = admittedEvent({ claimSeq, trigger: 'bar-met', actor: DANA }, at(seq));
+    return { seq, type: b.type, payload: b.payload };
+  };
+
+  it('findings only: the root-cause line points at them and they follow it, before the considered hypotheses', () => {
+    const draft = buildPostmortem(
+      INC,
+      [
+        {
+          seq: 1,
+          type: 'agent.hypothesis.raised',
+          occurredAt: at(1),
+          payload: { statement: 'never accepted', confidence: 0.9 },
+        },
+        propose(1, 5),
+        stageFinding(10, 'origin | p99 tripled'),
+        corroborate(10, 11),
+        admit(10, 12),
+        { seq: 13, type: 'status.changed', occurredAt: at(13), payload: { status: 'resolved' } },
+      ],
+      DISPLAY_ID,
+    );
+    expect(draft.rootCauseEstablished).toBe(false);
+    expect(draft.establishedFindings).toHaveLength(1);
+    const { content } = renderPostmortemMarkdown(draft);
+    const line = noRootCauseWithFindingsText(1);
+    expect(line).toBe(
+      'No root cause established yet: no hypothesis entered the shared context. 1 finding did; see Established findings.',
+    );
+    expect(content).toContain(`## Root cause\n\n_${line}_`);
+    expect(content).not.toContain(NO_ROOT_CAUSE_EXPORT_LINE);
+    // 2026-09-28 readable record: no seq, a plain class, the diagnosis agent
+    // by its name, and a readable UTC time instead of the raw ISO string.
+    expect(content).toContain(
+      `## Established findings\n\n- "origin \\| p99 tripled" (Observation), by Beacon; admitted by Dana Ops at 2026-07-23 10:00 UTC`,
+    );
+    const established = content.split('## Established findings')[1].split('## Considered hypotheses')[0];
+    expect(established).not.toContain('#10');
+    expect(established).not.toContain(at(12));
+    // order: Root cause, then Established findings, then Considered hypotheses
+    const rc = content.indexOf('## Root cause');
+    const ef = content.indexOf('## Established findings');
+    const ch = content.indexOf('## Considered hypotheses');
+    expect(rc).toBeGreaterThan(0);
+    expect(ef).toBeGreaterThan(rc);
+    expect(ch).toBeGreaterThan(ef);
+    // the summary names the finding too
+    expect(content).toContain('One finding was established: "origin | p99 tripled".');
+    // no em dash in the new copy
+    expect(line).not.toContain('\u2014');
+    expect(content.split('## Established findings')[1].split('## Considered hypotheses')[0]).not.toContain('\u2014');
+  });
+
+  it('pluralizes the pointer, and lists findings under an established root cause too', () => {
+    expect(noRootCauseWithFindingsText(3)).toContain('3 findings did;');
+    expect(noRootCauseExportLine(2)).toBe(`_${noRootCauseWithFindingsText(2)}_`);
+    const draft: PostmortemDraft = {
+      incidentId: INC,
+      displayId: DISPLAY_ID,
+      summary: 'Likely root cause: A.',
+      rootCauseEstablished: true,
+      rootCause: { statement: 'A', confidence: 0.8, seq: 1 },
+      establishedFindings: [
+        { seq: 4, statement: 'gate-off finding', claimClass: 'correlation', by: 'Dana Ops', admittedBy: [], at: '2026-07-23T10:04:00.000Z' },
+      ],
+      consideredHypotheses: [],
+      timeline: [],
+      widgets: [],
+      participants: [],
+      remediations: [],
+      artifacts: [],
+    };
+    const { content } = renderPostmortemMarkdown(draft);
+    expect(content).toContain('## Root cause\n\nA (80% confidence)');
+    expect(content).not.toContain('No root cause established yet');
+    // nobody vouched for it (gate off): "admitted at", never "admitted by"
+    expect(content).toContain('- "gate-off finding" (Correlation), by Dana Ops; admitted at 2026-07-23 10:04 UTC');
+  });
+});
+
+// 2026-09-28: every suggestion, Beacon's and any agent's, is a ledger line that
+// says who suggested it, who applied it outside Landfall, when, and what they did.
+describe('Remediation ledger lines', () => {
+  const at = (seq: number) => new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString();
+  const events: ScribeEvent[] = [
+    {
+      seq: 1,
+      type: 'remediation.proposed',
+      occurredAt: at(1),
+      payload: { remediationId: 'rem-f', description: 'roll back origin', agentInstanceId: 'diagnosis-agent' },
+    },
+    {
+      seq: 2,
+      type: 'edge.action.proposed',
+      occurredAt: at(2),
+      payload: { humanActorId: 'u-ravi', agentInstanceId: 'r1', displayName: 'Ravi IC', edgeAgentLabel: 'Claude Code', description: 'drain the pool' },
+    },
+    {
+      seq: 3,
+      type: 'remediation.applied-externally',
+      actorId: 'u-dana',
+      occurredAt: at(3),
+      payload: { sourceSeq: 2, displayName: 'Dana Ops', action: 'drained it with kubectl', note: 'first line\nsecond line' },
+    },
+  ];
+
+  it("renders an agent's applied suggestion and Beacon's open one, in suggest-only words", () => {
+    const { content } = renderPostmortemMarkdown(buildPostmortem(INC, events, DISPLAY_ID));
+    const ledger = content.split('## Remediation ledger')[1].split('\n## ')[0];
+    // Times read as the rest of the file prints them (readable record).
+    expect(ledger).toContain('- roll back origin: **suggested**, suggested by Beacon at 2026-07-23 10:00 UTC');
+    expect(ledger).toContain(
+      '- drain the pool: **applied outside Landfall**, suggested by Ravi IC (Claude Code) at 2026-07-23 10:00 UTC; recorded by Dana Ops at 2026-07-23 10:00 UTC: drained it with kubectl (first line second line)',
+    );
+    expect(ledger).not.toMatch(/approved|executed|—/);
+    expect(ledger).not.toContain(at(1));
+    // and the timeline tells the same story in plain words
+    const timeline = content.split('## Timeline')[1].split('\n## ')[0];
+    expect(timeline).toContain('| 2026-07-23 10:00 UTC | Beacon | suggested a fix: roll back origin |');
+    // 2026-09-28 (merge review): the agent's suggestion is named the same way
+    // on its timeline row and its ledger line.
+    expect(timeline).toContain('| 2026-07-23 10:00 UTC | Ravi IC (Claude Code) | suggested a fix: drain the pool |');
+    expect(ledger).not.toContain("'s agent");
+    expect(timeline).toContain(
+      '| 2026-07-23 10:00 UTC | Dana Ops | recorded a suggestion as applied outside Landfall: drain the pool (drained it with kubectl; first line second line) |',
+    );
+  });
+
+  it('never prints an id for an unnamed recorder or a wordless suggestion', () => {
+    const line = ledgerLine({
+      remediationId: 'rem-0c3a2e74-3b9d-4e3f-9f2a-4dab5c6e7f80',
+      status: 'applied-externally',
+      appliedByActorId: 'u-nobody',
+    });
+    expect(line).toBe('- A suggestion with no description: **applied outside Landfall**, recorded by a teammate');
+  });
+
+  it('keeps the historical approve/execute names on an older record', () => {
+    expect(
+      ledgerLine({
+        remediationId: 'rem-1',
+        description: 'restart',
+        status: 'executed',
+        approvedBy: 'Dana Ops',
+        executor: 'Ravi IC',
+        simulated: true,
+      }),
+    ).toBe('- restart: **executed** (simulated), approved by Dana Ops; executed by Ravi IC');
   });
 });

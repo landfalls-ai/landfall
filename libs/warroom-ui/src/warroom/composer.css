@@ -1,0 +1,183 @@
+/* composer.css — the chat composer's own styles (feature 20260921-101054,
+   US2, T027). Tokens only (ds/tokens.css), so both themes follow; the shell
+   rules `.wr-composer`, `.wr-composer-row`, `.wr-send`, `.wr-collapse-btn`
+   and `.wr-composer-guidance` stay in warroom.css — this file adds the
+   multi-line box, the reply line, attachment chips, the mention popover and
+   the inline error. */
+
+.wr-composer-box {
+  position: relative;
+}
+
+/* FR-013: a multi-line box that grows with the draft (rows are set by the
+   component, clamped at six); the pill shape of the old input rounds off to
+   a soft rectangle once it can be more than one line. */
+.wr-textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 18px;
+  padding: 9px 16px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--t1);
+  outline: none;
+  transition: border-color 120ms;
+  overflow-y: auto;
+  max-height: calc(1.45em * 6 + 18px);
+}
+.wr-textarea:focus {
+  border-color: var(--ac);
+}
+.wr-textarea::placeholder {
+  color: var(--t3);
+}
+.wr-composer-row {
+  align-items: flex-end;
+}
+
+/* FR-015: "replying to <name>: <preview>" with a cancel. */
+.wr-reply-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 6px;
+  padding: 4px 10px;
+  border-left: 2px solid var(--acbd);
+  background: var(--acdim);
+  border-radius: 0 8px 8px 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--t2);
+}
+.wr-reply-line b {
+  color: var(--t1);
+  white-space: nowrap;
+}
+.wr-reply-label {
+  color: var(--t3);
+  white-space: nowrap;
+}
+.wr-reply-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wr-reply-cancel,
+.wr-attach-remove {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--t3);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.wr-reply-cancel:hover,
+.wr-attach-remove:hover {
+  color: var(--t1);
+  background: var(--acdim);
+}
+
+/* FR-014: attachment chips above the box; a pending one is dimmed. */
+.wr-attach-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.wr-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 6px 3px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--wl);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--t2);
+}
+.wr-attach-chip.is-pending {
+  opacity: 0.7;
+  padding-right: 10px;
+}
+.wr-attach-name {
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+  color: var(--t1);
+}
+.wr-attach-state {
+  color: var(--t3);
+}
+
+/* FR-012: the @ popover, anchored above the box. */
+.wr-mention-picker {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  min-width: 220px;
+  max-width: 320px;
+  padding: 4px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+}
+.wr-mention-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--t1);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.wr-mention-option.is-active,
+.wr-mention-option:hover {
+  background: var(--acdim);
+}
+.wr-mention-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wr-mention-kind {
+  flex: none;
+  font-size: 10px;
+  color: var(--t3);
+}
+
+/* A send or paste problem, one line, under the box. */
+.wr-composer-error {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--t2);
+  padding: 4px 10px;
+  border-left: 2px solid var(--acbd);
+  background: var(--acdim);
+  border-radius: 0 8px 8px 0;
+}

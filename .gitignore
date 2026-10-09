@@ -71,6 +71,10 @@ libs/diagnosis-agent/local-harness/.runs/
 !apps/edge/build/
 # Electron's own output inside that directory stays ignored.
 apps/edge/build/dist/
+# The vendored Full-tier adapters are an npm install at build time (build/vendor-adapters.mjs);
+# the pin file build/adapters/package.json is source, the install is not.
+apps/edge/build/adapters/node_modules/
+apps/edge/build/adapters/package-lock.json
 
 # Local screen recordings / demo captures — not source, not meant to be tracked.
 *.mp4

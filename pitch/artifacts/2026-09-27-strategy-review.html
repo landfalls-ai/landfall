@@ -1,0 +1,795 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Landfall Strategy Review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    /* Storm to Shore brand tokens (apps/marketing/src/ds/tokens.css), IBM Carbon scale */
+    --deep-sea: #001141; --open-water: #001d6c; --current: #0043ce; --signal: #0f62fe;
+    --haze: #a6c8ff; --sky: #d0e2ff; --horizon: #edf5ff; --paper: #eef4ff; --ink-brand: #04122e;
+    --shore: #007d79; --foam: #3ddbd9; --storm: #da1e28; --watch: #f1c21b; --all-clear: #24a148;
+
+    --bg: #edf5ff;
+    --surface: #ffffff;
+    --surface-2: #d0e2ff;
+    --ink: #04122e;
+    --muted: #4e5c80;
+    --border: #b9cbf0;
+    --rule: #d8e4fb;
+    --accent: #0043ce;
+    --accent-ink: #001d6c;
+    --good: #198038;
+    --good-bg: #defbe6;
+    --warn: #8e6a00;
+    --warn-bg: #fdf1c2;
+    --crit: #ba1b23;
+    --crit-bg: #ffd7d9;
+    --calm: #005d5d;
+    --calm-bg: #d9fbfb;
+    --code-bg: #e6eefc;
+    --font-display: 'Silkscreen', 'IBM Plex Mono', monospace;
+    --font-body: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #001141; --surface: #001d6c; --surface-2: #0b2a78; --ink: #eef4ff; --muted: #a6c8ff;
+      --border: #22418f; --rule: #163474; --accent: #78a9ff; --accent-ink: #d0e2ff;
+      --good: #42be65; --good-bg: #0c3a1e; --warn: #f1c21b; --warn-bg: #3d3000; --crit: #fa4d56; --crit-bg: #4a1216;
+      --calm: #3ddbd9; --calm-bg: #073a3a; --code-bg: #0b2266;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #001141; --surface: #001d6c; --surface-2: #0b2a78; --ink: #eef4ff; --muted: #a6c8ff;
+    --border: #22418f; --rule: #163474; --accent: #78a9ff; --accent-ink: #d0e2ff;
+    --good: #42be65; --good-bg: #0c3a1e; --warn: #f1c21b; --warn-bg: #3d3000; --crit: #fa4d56; --crit-bg: #4a1216;
+    --calm: #3ddbd9; --calm-bg: #073a3a; --code-bg: #0b2266;
+  }
+
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.6; margin: 0; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding-inline: 20px; padding-block: 32px 96px; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  h1, h2, h3, h4 { text-wrap: balance; margin: 0; }
+  h1 { font-family: var(--font-display); font-size: clamp(22px, 3.4vw, 34px); line-height: 1.25; letter-spacing: 0.01em; }
+  h2 { font-family: var(--font-display); font-size: clamp(16px, 2.2vw, 20px); line-height: 1.35; color: var(--accent-ink); }
+  h3 { font-family: var(--font-body); font-weight: 600; font-size: 18px; line-height: 1.35; }
+  h4 { font-family: var(--font-body); font-weight: 600; font-size: 16px; }
+  .eyebrow { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  p, li { max-width: 72ch; }
+  .prose > p + p { margin-top: 12px; }
+  ul, ol { padding-left: 22px; margin: 8px 0; }
+  li + li { margin-top: 6px; }
+  code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  strong { font-weight: 600; }
+
+  header.top { display: grid; gap: 14px; border-bottom: 2px solid var(--rule); padding-bottom: 24px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 22px; color: var(--muted); font-size: 14px; }
+  .meta span b { color: var(--ink); font-weight: 600; }
+
+  nav.toc { margin-top: 24px; border: 1px solid var(--border); background: var(--surface); padding: 16px 20px; }
+  nav.toc ol { columns: 2; column-gap: 32px; margin: 8px 0 0; padding-left: 20px; }
+  nav.toc li { break-inside: avoid; margin-top: 4px; font-size: 15px; }
+  @media (max-width: 640px) { nav.toc ol { columns: 1; } }
+
+  section { margin-top: 56px; }
+  section > h2 { padding-top: 8px; border-top: 1px solid var(--rule); padding-top: 18px; }
+  .section-head { display: grid; gap: 6px; margin-bottom: 18px; }
+  .section-head .eyebrow { color: var(--accent); }
+  .sub { margin-top: 28px; }
+  .sub > h3 { margin-bottom: 8px; }
+
+  .verdict { display: grid; gap: 12px; margin-top: 18px; }
+  .verdict .card { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); padding: 14px 16px; }
+  .verdict .card p { margin: 0; max-width: none; }
+  .verdict .card .k { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); display: block; margin-bottom: 4px; }
+
+  .callout { background: var(--surface-2); border-left: 4px solid var(--accent-ink); padding: 12px 16px; margin: 16px 0; }
+  .callout p { margin: 0; max-width: none; }
+  .callout.warn { border-left-color: var(--warn); }
+  .callout.crit { border-left-color: var(--crit); }
+  .callout.good { border-left-color: var(--good); }
+
+  .tablewrap { overflow-x: auto; margin: 14px 0 6px; border: 1px solid var(--border); background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 600; background: var(--surface-2); color: var(--accent-ink); white-space: nowrap; font-size: 13px; }
+  tr:last-child td { border-bottom: none; }
+  td.mono, th.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.wrapok { white-space: normal; }
+  .tight td { padding: 7px 10px; }
+  .caption { color: var(--muted); font-size: 13px; margin: 6px 0 0; max-width: none; }
+
+  .pill { display: inline-block; font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.02em; padding: 2px 8px; border-radius: 3px; border: 1px solid transparent; white-space: nowrap; }
+  .pill.good { color: var(--good); background: var(--good-bg); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
+  .pill.warn { color: var(--warn); background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+  .pill.crit { color: var(--crit); background: var(--crit-bg); border-color: color-mix(in srgb, var(--crit) 40%, transparent); }
+  .pill.calm { color: var(--calm); background: var(--calm-bg); border-color: color-mix(in srgb, var(--calm) 40%, transparent); }
+  .pill.neutral { color: var(--muted); background: var(--surface-2); border-color: var(--border); }
+
+  .ladder { display: grid; gap: 6px; margin: 16px 0; }
+  .rung { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: baseline; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); }
+  .rung .amt { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 500; color: var(--accent-ink); }
+  .rung .lbl { font-size: 14px; }
+  .rung .lbl small { color: var(--muted); display: block; }
+  .rung.ours { border-left: 4px solid var(--accent); }
+  @media (max-width: 520px) { .rung { grid-template-columns: 1fr; gap: 2px; } }
+
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 12px; }
+  .box { background: var(--surface); border: 1px solid var(--border); padding: 14px 16px; }
+  .box h4 { margin-bottom: 6px; }
+  .box p, .box li { max-width: none; font-size: 15px; }
+
+  .timeline { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+  .timeline li { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); max-width: none; }
+  .timeline li .when { font-family: var(--font-mono); font-size: 13px; color: var(--accent-ink); }
+  @media (max-width: 520px) { .timeline li { grid-template-columns: 1fr; gap: 2px; } }
+
+  .edit { background: var(--surface); border: 1px solid var(--border); padding: 10px 14px; margin-top: 10px; font-size: 14px; }
+  .edit .where { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); }
+  .edit .cur, .edit .prop { margin: 6px 0 0; max-width: none; }
+  .edit .cur { color: var(--muted); }
+  .edit .prop { border-left: 3px solid var(--good); padding-left: 10px; }
+  .edit .why { margin: 6px 0 0; max-width: none; font-size: 13.5px; color: var(--muted); }
+
+  .quote { border-left: 3px solid var(--haze); padding-left: 14px; color: var(--muted); font-style: italic; margin: 10px 0; }
+  footer { margin-top: 64px; padding-top: 18px; border-top: 2px solid var(--rule); color: var(--muted); font-size: 13.5px; }
+  footer p { max-width: none; }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+<header class="top">
+  <div class="eyebrow">Strategy review, before any change is made</div>
+  <h1>Landfall Strategy Review</h1>
+  <p style="max-width:80ch;margin:0">What the goals, the application, the market, the investors, the design-partner field and the public surfaces say on 27 September 2026, and what to change. Nothing in the repo or on the sites was modified. Every proposal below is a suggestion for approval.</p>
+  <div class="meta">
+    <span><b>Branch</b> dev at b166ee7c (0 behind origin/dev; main is 283 commits behind)</span>
+    <span><b>Live surfaces</b> landfalls.ai, docs.landfalls.ai, app.landfalls.ai head, github.com/landfalls-ai</span>
+    <span><b>Method</b> 25 agents in two workflows: 5 repo readers, 6 web researchers, 8 fact verifiers, 2 alignment judges, 3 red teams, 1 completeness critic</span>
+    <span><b>Positioning rule applied</b> fragmentation in channels of communication during incidents; not AI SRE, not AI security</span>
+  </div>
+  <nav class="toc" aria-label="Contents">
+    <div class="eyebrow">Contents</div>
+    <ol>
+      <li><a href="#verdict">The verdict in eight lines</a></li>
+      <li><a href="#goals">Project goals review</a></li>
+      <li><a href="#app">Application review</a></li>
+      <li><a href="#strategy">Strategy: the six amended theses</a></li>
+      <li><a href="#vcs">Which investors in Israel</a></li>
+      <li><a href="#market">Market size and share</a></li>
+      <li><a href="#partners">Design partners</a></li>
+      <li><a href="#validation">Market validation</a></li>
+      <li><a href="#diff">Key differentiators</a></li>
+      <li><a href="#gtm">How to market it</a></li>
+      <li><a href="#alignment">Docs site and landing page alignment</a></li>
+      <li><a href="#decisions">Decisions only you can make</a></li>
+      <li><a href="#corrections">Corrections to earlier notes, and open items</a></li>
+    </ol>
+  </nav>
+</header>
+
+<!-- ============================================================ -->
+<section id="verdict">
+  <div class="section-head">
+    <div class="eyebrow">1</div>
+    <h2>The verdict in eight lines</h2>
+  </div>
+  <div class="verdict">
+    <div class="card"><span class="k">Goals</span><p>PROJECT_GOALS.md and PITCH.md say the right thing. PRODUCT_PLAN.md (the file marketing copy is written from) still opens on an agentic workspace, carries about 25 approve/execute statements that contradict its own Decision 3, and promotes a security pack to launch tier. PITCH_SHORT.md defines Landfall as "an incident and security response platform" and "built the AI-native, agentic way". Those two files are the upstream source of every drift found on the sites.</p></div>
+    <div class="card"><span class="k">Application</span><p>Four of five fragmentation planes ship. The one the positioning rule is named after, comms channels, is the weakest: Slack and Teams are outbound-only, real egress is off per tenant by default, the comms tab says "simulated", no Slack message ever enters the room, and there is no Zoom or Meet code at all. The uncopyable part (many harnesses, one attributed room, the admission gate, human-accepted memory) is shipped and verified in code.</p></div>
+    <div class="card"><span class="k">Strategy</span><p>State the pain in the buyer's order (channels first, then harnesses) and the answer in the product's order (harness joins the room, nothing enters shared context unadmitted, updates go out to Slack and Teams, managers read status without interrupting). Say "one room the channels feed", never "replaces". Build inbound Slack as attributed, unadmitted, overheard context (one direction), a shareable read-only status link, and one-approval fan-out to every channel; do not enter a transcription race with Datadog and PagerDuty.</p></div>
+    <div class="card"><span class="k">Investors</span><p>Raise the same $1.5-2.5M in two closes. Close 1 now: Tnufa (NIS 200K, no investor needed), the counter to the $150K/7.5% fund, 10-15 operator angels, one pre-seed lead from Meron, Angular, StageOne or Grove at an $8-10M cap, then the IIA Startup Fund on those MOUs. Close 2 after two signed pilots: Hetz (Guy Fighel), Entree, Ibex, boldstart at $12-15M. Do not pitch Pitango First (Komodor board), iAngels (led Wild Moose), MizMaa/Alicorn (led DataAgent), or F2 (in Wild Moose's seed).</p></div>
+    <div class="card"><span class="k">Market</span><p>Share today is zero. The money already spent coordinating responders is about $1.0-1.5B a year (PagerDuty alone books $501M ARR, flat). Responder-only pricing gives a $270M-1.15B TAM and caps the company near a $175M beachhead SAM; the raise has to show a blended ACV of $25-40k (viewer seats, SOC seats, a platform fee), which is how PagerDuty, Datadog and Dust already price. Credible year-5 share: 1-3% of the beachhead, 200-550 customers, $6-15M ARR blended.</p></div>
+    <div class="card"><span class="k">Design partners</span><p>Partner 1 is the anonymized Israeli account already in conversation, worked only through the warm channel. Partners 2-3 come from the 300-700 engineer band where NOC, SRE and R&amp;D are separate populations and a VP can sponsor a free read-only pilot: Rapyd, Payoneer, Cato Networks, Lemonade, Moon Active. monday.com and Wix are real signals (both run AI on-call agents in Slack today) but are public companies with internal-build efforts; approach them champion-led after two pilots are live. Do not co-market with Wild Moose; integrate its Slack output through the gate instead.</p></div>
+    <div class="card"><span class="k">Differentiators that survive</span><p>Six hold under adversarial review: the admission gate (no incumbent separates "posted" from "admitted"), many responders' own harnesses in one attributed room (Claude Tag, Glen, incident.io's MCP and PagerDuty's plugins all stop short of it), the postmortem as a projection of admitted claims, memory written only after a human accepts, complementarity to AI SREs by construction, and the neutral bridge only as a bundle with the first two. Manager status alone does not survive; it is table stakes.</p></div>
+    <div class="card"><span class="k">Sites</span><p>The body copy on landfalls.ai is fragmentation-led. The SEO and social layer is not: the title tag, og:title, twitter:title, both og:image:alt strings, the text baked into both OG PNGs, the canonical one-liner, the posted X one-liner and the web app's own tab title all say "AI-native". The docs site is better aligned but stale in twelve places a new user hits (tool count, hooks "coming", memory write path, egress default, transcript promise, runbook promise). The Discord invite on every page is expired. A prioritized edit list with proposed text is in section 11.</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="goals">
+  <div class="section-head">
+    <div class="eyebrow">2</div>
+    <h2>Project goals review</h2>
+  </div>
+  <div class="prose">
+    <p><strong>What is right.</strong> PROJECT_GOALS.md v1.1 (2026-09-05) states the goal in one sentence that every surface should derive from: aggregate the fragmentation an incident creates, of people, investigations, status, history and memory, into one shared conversation-first war room. Its five planes (G1 comms, G2 parallel investigations, G2b trust in shared context, G3 status, G4 history, G5 memory), its non-goals (not an autonomous AI SRE, not observability, not a replacement for responders' tools, not a general team context layer) and its headline metric (cost of coordination, the VOID's recommended replacement for MTTx) are all consistent with the positioning rule. PITCH.md's problem paragraph opens on comms splintering across Slack, Teams and a Zoom bridge and is the best single paragraph in the repo.</p>
+    <p><strong>Where the documents drift.</strong> Four things, each with a proposed fix in section 11.</p>
+    <ol>
+      <li><strong>PRODUCT_PLAN.md leads with the AI.</strong> Its opening blockquote (L3-7) is "a dynamic, agentic incident-response workspace" where "an AI agent investigates in the conversation first"; §4 is titled "The agentic core (the differentiator)". The file gives three different differentiators (L68 agentic core, L210-213 vetted shared context, L498 generative room plus agent crew plus dashboard contract) while PROJECT_GOALS.md:120 gives a fourth (G2 plus G2b). About 25 lines still describe an agent that executes with approval (L107 "Remediation Agent proposes and, with approval, executes", L330 "configurable auto-execute for low-risk runbooks", the §13 harness narrative), contradicting Decision 3 at L432 (suggest only, never execute) and constitution v2.0.0. Security is a launch-tier context pack with seven starred features (L176, L312-320), against "SOC is a same-room expansion, never a security product pitch". The status line still reads "draft v0.1, 2026-07-21". Its own L125-133 note says marketing and docs copy is written from this file, which is why the site's SEO layer says "AI-native".</li>
+      <li><strong>PITCH_SHORT.md breaks the rule in its first sentence.</strong> Hebrew L5 and English L17 define Landfall as "an incident and security response platform"; L11 and L23 add "built the AI-native, agentic way this program is looking for". PROJECT_GOALS.md:124-126 says the pitches must stay aligned with it, and PROJECT_GOALS.md has no security plane.</li>
+      <li><strong>PITCH.md opens on channels and never answers them.</strong> The solution paragraph (L9) and the one-liner (L11) cover G2, G2b, G3 and G5 and never say what happens to Slack, Teams or Zoom. Its why-now names two AI SRE vendors (Resolve.ai "billion-dollar", Datadog Bits), which files Landfall in that category; the Resolve figure is sourced in the repo only to a competitor's listicle.</li>
+      <li><strong>The "What ships it (today)" column overclaims.</strong> PROJECT_GOALS.md:62 says Slack/Teams/Zoom bridged in and chat plus video; L65 names a HypothesisPanel, a Comms Agent and read-only room access; L66 a Scribe Agent and runbook capture; L67 runbook reuse. None ship as described (section 3). For a positioning built on channel fragmentation this is the claim a design partner tests first.</li>
+    </ol>
+    <p><strong>Four decisions the documents leave open</strong> and that the memo cannot make for you: the admission gate's pilot default (PRODUCT_PLAN.md:243 says report-only; the code ships enforcing, <code>ADMISSION_GATE_ENABLED</code> defaults true; MARKET_RESEARCH.md:222 recommends report-only for pilots); whether SOC stays in the pre-seed narrative (answered five different ways across the repo); bridge-in versus replace as the answer to "why not just Slack plus Zoom" (COMPETITIVE_LANDSCAPE.md:132/141 and PAGERDUTY_OPSGENIE_ANALYSIS.md:92 say the native room is the bet; MARKET_RESEARCH.md:215 and PROJECT_GOALS G1 say bridge in); and the one category sentence a VC files Landfall under. Recommendations for each are in section 12.</p>
+    <p><strong>Sourcing defects in the pitch numbers</strong> (all verified this pass): the 61% hallucination figure is Amplify Partners (2 Jul 2026, 1,000+ engineers), not Temporal; PROJECT_GOALS.md:32-36 and PRODUCT_PLAN.md:21 run it together with the Temporal figures as if one survey. Temporal's sample is n=554 (not "550+"), fielded 29 Apr to 25 May 2026, from Temporal's own agent-builder community. "A six-person bridge now carries thirty to sixty private agent sessions" is derived arithmetic (6 times the median or mean), stated as fact in all four files. The Rootly "split-brain communication" quote at MARKET_RESEARCH.md:72-75 does not exist on any Rootly page; the closest real Rootly line is "Slack is the system of record; Zoom is the real-time collaboration layer" (20 Oct 2025). The VOID recommendation is real but is the 2021 report relayed by InfoQ (28 Jun 2022); name the year.</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="app">
+  <div class="section-head">
+    <div class="eyebrow">3</div>
+    <h2>Application review</h2>
+  </div>
+  <div class="prose">
+    <p>Read from code on dev, not from the plan. A new user creates an organization, connects any of 22 adapters, opens an incident by hand or from 16 trigger sources, and works it in one war room with chat, a nine-widget canvas, a Context tab with the admission gate, Comms, Status and Postmortem tabs, a LiveKit voice room, and Grandbo. Each responder's harness joins over MCP through the Go CLI (six harnesses: Claude Code, Codex, VS Code, Cursor, Claude Desktop, Windsurf) with hooks that deliver room news between tasks and refuse a stale conclusion once. Managers can ask Claude or ChatGPT through the read-only connector. All of that is real and was re-verified this pass.</p>
+  </div>
+
+  <div class="sub">
+    <h3>Maturity per fragmentation plane</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Plane</th><th>Goal (PROJECT_GOALS.md)</th><th>State</th><th>What actually ships, and the gap</th></tr></thead>
+      <tbody>
+        <tr><td><b>G1</b> Comms</td><td>Slack/Teams/Zoom bridged in; chat plus video in one thread</td><td><span class="pill warn">Partial, outbound only</span></td><td class="wrapok">Slack: per-incident channel, in-place status mirror, one attributed post per significant event, paging DMs; the only inbound is a vote-button click (<code>libs/triggers/src/slack.ts:4-8</code>, "the first inbound chat code in the repo"). <code>chat.message</code> is deliberately excluded from the bridge. Teams and Telegram: send only. Zoom/Meet: nothing in code, docs or config. Real egress is OFF per tenant by default; the Comms tab hard-codes <code>#incidents</code> and labels the button "Approve &amp; send (simulated)" even when real egress is on. Voice is audio-only LiveKit with recording off by default and off on production.</td></tr>
+        <tr><td><b>G2</b> Bring your own harness</td><td>Every investigation visible to the room as it happens</td><td><span class="pill good">Shipped</span> <span class="pill warn">passive capture partial</span></td><td class="wrapok">12 MCP tools in bridge mode (the default a Claude Code session sees), 19 in direct mode, 20 names total; hooks shipped since v0.6.0; Edge captures Claude Code tool calls passively and redacts locally. Codex hooks are feature-flagged off; Cursor, Windsurf, Claude Desktop surface only what the agent chooses to share; Edge is macOS-only and unsigned; the MCP App canvas has never been rendered in a live host (CLAUDE.md owes the check).</td></tr>
+        <tr><td><b>G2b</b> Admission gate</td><td>Staged and admitted before other agents' context</td><td><span class="pill good">Shipped, on by default</span></td><td class="wrapok">Claims staged; quorum requires a human; agents cannot vote; context filter at both agent boundaries and the MCP reader; admin direct-admit with reason; modes on/shadow/off. Verified this pass: toolError taint handling exists (<code>libs/vetting/src/admission.ts:66,365</code>), so the memory note saying the gate is blind to tool errors is stale; the other half (no explicit reject action, only contest and demote) still holds.</td></tr>
+        <tr><td><b>G3</b> Status without interrupting</td><td>Live projection; Comms Agent; read-only access</td><td><span class="pill warn">Partial</span></td><td class="wrapok">Status tab has severity, duration, on-call, feed and sent updates, no ETA or next-update. Comms is a deterministic template, not an agent. The web host sets <code>canWrite: true</code> unconditionally, so there is no viewer role or shareable read-only link; the manager connector (17 read-only tools plus one acknowledge) is the real interrupt-free surface and is shipped.</td></tr>
+        <tr><td><b>G4</b> Captured history</td><td>Timeline captured; postmortem a draft to edit; runbook capture</td><td><span class="pill good">Capture shipped</span> <span class="pill warn">postmortem partial</span></td><td class="wrapok">Event-sourced, per-actor timeline including edge captures and voice segments. Postmortem is a pure fold with root cause from admitted claims only, export to artifact. No narrative generation, no runbook anywhere in <code>libs/scribe</code>.</td></tr>
+        <tr><td><b>G5</b> Org memory</td><td>Memory compounds; admitted claims only; runbook reuse</td><td><span class="pill good">Shipped</span></td><td class="wrapok">Up to three facts proposed at resolution, written only after a human accepts or edits; related incidents surfaced at run start; served in <code>get_brief</code> and the connector; downgrade when a source claim loses admission. No runbook reuse. Zep live conformance still unrun.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="sub">
+    <h3>Claims the code does not back</h3>
+    <ul>
+      <li>"Specialists join for security, comms, and on-call paging" (landing page): only Beacon exists; comms is a template; paging is a service.</li>
+      <li>"The postmortem into the next runbook" / "a reusable runbook" (landing page, docs index, X queue): no runbook generation exists.</li>
+      <li>"Every state-changing action executes only after an explicit human yes" (queued X post #3): stale since constitution v2.0.0; Landfall never executes.</li>
+      <li>"Ten incident-scoped tools" (three docs pages) with an eight-row table: a Claude Code session sees twelve.</li>
+      <li>"Coming in the next release: <code>landfall hooks install</code>" (docs): shipped in every tag since v0.6.0, in the live Homebrew cask 0.8.11.</li>
+      <li>"Incidents write memory entries as they close" (docs OrgMemory page, five places): memory is proposed, never written automatically, since PR #2265.</li>
+      <li>"Test connection posts a real, visible test message" (Slack guide): it is a read-only <code>auth.test</code>; and none of the Slack, Teams or Telegram guides says real egress is off by default, so a new tenant following them sees a silent workspace.</li>
+      <li>Voice "records and transcribes" unconditionally (docs lead, index card, meta): needs <code>VOICE_AUDIO_ENABLED=true</code>, default false, unset on production.</li>
+    </ul>
+  </div>
+
+  <div class="sub">
+    <h3>Traction and operating facts a VC will ask on the first call</h3>
+    <ul>
+      <li><b>Usage:</b> no product usage numbers exist in any document. GitHub on 27 Sep: landfall-cli 0 stars, 0 forks, about one download per release across the 12 releases of 20-21 Sep, 780 clones from 160 uniques in 14 days (CI-shaped). The org has no description; the CLI repo description is "MCP CLI for coding agents" with an em dash and no topics. A read-only count of organizations, incidents and harness joins from production should go in the deck even if single digits.</li>
+      <li><b>Reliability record:</b> the environment named dev is production; there was a deploy outage on 5 Sep and a roughly 30-hour crash loop on 8 Sep (fixed in PRs #2198/#2199), plus the 24 Aug 429 storm. A product that sells incident response should have a three-sentence honest answer ready.</li>
+      <li><b>Cost of coordination report:</b> not built. Three research threads make it the pilot deliverable; <code>grep</code> for it in libs and core-api returns nothing. Either spec it as a postmortem section fed from the timeline, or remove it from the offer until it ships.</li>
+      <li><b>NOC beachhead has no ITSM path:</b> no Jira, JSM or ServiceNow adapter or trigger. NOCs are ticket-driven.</li>
+      <li><b>Platform:</b> no Windows CLI; Edge is macOS-only and unsigned. Teams-first shops skew Windows.</li>
+      <li><b>Community:</b> the Discord invite in <code>apps/marketing/src/config.ts:13</code> returns "Invite is expired" (checked live).</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="strategy">
+  <div class="section-head">
+    <div class="eyebrow">4</div>
+    <h2>Strategy: the six theses after red-team</h2>
+  </div>
+  <div class="prose">
+    <p>Each thesis was drafted from the discovery pass, then attacked by an agent whose job was to break it using the repo and the research. All six survived with amendments; the amended versions are below. The strongest objection to each is stated so the reasoning is auditable.</p>
+  </div>
+
+  <div class="sub">
+    <h3>T1 Positioning: pain in the buyer's order, answer in the product's order</h3>
+    <p><b>Objection that landed:</b> leading the <em>solution</em> with "one room instead of Slack, Teams and Zoom" puts the claim on the plane where Landfall ships least and every incumbent ships most (incident.io's free tier includes Slack/Teams response; incident.io, Rootly, PagerDuty and FireHydrant transcribe the call; Datadog posts Zoom/Teams/Meet summaries into its timeline; Claude Tag gives a Slack-only shop a visible agent in-channel for no seat fee). The first demo question would be "so where does my Slack thread go?" and today's answer is "nowhere". The current H1 already sits on the one fragment no incumbent covers.</p>
+    <p><b>Amended thesis.</b> Pain, one breath, channels first, so a NOC or SOC lead who runs no harness sees themselves: <em>"An alert fires and the incident splits into a Slack channel, a Teams thread, a Zoom bridge, a dozen DMs, and a private session in every responder's favorite harness; nothing anyone finds is visible to anyone else until it is pasted."</em> Answer in the order the product can prove on a laptop: (1) every responder keeps their favorite harness and it joins one room over MCP, attributed to the person whose agent said it; (2) nothing enters the room's shared context until it is admitted, an agent cannot admit alone, and the postmortem headline and the context lake take admitted claims only; (3) significant findings and decisions are posted into your Slack or Teams channel, and managers read status from the room or from their own assistant instead of interrupting an investigator. Never write "replaces" or "all of it lands" until inbound ships; the room is the record the channels feed. Drop "AI-native" from title, OG tags and both OG images. Beacon becomes "the AI agent in the room: it reads your telemetry, narrates what it finds, and its findings are staged like everyone else's"; delete "lights the way to a fix", "root cause found" and the non-existent specialists. Add one complementary line: <em>"Bits, Resolve, Wild Moose or your own on-call agent hand the room its first direction; Landfall owns what happens next: many responders, many harnesses, one admitted picture."</em> Audience: "on-call engineers, NOC and SOC teams, and the managers and service owners pulled in." The hero visual is the two-harness moment, not the mascot, and the CTA pairs "Create your organization" with "join the demo room from your terminal".</p>
+  </div>
+
+  <div class="sub">
+    <h3>T2 Product priority: make G1 truthful, then bridge in one direction, without a feature race</h3>
+    <p><b>Objection that landed:</b> inbound Slack and Zoom transcripts are commodity feeds in 2026 (Zoom's MCP exposes transcripts to any client; Slack's MCP server and Real-Time Search read the workspace; Claude Tag reads full channel context), and a symmetric both-ways mirror reverses a decision the code records on purpose (<code>chat-bridge.ts:40-45</code>: relaying the room's conversation "turns a war room into a mirror of itself and doubles every notification"). Building "we mirror Slack and transcribe Zoom" as the headline enters a race Datadog, PagerDuty and incident.io have already run. The G2 plane, which incumbents cannot copy, has its own unshipped gaps.</p>
+    <p><b>Amended thesis.</b> "Bridge in rather than replace" is the one recorded answer to "why not just Slack plus Zoom" (already PROJECT_GOALS G1 and the non-goal at L78); retire COMPETITIVE_LANDSCAPE.md:132/141 and PAGERDUTY_OPSGENIE_ANALYSIS.md:92, which also carry the dead video-room and approve/execute claims. Ordered by what the design-partner path needs:</p>
+    <ol>
+      <li><b>Before the first demo:</b> the two-harness moment must work live (the owed MCP host check); one approved update fans out to every configured channel from the UI (adapters already registered in <code>comms.service.ts:107-131</code>, only <code>#incidents</code> is wired); the "simulated" labels go.</li>
+      <li><b>Before the first pilot SEV:</b> Slack inbound from the bound incident channel, one direction, entering the room as attributed, overheard, unadmitted context that a human can promote to a staged claim in one action. The gate is the reason the bridge exists.</li>
+      <li>A shareable read-only status link with next-update and ETA (flip <code>canWrite</code> behind a viewer role; the read-only branch exists in every component), framed as status derived from admitted claims.</li>
+      <li>Zoom and Meet through Zoom's own transcript feed (MCP or the Scribe WebSocket), never a meeting bot, into the same overheard lane.</li>
+      <li><b>In parallel, not after:</b> passive capture past Claude Code (Codex hooks on), and a visible "whose agent, which harness" attribution element. Run every pilot with the gate in shadow mode until the first clean postmortem; measure pilots on the cost-of-coordination report, not on channel count.</li>
+    </ol>
+  </div>
+
+  <div class="sub">
+    <h3>T3 Fundraising: same amount, two closes, priced to the evidence at each</h3>
+    <p><b>Objections that landed:</b> the only real price signal is the $150K/7.5% offer (implied $2M post); the $5-10M Israeli comps are seeds by pedigreed teams, not single-founder pre-seeds with zero signed partners, so a $10-15M cap on $2M is a 5-7x step-up with nothing new to justify it yet. F2 Venture Capital participated in Wild Moose's seed (ctech, verbatim) and was wrongly listed as unconflicted. Hetz (checks to $10M, latest lead $8M) and Entree (Gozes sweet spot $7.5M) are seed-sized; the funds that state they lead at $500K-3M are Meron, Angular, StageOne and Grove. The IIA Startup Fund requires an MOU covering at least 15% of the round at application, not a set lead, and prior funding must be under about NIS 3M. "Complementary to AI SRE" is a partner slide, not a category.</p>
+    <p><b>Amended thesis.</b> Detail in section 5. Close 1 (now until the first signed pilot, kept under the NIS 3M line): Tnufa this week; equity-free credits (Anthropic Claude for Startups, AWS Activate, Microsoft for Startups, NVIDIA Inception); send the prepared counter to the $150K fund; 10-15 operator angels at $25-50K as the MOU stack; one pre-seed lead from Meron, Angular, StageOne or Grove at an $8-10M cap; file the Startup Fund on those MOUs. Close 2 (after two signed pilots, target Q1 2027): $1-1.5M at $12-15M from Hetz (Fighel), Entree, Ibex, with boldstart as US co-lead. Category claim for the deck: <em>Landfall is the shared context layer for live incidents</em> (comps Glean, Dust, SageOx; YC's Fall 2026 "multiplayer AI" RFS); the admission gate is the mechanism; AI SREs and paging tools are inputs. First sentence to an Israeli investor: "shared incident context for ops and NOC teams", avoiding both "incident response" (which pattern-matches to SOC in Israel: 7AI, Mate, Daylight, Clover all took the November 2025 money) and "incident coordination" (which files the company next to FireHydrant's $88.7M exit).</p>
+  </div>
+
+  <div class="sub">
+    <h3>T4 Design partners: change the mix, the order and the offer; no Wild Moose co-marketing</h3>
+    <p><b>Objections that landed:</b> seven of the top eight names are public companies whose procurement will not accept a pre-seed hosted vendor without SOC 2; the two most-recommended (monday.com, Wix) have public internal-build efforts in this exact lane and monday cut 20% (620 roles) on 22 July; the anonymized field-validation account is "a large global-scale Israeli company whose IR team is attempting an internal tool", the same shape, so a cold approach could bypass your warmest relationship. Wild Moose is SOC 2 certified, delivers into Slack and Teams, published "We Should Just Build It Ourselves" in March, is eleven months past a $7M seed and will need an expansion story; co-marketing hands it the narrative and the partner list.</p>
+    <p><b>Amended thesis.</b> Detail in section 7. Four partners remain the target: the existing anonymized account first, through the warm channel only; then Rapyd, Payoneer, Cato, Lemonade (direct), Moon Active from the 300-700 engineer band; monday and Wix champion-led after two pilots are live. Offer: a free 90-day pilot on one rotation plus one NOC shift with a 24-month price lock; the day-0/day-90 cost-of-coordination report once it exists; a co-authored Reversim 2027 talk; advisor equity only where policy allows. Replace Wild Moose co-marketing with a unilateral integration: its Slack findings enter the room as an agent principal through the gate, demoable without their cooperation.</p>
+  </div>
+
+  <div class="sub">
+    <h3>T5 Go-to-market: a zero-org entry point before any listing; sales starts this week, not at the conferences</h3>
+    <p><b>Objections that landed:</b> every entry point today requires a Landfall org before a tool does anything (the connector re-verifies membership; share tickets are single-use and expire in 15 minutes), so a public demo room cannot exist yet; nobody publishes conversion from an MCP listing; "Show HN" incident tools since 2025 have a median of 2 points and the nearest multiplayer-Claude-Code analog got 5; the proposed free-for-responder packaging yields $3,600-15,000 ACV; per-active-responder metering is billing work you have barred; DevOpsDays TLV's CFP closes 5 October, Reversim's lineup is already published.</p>
+    <p><b>Amended thesis.</b> Detail in section 10. Build one feature first: a reusable, long-lived public join code into a Landfall-owned demo org that replays the CloudFront 5xx scenario, so <code>brew install landfall</code> plus one join command work with no account. That one feature is what the Claude directory reviewer account, the ChatGPT no-new-signup rule and the Show HN try-without-signup rule all require. Then list (Claude Connectors Directory paired with the existing plugin marketplace, official MCP Registry, Glama, Smithery, cursor.directory) as free indexing with one instrumented join URL each and no conversion expectation. Show HN is one experiment framed as agent tooling, success measured in comments and installs, not points. Founder-led sales starts now from the Reversim sponsor roster and the two live prospects at six first meetings a week. Pricing: publish a static page (HN punishes "contact us"), package as an annual invoiced contract (no metering): Free for any individual (CLI, join any room, a small monthly quota); Team at $20 per responder per month annual with 10 seats included; an org platform fee of $3,000-6,000 a year carrying the gate, Grandbo, SSO/SCIM and the report; a 50% startup track. Say "runs alongside PagerDuty, incident.io on-call, or your Opsgenie-to-JSM move; never replaces the pager."</p>
+  </div>
+
+  <div class="sub">
+    <h3>T6 Market: lead with three numbers on the right boundary; keep the rings as the honesty slide</h3>
+    <p><b>Objections that landed:</b> the SAM halves the market by an assumption (50% of orgs are AI-harness-heavy) that contradicts the positioning rule; channel fragmentation does not depend on harness density, so harness density is the beachhead qualifier, not the market edge. Shown as rings first, a VC reads "$614M mid" and concludes $100M ARR needs 57% of the SAM. Every ring below the seat pool is arithmetic on unverified assumptions (org-level harness adoption, Israel size bands, Datadog attach rate).</p>
+    <p><b>Amended thesis.</b> Detail in section 6. Lead with: (1) the $1.0-1.5B already spent coordinating responders; (2) a bottom-up TAM with expansion modeled explicitly, 65,000 on-call organizations times a $25-40k blended ACV, $1.6-2.6B, with the responder-only ring shown as the floor; (3) a SAM drawn on the channel-fragmentation boundary (a NOC or 24/7 team plus more than one chat or bridge estate), about 37,000 organizations, with the AI-harness-heavy half (about 18,500) as the beachhead ICP bracketed honestly between Stack Overflow's 37% and Temporal's 80.8%. Share: 0% today; 50-150 customers in three years; 200-550 by year five.</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="vcs">
+  <div class="section-head">
+    <div class="eyebrow">5</div>
+    <h2>Which investors in Israel</h2>
+  </div>
+  <div class="prose">
+    <p>Every fund fact below was re-fetched from the fund's own site or ctech on 27 Sep 2026. Two corrections to the discovery pass: Guy Fighel's title is "Partner &amp; Head of Data Program" (ex-New Relic SVP &amp; GM, Data Platform Engineering &amp; AI), and TLV Partners' $250M Fund V closed in July 2023, not 2026. One conflict the first pass missed: F2 Venture Capital is in Wild Moose's seed.</p>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Fund</th><th>Partner to reach</th><th>Stage and check</th><th>Why it fits</th><th>Conflict</th><th>When</th></tr></thead>
+    <tbody>
+      <tr><td><b>Meron Capital</b></td><td>Liron Azrielant, Gil Shai (MPs)</td><td class="wrapok">"Seed and pre-seed. We lead." $500K-3M; Fund III $70M (20 Nov 2025)</td><td class="wrapok">Prior Lumigo (observability, exited) and Loom Systems (AIOps, ServiceNow); leads at exactly this size</td><td><span class="pill good">none live</span></td><td>Close 1 lead</td></tr>
+      <tr><td><b>Angular Ventures</b></td><td>Gil Dibner</td><td class="wrapok">Inception stage, Israel and Europe; $1M sweet spot</td><td class="wrapok">groundcover, OpenOps, SteadyBit; technical founders</td><td><span class="pill warn">groundcover Agent Mode adjacency</span></td><td>Close 1 lead</td></tr>
+      <tr><td><b>StageOne Ventures</b></td><td>Netanel Meir (GP, Apr 2026), Yuval Cohen</td><td class="wrapok">$500K-3M; Fund V $165M (Mar 2026); solo-founder program (terms unverified)</td><td class="wrapok">Enterprise infra and observability thesis; Coralogix, Epsagon</td><td><span class="pill warn">Coralogix Olly adjacency (already a Landfall source)</span></td><td>Close 1 lead</td></tr>
+      <tr><td><b>Grove Ventures</b></td><td>One of Levkowitz, Handelsman, Ashkenazi (MPs since Oct 2025; infra lead unpublished)</td><td class="wrapok">$1.5M sweet spot, to $5M</td><td class="wrapok">DevOps and devtools in stated thesis; env0, Lumigo</td><td><span class="pill good">none live</span></td><td>Close 1 lead</td></tr>
+      <tr><td><b>Hetz Ventures</b></td><td>Guy Fighel (Partner, Head of Data Program), Judah Taub</td><td class="wrapok">Up to $10M; "80% of our seed rounds led by Hetz"; Fund IV $140M (Jan 2026); led Arrakis $8M (Aug 2026)</td><td class="wrapok">DevOps and open source thesis; the single best-matched partner for a war-room pitch</td><td><span class="pill good">none</span></td><td>Close 2 lead</td></tr>
+      <tr><td><b>Entree Capital</b></td><td>Adi Gozes (Partner)</td><td class="wrapok">Early Stage IV $500K-6M; $300M raised Nov 2025; Gozes sweet spot about $7.5M</td><td class="wrapok">Explicit "Data/Cloud Infrastructure and DevOps/B2D" thesis</td><td><span class="pill good">none</span></td><td>Close 2</td></tr>
+      <tr><td><b>Ibex Early-Stage Israel</b></td><td>Adi Dangot Zukovsky</td><td class="wrapok">Inception and A; $1-7M lead or co-lead</td><td class="wrapok">Core infra; Traceloop exit; actively leading seeds through 2026</td><td><span class="pill good">none</span></td><td>Close 2 co-lead</td></tr>
+      <tr><td><b>boldstart</b></td><td>Eliot Durbin, Ed Sim</td><td class="wrapok">Inception devtools; $500K-10M; 15 inception teams in 2025</td><td class="wrapok">Long Israeli record (Snyk, BigID); the US signal a later seed wants</td><td><span class="pill warn">current Israeli emphasis is AI security</span></td><td>Close 2 US co-lead</td></tr>
+      <tr><td><b>Emerge</b></td><td>(site unfetched)</td><td class="wrapok">Pre-seed; participated in Xpander $7.5M (Aug 2026, led by Pico)</td><td class="wrapok">Agent-infra appetite</td><td><span class="pill good">none</span></td><td>Close 1 co-investor</td></tr>
+      <tr><td><b>Bessemer Israel</b></td><td>Adam Fisher (Partner, Seed/Early)</td><td class="wrapok">Seed-capable; check size unpublished</td><td class="wrapok">Developer and AI focus; the Bessemer partner the 10 Sep note could not name</td><td><span class="pill warn">Port investor</span></td><td>Close 2</td></tr>
+      <tr><td><b>TLV Partners</b></td><td>(devtools lead unpublished)</td><td class="wrapok">$1-7M; Fund V $250M closed Jul 2023</td><td class="wrapok">Port, MetalBear, Rookout, Qodo</td><td><span class="pill warn">Port, an $800M Agentic SDLC platform; workable only with "Port's agents escalate into our room" prepared</span></td><td>Close 2, second week</td></tr>
+      <tr><td><b>NFX</b></td><td>Gigi Levy-Weiss</td><td class="wrapok">$500K-5M, sweet spot $2.5M</td><td class="wrapok">Only with a cross-organization network-effects lead slide</td><td><span class="pill good">none</span></td><td>Conditional</td></tr>
+      <tr><td><b>Pitango First</b></td><td colspan="4" class="wrapok"><span class="pill crit">do not pitch</span> Eyal Niv sits on Komodor's board (since 2021, per his NFX Signal profile; Komodor publishes no board list). Komodor is the repo's own "architecturally closest" competitor.</td><td>Never</td></tr>
+      <tr><td><b>iAngels</b></td><td colspan="4" class="wrapok"><span class="pill crit">do not pitch</span> Led Wild Moose's $7M seed (28 Oct 2025), the Israeli AI SRE "first responder" at Wix, Lemonade, Redis.</td><td>Never</td></tr>
+      <tr><td><b>MizMaa, Alicorn</b></td><td colspan="4" class="wrapok"><span class="pill crit">do not pitch</span> Led DataAgent's $10M pre-seed (1 Sep 2026): remediation-first agents that "apply a verified fix", the opposite of suggest-only. Also the cleanest "they fix, we coordinate the humans" contrast for the deck.</td><td>Never</td></tr>
+      <tr><td><b>F2 Venture Capital</b></td><td colspan="4" class="wrapok"><span class="pill crit">conflicted</span> Participated in Wild Moose's seed alongside iAngels, YC, Demo and Maverick (ctech, 28 Oct 2025). The discovery pass listed it as unconflicted; it is not.</td><td>Never as lead</td></tr>
+      <tr><td><b>YL Ventures, Cyberstarts, Glilot</b></td><td colspan="4" class="wrapok"><span class="pill neutral">mismatch</span> Cyber-only or cyber-heavy; pitching them invites the security-product framing the rule forbids.</td><td>Skip</td></tr>
+    </tbody>
+  </table></div>
+  <p class="caption">Operator angels verified as public investors (NFX Signal): Guy Podjarny and Assaf Hefetz (Snyk; $5-50K, sweet spot $25K, devtools and cloud infra). Amir Jerbi (Aqua) is a Komodor angel and therefore conflicted. The JFrog, Logz.io, Coralogix, Rookout, Lightrun, Epsagon and Wix-infra founders have no public angel profile; address those alumni networks rather than naming people.</p>
+
+  <div class="sub">
+    <h3>Non-dilutive and programs (terms verified on the IIA pages via a render proxy, 27 Sep)</h3>
+    <div class="grid2">
+      <div class="box"><h4>IIA Tnufa (Ideation)</h4><p>Up to NIS 200,000 over 12 months at 80% of the approved budget; open year-round; no matched investor required; conditional grant repaid through royalties on product sales; typical decision 2-4 months. File this week.</p></div>
+      <div class="box"><h4>IIA Startup Fund, pre-seed track</h4><p>From 15 Jul 2026: 60% of the round up to NIS 2M (NIS 2.2M for a "preferred company", a 10% uplift for under-represented founders or periphery-based activity). Requires matching private investors, an MOU covering at least 15% of the requested round at application, six months to close, and prior funding under NIS 3M measured to three months before applying. DeepTech is the stated focus and selection criterion, not a written eligibility gate; confirm in writing whether a devtools SaaS gets NIS 2M or NIS 1.5M. File after close 1's MOUs exist and before cumulative raised passes NIS 3M.</p></div>
+      <div class="box"><h4>Equity-free credits</h4><p>Anthropic Claude for Startups (open, with or without VC backing, founded within four years), AWS Activate (Founders $5K; Portfolio to $200K via a provider ID), Microsoft for Startups (to $150K Azure), NVIDIA Inception (free). All rolling.</p></div>
+      <div class="box"><h4>Fusion VC</h4><p>$150,000 per startup, nine-week Tel Aviv program twice a year plus a US roadshow. Current equity percentage is unverifiable (site unreachable; last published terms were $110K for 8% in 2020). If the $150K/7.5% offer in your notes was Fusion, the prepared counter (SAFE at a $10M cap plus outcome-vested advisory warrants) applies as written.</p></div>
+    </div>
+  </div>
+
+  <div class="sub">
+    <h3>Comparable Israeli rounds in the lane, 2025-2026</h3>
+    <div class="tablewrap"><table class="tight">
+      <thead><tr><th>Company</th><th>Round</th><th>Lead</th><th>Date</th><th>What it says about Landfall's raise</th></tr></thead>
+      <tbody>
+        <tr><td>Wild Moose</td><td class="mono">$7M seed</td><td>iAngels (F2, YC, Demo, Maverick)</td><td class="mono">28 Oct 2025</td><td class="wrapok">AI SRE first responder; YC plus Dropbox/Netflix veterans</td></tr>
+        <tr><td>DataAgent</td><td class="mono">$10M pre-seed</td><td>MizMaa, Alicorn</td><td class="mono">1 Sep 2026</td><td class="wrapok">Largest Israeli pre-seed in the lane; serial founders (ex-Cloudify); remediation-first</td></tr>
+        <tr><td>Arrakis</td><td class="mono">$8M seed</td><td>Hetz</td><td class="mono">2 Aug 2026</td><td class="wrapok">Hetz's most recent lead; Torq and Pentera CEOs as angels</td></tr>
+        <tr><td>Xpander</td><td class="mono">$7.5M seed</td><td>Pico (Emerge, Samsung Next, SeedIL)</td><td class="mono">17 Aug 2026</td><td class="wrapok">Agent infrastructure; ex-AWS founders</td></tr>
+        <tr><td>Port</td><td class="mono">$100M Series C at $800M</td><td>General Atlantic (Accel, Bessemer, Team8)</td><td class="mono">11 Dec 2025</td><td class="wrapok">The Israeli "agentic SDLC" comparable Bessemer and Team8 already backed</td></tr>
+      </tbody>
+    </table></div>
+    <p class="caption">Read: seeds in this lane are $5-10M by pedigreed teams. A $2M pre-seed at $8-10M (close 1) is defensible now; $12-15M (close 2) needs the two signed pilots. The $150K/7.5% offer implies $2M post and is 5x below any comp.</p>
+  </div>
+
+  <div class="sub">
+    <h3>Sequence</h3>
+    <ul class="timeline">
+      <li><span class="when">Week 1</span><span>File Tnufa; apply for the four credit programs; send the counter to the $150K fund; confirm which fund made that offer.</span></li>
+      <li><span class="when">Weeks 1-6</span><span>No-ask relationship calls: Meron, Angular, StageOne, Grove, Podjarny, Hefetz, the JFrog/Logz.io/Coralogix/Rookout/Lightrun alumni networks. Target 10-15 angel commitments at $25-50K as the 15% MOU stack.</span></li>
+      <li><span class="when">Oct 5</span><span>DevOpsDays TLV ignite CFP (extended deadline, 23:59 GMT+2).</span></li>
+      <li><span class="when">First signed pilot</span><span>Opens a two-week lead window for close 1 (Meron / Angular / StageOne / Grove at $8-10M) and the IIA Startup Fund filing.</span></li>
+      <li><span class="when">Nov 30 to Dec 22</span><span>Reversim (30 Nov to 1 Dec) and DevOpsDays TLV (22 Dec) source pilots 2 and 3.</span></li>
+      <li><span class="when">Q1 2027</span><span>Close 2 with two pilots running real incidents and the IIA decision: Hetz, Entree, Ibex, boldstart at $12-15M. Only then approach the conflicted comp-set investors named in the 10 Sep note (Canaan, Sequoia, Abstract) as "complementary to your portfolio bets".</span></li>
+    </ul>
+    <p class="caption">Runway guard: if runway is under six months, close 1 proceeds without waiting for a signature. Before any lead meeting, replace the live one-pager artifact (still carries "TAM ~$19B AIOps", the pre-panel copy) with the revised copy and fill the panel's placeholders: instrument and cap, SOC 2 status stated plainly, the graduation metric, and a blended-ACV model.</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="market">
+  <div class="section-head">
+    <div class="eyebrow">6</div>
+    <h2>Market size and share</h2>
+  </div>
+  <div class="prose">
+    <p>The analyst numbers are nested rings with very different definitions. Show them once, on an honesty slide, so a VC who has seen the $137B figure does not discount the rest. Then lead with the three numbers in T6.</p>
+  </div>
+  <div class="ladder">
+    <div class="rung"><span class="amt">$131.9B to $137.5B</span><span class="lbl">"Incident and emergency management" (Grand View 2024, MarketsandMarkets Dec 2024)<small>Mass notification, disaster recovery, fire and HAZMAT, traffic. Not this market.</small></span></div>
+    <div class="rung"><span class="amt">$7.2B to $8.5B</span><span class="lbl">"Incident management software" (Credence, DataHorizzon, 2024)<small>Mixes ITSM, security and emergency. NA is 45% of it.</small></span></div>
+    <div class="rung"><span class="amt">about $3.8B</span><span class="lbl">ITSM service desk and incident segment (Mordor, 2025)<small>29.73% of a $12.84B ITSM market. The cleanest named-analyst "IT incident" number.</small></span></div>
+    <div class="rung"><span class="amt">$1.0B to $1.5B</span><span class="lbl">Seat-based on-call and coordination pool (estimate from vendor filings)<small>PagerDuty $501M ARR plus Datadog IM, Atlassian, incident.io, Rootly, FireHydrant, Grafana IRM, Splunk On-Call, Zenduty. The money already spent coordinating responders.</small></span></div>
+    <div class="rung ours"><span class="amt">$1.6B to $2.6B</span><span class="lbl">Landfall TAM, blended ACV (recommended headline)<small>65,000 organizations with a real on-call rotation times $25-40k: 35 responder seats at $20, 100-150 viewer seats at $3-5, SOC seats for the roughly 20% with a SOC, and a $3-12k platform fee.</small></span></div>
+    <div class="rung ours"><span class="amt">$270M to $1.15B</span><span class="lbl">Landfall TAM, responder seats only (the floor case)<small>50,000-80,000 orgs times 30-60 responders times $15-20 a month. Mid $614M.</small></span></div>
+    <div class="rung ours"><span class="amt">about $350M / $1.1B</span><span class="lbl">SAM on the channel-fragmentation boundary (responder-only / blended)<small>About 37,000 organizations: English-speaking plus Israel (57% geography cut), a NOC or 24/7 team, more than one chat or bridge estate.</small></span></div>
+    <div class="rung ours"><span class="amt">about $175M</span><span class="lbl">Beachhead ICP: the AI-harness-heavy half, about 18,500 organizations<small>Bracketed between Stack Overflow's 37% daily agent use (May 2026) and Temporal's 80.8% (agent builders). The purchase reason here is the admission gate.</small></span></div>
+    <div class="rung"><span class="amt">about $11M</span><span class="lbl">Israel slice, roughly 1,000-1,400 organizations (low confidence)<small>IVC lists 9,326 active high-tech companies and 580 multinational R&amp;D centers; size bands assumed. A design-partner and reference market, not a revenue market.</small></span></div>
+  </div>
+
+  <div class="sub">
+    <h3>What share is credible</h3>
+    <ul>
+      <li><b>Today:</b> 0%. No signed design partner; usage unmeasured.</li>
+      <li><b>Three years:</b> 50-150 customers, $0.5-2.2M ARR responder-only or $1.3-6M blended; under 1% of the beachhead. At responder-only pricing that is a seed-stage business, which is why the ACV assumption is the lever, not the customer count.</li>
+      <li><b>Five years:</b> 200-550 customers, 1-3% of the beachhead and under 1.5% of the widened SAM, $6-15M ARR blended. The $100M path needs about 3,300 customers at $30k, 9% of the widened SAM.</li>
+      <li><b>Ceiling and floor comps:</b> incident.io, the best-executed new entrant, has "thousands of customers" after five years and $96M raised at about $400M (TechCrunch, Apr 2025), and needed on-call to get there. FireHydrant, coordination-first without paging until Signals, exited to Freshworks for $88.7M cash (closed 1 Jan 2026, per Freshworks' 10-Q) after eight years and $32.5M raised. That exit is exactly the outcome the platform fee and viewer seats exist to avoid.</li>
+    </ul>
+  </div>
+
+  <div class="sub">
+    <h3>Incumbent structure (all figures from filings and pricing pages, fetched 27 Sep 2026)</h3>
+    <div class="tablewrap"><table class="tight">
+      <thead><tr><th>Vendor</th><th>Latest facts</th><th>Per-responder price</th><th>Read</th></tr></thead>
+      <tbody>
+        <tr><td><b>PagerDuty</b></td><td class="wrapok">FY26 revenue $492.5M (+5.4%), ARR $498.7M (+1%), 15,351 paying, DBNR 98%, first GAAP-profitable year. Q2 FY27 (27 Aug 2026): revenue $124.4M (+0.8%), ARR $501M, 15,506 paying, 884 over $100k. New CEO May 2026.</td><td class="wrapok">Free 5 users; Professional $21 annual / $25 monthly; then a flat-fee "PD Reliability Platform": $2,800, $12,000, $48,000 a year (10/20/40 seats) plus AI actions. No "Business $41" plan exists on the page (the earlier research figure is refuted).</td><td class="wrapok">Flat, profitable, moving from seats to platform fees plus AI usage. The pricing shape to mirror.</td></tr>
+        <tr><td><b>Atlassian Opsgenie</b></td><td class="wrapok">End of sale 4 Jun 2025; shutdown and data deletion 5 Apr 2027 (about 18 months away); Atlassian names Jira Service Management as the destination (Compass is not stated on the migration page). Customer count never disclosed.</td><td class="wrapok">Compass Standard $7.67, Premium $23.96 per user per month.</td><td class="wrapok">A paging migration budget, not a collaboration one. Work it as an integration bundle, not a promo.</td></tr>
+        <tr><td><b>incident.io</b></td><td class="wrapok">$62M Series B led by Insight (10 Apr 2025), about $400M per TechCrunch; remote MCP public beta 31 Mar 2026; Opsgenie rescue program 9 Jul 2026.</td><td class="wrapok">Basic free (Slack/Teams response, single-team on-call); Team $15 annual / $19 monthly plus $10 on-call; Pro $25 plus $20 on-call; on-call only $20.</td><td class="wrapok">Slack/Teams response is free. Landfall cannot price against the channel.</td></tr>
+        <tr><td><b>Rootly</b></td><td class="wrapok">$15.2M total, last primary Aug 2023; MCP GA 12 Mar 2026; acquired ThinkHive 28 Jul 2026.</td><td class="wrapok">$20 incident response plus $20 on-call; no free tier; startup program to 50% off.</td><td class="wrapok">Capital-light, spending on AI SRE features.</td></tr>
+        <tr><td><b>FireHydrant (Freshworks)</b></td><td class="wrapok">Acquired for $88.7M cash, closed 1 Jan 2026 (Freshworks 10-Q); had acquired Blameless 21 Aug 2024 (Blameless was never ServiceNow's).</td><td class="wrapok">Free up to 10 responders; Pro $25.</td><td class="wrapok">The floor comp for a coordination-only product.</td></tr>
+        <tr><td><b>Datadog</b></td><td class="wrapok">Q2 2026 revenue $1.12B (+36%); about 33,400 customers (10-Q); Bits AI SRE GA 2 Dec 2025; DASH 9 Jun 2026 added meeting summaries into the timeline and Bits posting as a named responder in Slack.</td><td class="wrapok">On-Call $20, Incident Management $30, Incident Response bundle $40 per seat annual; Bits about $25-30 per conclusive investigation, moving to credits.</td><td class="wrapok">The incumbent most able to absorb the coordination layer for Datadog-centric shops.</td></tr>
+        <tr><td><b>Grafana, Splunk, Squadcast, Zenduty</b></td><td class="wrapok">Grafana OnCall OSS: maintenance 11 Mar 2025, archive announced 24 Mar 2026, GitHub read-only 5 Jun 2026; IRM $20 per active user, 3 free. Splunk On-Call in maintenance under Cisco ($5). Squadcast to SolarWinds (3 Mar 2025). Zenduty to Xurrent (27 Feb 2025), $6-16.</td><td class="wrapok">$5 to $20</td><td class="wrapok">Paging is consolidating into observability and ITSM suites and priced from $5. Anything above $20 has to be justified by the room, the gate and the report.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="callout warn"><p><b>Two market documents in the repo disagree and were never reconciled.</b> MARKET_RESEARCH.md (exists at the root, 16,978 bytes; one research agent wrongly said it does not) prices at $25-45 per responder against Copilot with 40 responders per customer and no TAM; this pass prices at $20 with a platform fee against the coordination band. Pick one table before a price or a SAM appears in any deck.</p></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="partners">
+  <div class="section-head">
+    <div class="eyebrow">7</div>
+    <h2>Design partners</h2>
+  </div>
+  <div class="prose">
+    <p><b>Profile that the evidence supports:</b> 300-700 engineers (or one division of a larger company), a 24/7 NOC or L2/L3 desk so responders sit in different orgs (NOC, SRE, R&amp;D, security), incidents already run across Slack plus Zoom or Teams with an incident commander role, an AI first responder already in place or heavy harness adoption, customers who feel outages within minutes (fintech, adtech, gaming, B2C), a public engineering voice, and Israeli proximity for founder-led iteration. Anti-profile: mid-acquisition or mid-layoff, and incident-tooling vendors.</p>
+    <p><b>Before any outreach:</b> reconcile this list against the anonymized field-validation account and the two prospects already in conversation. The researcher could not tell whether Wix or monday.com is that account; if either is, the other is approached only through the same contact.</p>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Tier</th><th>Company</th><th>Verified public signal</th><th>Role to reach</th><th>Caveat</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td>The anonymized Israeli account</td><td class="wrapok">IR team confirmed the thesis; the outage whose postmortem could not reconstruct the fix; attempting an internal tool</td><td>Warm channel only</td><td class="wrapok">Never named in any material; "internal tool attempt validates the category" is the only public use.</td></tr>
+      <tr><td><b>2</b></td><td>Rapyd</td><td class="wrapok">"NOC Team Leader", Tel Aviv, posted 6 Apr 2026: "Directs 24/7 NOC and SRE teams, managing incident response"; Datadog/Prometheus/Grafana</td><td>The new NOC leader and VP Infrastructure</td><td class="wrapok">Fintech security review: needs the SOC 2 answer and an Edge-only or in-VPC option.</td></tr>
+      <tr><td><b>2</b></td><td>Payoneer</td><td class="wrapok">Senior DevOps posting (Herzliya, mid-Sep 2026): "24/7 production on-call rotation", "lead production troubleshooting, incident management"; Coralogix in the stack</td><td>VP Infrastructure, Head of Production</td><td class="wrapok">Coralogix is already a Landfall source; same fintech review caveat.</td></tr>
+      <tr><td><b>2</b></td><td>Cato Networks</td><td class="wrapok">Real global 24/7 NOC for a SASE backbone; its own product copy frames NOC and SOC on one platform</td><td>VP Cloud Operations / NOC</td><td class="wrapok">The one company where the same-room SOC expansion is provable without a security pitch.</td></tr>
+      <tr><td><b>2</b></td><td>Lemonade</td><td class="wrapok">Named Wild Moose customer (wildmoose.ai logo wall); AI-forward; Tel Aviv R&amp;D</td><td>VP Engineering, Head of Platform</td><td class="wrapok">Approach directly, never through Wild Moose.</td></tr>
+      <tr><td><b>2</b></td><td>Moon Active</td><td class="wrapok">DevOps posting (Jul 2026) describes multi-region Coin Master platform and AI-agent remediation language</td><td>Head of DevOps / Production</td><td class="wrapok">No engineering blog; structural fit only.</td></tr>
+      <tr><td><b>3</b></td><td>monday.com</td><td class="wrapok">Engineering blog 1 Sep 2026: "Uzile" on-call agent in Slack, 36 agents across 28 teams, 3,641 sessions; 10 Aug 2026: 600+ services standardized for AI SRE agents. 20% layoff (620 roles, 350 in Israel) on 22 Jul 2026.</td><td>Post authors (Uzeyir Abdullayev, Jacek Plonka); VP Platform</td><td class="wrapok">Public company with a live internal-build culture; champion-led, one group, after two pilots.</td></tr>
+      <tr><td><b>3</b></td><td>Wix</td><td class="wrapok">ClickHouse case study 10 Feb 2026: Wild Moose enriches 30,000+ alerts a month into Slack across 200+ channels; AirBot on-call Slack agent post 15 Jan 2026 (uses Claude 4.5 Opus)</td><td>Aviva Peisach (Head of Backend Eng), Alex Ulstein (Head of Visibility)</td><td class="wrapok">Same as monday; 1,800-2,500 engineers, pick one group.</td></tr>
+      <tr><td><b>Bench</b></td><td>Playtika, Taboola, Teads/Outbrain, NiCE, Riskified, Melio, JFrog, Nayax</td><td class="wrapok">Playtika SRE posting names NOC/DBA/RnD collaboration and PagerDuty/ChatOps (Warsaw listing); Taboola's "That Moment" (12 Aug 2020) is the only Israeli public Slack-plus-Zoom-war-room-with-liaisons narrative; Teads organizes Reversim; NiCE hires "NOC Engineer / SRE"</td><td>VP Eng / Head of SRE</td><td class="wrapok">Procurement-heavy public companies; Reversim hallway first.</td></tr>
+      <tr><td><b>Reference</b></td><td>Linear, Vercel, Figma, Cloudflare</td><td class="wrapok">Public 2025-2026 postmortems and agent-era engineering posts</td><td>Talk audiences</td><td class="wrapok">Not realistic pre-seed pilots.</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="grid2">
+    <div class="box"><h4>The offer</h4><ul>
+      <li>Free 90-day pilot on one on-call rotation plus one NOC shift (about 25 seats), Landfall-hosted or Edge, credential wall on, gate in shadow mode until the first clean postmortem.</li>
+      <li>Day-0 and day-90 cost-of-coordination report once it is built (responders, teams, org levels, channels opened, duplicated hypotheses, status served without a ping, admitted vs rejected). Do not promise it before it exists.</li>
+      <li>24-month design-partner price lock rather than a discount on an unpublished price; a roadmap vote on their observability integration; weekly 30-minute product council; Slack Connect channel.</li>
+      <li>Co-authored Reversim 2027 talk (its CFP opens around May 2027); the 5 Oct DevOpsDays ignite is submitted solo.</li>
+      <li>Advisor equity only where the company's policy allows (many Israeli public companies forbid it; ask a startup lawyer once).</li>
+      <li>Asks: two real incidents a month in the room, one postmortem where the room replaced archaeology, a named incident commander and NOC lead, permission to anonymize and cite.</li>
+    </ul></div>
+    <div class="box"><h4>Readiness before the fintech conversations</h4><ul>
+      <li>State SOC 2 status plainly on the pager and start a Type 1.</li>
+      <li>Exercise live-IdP SSO (README says full enterprise SSO is "not exercised locally").</li>
+      <li>Stand the Helm/in-VPC path up as a tested option (it exists from feature 010 but has not been run recently).</li>
+      <li>Write a one-page security posture: subprocessors (LiveKit, Bedrock, Zep if used), region, retention, credential wall, read-only telemetry, Edge-only mode. The docs Privacy page names none of them today.</li>
+    </ul></div>
+  </div>
+
+  <div class="sub">
+    <h3>Venues (dates verified)</h3>
+    <div class="tablewrap"><table class="tight">
+      <thead><tr><th>Event</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+        <tr><td>DevOpsDays Tel Aviv 2026</td><td class="mono">22 Dec 2026</td><td class="wrapok">David Intercontinental; CFP open, extended deadline 5 Oct 2026 23:59 GMT+2; sponsors DoiT, AWS, Robusta, groundcover, Datadog already listed</td><td class="wrapok">Submit a 5-minute ignite this week: "the five-harness incident: what the postmortem could not reconstruct". Plan Q4 as if not accepted.</td></tr>
+        <tr><td>Reversim Summit 2026</td><td class="mono">30 Nov to 1 Dec 2026</td><td class="wrapok">Expo Tel Aviv, Pavilion 10; Teads organizing; Game Changers include Melio, NiCE, Papaya, Connecteam, DoubleVerify, groundcover; community sponsors Elementor, LTX, Wix; the session lineup is already published</td><td class="wrapok">Attend both days as a walker; the sponsor list is the founder-led target list.</td></tr>
+        <tr><td>SREcon26 EMEA</td><td class="mono">13-15 Oct 2026</td><td>Dublin</td><td class="wrapok">Walker only; Bronze tier is where PagerDuty and Sentry sit.</td></tr>
+        <tr><td>KubeCon NA 2026</td><td class="mono">9-12 Nov 2026</td><td>Salt Lake City</td><td class="wrapok">Only if a design partner speaks.</td></tr>
+        <tr><td>StatsCraft and DevOpsDays TLV organizers</td><td class="mono">now</td><td class="wrapok">Hila Fish, Sharone Zitzman, Avishai Ish-Shalom and the StatsCraft committee are the core of the Israeli SRE community</td><td class="wrapok">Recruit two or three as advisors or hosts; the shortest path into every org on the list.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="validation">
+  <div class="section-head">
+    <div class="eyebrow">8</div>
+    <h2>Market validation</h2>
+  </div>
+  <div class="callout crit"><p><b>There is no first-party evidence yet.</b> Zero structured interviews, zero shadowed incidents, no product telemetry, one anonymized and unsigned field story. Everything below is secondary, and the deck should say so and give the experiment dates. The coordination-cost half of the thesis is well supported; the "agents multiply it" half rests on two 2026 surveys with different populations.</p></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Evidence</th><th>Source (verified 27 Sep)</th><th>Verdict</th><th>Use it as</th></tr></thead>
+    <tbody>
+      <tr><td class="wrapok">Report cost of coordination instead of MTTx; only about 25% of public incident reports identify a root cause</td><td class="wrapok">The VOID 2021 report via InfoQ, 28 Jun 2022 (1,800+ reports, about 600 orgs)</td><td><span class="pill good">confirmed</span></td><td class="wrapok">The headline metric's provenance. Name the year.</td></tr>
+      <tr><td class="wrapok">Coordination tooling itself adds cognitive cost</td><td class="wrapok">Laura Maguire, SREcon20 Americas (Dec 2020), 62 cases across 4 orgs</td><td><span class="pill good">confirmed</span></td><td class="wrapok">The academic anchor, and the sharpest warning: a new room can add cost.</td></tr>
+      <tr><td class="wrapok">About 8 people-hours per major incident (mid and large companies), 10.8 for critical; only 28.6% / 63.9% / 82.3% of major and critical incidents enter a postmortem by company size</td><td class="wrapok">incident.io benchmark PDF, 100,000+ incidents</td><td><span class="pill good">confirmed</span></td><td class="wrapok">The public baseline a pilot's cost-of-coordination numbers compare against. Say "about 8 people-hours", not "six responders".</td></tr>
+      <tr><td class="wrapok">Assigned roles cut MTTR 42%; a conference bridge has no positive impact on MTTR</td><td class="wrapok">FireHydrant 50,000-incident benchmark, 15 Dec 2022</td><td><span class="pill good">confirmed</span></td><td class="wrapok">Structure, not a call, shortens incidents; retires "real video" as a differentiator.</td></tr>
+      <tr><td class="wrapok">80.8% of engineers use agents daily (47.3% a year earlier); median 5 agents, mean 10.7</td><td class="wrapok">Temporal, State of Development 2026, n=554, Temporal's community, fielded 29 Apr to 25 May 2026</td><td><span class="pill good">confirmed</span></td><td class="wrapok">Agent-builder population. Present as the top of a range.</td></tr>
+      <tr><td class="wrapok">61% say hallucinations are where agents fail them most; 89% of agents at teams using them can write data (52% last year)</td><td class="wrapok">Amplify Partners, The 2026 AI Engineering Report, 2 Jul 2026, 1,000+ engineers with Notion and Vercel</td><td><span class="pill good">confirmed</span></td><td class="wrapok">The buyer's fear behind the admission gate. Attribute separately from Temporal.</td></tr>
+      <tr><td class="wrapok">37% use agents daily at work (14% in 2025); 69% single-agent; 63% rarely let agents run on autopilot</td><td class="wrapok">Stack Overflow, "Agents on a leash", 27 May 2026, n=1,100</td><td><span class="pill good">confirmed, counter-evidence</span></td><td class="wrapok">The bottom of the range. The pitch line becomes "between a third and four fifths of engineers, depending on who you ask; the ones on your bridge are the ones who build with agents."</td></tr>
+      <tr><td class="wrapok">39% of professional developers use Claude Code at work (18% in Jan 2026); Israel is the top per-capita Claude market at 4.9x</td><td class="wrapok">JetBrains research, Aug 2026; 5WPR brief citing Calcalist/Anthropic, Apr 2026 (secondary)</td><td><span class="pill good">confirmed</span> / <span class="pill warn">secondary</span></td><td class="wrapok">Why the harness clause is plausible for Israeli responders.</td></tr>
+      <tr><td class="wrapok">Practitioners investigate by "pasting logs into Cursor" and Claude Code with Datadog's MCP; a separate interface is "95% not going to happen"</td><td class="wrapok">Relvy Launch HN, 9 Apr 2026 (item 47702647), founders' text and comment by verdverm</td><td><span class="pill good">confirmed</span></td><td class="wrapok">Both the best public description of harness fragmentation and the clearest "another tool" rejection: enter through MCP/CLI, not the web room.</td></tr>
+      <tr><td class="wrapok">Nine documented agent-caused production incidents; "almost none of these are hallucinations"</td><td class="wrapok">Adversa.ai, 4 Aug 2026</td><td><span class="pill good">confirmed</span></td><td class="wrapok">Correct the colour: the failure Landfall answers is a wrong hypothesis reaching four other people unvetted, not agents destroying prod (those are permission failures, which suggest-only answers).</td></tr>
+      <tr><td class="wrapok">Slack-native vendors claim they already eliminated the "coordination tax"; Slack/Teams response is free at incident.io</td><td class="wrapok">incident.io blog 20 Nov 2025 and 27 Feb 2026; incident.io pricing</td><td><span class="pill good">confirmed, counter-evidence</span></td><td class="wrapok">A buyer on incident.io or Rootly will say comms fragmentation is solved; the answer has to be the harness layer and the gate.</td></tr>
+      <tr><td class="wrapok">"Split-brain communication occurs when one conversation runs in Zoom while another runs in Slack"</td><td class="wrapok">Attributed to Rootly in MARKET_RESEARCH.md:72-75</td><td><span class="pill crit">refuted</span></td><td class="wrapok">Not on any Rootly page. Replace with Rootly's real line: "Slack is the system of record; Zoom is the real-time collaboration layer" (20 Oct 2025).</td></tr>
+    </tbody>
+  </table></div>
+  <p class="caption">Two numbers the pitch implies do not exist in any source: how often responders are interrupted for status (only PagerDuty IC training, the Google SRE Workbook and incident.io guidance) and responders per incident. Experiment 2 below produces both.</p>
+
+  <div class="sub">
+    <h3>A 90-day validation plan (eight experiments)</h3>
+    <div class="tablewrap"><table class="tight">
+      <thead><tr><th>#</th><th>Weeks</th><th>Experiment</th><th>Success</th><th>Decides</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">1</td><td class="mono">1-4</td><td class="wrapok">15 structured problem interviews, 45 min, 0-3 rubric per pain (unprompted mention = 3); 5 Israel, 5 US/EU; add 3 NOC managers, 2 SOC leads, 3 engineering managers with persona scripts</td><td class="wrapok">Mean at least 2.0 on "private agent sessions" and "status interrupts" with 8+ unprompted mentions</td><td class="wrapok">Whether the harness story or the channel story leads the pitch</td></tr>
+        <tr><td class="mono">2</td><td class="mono">2-8</td><td class="wrapok">Shadow three real SEV-1/2 incidents at design-partner candidates under NDA; log every channel, tool, agent session, status request and re-derived fact; hand back a one-page cost-of-coordination sheet</td><td class="wrapok">2 of 3 show a duplicated hypothesis or an unposted agent finding; the team asks for the sheet next time</td><td class="wrapok">Whether cost of coordination is the pilot metric; produces the interrupt and responder counts</td></tr>
+        <tr><td class="mono">3</td><td class="mono">2-6</td><td class="wrapok">60-second two-harness demo A/B on landfalls.ai with a "join the demo room from your terminal" CTA</td><td class="wrapok">CTA click at least 2x current hero; 40+ CLI join attempts</td><td class="wrapok">What the site leads with; whether the CLI join is the top of funnel</td></tr>
+        <tr><td class="mono">4</td><td class="mono">5</td><td class="wrapok">Show HN of the CLI plus the public demo room, framed as agent tooling</td><td class="wrapok">30+ comments, 25+ installs in 72 hours (points are a tail outcome)</td><td class="wrapok">Whether the open-source CLI is a channel</td></tr>
+        <tr><td class="mono">5</td><td class="mono">3-7</td><td class="wrapok">Fake-door "cost of coordination report" from a Slack export, 150 VP Eng / Head of SRE / NOC managers</td><td class="wrapok">15+ sign-ups, 6+ exports, 3+ repeat asks</td><td class="wrapok">Whether managers are the buyer</td></tr>
+        <tr><td class="mono">6</td><td class="mono">4-12</td><td class="wrapok">First paid pilot ($2-5K or an LOI with a price), gate in shadow mode, five incidents, report against the incident.io benchmark</td><td class="wrapok">Signed; 60%+ of responders joined through their harness; one admitted claim per incident; report cited in a postmortem</td><td class="wrapok">Pricing shape; "first design partner" on the deck</td></tr>
+        <tr><td class="mono">7</td><td class="mono">3-9</td><td class="wrapok">100 Opsgenie shops messaged with a no-paging pitch ("you are moving pagers anyway; here is what your responders' AI sessions do during the incidents you are migrating")</td><td class="wrapok">8+ replies, 3+ calls, 1 pilot candidate</td><td class="wrapok">Whether the April 2027 wave is a channel or a distraction</td></tr>
+        <tr><td class="mono">8</td><td class="mono">6-10</td><td class="wrapok">Five SOC/IR lead interviews with the same rubric plus one shadowed tabletop</td><td class="wrapok">Mean at least 2.0 and one asks to join an ops pilot rather than asking for a security product</td><td class="wrapok">Whether SOC stays in the pre-seed narrative</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="diff">
+  <div class="section-head">
+    <div class="eyebrow">9</div>
+    <h2>Key differentiators</h2>
+  </div>
+  <div class="prose">
+    <p>The September 2026 competitive picture, from primary pages: "my agent can reach the incident" is fully commoditized (incident.io remote MCP with an <code>incident_message</code> tool "Post a finding into an incident's channel", 31 Mar 2026; Rootly MCP GA 12 Mar 2026; PagerDuty remote MCP GA plus Cursor and Claude Code plugins, agent-to-agent in early access; Datadog connectors for Claude Code, Claude Desktop, Claude Cowork, ChatGPT apps, Codex CLI and Cursor). The "one visible agent per Slack channel" primitive now ships from Anthropic itself: Claude Tag (announced 23 Jun 2026, beta on Team and Enterprise) posts a checklist in the thread, keeps per-channel memory that "saves facts on its own", lists an on-call "watch monitors and alerts" use case, and replies without being mentioned; "Claude Code in Slack" is being retired for Team/Enterprise in its favour. Nobody in the set separates "posted" from "admitted".</p>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Differentiator</th><th>Strongest counter</th><th>Why it still holds</th><th>Shipped-state caveat a diligence call will find</th></tr></thead>
+    <tbody>
+      <tr><td><b>1. The admission gate</b> (G2b)</td><td class="wrapok">incident.io <code>incident_message</code>, Rootly <code>createIncidentActionItem</code>, Claude Tag's in-thread checklist and Slackbot's "validate the sources" all put agent findings in front of humans; Datadog labels Bits hypotheses validated/invalidated</td><td class="wrapok">In every one of those the finding is in the channel, and therefore in every other agent's context, the moment it is posted. Datadog's labels apply only to Bits' own hypotheses. Claude Tag memory and Komodor's Klaudia Memory (21 Jul 2026) learn "without user intervention". Gartner's own assumption (G00836089, 26 Jan 2026): 90% of organizations will experience an AI-caused outage "such as erroneous recommendations" by 2029. That sentence is the line item.</td><td class="wrapok">No explicit reject action (contest and demote only); toolError taint handling exists.</td></tr>
+      <tr><td><b>2. Many responders, many harnesses, one attributed room</b> (G2)</td><td class="wrapok">Claude Tag; Glen (YC S26) unifies Claude Code, Codex and Cursor sessions; PagerDuty ships Cursor and Claude Code plugins; NOFire.ai's "Claude and Cursor can read the same investigation"</td><td class="wrapok">Claude Tag is one org-identity agent in an ephemeral sandbox, Slack-only, Anthropic-only; Glen is async and not incident-scoped; Codex cross-account shared context is an open issue (26 Sep 2026); NOFire has no per-responder attribution and gates only at close. No product shows "whose agent said what" across Claude, Cursor and Codex in one incident. The seam is between vendors, which no single vendor is incented to build.</td><td class="wrapok">Passive capture is Claude Code only; Codex hooks off; Edge macOS-only and unsigned; MCP App canvas unverified in a live host; no visible attribution element yet.</td></tr>
+      <tr><td><b>3. Neutral bridge of Slack, Teams, Zoom and voice into one record</b> (G1)</td><td class="wrapok">Datadog posts Zoom/Teams/Meet summaries into its timeline (9 Jun 2026); PagerDuty Scribe ingests bridge chat; incident.io and FireHydrant transcribe calls; Zoom's MCP exposes transcripts to any client</td><td class="wrapok">Each incumbent bridges into its own platform and summarizes rather than captures; a Teams plus Zoom plus Datadog plus Claude Code shop still has four fragments. Survives only coupled to 1 and 2.</td><td class="wrapok">No inbound channel exists today; outbound only; egress off by default.</td></tr>
+      <tr><td><b>4. Postmortem as a projection of admitted claims</b> (G4)</td><td class="wrapok">FireHydrant, Rootly, incident.io, Datadog and Atlassian auto-draft retros; NOFire drafts narrative and runbook for approval</td><td class="wrapok">All generate from unvetted chat and transcript and inherit the hallucination risk; NOFire's gate is at close, after shared context absorbed every theory.</td><td class="wrapok">Deterministic fold, no narrative, no runbook.</td></tr>
+      <tr><td><b>5. Memory written only after a human accepts</b> (G5)</td><td class="wrapok">Komodor Klaudia Memory, Datadog Bits memory, Azure SRE Agent retained context, PagerDuty SRE Agent memory, Claude Tag notes, Glean/Dust/SageOx</td><td class="wrapok">Every one learns autonomously, so a wrong belief compounds into the next incident. Same gate applied across time, which is why it reads as one product.</td><td class="wrapok">Zep live conformance unrun.</td></tr>
+      <tr><td><b>6. Complementary to AI SRE by construction</b></td><td class="wrapok">Resolve.ai ($125M at $1B, 4 Feb 2026; $40M extension at $1.5B, 16 Apr 2026) pitches "bring fewer people into war rooms"; Azure SRE Agent ran 35,000+ incidents</td><td class="wrapok">Gartner's mandatory feature is "with humans in the loop"; incumbents are adding agents to the room, not removing humans, so the parties whose claims must be reconciled grow. Bits, Resolve, Traversal and Azure are one more staged agent each: a partnership motion, their MCP servers are inputs.</td><td class="wrapok">No AI SRE integration is built yet; demonstrate with Datadog Bits or incident.io MCP output, which cannot pivot into this lane.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout"><p><b>The one-sentence answer to "we already have an MCP server from incident.io or Rootly":</b> their MCP server lets one engineer's agent read the incident and drop a finding into the channel; Landfall is the room where every responder's own agent, and Bits or Resolve alongside them, share one incident context that nothing enters unvetted, so the postmortem is the record of what was admitted, not a summary of what was said.</p></div>
+  <div class="sub">
+    <h3>Threats and horizons</h3>
+    <ul>
+      <li><b>Now to Q1 2027, Anthropic plus Slack:</b> Claude Tag ships the visible-agent-in-channel primitive with no seat fee. If a responder's local Claude Code session can mirror into a Claude Tag channel, G2 collapses for Claude-only, Slack-only shops. It will not bridge Teams or Zoom, host Cursor or Codex, or gate admission. Response: make Edge the thing that puts a local Claude Code, Cursor or Codex session into the room, and make the gate the reason a Slack shop still wants a room.</li>
+      <li><b>H2 2026 to H1 2027, incident.io, Rootly, PagerDuty:</b> "bring your coding agent" becomes an incident-platform feature (incident.io is building a desktop app bridging investigations into IDEs, 19 May 2026). None vets, but "my agent can post to the channel and a human reads it" will be judged good enough by many buyers who already hold the on-call contract. Response: the reproducible failure demo (agent A posts a wrong finding through their MCP, agent B acts on it; the same scenario in Landfall holds the claim), and integrate their MCP servers as inputs.</li>
+      <li><b>DASH June 2027, Datadog closes the loop:</b> it owns telemetry, Bits, Incident Management, meeting summaries, findings as a named responder, and connectors for every harness. Adding third-party agent posts with a review state replicates G2 and G2b for Datadog-centric teams. Datadog is also on Dust's cap table. Response: stay observability-agnostic and target multi-vendor and Teams-first shops.</li>
+      <li><b>6-12 months, NOFire.ai ($2.5M seed, Marathon VC, May 2026) or Glen add an incident room.</b> Neither has a comms bridge, attribution or a Teams/Zoom story.</li>
+      <li><b>Israeli competitors for the same investors and talent:</b> Wild Moose, Komodor (Agentic Operations Platform, 16 Sep 2026, imports third-party agents), Port, DataAgent, Coralogix (Olly), Lightrun, and 7AI on the security side.</li>
+      <li><b>Kosmos ($5M, Norwest, 2 Jun 2026)</b> pitched an "Investigation Cost Audit" only in its launch release; its site now reads "From Customer Case to Root Cause, Without the War Room", an explicitly anti-war-room framing. Drop "the metric nobody else can sell" until the cost-of-coordination report ships.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="gtm">
+  <div class="section-head">
+    <div class="eyebrow">10</div>
+    <h2>How to market it</h2>
+  </div>
+  <div class="sub">
+    <h3>Message hierarchy</h3>
+    <div class="box">
+      <p><b>One line:</b> When an incident hits, the truth is scattered across Slack, Teams, Zoom, DMs and every responder's favorite harness. Landfall is the one war room where every finding lands, admitted before anyone reasons from it.</p>
+      <p><b>Short form (title tag, X bio):</b> Incidents fragment across channels. Landfall is the one room where every finding lands.</p>
+      <p><b>Three supporting lines:</b> (1) Channels: one room instead of a thread here, a bridge there and five DMs; every finding, chart and decision lands once, approved updates go out to Slack or Teams, and managers read status from the room instead of interrupting an investigator. (2) Harnesses: every responder keeps Claude Code, Codex or Cursor; it joins the same room over MCP, so what it learns is shared instead of pasted. (3) Vetting and memory: nothing becomes the room's truth until it is admitted; agents supply evidence, humans decide, and the postmortem writes itself from what the room accepted.</p>
+      <p><b>Proof, in order:</b> the anonymized IR-team story; the 60-second two-harness demo; the per-incident cost-of-coordination report (once built); the MIT open-source CLI.</p>
+      <p><b>Sales-only line:</b> Bits, incident.io and the AI SREs hand you the first direction. Landfall owns what happens next: many responders, many harnesses, one admitted picture.</p>
+      <p><b>Words to keep:</b> war room, one shared context, favorite harness, admitted, the context lake, incident response. <b>Words to remove from headlines:</b> AI-native, AI SRE, autonomous, agentic, replaces, diagnosis agent.</p>
+    </div>
+  </div>
+
+  <div class="sub">
+    <h3>Two motions, in this order</h3>
+    <div class="grid2">
+      <div class="box"><h4>A. Distribution with no sales time (after the zero-org entry exists)</h4><ol>
+        <li>Build the reusable public join code into a demo org replaying the CloudFront 5xx scenario. The guest-join feature may already cover part of this; verify guest write rights first.</li>
+        <li>Claude Connectors Directory: the annotation requirement is already met (<code>readOnlyHint</code>/<code>destructiveHint</code> emitted for every tool); needs the reviewer org, 3-5 PNG screenshots for the MCP App, and pairing with the CLI's existing plugin marketplace.</li>
+        <li>Official MCP Registry (<code>server.json</code>, DNS-verified <code>ai.landfalls</code> namespace); it feeds the GitHub MCP Registry and VS Code one-click install. Only PagerDuty of the incumbents is in it today.</li>
+        <li>cursor.directory (the GitHub repo was archived 19 Mar 2026), Smithery, Glama, mcp.so free review. ChatGPT App Directory last, and only once the demo room exists.</li>
+        <li>Show HN, one experiment: "Show HN: Landfall, an open-source CLI that puts Claude Code and Cursor in the same incident war room", posted after the demo room and a pricing page exist. Then r/sre FOSS Friday, SRE Weekly and DevOps'ish (both open to sponsors), Ship It! and Ship It Weekly.</li>
+      </ol></div>
+      <div class="box"><h4>B. Founder-led sales in Israel, starting this week</h4><ol>
+        <li>Six first meetings a week from the tier-2 list, the Reversim sponsor roster and the two live prospects; qualify on "has a NOC or 24/7 team and more than one chat or bridge estate", record chat estate, harness policy and OS estate on every call.</li>
+        <li>The ask is a 30-minute cost-of-coordination baseline of their last five SEV incidents, not a demo; then a live joint room on their next SEV with two of their engineers' own harnesses.</li>
+        <li>DevOpsDays TLV ignite (CFP 5 Oct); Reversim hallway (30 Nov to 1 Dec); hayaData (20 Oct) and KubeAuto Day (21 Oct) for NOC contacts.</li>
+        <li>Two signed free pilots by end of Q4 2026, four by end of Q1 2027.</li>
+      </ol></div>
+    </div>
+  </div>
+
+  <div class="sub">
+    <h3>Pricing and packaging (a static page, no billing work)</h3>
+    <ul>
+      <li><b>Free</b> for any individual: install the CLI, join any room you are invited to, a small monthly room quota.</li>
+      <li><b>Team</b> $20 per responder per month annual, 10 seats included, plus an organization platform fee of $3,000-6,000 a year carrying the admission gate, Grandbo, SSO/SCIM and the cost-of-coordination report. A 45-responder account lands at roughly $13-16K, one invoice a design partner can sign.</li>
+      <li><b>Startup track</b> at 50% (Rootly's pattern). Publish the numbers: hidden pricing was the first thing HN attacked in Rootly's launch.</li>
+      <li>No on-call, no paging, no Opsgenie migration promo. The page says "runs alongside PagerDuty, incident.io on-call, or your Opsgenie-to-JSM move".</li>
+    </ul>
+  </div>
+
+  <div class="sub">
+    <h3>Ten assets</h3>
+    <ol>
+      <li>The 60-second two-harness demo (Claude Code and Cursor on two laptops, one alert, one finding held at the gate until a human corroborates, ending on the manager brief), plus a 15-second cut.</li>
+      <li>A cost-of-coordination calculator with exposed assumptions, shipped as the same computation in-product.</li>
+      <li>An "incident channel sprawl" 12-question self-assessment that doubles as the discovery-call script.</li>
+      <li>The <code>landfall-room</code> Claude Code plugin (hooks plus a join skill) submitted to the directory and paired with the connector.</li>
+      <li>A monthly "postmortem archaeology" teardown series over public postmortems, pitched to The New Stack.</li>
+      <li>Honest comparison pages: "Landfall next to incident.io's MCP server", "next to Rootly's", with a "use both" CTA.</li>
+      <li>"An outage or a breach: the room is the same" explainer for NOC and SOC managers.</li>
+      <li>A 30-second manager brief clip (asking Claude "what is burning now" instead of pinging the on-call).</li>
+      <li>The public demo room anyone can join from their harness in three commands.</li>
+      <li>The anonymized field story as a one-page case narrative, never naming the company.</li>
+    </ol>
+  </div>
+
+  <div class="sub">
+    <h3>SEO</h3>
+    <p>Own the harness long tail where competition is zero and intent matches the entry: "connect Claude Code to an incident", "Cursor incident investigation", "MCP incident war room", "Landfall next to incident.io's MCP server". "Incident war room" is winnable (page 1 today is MangoApps and hobby apps) but educational in intent; "incident context fragmentation" collides with RAG articles. Avoid "AI SRE", "AIOps", "autonomous incident resolution", "Opsgenie alternative", "PagerDuty alternative". Baseline Search Console at day 60 rather than promising rankings; search volumes were not verifiable this pass.</p>
+  </div>
+
+  <div class="sub">
+    <h3>Metrics to watch weekly</h3>
+    <p>CLI installs and first <code>landfall install</code> by harness; connector connects by listing (one instrumented join URL each); rooms joined from a harness; rooms with two or more harnesses (the product's reason to exist); findings held at the gate and later admitted or rejected per room; cost-of-coordination reports generated per incident; status reads served without a ping; first meetings per week; live-room trials per month; signed design partners; and the one number for the deck: incidents where two harnesses shared one admitted root cause.</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="alignment">
+  <div class="section-head">
+    <div class="eyebrow">11</div>
+    <h2>Docs site and landing page alignment</h2>
+  </div>
+  <div class="prose">
+    <p>Both judges re-verified every line reference against the working tree. The pattern: the marketing <em>body</em> is fragmentation-led; the marketing <em>SEO and social layer</em> is AI-native-led; the docs are the best-aligned text but are stale in the places a new user hits first. Every proposed replacement below is em-dash free and claims only what ships.</p>
+  </div>
+
+  <div class="sub">
+    <h3>Dead or wrong today (P0)</h3>
+    <div class="edit"><div class="where">apps/marketing/src/config.ts:13 (rendered in nav, footer, mobile menu, docs footer)</div><p class="cur">DISCORD_URL = 'https://discord.gg/G2CnbFhHH' returns "Invite is expired" (code 50270).</p><p class="prop">Create a non-expiring invite, update the constant, redeploy marketing and docs.</p></div>
+    <div class="edit"><div class="where">apps/marketing/index.html:11, :49, :66 (title, og:title, twitter:title)</div><p class="cur">Landfall: AI-Native Incident Response &amp; War Rooms</p><p class="prop">Landfall: One War Room for Fragmented Incidents</p><p class="why">The most-read string on the site (tab, Google result, every share card). Prerendered, so this is exactly what crawlers index.</p></div>
+    <div class="edit"><div class="where">apps/marketing/index.html:57 and :61 (og:image:alt) and public/og-image.png, og-image-square.png (pixels)</div><p class="cur">"AI-native incident response. One shared war room for humans and agents." is baked into both PNGs.</p><p class="prop">Alt: "Landfall: one war room for an incident scattered across Slack, Teams, Zoom, DMs and every responder's favorite harness." Re-render both images with "LANDFALL / Incidents fragment across channels. One war room where every finding lands." There is no generator script in the repo; this is a design task, and until it is done every share card contradicts the new title.</p></div>
+    <div class="edit"><div class="where">apps/web/index.html:12 (the app's own tab title, live at app.landfalls.ai)</div><p class="cur">Landfall: AI-native incident war rooms</p><p class="prop">Landfall: the incident war room. Description: drop "replaces".</p><p class="why">Every app link a responder pastes into Slack or Teams renders "AI-native". No report reviewed this file until the completeness pass.</p></div>
+    <div class="edit"><div class="where">apps/marketing/src/App.tsx:144 (feature card "Multi-agent crew")</div><p class="cur">Beacon, the diagnosis agent, surfaces ranked hypotheses with evidence attached; specialists join for security, comms, and on-call paging.</p><p class="prop">Title "Humans and agents, one crew". Body: Beacon, the room's AI agent, posts what it finds with the evidence attached. Every responder's favorite harness joins the same room over MCP. One agent or ten, everything they learn lands in one place and is admitted before anyone reasons from it.</p><p class="why">No specialist agents exist; "specialists join for security" is the security framing; "ranked hypotheses" is the AI SRE claim.</p></div>
+    <div class="edit"><div class="where">apps/marketing/src/App.tsx:82 and :164; social/x-post-queue.md:84 (runbook claims)</div><p class="cur">"...the postmortem into the next runbook" / "a draft postmortem and a reusable runbook the moment the incident closes"</p><p class="prop">"The timeline was captured as it happened, so the postmortem is a draft to edit, not a dig. What the room admitted goes to Grandbo, the context lake, for the next crew." / "The timeline compiles into a draft postmortem the moment the incident closes: root cause from admitted findings only, who did what, what was decided, what got corrected."</p></div>
+    <div class="edit"><div class="where">apps/marketing/social/x-post-queue.md:42-44 (queued post #3 "Approval gate")</div><p class="cur">Every state-changing action in Landfall gets a dry-run preview and executes only after an explicit human yes.</p><p class="prop">"Suggest only. Landfall never runs a change. Not after a yes, not ever. Agents suggest a fix with blast radius and undo. A human applies it in their own tools and records it in the room. Suggest only is a property of the product, not a prompt instruction."</p><p class="why">Stale since constitution v2.0.0 (PR #2166); contradicts the page's own "Read-only by design" card. Must not be posted as written.</p></div>
+    <div class="edit"><div class="where">PITCH_SHORT.md:5 (Hebrew) and :17 (English)</div><p class="cur">"an incident and security response platform built around one shared, vetted context"</p><p class="prop">"one live war room for an incident that today scatters across Slack, Teams, Zoom, DMs and every responder's favorite harness. When something breaks, a single room opens: each responder brings the harness they already work in, every finding or hypothesis is admitted before it enters anyone else's context, and only what the room actually admitted is kept as organizational memory." (Hebrew rendering provided in the judge's file.)</p></div>
+    <div class="edit"><div class="where">PITCH_SHORT.md:11 and :23</div><p class="cur">"Landfall itself is built the AI-native, agentic way this program is looking for."</p><p class="prop">"Landfall is built for exactly that phase: an AI agent in the room, every responder's harness joining over MCP, and an admission gate deciding what reaches their context." Also "can carry thirty to sixty" instead of "now carries".</p><p class="why">Whether the Fusion x Base4U form scores on the literal words is your call; the replacement gives the same signal by naming the mechanisms.</p></div>
+    <div class="edit"><div class="where">PROJECT_GOALS.md:62, :65, :66, :67 ("What ships it (today)" column)</div><p class="cur">Slack/Teams/Zoom bridged in; chat plus video; HypothesisPanel; Comms Agent; read-only room access; Scribe Agent; runbook capture; runbook reuse.</p><p class="prop">Honest column per plane (full text in the judge's file): outbound Slack and Teams with the "not yet" list (inbound chat, Zoom/Meet, video); Status tab plus templated comms plus the manager connector with "not yet: ETA, viewer role, LLM-drafted comms"; deterministic postmortem with "not yet: runbook capture, narrative"; human-accepted memory with "not yet: runbook reuse". Add a "Who it is for" paragraph after L15 stating the audience and the complementary-to-AI-SRE rule, so the pitches have something upstream to check against.</p></div>
+    <div class="edit"><div class="where">PRODUCT_PLAN.md (one reconciliation pass, not line edits)</div><p class="cur">Agentic opening (L3-7), "The agentic core (the differentiator)" (L68), three differentiator statements (L68, L210-213, L498), about 25 approve/execute lines (L52-54, 72, 94, 96, 107, 110, 116, 172, 183, 289, 290, 293, 328, 330, 333, 367, 387, 398, 433, 454, 460, 462, 490, 493), security as a launch pack (L35, 112, 176, 181-192, 312-320), stale "War Room" name (L160, 166, 258, 345, 367), two MCP tool lists (L146, L166), status line "draft v0.1 2026-07-21".</p><p class="prop">Either do the pass (lead with the scattered incident, one differentiator, suggest-only everywhere, security demoted to one same-room paragraph, one tool table), or mark the file a historical July draft and make PROJECT_GOALS.md plus PITCH.md the only documents copy is written from. The second option is cheaper and removes the upstream source of the drift.</p></div>
+    <div class="edit"><div class="where">apps/docs: ClaudeCode.tsx:16, nav.ts:108, CliReference.tsx:113, ClaudeCode.tsx:140-183 (tool count and table)</div><p class="cur">"ten incident-scoped tools"; an eight-row table</p><p class="prop">"twelve" (what a Claude Code session sees in bridge mode, the default); add rows for get_signal_catalog, query_signals, read_artifact, describe_widget_types; on the CLI reference state the direct-mode fallback of nineteen. The union of names is twenty. Publish one canonical table and point PRODUCT_PLAN.md:146 at it.</p></div>
+    <div class="edit"><div class="where">apps/docs/src/pages/ClaudeCode.tsx:227</div><p class="cur">"Coming in the next release: landfall hooks install..."</p><p class="prop">Label "Shipped": in every tagged CLI since v0.6.0 and in the current Homebrew cask 0.8.11; run it once after landfall install. (The local external/homebrew-landfall submodule is pinned to a stale v0.5.0 Formula and must not be used to answer "what does Homebrew ship".)</p></div>
+    <div class="edit"><div class="where">apps/docs/src/pages/architecture/OrgMemory.tsx:19, :27-33, :49, :174</div><p class="cur">"Incidents write memory entries as they close"; an automatic extraction node; "the automatic write-behind after an incident closes"</p><p class="prop">"When an incident resolves, Landfall proposes up to three memory facts to the room and an entry is written only once a member accepts or edits one" (matches InvestigationContext.tsx:127-134 and PR #2265).</p></div>
+    <div class="edit"><div class="where">apps/docs/src/pages/DocsIndex.tsx:74 and :83</div><p class="cur">"A single agent can never out-vote a human." / "compiles into a draft postmortem and runbook"</p><p class="prop">"Context is admitted, not just shared. Every finding an agent brings into the room is staged behind the admission gate and reaches other agents' context only once people corroborate it; agents supply evidence and never vote." / "...folds into a draft postmortem the moment the incident closes, with the root cause taken only from findings the room admitted."</p></div>
+    <div class="edit"><div class="where">apps/docs/src/pages/integrations/Slack.tsx:92, Teams.tsx:60, Telegram.tsx:63</div><p class="cur">Slack: "run Test connection, which posts a real, visible test message." None of the three says real egress is off by default.</p><p class="prop">Slack: "(a read-only auth.test call; nothing is posted). Then switch on Real egress under On-call. It is off for every organization by default, and until it is on every incident update is simulated and nothing reaches your workspace." Teams and Telegram: append the same egress precondition.</p></div>
+    <div class="edit"><div class="where">apps/docs Voice.tsx:29, DocsIndex.tsx:348, nav.ts:299; nav.ts:535 (widget list)</div><p class="cur">Unconditional "records and transcribes"; widget meta lists seven types.</p><p class="prop">"When your deployment has recording switched on (VOICE_AUDIO_ENABLED=true plus a speech engine)..." with "recording is off by default"; widget meta lists nine (add events, graph).</p></div>
+  </div>
+
+  <div class="sub">
+    <h3>Positioning drift (P1), summarized</h3>
+    <ul>
+      <li><b>Canonical one-liner</b> (<code>config.ts:30</code>, hard-copied into index.html:105 JSON-LD, README.md:5, docs nav.ts:52-53, DocsIndex.tsx:12-16, the X guardrail): "Real-time incident response, where humans and AI agents work the same incident in one live war room" names no channel and no fragmentation. Proposed: "Landfall brings an incident scattered across Slack, Teams, Zoom, DMs and every responder's favorite harness into one live, vetted war room." Move all copies in one PR; config.ts:21-28 records why six variants was a problem.</li>
+      <li><b>Hero</b> (<code>App.tsx:332-336</code>): H1 "Five agents. Zero shared context." and the lead assume agent adoption as the premise. Three options are in section 12. The lead in every option opens on the channels.</li>
+      <li><b>Stage copy</b> (<code>App.tsx:64, 70, 76</code>): "Beacon lights up", "Beacon investigates out loud", "Root cause found" put the AI first in the story; proposed rewrites put the room assembling, responders arriving from channels and the gate first, with suggest-only and the manager plane explicit.</li>
+      <li><b>Beacon section</b> (<code>App.tsx:612-627</code>): "diagnosis agent... lights the way to a fix" is the AI SRE pitch, and the only in-room transcript on the page shows the AI finding root cause alone. Proposed: "Beacon is the AI agent in every Landfall war room... Nothing it posts reaches the rest of the crew until the room admits it. Beacon is not your AI SRE", plus a three-line transcript (Maya via Claude Code stages a finding; Dan confirms and it is admitted; Omer's Cursor gets it in his brief) as the two-harness moment.</li>
+      <li><b>Problem cards</b> (<code>App.tsx:421</code>): add a fourth card, "Status is an interrupt", so a manager sees their own pain named; <code>lf-grid-4</code> already exists.</li>
+      <li><b>"No war room required"</b> (<code>App.tsx:582</code>): retitle "Status without the interrupt" and say "managers".</li>
+      <li><b>Audience</b> (<code>App.tsx:728</code>): "On-call engineers, NOC and SOC teams, plus the service owners, managers and stakeholders who get pulled into the incident. An outage or a breach, the room is the same." NOC, SOC and "managers" appear nowhere on the page today.</li>
+      <li><b>Why now</b> (<code>App.tsx:735</code>): add the complementary line; drop "nothing was built for where it moved to", which picks the wrong fight with incident.io.</li>
+      <li><b>Docs metas</b>: eleven indexable pages (nav.ts:132, 156, 164, 231, 239, 248, 260, 269, 279, 289, 333) define "Beacon, the diagnosis agent" reading telemetry and feed JSON-LD; Integrations.tsx:17 states the platform premise as agent investigation; the static og/twitter description on every docs route leads with "telemetry, paging, chat, cloud" because prerender.mjs:85-90 and head.ts:59-64 replace only <code>name=description</code>; the docs index lead reads "real-time incident-response platform where humans and AI agents"; the quickstart's closing next step is "Give Beacon something to see: start with Coralogix" rather than "bring the room"; "Integrations · Security" is the only Security label on the index; no audience statement and no complementary stance anywhere in the docs; no concepts page under Get started (the gate, Beacon and Grandbo live under Architecture, the fifth section).</li>
+      <li><b>X queue</b>: add a positioning-reset post #0 to offset the un-editable 13 Aug "AI-native" post; re-angle #2 (Beacon root cause) and #6 (Beacon queries Prometheus).</li>
+      <li><b>GitHub</b>: org description is empty; the CLI repo description "Join a Landfall war room from your terminal — MCP CLI for coding agents" has an em dash and "coding agents"; no topics. Rewrite four one-liners from the approved one-liner under the jhonny-landfalls identity; add topics.</li>
+    </ul>
+  </div>
+
+  <div class="sub">
+    <h3>Vocabulary and hygiene (P2), summarized</h3>
+    <ul>
+      <li>"Coding agent" (17 docs hits, 4 in the app) vs the operator's "favorite harness" (0 docs hits): body copy says "your favorite harness (the coding agent you already use)" once per page; metas may keep "coding agent" for search if you say so.</li>
+      <li>Harness list drift: marketing says Claude Code, Cursor, Copilot; the X queue says Codex; the CLI installs claude-code, codex, vscode, cursor, claude-desktop, windsurf and has no Copilot harness. Canonical short list: Claude Code, Codex, Cursor.</li>
+      <li>"Vote" (marketing App.tsx:95, X queue) vs "staged and admitted": vote is the shipped UI verb so it is not false; the differentiator word is "admitted".</li>
+      <li>Grandbo has four names (context lake on marketing, memory lake and Org Memory in docs, Grandbo everywhere); Beacon has three descriptors (diagnosis agent 53 hits, house investigator, agent crew).</li>
+      <li>"Replaces" in the meta description, og/twitter descriptions and both JSON-LD blocks reads as replacing Slack; use "brings ... into one room". Meta description is about 245 characters (Google truncates near 160).</li>
+      <li>The vetting section has no <code>id</code>, so the funnel cannot see whether visitors reach the differentiator; adding one touches the analytics union in <code>events.ts:60</code>.</li>
+      <li>Sitemap lastmod 2026-08-10; JSON-LD category DeveloperApplication (BusinessApplication fits better); only AWS is named as a source on the whole page (22 adapters exist); no integration row, no social proof, no design-partner CTA (self-serve org creation is the only conversion path).</li>
+      <li>Docs nav sends a new reader from the quickstart to Okta, Azure AD, Google Workspace and generic OIDC before Claude Code and Edge; 27 screenshot placeholders across 14 pages, the comms guides among them.</li>
+      <li>The internal comment at <code>App.tsx:316-323</code> claims the title tag opens on fragmentation; it does not.</li>
+      <li>Em dashes throughout PITCH.md, PITCH_SHORT.md, PROJECT_GOALS.md and the GitHub description, against the standing no-em-dash rule.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="decisions">
+  <div class="section-head">
+    <div class="eyebrow">12</div>
+    <h2>Decisions only you can make</h2>
+  </div>
+  <div class="prose"><p>Each has a recommendation. Nothing changes until you pick.</p></div>
+  <ol>
+    <li><b>What leads the landing page.</b> Three drafts:
+      <ul>
+        <li><em>Channels first (recommended):</em> H1 "Five channels. Five harnesses. Zero shared context." Lead: "An alert fires and the incident scatters: a Slack channel, a Teams thread, a Zoom bridge, a dozen DMs, and every responder's favorite harness investigating alone. Landfall is the one live war room where all of it lands, vetted, from the first alert to the all-clear."</li>
+        <li><em>Gate first:</em> H1 "Nothing becomes the truth until the room admits it." Lead: the same channel sentence, then "Every finding, from a human or any agent, is staged until the room admits it."</li>
+        <li><em>Keep the current H1</em> "Five agents. Zero shared context." with the channel-first lead underneath.</li>
+      </ul>
+      Whichever you pick, the hero visual becomes the two-harness moment rather than the mascot, and the CTA pairs org creation with "join the demo room from your terminal".</li>
+    <li><b>Whether the hero and one-liner may name Slack, Teams and Zoom</b> when only outbound Slack/Teams exists (off by default) and Zoom has nothing. Recommended: yes, as where the incident scatters, never as a bridging claim; the honest feature line is "updates go out to Slack or Teams when you connect them".</li>
+    <li><b>The category sentence for investors.</b> Recommended: "Landfall is the shared context layer for live incidents: the one war room where every responder and every responder's harness work from one admitted picture." "Complementary to AI SRE" moves to the partner slide. Alternative: "the incident war room for humans and their harnesses" (more concrete, less category).</li>
+    <li><b>Bridge in versus replace.</b> Recommended: bridge in, recorded once in PROJECT_GOALS G1 and the pitch, with the three "replace" passages retired; inbound is one-way overheard context through the gate, never a mirror.</li>
+    <li><b>Admission gate pilot default.</b> Code ships enforcing; PRODUCT_PLAN.md:243 says report-only. Recommended: shadow mode for pilots until the first clean postmortem, enforcing after; fix the plan line and the design-partner offer text accordingly.</li>
+    <li><b>SOC in the pre-seed narrative.</b> Recommended: audience line names NOC and SOC; the ICP line and the first sentence to investors say ops and NOC; SOC is one expansion slide; strip "security response platform" from PITCH_SHORT; run Experiment 8 before deciding more.</li>
+    <li><b>Beacon's descriptor.</b> Recommended "Beacon, the room's AI agent" everywhere (53 docs hits and the X guardrail currently mandate "diagnosis agent"). Also whether the Beacon section stays a full dark section or moves below Features.</li>
+    <li><b>Price and a pricing page.</b> Recommended: a static page with the Free / Team $20 / platform fee $3-6K / startup 50% structure above; annual invoicing, no metering, so it stays inside the no-billing-work rule. This also decides which of the two repo pricing tables survives.</li>
+    <li><b>Design-partner conflicts.</b> Name the anonymized account and the two live prospects to me privately so the list can be re-ranked before any email; confirm which fund made the $150K/7.5% offer.</li>
+    <li><b>PRODUCT_PLAN.md:</b> full reconciliation pass, or mark it a historical July draft and make PROJECT_GOALS.md plus PITCH.md the only source of copy. Recommended: the second.</li>
+    <li><b>Small mechanical ones:</b> re-render the OG images; add a design-partner CTA ("Book a walkthrough") next to "Create your organization"; keep "vote" in public copy or move to "admitted" only; add the vetting section id (touches analytics); "coding agent" in docs metas for SEO or not; Cortex XDR card caption "Security" or "Alerting"; rename the product roster label "Org Memory" to Grandbo (a code change) or keep the docs parenthetical; whether the docs per-route og/twitter fix in prerender.mjs is in scope now.</li>
+  </ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="corrections">
+  <div class="section-head">
+    <div class="eyebrow">13</div>
+    <h2>Corrections to earlier notes, and open items</h2>
+  </div>
+  <div class="sub">
+    <h3>Facts refuted or corrected this pass</h3>
+    <ul>
+      <li>The Rootly "split-brain communication" quote (MARKET_RESEARCH.md:72-75) is not on any Rootly page. Replace it.</li>
+      <li>PagerDuty has no "Business $41" plan on its pricing page; per-user plans are Free and Professional $21, then flat platform fees.</li>
+      <li>TLV Partners' $250M Fund V closed July 2023, not 2026; Port's "Autonomous Incident Resolution" is a webinar title, not its positioning (it sells an "Agentic SDLC" platform).</li>
+      <li>Guy Fighel's title at Hetz is "Partner &amp; Head of Data Program".</li>
+      <li>F2 Venture Capital participated in Wild Moose's seed and is conflicted.</li>
+      <li>Kosmos's "Investigation Cost Audit" (10 Sep note) appears only in its 2 Jun launch release; the live site has dropped it. The Bessemer partner the 10 Sep note could not name is Adam Fisher.</li>
+      <li>The admission gate <em>does</em> handle toolError taint (admission.ts:66, 365); the memory note saying it is blind to tool errors is half stale. No explicit reject action still holds.</li>
+      <li>MCP tool annotations are emitted for every tool (mcp-gateway.service.ts:303-304); the completeness critic's "zero annotations, blocks the directory" was wrong.</li>
+      <li>MARKET_RESEARCH.md exists at the repo root; one research agent said it did not.</li>
+      <li>Blameless was acquired by FireHydrant (21 Aug 2024), never by ServiceNow. Freshworks paid $88.7M cash for FireHydrant, closed 1 Jan 2026 (10-Q).</li>
+      <li>Grafana OnCall OSS: maintenance 11 Mar 2025, archive announced 24 Mar 2026, GitHub read-only 5 Jun 2026; both 2026 dates in earlier notes were right for different things.</li>
+      <li>Resolve.ai's $1B valuation is 4 Feb 2026 (TechCrunch), not Dec 2025; the $1.5B extension is 16 Apr 2026, DST Global leading with Salesforce Ventures.</li>
+      <li>Claude Tag's "proactive since 24 Aug 2026" date is not on any fetched page; the behaviour is live and on by default, undated.</li>
+      <li>Datadog's DASH list of harnesses is framed as "connectors and plugins" (and includes Claude Cowork), not as MCP-server features; PagerDuty's Teams incident channels are "Coming Soon", not shipped.</li>
+      <li>The Opsgenie shutdown is about 18 months away (5 Apr 2027), not six; Compass as an official destination is not stated on Atlassian's migration page.</li>
+      <li>Xpander's seed was led by Pico Venture Partners (Emerge participated).</li>
+    </ul>
+  </div>
+  <div class="sub">
+    <h3>Still unverified or owed</h3>
+    <ul>
+      <li>Product usage counts from production (organizations, incidents, harness joins, connector connects), and Landfall's own 90-day reliability record.</li>
+      <li>The live MCP host render of the canvas; voice recording state on production; guest-join write rights; ChatGPT connector default.</li>
+      <li>Which fund made the $150K/7.5% offer; Fusion's current equity percentage; whether a devtools SaaS gets the NIS 2M or NIS 1.5M Startup Fund ceiling; Tnufa's royalty rate.</li>
+      <li>Which Grove MP leads infra; lead investors for Sawmills ($10M, Feb 2025), Milestone ($10M, Nov 2025) and Foundational ($8M).</li>
+      <li>Chat estate and harness policy for every design-partner candidate; current titles of the named champions (LinkedIn was unreachable).</li>
+      <li>Whether Israeli public companies on the list permit advisor equity; the SOC 2 timeline.</li>
+      <li>The X bio and pinned post (x.com returned HTTP 402); the display name renders as "Landfalls ai".</li>
+      <li>Reddit (r/sre, r/devops) and the Catchpoint SRE Report 2025 for agent use during incidents; search volumes for the owned keyword set.</li>
+      <li>Costs: Reversim community-sponsor tier, DevOpsDays TLV tiers, SRE Weekly and DevOps'ish rates; unit economics (Bedrock, LiveKit and hosting per incident).</li>
+      <li>The Microsoft blog "Shared Agent Context: How We Are Tackling Partner Agent Collaboration" could not be read (title only); if it describes a persisted record of partner-agent findings alongside Azure SRE Agent it is a direct G2 overlap for Azure shops.</li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  <p>Basis: the dev branch at b166ee7c on 27 Sep 2026; the CLI submodule at 8f4ecf28 (v0.8.11); live fetches of landfalls.ai, docs.landfalls.ai, app.landfalls.ai, github.com/landfalls-ai and every cited primary source. Web search quota was exhausted partway through; everything after that was direct fetches of primary URLs, and items that could not be fetched are marked unverified above. Prior research in the session's memory notes (positioning rule 24 Aug and 25 Aug, market read 4 Sep, investor research 10 Sep) was treated as input and corrected where this pass found otherwise. No file in the repository and no live surface was changed.</p>
+</footer>
+</div>
+
+</body></html>

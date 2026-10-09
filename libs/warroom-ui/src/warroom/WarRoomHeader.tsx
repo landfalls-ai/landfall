@@ -30,7 +30,93 @@ import {
 import { href } from '../navigation';
 import { fmtClock } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
+import { DIAGNOSIS_FOCUS_MAX } from '../api/warroom';
 import { CategoryBadge } from './CategoryBadge';
+import { severityChip, severityChipTitle, severityLabel } from '../lib/severity';
+import './context.css';
+
+// --- "what do you suspect?" (feature 20260921-101054, FR-027, research R14)
+//
+// Starting an investigation accepts an optional suspicion line. The first
+// press on "Start investigation" opens a small inline field; Enter in the
+// field, or the button again, starts the run — with the focus when one was
+// typed, immediately and without one when the field is empty. Escape closes
+// the field. The same control is the canvas empty state's call to action
+// (`CanvasPanel`), so the two never drift.
+
+/** What `onStart` receives: `{ focus }` when a suspicion was typed, else nothing. */
+export interface StartInput {
+  focus?: string;
+}
+
+export const START_FOCUS_PLACEHOLDER = 'what do you suspect? (optional)';
+
+/** The start input for a typed focus: trimmed and capped; `undefined` when empty. */
+export function startInput(focus: string): StartInput | undefined {
+  const f = focus.replace(/\s+/g, ' ').trim().slice(0, DIAGNOSIS_FOCUS_MAX).trim();
+  return f ? { focus: f } : undefined;
+}
+
+export interface StartInvestigationProps {
+  /** A method signature on purpose (bivariant): a page's pre-feature
+   * `() => void` handler still fits; a page that forwards the focus reads it. */
+  onStart(input?: StartInput): void;
+  variant: 'primary' | 'outline';
+  label: string;
+  title?: string;
+  small?: boolean;
+  /** Open with the field showing (the canvas empty state has the room for it). */
+  defaultOpen?: boolean;
+}
+
+export function StartInvestigation({ onStart, variant, label, title, small = false, defaultOpen = false }: StartInvestigationProps): React.ReactElement {
+  const [open, setOpen] = React.useState(defaultOpen);
+  const [focus, setFocus] = React.useState('');
+  const inputRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    if (open && !defaultOpen) inputRef.current?.focus();
+  }, [open, defaultOpen]);
+
+  const start = (): void => {
+    onStart(startInput(focus));
+    setFocus('');
+  };
+
+  if (!open) {
+    return (
+      <Button variant={variant} small={small} onClick={() => setOpen(true)} title={title}>
+        {label}
+      </Button>
+    );
+  }
+  return (
+    <span className="wr-start" data-testid="start-investigation">
+      <input
+        ref={inputRef}
+        className="wr-start-focus"
+        type="text"
+        value={focus}
+        maxLength={DIAGNOSIS_FOCUS_MAX}
+        placeholder={START_FOCUS_PLACEHOLDER}
+        aria-label="What do you suspect? (optional)"
+        onChange={(e) => setFocus(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            start();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            setOpen(false);
+          }
+        }}
+      />
+      <Button variant={variant} small={small} onClick={start} title={focus.trim() ? 'Start, focused on what you typed' : (title ?? 'Start now')}>
+        {label}
+      </Button>
+    </span>
+  );
+}
 
 // N3 (senior design review): this interface used to be un-exported, despite
 // every other header prop type in this file (`ShareMenuProps`) being a
@@ -54,6 +140,32 @@ export interface WarRoomHeaderProps {
    * "Start investigation" as the obvious next step on a room that is done. */
   archived?: boolean;
   severity?: string | null;
+  /**
+   * 2026-09-28 (room copy and declare): a trigger's proposed severity. Shown
+   * as "SEV2 proposed" only while there is no severity of record — never as if
+   * someone had decided it.
+   */
+  proposedSeverity?: string | null;
+  /** Why the proposal said what it did (hover text). */
+  proposedSeverityBasis?: string | null;
+  /**
+   * What opened the room (`incident.triggered.source`), so the hover says
+   * where the proposal came from rather than assuming an alert.
+   */
+  proposedSeveritySource?: string | null;
+  /**
+   * 2026-09-28: the severity control (`SeverityControl`). When given it IS
+   * the severity chip; without it the header shows a static chip.
+   */
+  severitySlot?: React.ReactNode;
+  /**
+   * 2026-09-28: the incident's name, beside its id ("Acme 42 · Checkout
+   * errors"). A declared incident has the one its declarer typed; a
+   * triggered one has the alert's.
+   */
+  title?: string | null;
+  /** 2026-09-28: the declared description, as the title's hover text. */
+  description?: string | null;
   status?: string | null;
   /** occurredAt of the first timeline event (detection time); elapsed is
    * computed from it with the same `useElapsed` hook the side menu used to
@@ -64,7 +176,10 @@ export interface WarRoomHeaderProps {
    * counter — a resolved incident's clock shows how long it WAS open. */
   endedAt?: string | null;
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
-  onStart: () => void;
+  /** Feature 20260921-101054 (FR-027): carries `{ focus }` when the member
+   * typed a suspicion. A method signature so a `() => void` page handler
+   * still fits. */
+  onStart(input?: StartInput): void;
   /** #1031: the server refused the manual start (e.g. a guided demo whose
    * dual-connection gate — FR-009 — is not yet satisfied). Already a human
    * sentence (see apiErrors.tsx's raw-code convention); rendered verbatim. */
@@ -240,6 +355,12 @@ export function WarRoomHeader({
   live = true,
   archived = false,
   severity,
+  proposedSeverity = null,
+  proposedSeverityBasis = null,
+  proposedSeveritySource = null,
+  severitySlot,
+  title = null,
+  description = null,
   status,
   openedAt,
   endedAt = null,
@@ -260,6 +381,9 @@ export function WarRoomHeader({
   categorySlot,
 }: WarRoomHeaderProps): React.ReactElement {
   const elapsed = useElapsed(openedAt, endedAt);
+  const chip = severityChip(severity, proposedSeverity);
+  const name = title?.trim() || null;
+  const titleHover = displayId === null ? undefined : [displayId, name, description?.trim() || null].filter(Boolean).join(' · ');
 
   return (
     <header className="wr-header">
@@ -274,14 +398,33 @@ export function WarRoomHeader({
           <span className="wr-live-dot" /> LIVE
         </span>
       )}
-      <div className="wr-title" title={displayId ?? undefined} aria-busy={displayId === null}>
+      <div className="wr-title" title={titleHover} aria-busy={displayId === null}>
         {displayId === null ? (
           <span className="wr-title-skeleton" role="status" aria-label="Loading incident" />
         ) : (
-          displayId
+          <>
+            {displayId}
+            {/* `data-content`: a person (or the alert) wrote this, it is not chrome. */}
+            {name && (
+              <span className="wr-title-name" data-content="">
+                {' · '}
+                {name}
+              </span>
+            )}
+          </>
         )}
       </div>
-      {severity && <Badge tone={severityTone(severity)}>{severity.toUpperCase()}</Badge>}
+      {severitySlot ??
+        (chip && (
+          <span
+            className={`ds-badge wr-severity-chip${chip.proposed ? ' wr-severity-chip--proposed' : severityTone(chip.value) !== 'neutral' ? ` ds-badge--${severityTone(chip.value)}` : ''}`}
+            data-testid="severity-chip"
+            title={severityChipTitle(chip, proposedSeverityBasis, proposedSeveritySource)}
+          >
+            {severityLabel(chip.value)}
+            {chip.proposed ? ' proposed' : ''}
+          </span>
+        ))}
       {status && (
         <span className="wr-status-pill">
           <StatusDot tone={statusTone(status)} /> {status}
@@ -323,18 +466,15 @@ export function WarRoomHeader({
             offers nothing here: its status pill says archived, and the canvas
             empty state explains what to do instead (#1132). */}
         {archived && investigation === 'idle' ? null : investigation === 'gaveup' ? (
-          <Button
+          <StartInvestigation
+            onStart={onStart}
             variant="outline"
             small
-            onClick={onStart}
+            label="↻ Investigate again"
             title="The last run ended without finding a root cause — add context in chat or connect more sources, then run it again"
-          >
-            ↻ Investigate again
-          </Button>
+          />
         ) : investigation === 'idle' ? (
-          <Button variant="primary" onClick={onStart}>
-            ▶ Start investigation
-          </Button>
+          <StartInvestigation onStart={onStart} variant="primary" label="▶ Start investigation" />
         ) : (
           <span className="wr-investigation" data-state={investigation} role="status">
             {investigation === 'running' ? (

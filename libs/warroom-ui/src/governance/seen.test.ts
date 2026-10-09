@@ -30,7 +30,7 @@ describe('seen marker (per-viewer notification state)', () => {
     expect(u.waiting).toBe(view.items.filter((i) => i.state === 'waiting').length);
     expect(u.total).toBe(u.entered + u.removed + u.waiting);
     expect(unseenText(u)).toContain('waiting for a vote');
-    expect(unseenText(u)).toContain('entered the main context');
+    expect(unseenText(u)).toContain('accepted into the shared context');
   });
 
   it('with an actionable set, a waiting finding the viewer cannot act on is not unseen (2026-09-13)', () => {

@@ -24,11 +24,19 @@ export interface ConnectMediaRoomOptions {
   token: string;
   /** Called with the identities the SFU currently hears speaking. */
   onSpeakers: (identities: string[]) => void;
+  /** Called with every identity in the SFU room (the local one included)
+   * whenever someone joins or leaves. */
+  onParticipants?: (identities: string[]) => void;
   onDisconnected?: (reason?: string) => void;
 }
 
 export async function connectMediaRoom(opts: ConnectMediaRoomOptions): Promise<MediaRoomHandle> {
   const lk = await import('livekit-client');
+  // The SDK logs every connection-state change and signaling attempt at
+  // `info`, so a healthy join wrote several console lines and a failing one
+  // about twenty. Warnings and errors still come through; failures also reach
+  // the viewer through `onDisconnected` and the join's own message.
+  lk.setLogLevel('warn');
   const room = new lk.Room({ adaptiveStream: false, dynacast: false });
   const attached = new Set<HTMLMediaElement>();
   room.on(lk.RoomEvent.TrackSubscribed, (track) => {
@@ -44,14 +52,26 @@ export async function connectMediaRoom(opts: ConnectMediaRoomOptions): Promise<M
       attached.delete(el);
     }
   });
+  const reportParticipants = () => {
+    const ids = [
+      room.localParticipant.identity,
+      ...[...room.remoteParticipants.values()].map((p) => p.identity),
+    ];
+    opts.onParticipants?.(ids.filter((id) => Boolean(id)));
+  };
+  room.on(lk.RoomEvent.ParticipantConnected, reportParticipants);
+  room.on(lk.RoomEvent.ParticipantDisconnected, reportParticipants);
+  room.on(lk.RoomEvent.Connected, reportParticipants);
   room.on(lk.RoomEvent.ActiveSpeakersChanged, (speakers) => {
     opts.onSpeakers(speakers.map((p) => p.identity));
   });
   room.on(lk.RoomEvent.Disconnected, (reason) => {
     opts.onSpeakers([]);
+    opts.onParticipants?.([]);
     opts.onDisconnected?.(reason === undefined ? undefined : String(reason));
   });
   await room.connect(opts.url, opts.token);
+  reportParticipants();
   // The room is live once connected. The microphone is a second step with its
   // own failure: a denied or missing device must leave the person listening,
   // not out of the room (2026-09-14).
