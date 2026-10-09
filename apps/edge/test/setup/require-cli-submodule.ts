@@ -195,8 +195,17 @@ export const CLI_SUBMODULE_PATH = resolve(REPO_ROOT, 'external', 'landfall-cli')
  * kind, humanActorId, agentInstanceId and doing, which the server already sent.
  * internal/tools and internal/mcp are unchanged
  * (`git diff --stat 619610d e798274 -- internal/tools internal/mcp` is empty).
+ *
+ * Re-pinned 2026-10-09 to a7c98a8 (landfall-cli v0.10.0: #45): the Claude Code mod becomes
+ * one console, `/landfall [tab]`, on the terminal and the Code tab of Claude desktop, and the
+ * CLI gains the read commands it runs (incidents, join --incident, whoami, login --json,
+ * brief, artifacts, artifact, timeline, wall, lb, vote, lines, comms, brain, open, watch).
+ * No MCP tool was added, removed or renamed: internal/mcp is unchanged and internal/tools
+ * only exports `TextLike`, a wrapper over the existing `textLike`, so `landfall artifact`
+ * and `read_artifact` agree on which files are text
+ * (`git diff --stat e798274 a7c98a8 -- internal/tools internal/mcp`: textlike.go, +9).
  */
-export const CLI_PINNED_COMMIT = 'e7982743411aec7bcd394fe288d0f50be01140b3';
+export const CLI_PINNED_COMMIT = 'a7c98a8fc43dce08d51abef7da217fc30f98935e';
 
 /** A file that only exists when the submodule is genuinely checked out. */
 const SENTINEL = resolve(CLI_SUBMODULE_PATH, 'internal', 'tools', 'tools.go');
