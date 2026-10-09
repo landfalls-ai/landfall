@@ -1,10 +1,14 @@
 import React from 'react';
 import { Layout } from './Layout';
 import { DocsIndex } from './pages/DocsIndex';
+import { ConceptsDoc } from './pages/Concepts';
 import { GettingStarted } from './pages/GettingStarted';
 import { ClaudeCode } from './pages/ClaudeCode';
+import { EdgeDoc } from './pages/Edge';
 import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
+import { KubernetesDoc } from './pages/integrations/Kubernetes';
+import { MysqlDoc } from './pages/integrations/Mysql';
 import { DatadogDoc } from './pages/integrations/Datadog';
 import { PagerDutyDoc } from './pages/integrations/PagerDuty';
 import { AwsDoc } from './pages/integrations/Aws';
@@ -15,11 +19,17 @@ import { SlackDoc } from './pages/integrations/Slack';
 import { TeamsDoc } from './pages/integrations/Teams';
 import { TelegramDoc } from './pages/integrations/Telegram';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
+import { CoralogixTriggeringDoc } from './pages/triggering/Coralogix';
+import { DatadogTriggeringDoc } from './pages/triggering/Datadog';
+import { PagerDutyTriggeringDoc } from './pages/triggering/PagerDuty';
+import { OpsgenieTriggeringDoc } from './pages/triggering/Opsgenie';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 import { GithubDoc } from './pages/integrations/Github';
 import { GithubTriggeringDoc } from './pages/triggering/Github';
 import { SentryDoc } from './pages/integrations/Sentry';
 import { SentryTriggeringDoc } from './pages/triggering/Sentry';
+import { CortexXdrDoc } from './pages/integrations/CortexXdr';
+import { CortexXdrTriggeringDoc } from './pages/triggering/CortexXdr';
 import { PrometheusDoc } from './pages/integrations/Prometheus';
 import { WidgetsDoc } from './pages/reference/Widgets';
 import { LokiDoc } from './pages/integrations/Loki';
@@ -32,32 +42,51 @@ import { BuzzDoc } from './pages/integrations/Buzz';
 import { BuzzTriggeringDoc } from './pages/triggering/Buzz';
 import { RemoteSourceDoc } from './pages/integrations/RemoteSource';
 import { RemoteSourceTriggeringDoc } from './pages/triggering/RemoteSource';
+import { VoiceDoc } from './pages/integrations/Voice';
+import { VendorStatusWatchDoc } from './pages/integrations/VendorStatusWatch';
+import { VendorStatusWatchTriggeringDoc } from './pages/triggering/VendorStatusWatch';
+import { HeartbeatsDoc } from './pages/reference/Heartbeats';
+import { HeartbeatsTriggeringDoc } from './pages/triggering/Heartbeats';
 import { DataSourcesArchitectureDoc } from './pages/architecture/DataSources';
 import { SourceSdkDoc } from './pages/reference/SourceSdk';
 import { McpServerDoc } from './pages/integrations/McpServer';
 import { McpServerTriggeringDoc } from './pages/triggering/McpServer';
+import { ArchitectureMapDoc } from './pages/integrations/ArchitectureMap';
+import { StakeholdersDoc } from './pages/architecture/Stakeholders';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
+import { AutoMappingArchitectureDoc } from './pages/architecture/AutoMapping';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { MainContextArchitectureDoc } from './pages/architecture/MainContext';
+import { WarRoomChatArchitectureDoc } from './pages/architecture/WarRoomChat';
+import { InvestigationContextArchitectureDoc } from './pages/architecture/InvestigationContext';
+import { InvestigatorTerminalArchitectureDoc } from './pages/architecture/InvestigatorTerminal';
 import { AdministrationDoc } from './pages/Administration';
+import { OktaDoc } from './pages/identity/Okta';
+import { AzureAdDoc } from './pages/identity/AzureAd';
+import { GoogleWorkspaceDoc } from './pages/identity/GoogleWorkspace';
+import { GenericOidcDoc } from './pages/identity/GenericOidc';
 import { EdgeManagedDeploymentDoc } from './pages/deploy/EdgeManagedDeployment';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
 import { PAGES } from './nav';
 import { syncHead } from './head';
 
-// No router dependency (apps/marketing has none either, by the same minimalist choice) — this
+// No router dependency (apps/marketing has none either, by the same minimalist choice). This
 // is a handful of static content pages, not an app with dynamic navigation state. CloudFront's
 // SPA fallback (404/403 -> /index.html, deploy/aws/modules/static_site) means any path below
 // resolves here client-side; a path not listed falls through to the index. Paths must match
 // the page registry in nav.ts, which drives the sidebar and prev/next navigation.
 const ROUTES: Record<string, () => React.ReactElement> = {
   '/': () => <DocsIndex />,
+  '/concepts': () => <ConceptsDoc />,
   '/getting-started': () => <GettingStarted />,
   '/claude-code': () => <ClaudeCode />,
+  '/edge': () => <EdgeDoc />,
   '/cli': () => <CliReference />,
   '/deploy/edge': () => <EdgeManagedDeploymentDoc />,
   '/integrations/coralogix': () => <CoralogixDoc />,
+  '/integrations/kubernetes': () => <KubernetesDoc />,
+  '/integrations/mysql': () => <MysqlDoc />,
   '/integrations/datadog': () => <DatadogDoc />,
   '/integrations/pagerduty': () => <PagerDutyDoc />,
   '/integrations/aws': () => <AwsDoc />,
@@ -68,11 +97,17 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/teams': () => <TeamsDoc />,
   '/integrations/telegram': () => <TelegramDoc />,
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
+  '/triggering/coralogix': () => <CoralogixTriggeringDoc />,
+  '/triggering/datadog': () => <DatadogTriggeringDoc />,
+  '/triggering/pagerduty': () => <PagerDutyTriggeringDoc />,
+  '/triggering/opsgenie': () => <OpsgenieTriggeringDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
   '/integrations/github': () => <GithubDoc />,
   '/triggering/github': () => <GithubTriggeringDoc />,
   '/integrations/sentry': () => <SentryDoc />,
   '/triggering/sentry': () => <SentryTriggeringDoc />,
+  '/integrations/cortex-xdr': () => <CortexXdrDoc />,
+  '/triggering/cortex-xdr': () => <CortexXdrTriggeringDoc />,
   '/integrations/prometheus': () => <PrometheusDoc />,
   '/integrations/loki': () => <LokiDoc />,
   '/integrations/grafana': () => <GrafanaDoc />,
@@ -84,13 +119,28 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/buzz': () => <BuzzTriggeringDoc />,
   '/integrations/remote-source': () => <RemoteSourceDoc />,
   '/triggering/remote-source': () => <RemoteSourceTriggeringDoc />,
+  '/integrations/voice': () => <VoiceDoc />,
+  '/integrations/architecture-map': () => <ArchitectureMapDoc />,
+  '/integrations/vendor-status-watch': () => <VendorStatusWatchDoc />,
+  '/triggering/vendor-status-watch': () => <VendorStatusWatchTriggeringDoc />,
+  '/reference/heartbeats': () => <HeartbeatsDoc />,
+  '/triggering/heartbeats': () => <HeartbeatsTriggeringDoc />,
   '/architecture/data-sources': () => <DataSourcesArchitectureDoc />,
+  '/architecture/auto-mapping': () => <AutoMappingArchitectureDoc />,
   '/reference/source-sdk': () => <SourceSdkDoc />,
   '/integrations/mcp-server': () => <McpServerDoc />,
   '/triggering/mcp-server': () => <McpServerTriggeringDoc />,
+  '/architecture/stakeholders': () => <StakeholdersDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
-  '/architecture/main-context': () => <MainContextArchitectureDoc />,
+  '/architecture/shared-context': () => <MainContextArchitectureDoc />,
+  '/architecture/war-room-chat': () => <WarRoomChatArchitectureDoc />,
+  '/architecture/investigation-context': () => <InvestigationContextArchitectureDoc />,
+  '/architecture/investigator-terminal': () => <InvestigatorTerminalArchitectureDoc />,
   '/administration': () => <AdministrationDoc />,
+  '/identity/okta': () => <OktaDoc />,
+  '/identity/azure-ad': () => <AzureAdDoc />,
+  '/identity/google-workspace': () => <GoogleWorkspaceDoc />,
+  '/identity/generic-oidc': () => <GenericOidcDoc />,
   '/reference/widgets': () => <WidgetsDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,
@@ -108,8 +158,29 @@ interface AppProps {
   path?: string;
 }
 
+/**
+ * Pages that moved, old path to new. A link to the old address renders the new
+ * page and rewrites the address bar, so the canonical, the sidebar and the
+ * analytics route all name the new path (spec 20260929-201526, FR-033).
+ */
+const MOVED: Record<string, string> = {
+  '/architecture/main-context': '/architecture/shared-context',
+  // Two "Setup docs" links in the app name addresses no page ever had
+  // (docsPath in libs/integrations/src/prometheus-adapter.ts and
+  // vendor-status-adapter.ts). Until those strings change, both land on the
+  // right page instead of falling through to the index.
+  '/integrations/otel-prometheus': '/integrations/prometheus',
+  '/integrations/vendor-status': '/integrations/vendor-status-watch',
+};
+
 export function App({ path: pathProp }: AppProps = {}): React.ReactElement {
-  const path = pathProp ?? (window.location.pathname.replace(/\/+$/, '') || '/');
+  const requested = pathProp ?? (window.location.pathname.replace(/\/+$/, '') || '/');
+  const path = MOVED[requested] ?? requested;
+  React.useEffect(() => {
+    if (path !== requested && typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `${path}${window.location.search}${window.location.hash}`);
+    }
+  }, [path, requested]);
   const Page = ROUTES[path] ?? ROUTES['/'];
 
   // Feature 102 (FR-018): record the ROUTE PATTERN, never `window.location`.

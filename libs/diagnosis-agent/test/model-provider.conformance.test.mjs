@@ -21,6 +21,21 @@ const CONFIGS = {
   memory: { name: 'memory', modelId: 'scripted', label: 'scripted (memory)', maxTokens: 256 },
 };
 
+// Found on production 2026-10-04: a request Bedrock refuses outright ended the investigation on the
+// first busy minute (the account's quota was 10 requests a minute), because the SDK client gave up
+// after its default three attempts. The client now waits throttling out.
+test('the bedrock model\'s client retries throttling adaptively, long enough to span a minute', async () => {
+  const saved = { ...process.env };
+  try {
+    const client = buildModel(CONFIGS.bedrock)._client;
+    const strategy = await client.config.retryStrategy();
+    assert.equal(strategy.mode, 'adaptive');
+    assert.equal(await client.config.maxAttempts(), 10);
+  } finally {
+    process.env = saved;
+  }
+});
+
 test('the config table covers every accepted provider name', () => {
   assert.deepEqual(Object.keys(CONFIGS).sort(), [...MODEL_PROVIDER_NAMES].sort());
 });

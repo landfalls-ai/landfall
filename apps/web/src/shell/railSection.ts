@@ -12,6 +12,9 @@ const TAB_SECTION: Record<string, RailSection> = {
   integrations: 'integrations',
   settings: 'settings',
   grandbo: 'grandbo',
+  architecture: 'architecture',
+  // 20260921-112107: a resource page is reached by link and belongs to no rail section.
+  resources: 'home',
 };
 
 export function railSectionFor(route: Route): RailSection {
@@ -21,6 +24,7 @@ export function railSectionFor(route: Route): RailSection {
       return TAB_SECTION[tab] ?? 'home';
     }
     case 'warroom':
+    case 'context':
     case 'postmortem':
     case 'comms':
     case 'status':

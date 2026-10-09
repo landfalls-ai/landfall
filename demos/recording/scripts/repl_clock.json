@@ -1,0 +1,11 @@
+{"argv": ["python3", "-q", "-i"],
+ "wait_defaults": {"idle": 1.0, "prompt": "^>>> ?$", "timeout": 60},
+ "steps": [
+  {"wait": {}},
+  {"type": "from datetime import datetime, timezone as tz; import time"},
+  {"wait": {}},
+  {"marker": "chapter: clock"},
+  {"type": "_ = [print('terminal clock', datetime.now(tz.utc).strftime('%H:%M:%S.%f')[:-3]) or time.sleep(1) for _ in range(18)]", "cps": [0.02, 0.05]},
+  {"wait": {"idle": 1.2, "min_secs": 2, "timeout": 60}},
+  {"type": "exit()"}
+ ]}

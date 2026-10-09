@@ -46,7 +46,7 @@ export type OpsgenieRejectionReason =
 @Injectable()
 export class OpsgenieWebhookGuard extends TriggerWebhookGuard {
   constructor(prisma: PrismaService, rejections: WebhookRejectionAudit) {
-    super(defaultTriggerProviderRegistry(), prisma, rejections, absent(), absent(), absent());
+    super(defaultTriggerProviderRegistry(), prisma, rejections, absent(), absent(), absent(), absent());
     this.pin = { providerId: 'opsgenie' };
   }
 }

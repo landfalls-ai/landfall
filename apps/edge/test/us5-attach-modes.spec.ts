@@ -21,11 +21,15 @@ import { join } from 'node:path';
 
 import { discoverHarnesses } from '../src/daemon/harness/discover';
 import {
+  assertAttachAccepted,
+  autoInstallTier,
   buildAttachHostView,
   hostCardSections,
   buildAttachModeView,
   buildAttachModeViews,
   MINIMUM_TIER_SURFACE,
+  type AttachModeOption,
+  type AttachModeView,
 } from '../src/panel/ui/attach-modes';
 import { createUs5Sandbox, type Us5Sandbox } from './support/us5-sandbox';
 
@@ -147,6 +151,7 @@ describe('unavailable tiers are shown, with their reason', () => {
 describe('availability comes from discovery, never from the copy', () => {
   it('marks the recommended tier as the one discovery reports as best', () => {
     sandbox.installBinary('claude');
+    sandbox.installBinary('npx'); // the Full tier's npx precondition (T010)
     sandbox.installBinary('landfall');
     const view = viewFor('claude-code');
     const recommended = view.options.filter((o) => o.recommended);
@@ -175,8 +180,6 @@ describe('a HOST row states the Full tier’s cost and the owner’s steps (feat
     hostId: 'buzz',
     displayName: 'Buzz Desktop',
     installed: true,
-    pasteValues: { agentCommand: 'landfall-edge', agentArgs: ['acp'], mcpCommand: '' },
-    channels: [],
   };
 
   it('an absent host is shown with its reason, never hidden (Rule 3)', () => {
@@ -193,11 +196,18 @@ describe('a HOST row states the Full tier’s cost and the owner’s steps (feat
     expect(view.summary).toContain('spawns Landfall Edge');
   });
 
-  it('renders the paste lines in the form’s order, with the empty MCP command explained rather than omitted', () => {
-    const view = buildAttachHostView({ ...base, attachment: { state: 'pending', channelId: 'chan-1' } });
+  it('while pending, carries the daemon’s one sentence and the snapshot file, nothing to paste (buzz-one-action §2)', () => {
+    const view = buildAttachHostView({
+      ...base,
+      attachment: { state: 'pending' },
+      instruction: "In Buzz, import landfall.agent.json (it's selected in Finder), then Save.",
+      snapshotPath: '/Users/me/Library/Application Support/ai.landfalls.edge/buzz/landfall.agent.json',
+    });
     expect(view.state).toBe('pending');
-    expect(view.pasteLines.map((l) => l.label)).toEqual(['Agent command', 'Agent args', 'MCP command']);
-    expect(view.pasteLines.map((l) => l.value)).toEqual(['landfall-edge', 'acp', '(leave empty)']);
+    expect(view.stateLabel).toBe('waiting for Buzz…');
+    expect(view.instruction).toContain('import landfall.agent.json');
+    expect(view.snapshotPath).toMatch(/landfall\.agent\.json$/);
+    expect(JSON.stringify(view)).not.toMatch(/paste|channel/i);
   });
 
   it('a verified attachment names the owner’s archive step for the detach', () => {
@@ -211,29 +221,112 @@ describe('a HOST row states the Full tier’s cost and the owner’s steps (feat
   });
 
   describe('hostCardSections — an attachment record outlives the host (PR #2185 review)', () => {
-    const pasteLines = [{ label: 'Agent command', value: 'landfall-edge' }];
-
     it('a verified attachment on a machine where Buzz is no longer detected still shows its state and Detach', () => {
-      const sections = hostCardSections({ installed: false, state: 'verified', pasteLines });
-      expect(sections).toEqual({ unavailable: true, attachForm: false, paste: true, detach: true });
+      const sections = hostCardSections({ installed: false, state: 'verified' });
+      expect(sections).toEqual({ unavailable: true, attachForm: false, instruction: false, detach: true });
     });
 
-    it('an installed, detached host offers the attach form and nothing to detach', () => {
-      expect(hostCardSections({ installed: true, state: 'detached', pasteLines: [] })).toEqual({
+    it('an installed, detached host offers the attach button and nothing to detach', () => {
+      expect(hostCardSections({ installed: true, state: 'detached' })).toEqual({
         unavailable: false,
         attachForm: true,
-        paste: false,
+        instruction: false,
         detach: false,
+      });
+    });
+
+    it('pending shows the instruction (and Detach, to abandon the attempt)', () => {
+      expect(hostCardSections({ installed: true, state: 'pending' })).toEqual({
+        unavailable: false,
+        attachForm: false,
+        instruction: true,
+        detach: true,
       });
     });
 
     it('an absent host with no attachment shows only its reason', () => {
-      expect(hostCardSections({ installed: false, state: 'detached', pasteLines: [] })).toEqual({
+      expect(hostCardSections({ installed: false, state: 'detached' })).toEqual({
         unavailable: true,
         attachForm: false,
-        paste: false,
+        instruction: false,
         detach: false,
       });
     });
+  });
+});
+
+function option(tier: 'full' | 'default' | 'minimum', selectable: boolean): AttachModeOption {
+  return {
+    tier,
+    label: tier,
+    summary: 'summary',
+    tradeoffs: ['a tradeoff'],
+    selectable,
+    measuredCaveats: [],
+    recommended: tier === 'full',
+  };
+}
+
+function view(options: AttachModeOption[]): AttachModeView {
+  return {
+    harnessId: 'claude-code',
+    displayName: 'Claude Code',
+    installed: true,
+    configPath: '/Users/sam/.claude/settings.json',
+    options,
+    preconditions: [],
+  };
+}
+
+describe('autoInstallTier — a one-click button never auto-attaches Full (2026-09-11)', () => {
+  it("prefers Default over Full even though Full is 'recommended'", () => {
+    // The exact bug: `recommended` is true on Full (it is the best-fidelity
+    // tier), but Full cannot complete from a single click — it needs a live
+    // ACP session from the investigator's own editor.
+    expect(autoInstallTier(view([option('full', true), option('default', true)]))).toBe('default');
+  });
+
+  it('falls to Minimum when Default is not selectable', () => {
+    expect(autoInstallTier(view([option('full', true), option('minimum', true)]))).toBe('minimum');
+  });
+
+  it('returns undefined when only Full is selectable — nothing a one-click button can do', () => {
+    expect(autoInstallTier(view([option('full', true)]))).toBeUndefined();
+  });
+
+  it('returns undefined when nothing is selectable at all', () => {
+    expect(autoInstallTier(view([option('full', false)]))).toBeUndefined();
+  });
+});
+
+describe('assertAttachAccepted — the fix for "I clicked install, nothing happened" (2026-09-11)', () => {
+  it('does nothing on an accepted attach — the caller proceeds', () => {
+    expect(() =>
+      assertAttachAccepted({ outcome: 'accepted', idempotencyKey: 'k1' }),
+    ).not.toThrow();
+  });
+
+  it("throws the daemon's own reason on a rejected attach, rather than resolving silently", () => {
+    // The exact bug, reproduced: clicking Install on Claude Code's Full tier
+    // returned `{outcome: 'rejected-locally', reason: 'attaching at the
+    // "full" tier is not available yet — Landfall Edge can attach claude-code
+    // at the default tier'}` from the real daemon, and nothing surfaced it.
+    expect(() =>
+      assertAttachAccepted({
+        outcome: 'rejected-locally',
+        idempotencyKey: 'k2',
+        reason: 'attaching at the "full" tier is not available yet',
+      }),
+    ).toThrow('attaching at the "full" tier is not available yet');
+  });
+
+  it('throws a fallback message when rejected with no reason given', () => {
+    expect(() => assertAttachAccepted({ outcome: 'rejected-locally', idempotencyKey: 'k3' })).toThrow(
+      /declined/i,
+    );
+  });
+
+  it('throws when the daemon did not answer at all (a transport failure)', () => {
+    expect(() => assertAttachAccepted(undefined)).toThrow(/did not answer/i);
   });
 });

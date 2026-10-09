@@ -11,6 +11,7 @@ export {
   type DbClient,
 } from './tenant/with-tenant';
 export { resolveTenantIdBySlug } from './tenant/resolve-tenant';
+export { isUndefinedFunction } from './postgres-errors';
 export { resolveInvitationByTokenHash } from './tenant/resolve-invitation';
 export {
   resolveOrgByIngestTokenHash,
@@ -19,6 +20,8 @@ export {
   resolveOrgByBuzzSecretHash,
   type ResolvedIngestOrg,
 } from './tenant/resolve-ingest-secret';
+// specs/20261003-020000-k8s-cluster-agent: the cluster agent token resolver (migration 0071).
+export { resolveAgentTokenByHash, type ResolvedAgentToken } from './tenant/resolve-agent-token';
 export {
   resolveMcpGrantByHash,
   resolveMcpGrantTenant,
@@ -29,6 +32,7 @@ export {
   type ResolvedGithubInstallation,
 } from './tenant/resolve-github-installation';
 export { orgByTenantId } from './tenant/org-by-tenant-id';
+export { listUserTenantIds } from './tenant/list-user-tenants';
 export {
   seedDefaultRoles,
   DEFAULT_SYSTEM_ROLE_KEYS,

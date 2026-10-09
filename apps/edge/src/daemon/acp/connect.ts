@@ -23,6 +23,7 @@ import { Readable, Writable } from 'node:stream';
 
 import { AgentSideConnection, ClientSideConnection, ndJsonStream, type Stream } from '@agentclientprotocol/sdk';
 
+import type { AdapterLaunch } from './adapters';
 import type { AcpProxy } from './proxy';
 
 /**
@@ -92,17 +93,33 @@ export function connectProxy(
  * piped means the protocol channel is exactly one stream and nothing else can
  * land in it.
  *
- * ⚠️ AND `env` IS THE PARENT'S, UNCHANGED. The adapter needs the investigator's
+ * ⚠️ AND `env` IS THE PARENT'S, UNFILTERED. The adapter needs the investigator's
  * own model credentials to do its job (FR-034: Edge never holds them, and the
  * corollary is that Edge must not filter the environment that carries them
  * either — a stripped env is an adapter that cannot authenticate, presented to
- * the investigator as "Landfall broke my harness").
+ * the investigator as "Landfall broke my harness"). `adapterEnv` ADDS to it
+ * and touches exactly one existing variable, `ELECTRON_RUN_AS_NODE`, which is
+ * Electron's and not the investigator's: set for a bundled adapter (the app's
+ * own binary must run it as Node), removed for anything else (a native
+ * adapter such as `cursor agent acp` is not Electron, and a daemon started by
+ * launchd carries the variable in its environment).
  */
-export function spawnAdapter(launch: { command: string; args: string[] }): ChildProcessWithoutNullStreams {
+export function spawnAdapter(launch: Pick<AdapterLaunch, 'command' | 'args' | 'kind' | 'env'>): ChildProcessWithoutNullStreams {
   return spawn(launch.command, launch.args, {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: process.env,
+    env: adapterEnv(launch),
   });
+}
+
+/** The adapter's environment, as data (T083; `us6-fallback.spec.ts`). */
+export function adapterEnv(
+  launch: Pick<AdapterLaunch, 'kind' | 'env'>,
+  base: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base, ...launch.env };
+  if (launch.kind === 'bundled') env.ELECTRON_RUN_AS_NODE = '1';
+  else delete env.ELECTRON_RUN_AS_NODE;
+  return env;
 }
 
 /** The byte pipe for a spawned adapter: write to its stdin, read from its

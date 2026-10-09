@@ -17,6 +17,7 @@ import { BadRequestException, ConflictException, forwardRef, Inject, Injectable,
 import { randomUUID } from 'node:crypto';
 import {
   CONTRIBUTION_KINDS as EDGE_CONTRIBUTION_KINDS,
+  DEFAULT_STALE_MS,
   EDGE_EVENT_TYPES,
   contributionEvent,
   describe as describeActivity,
@@ -140,6 +141,71 @@ export class EdgeService {
     await this.roomState.setPresence(tenantId, incidentId, actor, nowMs, doing);
     const live = await this.roomState.listPresence(tenantId, incidentId, nowMs);
     this.realtime.publishPresenceUpdated(tenantId, incidentId, live);
+  }
+
+  // ---- web viewer presence (feature 20260921-101054, research.md R1) ------
+  //
+  // A browser tab viewing the war room records presence over HTTP, through the
+  // SAME store, read path and publisher an edge agent's heartbeat uses — never
+  // a durable event (a page load is not a join line). The entry's
+  // `agentInstanceId` is `web:<sub>:<tabId>`, so two tabs of one member are two
+  // entries the roster folds into one person, and `kind` is passed explicitly
+  // because `RoomStateService.setPresence` defaults it to `'agent'`. No
+  // `edgeAgentLabel`: that is how a reader tells a viewer from an agent.
+
+  /** The presence identity of one browser tab. */
+  static webAgentInstanceId(sub: string, tabId: string): string {
+    return `web:${sub}:${tabId}`;
+  }
+
+  private webActor(user: { sub: string; displayName?: string }, tabId: string): ActorRef {
+    return {
+      humanActorId: user.sub,
+      agentInstanceId: EdgeService.webAgentInstanceId(user.sub, tabId),
+      kind: 'member',
+      ...(user.displayName ? { displayName: user.displayName } : {}),
+    };
+  }
+
+  /** Resolve the member's display name the way every other member event does
+   * (`resolveIdentity`: profile name, else the email local-part). Only when the
+   * caller did not already supply one. */
+  private async webUser(user: { sub: string; displayName?: string }): Promise<{ sub: string; displayName?: string }> {
+    if (user.displayName) return user;
+    const { displayName } = await this.resolveIdentity(user.sub);
+    return { sub: user.sub, displayName };
+  }
+
+  /** `POST …/edge/presence/heartbeat`: the tab is here, now. */
+  async touchWebPresence(tenantId: string, incidentId: string, user: { sub: string; displayName?: string }, tabId: string): Promise<void> {
+    await this.touchPresence(tenantId, incidentId, this.webActor(await this.webUser(user), tabId));
+  }
+
+  /**
+   * `POST …/edge/presence/leave`: the tab is gone. The entry is rewritten with
+   * `lastActiveAt` further back than `DEFAULT_STALE_MS`, so the very next read
+   * classifies it `away` (staleness is decided on read, `room-state.port.ts`'s
+   * `toFrameParticipant`) rather than waiting up to 45 s for the last heartbeat
+   * to age out. The entry itself is left to the store's own 24 h TTL — there is
+   * no durable `left` row for a viewer, and nothing to clear.
+   */
+  async markWebAway(tenantId: string, incidentId: string, user: { sub: string; displayName?: string }, tabId: string): Promise<void> {
+    const nowMs = Date.now();
+    const actor = this.webActor(await this.webUser(user), tabId);
+    await this.roomState.setPresence(tenantId, incidentId, actor, nowMs - DEFAULT_STALE_MS - 1);
+    const live = await this.roomState.listPresence(tenantId, incidentId, nowMs);
+    this.realtime.publishPresenceUpdated(tenantId, incidentId, live);
+  }
+
+  /** Slug-resolving wrappers for the controller (tenant resolved ONCE, research.md R9). */
+  async webHeartbeat(slug: string, incidentId: string, humanActorId: string, tabId: string): Promise<void> {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    await this.touchWebPresence(tenantId, incidentId, { sub: humanActorId }, tabId);
+  }
+
+  async webLeave(slug: string, incidentId: string, humanActorId: string, tabId: string): Promise<void> {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    await this.markWebAway(tenantId, incidentId, { sub: humanActorId }, tabId);
   }
 
   async leave(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string) {

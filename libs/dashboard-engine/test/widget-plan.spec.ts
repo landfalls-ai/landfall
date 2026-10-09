@@ -45,12 +45,75 @@ describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
     expect(validateWidgetData('logView', plan.data).ok).toBe(true);
   });
 
-  it('CloudTrail events → timeline', () => {
-    const raw = { Events: [{ EventName: 'UpdateDistribution', EventTime: '2026-07-23T10:00:00Z' }] };
+  // 20260921-140000: this used to assert `timeline`, and the change is DELIBERATE.
+  // `timeline` kept a control-plane event's time and operation name and dropped the
+  // principal, the target, the outcome and the source address, all of which were
+  // already on the wire. The `events` type keeps them.
+  it('CloudTrail events → events, keeping the actor and the target', () => {
+    const raw = {
+      Events: [
+        {
+          EventName: 'UpdateDistribution',
+          EventTime: '2026-07-23T10:00:00Z',
+          Username: 'deploy-ci',
+          EventSource: 'cloudfront.amazonaws.com',
+          Resources: [{ ResourceType: 'AWS::CloudFront::Distribution', ResourceName: 'E123ABC' }],
+          CloudTrailEvent: JSON.stringify({ userIdentity: { type: 'AssumedRole', userName: 'deploy-ci' }, sourceIPAddress: '203.0.113.42' }),
+        },
+      ],
+    };
     expect(classifyRaw(raw)).toBe('trail-events');
     const plan = planWidget(raw);
-    expect(plan.type).toBe('timeline');
-    expect((plan.data.events as Array<{ label: string }>)[0].label).toBe('UpdateDistribution');
+    expect(plan.type).toBe('events');
+    const [e] = plan.data.events as Array<Record<string, unknown>>;
+    expect(e.action).toBe('UpdateDistribution');
+    expect(e.actor).toEqual({ kind: 'role', id: 'deploy-ci' });
+    expect(e.target).toEqual({ kind: 'distribution', id: 'E123ABC' });
+    expect(e.sourceIp).toBe('203.0.113.42');
+    expect(e.outcome).toBe('success');
+    expect(validateWidgetData('events', plan.data).ok).toBe(true);
+  });
+
+  it('omits what a sparse CloudTrail event does not carry, rather than inventing it', () => {
+    // There is no captured CloudTrail body anywhere in this repository, so the
+    // extraction must degrade to exactly what is present.
+    const plan = planWidget({ Events: [{ EventName: 'X', EventTime: 't' }] });
+    const [e] = plan.data.events as Array<Record<string, unknown>>;
+    expect(e.target).toBeUndefined();
+    expect(e.sourceIp).toBeUndefined();
+    expect(e.actor).toEqual({ kind: 'unknown', id: 'unknown' });
+    // The outcome is UNKNOWN, not success. Only a CloudTrailEvent blob we actually
+    // parsed can say a call succeeded, and this event carries none. Defaulting to
+    // success put a green badge on the rows Landfall knew least about.
+    expect(e.outcome).toBe('unknown');
+    expect(validateWidgetData('events', plan.data).ok).toBe(true);
+  });
+
+  it('never claims success from a blob it could not read', () => {
+    const plan = planWidget({ Events: [{ EventName: 'X', EventTime: 't', CloudTrailEvent: 'not json {' }] });
+    expect((plan.data.events as Array<Record<string, unknown>>)[0].outcome).toBe('unknown');
+  });
+
+  it('separates a refusal from a failure, because they are different questions', () => {
+    const denied = planWidget({ Events: [{ EventName: 'PutBucketPolicy', EventTime: 't', CloudTrailEvent: JSON.stringify({ errorCode: 'AccessDenied' }) }] });
+    expect((denied.data.events as Array<Record<string, unknown>>)[0].outcome).toBe('denied');
+    const broke = planWidget({ Events: [{ EventName: 'PutBucketPolicy', EventTime: 't', CloudTrailEvent: JSON.stringify({ errorCode: 'ThrottlingException' }) }] });
+    expect((broke.data.events as Array<Record<string, unknown>>)[0].outcome).toBe('failure');
+  });
+
+  it('reads a failed call as a failure and keeps the error code', () => {
+    const plan = planWidget({
+      Events: [{ EventName: 'PutBucketPolicy', EventTime: 't', CloudTrailEvent: JSON.stringify({ errorCode: 'AccessDenied' }) }],
+    });
+    const [e] = plan.data.events as Array<Record<string, unknown>>;
+    expect(e.outcome).toBe('denied');
+    expect(e.errorCode).toBe('AccessDenied');
+  });
+
+  it('survives a malformed CloudTrailEvent blob without throwing', () => {
+    const plan = planWidget({ Events: [{ EventName: 'X', EventTime: 't', CloudTrailEvent: 'not json {' }] });
+    expect((plan.data.events as unknown[]).length).toBe(1);
+    expect(validateWidgetData('events', plan.data).ok).toBe(true);
   });
 
   it('ListMetrics discovery list → table of whatever fields exist', () => {
@@ -62,11 +125,27 @@ describe('raw-shape widget planning (feature 013, no fixed structure)', () => {
     expect(validateWidgetData('table', plan.data).ok).toBe(true);
   });
 
+  it('epic #275: Azure Monitor metrics and Log Analytics payloads classify distinctly, never as each other (fallback only — SC-005)', () => {
+    const metrics = { value: [{ id: 'x', name: { value: '5xx' }, timeseries: [{ data: [{ timeStamp: '2026-01-01T00:00:00Z', average: 1 }] }] }] };
+    const logs = { tables: [{ name: 't', columns: [{ name: 'TimeGenerated' }, { name: 'Message' }], rows: [['2026-01-01T00:00:00Z', 'boom']] }] };
+    expect(classifyRaw(metrics)).toBe('metric-series');
+    expect(classifyRaw(logs)).toBe('log-events');
+    expect(classifyRaw(metrics)).not.toBe(classifyRaw(logs));
+  });
+
+  it('epic #275: GCP Cloud Monitoring and Cloud Logging payloads classify distinctly, never as each other (fallback only)', () => {
+    const metrics = { timeSeries: [{ metric: { type: 'custom.googleapis.com/x' }, points: [{ interval: { endTime: '2026-01-01T00:00:00Z' }, value: { doubleValue: 1 } }] }] };
+    const logs = { entries: [{ timestamp: '2026-01-01T00:00:00Z', textPayload: 'boom', severity: 'ERROR' }] };
+    expect(classifyRaw(metrics)).toBe('metric-series');
+    expect(classifyRaw(logs)).toBe('log-events');
+    expect(classifyRaw(metrics)).not.toBe(classifyRaw(logs));
+  });
+
   it('a scalar → stat; unknown → table; the pool is the widget-contract types', () => {
     expect(suggestWidgetType(classifyRaw(42))).toBe('stat');
     expect(suggestWidgetType(classifyRaw({ weird: true }))).toBe('table');
     // 20260904-130050: the pool is the widget catalog (geo and codeFinding included).
-    expect([...WIDGET_POOL].sort()).toEqual(['chart', 'codeFinding', 'geo', 'logView', 'stat', 'table', 'timeline']);
+    expect([...WIDGET_POOL].sort()).toEqual(['chart', 'codeFinding', 'events', 'geo', 'graph', 'logView', 'stat', 'table', 'timeline']);
   });
 
   it('does not assume a numeric series: a log payload does NOT become fake numbers', () => {

@@ -67,7 +67,7 @@ export function paymentsDegradedScenario(): Scenario {
   const entity: EntityRef = {
     kind: 'service',
     id: 'payments',
-    relations: [{ kind: 'unknown', id: `dynamodb:${refs.fraudTable}`, relations: [{ kind: 'service', id: 'fraud-service' }] }],
+    relations: [{ kind: 'table', id: `dynamodb:${refs.fraudTable}`, relations: [{ kind: 'service', id: 'fraud-service' }] }],
   };
 
   const baseline: PhaseSpec = {

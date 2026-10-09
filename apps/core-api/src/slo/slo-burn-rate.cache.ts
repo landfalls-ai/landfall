@@ -24,6 +24,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DISTRIBUTED_LOCK, KV_STORE, type DistributedLock, type KeyValueStore, type LockHandle } from '@landfall/kv';
 import type { BurnRateResult } from '@landfall/slo';
+import { errorMessage } from '../common/error-message';
 
 /** Keys are tenant-scoped so one tenant can never read another's result even if
  * an SLO id were guessed — the same isolation the DB layer enforces via RLS. */
@@ -60,7 +61,7 @@ export class SloBurnRateCache {
       // recomputes the same answer anyway. (The port's Redis implementation
       // already resolves on a backend error; this guards any implementation.)
       this.logger.warn(
-        `burn-rate cache write failed for ${sloId}: ${e instanceof Error ? e.message : String(e)}`,
+        `burn-rate cache write failed for ${sloId}: ${errorMessage(e)}`,
       );
     }
   }
@@ -81,7 +82,7 @@ export class SloBurnRateCache {
       raw = await this.kv.get(key(tenantId, sloId));
     } catch (e) {
       this.logger.warn(
-        `burn-rate cache read failed for ${sloId}, treating as miss: ${e instanceof Error ? e.message : String(e)}`,
+        `burn-rate cache read failed for ${sloId}, treating as miss: ${errorMessage(e)}`,
       );
       return undefined;
     }

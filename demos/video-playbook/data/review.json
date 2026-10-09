@@ -1,0 +1,14 @@
+{
+ "feature": {
+  "findings": 114,
+  "mustFix": 31,
+  "shouldFix": 69,
+  "nit": 14
+ },
+ "wiifm": {
+  "findings": 84,
+  "mustFix": 6,
+  "shouldFix": 59,
+  "nit": 19
+ }
+}

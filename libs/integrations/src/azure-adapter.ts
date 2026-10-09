@@ -18,7 +18,13 @@ const ARM_SCOPE = 'https://management.azure.com/.default';
 export class AzureIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'azure';
   readonly name = 'Microsoft Azure';
-  readonly capabilities = ['cloud'] as const;
+  // epic #275 (story #278): flipped to include 'telemetry' alongside the read-only
+  // AzureMonitorPlugin/AzureMonitorSourceFactory landing in the same change
+  // (libs/signals/src/plugins/azure-monitor/) — research.md R6. That factory mints its OWN
+  // ARM-scoped token independently of this adapter's verify() probe; the two tokens/scopes
+  // are the same audience here (both ARM), unlike GCP's adapter/factory pair (see
+  // gcp-adapter.ts's SCOPE comment).
+  readonly capabilities = ['telemetry', 'cloud'] as const;
   // Feature 20260818 (US4): apps/docs/src/pages/integrations/Azure.tsx.
   readonly docsPath = 'integrations/azure';
   readonly configSchema = {

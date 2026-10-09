@@ -37,6 +37,8 @@ import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { ADMIN_ROLE_KEYS, requireOrgAdmin } from '../organizations/org-admin';
+import { errorMessage } from '../common/error-message';
 
 /** Invitations are valid for 7 days and single-use (FR-013). */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -47,8 +49,18 @@ const INVITE_TTL_DAYS = INVITE_TTL_MS / (24 * 60 * 60 * 1000);
 /** Native Landfall session JWTs are short-lived (matches the onboarding flow). */
 const SESSION_TTL = '1h';
 
-/** Role keys permitted to invite/revoke teammates. */
-const ADMIN_ROLE_KEYS = new Set(['owner', 'admin']);
+/**
+ * What an owner reads when an invitation would pass the plan's member limit
+ * (HTTP 402). 2026-10-06 (operator decision, plan language D4): no plan, no
+ * price and no upgrade are offered, because none can be bought; the operator
+ * raises the limit by hand. The starter plan carries no limit at all now
+ * (`plans-seed.service.ts`), so only a plan with an explicit `seatLimit`
+ * reaches this. `libs/org-ui/src/api/invitations.ts` shows the same sentence
+ * when the response carries no message of its own.
+ */
+export const MEMBER_LIMIT_REACHED_MESSAGE =
+  'Your organization has reached its member limit. Write to jhonny@landfalls.ai and we will raise it.';
+
 
 /** Shape of the persisted Invitation row plus its resolved role key. */
 type InvitationWithRole = {
@@ -117,10 +129,7 @@ export class InvitationsService {
             tx.invitation.count({ where: { tenantId, status: 'pending' } }),
           ]);
           if (seatLimitReached(entitlements, activeMembers + pendingInvites)) {
-            throw new HttpException(
-              'Seat limit reached — upgrade required',
-              HttpStatus.PAYMENT_REQUIRED,
-            );
+            throw new HttpException(MEMBER_LIMIT_REACHED_MESSAGE, HttpStatus.PAYMENT_REQUIRED);
           }
         }
 
@@ -168,6 +177,8 @@ export class InvitationsService {
     await this.sendInviteEmail(dto.email, rawToken, {
       organizationName: await this.organizationName(slug),
       role: roleKey,
+      // 2026-09-13: an invitation sent from a war room lands the invitee in it.
+      returnTo: dto.incidentId ? `/?warroom=1&slug=${encodeURIComponent(slug)}&incident=${encodeURIComponent(dto.incidentId)}` : undefined,
     });
 
     await this.audit.record({
@@ -414,7 +425,7 @@ export class InvitationsService {
     } catch (error) {
       this.logger.warn(
         `Could not send invitation-accepted email: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
     }
@@ -522,7 +533,7 @@ export class InvitationsService {
     } catch (error) {
       this.logger.warn(
         `Could not resolve org name for ${slug}: ${
-          error instanceof Error ? error.message : String(error)
+          errorMessage(error)
         }`,
       );
       return null;
@@ -538,40 +549,24 @@ export class InvitationsService {
     userId: string,
     action: string,
   ): Promise<void> {
-    const membership = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.membership.findUnique({
-        where: { tenantId_userId: { tenantId, userId } },
-        include: { role: { select: { key: true } } },
-      }),
+    await requireOrgAdmin(
+      this.prisma,
+      this.audit,
+      tenantId,
+      userId,
+      action,
+      'invitation',
+      'You must be an owner or admin to manage invitations',
     );
-
-    const roleKey = membership?.role?.key;
-    const authorized =
-      membership?.status === 'active' &&
-      roleKey !== undefined &&
-      ADMIN_ROLE_KEYS.has(roleKey);
-
-    if (!authorized) {
-      await this.audit.record({
-        tenantId,
-        actorType: 'human',
-        actorId: userId,
-        action,
-        targetType: 'invitation',
-        outcome: 'denied',
-      });
-      throw new ForbiddenException(
-        'You must be an owner or admin to manage invitations',
-      );
-    }
   }
 
   private async sendInviteEmail(
     email: string,
     rawToken: string,
-    context: { organizationName?: string | null; role?: string | null },
+    context: { organizationName?: string | null; role?: string | null; returnTo?: string },
   ): Promise<void> {
-    const link = `${this.config.webBaseUrl}/invitations/accept?token=${rawToken}`;
+    const returnTo = context.returnTo ? `&returnTo=${encodeURIComponent(context.returnTo)}` : '';
+    const link = `${this.config.webBaseUrl}/invitations/accept?token=${rawToken}${returnTo}`;
     // MailerService logs and swallows a delivery failure itself — the
     // invitation row exists either way, and an admin who has just invited
     // someone must not see a 500 because SMTP blinked.

@@ -84,6 +84,17 @@ describe('GithubTriggerService.ingest (feature 20260818, T032/T035)', () => {
     );
   });
 
+  it('M2 REGRESSION (senior design review): a suppressed delivery reports "suppressed" — never "created" with an empty incidentId, and writes no github.incident.created audit row', async () => {
+    makeStore();
+    const triggers = { ingestGithub: jest.fn().mockResolvedValue({ outcome: 'suppressed', incidentId: '', workspaceUrl: '' }) };
+    const service = new GithubTriggerService({} as never, triggers as never, audit as never);
+
+    const result = await service.ingest(ORG, 'code_scanning_alert', 'delivery-1', codeScanningBody(), 'checkout-service');
+
+    expect(result).toEqual({ status: 'suppressed', httpStatus: 200 });
+    expect(audit.record).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'github.incident.created' }));
+  });
+
   it('an identical redelivery is recognized as a duplicate — ingestGithub is NOT called a second time', async () => {
     const store = makeStore();
     const triggers = { ingestGithub: jest.fn().mockResolvedValue({ incidentId: 'inc-1', workspaceUrl: '/o/acme/incidents/inc-1', proposedSeverity: 'sev1' }) };

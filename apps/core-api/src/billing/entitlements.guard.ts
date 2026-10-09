@@ -53,10 +53,17 @@ export const ENTITLEMENT_METADATA_KEY = 'landfall:requires-entitlement';
 export const RequiresEntitlement = (key: EntitlementKey) =>
   SetMetadata(ENTITLEMENT_METADATA_KEY, key);
 
-/** Human-facing copy per entitlement. Specific, actionable, and not scary. */
-const MESSAGES: Record<EntitlementKey, string> = {
-  sso: 'Single sign-on with your own identity provider is available on a paid plan. Your existing sign-in continues to work; upgrade to change this configuration.',
-  scim: 'SCIM user provisioning is available on a paid plan. Any existing provisioning continues to work; upgrade to change this configuration.',
+/**
+ * Human-facing copy per entitlement. Specific, actionable, and not scary.
+ *
+ * 2026-10-06 (operator decision, plan language D4): no paid plan can be bought,
+ * so the copy names no plan, price or upgrade. It says the feature is not on
+ * yet and who turns it on. The machine-readable `error: 'plan_upgrade_required'`
+ * below is unchanged on purpose: clients branch on it, and it is never shown.
+ */
+export const ENTITLEMENT_MESSAGES: Record<EntitlementKey, string> = {
+  sso: 'Single sign-on with your own identity provider is not turned on for your organization yet. Your existing sign-in keeps working. Write to jhonny@landfalls.ai to turn it on.',
+  scim: 'SCIM user provisioning is not turned on for your organization yet. Any existing provisioning keeps working. Write to jhonny@landfalls.ai to turn it on.',
 };
 
 @Injectable()
@@ -116,7 +123,7 @@ export class EntitlementsGuard implements CanActivate {
         {
           error: 'plan_upgrade_required',
           feature: required,
-          message: MESSAGES[required],
+          message: ENTITLEMENT_MESSAGES[required],
         },
         HttpStatus.PAYMENT_REQUIRED,
       );

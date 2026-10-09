@@ -1,0 +1,127 @@
+/* Architecture Map (specs/20260825-architecture-map, epic #2027). Reuses the
+ * global `.card`/`.od-tab`/`.ds-*` tokens — this file only adds the row/section
+ * layout that's specific to this page, mirroring `.doc-rows`/`.doc-row`'s own
+ * bordered-list shape (features/shared/doc.css) rather than inventing a new one. */
+
+.am-section {
+  margin-top: 24px;
+}
+.am-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.am-rows {
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--sf);
+  overflow: hidden;
+}
+.am-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--hair);
+  flex-wrap: wrap;
+}
+.am-row:first-child {
+  border-top: none;
+}
+.am-row--edit {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.am-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+.am-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.am-row-summary {
+  font-size: 12.5px;
+}
+.am-row-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.am-row-sources {
+  font-size: 11px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.am-row-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.am-row-fields {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.am-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.am-conflicts {
+  border: 1px solid var(--ambd, var(--hair));
+  border-radius: 14px;
+  overflow: hidden;
+}
+.am-conflict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--hair);
+  background: var(--sf);
+  flex-wrap: wrap;
+}
+.am-conflict:first-child {
+  border-top: none;
+}
+
+.am-source-title {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+  flex: 1 1 240px;
+  min-width: 200px;
+  color: var(--t1);
+}
+.am-source-detail {
+  padding: 12px 14px 16px;
+  border-top: 1px solid var(--hair);
+  background: var(--sf);
+}
+.am-source-text {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 12px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+}

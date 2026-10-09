@@ -1,0 +1,17 @@
+{
+  "argv": ["python3", "-q", "-i"],
+  "wait_defaults": {"idle": 1.0, "prompt": "^>>> ?$", "timeout": 20},
+  "steps": [
+    {"wait": {}},
+    {"marker": "chapter: math"},
+    {"type": "import math, time"},
+    {"wait": {}},
+    {"type": "print(f'sqrt(2) = {math.sqrt(2):.6f}')"},
+    {"wait": {}},
+    {"marker": "chapter: slow work"},
+    {"type": "time.sleep(3); print('done sleeping')"},
+    {"wait": {"idle": 1.0, "min_secs": 0.5}},
+    {"snapshot": "after-sleep"},
+    {"type": "exit()"}
+  ]
+}

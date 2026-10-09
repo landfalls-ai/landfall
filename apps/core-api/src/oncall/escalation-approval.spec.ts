@@ -125,10 +125,10 @@ describe('EscalationApprovalService — status fold (FR-002/FR-016)', () => {
     expect(granted.valid && granted.approvedByName).toBe('Priya Shah');
   });
 
-  it('actor name resolution: falls back to email when no displayName (native session, research.md R10)', async () => {
+  it('actor name resolution: falls back to the email local part when no displayName (native session, research.md R10)', async () => {
     const { service } = makeService({ user: { displayName: null, email: 'no-name@example.com' } });
     const granted = await service.grant('acme', USER_ID);
-    expect(granted.valid && granted.approvedByName).toBe('no-name@example.com');
+    expect(granted.valid && granted.approvedByName).toBe('no-name');
   });
 
   it('actor name resolution never throws even if the user lookup fails', async () => {

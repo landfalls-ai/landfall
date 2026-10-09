@@ -111,6 +111,7 @@ interface Acc {
   class: ClaimClass;
   author: ActorRef;
   statement: string;
+  statementText?: string;
   provenance: ProvenanceRef[];
   descriptorRef?: string;
   contradicts: number[];
@@ -127,6 +128,10 @@ interface Acc {
   demotedAfterAdmit: boolean;
   /** Trigger of the most recent demotion event, if any. */
   lastDemotion?: DemotionTrigger;
+  /** Feature 20260920-132909 (US1): stamped by `AdmissionService.stage()` onto
+   * this claim's own `claim.staged` payload at genesis — read here verbatim,
+   * never re-derived. */
+  taintedByToolError: boolean;
 }
 
 /**
@@ -144,6 +149,11 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
   const now = opts?.now;
 
   let policy: AdmissionPolicy = clampToFloor(opts?.policy ?? KIND_POLICIES.incident);
+  // Feature 20260920-132909 (US2): a pure fact about event order — the latest
+  // of the two autonomous-mode event types, defaulting to off. Folded exactly
+  // like `policy` above, over the SAME `events` array, so it is automatically
+  // consistent at every `projectClaims` call site with zero new wiring.
+  let isAutonomousModeOn = false;
 
   const accs = new Map<number, Acc>();
 
@@ -160,6 +170,7 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
           class: asClass(p['claimClass']),
           author: resolveActor(e),
           statement: String(p['statement'] ?? ''),
+          ...(typeof p['statementText'] === 'string' && p['statementText'] ? { statementText: p['statementText'] as string } : {}),
           provenance: asProvenance(p['provenance']),
           ...(p['descriptorRef'] ? { descriptorRef: String(p['descriptorRef']) } : {}),
           contradicts: Array.isArray(p['contradicts']) ? (p['contradicts'] as unknown[]).map(Number).filter((n) => Number.isFinite(n)) : [],
@@ -169,6 +180,7 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
           history: [],
           withdrawn: false,
           demotedAfterAdmit: false,
+          taintedByToolError: p['taintedByToolError'] === true,
         });
         break;
       }
@@ -244,6 +256,14 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
         policy = tightenOnly(policy, { bars: p['bars'] as Record<ClaimClass, ClassBar> | undefined });
         break;
       }
+      case CLAIM_EVENT_TYPES.autonomousModeEnabled: {
+        isAutonomousModeOn = true;
+        break;
+      }
+      case CLAIM_EVENT_TYPES.autonomousModeDisabled: {
+        isAutonomousModeOn = false;
+        break;
+      }
       default:
         break; // unknown/legacy events never touch admission
     }
@@ -266,6 +286,8 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
       positions: [...acc.positions.values()],
       verifications: acc.verifications,
       admittedClaims: admittedSoFar,
+      taintedByToolError: acc.taintedByToolError,
+      isAutonomousModeOn,
     };
     const outcome = decideAdmission(toClaim(acc, 'staged'), evidence, policy, now ?? acc.at);
 
@@ -381,6 +403,7 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
     mode: gateEnabled ? 'on' : 'off',
     wouldExcludeSeqs: [],
     policy,
+    isAutonomousModeOn,
   };
 }
 
@@ -429,6 +452,7 @@ function toClaim(acc: Acc, state: Claim['state']): Claim {
     // A withdrawn claim's CONTENT is hidden, but the event is never deleted
     // (hide-not-delete, exactly as 029's quarantine — invariant 4).
     statement: state === 'withdrawn' ? '' : acc.statement,
+    ...(acc.statementText && state !== 'withdrawn' ? { statementText: acc.statementText } : {}),
     provenance: acc.provenance,
     ...(acc.descriptorRef ? { descriptorRef: acc.descriptorRef } : {}),
     state,

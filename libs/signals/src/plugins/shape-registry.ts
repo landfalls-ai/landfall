@@ -20,6 +20,12 @@
 // widget therefore renders from raw in the dashboard host today; its catalog reads
 // (`libs/diagnosis-agent`) and its own conformance suite already exercise the real
 // shape adapter through the credentialed instance.
+//
+// `guardduty`/`securityhub`/`wafv2` (627-aws-security-signals) are ALSO deliberately
+// absent, for a simpler reason: every operation on all three is `kind: 'changes'` —
+// discrete finding/record lists, not a metrics series or a log stream — so neither
+// `toSeries` nor `toEntries` applies. This is not an oversight; there is nothing for
+// these three sources to adapt.
 import type { LogEntry, RawSeries } from '../model/shapes';
 import { CloudWatchPlugin } from './cloudwatch/cloudwatch.plugin';
 import { DatadogPlugin } from './datadog/datadog.plugin';
@@ -27,6 +33,13 @@ import { PrometheusPlugin } from './prometheus/prometheus.plugin';
 import { LokiPlugin } from './loki/loki.plugin';
 import { CoralogixPlugin } from './coralogix/coralogix.plugin';
 import { FakeSourcePlugin } from './fake/fake.plugin';
+// epic #275 (research.md R9 item 7): both new plugins' toSeries/toEntries are pure static
+// functions of raw alone — exactly the shape this credential-free registry requires.
+import { AzureMonitorPlugin } from './azure-monitor/azure-monitor.plugin';
+import { GcpMonitoringPlugin } from './gcp-monitoring/gcp-monitoring.plugin';
+// specs/20261003-020000-k8s-cluster-agent: pure functions of the agent's raw payload.
+import { KubernetesSourcePlugin } from './kubernetes/kubernetes.plugin';
+import { MysqlSourcePlugin } from './mysql/mysql.plugin';
 
 export interface StaticShapeAdapters {
   toSeries?: (raw: unknown) => RawSeries[] | undefined;
@@ -41,6 +54,11 @@ export const STATIC_SHAPE_BY_SOURCE: Readonly<Record<string, StaticShapeAdapters
   loki: { toEntries: LokiPlugin.toEntries },
   coralogix: { toEntries: CoralogixPlugin.toEntries },
   fake: { toSeries: FakeSourcePlugin.toSeries, toEntries: FakeSourcePlugin.toEntries },
+  'azure-monitor': { toSeries: AzureMonitorPlugin.toSeries, toEntries: AzureMonitorPlugin.toEntries },
+  'gcp-monitoring': { toSeries: GcpMonitoringPlugin.toSeries, toEntries: GcpMonitoringPlugin.toEntries },
+  kubernetes: { toSeries: KubernetesSourcePlugin.toSeries, toEntries: KubernetesSourcePlugin.toEntries },
+  // specs/20261003-030000-mysql-signals: server metrics and error spikes as series.
+  mysql: { toSeries: MysqlSourcePlugin.toSeries },
 };
 
 /** `{series}` or `{entries}` for a source this registry knows, best effort; `undefined`

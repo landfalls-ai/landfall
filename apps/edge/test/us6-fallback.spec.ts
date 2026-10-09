@@ -16,13 +16,20 @@ import {
   ACP_CAPABILITIES,
   discoverHarnesses,
 } from '../src/daemon/harness/discover';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   ADAPTER_PINS,
   ADAPTER_SCOPE,
+  bundledAdapterEntry,
   isPermittedPackage,
   launchFor,
   pinFor,
+  resolveOnPath,
 } from '../src/daemon/acp/adapters';
+import { adapterEnv } from '../src/daemon/acp/connect';
 import {
   AttachStateMachine,
   TIER_LADDER,
@@ -227,9 +234,98 @@ describe('T150 — adapters are PINNED, never latest-always, and never vendored'
   });
 
   it('resolves a launch for a harness it does pin', () => {
-    const launch = launchFor('claude-code') as { command: string; args: string[]; adapterVersion: string };
+    const launch = launchFor('claude-code') as { command: string; args: string[]; adapterVersion: string; kind: string };
     expect(launch.adapterVersion).toBe('0.70.0');
+    // No bundle under a bare test run: the source-checkout fallback.
+    expect(launch.kind).toBe('npx');
     expect(launch.args.join(' ')).toContain('0.70.0');
+  });
+});
+
+describe('T083/T084 — the two npm adapters are BUNDLED, and run the installed harness', () => {
+  const vendored = JSON.parse(readFileSync(join(__dirname, '..', 'build', 'adapters', 'package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+  };
+  let resources: string;
+  let bin: string;
+  const saved = { resources: process.env.LANDFALL_TEST_RESOURCES_ROOT, path: process.env.PATH };
+
+  beforeEach(() => {
+    resources = mkdtempSync(join(tmpdir(), 'edge-adapters-'));
+    bin = join(resources, 'bin');
+    mkdirSync(bin);
+    process.env.LANDFALL_TEST_RESOURCES_ROOT = resources;
+    process.env.PATH = `${bin}:/usr/bin`;
+  });
+  afterEach(() => {
+    if (saved.resources === undefined) delete process.env.LANDFALL_TEST_RESOURCES_ROOT;
+    else process.env.LANDFALL_TEST_RESOURCES_ROOT = saved.resources;
+    process.env.PATH = saved.path;
+    rmSync(resources, { recursive: true, force: true });
+  });
+
+  function vendor(harnessId: string): string {
+    const pin = pinFor(harnessId)!;
+    const entry = join(resources, 'adapters', pin.launch!.entry);
+    mkdirSync(join(entry, '..'), { recursive: true });
+    writeFileSync(entry, '// adapter\n');
+    return entry;
+  }
+
+  it('the vendored manifest pins EXACTLY the promoted versions, which are the probed ones', () => {
+    // ⚠️ THREE TABLES, ONE VERSION. `build/adapters/package.json` is what the
+    // bundle carries; `ADAPTER_PINS` is what runs; `ACP_CAPABILITIES` is what
+    // was measured. A drift between any two ships a program nobody tested.
+    const bundled = ADAPTER_PINS.filter((pin) => pin.launch);
+    expect(bundled.map((pin) => pin.harnessId).sort()).toEqual(['claude-code', 'codex']);
+    expect(Object.keys(vendored.dependencies).sort()).toEqual(bundled.map((pin) => pin.package!).sort());
+    for (const pin of bundled) {
+      expect(vendored.dependencies[pin.package!]).toBe(pin.version);
+      expect(ACP_CAPABILITIES[pin.harnessId]!.probedPin).toBe(pin.version);
+      // The entry is the package's own bin script, inside the package.
+      expect(pin.launch!.entry.startsWith(`node_modules/${pin.package!}/`)).toBe(true);
+    }
+  });
+
+  it('a bundled adapter is run by the app binary as Node, with the entry as its one argument', () => {
+    const entry = vendor('claude-code');
+    expect(bundledAdapterEntry('claude-code')).toBe(entry);
+    const launch = launchFor('claude-code');
+    expect('error' in launch).toBe(false);
+    if ('error' in launch) return;
+    expect(launch.kind).toBe('bundled');
+    expect(launch.command).toBe(process.execPath);
+    expect(launch.args).toEqual([entry]);
+    expect(launch.args.join(' ')).not.toContain('npx');
+  });
+
+  it("hands the adapter the INSTALLED harness through the env var it honours, never a copy of its own", () => {
+    vendor('claude-code');
+    vendor('codex');
+    // Not installed: nothing is invented; the adapter's own error names it.
+    expect((launchFor('claude-code') as { env: Record<string, string> }).env).toEqual({});
+    writeFileSync(join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'codex'), '#!/bin/sh\n', { mode: 0o755 });
+    expect(resolveOnPath('claude')).toBe(join(bin, 'claude'));
+    expect((launchFor('claude-code') as { env: Record<string, string> }).env).toEqual({ CLAUDE_CODE_EXECUTABLE: join(bin, 'claude') });
+    expect((launchFor('codex') as { env: Record<string, string> }).env).toEqual({ CODEX_PATH: join(bin, 'codex') });
+  });
+
+  it('sets ELECTRON_RUN_AS_NODE for a bundled adapter and removes it for a native one — nothing else changes', () => {
+    const base = { PATH: '/usr/bin', ELECTRON_RUN_AS_NODE: '1', MY_MODEL_CREDENTIAL: 'kept' };
+    const bundled = adapterEnv({ kind: 'bundled', env: { CLAUDE_CODE_EXECUTABLE: '/x/claude' } }, base);
+    expect(bundled).toEqual({ ...base, ELECTRON_RUN_AS_NODE: '1', CLAUDE_CODE_EXECUTABLE: '/x/claude' });
+    // `cursor agent acp` is not Electron: run as Node it would be a different
+    // program. The variable the launchd daemon inherited must not leak into it.
+    const native = adapterEnv({ kind: 'native', env: {} }, base);
+    expect(native).toEqual({ PATH: '/usr/bin', MY_MODEL_CREDENTIAL: 'kept' });
+    expect(native).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
+    expect(adapterEnv({ kind: 'npx', env: {} }, base)).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
+    // And the native pins have no bundled launch at all.
+    for (const id of ['cursor', 'gemini-cli', 'copilot']) {
+      expect(pinFor(id)!.launch).toBeUndefined();
+      expect((launchFor(id) as { kind: string }).kind).toBe('native');
+    }
   });
 });
 

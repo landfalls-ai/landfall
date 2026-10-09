@@ -17,6 +17,8 @@
 
 import type { ZodType } from 'zod';
 import type { SourcePlugin } from './plugin';
+import type { VendorStatusStorePort } from './vendor-status/store-port';
+import type { AgentRelay } from './kubernetes/relay';
 
 /** Short-lived AWS credentials the CloudWatch plugin is handed (never stored). */
 export interface AwsStaticCredentialsLike {
@@ -64,6 +66,17 @@ export interface FactoryDeps {
    * endpoint is accepted. Derived from `AppConfigService.nodeEnv !== 'production'`, the
    * same "outside production only" gate the wizard's own health check applied. */
   remoteInsecureAllowed?: boolean;
+  /** vendor-status (specs/20260825-vendor-status-watch, senior design review S1): the first
+   * plugin reading Postgres directly rather than a vendor API. Core-api wires this to
+   * `VendorStatusReadStoreService` (Prisma + `withTenant`, no dependency on `TriggersModule`).
+   * Absent means the factory refuses `SourceConfigError('invalid-config', …)`, the same posture
+   * every other factory takes for a missing dependency. */
+  vendorStatusStore?: VendorStatusStorePort;
+  /** kubernetes (specs/20261003-020000-k8s-cluster-agent, senior design review M3): the hand-off
+   * to a cluster's agent, which dials out to Landfall and long-polls for work. Core-api binds it
+   * in every process that resolves plugins (core-api and the background-worker). Absent means
+   * the factory refuses, like every other missing dependency. */
+  agentRelay?: AgentRelay;
 }
 
 /** Per-build addressing that is not part of the stored configuration. */
@@ -71,6 +84,10 @@ export interface BuildTarget {
   /** cloudwatch (079, FR-013): a declared member account to reach instead of the
    * connection's own account. */
   accountId?: string;
+  /** The tenant and the RESOLVED connection the build is for. Only a source whose plugin must
+   * name its own connection at read time reads these (kubernetes: which cluster's agent). */
+  tenantId?: string;
+  connectionId?: string;
 }
 
 /**
@@ -120,6 +137,23 @@ export interface SourcePluginFactory<C = unknown> {
   create(pluginConfig: C, deps?: FactoryDeps): SourcePlugin;
   /** A trusted plain-text hint about the connection for the agent's opening narrative. */
   contextHint?(config: Record<string, unknown>): string | undefined;
+  /**
+   * specs/20260825-vendor-status-watch (senior design review S3): the `FlagsService` key that
+   * gates this source's resolution, when it has one. The resolver checks this GENERICALLY (never
+   * `if (source === '<id>')` — a hard architectural invariant this codebase tests for,
+   * `source-factories.spec.ts`'s "the resolver names no source" check), so a future flag-gated
+   * source needs only to declare this field, not a new branch in `TenantCredentialResolver`.
+   */
+  readonly entitlementFlag?: string;
+  /**
+   * specs/20261003-020000-k8s-cluster-agent (task S8, senior design review M1): this source is
+   * visible and queryable for an incident ONLY while it is involved in that incident (an open
+   * `cluster.involved` for the connection, no later `cluster.uninvolved`, the incident not
+   * resolved), and never outside an incident. Read generically by core-api's signals service,
+   * never as `source === '<id>'`. A separate rule from the room's attached sources: it gates
+   * this source alone and leaves every other source in the room as it is.
+   */
+  readonly requiresInvolvement?: boolean;
   /** The member accounts a (management) connection declares, for the capability fan-out. */
   memberAccounts?(config: Record<string, unknown>, deps: FactoryDeps): Array<{ accountId: string; label?: string }> | undefined;
 }

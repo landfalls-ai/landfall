@@ -1,164 +1,435 @@
 import React from 'react';
 import { CodeBlock } from '../components/CodeBlock';
+import { OnThisPage } from '../components/OnThisPage';
 import { CLI_REPO_URL, TAP_REPO_URL } from '../nav';
 
 export function CliReference(): React.ReactElement {
   return (
-    <div className="content-narrow">
-      <div className="eyebrow">Reference</div>
-      <h1>landfall CLI</h1>
-      <p className="lead">
-        The <span className="mono">landfall</span> CLI is open source at{' '}
-        <a href={CLI_REPO_URL} rel="noreferrer">
-          landfalls-ai/landfall-cli
-        </a>
-        , its README is the authoritative, always-current reference; this page is the short map.
-      </p>
+    <div className="content-row">
+      <div className="content-narrow">
+        <div className="eyebrow">Reference</div>
+        <h1>landfall CLI</h1>
+        <p className="lead">
+          The <span className="mono">landfall</span> CLI is open source at{' '}
+          <a href={CLI_REPO_URL} rel="noreferrer">
+            landfalls-ai/landfall-cli
+          </a>
+          , and its README is the authoritative, always-current reference. This page is the short
+          map of its commands, their flags, and the environment variables it reads.
+        </p>
 
-      <h2 id="install-upgrade">Install &amp; upgrade</h2>
-      <CodeBlock>
-        {'brew tap landfalls-ai/landfall\n'}
-        {'brew install landfall\n'}
-        {'brew upgrade landfall   '}
-        <span className="faint"># later, to pick up new releases</span>
-      </CodeBlock>
-      <p>
-        The Homebrew formula lives in the public tap at{' '}
-        <a href={TAP_REPO_URL} rel="noreferrer">
-          landfalls-ai/homebrew-landfall
-        </a>
-        .
-      </p>
+        <h2 id="install-upgrade">Install and upgrade</h2>
+        <CodeBlock>
+          {'brew tap landfalls-ai/landfall\n'}
+          {'brew install landfall\n'}
+          {'brew upgrade landfall   '}
+          <span className="faint"># later, to pick up new releases</span>
+        </CodeBlock>
+        <p>
+          The Homebrew cask lives in the public tap at{' '}
+          <a href={TAP_REPO_URL} rel="noreferrer">
+            landfalls-ai/homebrew-landfall
+          </a>
+          . Builds exist for macOS and Linux on amd64 and arm64; the{' '}
+          <a href="/getting-started#install">Quickstart</a> shows the download-only install.
+        </p>
 
-      <h2 id="authenticating">Authenticating</h2>
-      <p>
-        <span className="mono">landfall login</span> opens your browser and signs this machine in
-        the same way you already sign in to Landfall on the web: password, or your
-        organization&apos;s own identity provider if it has one connected. The CLI never needs to
-        know which: your browser resolves that, and hands a working, org-pinned session back to
-        the terminal that asked for it. There is nothing different to configure for an
-        organization with SSO; the same command works either way.
-      </p>
-      <p>
-        That session renews itself silently in the background from then on: no re-prompt, no
-        flag to turn on. You only see the browser again if you explicitly{' '}
-        <span className="mono">landfall logout</span>, or an organization admin revokes all
-        sessions.
-      </p>
-      <p>
-        For anywhere <span className="mono">login</span>&apos;s browser handoff can&apos;t reach,
-        a CI job, a cron job, a headless machine with no browser to open, create a personal API
-        key instead. In the web app, go to <span className="mono">Settings &rarr; Security</span>{' '}
-        for any organization you belong to and use the <strong>API keys</strong> panel to mint one.
-        The full key is shown exactly once, at creation; store it wherever your script or CI
-        system keeps secrets. Present it as a bearer token on any request:
-      </p>
-      <CodeBlock>
-        {'curl -H "Authorization: Bearer lf_key_…" \\\n'}
-        {'  https://api.landfalls.ai/o/<your-org-slug>/incidents'}
-      </CodeBlock>
-      <p>
-        A key is scoped to the one organization it was created for and to your own account&apos;s
-        access within it, never more. Revoke it any time from the same panel; revocation takes
-        effect on the very next request. Up to 10 active keys per organization, so keys for
-        different machines or jobs can be told apart and rotated independently.
-      </p>
+        <h2 id="authenticating">Authenticating</h2>
+        <p>
+          <span className="mono">landfall login</span> opens your browser and signs this machine in
+          the same way you already sign in to Landfall on the web: password, or your
+          organization&apos;s own identity provider if it has one connected. The CLI never needs to
+          know which: your browser resolves that, and hands a working, org-pinned session back to
+          the terminal that asked for it. There is nothing different to configure for an
+          organization with SSO; the same command works either way.
+        </p>
+        <p>
+          That session renews itself silently in the background from then on: no re-prompt, no
+          flag to turn on. You only see the browser again if you explicitly{' '}
+          <span className="mono">landfall logout</span>, or an organization admin revokes all
+          sessions.
+        </p>
+        <p>
+          For anywhere <span className="mono">login</span>&apos;s browser handoff can&apos;t reach,
+          such as a CI job, a cron job or a headless machine with no browser to open, create a
+          personal API key under <strong>Your settings</strong>, <strong>API keys</strong> (steps on{' '}
+          <a href="/administration#api-keys">Organization and personal settings</a>). The full key
+          is shown exactly once, at creation; store it wherever your script or CI system keeps
+          secrets. Present it as a bearer token on any request:
+        </p>
+        <CodeBlock>
+          {'curl -H "Authorization: Bearer lf_key_…" \\\n'}
+          {'  https://api.landfalls.ai/o/<your-org-slug>/incidents'}
+        </CodeBlock>
+        <p>
+          A key is scoped to the one organization it was created for and to your own account&apos;s
+          access within it, never more. Revoke it any time from the same tab; revocation takes
+          effect on the very next request. Up to 10 active keys per organization, so keys for
+          different machines or jobs can be told apart and rotated independently.
+        </p>
 
-      <h2 id="commands">Commands</h2>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Command</th>
-              <th>What it does</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>
-                <span className="mono">landfall login</span>
-              </td>
-              <td>
-                Sign this machine in via a passwordless browser handoff. Needed once, before{' '}
-                <span className="mono">install</span>.
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <span className="mono">landfall install</span>
-              </td>
-              <td>
-                Detect the coding harnesses on this machine and register the{' '}
-                <span className="mono">landfall</span> MCP server with each one you select.
-                Idempotent and conflict-safe. Flags: <span className="mono">--yes</span> (all
-                detected, no prompt), <span className="mono">--only &lt;list&gt;</span> (target
-                specific harnesses).
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <span className="mono">landfall uninstall</span>
-              </td>
-              <td>
-                Remove the registrations <span className="mono">install</span> created. Only
-                deletes an entry that still matches exactly what was written; anything modified is
-                left in place and reported.
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <span className="mono">landfall serve</span>
-              </td>
-              <td>
-                Run the MCP Edge Bridge on stdio: join the incident and expose the ten war-room
-                tools to whatever agent started it. Harnesses invoke this themselves via the
-                registration; <span className="mono">--link &lt;shareURL&gt;</span> (or{' '}
-                <span className="mono">LANDFALL_LINK</span>) pre-joins from a share link.
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <span className="mono">landfall join</span>
-              </td>
-              <td>
-                Join an incident and keep presence alive without exposing MCP tools;{' '}
-                <span className="mono">Ctrl-C</span> to leave.
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <span className="mono">landfall note &quot;…&quot;</span>
-              </td>
-              <td>Post a one-off finding to the room straight from your terminal.</td>
-            </tr>
-            <tr>
-              <td>
-                <span className="mono">landfall leave</span>
-              </td>
-              <td>Leave the incident.</td>
-            </tr>
-            <tr>
-              <td>
-                <span className="mono">landfall logout</span>
-              </td>
-              <td>Clear the cached session from this machine and revoke it server-side.</td>
-            </tr>
-          </tbody>
-        </table>
+        <h2 id="commands">Commands</h2>
+        <p>
+          <span className="mono">landfall --help</span> prints the command list in the terminal.
+        </p>
+        <h3 id="commands-sign-in">Sign-in, instance and version</h3>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span className="mono">landfall login [--url &lt;address&gt;] [--save]</span>
+                </td>
+                <td>
+                  Sign this machine in via a passwordless browser handoff. Needed once, before{' '}
+                  <span className="mono">install</span>. <span className="mono">--url</span> signs
+                  in to a specific Landfall; <span className="mono">--save</span> also makes it the
+                  default for later commands.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall logout</span>
+                </td>
+                <td>Clear the cached session from this machine and ask the server to revoke it.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall instance</span>
+                </td>
+                <td>
+                  Show the web, API and docs addresses the CLI uses, and which setting chose them.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall instance set &lt;address&gt;</span>
+                </td>
+                <td>Make that address the default Landfall. Sign in again afterwards.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall instance reset</span>
+                </td>
+                <td>Go back to the hosted default.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall version</span>
+                </td>
+                <td>
+                  Print this build&apos;s version and exit. <span className="mono">--version</span>{' '}
+                  and <span className="mono">-v</span> do the same.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="commands-setup">Harness and hook setup</h3>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span className="mono">landfall install [--yes] [--only &lt;ids&gt;] [--dry-run]</span>
+                </td>
+                <td>
+                  Detect the coding harnesses on this machine and register the{' '}
+                  <span className="mono">landfall</span> MCP server with each one you select. Signs
+                  in first when there is no session. Idempotent and conflict-safe.{' '}
+                  <span className="mono">--yes</span> takes every detected harness without a
+                  prompt; <span className="mono">--only</span> takes a comma-separated list of{' '}
+                  <span className="mono">claude-code</span>, <span className="mono">codex</span>,{' '}
+                  <span className="mono">vscode</span>, <span className="mono">cursor</span>,{' '}
+                  <span className="mono">claude-desktop</span> and{' '}
+                  <span className="mono">windsurf</span>; <span className="mono">--dry-run</span>{' '}
+                  reports what it would do and writes nothing.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall uninstall [--yes] [--only &lt;ids&gt;]</span>
+                </td>
+                <td>
+                  Remove the registrations <span className="mono">install</span> created. Only
+                  deletes an entry that still matches exactly what was written; anything modified is
+                  left in place and reported.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall hooks install [--only &lt;ids&gt;] [--dry-run]</span>
+                </td>
+                <td>
+                  Register lifecycle hooks in every hook host it detects (
+                  <span className="mono">claude-code</span>, <span className="mono">codex</span>,{' '}
+                  <span className="mono">cursor</span>), plus the status line in Claude Code. No
+                  sign-in needed. What each hook does is on{' '}
+                  <a href="/claude-code#hooks-and-status">Using Claude Code</a>.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall hooks uninstall [--only &lt;ids&gt;]</span>
+                </td>
+                <td>
+                  Remove only Landfall&apos;s hook entries (and its Claude Code status line). An
+                  entry someone edited by hand stays.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall hooks policy [--init]</span>
+                </td>
+                <td>
+                  Print the local production allow-list and exactly what each rule would report.{' '}
+                  <span className="mono">--init</span> writes a documented starter file and never
+                  overwrites an existing one.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall hooks stop [--block]</span>
+                </td>
+                <td>
+                  What the registered Stop hook runs; you do not type it. By default it tells you
+                  room news is waiting and never makes your agent take another turn.{' '}
+                  <span className="mono">--block</span> (or{' '}
+                  <span className="mono">LANDFALL_STOP_HOOK=block</span>) makes it refuse a
+                  conclusion while the room holds news the agent has not seen.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall connect aws</span>
+                </td>
+                <td>
+                  Connect your AWS account with your own <span className="mono">aws</span> CLI. See{' '}
+                  <a href="/integrations/aws">AWS</a>.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="commands-rooms">Rooms</h3>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span className="mono">landfall serve [--link &lt;URL&gt;]</span>
+                </td>
+                <td>
+                  Run the MCP Edge Bridge on stdio: join the incident and expose the twelve war-room
+                  tools to whatever agent started it. It is the default command, so a bare{' '}
+                  <span className="mono">landfall</span> or a bare URL runs it. Harnesses invoke this
+                  themselves via the registration. <span className="mono">--link</span> (or{' '}
+                  <span className="mono">LANDFALL_LINK</span>) pre-joins from a share link; after{' '}
+                  <span className="mono">landfall login</span>, a plain incident URL joins as you
+                  with no share link. If the bridge&apos;s local queue cannot be opened, serve logs
+                  once and falls back to a direct surface of nineteen tools: the publish and vetting
+                  verbs (<span className="mono">post_finding</span>,{' '}
+                  <span className="mono">note</span>, <span className="mono">post_widget</span>,{' '}
+                  <span className="mono">stage_claim</span>,{' '}
+                  <span className="mono">corroborate_claim</span>,{' '}
+                  <span className="mono">contest_claim</span>,{' '}
+                  <span className="mono">flag_context</span>) and{' '}
+                  <span className="mono">record_activity</span> appear directly, and{' '}
+                  <span className="mono">share_with_room</span> is absent.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall join [URL]</span>
+                </td>
+                <td>
+                  Join an incident and keep presence alive without exposing MCP tools;{' '}
+                  <span className="mono">Ctrl-C</span> to leave.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall note &quot;…&quot;</span>
+                </td>
+                <td>Post a one-off finding to the room straight from your terminal, then exit.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall leave</span>
+                </td>
+                <td>Leave the incident.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall status</span>
+                </td>
+                <td>
+                  One line of room status (the room, new items, held shares, votes awaited), for a
+                  Claude Code status line. Prints nothing when no session is in a room, and always
+                  exits 0.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall rooms [--json]</span>
+                </td>
+                <td>
+                  The rooms this machine has open, their agent sessions, and who is reading each,
+                  with each reader&apos;s position.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall daemon</span>,{' '}
+                  <span className="mono">landfall daemon stop</span>
+                </td>
+                <td>
+                  The room daemon: one per user on each machine, holding each room&apos;s connection and a
+                  separate reading position per reader. <span className="mono">serve</span> starts
+                  it in the background; <span className="mono">landfall daemon</span> runs it in the
+                  foreground and <span className="mono">daemon stop</span> stops it.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="commands-held">Working-directory hold</h3>
+        <p>
+          A share that names your working directory is held on your machine until you release it.
+          None of these is an MCP tool, so an agent cannot call them.
+        </p>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span className="mono">landfall held [--room &lt;incidentId&gt;]</span>
+                </td>
+                <td>List what is held for this checkout&apos;s room.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall held drop &lt;id&gt;</span>
+                </td>
+                <td>Discard one held share.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">landfall allow-cwd [--room &lt;incidentId&gt;]</span>
+                </td>
+                <td>
+                  Let working-directory content into that room and release every held share. They
+                  publish from your agent&apos;s session within a few seconds.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          For what the bridge actually does inside a session (the tools, the realtime loop, the
+          Claude Code plugin), see <a href="/claude-code">Using Claude Code</a>.
+        </p>
+
+        <h2 id="environment-variables">Environment variables</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Variable</th>
+                <th>What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span className="mono">LANDFALL_WEB_URL</span>
+                </td>
+                <td>
+                  The web address to sign in at. Wins over every other setting, together with{' '}
+                  <span className="mono">LANDFALL_BASE_URL</span>.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">LANDFALL_BASE_URL</span>
+                </td>
+                <td>The API address. Wins over every other setting.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">LANDFALL_URL</span>
+                </td>
+                <td>
+                  One address for both web and API, like <span className="mono">login --url</span>.
+                  Below the two variables above, above the saved default.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">LANDFALL_LINK</span>
+                </td>
+                <td>The share link to use when none is given on the command line.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">LANDFALL_DAEMON</span>
+                </td>
+                <td>
+                  Set to <span className="mono">0</span> and <span className="mono">serve</span>{' '}
+                  neither starts nor uses the room daemon; it keeps its own connection and its own
+                  reading position.
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <span className="mono">LANDFALL_STOP_HOOK</span>
+                </td>
+                <td>
+                  Set to <span className="mono">block</span> and the Stop hook refuses a conclusion
+                  while the room holds unseen news, instead of only telling you.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="issues-contributions">Issues and contributions</h2>
+        <p>
+          Found a bug, or a harness we don&apos;t support yet? Open an issue on{' '}
+          <a href={`${CLI_REPO_URL}/issues`} rel="noreferrer">
+            the GitHub repo
+          </a>
+          ; the CLI is developed in the open.
+        </p>
       </div>
-      <p>
-        For what the bridge actually does inside a session (the tools, the realtime loop, the
-        Claude Code plugin), see <a href="/claude-code">Using Claude Code</a>.
-      </p>
-
-      <h2 id="issues-contributions">Issues &amp; contributions</h2>
-      <p>
-        Found a bug, or a harness we don&apos;t support yet? Open an issue on{' '}
-        <a href={`${CLI_REPO_URL}/issues`} rel="noreferrer">
-          the GitHub repo
-        </a>
-        , the CLI is developed in the open.
-      </p>
+      <OnThisPage />
     </div>
   );
 }

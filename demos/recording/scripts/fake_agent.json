@@ -1,0 +1,23 @@
+{
+  "argv": ["python3", "fake_agent.py"],
+  "ignore_lines": ["landfall · \\d+ new"],
+  "wait_defaults": {"idle": 2.0, "prompt": "^❯", "busy": "esc to interrupt", "timeout": 60, "min_secs": 1.0},
+  "expect": [
+    {"name": "folder-trust", "regex": "trust the files in this folder", "keys": "1", "once": true,
+     "interruption": false, "marker": "host: folder trust accepted"},
+    {"name": "permission-prompt", "regex": "Do you want to proceed\\?", "keys": "1", "once": false,
+     "cooldown": 3, "interruption": true, "marker": "host: permission prompt answered"}
+  ],
+  "steps": [
+    {"wait": {"prompt": "^❯", "busy": null}},
+    {"marker": "chapter: first question"},
+    {"type": "what changed in checkout-api in the last hour?"},
+    {"wait": {}},
+    {"marker": "chapter: tool call"},
+    {"type": "run the tool query for p99 latency"},
+    {"wait": {}},
+    {"snapshot": "after-tool"},
+    {"sleep": 6},
+    {"type": "/exit"}
+  ]
+}

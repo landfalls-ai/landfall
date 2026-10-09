@@ -6,9 +6,19 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { withSpan, markActiveSpanError, setActiveSpanAttribute } from '@landfall/observability';
-import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
-import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
+import type { IncidentLink, TimelineEvent as TimelineEventDto } from '@landfall/contracts';
+import { lastRunStartedSeq, latestSteer, projectAttachments, type FrameActorRef, type FrameAttachment, type FrameEvent } from '@landfall/context-frame';
 import { IncidentsService } from '../incidents/incidents.service';
+// specs/20260921-101054-war-room-chat-context (FR-024, research.md R8): the
+// PURE repo-mapping row reader the room roster already uses — imported as a
+// function, not the service, so the same "confirmed preferred" reading holds.
+import { repoRows } from '../incidents/room-context.service';
+// Same feature (FR-025, research.md R9): the versioned instructions document
+// replaces the bare `agentInstructions` column read this file used to make.
+import { InstructionsService } from '../instructions/instructions.service';
+// Same feature (FR-026, research.md R10): the alert-linked runbooks.
+import { RunbookReaderService } from './runbook-reader.service';
 import { SignalsService } from '../signals/signals.service';
 import type { AgentWidgetSpec, RunScopeForWidgets } from '../dashboards/widget-request';
 import { WidgetBuildService, type WidgetBuildOutcome } from '../dashboards/widget-build.service';
@@ -20,17 +30,20 @@ import { catalogForAgents } from '@landfall/widget-catalog';
 export type { WidgetBuildOutcome };
 import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
 import type { AgentContext, AgentPorts } from './agent-ports';
-import { loadDiagnosisEngine } from './esm-loader';
+import { loadDiagnosisEngine, type RunScope } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
-import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
+import { latestBeaconSuggestion } from './beacon-suggestions';
+import { hypothesisClaimEvent } from './hypothesis-claim';
+import { projectClaims, type VettingEvent } from '@landfall/vetting';
 import { agentVisible, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } from './opening-context';
 import { logShadowExclusions, type ShadowBoundary } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
-import { MEMORY_STORE, type MemoryStore } from '@landfall/org-memory';
+import { MEMORY_STORE, isSyntheticRoom, type MemoryStore } from '@landfall/org-memory';
+import { isArchitectureEntryId } from '@landfall/architecture-map';
 import { withDeadline } from './run-deadline';
 import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
 // pluggable-core T021: the model recorded on `agent.run.started` and the config
@@ -43,14 +56,10 @@ import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
 // unchanged, because "which model said this?" is a question the timeline (and
 // the postmortem compiled from it) has to answer honestly.
 import { MODEL_PROVIDER, type ModelProviderPort } from './model-provider.token';
+import { withTimeout } from '../common/with-timeout';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
-/** Feature 054, FR-008: a failed/slow org-memory lookup MUST look identical to
- * "nothing on record" — never an investigation-blocking error. */
-async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
-}
 
 /** The minimal shape isRunActive needs from a timeline row. */
 interface RunLifecycleRow {
@@ -81,6 +90,141 @@ export function isRunActive(timeline: readonly RunLifecycleRow[]): boolean {
     (e) => TERMINAL_TYPES.has(e.type ?? '') && (e.seq ?? -1) > (lastStarted.seq ?? -1),
   );
   return !hasTerminatedSince;
+}
+
+/** The longest `agent.step` text the timeline keeps (data-model.md: `text` <= 200). */
+export const AGENT_STEP_TEXT_MAX = 200;
+
+/**
+ * specs/20260921-101054-war-room-chat-context (research.md R5): the `agent.step`
+ * payload both narration ports (the full run's in this file, the directed chat
+ * turn's in chat-reaction.service.ts) append when the engine narrates
+ * `{ kind: 'step', text }`. `runSeq` is the seq of the run this step belongs to —
+ * the `agent.run.started` row for a full investigation, the reaction's source
+ * message for a chat turn — so the war room can fold steps into one live
+ * progress row per run without guessing from ordering. Text is trimmed and
+ * truncated, never rejected: a step is progress narration, not a claim.
+ * Pure and exported so the mapping is unit-testable without the engine.
+ */
+export function agentStepPayload(text: unknown, runSeq: number): { text: string; runSeq: number } {
+  const trimmed = String(text ?? '').trim();
+  return { text: trimmed.length > AGENT_STEP_TEXT_MAX ? trimmed.slice(0, AGENT_STEP_TEXT_MAX) : trimmed, runSeq };
+}
+
+/** What a run starter may pass beyond the identity of the run (FR-027). */
+export interface RunStartOptions {
+  /** A person's suspicion line (`POST …/diagnose { focus }`), ≤ 500 chars. */
+  focus?: string;
+}
+
+/** The focus recorded on `agent.run.started` (`AgentRunStartedAdditionsSchema`). */
+export interface RunFocus {
+  focus: string;
+  focusedBy: FrameActorRef;
+}
+
+/** The longest focus the run records — the DTO's bound, re-applied here so a
+ * non-HTTP caller (the queue) cannot exceed it. */
+export const RUN_FOCUS_MAX = 500;
+
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-027, research.md R14): which
+ * focus this run starts under. A body focus from the starter wins and is
+ * attributed to that actor; otherwise the newest `steer.recorded` appended
+ * AFTER the last run started (a steer an earlier run already consumed is never
+ * re-applied — `latestSteer`'s own contract); otherwise none. Pure, so the
+ * decision is unit-testable without the lock or the engine.
+ */
+export function resolveRunFocus(
+  timeline: readonly RunLifecycleRow[],
+  actor: string,
+  bodyFocus: string | undefined,
+  displayName?: string,
+): RunFocus | undefined {
+  const trimmed = (bodyFocus ?? '').trim();
+  if (trimmed) {
+    return {
+      focus: trimmed.length > RUN_FOCUS_MAX ? trimmed.slice(0, RUN_FOCUS_MAX) : trimmed,
+      focusedBy: displayName ? { humanActorId: actor, displayName } : { humanActorId: actor },
+    };
+  }
+  const events = timeline as unknown as readonly FrameEvent[];
+  const steer = latestSteer(events, lastRunStartedSeq(events));
+  return steer ? { focus: steer.focus, focusedBy: steer.by } : undefined;
+}
+
+/** The `incident.triggered` row's `links`, when the trigger carried any (FR-026). */
+export function triggerLinks(timeline: readonly TimelineEventDto[]): IncidentLink[] {
+  const triggered = timeline.find((e) => e.type === 'incident.triggered');
+  const links = (triggered?.payload as { links?: unknown } | undefined)?.links;
+  return Array.isArray(links) ? (links as IncidentLink[]) : [];
+}
+
+/** The lookups `scopeFromAttachments` needs; injected so the fold stays pure. */
+export interface RunScopeLookups {
+  /** The architecture element and its `depends_on` targets' titles; `null` when it no longer exists. */
+  component: (elementId: string) => Promise<{ title: string; elementKey: string; dependencies: string[] } | null>;
+  /** The GitHub connection's `repoMappings` rows for a service (`repoRows` shape). */
+  reposForService: (service: string) => Promise<Array<{ owner: string; repo: string; service: string; status: 'confirmed' | 'pending-confirmation' }>>;
+}
+
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-024, research.md R8): fold
+ * the room's live attachments into the `RunScope` the engine renders. The
+ * first component that still resolves becomes THE component (its title is the
+ * run's `entityHint`); a component whose element was deleted is skipped, so
+ * scoping falls back exactly as the spec says a stale chip should. Repos are
+ * the attached repositories plus the mapping rows for the component's service,
+ * CONFIRMED rows preferred — pending ones are used only when no confirmed row
+ * exists. Returns `undefined` when nothing is pinned, so the fixture/eval
+ * prompt stays byte-identical. Every lookup failure degrades to "not pinned".
+ */
+export async function scopeFromAttachments(
+  attachments: readonly FrameAttachment[],
+  lookups: RunScopeLookups,
+): Promise<{ scope: RunScope | undefined; componentIds: string[] }> {
+  const scope: RunScope = {};
+  const componentIds = attachments.filter((a) => a.kind === 'component' && a.ref['elementId']).map((a) => a.ref['elementId']!);
+  for (const id of componentIds) {
+    if (scope.component) break;
+    const found = await lookups.component(id).catch(() => null);
+    if (found) scope.component = found;
+  }
+  const window = attachments.find((a) => a.kind === 'window' && a.ref['since'] && a.ref['until']);
+  if (window) scope.window = { since: window.ref['since']!, until: window.ref['until']! };
+
+  const repos: NonNullable<RunScope['repos']> = [];
+  const seen = new Set<string>();
+  const addRepo = (r: { owner: string; repo: string; service?: string }) => {
+    const key = `${r.owner}/${r.repo}`.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    repos.push(r);
+  };
+  for (const a of attachments) {
+    if (a.kind === 'repo' && a.ref['owner'] && a.ref['repo']) addRepo({ owner: a.ref['owner'], repo: a.ref['repo'] });
+  }
+  if (scope.component) {
+    const rows = await lookups.reposForService(scope.component.title).catch(() => []);
+    const confirmed = rows.filter((r) => r.status === 'confirmed');
+    for (const r of confirmed.length ? confirmed : rows) addRepo({ owner: r.owner, repo: r.repo, service: r.service });
+  }
+  if (repos.length) scope.repos = repos;
+
+  const sources = attachments
+    .filter((a) => a.kind === 'source' && a.ref['source'])
+    .map((a) => (a.ref['connection'] ? `${a.ref['source']} (connection ${a.ref['connection']})` : a.ref['source']!));
+  if (sources.length) scope.sources = sources;
+
+  const withLabel = (id: string, label: string) => (label && label !== id ? `${label} [${id}]` : id);
+  const artifacts = attachments.filter((a) => a.kind === 'artifact' && a.ref['artifactId']).map((a) => withLabel(a.ref['artifactId']!, a.label));
+  if (artifacts.length) scope.artifacts = artifacts;
+  const pastIncidents = attachments
+    .filter((a) => a.kind === 'past_incident' && a.ref['incidentId'])
+    .map((a) => withLabel(a.ref['incidentId']!, a.label));
+  if (pastIncidents.length) scope.pastIncidents = pastIncidents;
+
+  return { scope: Object.keys(scope).length ? scope : undefined, componentIds };
 }
 
 /** Room events the agent may read back via read_room_activity (022) — what other
@@ -117,6 +261,10 @@ export class DiagnosisService {
     private readonly widgetBuild: WidgetBuildService,
     // pluggable-core T021: the resolved model provider (label + config).
     @Inject(MODEL_PROVIDER) private readonly modelProvider: ModelProviderPort,
+    // specs/20260921-101054-war-room-chat-context: the instructions document
+    // (FR-025) and the alert-linked runbook reader (FR-026).
+    private readonly instructions: InstructionsService,
+    private readonly runbooks: RunbookReaderService,
   ) {}
 
   /**
@@ -189,13 +337,13 @@ export class DiagnosisService {
   }
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
-  async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
-    await this.claimRunStart(slug, incidentId);
+  async startRun(slug: string, incidentId: string, actor: string, opts: RunStartOptions = {}): Promise<{ status: string; incidentId: string }> {
+    const { runSeq, focus } = await this.claimRunStart(slug, incidentId, actor, opts);
     // Detached on purpose — this is the pre-extraction contract every HTTP
     // caller relies on (returns in milliseconds; the body runs for up to
     // DIAGNOSIS_RUN_TIMEOUT_MS). The body never rejects (its own catch turns
     // failure into `agent.run.gaveup`), so `void` discards nothing.
-    void this.runInvestigationBody(slug, incidentId);
+    void this.runInvestigationBody(slug, incidentId, runSeq, focus);
     return { status: 'started', incidentId };
   }
 
@@ -210,9 +358,9 @@ export class DiagnosisService {
    * appended and the ordered append queue has drained; never rejects for a
    * run failure, only for a failed CLAIM.
    */
-  async executeRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
-    await this.claimRunStart(slug, incidentId);
-    await this.runInvestigationBody(slug, incidentId);
+  async executeRun(slug: string, incidentId: string, actor: string, opts: RunStartOptions = {}): Promise<{ status: string; incidentId: string }> {
+    const { runSeq, focus } = await this.claimRunStart(slug, incidentId, actor, opts);
+    await this.runInvestigationBody(slug, incidentId, runSeq, focus);
     return { status: 'finished', incidentId };
   }
 
@@ -246,7 +394,24 @@ export class DiagnosisService {
     });
   }
 
-  private async claimRunStart(slug: string, incidentId: string): Promise<void> {
+  /**
+   * Returns the seq the `agent.run.started` row landed at — the run's identity
+   * on the timeline, which every `agent.step` of this run carries as `runSeq`
+   * (specs/20260921-101054-war-room-chat-context, research.md R5) — and the
+   * focus the row recorded (R14): the starter's body focus, else the newest
+   * un-consumed `steer.recorded`, decided from the SAME timeline read the
+   * claim itself makes, so a steer appended between the read and the write
+   * cannot be consumed by two runs.
+   */
+  private async claimRunStart(
+    slug: string,
+    incidentId: string,
+    actor: string,
+    opts: RunStartOptions,
+  ): Promise<{ runSeq: number; focus?: RunFocus }> {
+    // A body focus is a person's line: name them the way chat.message does
+    // (the global users table; best-effort, the id alone is still correct).
+    const displayName = (opts.focus ?? '').trim() ? await this.displayNameFor(actor) : undefined;
     // 112-diagnosis-run-scope-fix — review-caught race (PR #1928, US3): a
     // controller-level "read the timeline, decide, THEN call startRun()"
     // guard is a check-then-act race — two concurrent callers can both read
@@ -257,17 +422,73 @@ export class DiagnosisService {
     // stateless replicas Constitution Principle III requires (no in-process
     // lock narrows the window). Closed here by making the check and the
     // `agent.run.started` append ATOMIC — see withRunStartLock below.
-    await this.withRunStartLock(incidentId, async () => {
+    return this.withRunStartLock(incidentId, async () => {
       const timeline = await this.incidents.getTimeline(slug, incidentId);
       if (isRunActive(timeline)) {
         throw new ConflictException('An investigation is already in progress for this incident.');
       }
+      const focus = resolveRunFocus(timeline, actor, opts.focus, displayName);
       // Awaited, not enqueued — this append must land (and the transaction
       // holding the lock must observe it) before the lock is released, or a
       // second concurrent caller blocked on the same lock could acquire it
       // and re-read the timeline before this write is visible.
-      await this.append(slug, incidentId, 'agent.run.started', { model: this.modelProvider.modelLabel() });
+      const runSeq = await this.append(slug, incidentId, 'agent.run.started', {
+        model: this.modelProvider.modelLabel(),
+        ...(focus ? { focus: focus.focus, focusedBy: focus.focusedBy } : {}),
+      });
+      return focus ? { runSeq, focus } : { runSeq };
     });
+  }
+
+  /** `users` is a global table (not tenant-scoped); a failed read names nobody. */
+  private async displayNameFor(actor: string): Promise<string | undefined> {
+    const user = await this.prisma.user
+      .findUnique({ where: { id: actor }, select: { displayName: true, email: true } })
+      .catch(() => null);
+    return user?.displayName?.trim() || user?.email || undefined;
+  }
+
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-024, research.md R8): the
+   * lookups `scopeFromAttachments` folds with — the architecture element (and
+   * its `depends_on` targets) read straight off the map's own tables under the
+   * tenant's RLS scope, never through ArchitectureMapModule (a module import
+   * DiagnosisModule cannot afford), and the GitHub `repoMappings` rows exactly
+   * as the room roster reads them.
+   */
+  private runScopeLookups(tenantId: string): RunScopeLookups {
+    return {
+      component: (elementId) =>
+        withTenant(this.prisma, tenantId, async (tx) => {
+          const row = await tx.architectureElement.findFirst({
+            where: { id: elementId, tenantId, status: { not: 'deleted' } },
+            select: { title: true, elementKey: true },
+          });
+          if (!row) return null;
+          const rels = await tx.architectureRelationship.findMany({
+            where: { tenantId, fromElementId: elementId, relationshipType: 'depends_on', status: 'active' },
+            select: { toElementId: true },
+          });
+          const targets = rels.length
+            ? await tx.architectureElement.findMany({
+                where: { tenantId, id: { in: rels.map((r) => r.toElementId) }, status: { not: 'deleted' } },
+                select: { title: true },
+              })
+            : [];
+          return { title: row.title, elementKey: row.elementKey, dependencies: targets.map((t) => t.title).sort() };
+        }),
+      reposForService: async (service) => {
+        const row = await withTenant(this.prisma, tenantId, (tx) =>
+          tx.integrationConfig.findFirst({
+            where: { tenantId, integrationId: 'github', configured: true },
+            orderBy: { configuredAt: 'asc' },
+            select: { nonSecrets: true },
+          }),
+        );
+        const nonSecrets = (row?.nonSecrets ?? {}) as { repoMappings?: unknown };
+        return repoRows(nonSecrets.repoMappings, service);
+      },
+    };
   }
 
   /**
@@ -275,9 +496,12 @@ export class DiagnosisService {
    * (awaited). Assumes the run claim has already been made — callers go
    * through {@link claimRunStart} first. Resolves once the terminal event has
    * landed and the append queue has drained; its own catch converts any
-   * failure into `agent.run.gaveup`, so it never rejects.
+   * failure into `agent.run.gaveup`, so it never rejects. `runSeq` is the seq
+   * of this run's own `agent.run.started` row (from {@link claimRunStart}),
+   * stamped on every `agent.step` the engine narrates; `focus` is what that
+   * row recorded (FR-027), handed to the engine as untrusted DATA.
    */
-  private async runInvestigationBody(slug: string, incidentId: string): Promise<void> {
+  private async runInvestigationBody(slug: string, incidentId: string, runSeq: number, focus?: RunFocus): Promise<void> {
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
@@ -327,7 +551,22 @@ export class DiagnosisService {
         enqueue('agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
       }
       // shared definition (feature 026 T003): same widget id/type/lines as the chat reactor.
-      enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) }, sourceSeqs: statusWidgetSourceSeqs(status) });
+      // Rendered when its turn in the queue comes, not when it is queued, so
+      // each card shows the status as it stands when it lands. The suggestion
+      // check in the `proposal` port settles status.proposal from inside the
+      // queue; a card rendered at queue time could land after it showing an
+      // older phase or no suggestion.
+      queue = queue.then(() =>
+        this.append(slug, incidentId, 'agent.widget.executed', {
+          widgetId: STATUS_WIDGET_ID,
+          type: STATUS_WIDGET_TYPE,
+          status: 'rendered',
+          data: { lines: statusWidgetLines(status) },
+          sourceSeqs: statusWidgetSourceSeqs(status),
+        })
+          .then(() => undefined)
+          .catch((e) => this.logger.warn(`append agent.widget.executed: ${(e as Error).message}`)),
+      );
     };
 
     // `agent.run.started` already landed above (atomically, under the
@@ -336,8 +575,9 @@ export class DiagnosisService {
     // this environment; it then falls through to `agent.run.gaveup`).
     // feature 027: maintain BOTH remediation tracks (fast-stabilization +
     // production-mitigation) in a single always-live w-remediation widget. Emitted
-    // from the current timeline (findings/hypotheses); a track is only re-proposed
-    // when its content changed (idempotent supersession, preserves history).
+    // from the current timeline (the fixes the engine suggested, each resting on
+    // an evidence-backed hypothesis); a track is only re-proposed when its content
+    // changed (idempotent supersession, preserves history).
     const emitRemediation = () => enqueueTask(() => this.refreshRemediation(slug, incidentId));
 
     emitStatus();
@@ -362,17 +602,32 @@ export class DiagnosisService {
         setActiveSpanAttribute('tenant.id', tenantId);
         const engine = await loadDiagnosisEngine();
         const { buildModel, runInvestigation, SCENARIO } = engine;
-        // Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): a
-        // genuinely new query (research.md R2a — there is no pre-fetched
-        // Organization row in scope here to read a field off of), accepted
-        // as small relative to this run's other DB reads and multi-minute
-        // duration. `orgByTenantId` already swallows any read failure and
-        // returns `null` (its own existing contract, not something this
-        // feature changes) — a genuine "never configured" and a transient
-        // read failure are therefore indistinguishable here, and both
-        // degrade the same, safe direction: the unmodified default prompt.
+        // specs/20260921-101054-war-room-chat-context (FR-024/FR-026): ONE raw
+        // timeline read for the room's pinned scope (`context.attached`, a
+        // human-only type, so the admission filter has nothing to say about
+        // it) and the trigger's runbook links. Best-effort: a failed read
+        // means "nothing pinned, nothing linked", never a failed run.
+        const rawTimeline = await this.incidents.getTimeline(slug, incidentId).catch((e) => {
+          this.logger.warn(`room-scope read failed, running unscoped: ${(e as Error).message}`);
+          return [] as TimelineEventDto[];
+        });
+        const { scope: runScope, componentIds } = await scopeFromAttachments(
+          projectAttachments(rawTimeline as unknown as FrameEvent[]),
+          this.runScopeLookups(tenantId),
+        );
+        // The one shared predicate for "not a real incident" (see its header).
+        const syntheticRoom = isSyntheticRoom(rawTimeline);
+        // Feature 20260819 (Org-Editable Agent Definitions, "Beacon"), moved
+        // to the versioned instructions document (FR-025, research.md R9):
+        // the current body plus a section per PINNED component. The service
+        // falls back to the legacy column while no version exists; a read
+        // failure degrades the same safe direction as before — the
+        // unmodified default prompt — rather than blocking the run.
         const orgInstructions =
-          (await orgByTenantId(this.prisma, tenantId, { agentInstructions: true }))?.agentInstructions ?? undefined;
+          (await this.instructions.orgInstructionsForRun(tenantId, componentIds).catch((e) => {
+            this.logger.warn(`instructions read failed, using the default prompt: ${(e as Error).message}`);
+            return null;
+          })) ?? undefined;
         // Data port (022): 'live' routes reads through the credential-proxied
         // signals plugins (CloudWatch → LocalStack in dev/CTF); default stays
         // the deterministic recorded fixture.
@@ -394,7 +649,7 @@ export class DiagnosisService {
         // verbatim (research.md R1) — it never contacts a real provider, so there
         // is no organization-connection question to answer there, and the
         // recorded demo/eval cassette stays byte-reproducible.
-        const liveScope = live ? await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR }) : null;
+        const liveScope = live ? await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR }, incidentId) : null;
         const scope = liveScope
           ? {
               // 079 (FR-001/FR-002): the per-source, per-connection capability
@@ -435,10 +690,12 @@ export class DiagnosisService {
         // the CJS mirror of the engine's ports.d.mts, so a port the engine
         // calls but this construction lacks (or a mistyped payload) is a
         // compile error here, not a TypeError inside a tool callback.
+        // FR-024: a pinned component IS what the incident is about, so its
+        // title outranks the alert-derived hint.
         const ctx: AgentContext = {
           tenantId,
           incidentId,
-          entityHint: narrative?.entityHint ?? SCENARIO.ctx.entityHint,
+          entityHint: runScope?.component?.title ?? narrative?.entityHint ?? SCENARIO.ctx.entityHint,
           ...(narrative ? { narrative: narrative.narrative } : {}),
           scope,
           // Feature 20260904-130050: the widget catalog the model chooses types from
@@ -446,7 +703,14 @@ export class DiagnosisService {
           // same catalog every other surface reads. Injected because the ESM engine
           // cannot import a workspace TypeScript lib (research.md R11).
           widgetCatalog: catalogForAgents(),
+          // Live runs only: the fixture path keeps its prompt byte-identical.
+          ...(live ? { now: new Date().toISOString() } : {}),
         };
+        // specs/20260921-101054-war-room-chat-context (research.md R5): a step
+        // is progress narration, not a read — it lands as its own `agent.step`
+        // row tagged with this run's seq. Shared by the engine's narrate port
+        // below and the runbook reader, so both land under the same runSeq.
+        const narrateStep = (text: unknown) => enqueue('agent.step', agentStepPayload(text, runSeq));
         const ports: AgentPorts = {
           data: {
             query: live
@@ -494,7 +758,7 @@ export class DiagnosisService {
           orgMemory: {
             query: async (_c: unknown, topic: string) =>
               withTimeout(
-                this.orgMemory.findRelevant(tenantId, topic).then((entries) => {
+                this.orgMemory.findRelevant(tenantId, topic).then(async (entries) => {
                   // Grandbo epic (Story 4, research.md R4): record a citation
                   // for every entry this lookup matched — "cited" is
                   // operationally defined as "the diagnosis agent's
@@ -505,9 +769,37 @@ export class DiagnosisService {
                   // requires of the read itself: never awaited before the
                   // tool's own response, and a write failure here must never
                   // surface to the agent or degrade the investigation.
-                  void Promise.allSettled(
-                    entries.map((e) => this.orgMemoryRepo.recordCitation(tenantId, e.id, incidentId).catch(() => undefined)),
-                  );
+                  //
+                  // specs/20260825-architecture-map (senior design review M6):
+                  // an architecture-derived entry is a synthetic MemoryEntry,
+                  // not a real OrgMemoryEntry row — its id is never a valid
+                  // FK for org_memory_citations, so it is excluded from this
+                  // fan-out entirely (isArchitectureEntryId checks the
+                  // `arch:` prefix the read-time adapter always applies).
+                  //
+                  // specs/20261002-second-brain-learning-cycle (review round,
+                  // R10): nothing is recorded for a demo or practice room. A
+                  // citation is a USE of a belief, and uses mature it; a
+                  // scripted investigation is not one. The entries are still
+                  // returned, so the demo's Beacon behaves as a real one does.
+                  if (!syntheticRoom) {
+                    void Promise.allSettled(
+                      entries
+                        .filter((e) => !isArchitectureEntryId(e.id))
+                        .map((e) => this.orgMemoryRepo.recordCitation(tenantId, e.id, incidentId).catch(() => undefined)),
+                    );
+                  }
+                  // specs/20261002-second-brain-learning-cycle (FR-026): how much
+                  // each belief can be leaned on. A lesson one incident taught
+                  // (a seedling) and one three incidents support read the same
+                  // as text; Beacon is told the difference, and told when an
+                  // active belief disputes this one. Derived, never stored, by
+                  // the same function the second brain's own page uses. Best
+                  // effort like the read itself: a failure here costs the three
+                  // fields, never the entries.
+                  const stats = await Promise.resolve()
+                    .then(() => this.orgMemory.beliefStats(tenantId, entries))
+                    .catch(() => new Map<string, { maturity: string; corroborations: number; contested: boolean }>());
                   return {
                     entries: entries.map((e) => ({
                       subjectKey: e.subjectKey,
@@ -515,14 +807,46 @@ export class DiagnosisService {
                       summary: e.summary,
                       confidence: e.confidence,
                       sourceIncidentIds: e.sourceIncidentIds,
+                      // Absent for an architecture-derived entry: it is not a belief.
+                      ...(stats.has(e.id)
+                        ? { maturity: stats.get(e.id)!.maturity, corroborations: stats.get(e.id)!.corroborations, contested: stats.get(e.id)!.contested }
+                        : {}),
+                      // specs/20260825-architecture-map (senior design review
+                      // M5): additive fields, present only when the source
+                      // MemoryEntry carries them (architecture-derived
+                      // entries always do) — satisfies FR-019/FR-020
+                      // (attribution/age reach the agent) without a second,
+                      // parallel response shape. Corrects this feature's own
+                      // earlier "zero call sites changed" over-claim.
+                      ...(e.ageDays !== undefined ? { ageDays: e.ageDays } : {}),
+                      ...(e.sourceDocumentTitles !== undefined ? { sourceDocumentTitles: e.sourceDocumentTitles } : {}),
                     })),
                   };
                 }),
                 this.config.orgMemoryQueryTimeoutMs,
-                { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[] }> },
+                {
+                  entries: [] as Array<{
+                    subjectKey: string;
+                    title: string;
+                    summary: string;
+                    confidence: string;
+                    sourceIncidentIds: string[];
+                    maturity?: string;
+                    corroborations?: number;
+                    contested?: boolean;
+                    ageDays?: number;
+                    sourceDocumentTitles?: string[];
+                  }>,
+                },
               ),
           },
-          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {
+          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string; text?: string }) => {
+            // A step touches none of the per-resource error/denial tracking
+            // the read kinds below maintain (see narrateStep above).
+            if (e.kind === 'step') {
+              narrateStep(e.text);
+              return;
+            }
             if (e.kind === 'query') {
               // A resource that previously failed and now succeeds is no
               // longer tainted (#1103) — "most recent", not monotonic.
@@ -588,13 +912,23 @@ export class DiagnosisService {
             // #1032: never let a denied query stand as this hypothesis's
             // supporting evidence, regardless of what the model cited.
             const sanitized = sanitizeHypothesisEvidence(h, deniedResources);
-            status.hypothesis = String(sanitized.statement ?? sanitized.text ?? '');
+            // Feature 20260920-132909 (US1): the same #1103 flag findings
+            // above already carry, applied one step further down the same
+            // pipeline — a hypothesis whose own cited evidence overlaps this
+            // run's erroredResources is flagged so the admission gate can
+            // never let it stand as evidence for a staged claim, regardless
+            // of how confident the model's language reads.
+            const evidenceHadToolError =
+              Array.isArray(sanitized.evidence) &&
+              (sanitized.evidence as unknown[]).some((e) => typeof e === 'string' && erroredResources.has(e));
+            const payload = evidenceHadToolError ? { ...sanitized, toolError: true } : sanitized;
+            status.hypothesis = String(payload.statement ?? payload.text ?? '');
             // #1033: capture the seq this hypothesis actually lands at (chained
             // onto the same serialized queue enqueue() uses) so the NEXT
             // emitStatus() below tags w-status with it — a human flagging this
             // exact hypothesis wrong later can be reflected on the widget.
             queue = queue
-              .then(() => this.append(slug, incidentId, 'agent.hypothesis.raised', sanitized))
+              .then(() => this.append(slug, incidentId, 'agent.hypothesis.raised', payload))
               .then((seq) => {
                 status.hypothesisSeq = seq;
               })
@@ -602,9 +936,20 @@ export class DiagnosisService {
             emitStatus();
           },
           proposal: (p: Record<string, unknown>) => {
-            status.proposal = String(p.description ?? '');
             enqueue('agent.remediation.proposed', p);
-            emitStatus();
+            // 2026-09-29: the status card names a fix only when the lanes
+            // would carry it: Beacon's latest suggestion that rests on a
+            // hypothesis citing evidence Beacon read (beacon-suggestions.ts).
+            // It used to show every description the engine passed here, so a
+            // fix resting on a failed read, a refused one or none at all read
+            // as Beacon's suggested fix. Judged once the suggestion, and every
+            // read and hypothesis queued before it, have landed.
+            void enqueueTask(async () => {
+              const latest = latestBeaconSuggestion(await this.incidents.getTimeline(slug, incidentId), AGENT_ACTOR);
+              status.proposal = latest?.description ?? '';
+              status.proposalHypothesisSeq = latest?.hypothesis.seq;
+              emitStatus();
+            });
           },
         };
         // #1035: bounded — an engine that keeps repeating the same queries
@@ -622,12 +967,21 @@ export class DiagnosisService {
         // `withDeadline`, which now aborts it at the exact moment the
         // deadline fires — real cooperative cancellation, not just an
         // abandoned wait.
+        // FR-026: read the alert-linked runbooks BEFORE the model starts, each
+        // narrated as a step of this run ("Read the runbook linked in the
+        // alert: …" / "Could not read …"). Never throws; an unreadable page
+        // is skipped, and the run proceeds with whatever was read.
+        const runbooks = await this.runbooks.read(triggerLinks(rawTimeline), (e) => narrateStep(e.text));
         const runDeadlineController = new AbortController();
         await withDeadline(
           runInvestigation(ctx, ports, {
             model: buildModel(this.modelProvider.config),
             cancelSignal: runDeadlineController.signal,
             orgInstructions,
+            // FR-027 / FR-024 / FR-026: rendered by the engine as fenced DATA.
+            ...(focus ? { focus: focus.focus } : {}),
+            ...(runScope ? { scope: runScope } : {}),
+            ...(runbooks.length ? { runbooks } : {}),
           }),
           this.config.diagnosisRunTimeoutMs,
           runDeadlineController,
@@ -635,7 +989,7 @@ export class DiagnosisService {
         status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
         emitStatus();
-        emitRemediation(); // re-derive both tracks from the findings/hypotheses just produced
+        emitRemediation(); // re-derive both tracks from the suggestions and hypotheses just produced
       } catch (e) {
         this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
         status.phase = 'gave up';
@@ -645,7 +999,13 @@ export class DiagnosisService {
         // error is swallowed, or the span reports success on a failed run.
         markActiveSpanError(e);
       }
-      await queue;
+      // Drain the queue, including what queued tasks add to it while it
+      // drains (the suggestion check re-renders the status card), so nothing
+      // this run writes lands after the run has returned.
+      for (let tail = queue; ; tail = queue) {
+        await tail;
+        if (tail === queue) break;
+      }
       },
       { 'incident.id': incidentId },
     );
@@ -664,14 +1024,16 @@ export class DiagnosisService {
     runScope: RunScopeForWidgets | undefined,
     spec: AgentWidgetSpec,
   ): Promise<WidgetBuildOutcome> {
-    return this.widgetBuild.buildAndRender(tenantId, runScope, spec, (type, payload) => this.append(slug, incidentId, type, payload), AGENT_ACTOR);
+    return this.widgetBuild.buildAndRender(tenantId, runScope, spec, (type, payload) => this.append(slug, incidentId, type, payload), AGENT_ACTOR, incidentId);
   }
 
   /**
    * feature 027: (re)emit both remediation tracks + refresh the w-remediation
    * widget from the current timeline. Proposals are event-sourced `remediation.proposed`
-   * events carrying a `track` tag, so approval/execute are reused unchanged; only a
-   * changed track is re-proposed (idempotent supersession). Propose-only — nothing
+   * events carrying a `track` tag; only a changed track is re-proposed
+   * (idempotent supersession). A lane carries a fix only when Beacon's engine
+   * suggested one resting on an evidence-backed hypothesis (remediation-widget.ts);
+   * otherwise it says there is nothing to suggest yet. Suggest-only: nothing
    * executes here.
    */
   private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
@@ -700,13 +1062,13 @@ export class DiagnosisService {
 
     for (const ev of plan.proposals) await this.append(slug, incidentId, ev.type, ev.payload);
     if (plan.widgetRequested) await this.append(slug, incidentId, plan.widgetRequested.type, plan.widgetRequested.payload);
-    await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
+    if (plan.widgetExecuted) await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
   }
 
   /**
    * Stage a `claim.staged` citing this hypothesis, idempotently (a re-proposal
    * on an unchanged hypothesis reuses the already-staged claim rather than
-   * duplicating it). Appended directly via `stagedEvent()` — the same pure
+   * duplicating it). Built by `hypothesisClaimEvent()` over `stagedEvent()` — the same pure
    * builder `AdmissionService.stage()` uses — rather than through that
    * service's HTTP-shaped `stage()` call, because `ParticipantActorService`
    * deliberately requires an `agentInstanceId` to be verified against a real
@@ -730,15 +1092,9 @@ export class DiagnosisService {
     );
     if (existing) return existing.seq;
 
-    const ev = stagedEvent(
-      {
-        claimClass: 'causal',
-        statement: `Hypothesis (seq ${hypothesisSeq}): ${quote}`.trim(),
-        provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote }],
-        actor: { humanActorId: '', agentInstanceId: AGENT_ACTOR, displayName: 'Diagnosis Agent', kind: 'agent' },
-      },
-      new Date().toISOString(),
-    );
+    // The hypothesis in its own words; the link to it is the provenance ref
+    // (hypothesis-claim.ts has why the old `Hypothesis (seq N):` prefix went).
+    const ev = hypothesisClaimEvent(tl, hypothesisSeq, quote, new Date().toISOString());
     return this.append(slug, incidentId, ev.type, ev.payload);
   }
 

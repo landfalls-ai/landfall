@@ -35,6 +35,7 @@ import {
   isBuzzWebhookJsonRequest,
 } from './triggers/buzz-body-limit';
 import { registerTriggerBodyParsers } from './triggers/trigger-body-limit';
+import { registerAgentBodyParsers } from './cluster-agents/agent-body-limit';
 
 async function bootstrap() {
   // Realtime wiring, by mode (20260825-service-extraction-roadmap US3):
@@ -158,6 +159,9 @@ async function bootstrap() {
   // BEFORE the permissive parser below so the cap applies (the legacy
   // per-provider routes above keep their own registrations).
   registerTriggerBodyParsers(app);
+  // specs/20261003-020000-k8s-cluster-agent: the cluster agent protocol's caps (a result up to
+  // 4 MiB, every other call 64 KiB), before the permissive parser below.
+  registerAgentBodyParsers(app);
   app.useBodyParser('json', { limit: '12mb' });
 
   // Security headers (T094). core-api serves a cross-origin SPA and a
@@ -198,6 +202,12 @@ async function bootstrap() {
     // response headers the SPA reads from a cross-origin fetch. Without this
     // the browser hides them and the download falls back to a generic name.
     exposedHeaders: ['Content-Disposition', 'X-Landfall-Export-Capped'],
+    // Let the browser reuse a preflight for two hours (Chromium's ceiling;
+    // Firefox allows more). Without it Chromium caches each preflight for 5s,
+    // so every authenticated call from the SPA paid a second round trip: about
+    // 310ms instead of 160ms per request from Israel to us-east-1 (measured
+    // 2026-09-27), and a 5s poll missed the cache every time.
+    maxAge: 7200,
   });
 
   // The OpenAPI document, when `OPENAPI_DOCS_ENABLED=true` (task #407). Mounted

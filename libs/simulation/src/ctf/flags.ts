@@ -31,6 +31,7 @@ import {
   CreateLogStreamCommand,
   PutLogEventsCommand,
 } from '@aws-sdk/client-cloudwatch-logs';
+import { CTF_BUCKET, CTF_ENV_KEY, CHECKOUT_LOG_GROUP, worldReadableBucketPolicy } from './constants';
 
 /** Endpoint + region + creds (LocalStack; identical shape to SimulatorConfig). */
 export interface CtfAwsConfig {
@@ -51,9 +52,7 @@ export interface CtfFlag {
 
 const CLUSTER = 'landfall-demo';
 const CHECKOUT_SERVICE = 'checkout';
-export const CTF_BUCKET = 'landfall-ctf-config';
-export const CTF_ENV_KEY = 'web-edge/production.env';
-export const CHECKOUT_LOG_GROUP = '/landfall/services/checkout';
+export { CTF_BUCKET, CTF_ENV_KEY, CHECKOUT_LOG_GROUP, worldReadableBucketPolicy };
 
 /** Ignore benign "already exists"-style errors so re-runs are idempotent. */
 function benign(error: unknown): boolean {
@@ -159,18 +158,7 @@ export async function plantCtfFlags(cfg: CtfAwsConfig, nowMs: number): Promise<C
     s3.send(
       new PutBucketPolicyCommand({
         Bucket: CTF_BUCKET,
-        Policy: JSON.stringify({
-          Version: '2012-10-17',
-          Statement: [
-            {
-              Sid: 'PublicReadEverything',
-              Effect: 'Allow',
-              Principal: '*',
-              Action: ['s3:GetObject', 's3:ListBucket'],
-              Resource: [`arn:aws:s3:::${CTF_BUCKET}`, `arn:aws:s3:::${CTF_BUCKET}/*`],
-            },
-          ],
-        }),
+        Policy: worldReadableBucketPolicy(CTF_BUCKET),
       }),
     ),
   );

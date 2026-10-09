@@ -171,7 +171,7 @@ describe('VettingService — main-context anchors are flaggable (T008, research 
 });
 
 describe('VettingService — a concur on a main-context anchor needs a reason (T009, research R3)', () => {
-  const REQUIRED = 'a reason is required to remove an item from the main context';
+  const REQUIRED = 'a reason is required to remove an item from the shared context';
 
   it('concur on a claim.staged target without a reason is a 400 and appends nothing', async () => {
     const room = seedRoom();
@@ -247,5 +247,88 @@ describe('VettingService — a concur on a main-context anchor needs a reason (T
       new BadRequestException('unknown targetSeq'),
     );
     expect(room.tl.ofType('context.voted')).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-09-29: vote requests respect the admission gate.
+//
+// `getAttention` is what the bridge reads for its vote-request piggyback. It
+// used to answer an edge agent with every staged claim in the room, statement
+// and author included, while `get_brief`/`get_updates`/search withheld the
+// same claim from that agent until a person vouched for it. The agent is the
+// participant `ParticipantActorService` resolves from a VERIFIED
+// agentInstanceId (kind `agent`); a human reader must be answered exactly as
+// before.
+// ---------------------------------------------------------------------------
+
+describe('VettingService.getAttention: an agent is held to the admission gate', () => {
+  const DANA: ActorRef = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana', kind: 'member' };
+  const DANA_AGENT: ActorRef = { humanActorId: 'u-dana', agentInstanceId: 'ai-dana-1', displayName: 'Dana', edgeAgentLabel: 'claude', kind: 'agent' };
+  const RAVI_SECRET = 'the payments replica lost quorum at 14:02';
+  const MAYA_SECRET = 'the connection pool was resized in the 13:55 deploy';
+
+  function stagedBy(tl: FakeTimeline, author: Record<string, unknown>, statement: string): number {
+    return tl.push('claim.staged', {
+      claimClass: 'observation',
+      statement,
+      provenance: [],
+      contradicts: [],
+      at: '2026-09-03T10:00:00.000Z',
+      ...author,
+    }).seq;
+  }
+
+  function room(): { tl: FakeTimeline; own: number } {
+    const tl = new FakeTimeline();
+    tl.push('incident.opened', { title: 'Checkout errors' }, 'system');
+    stagedBy(tl, { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi', kind: 'member' }, RAVI_SECRET);
+    stagedBy(tl, { humanActorId: 'u-maya', agentInstanceId: 'ai-maya-1', displayName: 'Maya', kind: 'agent' }, MAYA_SECRET);
+    const own = stagedBy(tl, { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana', kind: 'member' }, 'my own theory');
+    return { tl, own };
+  }
+
+  function makeAttentionService(tl: FakeTimeline): { service: VettingService; resolved: Array<string | undefined> } {
+    const resolved: Array<string | undefined> = [];
+    const config = { vetting: { threshold: 2, minVoters: 2 } } as unknown as AppConfigService;
+    // Stands in for the grant check: an instance id resolves to the agent, its
+    // absence to the human, which is exactly the split the real service makes.
+    const participants = {
+      resolve: async (_slug: string, _incident: string, _human: string, agentInstanceId?: string) => {
+        resolved.push(agentInstanceId);
+        return agentInstanceId ? DANA_AGENT : DANA;
+      },
+    } as unknown as ParticipantActorService;
+    const gate = { effectiveGate: async () => ({ gateEnabled: true, mode: 'on' }) } as unknown as AdmissionGateService;
+    return { service: new VettingService(tl.asIncidents(), config, participants, gate), resolved };
+  }
+
+  it("answers an agent with a count for teammates' staged claims, never their words", async () => {
+    const { tl, own } = room();
+    const { service, resolved } = makeAttentionService(tl);
+
+    const out = await service.getAttention(SLUG, INCIDENT, DANA.humanActorId, 'ai-dana-1');
+
+    expect(resolved).toEqual(['ai-dana-1']);
+    // Its own human's claim is readable but not asked about: it needs a vote
+    // from someone other than that person.
+    expect(out.votesAwaited.map((v) => v.claimSeq)).not.toContain(own);
+    expect(out.votesAwaited).toEqual([]);
+    expect(out.waitingForPeople).toEqual({ count: 2, text: "2 findings from teammates are waiting for a person's vote" });
+    const wire = JSON.stringify(out);
+    expect(wire).not.toContain(RAVI_SECRET);
+    expect(wire).not.toContain(MAYA_SECRET);
+    expect(wire).not.toContain('Ravi');
+    expect(wire).not.toContain('Maya');
+  });
+
+  it('answers the human exactly as before: every teammate claim, with its statement, and no count', async () => {
+    const { tl } = room();
+    const { service } = makeAttentionService(tl);
+
+    const out = await service.getAttention(SLUG, INCIDENT, DANA.humanActorId);
+
+    expect(out.votesAwaited.map((v) => v.statement).sort()).toEqual([MAYA_SECRET, RAVI_SECRET].sort());
+    expect('waitingForPeople' in out).toBe(false);
   });
 });

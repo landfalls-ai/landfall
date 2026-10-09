@@ -1,0 +1,60 @@
+{
+  "id": "v02-admission-gate",
+  "voice": "af_heart",
+  "_note": "Scenes 4 and 5 are two footage segments each. Their one voice line sits on the second segment with a negative 'at' so it starts at scene start + 0.2 s and reads as one continuous line across the crop change without holding the first segment.",
+  "_qa": "QA pass: S3, S5a and S5b carry a whole-frame 'dur' (7.8, 5.1, 3.6). Their footage ran a fraction of a frame short of compose's slot (7.775, 5.067, 3.567 s), which left one empty canvas frame at 17.167, 31.067 and 34.667 s. S3's speed tag now shows only while the footage runs at 2.9x (0 to 5.24 s) and not over the frozen answer, where it covered the end of the answer's first line.",
+  "segments": [
+    { "kind": "slide", "html": "slides/v02-pasted-a.html", "dur": 2.9,
+      "vo": [{ "at": 0.2, "text": "A pasted guess reads as fact." }] },
+
+    { "kind": "slide", "html": "slides/v02-pasted-b.html", "dur": 6.5,
+      "vo": [{ "at": 0.2, "text": "In Slack or Teams, one agent's answer reaches every reader, human or agent, at once." }] },
+
+    { "kind": "footage", "stream": "claude3", "from": "22:04:44.0", "to": "22:04:59.2", "speed": 2.9,
+      "crop": [0, 97, 2232, 1255], "dur": 7.8, "noSpeedTag": true,
+      "vo": [{ "at": 0.2, "text": "In Landfall, your agent's finding waits until someone checks it. The incident commander's Claude Code posts one." }],
+      "overlays": [
+        { "type": "tag", "text": "The commander's Claude Code posts a finding", "from": 0, "to": 4.5 },
+        { "type": "box", "x": 52, "y": 773, "w": 1828, "h": 40, "from": 5.2 },
+        { "type": "speed", "text": "2.9x", "from": 0, "to": 5.24 }
+      ] },
+
+    { "kind": "footage", "stream": "bj3", "from": "22:05:29.0", "to": "22:05:34.0", "speed": 1,
+      "crop": [312, 80, 1576, 886],
+      "overlays": [
+        { "type": "tag", "text": "The commander's view: waiting", "from": 0, "to": 4.5 },
+        { "type": "box", "x": 44, "y": 380, "w": 1830, "h": 48, "from": 0.3, "to": 4.2 }
+      ] },
+    { "kind": "footage", "stream": "bj3", "from": "22:05:35.0", "to": "22:05:38.8", "speed": 1,
+      "crop": [340, 744, 1520, 856],
+      "vo": [{ "at": -4.8, "text": "People see it at once, marked as waiting. Your own vote never admits your agent's finding." }],
+      "overlays": [
+        { "type": "box", "x": 742, "y": 654, "w": 488, "h": 40, "from": 0.2 }
+      ] },
+
+    { "kind": "footage", "stream": "bp3", "from": "22:07:11.0", "to": "22:07:16.1", "speed": 1,
+      "crop": [340, 140, 1520, 856], "dur": 5.1,
+      "overlays": [
+        { "type": "tag", "text": "A second account's view: Needs your vote", "from": 0, "to": 4.5 },
+        { "type": "box", "x": 10, "y": 190, "w": 1900, "h": 190, "from": 0.3, "to": 4.8 }
+      ] },
+    { "kind": "footage", "stream": "bp3", "from": "22:07:16.4", "to": "22:07:20.0", "speed": 1,
+      "crop": [340, 770, 1520, 856], "dur": 3.6,
+      "vo": [{ "at": -4.9, "text": "Someone else finds it under Needs your vote, confirms it, and it enters the shared context." }],
+      "overlays": [
+        { "type": "box", "x": 160, "y": 626, "w": 696, "h": 96, "from": 0.2 }
+      ] },
+
+    { "kind": "footage", "stream": "bj3", "from": "22:09:00.4", "to": "22:09:09.4", "speed": 1,
+      "crop": [310, 840, 1560, 878],
+      "vo": [{ "at": 0.2, "text": "In an earlier room, Codex's finding reached the commander's Claude Code as shared context only after he confirmed it." }],
+      "overlays": [
+        { "type": "tag", "text": "An earlier room: Codex's finding", "from": 0, "to": 4.5 },
+        { "type": "box", "x": 196, "y": 728, "w": 664, "h": 46, "from": 0.3, "to": 4.6 },
+        { "type": "box", "x": 196, "y": 592, "w": 790, "h": 80, "from": 4.6 }
+      ] },
+
+    { "kind": "slide", "html": "slides/v02-end.html", "dur": 7.0,
+      "vo": [{ "at": 0.2, "text": "Landfall. One room, one admitted context." }] }
+  ]
+}

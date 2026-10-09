@@ -81,6 +81,13 @@ interface Acc {
   rejectionReason?: string;
 }
 
+/** A decision's stated reason, only when one was given (so a replay of an
+ * event without one still compares equal to the history it produced before). */
+function reasonOf(p: Record<string, unknown>): { reason?: string } {
+  const r = typeof p['reason'] === 'string' ? p['reason'].trim() : '';
+  return r ? { reason: r } : {};
+}
+
 /** The reason that should be recorded as carrying a quarantine (latest non-empty flag). */
 function latestReason(flags: Flag[]): string {
   for (let i = flags.length - 1; i >= 0; i--) if (flags[i].reason) return flags[i].reason;
@@ -192,7 +199,7 @@ export function projectVetting(
         if (!Number.isFinite(targetSeq)) break;
         const acc = ensure(targetSeq, (String(p['targetKind'] ?? '') as ContextItemKind) || 'chat.message');
         acc.state = 'restored';
-        acc.history.push({ targetSeq, state: 'restored', trigger: 'restore', decidedBy: resolveActor(e), at, seq: e.seq });
+        acc.history.push({ targetSeq, state: 'restored', trigger: 'restore', decidedBy: resolveActor(e), at, seq: e.seq, ...reasonOf(p) });
         break;
       }
       case VETTING_EVENT_TYPES.override: {
@@ -202,7 +209,7 @@ export function projectVetting(
         const decision = p['decision'] === 'restore' ? 'restore' : 'quarantine';
         acc.state = decision === 'restore' ? 'restored' : 'quarantined';
         if (decision === 'quarantine') acc.rejectionReason = String(p['reason'] ?? '') || latestReason(acc.flags);
-        acc.history.push({ targetSeq, state: acc.state, trigger: 'human-override', decidedBy: resolveActor(e), at, seq: e.seq });
+        acc.history.push({ targetSeq, state: acc.state, trigger: 'human-override', decidedBy: resolveActor(e), at, seq: e.seq, ...reasonOf(p) });
         break;
       }
       default:

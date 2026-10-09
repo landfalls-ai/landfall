@@ -21,12 +21,23 @@
 //      US1 AS4). This is the state where the panel must NOT look broken, because
 //      it is not: it is doing exactly what it promised.
 //
-// ⚠️ AND GUARDRAIL STATE IS SHOWN, NOT INFERRED. `contracts/panel-daemon-ipc.md`
-// is unambiguous: *"a local PDP is only as strong as the process running it, and
-// FR-040/SC-012 REQUIRE that an investigator can quit Edge and keep working. So
-// the panel showing 'guardrails inactive' is part of the honest framing of
-// FR-037, not a nicety"* — research.md R8 records this as the limit a regulated
-// buyer will otherwise misread.
+// ⚠️ GUARDRAIL STATE MOVED OUT OF THIS COMPONENT (2026-09-13) — it now lives
+// in `GuardrailIndicator.tsx`, mounted beside this one rather than inside it.
+// `contracts/panel-daemon-ipc.md` is still unambiguous that guardrail state
+// must be shown, not inferred; what changed is that it is its own compact,
+// always-visible indicator rather than a chip folded into the connection
+// line — the two facts (is the control plane reachable, is anything
+// guarding this session) are independent and were never really one status.
+//
+// ⚠️ THE "CONNECTED" CASE BELOW IS DELIBERATELY MINIMAL, REVISED 2026-09-13.
+// It used to spell out "not joined" and the mirror's age inline — accurate,
+// but incident-scoped text shown on every page including ones with no
+// incident in sight (Home, Attach, Settings), which read as a false alarm
+// next to a Dashboard that was visibly working. That detail did not
+// disappear: `StaleBadge` (below) already carries the SAME age marker on the
+// incident header once one exists, and `Dashboard.tsx`'s own per-section
+// `Stale` chips carry it for the org-wide reads. This line's only job now is
+// "is Landfall Edge itself reachable" — the one fact relevant on every page.
 import type { JSX } from 'react';
 
 import { StatusDot, Chip } from '@landfall/warroom-ui';
@@ -36,19 +47,13 @@ import type { PanelDaemonState } from './daemon';
 
 export interface ConnectionStateProps {
   state: PanelDaemonState;
-  /** The mirror's age, from whichever read the caller just made. */
-  freshnessMs?: number;
   /** Invoked for case 1. The panel offers; it never starts a process itself —
    * `protocol.ts`'s `FORBIDDEN_VERBS` keeps "spawn a process" off the IPC
    * surface entirely. */
   onStartDaemon?: () => void;
 }
 
-export function ConnectionState({
-  state,
-  freshnessMs,
-  onStartDaemon,
-}: ConnectionStateProps): JSX.Element {
+export function ConnectionState({ state, onStartDaemon }: ConnectionStateProps): JSX.Element {
   if (state.kind === 'no-bridge') {
     return (
       <Banner tone="warn" title="Not running inside Landfall Edge">
@@ -91,34 +96,24 @@ export function ConnectionState({
     );
   }
 
-  const { controlPlane, guardrail, mirror } = state.status;
-  const age = describeAge(freshnessMs ?? mirror.freshnessMs);
+  const { controlPlane } = state.status;
+  // ⚠️ "NOT JOINED" IS NOT A PROBLEM, AND MUST NOT READ AS ONE. `main.ts`
+  // initializes `this.connection` to exactly `{ connected: false, reason:
+  // 'not joined' }` before any room is ever joined — so `controlPlane.
+  // connected` is false for the entire lifetime of a panel that has never
+  // joined an incident, which is the common case on Home/Attach/Settings.
+  // Labeling that "Reconnecting…" would claim a problem that does not exist
+  // (there is nothing to reconnect to) on every page most sessions spend
+  // most of their time on. A genuine drop — joined, then the socket died —
+  // is the only case this warns about.
+  const neverJoined = !controlPlane.connected && controlPlane.reason === 'not joined';
 
   return (
     <div className="edge-connection">
       <span className="edge-connection__row">
-        <StatusDot tone={controlPlane.connected ? 'success' : 'warning'} />
-        {controlPlane.connected ? (
-          <span>Live · up to date</span>
-        ) : (
-          // ⚠️ THE AGE IS ALWAYS ON THE LABEL WHEN NOT CONNECTED. FR-004: last
-          // known state, CLEARLY MARKED AS STALE. "Offline" alone is not the
-          // requirement; "offline, showing state from 12m ago" is.
-          <span>
-            Offline · showing state from {age}
-            {controlPlane.reason ? ` · ${controlPlane.reason}` : ''}
-          </span>
-        )}
+        <StatusDot tone={neverJoined ? 'neutral' : controlPlane.connected ? 'success' : 'warning'} />
+        <span>{neverJoined ? 'Ready' : controlPlane.connected ? 'Connected' : 'Reconnecting…'}</span>
       </span>
-      {/* Rendered in every state, including `active`, so its absence can never
-          be read as "we did not check". */}
-      <Chip tone={guardrail.state === 'active' ? 'success' : 'warning'}>
-        {guardrail.state === 'active'
-          ? 'Guardrails active'
-          : guardrail.state === 'stale'
-            ? 'Guardrails enforcing a stale rule set'
-            : 'Guardrails inactive'}
-      </Chip>
     </div>
   );
 }

@@ -19,6 +19,7 @@
     // declarations of `*.svg` in one workspace are two things to drift. The lib
     // cannot rely on `vite/client` for it: it is consumed by two hosts with two
     // separate Vite builds (see that file's own header).
-    "../../libs/warroom-ui/src/assets.d.ts"
+    "../../libs/warroom-ui/src/assets.d.ts",
+    "../../libs/org-ui/src/assets.d.ts"
   ]
 }

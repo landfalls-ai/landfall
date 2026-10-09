@@ -1,39 +1,35 @@
 // 20260906-204144-data-source-sdk (FR-014, US4): the setup guide for a developer-hosted
-// remote source. Screenshots under apps/docs/public/images/remote-source/ are captured in the
-// deployed walkthrough (quickstart step 7); the figures below reference them by path.
+// remote source. The panel fields and the Test connection line are libs/integrations'
+// remote-source-adapter.ts; the reference server and its defaults are
+// libs/signals/src/protocol/reference-server.ts. The two panel pictures come from a local test
+// setup (Landfall and the service on one machine) with the token masked.
 import React from 'react';
 import { CodeBlock } from '../../components/CodeBlock';
 import { OnThisPage } from '../../components/OnThisPage';
+
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
 
 export function RemoteSourceDoc(): React.ReactElement {
   return (
     <div className="content-row">
       <div className="content-narrow">
-        <div className="eyebrow">Integrations · Telemetry</div>
-        <h1>Remote source</h1>
+        <div className="eyebrow">Integrations · Context sources</div>
+        <h1>Connecting a remote source to Landfall</h1>
         <p className="lead">
           Connect a telemetry service you host yourself, in any language, as a source Beacon, the
-          diagnosis agent, reads from during an incident. The service speaks the Landfall Source
-          Protocol over HTTP or gRPC; Landfall connects to it by base URL, the same way it connects
-          to Prometheus or Loki, and from then on treats it like every other source.
+          room's AI agent, reads from during an incident. The service speaks the Landfall Source
+          Protocol over HTTP or gRPC, and Landfall connects to it by base URL.
         </p>
-
-        <h2 id="what-it-is">What a remote source is</h2>
-        <p>
-          Every bundled source (Datadog, CloudWatch, Prometheus, Loki, and the rest) is a package
-          Landfall ships. A remote source is the same contract turned inside out: instead of
-          Landfall holding the vendor client, <strong>you</strong> run a small service that answers
-          seven calls, and Landfall asks it what it can do. Landfall never needs a code change to
-          reach a system it has never heard of; the service's own capabilities listing is what the
-          investigator reads.
-        </p>
-        <p>
-          The protocol is deliberately small: a capabilities listing, a health check, a raw invoke
-          for any operation the service advertises, and canonical list-and-range calls for metrics
-          and for logs. The full wire contract, the reference server, and the conformance suite are
-          on the <a href="/reference/source-sdk">Source SDK reference</a>; the design behind it is
-          on <a href="/architecture/data-sources">Data sources architecture</a>.
-        </p>
+        <ul>
+          <li>
+            <strong>As a source:</strong> a bearer token your service accepts, or a client
+            certificate and key it trusts for mutual TLS.
+          </li>
+          <li>
+            <strong>As a trigger:</strong> your organization's trigger ingest token, the same one every
+            alert source uses. See <a href="#trigger">Opening incidents from your service</a>.
+          </li>
+        </ul>
         <div className="flow">
           <div className="flow-node accent">
             <div className="fl">Your service</div>
@@ -42,7 +38,7 @@ export function RemoteSourceDoc(): React.ReactElement {
           <div className="flow-arrow">→</div>
           <div className="flow-node">
             <div className="fl">Landfall</div>
-            <div className="fn">Settings → Integrations → Remote source</div>
+            <div className="fn">Integrations · Remote source</div>
           </div>
           <div className="flow-arrow">→</div>
           <div className="flow-node">
@@ -51,48 +47,98 @@ export function RemoteSourceDoc(): React.ReactElement {
           </div>
         </div>
 
+        <h2 id="how-it-works">How it works</h2>
+        <p>
+          Every bundled source (Datadog, CloudWatch, Prometheus, Loki, and the rest) is a package
+          Landfall ships. A remote source is the same contract turned inside out. Instead of Landfall
+          holding the vendor client, <strong>you</strong> run a small service that answers seven
+          calls, and Landfall asks it what it can do. Landfall needs no code change to reach a system
+          it has never heard of; the service's own capabilities listing is what the investigator
+          reads.
+        </p>
+        <p>
+          The seven calls are a capabilities listing, a health check, a raw invoke for any operation
+          the service advertises, and list-and-range calls for metrics and for logs. The full wire
+          contract and the conformance suite are on the{' '}
+          <a href="/reference/source-sdk">Source SDK reference</a>; the design behind it is on{' '}
+          <a href="/architecture/data-sources">Data sources architecture</a>.
+        </p>
+
         <h2 id="what-youll-need">What you'll need</h2>
         <ul>
           <li>
-            A service implementing the Source Protocol, reachable <em>from</em> Landfall. A service
-            inside your private network is typically not reachable from a hosted Landfall the way a
-            public API is, the same limitation documented for Prometheus and Loki.
+            A service implementing the Source Protocol, reachable <em>from</em> Landfall. On a hosted
+            Landfall that means <span className="mono">https://</span> for HTTP or{' '}
+            <span className="mono">grpcs://</span> for gRPC. A service inside your private network is
+            typically not reachable from a hosted Landfall, the same limit documented for Prometheus
+            and Loki.
           </li>
           <li>
-            Either a <strong>bearer token</strong> the service will accept, or, for mutual TLS, a
-            client certificate and key the service trusts. One credential per connection.
+            Either a <strong>bearer token</strong> the service will accept, or a client certificate and
+            key the service trusts. One credential per connection.
           </li>
+          <li>An admin on your Landfall organization.</li>
           <li>
-            An admin on your Landfall organization, to save the connection under{' '}
-            <span className="mono">Settings → Integrations</span>.
+            The Remote source integration installed for your organization. It is installed unless an
+            admin uninstalled it under <span className="mono">Integrations → Marketplace</span>.
           </li>
         </ul>
-        <p>
-          Nothing to try yet? Start with the reference server that ships with the SDK. It serves a
-          fake metrics and logs store over both transports and accepts the token{' '}
-          <span className="mono">dev-token</span>:
-        </p>
-        <CodeBlock title="Terminal">
-          {`node dist/libs/signals/protocol/reference-server.js --http 8787 --grpc 8788`}
-        </CodeBlock>
-        <p>
-          Confirm it answers before connecting Landfall to it. A working service returns its
-          capabilities listing, the same document Landfall will read on Test connection:
-        </p>
-        <CodeBlock title="Terminal">
-          {`curl -s -H "Authorization: Bearer dev-token" http://localhost:8787/v1/capabilities`}
-        </CodeBlock>
 
-        <h2 id="connect">Connecting a remote source</h2>
+        <h2 id="run">1. Run a Source Protocol service</h2>
         <ol className="steps">
           <li>
-            <h3>Settings → Integrations → Remote source</h3>
+            <h3>Start the reference server</h3>
             <p>
-              Enter the service's base URL (the origin only; Landfall appends{' '}
-              <span className="mono">/v1/…</span> itself), choose the transport the service speaks
-              (HTTP or gRPC), and supply the credential: a bearer token, or a client certificate
-              and key for mutual TLS. Give the connection a label if you plan to connect more than
-              one service; the label is what the investigator sees.
+              Nothing to try yet? The SDK's reference server serves a fake metrics and logs store over
+              both transports and accepts the bearer token <span className="mono">dev-token</span>.
+              Running it needs a checkout of the Landfall monorepo, which is private. If you have one,
+              start it with HTTP on port 8787 and gRPC on port 8788:
+            </p>
+            <CodeBlock title="Terminal">
+              {`HTTP_PORT=8787 GRPC_PORT=8788 pnpm exec ts-node --project libs/signals/tsconfig.spec.json \\
+  --transpile-only libs/signals/src/protocol/reference-server.ts`}
+            </CodeBlock>
+            <p>
+              It prints{' '}
+              <span className="mono">Landfall reference source: http http://127.0.0.1:8787  grpc 127.0.0.1:8788  (bearer dev-token)</span>.
+              It listens on 127.0.0.1 unless you set <span className="mono">HOST</span>, and it serves
+              plain http, so it suits a local test setup where Landfall runs on the same machine. A hosted
+              Landfall cannot use it. Without a checkout, start your own service;
+              the check in the next step works the same against it. The{' '}
+              <a href="/reference/source-sdk#reference-server">Source SDK reference</a> has more on the
+              reference server.
+            </p>
+          </li>
+          <li>
+            <h3>Check that it answers</h3>
+            <p>
+              A working service returns its capabilities listing, the same document Landfall reads on
+              Test connection:
+            </p>
+            <CodeBlock title="Terminal">
+              {`curl -s -H "Authorization: Bearer dev-token" http://127.0.0.1:8787/v1/capabilities`}
+            </CodeBlock>
+            <p>
+              The reference server answers with <span className="mono">protocolVersion</span>{' '}
+              <span className="mono">"1"</span>, <span className="mono">source</span>{' '}
+              <span className="mono">"fake"</span>, the kinds <span className="mono">metrics</span> and{' '}
+              <span className="mono">logs</span>, and four operations. Without the token it answers 401.
+            </p>
+          </li>
+        </ol>
+
+        <h2 id="connect">2. Add it to Landfall</h2>
+        <ol className="steps">
+          <li>
+            <h3>Integrations → Context sources → Remote source</h3>
+            <p>
+              In the left menu, open <strong>Integrations</strong> and choose{' '}
+              <strong>Remote source</strong> under Context sources. Fill in <strong>Base URL</strong>{' '}
+              (the origin only; Landfall appends <span className="mono">/v1/…</span> itself), choose the{' '}
+              <strong>Transport</strong> the service speaks (<span className="mono">http</span> or{' '}
+              <span className="mono">grpc</span>), and supply the credential:{' '}
+              <strong>Bearer token (optional)</strong>, or <strong>Client certificate (optional, PEM)</strong>{' '}
+              and <strong>Client key (optional, PEM)</strong> together for mutual TLS.
             </p>
             <figure>
               <div className="browser-frame">
@@ -100,25 +146,29 @@ export function RemoteSourceDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations → Remote source</div>
+                  <div className="url">app.landfalls.ai · Integrations · Remote source</div>
                 </div>
                 <img
                   src="/images/remote-source/connect-panel.jpg"
-                  alt="Landfall's Remote source integration panel: a Base URL field, a Transport selector with HTTP and gRPC, a Bearer token field, optional Client certificate and Client key fields for mutual TLS, a Label field, and a Test connection button."
+                  alt="The Remote source panel, Not configured: Base URL https://signals.example.com, Transport http, a masked Bearer token, empty Client certificate and Client key fields, the telemetry scope, and the Test connection and Save integration buttons."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                The panel filled in for an HTTP service with a bearer token. The token in this picture is
+                masked.
+              </figcaption>
             </figure>
           </li>
           <li>
             <h3>Test connection</h3>
             <p>
               Landfall calls the service's <span className="mono">/v1/health</span> and then{' '}
-              <span className="mono">/v1/capabilities</span> with the credential you supplied,
-              before saving anything. A service that cannot be reached, rejects the credential,
-              reports <span className="mono">ok: false</span>, or announces a protocol version
-              Landfall does not speak is refused outright rather than stored as "configured but
-              unverified." On success the panel shows what the service declared: its name, its
-              kinds (metrics, logs, or both) and every operation it advertises.
+              <span className="mono">/v1/capabilities</span> with the credential you supplied, before
+              saving anything. A service that cannot be reached, rejects the credential, reports{' '}
+              <span className="mono">ok: false</span>, or announces a protocol version Landfall does not
+              speak is refused. On success the panel reads{' '}
+              <span className="mono">&lt;source&gt; reachable over &lt;transport&gt; (&lt;kinds&gt;, &lt;N&gt; operations)</span>.
             </p>
             <figure>
               <div className="browser-frame">
@@ -126,72 +176,145 @@ export function RemoteSourceDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Settings → Integrations → Remote source</div>
+                  <div className="url">app.landfalls.ai · Integrations · Remote source</div>
                 </div>
                 <img
                   src="/images/remote-source/test-connection-ok.jpg"
-                  alt="Landfall's Remote source integration panel showing a green connected status and the captured capabilities: the service name, the kinds metrics and logs, and a list of advertised operations with their kinds."
+                  alt="The Remote source panel after Test connection: Base URL http://127.0.0.1:8797, Transport http, a masked Bearer token, a green connected mark and the line acme-signals reachable over http (metrics, logs, 4 operations)."
+                  loading="lazy"
                 />
               </div>
+              <figcaption>
+                A local test setup: Landfall and a Source Protocol service ran on one machine, so the Base
+                URL is a plain http address on 127.0.0.1. A hosted Landfall needs https. The token in this
+                picture is masked.
+              </figcaption>
             </figure>
           </li>
           <li>
             <h3>Save integration</h3>
             <p>
-              The connection now shows Configured alongside your organization's other connectors.
-              The capabilities captured at verification are stored with the connection and
-              refreshed on every later health check, so a service that gains an operation is
-              picked up the next time the connection is checked, and a query against an operation
-              the service no longer lists is refused before any network call.
+              Save checks the service again and stores nothing if the check fails. The tile then reads
+              Configured. The capabilities captured at verification are stored with the connection and
+              refreshed on every later health check, so a service that gains an operation is picked up the
+              next time the connection is checked, and a query for an operation the service no longer lists
+              is refused before any network call.
             </p>
           </li>
         </ol>
 
+        <h2 id="other-ways">Other ways to connect</h2>
+        <p>
+          The panel saves one connection, with the id <span className="mono">default</span>. To connect
+          a second service, or to choose the connection id a trigger names, an admin adds a connection
+          through the API with a personal API key from{' '}
+          <a href="/administration#api-keys">Your settings → API keys</a>. The connection id is made
+          from the label when you leave it out.
+        </p>
+        <CodeBlock title="Terminal">
+          {`curl -X POST ${API_URL}/o/<your-org>/integrations/remote-source/connections \\
+  -H "Authorization: Bearer lf_key_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "connectionId": "acme-metrics",
+    "label": "Acme metrics",
+    "config": {
+      "baseUrl": "https://metrics.example.com",
+      "transport": "http",
+      "bearerToken": "<the token your service accepts>"
+    }
+  }'`}
+        </CodeBlock>
+        <p>The same check runs as for Test connection, and nothing is stored if it fails.</p>
+
+        <h2 id="result">What it looks like</h2>
+        <p>
+          In a room, Beacon reads the service the way it reads Prometheus or Loki: it lists what metrics
+          exist, reads a metric over the incident's window, lists log streams and reads log entries.
+          Beacon uses the service's shaped <span className="mono">series</span> or{' '}
+          <span className="mono">entries</span> when the service returns them. A canvas widget built on a
+          remote read draws from the service's raw payload for now.
+        </p>
+
+        <h2 id="what-beacon-reads">What Beacon can read</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Operation</th>
+                <th>What comes back</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td className="mono">metrics/list</td><td>Which metrics the service has, for a service that declares the <span className="mono">metrics</span> kind</td></tr>
+              <tr><td className="mono">metrics/range</td><td>One metric over a window, as the service's raw payload, plus <span className="mono">series</span> when the service shapes it</td></tr>
+              <tr><td className="mono">logs/streams</td><td>Which log streams the service has, for a service that declares the <span className="mono">logs</span> kind</td></tr>
+              <tr><td className="mono">logs/range</td><td>Log entries over a window, raw, plus <span className="mono">entries</span> when the service shapes them</td></tr>
+              <tr><td>Each advertised operation</td><td>Whatever the service returns for it, verbatim, through <span className="mono">invoke</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          The connection appears in the signal catalog under the source tag{' '}
+          <span className="mono">remote</span>, with its kinds and its own operations, each tagged with
+          the kind of data it reads. Every read passes the same guardrails as a bundled source: the
+          incident-scoped grant, tenant scoping, the audit trail and the timeout budget. A service that is
+          unreachable or errors produces a partial result with the reason, never a silent empty. These
+          operations reach Beacon and every agent that joins the room through{' '}
+          <span className="mono">get_signal_catalog</span> and <span className="mono">query_signals</span>;
+          see <a href="/architecture/integrations">Integrations architecture</a>.
+        </p>
+
+        <h2 id="trigger">Opening incidents from your service</h2>
+        <p>
+          Your service can open a war room by posting the protocol's trigger payload to Landfall's
+          trigger endpoint, attributed to this connection. That has its own guide:{' '}
+          <a href="/triggering/remote-source">Opening a war room from a remote source alert</a>. Reading and
+          triggering are independent; you can set up either one alone.
+        </p>
+
+        <h2 id="troubleshooting">Troubleshooting</h2>
         <div className="callout warn">
           <span className="callout-label">Test connection failed?</span>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Confirm the base URL is reachable FROM wherever Landfall runs, not only from your own laptop.</li>
-            <li>A 401 or 403 (HTTP) or UNAUTHENTICATED / PERMISSION_DENIED (gRPC) means the service rejected the credential. Landfall reports it as "credentials rejected".</li>
-            <li>The transport must match what the service actually serves. An HTTP service answered over gRPC, or the reverse, fails at the health call.</li>
-            <li>A service that declares <span className="mono">kinds: ['metrics']</span> must implement both <span className="mono">metrics/list</span> and <span className="mono">metrics/range</span>; the conformance check at verification names the missing one.</li>
-            <li>Run the <a href="/reference/source-sdk#conformance">conformance suite</a> against the service yourself; it reports the same violations the wizard does, with more detail.</li>
+            <li>Confirm the base URL is reachable from wherever Landfall runs, not only from your own laptop.</li>
+            <li>
+              <span className="mono">remote source refused the credential (HTTP 401)</span> or{' '}
+              <span className="mono">(HTTP 403)</span>, or <span className="mono">(UNAUTHENTICATED)</span>{' '}
+              or <span className="mono">(PERMISSION_DENIED)</span> over gRPC: the service rejected the
+              token or the client certificate.
+            </li>
+            <li>
+              <span className="mono">remote source baseUrl must be https://</span>, or over gRPC{' '}
+              <span className="mono">remote source gRPC endpoint must be grpcs://</span>: a hosted Landfall
+              refuses a plaintext endpoint. Serve the service over TLS.
+            </li>
+            <li>
+              The transport must match what the service serves. An HTTP service checked over gRPC, or the
+              reverse, fails at the health call.
+            </li>
+            <li>
+              <span className="mono">remote source speaks protocol version "…"</span>: Landfall speaks
+              protocol major 1.
+            </li>
           </ul>
         </div>
-
-        <h2 id="what-beacon-sees">What Beacon sees once it is connected</h2>
-        <p>
-          A connected remote source appears in the signal catalog under the source tag{' '}
-          <span className="mono">remote</span>, with your connection's label, its kinds, and its
-          own operations, each tagged with the kind of data it reads. The investigator's discovery
-          tools reach it through the canonical calls (list what metrics exist, read a metric over
-          the incident's window, list log streams, read log entries), so there is{' '}
-          <strong>zero source-specific agent code</strong>: the same dynamic-discovery mechanism
-          every bundled source uses (see{' '}
-          <a href="/architecture/integrations">Integrations architecture</a>).
-        </p>
-        <p>
-          Every read passes through the same guardrails as a bundled source: the incident-scoped
-          grant, tenant scoping, connection resolution, the audit trail and the timeout budget. The
-          provider's raw payload is returned verbatim in the standard result envelope; if the
-          service also returns a shaped <span className="mono">series</span> or{' '}
-          <span className="mono">entries</span> field, canvas widgets use that shape directly, and
-          fall back to the raw payload when it is absent. A service that is unreachable or errors
-          produces a partial result with the reason, never a silent empty.
-        </p>
-        <p>
-          Agents that join the war room from a terminal or from the hosted manager connector see
-          the same catalog through <span className="mono">get_signal_catalog</span> and read from
-          it through <span className="mono">query_signals</span>, under their own grant.
-        </p>
-
-        <h2 id="triggering-heading">Opening an incident from your service</h2>
-        <p>
-          Connecting a remote source (above) lets the investigator read from it. Opening an
-          incident automatically from the service's own alerting is a separate, independent
-          capability with its own guide: see{' '}
-          <a href="/triggering/remote-source">Triggering Integrations → Remote source</a>. The
-          two are independent; most teams eventually set up both.
-        </p>
+        <div className="callout warn">
+          <span className="callout-label">Connected, but Beacon finds nothing?</span>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <li>
+              A service that declares <span className="mono">metrics</span> must implement both{' '}
+              <span className="mono">metrics/list</span> and <span className="mono">metrics/range</span>, and
+              the same for <span className="mono">logs</span>. Run the{' '}
+              <a href="/reference/source-sdk#conformance">conformance suite</a> against the service; it names
+              the call that is missing or malformed.
+            </li>
+            <li>
+              The capabilities listing is read again on each health check. An operation added since the
+              last check is not offered until then.
+            </li>
+          </ul>
+        </div>
 
         <h2 id="reference">Reference</h2>
         <div className="table-wrap">
@@ -205,23 +328,19 @@ export function RemoteSourceDoc(): React.ReactElement {
             <tbody>
               <tr>
                 <td>Base URL</td>
-                <td>The service's origin, reachable from Landfall, required. Trailing slashes are stripped; Landfall appends <span className="mono">/v1/…</span>.</td>
+                <td>The service's origin, reachable from Landfall, required. <span className="mono">https://</span> for HTTP or <span className="mono">grpcs://</span> for gRPC. Trailing slashes are stripped; Landfall appends <span className="mono">/v1/…</span></td>
               </tr>
               <tr>
                 <td>Transport</td>
-                <td><span className="mono">http</span> or <span className="mono">grpc</span>, required. Both carry identical operations and fields.</td>
+                <td><span className="mono">http</span> or <span className="mono">grpc</span>, required. Both carry identical operations and fields</td>
               </tr>
               <tr>
-                <td>Bearer token</td>
-                <td>Sent as <span className="mono">Authorization: Bearer</span> (HTTP) or as <span className="mono">authorization</span> metadata (gRPC). Stored through Landfall's secrets backend, never echoed.</td>
+                <td>Bearer token (optional)</td>
+                <td>Sent as <span className="mono">Authorization: Bearer</span> (HTTP) or as <span className="mono">authorization</span> metadata (gRPC). Stored as a secret, never shown again</td>
               </tr>
               <tr>
-                <td>Client certificate and key</td>
-                <td>Optional, for mutual TLS; presented by Landfall on every call. Stored as secrets.</td>
-              </tr>
-              <tr>
-                <td>Label</td>
-                <td>Optional; shown in the catalog next to the source tag <span className="mono">remote</span>. The service's self-reported name is used when blank.</td>
+                <td>Client certificate and Client key (optional, PEM)</td>
+                <td>For mutual TLS, given together; Landfall presents them on every call. Stored as secrets</td>
               </tr>
               <tr>
                 <td>Verified at connect</td>
@@ -229,11 +348,27 @@ export function RemoteSourceDoc(): React.ReactElement {
               </tr>
               <tr>
                 <td>Read operations</td>
-                <td>Whatever the service advertises, each with a declared kind; plus the canonical <span className="mono">metrics/list</span>, <span className="mono">metrics/range</span>, <span className="mono">logs/streams</span>, <span className="mono">logs/range</span> for the kinds it declares</td>
+                <td>Whatever the service advertises, each with a declared kind, plus <span className="mono">metrics/list</span>, <span className="mono">metrics/range</span>, <span className="mono">logs/streams</span> and <span className="mono">logs/range</span> for the kinds it declares</td>
+              </tr>
+              <tr>
+                <td>Catalog source tag</td>
+                <td className="mono">remote</td>
+              </tr>
+              <tr>
+                <td>Access</td>
+                <td>Read-only. Landfall only reads from the service</td>
               </tr>
               <tr>
                 <td>Multiple services</td>
-                <td>One connection per service; each connection stores its own capabilities and is listed separately in the catalog</td>
+                <td>One connection per service, each with its own id; the panel saves <span className="mono">default</span>, the API adds more</td>
+              </tr>
+              <tr>
+                <td>Revoke</td>
+                <td>Revoke the token or certificate on your service; Landfall's next read is refused</td>
+              </tr>
+              <tr>
+                <td>Trigger endpoint</td>
+                <td><span className="mono">POST {API_URL}/triggers</span>; see <a href="/triggering/remote-source">Triggering: remote source</a></td>
               </tr>
             </tbody>
           </table>

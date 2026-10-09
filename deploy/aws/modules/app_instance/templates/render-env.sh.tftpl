@@ -94,6 +94,12 @@ for p in params:
   # confirmed live — libs/config's AppConfigService.artifacts.bucket has
   # been resolving to an empty string on every real AWS deployment.
   echo "ARTIFACTS_BUCKET=${artifacts_bucket}"
+  # 2026-09-20 (specs/20260919-voice-passive-presence): the role core-api asks
+  # LiveKit's Egress to assume so it can write mixed recordings to
+  # ARTIFACTS_BUCKET above with no stored S3 credential of its own — see
+  # voice-egress.tf. Terraform-computed (an ARN, not a secret), same
+  # cosmetic-versus-real-config caveat as every other line in this block.
+  echo "LIVEKIT_EGRESS_S3_ROLE_ARN=${voice_egress_s3_role_arn}"
 %{ if deploy_keycloak ~}
   echo "KEYCLOAK_HOSTNAME=${keycloak_hostname}"
 %{ endif ~}

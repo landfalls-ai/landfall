@@ -42,14 +42,20 @@ export function IncidentSubTabs({
   incident,
   active,
   trailing,
+  trailingRef,
 }: {
   slug: string;
   incident: string;
   active: IncidentTab;
   /** Design revision 2026-09-03: the view's own one-line note (the canvas's
-   * "built by the agent · N widgets", a sub-investigation's back control)
+   * "Built by Beacon · N widgets", a sub-investigation's back control)
    * sits at the right end of the strip instead of on a row of its own. */
   trailing?: React.ReactNode;
+  /** The trailing element itself, for a document tab that portals its note
+   * and actions into it (2026-09-27: the web war room stays mounted across
+   * tab switches, so a document page renders INSIDE it rather than around it).
+   * Rendered even when empty; the stylesheet hides it until something lands. */
+  trailingRef?: React.Ref<HTMLSpanElement>;
 }): React.ReactElement {
   return (
     <nav className="wr-subtabs" aria-label="Incident views">
@@ -72,7 +78,11 @@ export function IncidentSubTabs({
           </a>
         );
       })}
-      {trailing && <span className="wr-subtab-trailing">{trailing}</span>}
+      {(trailing || trailingRef) && (
+        <span className="wr-subtab-trailing" ref={trailingRef}>
+          {trailing}
+        </span>
+      )}
     </nav>
   );
 }

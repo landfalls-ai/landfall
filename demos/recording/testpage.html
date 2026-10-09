@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>recorder test page</title>
+<style>
+  body{margin:0;background:#0d1117;color:#e6edf3;font:16px -apple-system,system-ui,sans-serif}
+  header{padding:18px 28px;border-bottom:1px solid #30363d;display:flex;gap:16px;align-items:center}
+  main{display:grid;grid-template-columns:2fr 1fr;gap:20px;padding:24px 28px}
+  .card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:16px}
+  #clock{font:600 44px ui-monospace,monospace}
+  #bar{height:8px;background:#58a6ff;border-radius:4px;width:0;transition:width .2s}
+  button{background:#238636;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:15px}
+  #chat div{padding:6px 0;border-bottom:1px solid #21262d}
+  #composer{display:flex;gap:8px;margin-top:12px}
+  #composer input{flex:1;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px}
+  #hint{display:inline-block;margin-top:10px;color:#8b949e;border-bottom:1px dashed #8b949e}
+  #tip{display:none;margin-left:8px;color:#f0883e}
+  #hint:hover + #tip{display:inline}
+</style></head>
+<body>
+<header><strong>Test war room</strong><span id="clock"></span><button id="post">Post update</button></header>
+<main>
+  <div class="card"><h3>p99 latency</h3><div id="bar"></div><canvas id="c" width="800" height="260"></canvas></div>
+  <div class="card"><h3>Room</h3><div id="chat"></div>
+    <form id="composer"><label for="msg" hidden>Message the room</label><input id="msg" placeholder="Message the room" autocomplete="off"><button id="send" type="submit">Send</button></form>
+    <span id="hint">latency detail</span><span id="tip">p99 is 2.4s</span>
+    <div id="later"></div></div>
+</main>
+<script>
+  const c = document.getElementById('c').getContext('2d'); let pts = [];
+  setInterval(() => {
+    const d = new Date(); document.getElementById('clock').textContent = d.toISOString().slice(11, 23);
+    pts.push(120 + 90 * Math.sin(Date.now() / 700) + Math.random() * 20); if (pts.length > 80) pts.shift();
+    c.clearRect(0, 0, 800, 260); c.strokeStyle = '#58a6ff'; c.lineWidth = 3; c.beginPath();
+    pts.forEach((y, i) => i ? c.lineTo(i * 10, y) : c.moveTo(0, y)); c.stroke();
+    document.getElementById('bar').style.width = (pts.at(-1) / 3) + '%';
+  }, 50);
+  document.getElementById('post').onclick = () => {
+    const el = document.createElement('div'); el.textContent = 'update posted at ' + new Date().toLocaleTimeString();
+    document.getElementById('chat').prepend(el);
+  };
+  document.getElementById('composer').onsubmit = (e) => {
+    e.preventDefault(); const v = document.getElementById('msg').value; if (!v) return;
+    const el = document.createElement('div'); el.textContent = 'you: ' + v; document.getElementById('chat').prepend(el);
+    document.getElementById('msg').value = '';
+  };
+  setTimeout(() => { document.getElementById('later').textContent = 'Beacon joined the room'; }, 2500);
+</script>
+</body></html>

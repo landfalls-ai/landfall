@@ -189,7 +189,9 @@ export class WatcherService {
       return undefined;
     }
 
-    const series = seriesOf(await shapeAdaptersFor(this.signals, ctx, source), result.raw);
+    // Resolved for THIS room, as the read above was (demo sandbox, R2): a demo room's
+    // adapter comes from its own sandbox connection, never the organization's.
+    const series = seriesOf(await shapeAdaptersFor(this.signals, { ...ctx, incidentId }, source), result.raw);
     const crossingValue = series
       ? extremeOf(series, threshold.direction)
       : extractCrossingValue(result, threshold.direction);
@@ -260,7 +262,7 @@ export class WatcherService {
       return undefined;
     }
 
-    const entries = entriesOf(await shapeAdaptersFor(this.signals, ctx, sourceName), result.raw);
+    const entries = entriesOf(await shapeAdaptersFor(this.signals, { ...ctx, incidentId }, sourceName), result.raw);
     const match = entries
       ? findChangeEntry(entries, source.matches)
       : findChangeLine(result, source.matches);

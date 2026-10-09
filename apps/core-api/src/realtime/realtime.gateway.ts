@@ -21,6 +21,7 @@ import { KeycloakPersonnelGate } from '../onboarding/keycloak-personnel.gate';
 import type { ViewerRef } from '../vetting/context-filter';
 import { RealtimeVettingFilter } from './realtime-vetting.filter';
 import { edgeIncidentRoom, incidentRoom, participantRoom, RealtimePublisher } from './realtime.publisher';
+import { errorMessage } from '../common/error-message';
 
 /** Verified session identity + tenant context stashed on the socket. */
 interface SocketState {
@@ -151,18 +152,65 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     return this.keycloakGate;
   }
 
-  /** Bind the namespace server into the publisher so appends can fan out. */
+  /** Bind the namespace server into the publisher so appends can fan out, and
+   * authenticate every socket BEFORE it is connected (see `handleConnection`). */
   afterInit(server: Namespace): void {
     this.publisher.bind(server);
+    // 2026-09-13: authentication runs as a namespace middleware, which
+    // Socket.IO completes before it emits `connection` — so by the time a
+    // client can send `incident.subscribe`, `socket.data` is already the
+    // verified state. It used to run in `handleConnection`, which Nest
+    // invokes AFTER the socket is connected and does not await before
+    // dispatching messages: a client that subscribed on `connect` (the web
+    // app, the CLI) raced the handshake's own DB reads, found an empty
+    // `client.data`, and was refused with "Unknown workspace" — every
+    // browser in local dev lost realtime and fell back to polling.
+    server.use((socket, next) => {
+      void this.authenticate(socket)
+        .then((state) => {
+          socket.data = state;
+          next();
+        })
+        .catch((error: unknown) => {
+          this.logger.debug(`Rejecting WS connection: ${errorMessage(error)}`);
+          // Uniform with the REST surface (FR-029): one message for a missing
+          // token, a bad signature, a wrong-incident edge session and a
+          // cross-organization pin.
+          next(new Error('authentication_failed'));
+        });
+    });
   }
 
   /**
    * Authenticate the handshake. A missing/invalid token or unknown slug/
    * membership emits `error` and disconnects; a valid one stashes the caller +
    * tenant slug on the socket for subsequent messages.
+   *
+   * The middleware registered in `afterInit` normally did this already; this
+   * hook is the fallback for a server whose namespace middleware did not run
+   * (a test harness driving the gateway directly), and a no-op otherwise.
    */
   async handleConnection(client: Socket): Promise<void> {
+    if ((client.data as SocketState | undefined)?.sub) return;
     try {
+      client.data = await this.authenticate(client);
+    } catch (error) {
+      this.logger.debug(
+        `Rejecting WS connection: ${
+          errorMessage(error)
+        }`,
+      );
+      client.emit('error', {
+        code: 'unauthorized',
+        message: 'authentication_failed',
+      });
+      client.disconnect(true);
+    }
+  }
+
+  /** The verified state for a socket, or a thrown error naming why not. */
+  private async authenticate(client: Socket): Promise<SocketState> {
+    {
       const token = this.readAuthValue(client, 'token');
       const slug = this.readAuthValue(client, 'slug');
       if (!token || !slug) {
@@ -203,21 +251,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
       }
 
       const state: SocketState = { ...identity, slug };
-      client.data = state;
-    } catch (error) {
-      this.logger.debug(
-        `Rejecting WS connection: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-      // Uniform with the REST surface (FR-029): the socket refusal says the
-      // same thing for a missing token, a bad signature, a wrong-incident edge
-      // session and a cross-organization pin.
-      client.emit('error', {
-        code: 'unauthorized',
-        message: 'authentication_failed',
-      });
-      client.disconnect(true);
+      return state;
     }
   }
 
@@ -237,7 +271,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     }
 
     const state = client.data as SocketState | undefined;
-    if (!state) {
+    // `socket.data` is `{}` (never undefined) before authentication, so the
+    // guard is on the verified subject, not on the object.
+    if (!state?.sub) {
       client.emit('error', { code: 'unauthorized', message: 'Not authenticated' });
       return;
     }
@@ -261,7 +297,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
   ): Promise<void> {
     const incidentId = this.asId(payload?.incidentId);
     const state = client.data as SocketState | undefined;
-    if (!incidentId || !state) {
+    if (!incidentId || !state?.sub) {
       return;
     }
     const tenantId = await this.resolveTenantId(state.slug);
@@ -286,7 +322,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     const sinceSeq = this.asSeq(payload?.sinceSeq);
 
     const state = client.data as SocketState | undefined;
-    if (!state) {
+    // `socket.data` is `{}` (never undefined) before authentication, so the
+    // guard is on the verified subject, not on the object.
+    if (!state?.sub) {
       client.emit('error', { code: 'unauthorized', message: 'Not authenticated' });
       return;
     }
@@ -314,7 +352,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     // `visibleTo()` leaves them, because the war-room UI renders the quarantine
     // badges and needs the rows to render them on.
     const events = state.edge
-      ? await this.vetting.filterReplayForViewer(state.slug, missed, this.viewerFor(state))
+      ? await this.vetting.filterReplayForViewer(state.slug, incidentId, missed, this.viewerFor(state))
       : missed;
 
     // Batched into one frame rather than one `emit` per event: two thousand

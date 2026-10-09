@@ -127,6 +127,10 @@
 }
 .lf-eyebrow::before {
   content: '\25b8';
+  /* Same glyph, empty alternative text, so a screen reader does not announce
+   * "black right-pointing small triangle" before every section label. A
+   * browser without the alt syntax keeps the declaration above. */
+  content: '\25b8' / '';
 }
 
 /* ---- Card ---- */

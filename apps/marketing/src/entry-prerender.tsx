@@ -11,7 +11,11 @@
 // was the body.
 import React from 'react';
 import { renderToString } from 'react-dom/server';
-import { App } from './App';
+import { App, SECTION_IDS } from './App';
+
+/** Re-exported so scripts/prerender.mjs can check that every tracked section
+ * actually rendered with its `id`. */
+export { SECTION_IDS };
 
 /**
  * The landing page's static markup, to be injected inside #root.

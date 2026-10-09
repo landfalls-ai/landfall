@@ -1,0 +1,12 @@
+sysadmin 2-arm CPM3 deff1 n84000 power2x=1.00
+sysadmin 2-arm CPM3 deff2 n42000 power2x=1.00
+sysadmin 2-arm CPM3 deff3 n28000 power2x=1.00
+sysadmin 2-arm CPM6 deff1 n42000 power2x=1.00
+sysadmin 2-arm CPM6 deff2 n21000 power2x=0.99
+sysadmin 2-arm CPM6 deff3 n14000 power2x=0.94
+sysadmin 2-arm CPM9 deff1 n28000 power2x=1.00
+sysadmin 2-arm CPM9 deff2 n14000 power2x=0.94
+sysadmin 2-arm CPM9 deff3 n9333 power2x=0.79
+sysadmin 2-arm CPM12 deff1 n21000 power2x=0.99
+sysadmin 2-arm CPM12 deff2 n10500 power2x=0.86
+sysadmin 2-arm CPM12 deff3 n7000 power2x=0.69

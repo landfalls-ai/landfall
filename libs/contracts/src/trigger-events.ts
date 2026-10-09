@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { TRIGGER_SOURCES } from './trigger-sources';
+import { IncidentTriggeredLinksSchema } from './dto/room-events';
+import { EntityRefSchema } from './entity';
 
 // New TimelineEvent `type` values emitted by feature 002 onto feature 001's
 // existing append-only timeline (no schema change). See
@@ -37,6 +39,14 @@ export const TRIGGER_EVENT_TYPES = {
   /** The provider reports the alert recovered. Recorded on the open room;
    * resolving the incident stays a human decision (PagerDuty precedent). */
   TRIGGER_RECOVERED: 'trigger.recovered',
+  /**
+   * 639-incident-classification: the system's auto-classification of an
+   * incident's "color" (security/infra/app), derived from the trigger's
+   * source via `TRIGGER_SOURCE_CATEGORY_MAP` (`./incident-category.ts`).
+   * Never authoritative on its own — see `category.changed` in
+   * `dto/incidents.ts` for the human decision that confirms/overrides it.
+   */
+  CATEGORY_SUGGESTED: 'category.suggested',
 } as const;
 
 /** Union of the feature-002 timeline event type strings. */
@@ -76,11 +86,10 @@ export type TriggerEventType =
 export const TriggerSourceSchema = z.enum(TRIGGER_SOURCES);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
-/** A resolved entity reference as embedded in a timeline payload. */
-export const EventEntityRefSchema = z.object({
-  kind: z.string(),
-  id: z.string(),
-});
+/** A resolved entity reference as embedded in a timeline payload. Feature
+ * 20260921-112107: the ONE platform shape (`entity.ts`); `label` and
+ * `relations` are optional so every existing `{kind, id}` payload still parses. */
+export const EventEntityRefSchema = EntityRefSchema;
 export type EventEntityRef = z.infer<typeof EventEntityRefSchema>;
 
 /**
@@ -104,7 +113,10 @@ export type ExternalTriggerRef = z.infer<typeof ExternalTriggerRefSchema>;
 export const IncidentTriggeredPayloadSchema = z.object({
   source: TriggerSourceSchema,
   title: z.string(),
-  entity: EventEntityRefSchema,
+  /** 20260921-112107: optional; a title-only trigger carries a display placeholder but no `entityKey`. */
+  entity: EventEntityRefSchema.optional(),
+  /** 20260921-112107: `entityKey(entity)` when the entity came from a real hint (indexed for the resource page). */
+  entityKey: z.string().optional(),
   rawSummary: z.string(),
   /**
    * Which credential path admitted the trigger.
@@ -132,7 +144,14 @@ export const IncidentTriggeredPayloadSchema = z.object({
   // radius, which is the same reason `opsgenie` is its own member rather than reusing `token`.
   // 20260905-104436-buzz-acp-integration (US4): 'buzz' added the same way — a distinct credential
   // (a per-organization shared secret on `POST /triggers/buzz/:slug`) with a distinct blast radius.
-  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz', 'grafana']),
+  // specs/20260825-vendor-status-watch (senior design review, M4): 'internal' — NOT
+  // 'vendor-status'. This field documents which CREDENTIAL PATH admitted the trigger; a
+  // background poller inside Landfall (the vendor-status watch) has none at all, unlike
+  // `manual`/`edge-investigation` which both stamp 'session' because a human's own session
+  // admitted them. 'internal' is reusable by any future poller-originated internal source without
+  // inventing a new member each time — `source` (already carrying 'vendor-status' via
+  // `INTERNAL_TRIGGER_SOURCES`) still answers WHERE the trigger came from.
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager', 'buzz', 'grafana', 'internal']),
   /**
    * Story #206 / task #238 — WHICH external record this incident mirrors.
    *
@@ -145,6 +164,15 @@ export const IncidentTriggeredPayloadSchema = z.object({
    * the same field.
    */
   externalRef: ExternalTriggerRefSchema.optional(),
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-026): runbook / dashboard /
+   * alert links a provider found on the alert (Alertmanager annotations,
+   * Grafana panel URLs, PagerDuty links), ≤ 10. Additive and optional, so every
+   * pre-existing `incident.triggered` payload stays valid unchanged. The runbook
+   * reader fetches `kind: 'runbook'` entries for the first run; the room header
+   * renders the rest.
+   */
+  links: IncidentTriggeredLinksSchema.optional(),
 });
 export type IncidentTriggeredPayload = z.infer<
   typeof IncidentTriggeredPayloadSchema
@@ -186,12 +214,20 @@ export const ManualTriggerSchema = z.object({
 });
 export type ManualTrigger = z.infer<typeof ManualTriggerSchema>;
 
-/** Response of every trigger ingest path, per trigger-api.yaml `TriggerResult`. */
+/** Response of every trigger ingest path, per trigger-api.yaml `TriggerResult`. That citation is
+ * a point-in-time reference to `specs/002-trigger-telemetry-sim/contracts/trigger-api.yaml` and
+ * needs no update for the `'suppressed'` member below (senior design review nit). */
 /**
  * 20260904-090804: what the ingest decided. `opened` answers 201, the rest 200.
  * `ignored` carries a `reason` and empty `incidentId`/`workspaceUrl`.
+ *
+ * `'suppressed'` (specs/20260910-222116-maintenance-suppression-windows, epic #201): an active
+ * maintenance window matched this trigger's scope and time — no incident opened, empty
+ * `incidentId`/`workspaceUrl` like `'ignored'`. Every caller of a trigger-ingest method MUST
+ * branch on this explicitly rather than assume "the call returned" means "opened" (senior design
+ * review M2 — four callers originally did not).
  */
-export type TriggerOutcome = 'opened' | 'attached' | 'recorded' | 'ignored';
+export type TriggerOutcome = 'opened' | 'attached' | 'recorded' | 'ignored' | 'suppressed';
 export type TriggerIgnoredReason = 'no-open-incident' | 'replay';
 
 export interface TriggerResult {
@@ -258,3 +294,22 @@ export const OpsgenieAlertActionPayloadSchema = z.object({
 export type OpsgenieAlertActionPayload = z.infer<
   typeof OpsgenieAlertActionPayloadSchema
 >;
+
+/**
+ * `category.suggested` payload — the system's auto-classification at open
+ * time (639-incident-classification, FR-002/FR-005).
+ *
+ * `category` is `z.string()`, NOT `IncidentCategorySchema` — deliberately
+ * mirroring `SeverityProposedPayloadSchema.severity` above: the payload
+ * carries whatever `suggestCategoryForSource` produced (always a real
+ * `IncidentCategory` member in practice, since that function only returns
+ * members of the vocabulary or `null` — and `null` means no event is
+ * appended at all, see `incident-category.ts`), but the WIRE shape stays
+ * open so a future wider vocabulary never needs a schema migration here.
+ */
+export const CategorySuggestedPayloadSchema = z.object({
+  category: z.string(),
+  /** The trigger source the suggestion was derived from (provenance). */
+  source: TriggerSourceSchema,
+});
+export type CategorySuggestedPayload = z.infer<typeof CategorySuggestedPayloadSchema>;

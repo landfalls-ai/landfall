@@ -31,6 +31,7 @@ import { CliHandoffController } from './cli-handoff.controller';
 import { CliRefreshController } from './cli-refresh.controller';
 import { CliRefreshService } from './cli-refresh.service';
 import { SessionRefreshController } from './session-refresh.controller';
+import { EdgeRefreshController } from './edge-refresh.controller';
 import { CliHandoffGrantService } from './cli-handoff-grant.service';
 import { CliHandoffSweepService } from './cli-handoff-sweep.service';
 import { SsoPolicyController } from './sso-policy.controller';
@@ -90,11 +91,17 @@ export class TenantIdpModule {
         //    Feature 114: `SessionRefreshController` joins for the identical
         //    reason again — the web SPA's own silent-refresh/revoke, delegating
         //    100% of its logic to the same `CliRefreshService` above.
+        //
+        //    20260911-153730-org-signin-dashboard: `EdgeRefreshController`
+        //    joins for the identical reason a third time — Landfall Edge's
+        //    own silent-refresh/revoke (research.md R2), delegating 100% of
+        //    its logic to the same `CliRefreshService` above.
         OrgSignInController,
         KeycloakAuthController,
         CliHandoffController,
         CliRefreshController,
         SessionRefreshController,
+        EdgeRefreshController,
         ...(enabled
           ? [TenantIdpAdminController, DomainClaimController, TenantAuthController, SsoPolicyController]
           : []),

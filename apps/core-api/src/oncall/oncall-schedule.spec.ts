@@ -61,6 +61,10 @@ function portWith(members: Partial<OnCallReadPort>): OnCallReadPort {
     readSchedules: reject('readSchedules'),
     readEscalationPolicy: reject('readEscalationPolicy'),
     defaultEscalationPolicyIds: jest.fn().mockResolvedValue(undefined),
+    // Epic #640, senior design review M2 (research.md R0): new port member;
+    // default to "no mapping" so every pre-existing test in this file (none
+    // of which name category routing) keeps compiling and passing unchanged.
+    categoryEscalationPolicyId: jest.fn().mockResolvedValue(undefined),
     ...members,
   };
 }
@@ -240,6 +244,59 @@ describe('OnCallService.resolveSchedule', () => {
     expect(res.current?.endsAt).toBe('2026-08-19T16:00:00.000Z');
     expect(res.next?.responders[0].displayName).toBe('Next Night Person');
     expect(res.next?.startsAt).toBe('2026-08-19T16:00:00.000Z');
+  });
+});
+
+describe('OnCallService.resolveSchedule appends only on change (2026-09-28)', () => {
+  const policy = [{ policyId: 'POLICY1', levels: [{ level: 1, responders: [], scheduleIds: ['SCHED1'] }] }];
+
+  it('two identical resolutions append one row; the second answers with the first row\'s seq', async () => {
+    const fake = fakeIncidents();
+    const svc = makeService(fake, {
+      readEscalationPolicy: jest.fn().mockResolvedValue(policy),
+      readSchedules: jest.fn().mockResolvedValue(SCHEDULE_RESULT),
+      defaultEscalationPolicyIds: jest.fn().mockResolvedValue(['POLICY1']),
+    });
+
+    const first = await svc.resolveSchedule(SLUG, INCIDENT);
+    const second = await svc.resolveSchedule(SLUG, INCIDENT);
+    const rows = fake.timeline.filter((e) => e.type === 'oncall.schedule.resolved');
+    expect(rows).toHaveLength(1);
+    expect(second.lookupSeq).toBe(first.lookupSeq);
+  });
+
+  it('a changed responder appends a new row', async () => {
+    const fake = fakeIncidents();
+    const readSchedules = jest
+      .fn()
+      .mockResolvedValueOnce(SCHEDULE_RESULT)
+      .mockResolvedValueOnce([
+        { ...SCHEDULE_RESULT[0], current: { ...SCHEDULE_RESULT[0].current, responders: [{ id: 'r3', name: 'Noa', role: 'primary' as const, escalationPolicyRef: '' }] } },
+      ]);
+    const svc = makeService(fake, {
+      readEscalationPolicy: jest.fn().mockResolvedValue(policy),
+      readSchedules,
+      defaultEscalationPolicyIds: jest.fn().mockResolvedValue(['POLICY1']),
+    });
+
+    await svc.resolveSchedule(SLUG, INCIDENT);
+    await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(fake.timeline.filter((e) => e.type === 'oncall.schedule.resolved')).toHaveLength(2);
+  });
+
+  it('a repeated identical failure is recorded once, a different failure again', async () => {
+    const fake = fakeIncidents();
+    const defaultEscalationPolicyIds = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('secrets backend down'))
+      .mockRejectedValueOnce(new Error('secrets backend down'))
+      .mockRejectedValueOnce(new Error('timeout'));
+    const svc = makeService(fake, { defaultEscalationPolicyIds });
+
+    await svc.resolveSchedule(SLUG, INCIDENT);
+    await svc.resolveSchedule(SLUG, INCIDENT);
+    await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(fake.timeline.filter((e) => e.type === 'oncall.schedule.resolved')).toHaveLength(2);
   });
 });
 

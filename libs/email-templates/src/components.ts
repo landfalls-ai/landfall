@@ -124,16 +124,25 @@ export function heading(
   );
 }
 
-/** Body copy (`.lf-lead` / `.lf-card-body`). Accepts pre-escaped inline HTML. */
+/**
+ * Body copy (`.lf-lead` / `.lf-card-body`). Accepts pre-escaped inline HTML.
+ *
+ * `whiteSpace` defaults to `'normal'` (today's behavior, unchanged for every
+ * existing call site). Pass `'pre-wrap'` for content whose own newlines must
+ * render as visual line breaks (e.g. a plain-text page body that is already
+ * escaped and must not be touched with a second string transform like a
+ * `\n` → `<br>` replacement — `incident-page.ts`'s use case).
+ */
 export function paragraph(
   html: string,
   {
     color = INK_MUTED,
     size = 15,
     margin = '0 0 18px',
-  }: { color?: string; size?: number; margin?: string } = {},
+    whiteSpace = 'normal',
+  }: { color?: string; size?: number; margin?: string; whiteSpace?: 'normal' | 'pre-wrap' } = {},
 ): string {
-  return `<p style="margin:${margin};font-family:${FONT_BODY};font-size:${size}px;line-height:1.6;color:${color}">${html}</p>`;
+  return `<p style="margin:${margin};font-family:${FONT_BODY};font-size:${size}px;line-height:1.6;color:${color};white-space:${whiteSpace}">${html}</p>`;
 }
 
 /** Monospace detail line (`.lf-data` — expiry, ids, timestamps). */

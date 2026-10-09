@@ -113,6 +113,46 @@ describe('T031 — landfall-edge mcp-serve', () => {
     expect(textOf(brief)).toContain('Error rate rose at 14:02 UTC');
   });
 
+  // specs/20260921-101054-war-room-chat-context (T042, contracts/brief.md):
+  // the room's pinned scope reaches every CLI agent through the same brief.
+  it('get_brief carries attachments, instructions, listening and focus when the frame has them, and says the room is scoped', async () => {
+    const attachments = [
+      { seq: 3, kind: 'source', ref: { source: 'loki' }, label: 'Loki', by: { humanActorId: 'h1', displayName: 'Ada' } },
+      { seq: 4, kind: 'window', ref: { since: '2026-09-21T10:00:00.000Z', until: '2026-09-21T11:00:00.000Z' }, label: 'the spike', by: { humanActorId: 'h1' } },
+    ];
+    const instructions = { version: 2, body: 'Check the CDN first.', componentSections: {} };
+    const focus = { focus: 'the origin rollback', by: { humanActorId: 'h1', displayName: 'Ada' } };
+    Object.assign(stub.frameExtras, { attachments, instructions, listening: false, focus });
+
+    const tools = createToolHandlers({ daemon: rpc });
+    await tools.join_war_room({ link: LINK });
+    const brief = JSON.parse(textOf(await tools.get_brief({}))) as Record<string, unknown>;
+    expect(brief['attachments']).toEqual(attachments);
+    expect(brief['instructions']).toEqual(instructions);
+    expect(brief['listening']).toBe(false);
+    expect(brief['focus']).toEqual(focus);
+    expect(brief['note']).toContain('The room has attached context; scope your reads to it unless the person says otherwise.');
+    // The advertised description names the fields before an agent reads one.
+    const server = createMcpServer({ daemon: rpc });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const mcp = new Client({ name: 'spec', version: '0' });
+    await mcp.connect(clientTransport);
+    const advertised = (await mcp.listTools()).tools.find((t) => t.name === 'get_brief');
+    for (const word of ['attachments', 'instructions', 'listening', 'focus']) expect(advertised?.description).toContain(word);
+    await mcp.close();
+    await server.close();
+  });
+
+  it('get_brief omits the four scope fields and the scoping sentence when the frame carries none', async () => {
+    const tools = createToolHandlers({ daemon: rpc });
+    await tools.join_war_room({ link: LINK });
+    const brief = JSON.parse(textOf(await tools.get_brief({}))) as Record<string, unknown>;
+    for (const key of ['attachments', 'instructions', 'listening', 'focus']) expect(brief).not.toHaveProperty(key);
+    expect(brief['note']).not.toContain('attached context');
+    expect(brief['brief']).toBeDefined();
+  });
+
   it('a second join on a bound session names the bound incident and does NOT rebind', async () => {
     const tools = createToolHandlers({ daemon: rpc });
     await tools.join_war_room({ link: LINK });

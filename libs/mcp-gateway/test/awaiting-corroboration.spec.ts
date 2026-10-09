@@ -282,7 +282,7 @@ describe('repointed at the governance projection (Main-Context Governance T029):
       claimSeq: 12,
       tally: { for: 1, against: 1, required: 2 },
       positionsSoFar: 2,
-      bar: 'needs 2 corroborations, incl. a member',
+      bar: "needs 2 votes besides the author's, incl. a member",
       confidence: 'working-theory',
       basis: 'staged-claim',
       authoredBy: 'Priya',

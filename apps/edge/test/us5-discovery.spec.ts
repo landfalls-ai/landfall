@@ -11,7 +11,7 @@
 // `embeddedContext` is false on Cursor, and steering is true on Claude and Codex
 // only. Those measurements are what this file asserts are actually reaching the
 // investigator.
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -40,6 +40,23 @@ describe('the probes re-read the environment per call (the ported seam)', () => 
     expect(isOnPath('claude')).toBe(false);
     sandbox.installBinary('claude');
     expect(isOnPath('claude')).toBe(true);
+  });
+
+  it('honours a launchd-style PATH — this is exactly what discovery used to get wrong', () => {
+    // The bug `resolveLoginShellPath` exists to fix, reproduced directly:
+    // `isOnPath` is not wrong to read `process.env.PATH` — it is wrong ONLY
+    // when that PATH is launchd's bare one instead of the user's real one.
+    const original = process.env.PATH;
+    process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+    try {
+      expect(isOnPath('claude')).toBe(false);
+      sandbox.installBinary('claude');
+      // Still false: the binary is on the SANDBOX's PATH addition, not on
+      // launchd's bare one — the exact shape of the real bug.
+      expect(isOnPath('claude')).toBe(false);
+    } finally {
+      process.env.PATH = original;
+    }
   });
 
   it('honours LANDFALL_TEST_APP_ROOT in place of /Applications', () => {
@@ -95,6 +112,7 @@ describe('the fidelity reported is the fidelity T002 MEASURED', () => {
     // is stated on every Full option unconditionally rather than only where a
     // capability is missing.
     sandbox.installBinary('claude');
+    sandbox.installBinary('npx'); // the Full tier's npx precondition (T010)
     const full = find('claude-code').tiers.find((t) => t.tier === 'full')!;
     expect(full.available).toBe(true);
     expect(full.caveats[0]).toContain("Landfall's interface rather than Claude Code's own");
@@ -151,6 +169,31 @@ describe('a tier that is unavailable says WHY', () => {
     expect(find('claude-code').tiers.find((t) => t.tier === 'minimum')!.available).toBe(true);
   });
 
+  it('the Full tier of an npx-launched adapter needs npx on PATH, and says so (T010)', () => {
+    sandbox.installBinary('claude');
+    const withoutNpx = find('claude-code').tiers.find((t) => t.tier === 'full')!;
+    expect(withoutNpx.available).toBe(false);
+    expect(withoutNpx.reason).toContain('npx');
+
+    sandbox.installBinary('npx');
+    expect(find('claude-code').tiers.find((t) => t.tier === 'full')!.available).toBe(true);
+  });
+
+  it('a build that carries the adapter needs neither Node nor npx (T083)', () => {
+    sandbox.installBinary('claude');
+    const entry = join(sandbox.resourcesRoot, 'adapters', 'node_modules', '@agentclientprotocol', 'claude-agent-acp', 'dist', 'index.js');
+    mkdirSync(join(entry, '..'), { recursive: true });
+    writeFileSync(entry, '// adapter\n');
+    const full = find('claude-code').tiers.find((t) => t.tier === 'full')!;
+    expect(full.available).toBe(true);
+    expect(full.reason).toBeUndefined();
+  });
+
+  it('a natively-launched adapter does not need npx (T010)', () => {
+    sandbox.installApp('Cursor');
+    expect(find('cursor').tiers.find((t) => t.tier === 'full')!.available).toBe(true);
+  });
+
   it('a Full-tier-only harness has no Minimum tier, and the reason names the CLI registry', () => {
     // Gemini CLI and Copilot are not in `landfall-cli`'s six-harness registry.
     // Collapsing the three tiers into one fidelity number would be wrong here.
@@ -165,6 +208,7 @@ describe('a tier that is unavailable says WHY', () => {
 describe('bestTier', () => {
   it('resolves highest-first and matches an available tier', () => {
     sandbox.installBinary('claude');
+    sandbox.installBinary('npx'); // the Full tier's npx precondition (T010)
     sandbox.installBinary('landfall');
     const claudeCode = find('claude-code');
     expect(claudeCode.bestTier).toBe('full');

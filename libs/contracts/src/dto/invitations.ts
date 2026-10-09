@@ -12,6 +12,9 @@ export type InvitationStatus = z.infer<typeof InvitationStatusSchema>;
 export const CreateInvitationSchema = z.object({
   email: z.string().email(),
   role: z.string(),
+  /** 2026-09-13: an invitation sent FROM a war room carries the incident, so
+   * the accept link lands the new member in that room, not on the overview. */
+  incidentId: z.string().uuid().optional(),
 });
 export type CreateInvitation = z.infer<typeof CreateInvitationSchema>;
 

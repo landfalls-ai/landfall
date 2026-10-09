@@ -28,7 +28,7 @@
 // unsupported event type, a replay, and a follow-up with nothing to attach to all
 // return 200. Feature 040 drew the same line for SNS, for the same reason.
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
@@ -42,6 +42,9 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { normalizePagerDutyTrigger } from './normalize';
 import { TriggersService } from './triggers.service';
 import type { TriggerOrg } from './ingest-token.guard';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { PagingLinkService } from '../comms/paging-link.service';
+import { errorMessage } from '../common/error-message';
 
 /**
  * How far back a replay is recognized.
@@ -67,7 +70,13 @@ export type PagerDutyOutcome =
   | { status: 'linked'; incidentId: string; httpStatus: 200 }
   | { status: 'appended'; incidentId: string; httpStatus: 200 }
   | { status: 'duplicate'; httpStatus: 200 }
-  | { status: 'ignored'; httpStatus: 200 };
+  | { status: 'ignored'; httpStatus: 200 }
+  // specs/20260910-222116-maintenance-suppression-windows (epic #201, M2): an active
+  // maintenance window matched this delivery's scope — no incident opened.
+  | { status: 'suppressed'; httpStatus: 200 }
+  // 195-paging-sync (M7): a `resolved` delivery caused by Landfall's own write —
+  // recognized, no new timeline event, still a 200 (PagerDuty did nothing wrong).
+  | { status: 'self-authored-echo'; incidentId: string; httpStatus: 200 };
 
 interface DecisionInput {
   replay: boolean;
@@ -84,6 +93,14 @@ export class PagerDutyWebhookService {
     private readonly triggers: TriggersService,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
+    // 195-paging-sync: self-authored-echo suppression (M7) reads the tenant's
+    // stored `writeAsUserId`; the room-link-note hook (FR-006) drafts through
+    // the comms gate. Both optional so any existing spec that constructs this
+    // service positionally (without these two) keeps compiling — a missing
+    // dependency degrades to "no suppression check"/"no room-link note drafted
+    // this delivery" rather than a hard failure of the webhook itself.
+    @Optional() private readonly integrations?: IntegrationsService,
+    @Optional() private readonly pagingLinks?: PagingLinkService,
   ) {}
 
   /** Process one verified delivery. `org` comes from the guard, already resolved. */
@@ -107,6 +124,11 @@ export class PagerDutyWebhookService {
           incidentId: decision.linkedIncidentId,
           pdIncidentId: event.data.id,
         });
+        // 195-paging-sync (FR-006): a re-delivered `Create`/re-attach is exactly
+        // the "re-triggering the link event" case the at-most-once check exists
+        // for — `draftRoomLinkNoteIfEligible` is itself idempotent (S5), so this
+        // is safe to call on every attach, not just the first.
+        await this.draftRoomLinkNoteIfEligible(org, decision.linkedIncidentId, event.data.id);
         return { status: 'linked', incidentId: decision.linkedIncidentId, httpStatus: 200 };
       }
       return this.open(org, event);
@@ -204,6 +226,15 @@ export class PagerDutyWebhookService {
     const normalized = normalizePagerDutyTrigger(event);
     const result = await this.triggers.ingestPagerDuty(normalized, org, pdExternalRef(event));
 
+    // M2 (senior design review): an earlier draft wrote `pagerduty.incident.created` and returned
+    // `status: 'created'` unconditionally, regardless of `result.outcome` — a suppressed delivery
+    // would have reported `status: 'created', incidentId: ''`. Branch first. `TriggersService.
+    // ingest()`'s own suppression gate already wrote the `trigger.suppressed` audit row.
+    if (result.outcome === 'suppressed') {
+      this.logger.debug(`PagerDuty incident ${event.data.id} suppressed by an active maintenance window`);
+      return { status: 'suppressed', httpStatus: 200 };
+    }
+
     await this.record(org, 'pagerduty.incident.created', 'allowed', {
       incidentId: result.incidentId,
       pdIncidentId: event.data.id,
@@ -214,12 +245,35 @@ export class PagerDutyWebhookService {
       `PagerDuty incident ${event.data.id} opened Landfall incident ${result.incidentId}`,
     );
 
+    await this.draftRoomLinkNoteIfEligible(org, result.incidentId, event.data.id);
+
     return {
       status: 'created',
       incidentId: result.incidentId,
       workspaceUrl: result.workspaceUrl,
       httpStatus: 201,
     };
+  }
+
+  /**
+   * FR-006 (room-link note, at most once): drafts — NEVER auto-approves, a
+   * human still approves via the normal comms route (M4 makes an auto-approve
+   * attempt here impossible even if one were tried) — a `pagerduty:note:<id>`
+   * message carrying the room URL, unless one has already been sent for this
+   * link or PD writes are not enabled for this tenant. Every failure here is
+   * swallowed and logged: a room-link-note drafting problem must never turn an
+   * authentic, successfully-processed PD delivery into a 503 that makes PD
+   * retry a webhook whose actual job (opening/attaching the room) already
+   * succeeded.
+   */
+  private async draftRoomLinkNoteIfEligible(org: TriggerOrg, incidentId: string, pdIncidentId: string): Promise<void> {
+    if (!this.integrations || !this.pagingLinks) return;
+    try {
+      const status = await this.integrations.getPagingWriteStatus(org.slug);
+      await this.pagingLinks.draftRoomLinkNoteIfEligible(org.slug, incidentId, 'pagerduty', pdIncidentId, this.workspaceUrl(org.slug, incidentId), status.pagerDuty.writeEnabled);
+    } catch (error) {
+      this.logger.warn(`pagerduty room-link note draft skipped — org=${org.slug} incident=${incidentId}: ${(error as Error).message}`);
+    }
   }
 
   /** Append `pagerduty.escalated` / `pagerduty.resolved` to the linked room. */
@@ -232,6 +286,23 @@ export class PagerDutyWebhookService {
       event.eventType === PD_EVENT_TYPES.ESCALATED
         ? PAGERDUTY_EVENT_TYPES.ESCALATED
         : PAGERDUTY_EVENT_TYPES.RESOLVED;
+
+    // 195-paging-sync (senior design review finding M7): the ONLY PD event type
+    // this feature can produce a self-authored echo of — `PD_EVENT_TYPES` never
+    // dispatches an ack here (`unsupported_event_type`, dropped before this
+    // method), and "create" is out of scope for v1 (M2/M3) — is a `resolved`
+    // caused by Landfall's own `pagerduty:resolve:<id>` write. Compared by ID,
+    // never by email: PD's real `event.agent` is a `user_reference` (id + type),
+    // it carries no email at all.
+    if (type === PAGERDUTY_EVENT_TYPES.RESOLVED && (await this.isSelfAuthoredResolve(org, event))) {
+      await this.record(org, 'pagerduty.event.ignored', 'allowed', {
+        reason: 'self_authored_echo',
+        pdEventType: event.eventType,
+        pdIncidentId: event.data.id,
+        incidentId,
+      });
+      return { status: 'self-authored-echo', incidentId, httpStatus: 200 };
+    }
 
     await this.appendAtNextSeq(org, incidentId, type, {
       externalRef: { ...pdExternalRef(event) },
@@ -252,6 +323,26 @@ export class PagerDutyWebhookService {
     // append `status.changed`. PagerDuty resolving its own incident is a fact
     // about PagerDuty; closing the war room is a human's decision (Principle V).
     return { status: 'appended', incidentId, httpStatus: 200 };
+  }
+
+  /**
+   * M7: is this `resolved` delivery caused by Landfall's own
+   * `pagerduty:resolve:<id>` write? Compares `event.agent.id` (PD's real
+   * `user_reference`) against the tenant's stored `writeAsUserId` (resolved
+   * once, at write-enable time, from `writeAsEmail` via the read-only
+   * `GET /users` endpoint — see `IntegrationsService.setPagingWriteEnabled`).
+   * `false` whenever PD sends no `agent` at all, the tenant has no
+   * `writeAsUserId` on file (writes were never enabled), or the ids differ — a
+   * genuine human resolving directly in PagerDuty is never suppressed.
+   */
+  private async isSelfAuthoredResolve(org: TriggerOrg, event: PdWebhookEvent): Promise<boolean> {
+    if (!event.agent?.id || !this.integrations) return false;
+    try {
+      const writeAsUserId = await this.integrations.getPagerDutyWriteAsUserId(org.slug);
+      return Boolean(writeAsUserId) && writeAsUserId === event.agent.id;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -328,7 +419,7 @@ export class PagerDutyWebhookService {
       // An audit failure must never turn a processed delivery into a 500 that
       // makes PagerDuty retry a delivery we already acted on.
       this.logger.warn(
-        `failed to audit ${action}: ${error instanceof Error ? error.message : String(error)}`,
+        `failed to audit ${action}: ${errorMessage(error)}`,
       );
     }
   }

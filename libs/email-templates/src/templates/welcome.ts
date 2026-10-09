@@ -1,5 +1,5 @@
 /**
- * "Your organization is ready" — day 0.
+ * "Your organization is ready", day 0.
  *
  * Sent once, when an organization is created, to the person who created it.
  *
@@ -12,6 +12,17 @@
  *
  * Three steps, one line each. Anything longer competes with the product itself
  * for the reader's first ten minutes, and loses.
+ *
+ * 2026-10-06 (landing review, conversion-m02 and conversion-05): the closing
+ * line used to say no agent could change infrastructure "without a human
+ * approving it first", which implies one can once someone approves. Landfall
+ * never changes infrastructure and never runs a fix (constitution v2.0.0,
+ * suggest only), so it now says that. The guided demo is called what it is,
+ * a simulated outage on the hosted sandbox (`DemoSeedService` seeds the
+ * synthetic cloudfront-5xx incident). And because the demo's investigation
+ * starts only once a coding agent is connected, and somebody who signed up
+ * on a phone cannot do that there, the email says to open the link on a
+ * laptop.
  */
 
 import {
@@ -28,6 +39,14 @@ import { escapeHtml } from '../components';
 import { renderEmail } from '../layout';
 import { renderText, type RenderedEmail } from '../rendered-email';
 import { FONT_DISPLAY, FONT_MONO, INK, INK_MUTED, SIGNAL } from '../tokens';
+
+/** The step the guided demo cannot pass on a phone, and what to do about it. */
+export const WELCOME_LAPTOP_LINE =
+  'Connecting your coding agent takes a laptop. Open this link there to finish.';
+
+/** Suggest only, in one sentence, after the cost line. */
+export const WELCOME_SUGGEST_ONLY_LINE =
+  'Landfall never changes your infrastructure and never runs a fix: agents suggest one, and a person applies it in their own tools.';
 
 export interface WelcomeInput {
   /** Link into the new organization's dashboard. */
@@ -58,12 +77,12 @@ export function welcomeEmail(input: WelcomeInput): RenderedEmail {
     step(
       1,
       'Run the guided demo',
-      'A real incident in a real sandbox. Two minutes, and nothing in it can touch your systems.',
+      'A simulated outage on a hosted sandbox. Nothing in it can touch your systems.',
     ) +
     step(
       2,
       'Connect a signal source',
-      'CloudWatch, Datadog, or whatever you already run. The agent can only investigate what it can see.',
+      'CloudWatch, Datadog, or another source you already run. The agent can only investigate what it can see.',
     ) +
     step(
       3,
@@ -82,13 +101,14 @@ export function welcomeEmail(input: WelcomeInput): RenderedEmail {
     card(steps) +
     spacer(20) +
     button('Open your dashboard', input.dashboardUrl) +
+    paragraph(escapeHtml(WELCOME_LAPTOP_LINE), { size: 13, color: INK_MUTED, margin: '14px 0 0' }) +
     linkFallback(input.dashboardUrl) +
     spacer(18) +
-    paragraph(
-      'Nothing here needs a credit card, and no agent can change anything in your infrastructure without a human ' +
-        'approving it first.',
-      { size: 13, color: INK_MUTED, margin: '0' },
-    );
+    paragraph(escapeHtml(`Nothing here needs a credit card. ${WELCOME_SUGGEST_ONLY_LINE}`), {
+      size: 13,
+      color: INK_MUTED,
+      margin: '0',
+    });
 
   const subject = named
     ? `${organizationName} is ready. Here's the 2-minute version.`
@@ -104,8 +124,8 @@ export function welcomeEmail(input: WelcomeInput): RenderedEmail {
         eyebrow: 'Welcome aboard',
         heading: named ? `${organizationName} has a crew now.` : 'You have a crew now.',
         lead:
-          'Landfall is where your team runs incidents together — humans and AI agents in one room, on one live ' +
-          'context, from the first alert to the all-clear.',
+          'Landfall is the one war room where your whole crew works from the same live context, from the first ' +
+          'alert to the all-clear.',
       },
       body,
       footerNote: 'You received this because you created this organization on Landfall.',
@@ -116,15 +136,21 @@ export function welcomeEmail(input: WelcomeInput): RenderedEmail {
         'Three things turn an empty workspace into one that can actually run an',
         'incident. They unblock each other in this order:',
         '',
-        '  01. Run the guided demo — a real incident in a real sandbox. Two',
-        '      minutes, and nothing in it can touch your systems.',
-        '  02. Connect a signal source — CloudWatch, Datadog, or whatever you',
-        '      already run. The agent can only investigate what it can see.',
-        '  03. Invite one teammate — a war room with one person in it is a text',
+        '  01. Run the guided demo. A simulated outage on a hosted sandbox.',
+        '      Nothing in it can touch your systems.',
+        '  02. Connect a signal source. CloudWatch, Datadog, or another source',
+        '      you already run. The agent can only investigate what it can see.',
+        '  03. Invite one teammate. A war room with one person in it is a text',
         '      editor. Bring whoever you would page first.',
         '',
-        'No credit card, and no agent changes anything in your infrastructure',
-        'without a human approving it first.',
+        'Nothing here needs a credit card. Landfall never changes your',
+        'infrastructure and never runs a fix: agents suggest one, and a person',
+        'applies it in their own tools.',
+        '',
+        // Directly above the URL block `renderText` prints next, so "this
+        // link" is the line that follows.
+        'Connecting your coding agent takes a laptop. Open this link there to',
+        'finish.',
       ],
       url: input.dashboardUrl,
       urlLabel: 'Open your dashboard',

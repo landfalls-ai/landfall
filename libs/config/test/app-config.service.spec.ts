@@ -41,3 +41,157 @@ describe('AppConfigService.githubApp — real bug, 2026-08-21', () => {
     expect(config.githubApp.enabled).toBe(true);
   });
 });
+
+// specs/106-url-ssrf-boundary (epic #331): the integrations-boundary escape
+// hatch, mirroring `tenantIdp.allowInsecureHttp`'s own clamp-in-production
+// test exactly — there is exactly one place this can be got wrong (the
+// config service, not any call site), so it is the one place tested.
+describe('AppConfigService.integrations.allowInsecureUrls — clamped in production', () => {
+  it('is true in a non-production env when the env var requests it', () => {
+    const config = makeConfig({ NODE_ENV: 'development', INTEGRATIONS_ALLOW_INSECURE_URL: 'true' });
+    expect(config.integrations.allowInsecureUrls).toBe(true);
+  });
+
+  it('defaults to false in a non-production env when the env var is unset', () => {
+    const config = makeConfig({ NODE_ENV: 'development' });
+    expect(config.integrations.allowInsecureUrls).toBe(false);
+  });
+
+  it('is FORCED false in production even when the env var requests it', () => {
+    const config = makeConfig({ NODE_ENV: 'production', INTEGRATIONS_ALLOW_INSECURE_URL: 'true' });
+    expect(config.integrations.allowInsecureUrls).toBe(false);
+  });
+});
+
+describe('AppConfigService.integrationsPrivateHttp — deployment gate for the plain-http opt-in', () => {
+  it('is empty by default, which refuses the opt-in for every organization', () => {
+    expect(makeConfig({ NODE_ENV: 'production' }).integrationsPrivateHttp).toEqual({ orgIds: [], cidrs: [] });
+  });
+
+  it('splits and trims both comma-separated lists, and is honoured in production', () => {
+    const config = makeConfig({
+      NODE_ENV: 'production',
+      INTEGRATIONS_PRIVATE_HTTP_ORG_IDS: ' 11111111-1111-4111-8111-111111111111 , ,22222222-2222-4222-8222-222222222222',
+      INTEGRATIONS_PRIVATE_HTTP_CIDRS: '10.0.1.60/32, fd00::/8',
+    });
+    expect(config.integrationsPrivateHttp).toEqual({
+      orgIds: ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
+      cidrs: ['10.0.1.60/32', 'fd00::/8'],
+    });
+  });
+});
+
+// specs/20260921-101054-war-room-chat-context (T033, FR-021, research R7).
+describe('AppConfigService.chatReaction — addressing policy (20260921-101054)', () => {
+  it('alwaysReply is opt-in: only the literal "true" enables answer-everything', () => {
+    expect(makeConfig({ CHAT_REACTION_ALWAYS_REPLY: 'false' }).chatReaction.alwaysReply).toBe(false);
+    expect(makeConfig({ CHAT_REACTION_ALWAYS_REPLY: 'true' }).chatReaction.alwaysReply).toBe(true);
+    expect(makeConfig({}).chatReaction.alwaysReply).toBe(false);
+  });
+
+  it('questionGraceMs passes the parsed schema value through, falling back to 20000 on a missing value', () => {
+    expect(makeConfig({ CHAT_REACTION_QUESTION_GRACE_MS: 5000 }).chatReaction.questionGraceMs).toBe(5000);
+    expect(makeConfig({ CHAT_REACTION_QUESTION_GRACE_MS: 0 }).chatReaction.questionGraceMs).toBe(0);
+    expect(makeConfig({}).chatReaction.questionGraceMs).toBe(20_000);
+  });
+});
+
+// specs/20261002-second-brain-learning-cycle (FR-027).
+describe('AppConfigService.orgLearning: the learning pass (20261002)', () => {
+  it('is on, with the model, by default: only the literal "false" turns either off', () => {
+    expect(makeConfig({}).orgLearning).toEqual({ enabled: true, useModel: true, modelTimeoutMs: 120_000, mergeDistance: 0.25 });
+    expect(makeConfig({ ORG_LEARNING_ENABLED: 'true', ORG_LEARNING_USE_MODEL: 'true' }).orgLearning).toMatchObject({ enabled: true, useModel: true });
+    expect(makeConfig({ ORG_LEARNING_ENABLED: 'false' }).orgLearning).toMatchObject({ enabled: false, useModel: true });
+    expect(makeConfig({ ORG_LEARNING_USE_MODEL: 'false' }).orgLearning).toMatchObject({ enabled: true, useModel: false });
+  });
+
+  it('modelTimeoutMs passes the parsed schema value through, falling back to 120000 on a missing value', () => {
+    expect(makeConfig({ ORG_LEARNING_MODEL_TIMEOUT_MS: 30_000 }).orgLearning.modelTimeoutMs).toBe(30_000);
+    expect(makeConfig({}).orgLearning.modelTimeoutMs).toBe(120_000);
+  });
+
+  it('mergeDistance passes the parsed schema value through, falling back to 0.25 on a missing or impossible value', () => {
+    expect(makeConfig({ ORG_LEARNING_MERGE_DISTANCE: 0.1 }).orgLearning.mergeDistance).toBe(0.1);
+    expect(makeConfig({}).orgLearning.mergeDistance).toBe(0.25);
+    expect(makeConfig({ ORG_LEARNING_MERGE_DISTANCE: 7 }).orgLearning.mergeDistance).toBe(0.25);
+  });
+});
+
+describe('AppConfigService.authSessionSecret', () => {
+  const DEFAULT = 'dev-only-session-secret-change-me';
+
+  it('returns the development default outside production', () => {
+    expect(makeConfig({ NODE_ENV: 'development', AUTH_SESSION_SECRET: DEFAULT }).authSessionSecret).toBe(DEFAULT);
+  });
+
+  it('refuses the development default or an empty key in production', () => {
+    expect(() => makeConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: DEFAULT }).authSessionSecret).toThrow(
+      /AUTH_SESSION_SECRET/,
+    );
+    expect(() => makeConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: '' }).authSessionSecret).toThrow(
+      /AUTH_SESSION_SECRET/,
+    );
+  });
+
+  it('returns a real key in production', () => {
+    const secret = 'k'.repeat(64);
+    expect(makeConfig({ NODE_ENV: 'production', AUTH_SESSION_SECRET: secret }).authSessionSecret).toBe(secret);
+  });
+});
+
+describe('AppConfigService.voiceProviders.media.apiUrl — Egress bypasses the proxy path (2026-09-27)', () => {
+  it('uses LIVEKIT_API_URL when set, leaving the browser-facing LIVEKIT_URL alone', () => {
+    const media = makeConfig({
+      LIVEKIT_URL: 'wss://api-dev.landfalls.ai/rtc',
+      LIVEKIT_API_URL: 'http://livekit:7880',
+    }).voiceProviders.media;
+    expect(media.url).toBe('wss://api-dev.landfalls.ai/rtc');
+    expect(media.apiUrl).toBe('http://livekit:7880');
+  });
+
+  it('falls back to LIVEKIT_URL, which is right when that URL has no path', () => {
+    const media = makeConfig({ LIVEKIT_URL: 'ws://localhost:7880' }).voiceProviders.media;
+    expect(media.apiUrl).toBe('ws://localhost:7880');
+  });
+});
+
+// specs/20261002-124029-practice-rooms (Demo sandbox): the one switch that decides
+// whether the feature exists for an organization.
+describe('AppConfigService Demo sandbox switch (PRACTICE_ENABLED)', () => {
+  it('is off by default, for a blank value and for the literal off', () => {
+    for (const value of [undefined, '', '  ', 'off', ' OFF ']) {
+      const config = makeConfig({ PRACTICE_ENABLED: value as string });
+      expect(config.practiceEnabledFor('acme')).toBe(false);
+      expect(config.practiceEnabledAnywhere).toBe(false);
+    }
+  });
+
+  it('all turns it on for every organization', () => {
+    const config = makeConfig({ PRACTICE_ENABLED: 'all' });
+    expect(config.practiceEnabledFor('acme')).toBe(true);
+    expect(config.practiceEnabledFor('landfall')).toBe(true);
+    expect(config.practiceEnabledAnywhere).toBe(true);
+  });
+
+  it('a list turns it on for the named organizations only, matched exactly', () => {
+    const config = makeConfig({ PRACTICE_ENABLED: 'landfall, Acme ,' });
+    expect(config.practiceEnabledFor('landfall')).toBe(true);
+    expect(config.practiceEnabledFor('acme')).toBe(true);
+    expect(config.practiceEnabledFor('ACME')).toBe(true);
+    expect(config.practiceEnabledFor('acme-two')).toBe(false);
+    expect(config.practiceEnabledFor('land')).toBe(false);
+    expect(config.practiceEnabledFor('')).toBe(false);
+    expect(config.practiceEnabledAnywhere).toBe(true);
+  });
+
+  it('the engine endpoint falls back to the public sandbox address', () => {
+    expect(makeConfig({ DEMO_AWS_ENDPOINT_URL: 'https://sandbox.example' }).practiceEngineEndpoint).toBe('https://sandbox.example');
+    expect(makeConfig({ DEMO_AWS_ENDPOINT_URL: 'https://sandbox.example', PRACTICE_ENGINE_ENDPOINT_URL: '  ' }).practiceEngineEndpoint).toBe('https://sandbox.example');
+    expect(makeConfig({ DEMO_AWS_ENDPOINT_URL: 'https://sandbox.example', PRACTICE_ENGINE_ENDPOINT_URL: 'http://localstack:4566' }).practiceEngineEndpoint).toBe('http://localstack:4566');
+  });
+
+  it('the cap defaults to one run at a time', () => {
+    expect(makeConfig({}).practiceMaxConcurrent).toBe(1);
+    expect(makeConfig({ PRACTICE_MAX_CONCURRENT: 3 }).practiceMaxConcurrent).toBe(3);
+  });
+});

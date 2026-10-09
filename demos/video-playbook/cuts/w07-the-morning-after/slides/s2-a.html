@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../../kit/slidekit.css"><style>
+.col{position:absolute;left:120px;top:120px;width:620px}
+.illl{display:inline-block;font-family:var(--font-display);font-size:20px;letter-spacing:.14em;text-transform:uppercase;
+      padding:8px 14px;border:2px solid currentColor;border-radius:6px;color:var(--watch)}
+.ty{margin-top:34px;font-size:26px;color:var(--muted-dark)}
+.qq{margin-top:12px;font-size:46px;line-height:1.18;font-weight:700;color:#fff;text-wrap:balance}
+.nt{position:absolute;left:120px;top:640px;width:600px;font-size:25px;line-height:1.45;color:var(--muted-dark)}
+.nt .nw{white-space:nowrap}
+.pan{position:absolute;left:820px;top:60px;width:1022px;height:920px;overflow:hidden;border-radius:44px;
+      border:2px solid #1c3a86;background:#07122f;box-shadow:0 30px 90px rgba(0,0,0,.45)}
+.scr{transform-origin:0 0}
+
+.scr{width:393px;background:#07122f;color:#e8efff;font-family:'IBM Plex Sans',-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+.scr .top{height:54px}
+.scr .bar{height:44px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;border-bottom:1px solid #1c3a86}
+.scr .chat{padding:18px 18px 40px}
+.scr .q{margin-left:auto;max-width:300px;background:#0f62fe;color:#fff;border-radius:18px;padding:10px 14px;font-size:15px;line-height:1.4;width:fit-content}
+.scr .a{margin-top:18px;font-size:15px;line-height:1.45}
+.scr .a p{margin:0 0 10px}
+.scr .a h3{font-size:16px;margin:16px 0 6px;color:#fff}
+.scr .a ul{margin:0 0 10px;padding-left:20px}
+.scr .a li{margin:0 0 7px}
+.scr .a b{color:#fff;font-weight:600}
+.scr .a code{font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace;font-size:13px;background:rgba(166,200,255,.14);color:#d0e2ff;border-radius:4px;padding:1px 4px}
+
+</style><body class="dark"><div class="col"><div class="illl">Illustration</div><div class="ty">Typed into Claude</div><div class="qq">How did Landfall&nbsp;166 end?</div></div><div class="nt">Answer text is Claude's real reply through the <span class="nw">read-only</span> Landfall connector, 29 Sep 2026. The phone screen is drawn for this video.</div><div class="pan"><div class="scr" style="transform:scale(2.6) translateY(-169.00px)"><div class="top"></div><div class="bar">Assistant</div><div class="chat"><div class="q" id="q">How did Landfall 166 end?</div><div class="a"><p id="b1">Landfall 166 (sev2, "Checkout 5xx through CloudFront E123ABC, eu-west-1 worst") is <b>resolved</b>. It started 2026-09-29 at 09:43Z, and the last update was at 12:16Z.</p>
+<p id="b2"><b>How it recovered.</b> This comes from a war-room finding posted by jhonny:</p>
+<ul>
+<li id="b3">The fix changed <code>DB_POOL_MAX</code> in the web-edge production config from <b>0 back to 20</b>. At 10:07:45Z the deploy system picked up the change and restarted the four crash-looping v2.3.1 origins (origin-1 to -4) one at a time, each waiting for a health check. It logged "recovery complete: healthy targets 6/6" at 10:10:45Z.</li>
+<li id="b4">Healthy hosts went from 2 to 6 of 6 by 10:11. No pool errors appeared after 10:07:37Z.</li>
+<li id="b5">The CloudFront 5xx rate was under 0.5% in every region by 10:11. eu-west-1 was the last to recover: 9.97% at 10:09, 1.98% at 10:10, then 0.19% at 10:11.</li>
+</ul>
+<p id="b6"><b>What was still open when that finding was posted:</b></p>
+<ul>
+<li id="b7">Landfall lists <b>no confirmed hypothesis</b> and marks the suggested fix as still open. The recovery followed the config fix, but no root cause has been formally confirmed.</li>
+<li id="b8">That finding covered only about 2 minutes of recovery. Since then, the incident has been marked resolved but no newer findings have been posted.</li>
+<li id="b9">The v2.3.1 rollout stayed <b>paused at 4 of 6 hosts</b>. origin-5 and origin-6 are still on v2.3.0 and were running at 19 of 20 pool connections under load before the recovery.</li>
+<li id="b10">The canary gate needs follow-up. At 09:28:35Z it passed on global 5xx (2.9%) even though eu-west-1, the canary region, was at about 12%. The runbook says the rollout should stay paused until the gate is checked.</li>
+</ul>
+<p id="b11">I couldn't get the manager brief because Landfall returned a redaction error, so I don't have the ready-to-forward stakeholder paragraph. The details above come from the investigation summary.</p></div></div></div></div></body>

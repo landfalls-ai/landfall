@@ -19,6 +19,48 @@
         "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/index.ts"
       }
     },
+    "collab-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/collab/index.ts"
+      }
+    },
+    "terminal-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/terminal/index.ts"
+      }
+    },
+    "terminal-harness-probe": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/terminal/probe-direct-hooks.ts"
+      }
+    },
+    "pair-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/terminal/pair.ts"
+      }
+    },
+    "voice-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/voice/index.ts"
+      }
+    },
+    "voice-churn-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/voice/churn.ts"
+      }
+    },
+    "voice-sustained-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/voice/sustained.ts"
+      }
+    },
     "test:local-harness": {
       "executor": "nx:run-commands",
       "options": {

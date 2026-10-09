@@ -29,12 +29,14 @@ import {
 import {
   alertmanagerSeverity,
   coralogixSeverity,
+  cortexXdrSeverity,
   githubSeverity,
   parsePdWebhookEnvelope,
   sentrySeverity,
   type NormalizedTrigger,
   type TriggerProvider,
 } from '@landfall/triggers';
+import { isDatadogWebhook } from './datadog.provider';
 import {
   normalizeAlertmanager,
   normalizeAutomated,
@@ -215,6 +217,24 @@ const grafanaBody = () => ({
   message: '**Firing**\n\nValue: p99=2.4s',
 });
 
+/** A Cortex XDR incident-notification webhook body (641-cortex-xdr-integration).
+ * Deliberately carries a `tags` array too — the exact field shape that would
+ * misdetect as Datadog on the shared ingest-token surface (M4) were Cortex
+ * XDR ever field-sniffed against it; it never is, because it authenticates
+ * via its own `hmac-sha256` mode (M5). */
+const cortexXdrIncident = () => ({
+  incident_id: '7',
+  creation_time: 1700000000000,
+  modification_time: 1700000100000,
+  severity: 'high',
+  status: 'new',
+  description: 'Suspicious PowerShell execution',
+  alert_count: 3,
+  alert_sources: ['XDR Agent'],
+  tags: ['env:prod'],
+  xdr_url: 'https://xdr.example.com/incident-view/7',
+});
+
 /** `sev-n` from the canonical `SEV-n` the pure lib mappers speak. */
 const timeline = (mapped: { severity: string; basis: string }) => ({
   severity: mapped.severity.toLowerCase().replace('-', ''),
@@ -304,8 +324,39 @@ describe('detection on the shared ingest-token surface — order unchanged', () 
     expect(registry.detect(alertmanagerBatch(), { mode: 'ingest-token' })).toBeUndefined();
     expect(registry.detect(opsgenieDelivery(), { mode: 'ingest-token' })).toBeUndefined();
     expect(registry.detect(pagerdutyEnvelope(), { mode: 'ingest-token' })).toBeUndefined();
+    // 641-cortex-xdr-integration (M4/M5): cortex-xdr's OWN provider is never
+    // among the ingest-token-mode candidates (it is hmac-sha256) — see the
+    // dedicated M4/M5 test below for what a cortex-xdr-shaped body actually
+    // does on this surface, which is more subtle than "never matches
+    // anything" (Datadog's own pre-existing loose detector still claims it).
+    expect(registry.detect(cortexXdrIncident(), { mode: 'ingest-token' })?.id).not.toBe('cortex-xdr');
     expect(() => normalizeAutomated({ hello: 'world' })).toThrow(UnprocessableEntityException);
     expect(() => normalizeAutomated(buzzDelivery())).toThrow(UnprocessableEntityException);
+  });
+
+  it("M4 collision (senior review, resolved structurally by M5, not by fixing Datadog's own detector): a Cortex XDR body still satisfies isDatadogWebhook's loose `tags` check on the ingest-token surface — the fix is that a GENUINE Cortex XDR delivery never reaches that surface at all", () => {
+    // The collision the review found: isDatadogWebhook matches ANY body
+    // carrying a `tags` array, and Cortex XDR incidents carry one too. This
+    // is still true after M5 — fixing it was never the point, and doing so
+    // would only be a hand-fix for THIS one collision (the review's own
+    // rejected alternative), leaving the shared surface's field-sniffing
+    // fragility latent for the next provider.
+    expect(isDatadogWebhook(cortexXdrIncident())).toBe(true);
+    expect(registry.detect(cortexXdrIncident(), { mode: 'ingest-token' })?.id).toBe('datadog');
+    // What M5 actually guarantees: cortex-xdr's own auth mode is hmac-sha256,
+    // so a GENUINE Cortex XDR delivery — signed with X-XDR-HMAC-SHA256, sent
+    // to its own /triggers/cortex-xdr/:slug route — never carries a bearer
+    // ingest token and never reaches this ingest-token detect() call in the
+    // first place (`verifyIngestToken` 401s it before any body shape is
+    // inspected). The scenario above (a cortex-xdr-shaped body arriving on
+    // the shared ingest-token surface with a VALID bearer token for some
+    // org) is not a real delivery path — it would require an attacker or a
+    // misconfiguration to already hold a valid ingest token, at which point
+    // Datadog's own loose detector is the pre-existing, orthogonal behavior
+    // this feature neither introduces nor is responsible for fixing.
+    expect(registry.require('cortex-xdr').auth.mode).toBe('hmac-sha256');
+    // A genuine Datadog delivery is completely unaffected either way.
+    expect(registry.detect(datadogWebhook(), { mode: 'ingest-token' })?.id).toBe('datadog');
   });
 
   it('recognizes every provider body without a URL, and tells Grafana from Alertmanager', () => {
@@ -329,6 +380,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.externalRef?.id).toBe('cloudwatch:arn:aws:cloudwatch:eu-west-1:123456789012:alarm:core-api-db-cpu-high');
     expect(resolveTrigger(normalizeAutomated(cloudwatchAlarm()))).toEqual({
       entity: r.entity,
+      entityDerived: 'title',
       proposedSeverity: 'sev3',
       severityBasis: 'cloudwatch state=ALARM',
     });
@@ -379,6 +431,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.occurredAt).toBe(new Date(1566248777.677 * 1000).toISOString());
     expect(resolveTrigger(normalizeAutomated(sentryBody()))).toEqual({
       entity: r.entity,
+      entityDerived: 'title',
       proposedSeverity: r.severity.severity,
       severityBasis: r.severity.basis,
     });
@@ -396,7 +449,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.severity.severity).toBe('sev2');
     expect(r.severity.basis).toContain('pagerduty');
     expect(r.normalized.rawSummary).toContain('Checkout on-call');
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: r.severity.basis });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev2', severityBasis: r.severity.basis });
     // Urgency fallback, exactly as the old arm did it.
     const low = { event: { ...pagerdutyEnvelope().event, data: { ...pagerdutyEnvelope().event.data, priority: null, urgency: 'low' } } };
     expect(replay(p, low).severity).toEqual({ severity: 'sev4', basis: expect.stringContaining('urgency=low') });
@@ -415,7 +468,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.title).toBe('CloudFront 5xx rate above threshold');
     expect(r.entity).toEqual({ kind: 'service', id: 'checkout' });
     expect(r.severity).toEqual({ severity: 'sev1', basis: 'opsgenie priority=SEV-1' });
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: 'opsgenie priority=SEV-1' });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'opsgenie priority=SEV-1' });
     expect(replay(p, { ...opsgenieDelivery(), alert: { ...opsgenieDelivery().alert, priority: 'P4' } }).severity).toEqual({
       severity: 'sev3',
       basis: 'opsgenie priority=SEV-3',
@@ -432,6 +485,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(mapped.severity.basis).toMatch(/^github /);
     expect(resolveTrigger(mapped.normalized)).toEqual({
       entity: mapped.entity,
+      entityDerived: 'hint',
       proposedSeverity: 'sev1',
       severityBasis: mapped.severity.basis,
     });
@@ -455,7 +509,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.entity).toEqual({ kind: 'service', id: 'otel-collector' });
     expect(r.severity).toEqual(timeline(alertmanagerSeverity('critical')));
     expect(r.severity.severity).toBe('sev1');
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: r.severity.basis });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: r.severity.basis });
     // The registry path additionally carries the identities the dedicated controller builds itself.
     expect(r.normalized.externalRef).toEqual({
       system: 'alertmanager',
@@ -475,7 +529,7 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.title).toBe('Buzz: checkout is DOWN for EU customers since 09:41, 5xx from the edge');
     expect(r.entity).toEqual({ kind: 'unknown', id: r.title });
     expect(r.severity).toEqual({ severity: 'sev2', basis: 'buzz keyword=down' });
-    expect(resolveTrigger(old)).toEqual({ entity: r.entity, proposedSeverity: 'sev2', severityBasis: 'buzz keyword=down' });
+    expect(resolveTrigger(old)).toEqual({ entity: r.entity, entityDerived: 'title', proposedSeverity: 'sev2', severityBasis: 'buzz keyword=down' });
     expect(replay(p, { ...buzzDelivery(), text: 'can someone look at the dashboard?' }).severity).toEqual({
       severity: 'sev3',
       basis: 'buzz default',
@@ -493,13 +547,58 @@ describe('every fixture replays through the registry to the same title, entity a
     expect(r.normalized.deliveryIdSource).toBe('derived');
     expect(r.normalized.kind).toBe('trigger');
     expect(r.normalized.occurredAt).toBe('2026-09-07T09:41:00.000Z');
-    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, proposedSeverity: 'sev1', severityBasis: 'grafana severity=critical' });
+    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'grafana severity=critical' });
     // The same table libs/triggers' preview mapper uses: warn* → sev2, anything else → sev3; resolved → recovery.
     const warn = replay(p, { ...grafanaBody(), commonLabels: { alertname: 'HighP99Latency', severity: 'warning' }, status: 'resolved' });
     expect(warn.severity).toEqual({ severity: 'sev2', basis: 'grafana severity=warning' });
     expect(warn.normalized.kind).toBe('recovery');
     expect(replay(p, { ...grafanaBody(), commonLabels: {}, alerts: [] }).severity).toEqual({ severity: 'sev3', basis: 'grafana severity=unknown' });
     expect(p.auth).toEqual({ mode: 'shared-header', secretRef: 'organization.triggerIngestTokenHash', header: 'x-landfall-grafana-secret' });
+  });
+
+  it('cortex-xdr (641-cortex-xdr-integration): alert source hint, high -> sev2, xdr_url is the click-through, hmac-sha256 auth', () => {
+    const p = registry.require('cortex-xdr');
+    expect(p.auth).toEqual({
+      mode: 'hmac-sha256',
+      secretRef: 'integration:cortex-xdr.webhookSecret',
+      signatureHeader: 'x-xdr-hmac-sha256',
+      scheme: 'cortex-xdr-sha256',
+      tenantFrom: 'url-slug',
+    });
+    const r = replay(p, cortexXdrIncident());
+    expect(r.title).toBe('Cortex XDR incident 7');
+    expect(r.normalized.entityHints).toEqual(['XDR Agent']);
+    expect(r.entity).toEqual({ kind: 'unknown', id: 'Cortex XDR incident 7' });
+    expect(r.severity).toEqual(timeline(cortexXdrSeverity('high')));
+    expect(r.severity.severity).toBe('sev2');
+    expect(r.severity.basis).toMatch(/^cortex-xdr /);
+    expect(r.normalized.occurredAt).toBe(new Date(1700000000000).toISOString());
+    expect(r.normalized.rawSummary).toBe('Suspicious PowerShell execution');
+    expect(r.normalized.externalRef).toMatchObject({
+      system: 'cortex-xdr',
+      id: 'cortex-xdr:incident:7',
+      url: 'https://xdr.example.com/incident-view/7',
+    });
+    expect(r.normalized.deliveryIdSource).toBe('derived');
+    expect(r.normalized.kind).toBe('trigger');
+    // 20260921-112107: the alert-source hint does not parse, so the entity is the
+    // title placeholder — display only, and never an `entityKey` on the record.
+    expect(resolveTrigger(r.normalized)).toEqual({ entity: r.entity, entityDerived: 'title', proposedSeverity: 'sev2', severityBasis: r.severity.basis });
+
+    // A repeat delivery for the SAME incident_id attaches to the same
+    // identity (FR-010) even though its content-hash deliveryId differs
+    // (S5: deliveryId is a per-delivery nonce, not a stable replay key).
+    const repeat = replay(p, { ...cortexXdrIncident(), status: 'in_progress', modification_time: 1700000200000 });
+    expect(repeat.normalized.externalRef?.id).toBe(r.normalized.externalRef?.id);
+    expect(repeat.normalized.externalRef?.deliveryId).not.toBe(r.normalized.externalRef?.deliveryId);
+
+    // A resolved-family status maps to a recovery, not a fresh trigger.
+    const resolved = replay(p, { ...cortexXdrIncident(), status: 'resolved_true_positive' });
+    expect(resolved.normalized.kind).toBe('recovery');
+
+    expect(p.detects(cortexXdrIncident())).toBe(true);
+    expect(p.detects({ incident_id: '7' })).toBe(false); // no creation_time
+    expect(p.detects({ creation_time: 1700000000000 })).toBe(false); // no incident_id
   });
 
   it('the two person-originated sources still resolve outside the registry', () => {
@@ -512,10 +611,11 @@ describe('every fixture replays through the registry to the same title, entity a
       rawSummary: 'Checkout is slow',
       rawPayload: {},
     };
-    expect(resolveTrigger(manual)).toEqual({ entity: { kind: 'service', id: 'checkout' }, proposedSeverity: 'sev1', severityBasis: 'manual severity=sev1' });
+    expect(resolveTrigger(manual)).toEqual({ entity: { kind: 'service', id: 'checkout' }, entityDerived: 'hint', proposedSeverity: 'sev1', severityBasis: 'manual severity=sev1' });
     expect(resolveTrigger({ ...manual, severityHints: {} }).severityBasis).toBe('manual default');
     expect(resolveTrigger({ ...manual, source: 'edge-investigation', severityHints: {} })).toEqual({
       entity: { kind: 'service', id: 'checkout' },
+      entityDerived: 'hint',
       proposedSeverity: 'sev4',
       severityBasis: 'edge-investigation declared (provisional, unconfirmed)',
     });
@@ -531,6 +631,7 @@ describe('trigger-body-limit — one parser per provider, from maxBodyBytes', ()
     expect(bodyLimitFor(registry.require('buzz'))).toBe('256kb');
     expect(bodyLimitFor(registry.require('grafana'))).toBe('512kb');
     expect(bodyLimitFor(registry.require('datadog'))).toBe('12mb');
+    expect(bodyLimitFor(registry.require('cortex-xdr'))).toBe('12mb');
   });
 
   it('registers a JSON parser for every provider and a form parser only where declared, anchored to the generic route', () => {
@@ -547,5 +648,84 @@ describe('trigger-body-limit — one parser per provider, from maxBodyBytes', ()
       expect(json!.type(req(`/triggers/${id}`, 'text/plain'))).toBe(false);
     }
     expect(registrations.filter((r) => r.kind === 'urlencoded').map((r) => r.providerId)).toEqual(['buzz']);
+  });
+});
+
+// specs/20260921-101054-war-room-chat-context (FR-026, research.md R10, T046):
+// the runbook / dashboard / alert links each provider lifts off its delivery,
+// already filtered (http(s) only, deduplicated, ≤ 10) so they ride verbatim
+// onto `incident.triggered.links`.
+describe('trigger links (FR-026) — Alertmanager, Grafana, PagerDuty', () => {
+  it('alertmanager: runbook_url (batch, then per alert) → runbook; each alert\'s generatorURL → alert; non-http(s) and duplicates dropped', () => {
+    const body = {
+      ...alertmanagerBatch(),
+      commonAnnotations: { summary: 's', runbook_url: 'https://wiki.example.com/runbooks/otel-collector' },
+      alerts: [
+        {
+          ...alertmanagerBatch().alerts[0],
+          annotations: { runbook_url: 'https://wiki.example.com/runbooks/otel-collector' }, // duplicate of the batch-level one
+          generatorURL: 'http://prometheus:9090/graph?g0.expr=up%7Bjob%3D%22otel-collector%22%7D%20%3D%3D%200',
+        },
+        { labels: { alertname: 'Other' }, annotations: { runbook_url: 'javascript:alert(1)' }, generatorURL: 'ftp://nope' },
+      ],
+    };
+    const r = replay(registry.require('alertmanager'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/otel-collector', label: 'Runbook' },
+      { kind: 'alert', url: 'http://prometheus:9090/graph?g0.expr=up%7Bjob%3D%22otel-collector%22%7D%20%3D%3D%200', label: 'OtelCollectorDown' },
+    ]);
+    // The pre-existing fixture carries none → the key is absent, not `[]` (byte-identical payloads).
+    expect(replay(registry.require('alertmanager'), alertmanagerBatch()).normalized).not.toHaveProperty('links');
+  });
+
+  it('grafana: runbook_url → runbook; dashboardURL / panelURL → dashboard, labeled by rule', () => {
+    const base = grafanaBody();
+    const body = {
+      ...base,
+      alerts: [
+        {
+          ...base.alerts[0],
+          annotations: { summary: 'p99', runbook_url: 'https://wiki.example.com/runbooks/p99' },
+          dashboardURL: 'https://grafana.example.com/d/abc/origin',
+          panelURL: 'https://grafana.example.com/d/abc/origin?viewPanel=3',
+        },
+      ],
+    };
+    const r = replay(registry.require('grafana'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/p99', label: 'Runbook: HighP99Latency' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/abc/origin', label: 'Dashboard: HighP99Latency' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/abc/origin?viewPanel=3', label: 'Panel: HighP99Latency' },
+    ]);
+    expect(replay(registry.require('grafana'), base).normalized).not.toHaveProperty('links');
+  });
+
+  it('pagerduty: links[] {href, text} → runbook when the caption says runbook, else dashboard; the caption is the label', () => {
+    const env = pagerdutyEnvelope();
+    const body = {
+      event: {
+        ...env.event,
+        data: {
+          ...env.event.data,
+          links: [
+            { href: 'https://wiki.example.com/runbooks/checkout', text: 'Checkout Runbook' },
+            { href: 'https://grafana.example.com/d/checkout', text: 'Checkout dashboard' },
+            { href: 'not a url', text: 'Runbook (broken)' },
+          ],
+        },
+      },
+    };
+    const r = replay(registry.require('pagerduty'), body);
+    expect(r.normalized.links).toEqual([
+      { kind: 'runbook', url: 'https://wiki.example.com/runbooks/checkout', label: 'Checkout Runbook' },
+      { kind: 'dashboard', url: 'https://grafana.example.com/d/checkout', label: 'Checkout dashboard' },
+    ]);
+    expect(replay(registry.require('pagerduty'), env).normalized).not.toHaveProperty('links');
+  });
+
+  it('caps at ten links per trigger', () => {
+    const alerts = Array.from({ length: 12 }, (_, i) => ({ labels: { alertname: `A${i}` }, generatorURL: `https://prom.example.com/g/${i}` }));
+    const r = replay(registry.require('alertmanager'), { ...alertmanagerBatch(), alerts });
+    expect(r.normalized.links).toHaveLength(10);
   });
 });

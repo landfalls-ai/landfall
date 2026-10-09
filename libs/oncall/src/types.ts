@@ -171,6 +171,17 @@ export interface PagingInput {
    * byte-identical pre-055 body, so paging keeps working if ack-link minting is
    * unavailable — a page without an ack link still wakes someone up. */
   ackUrl?: string;
+  /** Epic #640 (classification-aware routing), FR-009: present only when this
+   * page was resolved against a category-mapped policy — renders one
+   * additional body line naming the policy/team and the classification reason.
+   * Absent (today's exact body) for every org-fallback or unrouted page —
+   * FR-002/SC-006. `category` is untrusted (an open string, #639) and is
+   * escaped the same way the incident notice already is. */
+  routedPolicy?: {
+    chainSource: EscalationChainSource;
+    policyRef: string;
+    category: string;
+  };
 }
 
 /** The value returned by buildPagingNotification — maps 1:1 onto the feature-009

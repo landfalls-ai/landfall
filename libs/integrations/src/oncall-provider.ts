@@ -69,6 +69,17 @@ export interface OnCallProvider {
    * provider is not configured for the tenant OR no default is set — both collapse
    * to the same "not reachable" outcome callers already handle. */
   defaultEscalationPolicyIds(ctx: OnCallProviderContext): Promise<string[] | undefined>;
+  /**
+   * Epic #640 (classification-aware routing), senior design review M2
+   * (research.md R0): the escalation policy id, if any, the tenant has mapped
+   * a given incident CATEGORY onto — the actual, legal route to this config
+   * (`IntegrationsService.configWithSecrets` is private). `undefined` when the
+   * provider is not configured for the tenant OR the tenant has no entry for
+   * this category — both collapse to the same "nothing to route" outcome,
+   * mirroring `defaultEscalationPolicyIds`'s own contract exactly. Never
+   * throws for either expected case.
+   */
+  categoryEscalationPolicyId(category: string, ctx: OnCallProviderContext): Promise<string | undefined>;
   /** Shape a page for this provider. Returns a draft for the comms gate; NEVER sends. */
   page(draft: OnCallPageDraft, ctx: OnCallProviderContext): Promise<OnCallPageDraft>;
 }

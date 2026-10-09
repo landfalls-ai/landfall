@@ -1,0 +1,320 @@
+{
+ "v01-one-room-one-context": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 51.2,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [
+   "Added two solid #001141 masks to edl.json, each listed just before its tag, timed 0 to 4.5 s and set 3 px inside the tag's rounded outline. The tag outlines came from the overlay PNG alpha: [36,32,450,63] and [36,32,461,63]. The masks are scene 2 [39,35,444,57] and scene 4 [39,35,455,57]. They hide nothing beyond what the tag already covers, and they disappear with the tag. I checked a draft first, then rebuilt the final at the same --out. On the new final, both tags are clean at 12.0 s and 27.0 s. At 13.95 s and 29.65 s the tag and mask are both gone and the product text underneath is back, with no leftover rectangle.",
+   "Re-checked the whole rebuilt final. ffprobe gives 51.200 s (video 1536 frames at 30 fps; audio 51.197 s). The transcript file matches the entry's transcript exactly (105 words), and each segment's vo text and start offset match its scene. Integrated loudness is -16.1 LUFS with a true peak of -1.5 dBFS. At d=0.25, silencedetect shows every narration line starting at its offset and ending before its scene cuts.",
+   "Checked frames every 2 s plus the middle of every segment and the frames on both sides of each cut. All seven scenes match the entry: the Illustration slide, the Claude join, the Codex brief, the Ledger, and the story1 and story2 read-backs, plus the end card with its exact CTA, channel line and disclosure foot, which ends at about y 955. There are no flash frames at the cuts. Scene 2's box is off at 11.30 s and on at 11.45 s, after the answer appears. Both LINK HIDDEN chips cover their whole URL from each scene's first frame (9.41 s and 19.12 s). In scene 3, 'shareUrl\":' and '})' stay visible and no character leaks at the chip edges. No /j/ code, email address, ~/demo path, usage-limit line, Guided demo banner, stuck card, voice row, memory Edit field or product 'simulated' label appears on screen. Every overlay is above y 900; only the letterbox masks sit lower, and masks are allowed there. None of our copy contains an em dash, and I found no spelling errors."
+  ],
+  "openItems": [
+   "Release gates (b) to (d) are still open and need the operator. (b) The product UI shows 'jhonny' (scenes 2, 3, 5, 6) and 'pickjonathan' (scenes 3, 5, 6). (c) Scene 3's Codex brief contains product em dashes. (d) The investor deck (s1, s4, s5, s7) and Q&A (Q043, Q046, Q048, Q049, Q072) contradict this video. The cut is technically correct, but it should not be published until these are cleared.",
+   "The end card ends with about 2.94 s of silence (48.26 to 51.20 s). This is the planned 9.0 s hold that gives viewers time to read the disclosure foot; the entry lists a 2.55 s tail for this line and says never to shorten the card. It is not a gap inside the video.",
+   "The overlay styling comes from the shared captions.mjs, so it does not follow the entry's Storm to Shore overlay spec to the letter. Tags, callouts, notes and chip text use IBM Plex Sans instead of Silkscreen. The top-right labels use the fixed 'note' position instead of the entry's exact coordinates. The colors are Storm to Shore, and every video built with that tool gets the same styling, so I left the shared tool alone.",
+   "captions.mjs cannot draw a left-pointing arrow. The three callouts the entry wanted pointing left ('The origin owner's reason', 'Posted by the origin owner's Codex', 'Reached both agent sessions') have no arrow and sit about 24 px to the right of the box they label. Which box each one belongs to is still clear.",
+   "The product line 'Posting it counts as <person>'s vote', with its COUNTS badge, is on screen in scenes 5 and 6. It is not boxed, captioned or narrated, as the entry requires (entry risk 18). The operator may still want a different shot.",
+   "Scene 4's tag 'Findings wait to be accepted' sits over a Ledger that reads '0 waiting' (entry risk 19). The wait itself only shows through scene 5's times: proposed 09:54, accepted 09:58."
+  ]
+ },
+ "v02-admission-gate": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 50.7,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [
+   "edl.json: S3 'dur' changed from 7.5 to 7.8 (the builder already produced 7.8 s, so the timeline does not change). S5 segment A gets 'dur' 5.1 and S5 segment B gets 'dur' 3.6. Each footage branch now fills its slot exactly (hold 2.559 / 0.033 / 0.033 s). A rescan of all 1521 frames finds no empty or isolated flash frames, and 17.15, 31.05 and 34.65 s show footage.",
+   "edl.json: S3 gets 'noSpeedTag': true plus an explicit {type: speed, text: '2.9x', from 0, to 5.24}. The tag is the same PNG and style, and it shows for the whole 2.9x run. It drops when the footage freezes on the answer, so 'six minutes later.' is now fully readable.",
+   "slides/v02-pasted-a.html and v02-pasted-b.html: the Teams card text now breaks after the question, 'So it was the marketing deploy?' then 'Customers are asking.', wrapped in a span like the other messages. pasted.css is unchanged in the end: I tried text-wrap: balance, it split 'marketing / deploy?', and I reverted it.",
+   "Rebuilt the final with the same --out. Duration is still 50.70 s (cap 51.9). All 7 voice placements are the same (0.2, 3.1, 9.6, 17.4, 26.2, 34.9, 43.9). The transcript matches the entry's transcript word for word. Backups of the original edl.json, pasted.css, both slides and the pre-QA mp4 are in /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/qa02/backup/."
+  ],
+  "openItems": [
+   "The two mid-video pauses of about 3.7 s (after S4's line and after S5's line) come straight from the entry's pinned timing: S4 8.8 s and S5 8.7 s, each voice line at scene start + 0.2 s. They fall on reading beats over the outlined proof lines, so I left them. Closing them would mean re-timing the narration against productionNotes, for example splitting S4's line at its sentence break onto segment B.",
+   "Chapter tags cover the top of the footage for their first 4.5 s, as the rule requires: the tab row in S4/S5 (the 'Context 1' badge only shows in S5's last 0.6 s), the top line of the brief in S6, and the join-summary line in S3. The tag and outline styling (Plex Sans 30 px tag, 4 px box) is the shared captions.mjs series style, not the entry's Silkscreen 22 px and 3 px.",
+   "Compose has no fades, so pasted-a to pasted-b is a hard cut and the outlines appear without the 150 ms fade.",
+   "S3 shows Claude Code's own 'Tip: Share Claude Code and earn $10 in usage credits' line for about 5 s, plus the join summary's 'the only other person in the room is jhonny'. Neither is on the keep-out list, and risk 15 accepts the latter.",
+   "Release gates still apply before any public post: operator sign-off on the on-screen handle 'pickjonathan' (S5, S6), and a refresh of the investor set (deck s7 and Q043/Q048/Q072 say only Claude Code was in live rooms, but Codex is on screen in S6).",
+   "Builder-wide note, not specific to v02: the audio track is AAC at 96 kHz (v07 is the same). Worth confirming the target platforms accept it.",
+   "Privacy and keep-out checks on the final pass: no /j/ code, email, private path, Guided demo banner, 'building' card, Codex limit line, Voice recording row, memory Edit field or 'simulated' label in any checked frame. No authored overlay sits below y 900. The disclosure foot is present and exact."
+  ]
+ },
+ "v03-every-harness-one-room": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 49.0,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [
+   "Segment 1 (bj): 'from' moved from 09:43:52.4 to 09:43:52.7, so the span is 9.0 s at 5x, exactly 54 frames. 09:43:52.7 is inside the verified clean window, which starts at 09:43:52.5; the frame is checked (no banner, no voice rows). The chapter tag is now 1.8 s here plus 2.7 s in segment 2, which keeps 4.5 s for the scene.",
+   "Segment 2: the voice 'at' is now -1.78 (the line starts at 8.82 s), so the builder adds no 0.008 s hold. The line's speech still ends at 14.59 s, inside the scene, which ends at 15.3 s. Stepping frame by frame across the cut shows the link field never visible: the chip appears one frame early, over the 'Creating...' state.",
+   "Segment 5 (Codex): 'to' moved from 09:48:13.0 to 09:48:13.133. The clip is now 243 frames (8.1 s) with no hold. The cast has no output until 09:48:55.9, so this is real, static footage.",
+   "Segment 6 (chat): added a mask at [538,0,866,34], #161616 (the chat ground colour), over the half-cut header pills and separators. The outlines, the tag and the crop are unchanged.",
+   "Segment 7: 'from' moved from 10:00:24.0 to 10:00:24.2, so the span is 34.2 s at 18x, exactly 57 frames. The first frame is the same prompt being typed. Tags are now 1.9 s plus 2.6 s, and segment 8's voice 'at' is -1.8, so the line still starts at the head of scene 6.",
+   "Rebuilt the final with the builder (same --out) and checked it again: 1469 frames, 48.97 s (the audio track is 48.96 s). Checked by scan: the uniform-frame scan found no blank frame, and I looked at the last and first frame of every segment boundary. Speech falls inside each scene: 0.42-8.71, 9.15-14.59, 15.71-19.68, 22.51-29.44, 30.60-33.71, 34.93-40.30 and 42.72-45.04 s. The transcript matches the entry exactly (99 words). I looked at a frame every 2 s and the middle of every segment. Every join link is hidden, and no path, email address or banner shows. The disclosure foot is present and our overlays contain no em dashes or middle dots. The original EDL and the original final are backed up in the scratchpad under qa-v03/."
+  ],
+  "openItems": [
+   "The handle 'pickjonathan' appears in product UI in scenes 4, 5 and 6 ('admitted by pickjonathan', the participant lists, Claude's prompt and answer), and em dashes appear in product and agent output. Both are carried over from the entry and need operator sign-off before public release.",
+   "Two silences of 2.5 s or more remain, and both are by design. 19.68 to 22.51 s is the hold on Claude's join answer the entry asks for (about 2.4 s after the line). 45.04 to 48.96 s is the tail of the fixed 7.0 s end card.",
+   "The blank-frame problem is in the shared builder (compose.py overlays the footage with eof_action=pass on a background sized at round(dur, 3)). The same flash shows in other finals: v07-after-the-first-direction at 12.17 s and v08-suggest-only-fix at 32.53 s. My scan only catches blank frames with no overlay drawn, so those videos may have more. A fix in compose.py (eof_action=repeat, or cloning one extra frame) would cover every video. I did not change the shared tool.",
+   "The draft in /Users/pickjonathan/.landfall-demo/cuts/series/v03-every-harness-one-room/draft/ was built from the old EDL and is stale.",
+   "Scene 5 shows 'waiting for the room' under Codex's finding. That is true of the room at 09:59:48, and the narration does not vouch for the finding's content. It is a known entry risk.",
+   "The end cards differ across the series: v01, v02 and v03 each use a different layout. The series editor may want one shared end-card template.",
+   "The investor materials named in the entry (s7, Q043, Q046, Q048, Q049, Q072, s20, Q001) still contradict this footage and need a refresh before v03 circulates next to them."
+  ]
+ },
+ "v06-memory-a-person-kept": {
+  "qaPass": true,
+  "rebuiltByQA": false,
+  "durationSec": 40.5,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [],
+  "openItems": [
+   "Silence gap of 2.63 s from 31.74 to 34.37 s. It covers p5-next's reading hold after N4 (1.81 s) and N5's 0.5 s lead-in on the end card. The entry designed this gap, so I left it. Moving N5 to about 0.25 s would bring it under 2.5 s, but the entry places N5 at 0.5 s. The end card's last 2.97 s are also silent, which the entry intends so the foot can be read.",
+   "Scenes 2 and 3 meet at 19.83 s, and the held frame is not bit-identical across that cut. Outside the callout, 1108 scattered text-edge pixels change by more than 10 grey levels (max 26, mean 0.68). This is codec noise and should not be visible. Merging scenes 2 and 3 into one held segment would make the frame identical, but that is optional polish.",
+   "N1 starts at 0.35 s, not the entry's 0.5 s. This keeps scene 1 at 8.03 s. Image B still lands in the sentence pause: speech stops from 2.37 to 2.93 s and the cut is at 2.8 s.",
+   "The callout is built from a mask, a box and a text overlay, not the kit 'callout' type. It uses the same deep-sea panel and foam outline as the chapter tag, so it stays on brand. It sits at y 326-404, not the entry's approximate 300-380, and covers one line of the rejected fact's evidence text.",
+   "Runtime is 40.53 s against the entry's 40.5 s, from rounding to whole frames.",
+   "Scene 4's optional real replacement was not attempted (TAKE-SCRIPT shots 48-49). It needs the operator's OK to write to production, so p5-next stays an illustration and is labelled as one."
+  ]
+ },
+ "v07-after-the-first-direction": {
+  "qaPass": true,
+  "rebuiltByQA": false,
+  "durationSec": 46.9,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [
+   "Took the poster again from the unchanged final MP4 at 26.0 s, using the same ffmpeg command compose.py uses: 'ffmpeg -v error -y -ss 26.0 -i <mp4> -frames:v 1 <poster>'. The new poster shows the Codex story with both outlines and our label 'Codex's finding, confirmed by the other seat', and has no 'AI SRE' in it. The old poster is backed up at /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/qa-v07/poster-before-qa-8s.png.",
+   "Added 'posterAt': 26.0 and a 'posterNote' to /Users/pickjonathan/.landfall-demo/cuts/series/v07-after-the-first-direction/edl.json so that a rebuild records the poster step. The builder does not read these keys and they do not change the render. The EDL before my edit is saved at scratchpad/qa-v07/edl.before-qa.json.",
+   "Verified with no change needed. ffprobe duration is 46.9 s (1920x1080, 30 fps, AAC). The transcript file matches the entry's transcript exactly, and the scene narrations joined match too. Frames every 2 s, the middle of every segment and both sides of every cut all match the entry's five scenes: the hook slide, the Ledger, the cc story, the cx story, the rule pull-back and the end card. All authored text is spelled right and readable, and none of it has an em dash. The disclosure foot matches the entry word for word and stays on screen for the full 7.5 s end card. The brand is Storm to Shore throughout, and the hook slide carries the ILLUSTRATION label. No overlay sits below y = 900 (the lowest is the rule label at about y 570). No /j/ code, path, chat pane, Beacon content, voice-recording row, Codex limit line or product 'simulated' label appears. The crop edges keep 'Classify' and 'Challenge...' whole and clear the chat pane. Our overlays never print a handle. The cc-to-cx cut at 22.19 s falls inside the TTS pause after 'One ran Claude Code.' (22.06 to 22.38 s), and every narration line ends before its segment does. silencedetect (-45 dB, 2.5 s) finds one gap, 43.36 to 46.9 s. It is the end card's planned reading time, which the entry asks for (7.5 s hold for about 3.9 s of narration). Peak audio is -1.5 dB, so it does not clip."
+  ],
+  "openItems": [
+   "Only the poster file is fixed, not the builder. build_video.py ignores posterAt, so any rebuild of v07 puts the poster back on the 8 s hook slide with 'AI SRE' on it. After a rebuild, run the ffmpeg command in edl.json's posterNote, or add an optional EDL poster time to the shared builder.",
+   "The release gates are still open and need the operator. (1) An explicit OK for the handle 'pickjonathan' on screen, which appears at about 2x in the cc and cx crops and smaller in the room and rule crops. The new poster frame shows it at 2x too, which that same gate covers. (2) Written acceptance of the en dashes in the agents' own text '09:23\u201309:31'. (3) A refresh of the deck and Q&A lines (s7, Q043, Q046, Q048, Q072, and any 'main context' wording) before the video goes to anyone holding the deck.",
+   "There are no chapter tags, on purpose, because the entry says 'No tag' for every footage scene. That departs from the general rule of a chapter tag for the first 4.5 s of each scene.",
+   "The runtime is 46.9 s, not the entry's 46.3 s, because the hook TTS measured 11.25 s. The room first appears at 12.17 s, not about 11.5 s."
+  ]
+ },
+ "v08-suggest-only-fix": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 48.0,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [
+   "Scene 3 'to' changed from 10:06:00.9 to 10:06:00.833 (414 clip frames, exactly 138 at 3x), with a hold of 2.6 s, so the scene is still 7.2 s and has no blank last frame. 'from' did not change, so frames 464 to 491 match the old final pixel for pixel. Mask A and mask B still hide '\"dryRunPreview\":' in every frame, checked frame by frame from 464 to 494. The frozen frame is the same source frame as before.",
+   "Scene 5 'to' changed from 10:07:35 to 10:07:35.033 (1320 frames, exactly 165 at 8x). The freeze is pixel-identical to the old one and has no blank last frame.",
+   "Scene 6A 'to' changed from 10:14:08.2 to 10:14:08.133 (228 frames, exactly 76 at 3x), and its tag now ends at 2.533. Scene 6B dur is now 7.466 (was 7.433): its tag ends at 1.967, its outline runs to 7.466, and its vo 'at' values are -2.483 and 0.083. Scene 6 still runs 10.0 s, the chapter tag still ends at 34.5 s, the end card still starts at 40.0 s, and the narration lands where it did before (0.02, 5.85, 11.85, 19.05, 23.55, 30.05, 32.616, 40.05), so the producer's SRT sidecar still matches.",
+   "Speed tags now stop exactly where the freezes start: scene 3's '3x' to 4.59, scene 5's '8x' to 5.49. Scene 3 callouts now start on the first freeze frame (4.6).",
+   "Scene 3 callouts recentred on the measured ink. 'Blast radius:' is w 200 (2 px left, 4 px right), 'Undo:' is [1636,518,80,26] (5 px each side, 2 px top, 4 px bottom), and the answer underline box is x 80 (7 px left, 8 px right). Its top border can't move, because the line above ends at y 642.",
+   "Scene 5 top band mask raised from h 128 to h 140, which hides the corner sliver. The first line of text starts at y 148, so no text is covered.",
+   "Rebuilt the final with build_video.py (same --out). Re-checked: 48.000 s and 1440 frames; blackdetect finds nothing; silencedetect (-45 dB, 2.5 s) finds only the planned 4.43 s hold on the end card; the transcript matches the entry's 108 words exactly; boundary frames 173/174, 353/354, 569/570, 704/705, 899/900, 975/976 and 1199/1200 all show footage; a frame every 2 s and the middle of every segment were checked; nothing sits below y 900 except footage and the end card foot the entry specifies; no privacy leaks; the disclosure foot is verbatim; Storm to Shore palette throughout. The old EDL, plan and final are backed up in scratchpad qa-v08/ (edl.before-qa.json, plan.before-qa.json, final-before/)."
+  ],
+  "openItems": [
+   "These release gates still hold the video back from publishing (the producer listed them too): the operator's OK for the 'pickjonathan' handle on screen in scenes 4 to 6 and on every 'pickjonathan %' shell prompt; acceptance of the em dashes in the Codex CLI output in scenes 2 and 3 (product output, not our overlays); the stale 'not addressed to Beacon' hint under both messages in scene 4; the investor-set refresh (s7, Q041, Q043, Q048, Q072); and acceptance of the disclosed scene 3 field-name mask.",
+   "The mask windows depend on the 'Called' redraw landing on output frame 128 of scene 3 (absolute frame 482). Re-check frames 116 to 134 of the segment after any change to its 'from' or speed, or after the cast is re-rendered.",
+   "Builder issue across the series, not fixed in the shared builder: any footage segment whose clip frame count divided by its speed is fractional ends on one frame of plain ground with only the overlays. blackdetect (d=0, pix_th 0.06) finds the same one-frame flash in other finals: v01-one-room-one-context at 31.1 s, v03-every-harness-one-room at 10.533 s, and v07-after-the-first-direction at 12.167 s and 28.533 s. The fix belongs in compose.py (for example, pad the footage with a one-frame clone past the ground's length, or use the same frame rounding for both), or each EDL can pick spans that give a whole number of frames, as done here.",
+   "Minor, left as is: the 'DB_POOL_MAX=20' highlight in scene 5 leaves only 3 px before the next '/' character, and for about the first 0.5 s of scene 6A the bottom edge shows the top half of the 'jhonny's Claude Code \u00b7 note' label (allowed names, nothing about the recovery).",
+   "The poster (the builder always takes it at 8 s) is a scene 2 frame of JSON with a product em dash; if a better thumbnail is wanted, the builder would need a poster option."
+  ]
+ },
+ "w01-investigator-stay-in-the-logs": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 45.0,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [
+   "Changed only the narration start times in /Users/pickjonathan/.landfall-demo/cuts/series/w01-investigator-stay-in-the-logs/edl.json, with no change to the words or scene boundaries. S3 moved from 0.3 to 0.5 s into its scene (seg 6 at -1.8 to -1.6), S4 from 0.3 to 0.9 s (seg 9 at -4.0 to -3.4), S5 from 0.3 to 0.66 s (seg 10) and S6 from 0.3 to 0.1 s (seg 11). The S4 change also lines up 'record it under your name' with the applied row, which appears at 28.8 s. Every line still fits its own scene, and the end card still runs 2.2 s after the voice ends.",
+   "Made the same change in tools/make_edl.py (VO_S3/VO_S4/VO_S5/VO_S6, with a comment) so regenerating the EDL does not undo it.",
+   "Rebuilt the final with the same --out. The longest silence is now 2.36 s (gaps 1.70, 1.91, 2.28, 2.28, 2.36 s, and a 2.12 s tail), and nothing is detected at d=2.5. Duration is still 45.0 s, loudness still -16.2 LUFS, and the transcript still matches the entry. The video is frame-for-frame identical to the checked render (zero pixel difference on all 1350 frames at 192x108), and spot checks at full resolution confirm it."
+  ],
+  "openItems": [
+   "Nobody has listened to the audio (silence directive). Someone should listen once before publishing, especially the new narration timing in S3 to S6.",
+   "Real CLI output on screen has em dashes and 'claim.corroborated' (S3 band and strips). The operator still has to decide whether product and CLI text is exempt from the no-em-dash rule.",
+   "Hosts api-dev.landfalls.ai and sandbox-dev.landfalls.ai and the bucket landfall-ctf-config are visible. The sandbox disclosure covers them, but they would clash with any video that claims production.",
+   "Claude's line 'Room updates will reach me through the session as they come in.' is shown unmasked, as the entry decided. It reads looser than how the product actually behaves.",
+   "The 59-word disclosure cannot be read in 6.4 s. Repeat it in the post description, and say there that the phone shows an excerpt of a real reply.",
+   "The phone's own Illustration line and the end-card disclosure foot sit below y 900 (about 985 and 905 to 950). They are part of the slides, not overlays, and match the series kit and the other end cards, but they are tiny at 720p. The Illustration label also appears top-left and in the left-column foot.",
+   "At 720p the S3 label ('In Claude Code and Codex. Other harnesses: on their next room call.', about 20 px) and the Codex strip text are small. They are readable at 1080p.",
+   "The entry's pre-publishing gates are still open: refresh the deck and Q&A, fix the stale brief.ts:170 comment, fix the connector's redaction guard, and confirm what the Ledger's 'Reached the agents' time measures.",
+   "The producer's builder concern still applies to other videos: build_video.py/compose.py can leave blank frames at the end of a segment when span/speed is not a whole number of frames. This final has none."
+  ]
+ },
+ "w02-vp-rnd-forward-what-was-checked": {
+  "qaPass": true,
+  "rebuiltByQA": false,
+  "durationSec": 41.0,
+  "held": true,
+  "heldReason": "Needs the manager brief working through the connector (the UUID redaction bug fixed) and the R2 take, with two Claude Code seats asking the real questions.",
+  "qaFixed": [],
+  "openItems": [
+   "HELD: this is a pre-release cut and must not be published. The end-card foot opens with 'Pre-release cut. Not for publishing.' A publishable cut needs the connector redaction fix, clean dry runs of asks A and B (w02-A.json, w02-B.json), then R2. Scenes 2 to 5 must be re-cut from R2 with two Claude Code seats, not Codex.",
+   "The VO in scenes 3 and 5 ('The checked finding is known. The crash loop is still a working theory.' and 'It's off the guess list...') describes brief behaviour the connector has not been shown doing. The on-screen placeholders say the replies are not recorded yet, so nothing is falsely shown working, but the narration is still unbacked until R2.",
+   "Product text on screen needs an operator ruling (risk 13). Em dashes appear in the Codex output ('shared \u2014 the room will have this shortly', the hook-context line) and in the chat and Claude Code text in the quad. The Ledger row in scene 4 has an en dash ('09:23\u201309:31'). Claude Code's spinner lines in scene 3 have '\u00b7' and '\u2026'.",
+   "Strip A in scene 4 keeps the finding's own words 'crash loop confirmed'. The entry allows ending the strip before the statement if the operator reads that as a claim.",
+   "Pacing: the 2.95 s and 3.10 s narration gaps should be tightened once R2's real reply holds are known.",
+   "Kokoro's reading of 'landfalls dot AI' was not checked by ear, only through the TTS substitution and the producer's G2P check. The transcript keeps 'landfalls.ai'."
+  ]
+ },
+ "w03-ops-manager-run-one-room": {
+  "qaPass": true,
+  "rebuiltByQA": false,
+  "durationSec": 45.0,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [],
+  "openItems": [
+   "S1 uses the entry's allowed fallback, the static no-brand p1-shatter, not the pull-out from the five surfaces to the full frame. build_video.py has no zoompan, and its STREAMS table cannot register a pre-rendered local clip without editing the shared builder.",
+   "Where the rule places the speed tags, they partly cover product text: '1.9x' covers the end of 'nothing is sent until a person approves it' in S4 segment 2, and '2.2x' covers the header 'Resolve' / 'Resolving...' button in S5 segment 1. Both phrases are readable elsewhere in the same scene.",
+   "For all of S3 segment 1, the top-left tag 'A vouch before the other agents get it.' covers the left end of the crash-loop row header ('09:54', the check and the start of the headline). The row text shows faintly through the translucent tag and at its edges. The same content is readable as brief line 1 underneath, and 'accepted 10:01' stays visible on the right.",
+   "Carried from the entry's risks, and the operator's call. The footage's own product text contains em and en dashes: the S2 Claude Code note, the S3 row header and brief line 1, the S4 draft ranges and the S5 investigation note. Whose-agent labels are on screen ('pickjonathan's Codex proposed it', 'Reached the agents: jhonny's Claude Code 10:01 \u00b7 pickjonathan's Codex 10:02', 'pickjonathan's Codex \u00b7 suggestion'). The pitch set (Q046, deck s7) must be aligned before publishing.",
+   "The narration timing for S2 to S5 depends on build_video.py not clamping negative per-segment vo 'at' values. It does not today. A later builder change that clamps them would shift those lines."
+  ]
+ },
+ "w04-company-the-record-stays": {
+  "qaPass": true,
+  "rebuiltByQA": false,
+  "durationSec": 44.1,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [],
+  "openItems": [
+   "Owed by the operator, not a defect in this cut: nobody has listened to the narration (silence directive). Pronunciation is verified only from phoneme strings.",
+   "Owed by the operator: if the field-story contacts approve public use, put scene 1's field-story line back in /Users/pickjonathan/.landfall-demo/cuts/series/w04-company-the-record-stays/edl.json (segment 1 vo and notes) and rebuild.",
+   "Accepted, not changed: the 2.54 s and 2.83 s silences (reading holds in the entry's own timing), the small 20 px disclosure label in scenes 2 and 3, and the Remediation ledger at about 1.27x native, which reads small on a phone. The entry already records all three as risks."
+  ]
+ },
+ "w06-one-incident-every-seat": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 59.0,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [
+   "Shell 20x segment: crop changed from [0,0,1440,810] to [16,10,1600,720]. It scales 1.2x to 1920x864 at y 108, with two masks in #0c1115 (top 0 to 110, bottom 970 to 1080). The tag and the 20x tag now sit on bare terminal ground, and the first line starts at y 133. The crop is also wider, so every command line except the upload command is shown whole. x >= 16 and y >= 10 skip the window's rounded corner. The measured seam is 1 to 2 levels. Edited /Users/pickjonathan/.landfall-demo/cuts/series/w06-one-incident-every-seat/make_edl.py and regenerated edl.json.",
+   "Shell freeze still (shell-freeze-w06.png) regenerated with the same geometry, so the 0.4 s hold matches the live span. This is in assets/make_assets.py. I pixel-diffed every other asset against a backup, and they are all unchanged.",
+   "Scene 4 rings tightened to their own lines: 'Blast radius:' is now x 1636, y 458, w 212, h 24, and 'Undo:' is x 1636, y 552, w 86, h 24. On the render, 'through origin-4.', 'alternatively' and the 'crash-looping' descenders above are all clear.",
+   "Phone slide (slides/s5-phone.html): 'eu-west-1' is wrapped in a nowrap span, so the line reads 'eu-west-1 worst\") is resolved.' The answer still fits with room above the Illustration label.",
+   "Rebuilt the final with the builder at the same --out and re-checked it. I checked 46 frames (every 2 s plus the middle of each segment, and the changed segments at full resolution), ran ffprobe and silencedetect, and compared the transcript. Nothing else changed. The backup of the previous inputs and the previous final is in /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/qa-w06/backup/."
+  ],
+  "openItems": [
+   "Memcard segment (47.3 to 49.5 s), using the entry's crop [1860,1000,1020,574]: the top line of the first, later-dismissed proposal is cut at the frame edge, and the 'Kept when a person accepts' tag sits over proposal body text. I left it: the crop bottom is pinned by Beacon's 'building' row and by 'kept by jhonny', and a letterbox would put a cut line mid-frame. Cosmetic only; the key line 'kept by jhonny' is clear.",
+   "The 2.66 s quiet stretch at 41.17 to 43.83 s is by the entry's design (the phone slide's 1.4 s tail). It is just over the 2.5 s check threshold.",
+   "Operator decision: product and CLI text on screen still has em and en dashes. Scene 2: the '#48 claim.corroborated [pickjonathan] -' row and the #41 and #42 separators. Scene 3: '09:23-09:31' on the Ledger. Scene 4: the record segment's recovery note. Scene 6: the postmortem and the memcard. Every string written for the video is dash-free.",
+   "Operator decision: product vocabulary on screen, none of it narrated. 'admitted by' is in the postmortem, and 'level: corroborated' plus 'Posting it counts as pickjonathan's vote' are in the Ledger. Whose-agent labels ('[jhonny \u00b7 Claude Code]', \"pickjonathan's Codex\", 'by jhonny (Claude Code)') and Codex receiving room news through its hook still need to be squared with deck Q046/s20 and Q041.",
+   "The p1-shatter-nobrand 'Illustration' label sits bottom-right, below y 900 (y about 983 to 1019). This is slide content, not an overlay, and it follows the shared slides' own .ill placement (bottom: 54px).",
+   "Audio was never played, per the silence directive. How Kokoro pronounces 'AI SRE', 'R and D', 'Codex' and 'MCP' is unchecked.",
+   "Builder bug for the operator: demos/recording/build_video.py cannot build a one-frame freeze where from equals to, because ffprobe reports N/A and probe_dur raises. The producer worked around it with stills, and I did not patch the shared builder.",
+   "Distribution: publish this only as the series overview, after the five seat videos, with the cta description linking them by title. The VP scene stays a labelled illustration until the connector's UUID-redaction bug is fixed."
+  ]
+ },
+ "w07-the-morning-after": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 44.8,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [
+   "I restyled the end card eyebrow to the series eyebrow look (font-display/Silkscreen, 24 px, uppercase, 0.14em tracking, foam), in both /Users/pickjonathan/.landfall-demo/cuts/series/w07-the-morning-after/slides/end.html and the generator make_w07.py (END_CSS), so a regeneration keeps the change. Backups of both are in the scratchpad qa-w07 folder.",
+   "I rebuilt the final with the builder (same --out /Users/pickjonathan/.landfall-demo/final/wiifm). Exit 0, 1345 frames, 44.833 s, 89 words. Log: /Users/pickjonathan/.landfall-demo/cuts/series/w07-the-morning-after/final-qa.log.",
+   "I re-checked the rebuilt final: a frame every 2 s plus the middle of every segment and the segment edges. The end card now matches w04. Nothing else changed. The transcript matches the entry exactly (89 words). Audio peaks at -1.5 dB (mean -20.9 dB). The first and last frames are not black.",
+   "Verified before and after the rebuild: the scenes follow the entry. The hook slide shows the Slack thread ending on 'resolved?', the ended bridge call with a 'Video call' chip, three 'session ended' tiles and the Illustration label in both framings. The tag runs 0 to 4.5 s across the punch-in cut. Scene 2 holds show b1 to b5 of R1-P1 only. Scene 3 holds show from the jhonny heading to 'Proposed the fix' only; b1, the non-human section and 'Things that don't match up' never appear. The phone text matches the R1-P1 and R1-P2 result fields verbatim. Scene 4 is the bj3 Ledger with the two-line label clear of the story. Scene 5's #161616 mask fully hides the 'Advanced to Landfall' em dash row with no edge. The crop bottom stops above Beacon's stuck '7 widgets ... building 1 more' line. The end card is complete, and the disclosure foot is on screen for 8.5 s.",
+   "Privacy and rules: no /j/ code, email, private path or other account name is visible. No 'Guided demo' banner, building card, Codex limit line, 'Voice recording started' row, memory Edit field or product 'simulated' label is visible. No overlay goes below y 900. Our own slide text has no em dash, en dash or middle dot."
+  ],
+  "openItems": [
+   "Silence gaps, both built into the entry's timing and not defects I changed: 19.36 to 23.65 s (4.3 s, the reading time on scene 3's hold B plus the 0.5 s pad before scene 4) and 40.48 to 44.83 s (4.4 s, the end card held so the disclosure can be read).",
+   "There is no animated scroll or push-in. Scene 1 uses a punch-in cut at 3.1 s, and scenes 2 and 3 cut between two still holds. The entry's 'two still holds' option asked for an ffmpeg crop pan between them, and the builder cannot play a local rendered stream to do that. Smooth motion would need a change to the shared builder.",
+   "Product text left on screen, as the entry records, pending the operator's call on exempting product text: scene 5's memory card shows an en dash in '09:23\u201309:31' and ' - 5xxErrorRate'; scenes 4 and 5 show '\u00b7' separators; scene 4 shows the chip 'level: corroborated'.",
+   "Slide content (not overlays) goes below y 900, as the entry specifies: the phone panel runs to about y 980 and the end-card foot ends at about y 955.",
+   "For its first 4.5 s, scene 1 shows 'The morning after' twice: once as the chapter tag and once as the slide's kicker. The entry calls for both.",
+   "The EDL starts the scene 2 and scene 3 lines with a negative 'at' (-3.7 and -3.0) on the second hold. This works with the current builder, but EDL.md does not document it.",
+   "Scenes 2 and 3 are drawn illustrations of real connector answers and are labelled that way. The operator still owes the live MCP host check. The manager brief and memory search are left out on purpose (the redaction bug).",
+   "Helper files are still in the build folder: slides/_morning.html, slides/_phone-R1-P*.html, boxes.json, _measure.mjs, the draft logs, draft/ and my final-qa.log."
+  ]
+ },
+ "v04-in-sync-never-interrupted": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 42.9,
+  "held": true,
+  "heldReason": "Scenes 2 to 5 are an animatic from take 2, where the CLI printed a note as edge.finding. They need a re-shoot on a CLI that labels notes as notes, after the Codex quota resets on 2026-10-28, and the investor set refreshed.",
+  "qaFixed": [
+   "edl.json scene 2: moved the vo 'at' from 0.15 to 1.2. The line now runs over the typing and ends at 15.04 s, near the submit, so 'with your next message' is spoken while the message is typed. The gaps around it are now 2.24 s and 2.12 s. The only silence of 2.5 s or more left is the end card's designed 3.25 s reading hold.",
+   "edl.json scene 5: added an opaque #0B1014 plate (the raw terminal ground) at [20,20,607,79], from 0 to 4.5 s, under the tag. It covers only the tag's footprint plus the glyph tops above it, and ends in the glyph gap after 'the' (x 617 to 637). The line reads cleanly as 'room, covering affected hosts...' beside the tag, and the full line returns when the tag leaves.",
+   "edl.json scene 4b: added an opaque #0B1014 plate at [20,20,440,66] between the dim and the tag. It hides only 'This probably', which ends at x 447 inside the tag's span, and leaves 'explains' (x 474) and the line below alone.",
+   "Both plates are tag backing over text the tag already covers, not content masks, so the foot's 'masked in four places and dimmed in one' stays accurate. The reason is recorded in edl.json's _note. The pre-QA copy is saved at scratchpad/qa-v04/edl.before-qa.json.",
+   "Rebuilt the final with build_video.py to the same --out (42.9 s, 1920x1080, 30 fps). The builder writes the TTS text 'landfalls dot A I' into the transcript, so I set the transcript back to 'landfalls.ai'. It now matches the entry's transcript exactly (87 words).",
+   "Re-checked the rebuild: a frame every 2 s plus the middle of each segment, full-resolution crops of both plates, the '2 new' boundary (26.85 s absent, 26.92 s present with its outline), the scene 3 outline, ffprobe and silencedetect."
+  ],
+  "openItems": [
+   "Animatic only, and not publishable by design (release gate 1). Take 2 rows print '#40 edge.finding' and '#42 edge.finding' with the CLI's own em dashes and middle dots. Scene 4b keeps Claude Code's 'auto mode on (shift+tab to cycle)' row, which the entry says the animatic carries. Scenes 2 to 5 need the re-shoot on the fixed CLI after 2026-10-28, and gate 2 (the investor set) must clear too.",
+   "The sandbox bucket name 'landfall-ctf-config' is readable in scenes 2 and 3. The entry calls a blur optional, and adding one would change the foot's mask count.",
+   "Runtime is 42.9 s against the entry's 42.7 s, because the producer ran scene 4b's shot 0.2 s longer (real static footage) so the Kokoro line fits without a freeze.",
+   "Scene 3's outline is tight on the right: its inner edge is about 5 px past the comma after 'bystander'. That is the entry's measured geometry (outer edge at canvas 1901).",
+   "The end card ends on a 3.25 s silent hold. The entry designs this as reading time for the small line and foot.",
+   "The builder always writes the TTS spelling into the transcript. Any future rebuild must set 'landfalls dot A I' back to 'landfalls.ai' by hand.",
+   "Under the silence directive, Kokoro's pronunciation of 'landfalls dot A I' was not checked by ear. Durations and silencedetect only."
+  ]
+ },
+ "v05-postmortem-from-admitted": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 44.0,
+  "held": true,
+  "heldReason": "Needs a root cause admitted from a hypothesis, recorded in the next two-harness take (after the Codex quota resets on 2026-10-28). Scene 4 is a placeholder and the rest is layout reference from take 2.",
+  "qaFixed": [
+   "L4 split as the entry specifies, from the one Kokoro synthesis with no re-synthesis. gen_edl.py now cuts the cached whole-line clip (8b6e9f853e6a.wav) at sample 4.25 s. The split point is silent (peak 17/32768). It primes the two parts into the builder's TTS cache under the keys of their text fragments ('The root cause comes only from what the room admitted, with who raised it' is 46044d09eca5, 'and who checked it.' is c642f948797f), and keeps copies in work/vo/L4a.wav and L4b.wav. Scene 4 now has two vo entries at 0.15 s and 5.60 s, so 'with who raised it' plays over B1 and 'and who checked it' plays from 17.50 to 18.29 s, over the B2 outline (from 17.4 s). The fragments join back into the entry's exact line, so the builder's transcript still matches the entry word for word (83 words). The edl.json note is updated to say this. If the cache is wiped, run gen_edl.py again before building.",
+   "End card: 'two-harness' is wrapped in white-space:nowrap, so the foot now breaks before 'two-harness take is recorded.'",
+   "Rebuilt the final with build_video.py (same --out). It is 1320 frames, exactly 44.000 s at 1920x1080 and 30 fps. Scenes start at 8.2, 11.8, 20.4, 25.3, 30.1 and 37.5 s, and the per-segment report is unchanged apart from segment 4's voice (4.25 + 1.35 s).",
+   "Checks on the rebuilt final. I looked at a frame every 2 s and the middle of every segment, and at both sides of every cut; no frames are blank. The transcript matches the entry exactly. Silences longer than 2.5 s are only 18.29 to 20.88 s (2.59 s) and the end card (36.73 to 44.0 s). The 2.59 s gap is the entry's own designed reading pause: 2.1 s on the B2 frame plus the 0.48 s lead-in of L5. I ran macOS Vision OCR on every frame of scenes 3, 5, 6 and 7 and on every 15th frame elsewhere. The personal handle appears 0 times. There is no /j/ code, email address, private path, 'Guided demo' banner, 'not finished' or 'building' row, 'Voice recording started' row, 'Reopening...' glitch, 'not addressed to Beacon' hint, or 'simulated' label outside the disclosure. The handle chips switch on the exact frames: scene 3 at frame 319, scene 6 at frames 784 and 812. None of the text we wrote contains an em or en dash. The disclosure foot is present and held 6.5 s ('Two accounts', 'One account name masked.', 'Opening slide: illustration.', plus the pre-release line). Brand is Storm to Shore throughout: Press Start 2P wordmark, Silkscreen ILLUSTRATION label, Plex."
+  ],
+  "openItems": [
+   "HELD, internal animatic only; do not publish. Scenes 3, 5, 6 and 7 are take 2 layout-reference footage from a room that admitted no hypothesis, and scene 4 is a placeholder. Every release gate in the entry is still open (two-harness take, A1 to A3, the web-string PR, role accounts, s41/s42/s46 shots).",
+   "Product text on screen that a real cut must not carry: scene 3 shows 'Advanced to Landfall \u2014 see the Postmortem tab for a draft' (the em-dash string that productionNotes step 1 fixes), and scene 5 shows the retired header 'admitted to the main context'.",
+   "Em dashes in agent-written text, for the operator's written acceptance: scene 6, Claude Code's note ('invalidation checked \u2014 it is a bystander', '2\u201311 ms \u2014 the origin is refusing', '\u2014 the second drop follows', 'web-edge-origin \u2014 eu-west-1'); scene 7, the Codex participant text ('web-edge Origin Topology \u2014 Version and Health').",
+   "Scene 6 shows, for about 1 s (26.1 to 27.1 s), Claude Code's own note text '(GitHub search rate-limited)'. It is agent content in the timeline, not a Codex usage-limit or rate-limit line, but the operator may want it out of frame in the release cut.",
+   "Handle chips relabel the operator's personal account 'origin owner' on take 2 frames, and the foot discloses 'One account name masked.' The PI avatar initials stay visible in scene 3's header.",
+   "The foot says 'Two accounts', which is take 2's real count; change it to 'Three accounts' if path A is cut from the two-harness take.",
+   "Scene 5's mask (#0e0e0e) hides take 2's 'No root cause established yet' lines. The release frame should come from the two-harness take with its real root cause row.",
+   "The silence from 18.29 to 20.88 s (2.59 s) is just over the 2.5 s silencedetect threshold, and is the entry's designed reading pause on the B2 frame. The entry forbids shortening scene 4's frames or scene 5's reading pause, so it was left as is.",
+   "Build note: gen_edl.py now writes two fragment entries into the shared TTS cache at ~/.landfall-demo/vo/cache (46044d09eca5.wav and c642f948797f.wav), each cut from the one L4 synthesis. Re-run gen_edl.py before any rebuild that follows a cache wipe."
+  ]
+ },
+ "v09-live-canvas-on-request": {
+  "qaPass": true,
+  "rebuiltByQA": true,
+  "durationSec": 40.2,
+  "held": true,
+  "heldReason": "Waiting on three operator calls: accept the em dash Codex wrote into the topology title (on screen in scenes 3 to 5), refresh the investor deck and Q&A where they say 'Claude Code only', and set the series release order.",
+  "qaFixed": [
+   "edl.json, segment 5 (scene 6 part 1): 'to' changed from 10:10:50.0 to 10:10:49.4, and the note records why. This gives 140 sped-up frames plus a one-frame hold, which fills the 141-frame segment. The chain was tested before the rebuild: 141 frames for holds of 0.029 to 0.031 s. The last 32x frame is now about 10:10:49.3 on the stream clock instead of 10:10:49.97, which makes no visible difference to the recovery.",
+   "Rebuilt the final with the builder (same --out). The new render is still 1205 frames and 40.167 s. A frame-to-frame difference scan finds changes only at the seven planned cuts and at the Use it layout flip (24.267 s). Frames 895 to 900 show the chart on every frame, and the step from 32x to 1x is seamless.",
+   "Checked again on the new final: frames every 2 s plus the middle of every segment. The transcript matches the entry word for word (85 words). silencedetect at -45 dB finds one gap of 2.5 s or more: the planned 4.0 s of silence on the end card after the spoken close (36.17 to 40.16 s). Loudness is -16.3 LUFS integrated. Scene 4's pin rows and the 'origin owner' chip are pixel-static across all 153 frames (difference 0.0 in the chip area), so the handle never shows. Scene 3's mask over the stuck healthy-target card blends in with the wall background even with brightness boosted. No overlay is below y 900 except masks. The disclosure is on the end card foot with 'Pre-release cut. Not for publishing.' No join code, email, private path, Guided demo banner, simulated label or voice-recording row is visible."
+  ],
+  "openItems": [
+   "Held, not for release: release gates 1 (the operator's written acceptance of the em dash Codex wrote into the topology title, visible in scenes 3, 4 and 5), 2 (refresh the investor deck and Q&A where they say 'Claude Code only') and 4 (the series release-order call) are still open. The end card says 'Pre-release cut. Not for publishing.'",
+   "Scene 3 differs from the entry in two places. The stuck healthy-target card is masked, following the operator rule to keep stuck cards out of frame; the entry had kept its header on screen. The entry's 3 px outline around the change list header is dropped, because it would reach y 924, below the y 900 limit. If the operator allows a hollow outline below 900, add a box at x44 y872 700x50 from +0.2 s.",
+   "Scene 4's callout is one line ('Pinned by people, from their own agents'), not the entry's two-line layout. It clears all row text.",
+   "Scene 4's finding text is still readable under the 65% #001141 dim that the entry specifies, including DB_POOL_MAX=0 and 'healthy-target drop'. No narration reads it, and the entry accepts this.",
+   "Scene 6 is pillarboxed on the builder's default #0b0f14, not Storm to Shore #001141. The entry accepts this. The refresh dim in the 32x part (one darker frame every 0.5 s) is also accepted by the entry.",
+   "Only scene 2 carries a chapter tag, for 3.3 s, as the entry sets."
+  ]
+ },
+ "v10-status-without-the-ping": {
+  "qaPass": true,
+  "rebuiltByQA": false,
+  "durationSec": 38.0,
+  "held": false,
+  "heldReason": "",
+  "qaFixed": [],
+  "openItems": [
+   "Not the reviewer's to close: the entry's five release gates are still open. (1) The operator signs off in writing on the reworked phone illustration; if refused, scene 6 and its line are cut. (2) The investor set is refreshed: Q039, Q044, deck s19 and s24 still call admitted-only posts unbuilt. (3) The operator accepts the middle dots and en dashes in the product footage as product output. (4) This video ships last, after v02. (5) The series Storm to Shore prerequisites are done. The video must not be published before all five close.",
+   "Cosmetic and optional: the phone's bottom margin on the scene 6 slide is 25 px (the entry's fit check expected about 55 px). If anyone wants it balanced, shorten the phone or move the Illustration note. It is not required: the text is title-safe and reads at 720p."
+  ]
+ }
+}

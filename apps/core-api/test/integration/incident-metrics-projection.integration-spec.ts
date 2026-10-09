@@ -8,6 +8,7 @@ import { computeOrgMetrics, type IncidentTimeline } from '@landfall/org-metrics'
 import { withTenant, PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
+import { IncidentsService } from '../../src/incidents/incidents.service';
 
 type OrgMetricsBody = {
   totalIncidents: number;
@@ -17,6 +18,8 @@ type OrgMetricsBody = {
   mttrMs: number | null;
   bySeverity: Record<string, number>;
   byStatus: Record<string, number>;
+  /** 20260826-org-metrics-clarity FR-007. */
+  excludedIncidentCount: number;
 };
 
 async function resolveTenantId(prisma: PrismaService, slug: string): Promise<string> {
@@ -90,6 +93,19 @@ describe('incident metrics projection (feature 047) integration', () => {
     throw new Error(`append(${type}): still conflicting after 8 attempts`);
   }
 
+  /**
+   * `demo.marked` and `selfmon.marked` are server-only (specs/20261002-124029-practice-rooms):
+   * the public append route refuses them for every principal, so a test marks an
+   * incident the way the product does, in process, as a system event at the head.
+   */
+  async function appendMarker(token: string, slug: string, id: string, type: string, payload: Record<string, unknown>) {
+    const tl = (
+      await request(server).get(`/o/${slug}/incidents/${id}/events`).set(authHeader(token)).expect(200)
+    ).body as Array<{ seq: number }>;
+    const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+    await stack.app.get(IncidentsService).appendSystemEvent(slug, id, { type, expectedSeq, payload }, 'integration-test');
+  }
+
   it('SC-003: projection-derived metrics equal fold-derived metrics for open/ack/resolved/event-less/excluded incidents', async () => {
     const slug = 'proj-equiv-org';
     const token = await onboardOrg(slug);
@@ -111,12 +127,12 @@ describe('incident metrics projection (feature 047) integration', () => {
     // Excluded: demo
     const demo = await createIncident(token, slug);
     await append(token, slug, demo, 'incident.opened', { title: 'Demo', status: 'open', severity: 'sev3' });
-    await append(token, slug, demo, 'demo.marked', { synthetic: true });
+    await appendMarker(token, slug, demo, 'demo.marked', { synthetic: true });
 
     // Excluded: selfmon
     const selfmon = await createIncident(token, slug);
     await append(token, slug, selfmon, 'incident.opened', { title: 'Selfmon', status: 'open', severity: 'sev3' });
-    await append(token, slug, selfmon, 'selfmon.marked', { selfMonitoring: true });
+    await appendMarker(token, slug, selfmon, 'selfmon.marked', { selfMonitoring: true });
 
     const res = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
     const projected = res.body as OrgMetricsBody;
@@ -148,10 +164,19 @@ describe('incident metrics projection (feature 047) integration', () => {
           (e.type === 'demo.marked' && (e.payload as Record<string, unknown>)?.['synthetic'] === true) ||
           (e.type === 'selfmon.marked' && (e.payload as Record<string, unknown>)?.['selfMonitoring'] === true),
       );
-    const expected = computeOrgMetrics([...byIncident.values()].filter((t) => !isExcluded(t)));
+    const includedTimelines = [...byIncident.values()].filter((t) => !isExcluded(t));
+    // 20260826-org-metrics-clarity FR-007: rollupOrgMetrics's excludedIncidentCount
+    // is a REQUIRED param (see metrics.ts's doc — no silent 0 default), so the
+    // locally-computed `expected` value must be given the real excluded count
+    // (the seeded demo + selfmon incidents, 2) rather than relying on
+    // computeOrgMetrics's own separate, always-0 default for callers that
+    // don't track exclusions — this test does, via `isExcluded` above.
+    const excludedCount = byIncident.size - includedTimelines.length;
+    const expected = computeOrgMetrics(includedTimelines, undefined, excludedCount);
 
     expect(projected).toEqual(expected);
     expect(projected.totalIncidents).toBe(3); // resolved, ack, event-less — demo/selfmon excluded
+    expect(projected.excludedIncidentCount).toBe(2); // demo + selfmon
   }, 60_000);
 
   it('SC-001: metrics read touches ZERO timeline_events rows once the projection is complete', async () => {
@@ -299,5 +324,48 @@ describe('incident metrics projection (feature 047) integration', () => {
     } finally {
       await prisma.$executeRawUnsafe('ALTER TABLE timeline_events_hidden_047b RENAME TO timeline_events');
     }
+  }, 60_000);
+
+  it('20260826-org-metrics-clarity FR-006/M1: a persisted row stuck at status: null self-heals to "open" on the next read', async () => {
+    const slug = 'proj-selfheal-org';
+    const token = await onboardOrg(slug);
+    const tenantId = await resolveTenantId(prisma, slug);
+
+    // A real trigger-originated incident: no incident.opened, no status.changed —
+    // exactly the shape the PRE-FIX computeIncidentMetrics left with status: null
+    // (no incident.triggered branch existed before this feature).
+    const id = await createIncident(token, slug);
+    // 2026-09-28 (room copy and declare): `incident.triggered` and
+    // `severity.proposed` are server-only now (403 on the public append
+    // route), so they are appended the way the trigger gateway appends them,
+    // in-process as the system. The create already declared seq 0.
+    const incidents = stack.app.get(IncidentsService);
+    await incidents.appendSystemEvent(slug, id, { type: 'incident.triggered', expectedSeq: 1, payload: { source: 'pagerduty', title: 'CPU high' } }, 'pagerduty');
+    await incidents.appendSystemEvent(slug, id, { type: 'severity.proposed', expectedSeq: 2, payload: { severity: 'sev2' } }, 'pagerduty');
+
+    // With the fix already live, the append-time projection (refreshProjections)
+    // already wrote status: 'open' — force the row back to the PRE-FIX shape
+    // directly, bypassing the library fold entirely, to simulate a row that was
+    // already persisted before this deploy (the exact scenario FR-006 exists for).
+    await withTenant(prisma, tenantId, (tx) =>
+      tx.incidentMetrics.update({ where: { incidentId: id }, data: { status: null } }),
+    );
+    const stale = await withTenant(prisma, tenantId, (tx) =>
+      tx.incidentMetrics.findUnique({ where: { incidentId: id } }),
+    );
+    expect(stale?.status).toBeNull();
+
+    // M1: getOrgMetrics's lazy-backfill path treats an existing row with
+    // status: null as needing a re-fold — no separate script/second process
+    // required (senior design review M1, option (c)).
+    const res = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+    const body = res.body as OrgMetricsBody;
+    expect(body.byStatus.open).toBe(1);
+    expect(body.openIncidents).toBe(1);
+
+    const healed = await withTenant(prisma, tenantId, (tx) =>
+      tx.incidentMetrics.findUnique({ where: { incidentId: id } }),
+    );
+    expect(healed?.status).toBe('open');
   }, 60_000);
 });

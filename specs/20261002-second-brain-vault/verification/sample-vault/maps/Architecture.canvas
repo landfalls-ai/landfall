@@ -1,0 +1,48 @@
+{
+  "nodes": [
+    {
+      "id": "93d600f91b50c1e4",
+      "type": "file",
+      "file": "resources/checkout-api.md",
+      "subpath": "#^summary",
+      "x": 0,
+      "y": 0,
+      "width": 320,
+      "height": 120,
+      "color": "3"
+    },
+    {
+      "id": "7647fff9762b1c3c",
+      "type": "file",
+      "file": "resources/session-cache.md",
+      "subpath": "#^summary",
+      "x": 480,
+      "y": 0,
+      "width": 320,
+      "height": 120,
+      "color": "3"
+    },
+    {
+      "id": "6d02645940b5609c",
+      "type": "file",
+      "file": "resources/stripe.md",
+      "subpath": "#^summary",
+      "x": 0,
+      "y": 180,
+      "width": 320,
+      "height": 120
+    }
+  ],
+  "edges": [
+    {
+      "id": "630135869c85c149",
+      "fromNode": "93d600f91b50c1e4",
+      "fromSide": "right",
+      "toNode": "7647fff9762b1c3c",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "depends on",
+      "color": "3"
+    }
+  ]
+}

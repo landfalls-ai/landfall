@@ -21,15 +21,16 @@
 // ── RULE 2 — THE MINIMUM TIER'S DESCRIPTION IS ANCHORED TO A REAL TOOL LIST,
 //            AND SAYS WHICH MODE IT MEANS ────────────────────────────────────
 //
-// T009 recorded the CLI's actual surface, re-derived 2026-09-07
-// (20260907-cli-pin-drift-fix) at pin `4820f9b`: **direct mode 18 tools,
-// bridge mode 11, union 19 distinct names** — and the difference is not
+// T009 recorded the CLI's actual surface, re-derived 2026-09-13
+// (20260913-harness-read-artifact) at pin `c040288`: **direct mode 19 tools,
+// bridge mode 12, union 20 distinct names** — and the difference is not
 // cosmetic. Bridge mode has NO direct vetting verb and NO direct publish verb at
 // all (`stage_claim`, `corroborate_claim`, `contest_claim`, `flag_context`,
 // `post_finding`, `note`, `post_widget` are all filtered out; one
 // fire-and-forget `share_with_room` replaces them) — but it DOES carry the
-// read-only signal tools (`get_signal_catalog`/`query_signals`, landfall-cli#12)
-// identically to direct mode, since neither is a room-write. So "the Minimum
+// read-only tools (`get_signal_catalog`/`query_signals`, landfall-cli#12;
+// `read_artifact`, landfall-cli#14) identically to direct mode, since none is
+// a room-write. So "the Minimum
 // tier can help with vetting" is TRUE in one mode and FALSE in the other, and a
 // picker that said either without naming the mode would be wrong half the time
 // — for the tier most investigators will actually be on.
@@ -41,7 +42,7 @@
 // those the investigator can fix in ten seconds. The picker shows every tier,
 // disabled ones included, carrying the reason discovery measured.
 import type { DiscoveredHarness, TierId } from '../../daemon/harness/discover';
-import type { AttachHostStatus } from '../../daemon/ipc/protocol';
+import type { AttachHostStatus, ComponentStatus, InstallableComponent, WriteAck } from '../../daemon/ipc/protocol';
 import { DEFAULT_TIER_GUARDRAIL_LIMITS } from '../../daemon/guardrails/hook-gate';
 import type { GuardrailEnforcement } from '../../daemon/guardrails/pdp';
 
@@ -71,12 +72,20 @@ export interface AttachModeOption {
    * measurement.
    */
   guardrailEnforcement?: GuardrailEnforcement;
+  /** Set when the tier is unavailable ONLY because a component Edge can put
+   * on the machine is missing (self-install §3): the sheet offers the
+   * install in place of the reason. Today that is the Minimum tier and the
+   * `landfall` CLI. */
+  installable?: InstallableComponent;
 }
 
 export interface AttachModeView {
   harnessId: string;
   displayName: string;
   installed: boolean;
+  /** Where a person gets this harness when it is not installed
+   * (`components`' third-party rows; T090). Edge never fetches it. */
+  obtainFrom?: { vendor: string; url: string };
   configPath: string;
   options: AttachModeOption[];
   /** Present when no tier is selectable — the picker renders one honest sentence
@@ -111,9 +120,9 @@ export interface AttachModeView {
  * investigator's agent can do.
  */
 export const MINIMUM_TIER_SURFACE = {
-  directToolCount: 18,
-  bridgeToolCount: 11,
-  unionToolCount: 19,
+  directToolCount: 19,
+  bridgeToolCount: 12,
+  unionToolCount: 20,
 } as const;
 
 const TIER_LABELS: Record<TierId, string> = {
@@ -125,12 +134,12 @@ const TIER_LABELS: Record<TierId, string> = {
 const TIER_SUMMARIES: Record<TierId, string> = {
   full:
     'Everything your agent does is captured automatically, urgent updates can reach it mid-turn, and destructive ' +
-    'commands are checked against your organization\'s guardrails before they run.',
+    "commands are checked against your organization's guardrails before they run.",
   default:
-    'Landfall registers a capture hook in your harness\'s own configuration. What you investigate reaches the war ' +
+    "Landfall registers a capture hook in your harness's own configuration. What you investigate reaches the war " +
     'room without you writing status updates, and you keep working exactly where you work now.',
   minimum:
-    'Your agent pulls incident context when it decides to, through the landfall CLI\'s MCP tools. Nothing is ' +
+    "Your agent pulls incident context when it decides to, through the landfall CLI's MCP tools. Nothing is " +
     'captured automatically and nothing is written to your harness by Landfall Edge.',
 };
 
@@ -146,16 +155,16 @@ const TIER_TRADEOFFS: Record<TierId, string[]> = {
   full: [
     // FR-033's named clause. First in the list because it is the cost people
     // discover last.
-    'You work in Landfall\'s interface, not your harness\'s own. That is the real price of this tier, and it is ' +
+    "You work in Landfall's interface, not your harness's own. That is the real price of this tier, and it is " +
       'the reason it is optional rather than the default.',
     'Landfall sits between your agent and its adapter for the whole session.',
     'You can drop to Default or Minimum at any time; nothing about this choice is permanent.',
   ],
   default: [
-    'You keep your harness\'s own interface completely.',
-    'Landfall adds one marked entry to your harness\'s config file. It is journaled before it is written and ' +
+    "You keep your harness's own interface completely.",
+    "Landfall adds one marked entry to your harness's config file. It is journaled before it is written and " +
       'removed exactly on uninstall — nothing else in that file is read, changed or reformatted.',
-    'Capture is limited to what your harness\'s post-execution hook reports, so an urgent update waits for your ' +
+    "Capture is limited to what your harness's post-execution hook reports, so an urgent update waits for your " +
       'next turn rather than interrupting the current one.',
   ],
   minimum: [
@@ -164,7 +173,7 @@ const TIER_TRADEOFFS: Record<TierId, string[]> = {
     `Direct mode gives your agent ${MINIMUM_TIER_SURFACE.directToolCount} tools, including the vetting and ` +
       'publishing verbs (stage, corroborate, contest, flag, post a finding).',
     `Bridge mode gives it ${MINIMUM_TIER_SURFACE.bridgeToolCount} — and NO vetting or publishing verb at all, ` +
-      'just one fire-and-forget share. If your team\'s decisions run through Landfall\'s vetting, a bridge-mode ' +
+      "just one fire-and-forget share. If your team's decisions run through Landfall's vetting, a bridge-mode " +
       'agent cannot take part in them.',
     'Landfall Edge neither installs nor removes this tier — it is the landfall CLI, and it stays exactly as you ' +
       'configured it.',
@@ -193,7 +202,14 @@ export function buildAttachModeView(harness: DiscoveredHarness): AttachModeView 
         ? [...TIER_TRADEOFFS[tier.tier], ...DEFAULT_TIER_GUARDRAIL_LIMITS]
         : TIER_TRADEOFFS[tier.tier],
     selectable: tier.available,
-    ...(tier.available ? {} : { unavailableReason: tier.reason ?? 'not available on this machine' }),
+    ...(tier.available
+      ? {}
+      : { unavailableReason: tier.reason ?? 'not available on this machine' }),
+    // Discovery's own sentence for a missing CLI names the CLI; that is the
+    // one unavailability Edge can resolve itself (self-install §3).
+    ...(!tier.available && tier.tier === 'minimum' && /landfall CLI is not on your PATH/.test(tier.reason ?? '')
+      ? { installable: 'landfall-cli' as const }
+      : {}),
     measuredCaveats: tier.caveats,
     recommended: harness.bestTier === tier.tier,
     ...(tier.guardrailEnforcement ? { guardrailEnforcement: tier.guardrailEnforcement } : {}),
@@ -217,8 +233,16 @@ export function buildAttachModeView(harness: DiscoveredHarness): AttachModeView 
   };
 }
 
-export function buildAttachModeViews(harnesses: readonly DiscoveredHarness[]): AttachModeView[] {
-  return harnesses.map(buildAttachModeView);
+export function buildAttachModeViews(
+  harnesses: readonly DiscoveredHarness[],
+  components: readonly ComponentStatus[] = [],
+): AttachModeView[] {
+  return harnesses.map((harness) => {
+    const view = buildAttachModeView(harness);
+    const component = components.find((c) => c.id === `harness:${harness.id}`);
+    const vendor = /get it from (.+)$/.exec(component?.reason ?? '')?.[1];
+    return component?.obtainFrom && vendor ? { ...view, obtainFrom: { vendor, url: component.obtainFrom } } : view;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -246,49 +270,47 @@ export interface AttachHostView {
   state: 'detached' | 'pending' | 'verified';
   stateLabel: string;
   channelId?: string;
-  channels: Array<{ id: string; name: string }>;
-  pasteValues?: { agentCommand: string; agentArgs: string[]; mcpCommand: string };
-  /** The exact strings to show beside a copy button, in the order the form
-   * asks for them. */
-  pasteLines: Array<{ label: string; value: string }>;
+  /** While pending (buzz-one-action §2): the one sentence and the file the
+   * "Show file" button reveals again. */
+  instruction?: string;
+  snapshotPath?: string;
   /** The owner's own step after a detach. */
   ownerStep?: string;
 }
 
 const HOST_STATE_LABELS: Record<AttachHostView['state'], string> = {
   detached: 'not attached',
-  pending: 'waiting for the owner to approve the drafted agent in Buzz Desktop',
+  pending: 'waiting for Buzz…',
   verified: 'attached: Buzz Desktop runs Landfall Edge for this agent',
 };
 
 export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
   const state: AttachHostView['state'] = status.attachment?.state ?? 'detached';
-  const pasteValues = status.pasteValues;
   return {
     hostId: status.hostId,
     displayName: status.displayName,
     installed: status.installed,
-    ...(status.installed ? {} : { unavailableReason: status.reason ?? `${status.displayName} was not found on this machine.` }),
+    ...(status.installed
+      ? {}
+      : {
+          unavailableReason:
+            status.reason ?? `${status.displayName} was not found on this machine.`,
+        }),
     summary:
       `${status.displayName} spawns Landfall Edge as the agent it runs. ` + TIER_SUMMARIES.full,
     tradeoffs: [
       ...TIER_TRADEOFFS.full,
-      'Landfall Edge writes nothing into Buzz: the owner approves a drafted agent in Buzz Desktop and pastes two ' +
-        'values into its form. Detaching removes the record here; the owner archives the agent in Buzz.',
+      'Landfall Edge writes nothing into Buzz: it prepares an import file and the owner imports it in Buzz Desktop, ' +
+        'once. Detaching removes the record here; the owner archives the agent in Buzz.',
     ],
     state,
     stateLabel: HOST_STATE_LABELS[state],
     ...(status.attachment?.channelId ? { channelId: status.attachment.channelId } : {}),
-    channels: status.channels ?? [],
-    ...(pasteValues ? { pasteValues } : {}),
-    pasteLines: pasteValues
-      ? [
-          { label: 'Agent command', value: pasteValues.agentCommand },
-          { label: 'Agent args', value: pasteValues.agentArgs.join(' ') },
-          { label: 'MCP command', value: pasteValues.mcpCommand || '(leave empty)' },
-        ]
-      : [],
-    ...(status.attachment?.agentPubkey ? { ownerStep: `buzz agents archive ${status.attachment.agentPubkey}` } : {}),
+    ...(status.instruction ? { instruction: status.instruction } : {}),
+    ...(status.snapshotPath ? { snapshotPath: status.snapshotPath } : {}),
+    ...(status.attachment?.agentPubkey
+      ? { ownerStep: `buzz agents archive ${status.attachment.agentPubkey}` }
+      : {}),
   };
 }
 
@@ -300,21 +322,81 @@ export function buildAttachHostView(status: AttachHostStatus): AttachHostView {
  * and its Detach button, or the record becomes a phantom nobody can clear
  * from the panel. Only the ATTACH form needs the host to be present.
  */
-export function hostCardSections(view: Pick<AttachHostView, 'installed' | 'state' | 'pasteLines'>): {
+export function hostCardSections(
+  view: Pick<AttachHostView, 'installed' | 'state'>,
+): {
   unavailable: boolean;
   attachForm: boolean;
-  paste: boolean;
+  /** The one-sentence instruction and "Show file", while Buzz has the file. */
+  instruction: boolean;
   detach: boolean;
 } {
   const attached = view.state !== 'detached';
   return {
     unavailable: !view.installed,
     attachForm: view.installed && !attached,
-    paste: attached && view.pasteLines.length > 0,
+    instruction: view.state === 'pending',
     detach: attached,
   };
 }
 
 export function buildAttachHostViews(hosts: readonly AttachHostStatus[]): AttachHostView[] {
   return hosts.map(buildAttachHostView);
+}
+
+/**
+ * Turns an `attach`/`detach` WriteAck into either nothing (accepted — the
+ * caller proceeds) or a thrown `Error` (rejected, or the daemon didn't
+ * answer at all) — the one place BOTH `FirstRun.tsx`'s and
+ * `AttachModePicker.tsx`'s attach flows decide what "the request came back"
+ * actually means, so the two screens cannot silently disagree about it.
+ *
+ * ⚠️ FOUND LIVE (2026-09-11), NOT A PREEMPTIVE GUARD. `attachHarness` (panel
+ * `daemon.ts`) resolves normally — no throw — on `{outcome:
+ * 'rejected-locally', reason}`. That shape IS the RPC succeeding; the daemon
+ * just declined the attach (a tier this harness cannot use without a live
+ * ACP session yet, a locked spool, …). Every caller's own `try/finally`
+ * treated "did not throw" as "proceed," so clicking Install on a tier the
+ * daemon then rejected reverted the button to its resting state with ZERO
+ * indication anything was tried, let alone why — reported directly: "I
+ * clicked install on Claude Code, nothing is happening." This function is
+ * the fix, extracted from `App.tsx`'s `onAttachHarness` so it is testable
+ * without rendering either screen.
+ */
+/**
+ * The tier `FirstRun.tsx`'s one-click Install button actually uses.
+ *
+ * ⚠️ DELIBERATELY NOT THIS FILE'S OWN `recommended` FLAG. Found live
+ * (2026-09-11): `recommended` marks the highest-FIDELITY tier, which for a
+ * harness with an ACP adapter is Full — and Full CANNOT complete from a
+ * single click, because attaching at Full means the daemon proxies a live
+ * ACP session that the investigator's OWN EDITOR has to spawn (`daemon/
+ * main.ts`'s `acp` verbs), not something a background "Install" button can
+ * finish unattended. Clicking Install with `recommended`'s tier produced
+ * exactly the daemon's own real answer — `{outcome: 'rejected-locally',
+ * reason: 'attaching at the "full" tier is not available yet — Landfall Edge
+ * can attach claude-code at the default tier'}` — silently, because nothing
+ * read `reason` (`assertAttachAccepted`, right above, is that fix). The
+ * daemon was right both times: Full is the best tier AND the wrong one to
+ * auto-attach from a wizard. Default is a hook-file write the daemon
+ * completes entirely on its own — genuinely one-click — so that is what this
+ * offers; Full stays exactly where it already was, a conscious, informed
+ * choice in the ongoing `AttachModePicker`, which `FirstRun.tsx` never
+ * replaces or hides.
+ */
+export function autoInstallTier(view: AttachModeView): TierId | undefined {
+  const byTier = (tier: TierId): boolean =>
+    view.options.some((o) => o.tier === tier && o.selectable);
+  if (byTier('default')) return 'default';
+  if (byTier('minimum')) return 'minimum';
+  return undefined; // Only Full is selectable — nothing a one-click button can do.
+}
+
+export function assertAttachAccepted(ack: WriteAck | undefined): void {
+  if (!ack) {
+    throw new Error('The Landfall Edge daemon did not answer.');
+  }
+  if (ack.outcome === 'rejected-locally') {
+    throw new Error(ack.reason ?? 'The daemon declined this attach.');
+  }
 }

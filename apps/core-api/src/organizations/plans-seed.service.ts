@@ -1,6 +1,9 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Prisma, PrismaService } from '@landfall/persistence';
 
+/** The starter plan's member limit: `null`, meaning no limit. */
+export const STARTER_SEAT_LIMIT = null;
+
 /**
  * Idempotently seeds the minimal set of plans onboarding depends on so a new
  * organization can be placed on the default starter plan.
@@ -16,13 +19,19 @@ export class PlansSeedService implements OnModuleInit {
   constructor(private readonly prisma: PrismaService) {}
 
   async onModuleInit(): Promise<void> {
+    // 2026-10-06 (operator decision, plan language D4): the starter plan has no
+    // member limit. `seatLimit: null` is unlimited (`seatLimitReached` never
+    // fires on null). It is written on `update` as well as `create`, because an
+    // existing starter row was seeded with `seatLimit: 3` and the old empty
+    // `update` never touched it. Every environment converges at its next boot,
+    // so no migration is needed.
     await this.prisma.plan.upsert({
       where: { key: 'starter' },
-      update: {},
+      update: { seatLimit: STARTER_SEAT_LIMIT },
       create: {
         key: 'starter',
         isDefaultStarter: true,
-        seatLimit: 3,
+        seatLimit: STARTER_SEAT_LIMIT,
         featureFlags: {} as Prisma.InputJsonValue,
       },
     });
@@ -33,9 +42,9 @@ export class PlansSeedService implements OnModuleInit {
     // free, including organization creation, email+password auth, incidents and
     // the war room.
     //
-    // `update` is non-empty here, unlike `starter` above: an existing `team`
-    // row seeded before this feature carries only `{ sso: true }`, and would
-    // otherwise never gain `scim`.
+    // `update` is non-empty here for the same reason as `starter` above: an
+    // existing `team` row seeded before this feature carries only
+    // `{ sso: true }`, and would otherwise never gain `scim`.
     const teamFlags = { sso: true, scim: true } as Prisma.InputJsonValue;
     await this.prisma.plan.upsert({
       where: { key: 'team' },

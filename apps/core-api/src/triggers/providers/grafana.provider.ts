@@ -26,7 +26,8 @@
 // `IngestTokenGuard` uses. That is stated in `auth.secretRef` rather than
 // hidden, and it is what gives Grafana a real ingest path today.
 
-import type { NormalizedTrigger, Severity, TriggerProvider } from '@landfall/triggers';
+import type { IncidentLink } from '@landfall/contracts';
+import { normalizeTriggerLinks, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
 import { asRecord, contentHash, resolveEntityFromHints, str, toIsoInstant } from './shared';
 
 /** The header a Grafana webhook contact point is configured to present. */
@@ -93,6 +94,7 @@ export function normalizeGrafana(body: Record<string, unknown>): NormalizedTrigg
   // (stable across repeats of the same rule); REPLAY identity: a content hash,
   // explicitly NOT a provider id — Grafana's payload carries no delivery id.
   const id = groupKey ? `grafana:group:${groupKey}` : `grafana:rule:${contentHash([alertname, service ?? ''])}`;
+  const links = grafanaLinks(body);
 
   return {
     source: 'grafana',
@@ -102,6 +104,7 @@ export function normalizeGrafana(body: Record<string, unknown>): NormalizedTrigg
     severityHints: severity ? { priority: severity } : {},
     rawSummary: summary ?? title,
     rawPayload: body,
+    ...(links.length ? { links } : {}),
     externalRef: {
       system: 'grafana',
       id,
@@ -111,6 +114,30 @@ export function normalizeGrafana(body: Record<string, unknown>): NormalizedTrigg
     deliveryIdSource: 'derived',
     kind: status === 'resolved' ? 'recovery' : 'trigger',
   };
+}
+
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-026, research.md R10): the
+ * links a Grafana alerting webhook carries — `runbook_url` (batch-level, then
+ * per alert) as a `runbook` the investigator reads at run start, and each
+ * alert's `dashboardURL`/`panelURL` as `dashboard` links the room header
+ * shows. Through `normalizeTriggerLinks`: http(s) only, deduplicated, ≤ 10.
+ */
+export function grafanaLinks(body: Record<string, unknown>): IncidentLink[] {
+  const commonAnnotations = asRecord(body['commonAnnotations']);
+  const alerts = Array.isArray(body['alerts']) ? (body['alerts'] as unknown[]) : [];
+  const candidates: Array<{ kind: IncidentLink['kind']; url: unknown; label?: unknown }> = [];
+  candidates.push({ kind: 'runbook', url: commonAnnotations['runbook_url'], label: 'Runbook' });
+  for (const raw of alerts) {
+    const alert = asRecord(raw);
+    const labels = asRecord(alert['labels']);
+    const annotations = asRecord(alert['annotations']);
+    const name = str(labels, 'alertname');
+    candidates.push({ kind: 'runbook', url: annotations['runbook_url'], label: name ? `Runbook: ${name}` : 'Runbook' });
+    candidates.push({ kind: 'dashboard', url: alert['dashboardURL'], label: name ? `Dashboard: ${name}` : 'Dashboard' });
+    candidates.push({ kind: 'dashboard', url: alert['panelURL'], label: name ? `Panel: ${name}` : 'Panel' });
+  }
+  return normalizeTriggerLinks(candidates);
 }
 
 /**

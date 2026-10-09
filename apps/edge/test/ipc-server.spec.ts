@@ -161,6 +161,10 @@ describe('the verb surface is the contract', () => {
     // its presence, the attachment's state and the values an owner pastes. A
     // local read, like `harnesses`; the one file it touches is parsed through
     // an allow-list that discards key material, so no credential is returned.
+    //
+    // `icons` (2026-09-11): a harness's own icon, read from its own app
+    // bundle — the same local-read, no-credential posture as `harnesses` and
+    // `hosts` above, see `protocol.ts`'s own comment beside the constant.
     expect([...READ_VERBS]).toEqual([
       'status',
       'frame',
@@ -170,6 +174,20 @@ describe('the verb surface is the contract', () => {
       'guardrails',
       'health',
       'hosts',
+      'icons',
+      // specs/20260914-090029-edge-desktop-parity (transport-seam §4/§5):
+      // the long-poll behind the shared surface's live feed, and what the
+      // room is waiting on from this responder. Both served from the mirror
+      // and in-memory buffers, never the network — see the constant's doc.
+      'room.events',
+      'attention',
+      // self-install §3 (T085): what this install carries, can install, or
+      // must get from a vendor. Local, like `harnesses`.
+      'components',
+      // specs/20260922-local-room-daemon (FR-012): the CLI room daemon's rooms
+      // and per-reader cursors, so the panel and the terminal agree. Local,
+      // like `harnesses`, answered from a background poll's cache.
+      'cliRooms',
     ]);
   });
 
@@ -183,6 +201,9 @@ describe('the verb surface is the contract', () => {
       'lineTransferConfirm',
       'attach',
       'detach',
+      // self-install §3 (T085): the recorded widening — see the constant's
+      // own note and `us6-contract-prohibited.spec.ts`'s explicit case.
+      'installComponent',
     ]);
   });
 

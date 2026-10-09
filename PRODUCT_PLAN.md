@@ -1,12 +1,33 @@
 # Landfall (Situation Room) — Product Plan
 
+> **Read this first (2026-09-27).** This file is the July 2026 draft with September patches
+> and is kept as a historical record. `PROJECT_GOALS.md` and `PITCH.md` are the only
+> documents that marketing, docs and investor copy are written from. A reader will meet the
+> known contradictions below in the body of this file (line numbers are for this file with
+> this note in place):
+>
+> - The agentic opening (the blockquote just below) and the heading "The agentic core (the
+>   differentiator)" (L89) versus `PROJECT_GOALS.md`'s fragmentation lead.
+> - Three differentiator statements (L89, L231-234, L519) versus the single one in
+>   `PROJECT_GOALS.md:129` (G2 plus G2b).
+> - About 25 approve/execute statements (L73-75, 93, 115, 117, 128, 131, 137, 193, 204, 310,
+>   311, 314, 349, 351, 354, 388, 408, 419, 454, 475, 481, 483, 511, 514), superseded by
+>   Decision 3 at L453 (suggest only, never execute).
+> - Security as a launch-tier pack (L56, 133, 197, 202-213, 333-341), superseded by "SOC is
+>   a same-room expansion, never a security-product pitch".
+> - Two inconsistent MCP tool lists (L167, L187), superseded by the docs CLI reference
+>   (twelve bridge-mode tools, nineteen direct, twenty names).
+> - Stale "War Room" product name (L181, 187, 279, 366, 388).
+> - L489 "normalized signal model" versus Decision 2 at L452.
+> - L497 "the monorepo holds the CLI" versus the Go CLI in `landfalls-ai/landfall-cli`.
+
 > A dynamic, agentic incident-response workspace built around a **conversation**. When
 > something breaks — caught by NOC automation or triggered by a human — a chat/video war
 > room spins up and the right people join via a link. An AI agent investigates *in the
 > conversation* first, then progressively materializes a custom dashboard from the metrics
 > and logs it finds — a live canvas that anyone in the room can reshape with a prompt.
 
-*Status: draft v0.1 · Owner: Jonathan · Last updated: 2026-07-21*
+*Status: historical draft (July 2026, September patches); see the note above · Owner: Jonathan · Last updated: 2026-09-27*
 
 > **Naming.** The project/platform is **Landfall** (short for "situation room"). Within Landfall, a
 > single per-incident workspace is a **war room**. "Landfall" = the product; "a war room" = one

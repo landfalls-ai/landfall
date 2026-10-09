@@ -17,6 +17,7 @@
 
 import { Logger } from '@nestjs/common';
 import type { IdentityProviderKind, PrismaService } from '@landfall/persistence';
+import { errorMessage } from '../common/error-message';
 
 const logger = new Logger('IdentityDualWrite');
 
@@ -73,7 +74,7 @@ export async function recordUserIdentity(
   } catch (error) {
     logger.error(
       `dual-write of UserIdentity failed for user ${input.userId} (${input.provider}): ${
-        error instanceof Error ? error.message : String(error)
+        errorMessage(error)
       }`,
     );
   }

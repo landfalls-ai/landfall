@@ -22,6 +22,10 @@ import { SelfMonService } from './selfmon.service';
 import { SelfMonReconcileService } from './selfmon-reconcile.service';
 import { SelfMonRejectionAudit } from './rejection-audit';
 import { SnsSignatureGuard, SELFMON_CERT_FETCHER } from './sns-signature.guard';
+// specs/20260910-222116-maintenance-suppression-windows (epic #201, M3): SelfMonService creates
+// incidents directly (never through TriggersService.ingest()), so it needs its own
+// MaintenanceWindowsService injection to get the same suppression coverage (research.md R2b/R4).
+import { MaintenanceWindowsModule } from '../maintenance-windows/maintenance-windows.module';
 
 @Module({})
 export class SelfMonitoringModule {
@@ -31,7 +35,7 @@ export class SelfMonitoringModule {
     return {
       module: SelfMonitoringModule,
       imports: enabled
-        ? [IncidentsModule, AuditModule]
+        ? [IncidentsModule, AuditModule, MaintenanceWindowsModule]
         : [],
       controllers: enabled ? [SelfMonController] : [],
       providers: enabled

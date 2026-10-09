@@ -29,6 +29,11 @@ export interface DatadogPluginConfig {
   apiBase: string;
   apiKey: string;
   appKey: string;
+  /** specs/107-url-read-time-revalidation (M3/M8): injected fetch (core-api's
+   * `guardedFetch` in production; tests inject a fake). Defaults to the
+   * SDK's own isomorphic-fetch transport when absent, so a caller that never
+   * threads this (any pre-existing test) is unaffected. */
+  fetchImpl?: typeof fetch;
 }
 
 /** How far back `listMetrics` scans for active metrics when the caller gives no `from`. */
@@ -88,6 +93,23 @@ export class DatadogPlugin implements MetricsSource, LogsSource {
         appKeyAuth: config.appKey,
       },
       baseServer: new client.ServerConfiguration(config.apiBase, {}),
+      // specs/107-url-read-time-revalidation (M3/M8):
+      //   - `fetch`: the SDK's `ConfigurationParameters.fetch` is the correct,
+      //     minimal injection point — `Configuration.httpApi` is READONLY
+      //     (set once inside `createConfiguration`, never reassignable after
+      //     construction), so a guard can only be installed HERE, not via a
+      //     custom `HttpLibrary` assigned post-construction as an earlier
+      //     draft of this story assumed.
+      //   - `httpConfig.compress: false`: the SDK's isomorphic-fetch transport
+      //     defaults `compress` to `true` and sets `Accept-Encoding:
+      //     gzip,deflate` accordingly. `safeFetch`/`guardedFetch` performs NO
+      //     content-decoding (it reads raw bytes into a UTF-8 string), so
+      //     guarding this SDK without disabling compression means every
+      //     Datadog response arrives as gzip bytes decoded as UTF-8 and fails
+      //     to parse — a real regression the review caught (M3). Setting
+      //     `compress: false` makes the SDK send `Accept-Encoding: identity`
+      //     instead, so the guard sees exactly the bytes it can read.
+      ...(config.fetchImpl ? { fetch: config.fetchImpl, httpConfig: { compress: false } } : {}),
     });
     this.metricsApi = new v1.MetricsApi(configuration);
     this.logsApi = new v1.LogsApi(configuration);

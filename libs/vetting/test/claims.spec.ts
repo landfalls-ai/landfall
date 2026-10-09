@@ -5,6 +5,8 @@
 // invariant 6 (an admitted DIRECTIVE changes no approval/execution state).
 import {
   admittedEvent,
+  autonomousModeDisabledEvent,
+  autonomousModeEnabledEvent,
   demotedEvent,
   isAdmitted,
   KIND_POLICIES,
@@ -265,12 +267,15 @@ describe('INVARIANT 6 — admission is NOT approval', () => {
 
     // The projection's ENTIRE surface — nothing approval-shaped exists on it.
     // `mode`/`wouldExcludeSeqs` are #253's report-only additions.
+    // `isAutonomousModeOn` is feature 20260920-132909 (US2/FR-011) — a plain
+    // visibility fact about the room, not approval-shaped.
     expect(Object.keys(p).sort()).toEqual(
       [
         'admittedSeqs',
         'claims',
         'engagementOpen',
         'gateEnabled',
+        'isAutonomousModeOn',
         'mode',
         'pendingDemotions',
         'policy',
@@ -363,5 +368,87 @@ describe('feature 20260904-095747 (D2) — an admin override carries its reason 
     ];
     const q = projectClaims(barMet, { now: T(10) });
     expect(q.claims[0].history.find((h) => h.state === 'admitted')?.reason).toBeUndefined();
+  });
+});
+
+describe('feature 20260920-132909 (US1) — taintedByToolError is read verbatim off the claim.staged payload', () => {
+  it('a claim staged with taintedByToolError: true is tainted in the projection, and never admits', () => {
+    const tl = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'bad finding', actor: bot, taintedByToolError: true }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: dana }, T(7))),
+    ];
+    const p = projectClaims(tl, { now: T(10) });
+    expect(p.claims[0].state).toBe('staged');
+    expect(p.claims[0].outcome?.shortfall?.missing.toolErrorTaint).toBe(true);
+  });
+
+  it('a claim staged with no taintedByToolError field behaves exactly as before this feature', () => {
+    const tl = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'good finding', actor: bot }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: dana }, T(7))),
+    ];
+    const p = projectClaims(tl, { now: T(10) });
+    expect(p.claims[0].state).toBe('admitted');
+  });
+});
+
+describe('feature 20260920-132909 (US2) — isAutonomousModeOn is a pure fold, latest event wins', () => {
+  it('defaults off with no toggle event ever seen', () => {
+    const tl = [wrap(stagedEvent({ claimClass: 'observation', statement: 's', actor: bot }, T(5)))];
+    expect(projectClaims(tl, { now: T(10) }).isAutonomousModeOn).toBe(false);
+  });
+
+  it('turns on after an enabled event, off again after a later disabled event', () => {
+    const enabledOnly = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 's', actor: bot }, T(5))),
+      wrap(autonomousModeEnabledEvent({ actor: dana }, T(6))),
+    ];
+    expect(projectClaims(enabledOnly, { now: T(10) }).isAutonomousModeOn).toBe(true);
+
+    const thenDisabled = [...enabledOnly, wrap(autonomousModeDisabledEvent({ actor: dana }, T(7)))];
+    expect(projectClaims(thenDisabled, { now: T(10) }).isAutonomousModeOn).toBe(false);
+  });
+
+  it('admits an already-staged, already-agent-corroborated observation the moment mode turns on (the reconcile-on-toggle design — proven here at the projection level: the live outcome flips, which is what a service-level reconcile() call would then materialize)', () => {
+    const bot3: ActorRef = { humanActorId: '', agentInstanceId: 'edge-a2', displayName: 'Codex', kind: 'agent' };
+    const tl = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 's', actor: bot }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: bot2 }, T(6))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: bot3 }, T(7))),
+    ];
+    expect(projectClaims(tl, { now: T(10) }).claims[0].state).toBe('staged');
+    const withToggle = [...tl, wrap(autonomousModeEnabledEvent({ actor: dana }, T(8)))];
+    const p = projectClaims(withToggle, { now: T(10) });
+    expect(p.claims[0].state).toBe('admitted');
+    expect(p.claims[0].outcome?.trigger).toBe('autonomous-mode');
+  });
+});
+
+describe('feature 20260920-132909 (US2 x US3, analysis-pass addition T030a) — a human-demoted autonomous-mode admission stays demoted', () => {
+  it('override(demote) short-circuits before outcome.admit is ever consulted again, even with mode still on and agents still agreeing', () => {
+    const bot3: ActorRef = { humanActorId: '', agentInstanceId: 'edge-a2', displayName: 'Codex', kind: 'agent' };
+    const tl = [
+      wrap(stagedEvent({ claimClass: 'observation', statement: 's', actor: bot }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: bot2 }, T(6))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: bot3 }, T(7))),
+      wrap(autonomousModeEnabledEvent({ actor: dana }, T(8))),
+      wrap(admittedEvent({ claimSeq: 0, trigger: 'autonomous-mode', actor: dana }, T(9))),
+    ];
+    const admitted = projectClaims(tl, { now: T(12) });
+    expect(admitted.claims[0].state).toBe('admitted');
+
+    const demoted = [...tl, wrap(demotedEvent({ claimSeq: 0, trigger: 'human-override', shortfall: { text: 'not real', missing: {} }, actor: dana }, T(10)))];
+    const p = projectClaims(demoted, { now: T(12) });
+    expect(p.claims[0].state).toBe('staged');
+
+    // Mode is STILL on and the agents STILL agree — re-evaluating on a later
+    // read must not silently resurrect the demotion (invariant 4: staged is
+    // never silently lost, applied here to a demotion never being silently
+    // reversed either).
+    const stillDemoted = [...demoted, { seq: 999, type: 'unrelated.noop', payload: {} }];
+    const q = projectClaims(stillDemoted, { now: T(13) });
+    expect(q.claims[0].state).toBe('staged');
   });
 });

@@ -14,8 +14,10 @@ export type VoteStance = 'concur' | 'dissent';
 /** What a flag/vote targets. `verdict` (feature 20260903-101046, data-model
  * §4) is a `proposal.decided` event: the governance widget lets the room flag
  * and vote out an ACCEPTED proposal the same way it does an admitted finding.
- * Mirrors `ContextItemKind` in `libs/vetting/src/types.ts:37`. */
-export type ContextItemKind = 'chat.message' | 'finding' | 'verdict';
+ * Mirrors `ContextItemKind` in `libs/vetting/src/types.ts:37`. `pinned-message`
+ * (feature 20260921-101054, FR-016) is a chat row pinned to the timeline by a
+ * `chat.reaction {kind: 'pin'}`; see `governance/pinned.ts`. */
+export type ContextItemKind = 'chat.message' | 'finding' | 'verdict' | 'pinned-message';
 export type OverrideDecision = 'quarantine' | 'restore';
 
 export interface VettingActor {
@@ -43,6 +45,14 @@ export interface ContextItemVetting {
   tally: ConfidenceTally;
   flags: Array<{ reason: string; actor: VettingActor; selfRetraction: boolean; at: string }>;
   rejectionReason?: string;
+  /** The active votes behind `tally`, one per voter. The server has always
+   * sent these (`libs/vetting` `ContextItemVetting.votes`); declared here for
+   * the Context tab's open-challenge counts and the viewer's own stance (spec
+   * 20260929-201526, review finding 1). */
+  votes?: Array<{ stance: VoteStance; actor: VettingActor; at: string; reason?: string }>;
+  /** Ordered state transitions; a `restored` entry closes every challenge
+   * raised before it. */
+  history?: Array<{ state: VettingState; trigger: string; at: string; seq?: number; reason?: string }>;
 }
 
 export interface VettingProjection {

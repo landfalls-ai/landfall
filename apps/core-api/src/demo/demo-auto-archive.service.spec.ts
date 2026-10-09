@@ -58,6 +58,20 @@ describe('DemoAutoArchiveService (feature 036 US4, suggest-only)', () => {
     expect(t.appended).toHaveLength(0);
   });
 
+  // specs/20261002-124029-practice-rooms: a Demo sandbox room carries the same marker
+  // type. Recording a fix as applied there is a step in the demo, not its end.
+  it('never archives a Demo sandbox room when a fix is recorded as applied', async () => {
+    const t = build([
+      { seq: 0, type: 'incident.triggered', payload: { source: 'cloudwatch' } },
+      { seq: 2, type: 'demo.marked', payload: { synthetic: true, scenario: 'one-bad-value', practice: { runId: 'run-1' } } },
+      { seq: 3, type: 'remediation.proposed', payload: { remediationId: 'rem-1' } },
+    ]);
+    await t.service.onModuleInit();
+    await t.fire(event('remediation.applied-externally'));
+    expect(t.appended).toHaveLength(0);
+    expect(t.scribe.saveDraft).not.toHaveBeenCalled();
+  });
+
   it('is idempotent once the demo is already archived', async () => {
     const t = build([...demoTimeline(), { seq: 2, type: 'status.changed', payload: { status: 'archived' } }]);
     await t.service.onModuleInit();

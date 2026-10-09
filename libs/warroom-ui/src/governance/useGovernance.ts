@@ -24,7 +24,7 @@
 // the 1s fallback while it is down, so a degraded room degrades rather than
 // freezes.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { adminAdmitClaim, positionClaim, stageClaim, type ClaimClass } from '../api/admission';
+import { adminAdmitClaim, overrideClaim, positionClaim, stageClaim, type ClaimClass } from '../api/admission';
 import { getGovernance, voteProposal, type ContextItem, type ContextItemKind, type GovernanceProjection, type ProposalVotePosition } from '../api/governance';
 import { flagContext, restoreContext, voteContext, type ContextItemKind as VettingTargetKind } from '../api/vetting';
 import { claimsKey } from '../warroom/hooks/useAdmission';
@@ -69,6 +69,24 @@ export interface GovernanceCalls {
    * the server's guard asks for the org `admin` relation there, and answers
    * 409 naming the setting when direct admission is off. */
   adminAdmit: (seq: number, reason: string) => Promise<void>;
+  /** Feature 20260920-132909 (US3): a human durably marks an already-admitted
+   * CLAIM invalid, with a required reason — `AdmissionService.override
+   * ({decision:'demote'})`, distinct from `voteOut`'s multi-party quorum
+   * above (029). Human-only server-side, no admin relation required — any
+   * member may demote, unlike `adminAdmit`. */
+  demoteClaim: (seq: number, reason: string) => Promise<void>;
+  /** Start a removal vote (spec 20260929-201526, FR-016; research R2): the
+   * flag, then the challenger's own vote to remove with the same reason,
+   * because a flag alone is not counted as a vote. `selfRetract` (the
+   * viewer's own finding) sends the flag only: the server removes a finding
+   * its poster flags at once. */
+  challenge: (anchorSeq: number, kind: ContextItemKind, reason: string, opts: { selfRetract: boolean }) => Promise<void>;
+}
+
+/** The message when the flag landed but the vote did not (review finding 11). */
+export function halfChallengeMessage(err: unknown): string {
+  const m = err instanceof Error ? err.message.trim() : typeof err === 'string' ? err.trim() : '';
+  return `Challenge recorded; your vote to remove was not${m ? `: ${m}` : '.'}`;
 }
 
 /** The action → route mapping, with no React in it. The hook wraps each of
@@ -76,6 +94,7 @@ export interface GovernanceCalls {
 export function governanceCalls(slug: string, incident: string): GovernanceCalls {
   return {
     adminAdmit: (seq, reason) => adminAdmitClaim(slug, incident, seq, reason),
+    demoteClaim: (seq, reason) => overrideClaim(slug, incident, seq, { decision: 'demote', reason }),
     supportFinding: (seq, reason) => positionClaim(slug, incident, seq, { position: 'corroborate', ...(reason ? { reason } : {}) }),
     contestFinding: (seq, reason) => positionClaim(slug, incident, seq, { position: 'contest', ...(reason ? { reason } : {}) }),
     voteProposal: async (proposalId, position, reason) => {
@@ -86,6 +105,15 @@ export function governanceCalls(slug: string, incident: string): GovernanceCalls
     keepItem: (anchorSeq) => voteContext(slug, incident, { targetSeq: anchorSeq, stance: 'dissent' }),
     restoreItem: (anchorSeq, reason) => restoreContext(slug, incident, { targetSeq: anchorSeq, reason }),
     stage: (statement, claimClass, confidence) => stageClaim(slug, incident, { statement, claimClass, ...(confidence === undefined ? {} : { confidence }) }),
+    challenge: async (anchorSeq, kind, reason, opts) => {
+      await flagContext(slug, incident, { targetSeq: anchorSeq, targetKind: flagKindFor(kind), reason });
+      if (opts.selfRetract) return;
+      try {
+        await voteContext(slug, incident, { targetSeq: anchorSeq, stance: 'concur', reason });
+      } catch (err) {
+        throw new Error(halfChallengeMessage(err));
+      }
+    },
   };
 }
 
@@ -98,15 +126,22 @@ export interface UseGovernance {
   /** An action is in flight (one mutation serves them all). The vote buttons
    * disable on it so a double click cannot send two positions. */
   pending: boolean;
-  supportFinding: (seq: number, reason?: string) => void;
-  contestFinding: (seq: number, reason?: string) => void;
-  voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => void;
+  /** The three votes return the call's promise (2026-09-28, room-trust
+   * fixes) so the vote buttons can show a refusal inline, with the server's
+   * message: a 409 on a vote that cannot count. It also lands in `error`. The
+   * caller must handle the rejection (`castVote` in votes.ts does). */
+  supportFinding: (seq: number, reason?: string) => Promise<void>;
+  contestFinding: (seq: number, reason?: string) => Promise<void>;
+  voteProposal: (proposalId: string, position: ProposalVotePosition, reason?: string) => Promise<void>;
   flagItem: (anchorSeq: number, kind: ContextItemKind, reason?: string) => void;
   voteOut: (anchorSeq: number, reason: string) => void;
   keepItem: (anchorSeq: number) => void;
   restoreItem: (anchorSeq: number, reason: string) => void;
   stage: (statement: string, claimClass: ClaimClass, confidence?: number) => void;
   adminAdmit: (seq: number, reason: string) => void;
+  demoteClaim: (seq: number, reason: string) => void;
+  /** Returns the call's promise so the control can show a refusal inline. */
+  challenge: (anchorSeq: number, kind: ContextItemKind, reason: string, opts: { selfRetract: boolean }) => Promise<void>;
 }
 
 export function useGovernance(slug: string, incident: string): UseGovernance {
@@ -138,14 +173,16 @@ export function useGovernance(slug: string, incident: string): UseGovernance {
     isLoading,
     error: queryError ?? action.error ?? null,
     pending: action.isPending,
-    supportFinding: (seq, reason) => action.mutate(() => calls.supportFinding(seq, reason)),
-    contestFinding: (seq, reason) => action.mutate(() => calls.contestFinding(seq, reason)),
-    voteProposal: (proposalId, position, reason) => action.mutate(() => calls.voteProposal(proposalId, position, reason)),
+    supportFinding: (seq, reason) => action.mutateAsync(() => calls.supportFinding(seq, reason)),
+    contestFinding: (seq, reason) => action.mutateAsync(() => calls.contestFinding(seq, reason)),
+    voteProposal: (proposalId, position, reason) => action.mutateAsync(() => calls.voteProposal(proposalId, position, reason)),
     flagItem: (anchorSeq, kind, reason) => action.mutate(() => calls.flagItem(anchorSeq, kind, reason)),
     voteOut: (anchorSeq, reason) => action.mutate(() => calls.voteOut(anchorSeq, reason)),
     keepItem: (anchorSeq) => action.mutate(() => calls.keepItem(anchorSeq)),
     restoreItem: (anchorSeq, reason) => action.mutate(() => calls.restoreItem(anchorSeq, reason)),
     stage: (statement, claimClass, confidence) => action.mutate(() => calls.stage(statement, claimClass, confidence)),
     adminAdmit: (seq, reason) => action.mutate(() => calls.adminAdmit(seq, reason)),
+    demoteClaim: (seq, reason) => action.mutate(() => calls.demoteClaim(seq, reason)),
+    challenge: (anchorSeq, kind, reason, opts) => action.mutateAsync(() => calls.challenge(anchorSeq, kind, reason, opts)),
   };
 }

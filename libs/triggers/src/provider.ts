@@ -17,7 +17,53 @@
 // provider is adding one object to the registry; nothing else in the ingest
 // path learns its name.
 
-import type { ExternalTriggerRef, TriggerSource } from '@landfall/contracts';
+import type {
+  EntityRef as ContractsEntityRef,
+  ExternalTriggerRef,
+  IncidentLink,
+  TriggerSource,
+} from '@landfall/contracts';
+
+/** The most links one trigger carries onto `incident.triggered` (`IncidentTriggeredLinksSchema`). */
+export const TRIGGER_LINKS_MAX = 10;
+
+/** The longest link label kept (`IncidentLinkSchema.label`). */
+export const TRIGGER_LINK_LABEL_MAX = 120;
+
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-026, research.md R10): the
+ * one filter every provider's link extraction passes through before the links
+ * ride on {@link NormalizedTrigger.links}. Keeps `http(s)` URLs only (an alert
+ * annotation is attacker-shaped text once someone holds a valid secret, and a
+ * `javascript:`/`file:` "runbook" must never reach the room or the reader),
+ * drops duplicates by URL, trims labels to the schema bound, and caps the list
+ * at {@link TRIGGER_LINKS_MAX}. Total: a malformed candidate is skipped, never
+ * thrown on — the same "map, never interpret" posture as the normalizers.
+ */
+export function normalizeTriggerLinks(
+  candidates: ReadonlyArray<{ kind: IncidentLink['kind']; url: unknown; label?: unknown }>,
+): IncidentLink[] {
+  const out: IncidentLink[] = [];
+  const seen = new Set<string>();
+  for (const c of candidates) {
+    if (out.length >= TRIGGER_LINKS_MAX) break;
+    if (typeof c.url !== 'string') continue;
+    const raw = c.url.trim();
+    if (!raw) continue;
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    const label = typeof c.label === 'string' ? c.label.trim().slice(0, TRIGGER_LINK_LABEL_MAX) : '';
+    out.push({ kind: c.kind, url: raw, ...(label ? { label } : {}) });
+  }
+  return out;
+}
 
 /**
  * The three authentication shapes the public trigger surface has ever needed —
@@ -41,7 +87,15 @@ export type TriggerHmacScheme =
   /** `x-pagerduty-signature: v1=<hex>[,v1=<hex>…]`, several candidate secrets. */
   | 'pagerduty-v1'
   /** `x-hub-signature-256: sha256=<hex>`, one platform secret. */
-  | 'github-sha256';
+  | 'github-sha256'
+  /**
+   * `x-xdr-hmac-sha256: <hex>` (no scheme prefix), a per-tenant secret —
+   * 641-cortex-xdr-integration (M4/M5 senior-review correction). Structurally
+   * closest to PagerDuty's shape (several candidate secrets, tenant from the
+   * URL slug), but a distinct scheme because the header carries a bare hex
+   * digest rather than PagerDuty's `v1=<hex>` list.
+   */
+  | 'cortex-xdr-sha256';
 
 /** For `hmac-sha256`: where the tenant comes from. */
 export type TriggerHmacTenantSource =
@@ -119,14 +173,23 @@ export interface NormalizedTrigger {
   deliveryIdSource?: 'provider' | 'derived';
   /** What the delivery says happened. Absent means `trigger`. */
   kind?: 'trigger' | 'recovery' | 'no-data';
+  /**
+   * specs/20260921-101054-war-room-chat-context (FR-026): runbook / dashboard /
+   * alert links the provider found on the delivery, already passed through
+   * {@link normalizeTriggerLinks} (http(s) only, ≤ 10). Carried verbatim onto
+   * the `incident.triggered` payload's `links`. Absent for a source that
+   * states none, which keeps its behavior unchanged.
+   */
+  links?: IncidentLink[];
 }
 
-/** A resolved entity reference with its best-effort upstream/downstream chain. */
-export interface EntityRef {
-  kind: string;
-  id: string;
-  relations?: Array<{ kind: string; id: string }>;
-}
+/**
+ * A resolved entity reference with its best-effort upstream/downstream chain.
+ * 20260921-112107 (research R1): the ONE platform shape, `@landfall/contracts`'
+ * `EntityRef` (`kind`, `id`, optional `label`, one-level `relations`), rather
+ * than a third structurally-similar declaration.
+ */
+export type EntityRef = ContractsEntityRef;
 
 /** A proposed severity (`sev1`..`sev4`) and the payload facts that drove it. */
 export interface Severity {

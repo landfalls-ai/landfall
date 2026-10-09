@@ -49,4 +49,25 @@ describe('InMemoryOnCallProvider beyond the battery', () => {
     await expect(p.page(draft, { tenantId: CONFIGURED })).resolves.toEqual(draft);
     expect(p.pages).toEqual([{ tenantId: CONFIGURED, draft }]);
   });
+
+  // Epic #640 (classification-aware routing), senior design review M2 —
+  // NOT part of the generic conformance battery (not every provider need
+  // support category routing meaningfully), custom coverage here instead.
+  describe('categoryEscalationPolicyId', () => {
+    it('is undefined for an unseeded tenant', async () => {
+      const p = new InMemoryOnCallProvider('test');
+      await expect(p.categoryEscalationPolicyId('security', { tenantId: UNCONFIGURED })).resolves.toBeUndefined();
+    });
+
+    it('is undefined when the seeded tenant has no entry for the category', async () => {
+      const p = new InMemoryOnCallProvider('test').seed(CONFIGURED, { categoryEscalationPolicies: { billing: 'P2' } });
+      await expect(p.categoryEscalationPolicyId('security', { tenantId: CONFIGURED })).resolves.toBeUndefined();
+    });
+
+    it('resolves the mapped policy id for a configured category', async () => {
+      const p = new InMemoryOnCallProvider('test').seed(CONFIGURED, { categoryEscalationPolicies: { security: 'P1', billing: 'P2' } });
+      await expect(p.categoryEscalationPolicyId('security', { tenantId: CONFIGURED })).resolves.toBe('P1');
+      await expect(p.categoryEscalationPolicyId('billing', { tenantId: CONFIGURED })).resolves.toBe('P2');
+    });
+  });
 });

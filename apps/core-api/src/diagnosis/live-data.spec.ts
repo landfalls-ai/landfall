@@ -38,6 +38,7 @@ const DATADOG: ConnectedPlugin = {
 interface SignalsDouble {
   service: SignalsService;
   listPlugins: jest.Mock<Promise<ConnectedPlugin[]>, [string]>;
+  incidentCatalog: jest.Mock<Promise<ConnectedPlugin[]>, [string, string]>;
   invoke: jest.Mock<
     Promise<RawResult>,
     [string, string, Record<string, unknown>, TenantContext, (string | undefined)?]
@@ -45,7 +46,7 @@ interface SignalsDouble {
 }
 
 /**
- * A `SignalsService` stand-in exposing only the two methods the live ports use.
+ * A `SignalsService` stand-in exposing only the methods the live ports use.
  * Cast rather than mocked wholesale so a change to either signature breaks this
  * file at compile time instead of silently passing against a stale shape.
  */
@@ -66,7 +67,10 @@ function signalsDouble(plugins: ConnectedPlugin[], raw: unknown = { ok: true }):
       raw,
     }),
   );
-  return { service: { listPlugins, invoke } as unknown as SignalsService, listPlugins, invoke };
+  // The room's catalog (`incidentCatalog`) is the organization's listing narrowed by what the room
+  // attached; this double has no room, so it is the listing itself.
+  const incidentCatalog = jest.fn(async (tenantId: string, _incidentId: string) => listPlugins(tenantId));
+  return { service: { listPlugins, incidentCatalog, invoke } as unknown as SignalsService, listPlugins, incidentCatalog, invoke };
 }
 
 /** The operation names one capability advertises. */
@@ -91,6 +95,18 @@ describe('buildLiveScope — the run scope is a per-source capability catalog de
     expect(opsOf(scope, 'cloudwatch')).toEqual([]);
     // The lookup is per-organization, not process-wide (feature 046, FR-033).
     expect(signals.listPlugins).toHaveBeenCalledWith(TENANT.tenantId);
+  });
+
+  // Found on production 2026-10-04: a room scoped to one cluster and one database still sent Beacon to
+  // every connection the organization had (a GitHub code search then overflowed the model's context).
+  it('(a.0) in a room, the scope is the room\'s catalog: what the room attached narrows what Beacon is offered', async () => {
+    const signals = signalsDouble([DATADOG, CLOUDWATCH]);
+    signals.incidentCatalog.mockResolvedValueOnce([DATADOG]);
+
+    const scope = await buildLiveScope(signals.service, TENANT, INCIDENT_ID);
+
+    expect(signals.incidentCatalog).toHaveBeenCalledWith(TENANT.tenantId, INCIDENT_ID);
+    expect(sourcesOf(scope)).toEqual(['datadog']);
   });
 
   it('(a.i — 079 FR-002) descriptor docs ride the capability VERBATIM (description + params)', async () => {
@@ -260,6 +276,7 @@ describe('discover port — a configured source answers with its OWN raw respons
 function registryBackedSignals(registry: PluginRegistry): SignalsService {
   return {
     listPlugins: async (_tenantId: string) => registry.list(),
+    incidentCatalog: async (_tenantId: string, _incidentId: string) => registry.list(),
     invoke: async (
       source: string,
       operation: string,
@@ -601,7 +618,8 @@ function kindSignalsDouble(plugins: ConnectedPlugin[], plugin: SourcePlugin | un
   const invokeCanonical = jest.fn(
     async (_source: string, _operation: string, _ctx: TenantContext, run: () => Promise<RawResult>, _incidentId?: string) => run(),
   );
-  return { service: { listPlugins, pluginFor, invokeCanonical } as unknown as SignalsService, pluginFor, invokeCanonical };
+  const incidentCatalog = jest.fn(async (tenantId: string, _incidentId: string) => listPlugins(tenantId));
+  return { service: { listPlugins, incidentCatalog, pluginFor, invokeCanonical } as unknown as SignalsService, pluginFor, invokeCanonical };
 }
 
 const FAKE: ConnectedPlugin = { source: 'fake', operations: new FakeKindSource().operations(), kinds: ['metrics', 'logs'] };
@@ -613,7 +631,8 @@ describe('kind-based discovery ports (20260906-204144-data-source-sdk, T034)', (
 
     const result = (await ports.metrics.list(null, { source: 'fake', match: 'latency', connection: 'c1' })) as RawResult;
 
-    expect(signals.pluginFor).toHaveBeenCalledWith({ ...TENANT, connectionId: 'c1' }, 'fake');
+    // The plugin is resolved FOR THIS ROOM (demo sandbox, R2); the capability call and its audit keep the caller's context.
+    expect(signals.pluginFor).toHaveBeenCalledWith({ ...TENANT, connectionId: 'c1', incidentId: INCIDENT_ID }, 'fake');
     expect(signals.invokeCanonical).toHaveBeenCalledWith('fake', 'metrics.list', { ...TENANT, connectionId: 'c1' }, expect.any(Function), INCIDENT_ID);
     // The plugin picked its own native operation and the filter reached it in its vocabulary.
     expect(result.operation).toBe('listMetrics');
@@ -626,9 +645,25 @@ describe('kind-based discovery ports (20260906-204144-data-source-sdk, T034)', (
 
     const result = (await ports.logs.streams(null, { source: 'fake', prefix: 'edge' })) as RawResult;
 
-    expect(signals.pluginFor).toHaveBeenCalledWith(TENANT, 'fake');
+    expect(signals.pluginFor).toHaveBeenCalledWith({ ...TENANT, incidentId: INCIDENT_ID }, 'fake');
     expect(result.operation).toBe('listStreams');
     expect((result.raw as { streams: Array<{ name: string }> }).streams.map((s) => s.name)).toEqual(['edge-proxy']);
+  });
+
+  // specs/20261003-030000-mysql-signals: an involvement-gated source (a cluster, a MySQL agent's
+  // databases) is read only for its incident, so the plugin's own canonical call must carry it.
+  // Found live: Beacon's metrics.list on an involved cluster was refused as "names no incident".
+  it('hands the incident to the plugin on a canonical call, not only to the audit', async () => {
+    const seen: TenantContext[] = [];
+    const recording = new FakeKindSource({ seed: 'ctx' });
+    const original = recording.metrics.list.bind(recording.metrics);
+    recording.metrics.list = async (filter, ctx) => {
+      seen.push(ctx);
+      return original(filter, ctx);
+    };
+    const signals = kindSignalsDouble([FAKE], recording);
+    await buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID).metrics.list(null, { source: 'fake' });
+    expect(seen[0]?.incidentId).toBe(INCIDENT_ID);
   });
 
   it('refuses with kind-not-declared, naming the catalog kinds, when the plugin has no capability for the kind', async () => {

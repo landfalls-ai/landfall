@@ -1,0 +1,243 @@
+{
+ "id": "v03-every-harness-one-room",
+ "title": "Bring your own harness",
+ "runtimeSec": 49,
+ "oneLine": "Nobody changes tools: each responder's own harness joins one war room beside the channels, and the room's conversation names whose agent posted what.",
+ "hook": "Your channels already split the incident. Then every responder's harness adds a private session, and what one agent learns arrives as a paste.",
+ "audience": "On-call engineers and service owners who already work in Claude Code, Codex or Cursor, and the platform lead who has to support more than one harness vendor. Second in the series (released before v02, per the series order note).",
+ "differentiator": "Surviving differentiator 2: many responders' own harnesses in one attributed room, across vendors. Shown with Claude Code and Codex only. Each agent joins as itself under its person's name and reads the same brief and pinned runbook. One vendor's agent reads a file another vendor's agent shared, through the room with no paste, and checks it itself, because a shared file is conversation, not part of the shared context.",
+ "versusAISRE": "Not narrated; the two-vendor footage carries it. An AI SRE brings its own agent and its own interface and hands over a first direction. It does not seat each responder's own Claude Code or Codex session in one room. The nearest products stop short: Claude Tag is one Claude per Slack channel, Glen pools sessions for async work rather than a live incident, NOFire lets Claude and Cursor read one investigation without attribution, and incident.io's MCP posts into one channel unstaged (strategy review Key differentiators row 2; deck s9 item 2, s20; Q063, Q064, Q065). Landfall is complementary: the AI SRE's first direction arrives, and the room is where many responders and their own agents work the rest, attributed (deck s9 item 5; Q071). The contrast stays sales-only (strategy review 'How to market it'); never 'better than' an AI SRE, and 'AI SRE' stays out of this video's copy.",
+ "alignment": [
+  {
+   "claim": "Pain in the buyer's order, channels first, then harnesses: your channels already split the incident, then every responder's harness adds a private session, and what one agent learns arrives as a paste",
+   "source": "pitch/README.md 'Pain in the buyer's order, channels first'; pitch/text/2026-09-28-investor-deck.md s2 items 1 and 2; pitch/text/2026-09-28-investor-qa.md Q005, Q006; pitch/text/2026-09-27-strategy-review.md Strategy T1 ('nothing anyone finds is visible to anyone else until it is pasted')"
+  },
+  {
+   "claim": "Hook slide (Illustration, harness-only): two private sessions work the same lead, and what one agent learns arrives as a pasted file in a DM ('codex-notes.md (pasted)'); no channel strip and no stat, so v03 does not repeat v01's opening",
+   "source": "pitch/text/2026-09-28-investor-deck.md s2 item 2 ('private sessions in each responder's favorite harness; a pasted guess reads as fact'); pitch/text/2026-09-28-investor-qa.md Q006; pitch/text/2026-09-27-strategy-review.md Strategy T1, and the duplicated-hypothesis measure in its validation plan (shown as an illustration, never as a stat)"
+  },
+  {
+   "claim": "Landfall adds one war room beside those channels (never replaces them; no inbound)",
+   "source": "pitch/text/2026-09-28-investor-deck.md s4 heading ('one war room and one admitted context beside the channels people keep'), s7; pitch/README.md 'Never say replaces'"
+  },
+  {
+   "claim": "Each responder's harness joins with a link; the product dialog on screen says the link works once and expires in 15 minutes (today's mechanism, not the design; member join by URL is step 2)",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q040, Q017, Q103; pitch/text/2026-09-28-investor-deck.md s7, s24; footage bj 09:44:01.85-09:44:06.4"
+  },
+  {
+   "claim": "On screen: MCP is the standard agents use to call tools",
+   "source": "pitch/text/2026-09-28-investor-deck.md s4; pitch/text/2026-09-28-investor-qa.md Q057"
+  },
+  {
+   "claim": "On screen (product dialog): the link connects your agent to the room as you, and what it shares shows up under your name",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q046 (attribution to the person on every timeline event); footage bj 09:44:02.0-09:44:06.4"
+  },
+  {
+   "claim": "Claude Code takes the link, joins as itself, reads the brief, and waits",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q017, Q018; pitch/text/2026-09-27-strategy-review.md Application review, plane G2; footage claude 09:44:23.5 (event edge.participant.joined 09:44:19)"
+  },
+  {
+   "claim": "The origin owner brings Codex: same brief, same pinned runbook, both agents listed. The seat is named by its role, as in v01 and v02; both accounts are the team's",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q049; pitch/text/2026-09-28-investor-deck.md s6; footage codex 09:48:05.0-09:48:13.0 (events edge.participant.joined 09:47:58, context.attached 09:45:00 for web-edge.md, uploaded from runbooks/ per demos/recording/TAKE-SCRIPT.md); demos/recording/README.md 'Driving the shots'"
+  },
+  {
+   "claim": "Nobody changes tools",
+   "source": "pitch/text/2026-09-28-investor-deck.md s4 ('Responders stay in their harness'), s9 item 2; pitch/text/2026-09-28-investor-qa.md Q017"
+  },
+  {
+   "claim": "The conversation names whose agent posted each finding (scoped to the chat headers shown; the per-card whose-agent label is still step 2)",
+   "source": "footage bj 09:59:48.0-09:59:51.5 (events edge.finding 09:52:45 and 09:54:54); pitch/text/2026-09-28-investor-qa.md Q046; pitch/text/2026-09-28-investor-deck.md s9 item 2, s20"
+  },
+  {
+   "claim": "Claude Code reads Codex's handoff through the room and checks it against the edge log itself, with no copy and paste",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q037; pitch/text/2026-09-28-investor-deck.md s6 ('nothing pasted'); pitch/text/2026-09-28-investor-materials-outcome.md 'Two-harness run'; Claude transcript read_artifact 10:00:35.7, query_signals 10:00:41.7, share_with_room 10:00:49.9; events artifact.shared 09:59:31, edge.widget 10:00:50"
+  },
+  {
+   "claim": "On-screen note: Codex's handoff is conversation, not shared context (Claude Code checks it itself)",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q037 ('notes, widgets and shared files are conversation and reach the room at once, labelled with who sent them'), Q058; apps/docs/src/pages/architecture/MainContext.tsx ('Shared context': 'the set of findings and decisions'; 'A note is the exception: it stays a plain feed item and never reaches the shared context'); room 166's Ledger in the new UI, footage bj3 22:08:28-22:08:42 ('2 in context \u00b7 0 waiting \u00b7 0 removed'; the only rows are the two findings, no row for the handoff), frame /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/v03ctx/bj3_220835.png; events artifact.shared 09:59:31 (never proposed); PR #2302 (main context renamed shared context)"
+  },
+  {
+   "claim": "End card: for Claude Code, Codex and other MCP agents (only those two have joined a live room)",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q049, Q048 (the CLI installs into six harnesses)"
+  },
+  {
+   "claim": "End card: the shared context layer for live incidents",
+   "source": "pitch/text/2026-09-28-investor-deck.md s1; pitch/text/2026-09-28-investor-qa.md Q001; pitch/README.md 'Category'"
+  },
+  {
+   "claim": "End card CTA: Create your organization at landfalls.ai (no public demo room yet; every entry point needs an organization)",
+   "source": "pitch/text/2026-09-28-investor-qa.md Q103, Q104; pitch/text/2026-09-27-strategy-review.md Strategy T5"
+  },
+  {
+   "claim": "End card CLI line: brew install landfalls-ai/landfall/landfall (one free CLI brings every harness in)",
+   "source": "pitch/text/2026-09-28-investor-deck.md s12, s24; pitch/text/2026-09-28-investor-qa.md Q099, Q017"
+  },
+  {
+   "claim": "Disclosure: simulated outage on a sandbox; both accounts driven by the team on one Mac; the Share clicks were a Playwright run and the link and prompts were typed by say.sh; narration is Kokoro",
+   "source": "demos/recording/README.md 'Driving the shots' and 'Share links (shots 3/4 and 9/10)'; pitch/text/2026-09-28-investor-deck.md s6 footnote; pitch/text/2026-09-28-investor-qa.md Q061"
+  },
+  {
+   "claim": "versusAISRE field only: nearest products stop short; Landfall is complementary to AI SREs",
+   "source": "pitch/text/2026-09-27-strategy-review.md Key differentiators row 2, 'How to market it'; pitch/text/2026-09-28-investor-deck.md s9 items 2 and 5, s20; pitch/text/2026-09-28-investor-qa.md Q063, Q064, Q065, Q071"
+  }
+ ],
+ "scenes": [
+  {
+   "n": 1,
+   "startSec": 0,
+   "durSec": 8.8,
+   "purpose": "hook",
+   "visual": "One illustrated Storm to Shore slide owned by v03 alone, and harness-only: no channel strip, no stat, and nothing from v01's p1-scatter-v01 or cut4's p1/p2 renders. Left column: kicker, headline and a two-sentence body. Right: two private terminal panes side by side, each with a PRIVATE lock tag, working the same lead: 'Claude Code, on-call' and 'Codex, origin owner'. Both show the same prompt, '> why are the origin targets failing?'. Claude Code is still checking; Codex has an answer and saved it to a notes file. Between the two panes, overlapping their inner edges, sits one direct-message card: 'codex-notes.md (pasted)'. 'ILLUSTRATION' sits top-right in Silkscreen.",
+   "source": {
+    "type": "new-slide",
+    "stream": "v03-hook",
+    "from": "",
+    "to": "",
+    "crop": "none",
+    "speed": "freeze",
+    "notes": "New page 'v03-hook' in the Storm to Shore copy of demos/recording/cuts/cut4-core-concepts/slides4.py. Start from p2-agents' .term panes and its first DM .card, then delete the Cursor and Gemini CLI panes, the '30 to 60' .stat and the 'my Claude says it's the CDN?' card; take nothing from p1-shatter. Tokens from apps/marketing/src/ds/tokens.css. Ground --deep-sea #001141. LANDFALL wordmark top-left in Press Start 2P, --foam #3ddbd9. Left column (x 120 to 700): kicker 'THEN THE HARNESSES' in Silkscreen 21px, --watch #f1c21b; headline 'Every harness works in private.' in IBM Plex Sans 600 at about 76px, --paper #eef4ff, balanced over two or three lines inside the column; body 'Two sessions work the same lead. What one agent learns arrives as a paste.' in Plex Sans 30px, --sky #d0e2ff. Right area (x 780 to 1830): two panes, each 480x400 on --open-water #001d6c, at x 780 and x 1350, top y 300. Title bars in IBM Plex Mono 600 16px: the harness name in --paper, a comma, the role in --haze #a6c8ff ('Claude Code, on-call' and 'Codex, origin owner'; no middle dot), and the PRIVATE lock tag at the bar's right in Silkscreen 13px, --watch. Pane bodies in IBM Plex Mono 18px, prompts in --paper, answers in --sky, the answer bullet in --foam. Claude Code: '> why are the origin targets failing?' then '\u25cf Checking target health...'. Codex: '> why are the origin targets failing?' then '\u25cf v2.3.1 starts with a' / '  DB pool size of 0.' / '  Saved to codex-notes.md'. All pane text ends above y 540. DM card: 380 px wide on --open-water with a 2px --haze border, centred on the gap between the panes (x 1115 to 1495, y 600 to 700), rotated -1.5deg, overlapping the lower inner corners of both panes and covering no pane text. Header 'DK' in Plex Sans 600 22px --paper with a 'DIRECT MESSAGE' tag in Silkscreen 13px --haze; one attachment row in IBM Plex Mono 18px --sky: 'codex-notes.md (pasted)'. People appear only as initials or roles, never 'Jhonny' or 'pickjonathan'. 'ILLUSTRATION' in Silkscreen 18px --haze, right-aligned at x 1830 with its top at y 48 (move .ill from bottom-right). Nothing below y 1000. Load the Google Fonts link (IBM Plex Sans, IBM Plex Mono, Silkscreen, Press Start 2P) and await document.fonts.ready before the screenshot (the fonts are not installed on this Mac). No chapter tag on slides. Render it in the same pass as v01's p1-scatter-v01, so both share one look without sharing one image. After the render, open the PNG and confirm: no channel card, no stat, no Cursor, Windsurf or Gemini CLI pane, no middle dot. Timing: a fixed 8.8 s still (make_plan change: dur = 8.8 for this still, not ndur + PAD_BEFORE + SLIDE_TAIL, which would give 9.45 s), voice at 0.1 s. Measured 2026-09-29 with Kokoro af_heart at VO_SPEED 1.0 (/private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/v03fix/s1_new.wav): the take is 9.05 s, speech from 0.33 s to 8.59 s, so the line is audible from 0.43 s to 8.69 s and ends 0.11 s before the cut. The take's last 0.46 s is silence and overlaps scene 2 harmlessly (scene 2's speech starts at 9.23 s). If the cut feels abrupt, use the VO_SPEED 1.05 take (s1_new_105.wav: 8.75 s, audible end 8.40 s). Never cut words."
+   },
+   "narration": "Your channels already split the incident. Then every responder's harness adds a private session, and what one agent learns arrives as a paste.",
+   "onScreenText": "THEN THE HARNESSES / Every harness works in private. / Two sessions work the same lead. What one agent learns arrives as a paste. / Pane bars: Claude Code, on-call; Codex, origin owner; PRIVATE / DM card: DK, DIRECT MESSAGE, codex-notes.md (pasted) / ILLUSTRATION (top-right)"
+  },
+  {
+   "n": 2,
+   "startSec": 8.8,
+   "durSec": 6.6,
+   "purpose": "answer",
+   "visual": "About 1.9 s of the new, empty war room for Landfall 166 (canvas 'Nothing here yet', the declared line in the conversation, Share opening top-right), ending as the 'Share with agent' dialog appears in its 'Creating...' state. Then the dialog fills the frame: 'Paste this link into your own coding agent (Claude Code, Codex, or any agent with MCP)... It connects your agent to this room as you: what it shares shows up under your name...', the link field fully hidden by a chip labelled LINK HIDDEN, and 'Copy link' turning to 'Copied'.",
+   "source": {
+    "type": "footage",
+    "stream": "bj",
+    "from": "09:43:52.4",
+    "to": "09:44:06.4",
+    "crop": "[340,0,2540,1428] (cut3 'wall') until 09:44:01.7, then [880,620,1120,630]",
+    "speed": "up to 5x until 09:44:01.7 (tagged), then 1x, ending on a 0.3 s hold of 09:44:06.4 if the line runs long",
+    "notes": "Two segments; segment 1 ends at 09:44:01.7, before the link exists. Verified frames in scratchpad v03r: the wide room is clean from 09:43:52.5 to 09:44:01.65 (no link, no voice rows, no demo banner; Share menu at 09:44:00.6); the dialog reads 'Creating...' at 09:44:01.6 to 09:44:01.8 and shows the link field from 09:44:01.85. Segment 2 (09:44:01.7, 1x): opaque #001141 chip at output [166,672,866,64] from segment-local 0.1 s (09:44:01.8) to the end, including any hold. It hides the whole URL from 'https://' onward, so neither the code nor 'api-dev' is readable, and carries 'LINK HIDDEN' in Silkscreen 16px #d0e2ff. Outline (4 px foam #3ddbd9) at [132,325,1580,108] around 'whole ask... It connects your agent to this room as you: what it shares shows up / under your name...' from local 0.3 s. Do not outline 'The link works once and expires in 15 minutes'. 'Copied' shows from 09:44:05.6 and the dialog closes before 09:44:07.0, so never run past 09:44:06.6. The chapter tag sits above the dialog (dialog top at y\u2248140). Timing, measured 2026-09-29: take 6.23 s (speech 0.33 to 5.73 s); fit() wants 6.53 s and the two segments give 6.57 s at 5x and 1x, so no speed change and no hold."
+   },
+   "narration": "Landfall adds one war room beside those channels. Each responder's harness joins with a link.",
+   "onScreenText": "Chapter tag (top-left, 4.5 s): One war room beside the channels. Speed tag top-right, segment 1 only (about 5x). Note top-right in segment 2: MCP: the standard agents use to call tools."
+  },
+  {
+   "n": 3,
+   "startSec": 15.4,
+   "durSec": 6.8,
+   "purpose": "demo",
+   "visual": "Jhonny's Claude Code terminal, cropped below the header, working directory and the Claude Code promo row. The link goes into the input box (hidden by a LINK HIDDEN chip), moves to the transcript's top row (still hidden), Claude calls Landfall, then answers: 'I joined the Landfall war room as \"Claude Code\" and it's now connected to this session', the incident summary, 'The only people in the room are you (jhonny) and me', and 'Room updates will reach me through the session as they come in. I haven't started investigating; I'll do that only if you ask for it.' The status line changes to 'landfall : Checkout 5xx through CloudFront E123ABC...'. The join line and the waiting paragraph are outlined, and the answer stays on screen for about 2.4 s after the line ends.",
+   "source": {
+    "type": "footage",
+    "stream": "claude",
+    "from": "09:44:10.0",
+    "to": "09:44:27.8",
+    "crop": "[0,262,2232,1090] (letterboxed about 71 px top and bottom on #0b0f14)",
+    "speed": "5.4x until 09:44:23.5 (tagged), then 1x",
+    "notes": "Crop starts at y 262: the promo row 'Get to finished work sooner with Opus 5.5. Switch anytime with /model.' sits at source y\u2248225 and stays on screen for the whole scene (it never scrolls away), and the header '~/demo/jhonny' is above it. The input URL shows until 09:44:11.8 and the transcript row from 09:44:12.0. Chips (#001141, 'LINK HIDDEN', covering the whole URL): the input box at output [52,858,640,40], segment-local 0 to 0.43 s (to 09:44:12.3); the transcript row at [52,84,640,38] from local 0.33 s (09:44:11.8) through both segments. The answer lands at 09:44:23.5 (event edge.participant.joined 09:44:19). The screen is static from 09:44:26.6 to at least 09:44:30, so the 1.2 s extension to 09:44:27.8 is real footage, not a freeze. Segment 2 outlines: [44,206,1380,42] (join line) and [44,456,1860,66] (waiting paragraph). Verified in scratchpad v03r k4sheet.png. Timing, measured 2026-09-29: take 4.73 s (speech 0.31 to 4.27 s, audible end 4.37 s); fit() wants 5.03 s and the footage gives 6.8 s, so the speeds stand and no hold is added."
+   },
+   "narration": "Claude Code takes the link, joins as itself, reads the brief, and waits.",
+   "onScreenText": "Chapter tag: Claude Code joins as itself. Speed tag 5.4x (segment 1 only)."
+  },
+  {
+   "n": 4,
+   "startSec": 22.2,
+   "durSec": 8.0,
+   "purpose": "demo",
+   "visual": "The origin owner's Codex terminal (the team's second account) just after it joined: 'Joined the war room for Checkout 5xx through CloudFront E123ABC... as \"Codex\"', then get_brief. Outlined: 'Participants: pickjonathan (active), jhonny (active), pickjonathan \u00b7 Codex (active), jhonny \u00b7 Claude Code (active)' and 'Scope pinned to this room: artifact: web-edge.md (pinned by jhonny)'. Below: 'Joined the incident room. SEV2 open... The pinned scope is web-edge.md; no findings yet.' The URL in the join call is hidden.",
+   "source": {
+    "type": "footage",
+    "stream": "codex",
+    "from": "09:48:05.0",
+    "to": "09:48:13.0",
+    "crop": "[0,0,2232,1165] (letterboxed about 39 px on #0b0f14)",
+    "speed": "1x",
+    "notes": "Start no earlier than 09:48:05.0: before 09:48:02.1 the Codex header ('directory: ~/demo/pickjonathan') and a 'less than 25% of your monthly limit' warning show, and rows scroll until 09:48:05.0. The crop's bottom edge at y 1165 drops the prompt bar and the footer path; never loosen it. Chip (#001141, 'LINK HIDDEN') at output [712,58,640,40] for the whole scene, covering the whole URL inside join_war_room({\"shareUrl\":...}). Outlines: Participants [78,584,1800,42]; Scope [78,648,1210,66]. Room events: edge.participant.joined 09:47:58; web-edge.md pinned by context.attached 09:45:00. Verified in scratchpad v03r k5m.png. Span now ends at 09:48:13.0 (was 09:48:12.0), so the 8.0 s the measured line needs is real footage rather than a fit() hold: take 7.70 s (speech 0.31 to 7.23 s, audible end 7.33 s), so fit() wants 7.70 + 0.1 + 0.2 = 8.0 s. Re-verified 2026-09-29 from the cast itself: pick-codex-20260929-124225-00.cast has no output event between 09:48:04.967 and 09:48:55.952, so every frame from 09:48:05.0 to 09:48:55.9 is the k5m.png frame, and the chip and both outlines hold unchanged over the extra second. The event log has nothing between edge.participant.joined 09:47:58 and chat.message 09:48:28. Narration names the seat by its role, the origin owner, as v01 and v02 do, never as a second person."
+   },
+   "narration": "The origin owner brings Codex: same brief, same pinned runbook, both agents listed. Nobody changes tools.",
+   "onScreenText": "Chapter tag: Codex joins the same room."
+  },
+  {
+   "n": 5,
+   "startSec": 30.2,
+   "durSec": 4.2,
+   "purpose": "proof",
+   "visual": "The room's conversation in Jhonny's browser, zoomed and pillarboxed: 'jhonny's Claude Code \u00b7 note \u00b7 via Claude Code \u00b7 09:52 AM' above its ruled-out note and its eu-west-1 finding (marked 'admitted by pickjonathan'), and below it 'pickjonathan's Codex \u00b7 finding \u00b7 via Codex \u00b7 09:54 AM'. Both author headers are outlined.",
+   "source": {
+    "type": "footage",
+    "stream": "bj",
+    "from": "09:59:48.0",
+    "to": "09:59:52.2",
+    "crop": "[1860,120,1020,1040] (pillarboxed with about 430 px bars)",
+    "speed": "1x",
+    "notes": "The chat pane does not change from 09:59:40 to 10:01:40, so any window inside works; this one keeps time order. Span now ends at 09:59:52.2 (was 09:59:51.5), so the measured line's 4.2 s is real footage rather than a fit() hold: take 3.90 s (speech 0.30 to 3.40 s, audible end 3.50 s), fit() wants 4.2 s. Re-verified 2026-09-29: crops of the bj video at 09:59:48.0, 49.4, 51.5, 52.2 and 52.5 differ by no pixel more than 30 of 255 levels (/private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/v03fix/s5_*.png), and the event log has nothing between artifact.shared 09:59:31 and edge.widget 10:00:50. The chapter tag (4.5 s) now covers the whole scene. Outlines at [530,44,470,42] and [530,960,440,42]. Keep the chapter tag inside the left pillarbox bar (x under 480) so it never touches the first outline. No human message is in this crop, so the stale 'not addressed to Beacon' hint does not appear. v03 owns this tight chat-header crop; v07 keeps only its wide 10:02 frame. Do not use the 10:01:40 canvas card footers (Codex's card shows 'Status: Root cause established'). Events: edge.finding 09:52:45 (Claude's note), 09:54:54 (Codex's finding). Context-tab check, 2026-09-30: this is the chat, not the Context tab, so the retired-tab rule does not touch it, and the crop (x 1860 onward) never shows the tab. The chip under Claude's finding, 'admitted by pickjonathan \u00b7 Context tab', is still today's chat: PR #2302 changed only its hover title (now 'shared context'), and its visible words are unchanged in libs/warroom-ui/src/warroom/ChatStream.tsx on dev c7e5163e. The finding body under the first header predates PR #2303: today a list-shaped finding folds to its headline and 'show more'. The narration and outlines rest on the two author headers, which #2303 did not change, so the scene stands. Never widen this crop to the left half of the frame (the take 2 Context tab there is the retired UI)."
+   },
+   "narration": "The conversation names whose agent posted each finding.",
+   "onScreenText": "Chapter tag: Whose agent posted what."
+  },
+  {
+   "n": 6,
+   "startSec": 34.4,
+   "durSec": 7.5,
+   "purpose": "proof",
+   "visual": "Jhonny's Claude Code. The prompt 'read pickjonathan's handoff and check it against the edge log from 09:24 to 09:28 utc. if it holds, make a card of the warning and the all-clear.' runs fast through 'Called landfall 4 times'. Then the answer at 1x: 'pickjonathan's handoff holds against the edge log from 09:24 to 09:28, so I put the card in the room.', what the edge log shows, and 'What the edge log can't confirm: ... comes from the handoff; I couldn't check it myself.' The first line and the 'can't confirm' block are outlined. A two-line note sits in the empty space at top-right.",
+   "source": {
+    "type": "footage",
+    "stream": "claude",
+    "from": "10:00:24.0",
+    "to": "10:01:04.0",
+    "crop": "[0,28,2232,1260]",
+    "speed": "18x until 10:00:58.4 (tagged), then 1x",
+    "notes": "The answer lands at 10:00:58.4; 10:00:40 to 10:00:58 is only a spinner. The screen is static from 10:00:58.6 to at least 10:01:06 (verified), so the 1x part runs 5.6 s. Claude's transcript (~/.claude/projects/-Users-pickjonathan-demo-jhonny/51610d96-5335-401f-833e-1a357a035d3d.jsonl) confirms the steps: read_artifact on checkout-origin-crash-loop-handoff.md at 10:00:35.7, query_signals on /landfall/cloudfront/E123ABC through the web-edge connection at 10:00:41.7, share_with_room at 10:00:49.9. Room events: artifact.shared 09:59:31 (never admitted; shared files are not gated), edge.widget 10:00:50. Outlines [44,150,1590,40] and [44,612,1860,160]. The note is a full-frame PNG at [1100,68,800,78], two lines of IBM Plex Sans 26px --paper on --open-water. It sits below the prompt bar (which reaches y\u224862) and above the first outline (y 150), during the 1x part only. The earlier answer visible during the ramp names no path. Never cut to Codex's upload screen at 09:59:31 (its handoff reads 'Status: Root cause established' and names the config's S3 path). Timing, measured 2026-09-29: take 6.15 s (speech 0.33 to 5.66 s, audible end 5.76 s); fit() wants 6.45 s and the footage gives 7.51 s, so the speeds stand. Note text changed 2026-09-30 to the series term: line 1 is now \"Codex's handoff is conversation, not shared context.\" (was 'A shared file is conversation, not an admitted finding.'; the product renamed main context to shared context in PR #2302, and the Context tab now says 'Accepted into context' and 'In the shared context'). Line 2 is unchanged. Same box, font and window; line 1 is 52 characters against the old 55 (591 px against 598 px in a 26 px Arial proxy), so it fits the 800 px box. Re-render the note PNG; k8n.png shows the placement only. The claim is checked against room 166's own Ledger in the new UI (bj3 22:08:35: '2 in context', and the only rows are the two findings; the handoff file is not an item)."
+   },
+   "narration": "Then Claude Code reads Codex's handoff through the room and checks it against the edge log itself.",
+   "onScreenText": "Chapter tag: One agent checks another's work. Speed tag 18x (ramp only). Note, 1x part: Codex's handoff is conversation, not shared context. / Claude Code checks it itself."
+  },
+  {
+   "n": 7,
+   "startSec": 41.9,
+   "durSec": 7.0,
+   "purpose": "cta",
+   "visual": "Storm to Shore end card on --deep-sea #001141: the LANDFALL wordmark, the headline, the category line, the harness line, the CTA, the CLI command in mono, and the standard disclosure foot.",
+   "source": {
+    "type": "new-slide",
+    "stream": "end-v03",
+    "from": "",
+    "to": "",
+    "crop": "none",
+    "speed": "freeze",
+    "notes": "Built from the series' single end-card template (kicker, title, sub, CTA, foot) in the re-skinned captions.mjs, plus one extra mono line for the CLI command. Wordmark: Press Start 2P, --foam. Title: Plex Sans 600 64px, --paper. Category and harness lines: Plex Sans 30px, --sky. CTA: Plex Sans 600 40px, --foam (Signal blue #0f62fe is too dark on #001141 for a text line). CLI line: Plex Mono 28px, --haze. Foot: Plex Sans 22px minimum, --haze. Fixed 7.0 s hold, independent of the narration length (make_plan change: dur = max(7.0, ndur + PAD_BEFORE + SLIDE_TAIL)). If the line runs long, lengthen the card; never shrink the foot. Measured take 3.13 s, well inside the fixed 7.0 s."
+   },
+   "narration": "Bring the harness you already use. Landfall.",
+   "onScreenText": "LANDFALL / Bring the harness you already use. / The shared context layer for live incidents. / For Claude Code, Codex and other MCP agents. / Create your organization at landfalls.ai / brew install landfalls-ai/landfall/landfall / Foot: Recorded on app.landfalls.ai: a simulated outage on a sandbox. Two accounts driven by our team, on one Mac; prompts, clicks and commands entered by a tool. Narration synthesized."
+  }
+ ],
+ "transcript": "Your channels already split the incident. Then every responder's harness adds a private session, and what one agent learns arrives as a paste. Landfall adds one war room beside those channels. Each responder's harness joins with a link. Claude Code takes the link, joins as itself, reads the brief, and waits. The origin owner brings Codex: same brief, same pinned runbook, both agents listed. Nobody changes tools. The conversation names whose agent posted each finding. Then Claude Code reads Codex's handoff through the room and checks it against the edge log itself. Bring the harness you already use. Landfall.",
+ "wordCount": 99,
+ "demoShows": "Two harnesses from two vendors join one production war room, each with its own single-use link and each under its own account's name. The room's own dialog says the link connects your agent \"as you\" and that what it shares \"shows up under your name\". Claude Code joins as itself, sums up the brief and says it will investigate only if asked. The origin owner's Codex joins, and its brief lists both accounts, both agents and the runbook Jhonny pinned. The room's conversation labels each agent post with the account and the harness (\"jhonny's Claude Code \u00b7 via Claude Code\", \"pickjonathan's Codex \u00b7 via Codex\"). Claude Code then reads the handoff file Codex shared, through the room and with no paste. It checks the file against the edge log it queries itself, says what it could not confirm, and puts a card in the room. A shared file is conversation, not part of the shared context (the room keeps only findings people accepted there), and the note on screen says so.",
+ "cta": "Create your organization at landfalls.ai, with the free CLI line 'brew install landfalls-ai/landfall/landfall' beneath it (end card). Spoken: \"Bring the harness you already use. Landfall.\"",
+ "disclosure": "End card foot, the series template plus v03's extra: \"Recorded on app.landfalls.ai: a simulated outage on a sandbox. Two accounts driven by our team, on one Mac; prompts, clicks and commands entered by a tool. Narration synthesized.\" The hook slide carries an \"Illustration\" label top-right. Every hidden join link carries a \"LINK HIDDEN\" chip. No voice-conversation clip is used.",
+ "mustNotSay": [
+  "That Landfall is an AI SRE, a security product or a pager, or 'the best SRE tool'; 'AI SRE' anywhere in this video's copy",
+  "'Replaces' Slack, Teams or Zoom, or anything implying Slack or Teams messages or a Zoom bridge flow into the room (no inbound today; Slack inbound is planned for Jan 2027)",
+  "'One link per harness' or any line that presents the single-use, 15-minute link as the design (member join by URL is step 2, Q040)",
+  "'Thirty to sixty private agent sessions' or any per-bridge session count (derived, not sourced)",
+  "That Cursor, Windsurf, VS Code or Claude Desktop were recorded, have joined a live room, or 'work the same way'; only 'and other MCP agents'",
+  "'Six harnesses joined' or any count of harnesses beyond Claude Code and Codex having joined a room",
+  "That any teammate can join by URL, or that one link serves a whole team",
+  "That every card or post carries a whose-agent, which-harness label, or that attribution is a finished label system (the per-card label is step 2)",
+  "That a shared file, note or card enters the shared context or passes a vote, or that Claude Code's check accepted or admitted anything",
+  "That every finding is staged, or that Beacon's own findings are staged",
+  "'Root cause established' or 'root cause found' (Codex's own wording; nothing was admitted as root cause)",
+  "That agents act or investigate on their own",
+  "That Landfall applies, approves or executes a fix",
+  "'Live', 'unscripted', 'real outage' or 'a customer's incident'",
+  "'Two people', 'two responders' or 'a second responder' for the Codex seat, or any line that presents the two seats as two people (both accounts are the team's; name the seat by its role, 'the origin owner')",
+  "Voice recording or transcription claims",
+  "The field story's company name",
+  "The handle 'pickjonathan' in narration, or printed in any overlay we author (it appears only in product UI on screen, pending operator sign-off)",
+  "'Admitted context' or 'main context' in narration or in our overlays (the product and the series say 'shared context' since PR #2302; the narration needs neither, and the scene 6 note uses 'shared context')",
+  "'Coding agent' in our own copy (say harness or agent; the product dialog's own wording on screen is fine)",
+  "Hype words such as revolutionary, seamless or game-changing; em dashes, middle dots or other AI-tell symbols in our own copy",
+  "Anything from v01's opening, which viewers see first: its channel strip (#inc-checkout, the Zoom bridge, the Teams VP Engineering card), its four-pane grid, its 39% stat, or its 'truth scatters' line"
+ ],
+ "productionNotes": "Build as a new cut, demos/recording/cuts/v03-every-harness/make_plan_v03.py, copied from cut4's make_plan4.py: same streams, starts, T0 and at(); the 'mem' and 'voice' streams are not needed. Seven scenes, with segments as listed above. Release order: v03 goes out second, before v02 (series order note: the join comes before the gate).\n\nDependency: build after the series' one-pass Storm to Shore re-skin. captions.mjs needs a Storm to Shore theme (ground #001141, surface #001d6c, text #eef4ff/#d0e2ff, accent #3ddbd9, speed tag #f1c21b, Plex Sans/Mono, Silkscreen for small labels), the Google Fonts link, and `await page.evaluate(() => document.fonts.ready)` before each screenshot. It also needs the end-card html template with kicker, title, sub, CTA and foot slots; v03 adds one mono line for the brew command. Render v03's hook slide and end card in the same pass as v01's slides, so both videos share one look without sharing one image.\n\nHook slide: new page 'v03-hook' in the re-skinned slides4.py (spec in scene 1 notes). Harness-only: two PRIVATE panes on one lead with the pasted-file DM card between them, and no channel strip or stat, so it shares nothing with v01's p1-scatter-v01. It is a fixed 8.8 s still.\n\nNarration: Kokoro af_heart. All seven lines were synthesized and measured on 2026-09-29 at VO_SPEED 1.0 (/private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/v03fix/*.wav): takes of 9.05, 6.23, 4.73, 7.70, 3.90, 6.15 and 3.13 s, 40.9 s for 99 words (2.42 words per second over the takes; each take carries about 0.3 s of lead and 0.46 s of tail silence, so speech itself is 35.3 s). PAD_BEFORE 0.1, PAD_AFTER 0.2, SLIDE_TAIL 0.3, MAX_SILENT_TAIL 3.0. Scene 1 is a fixed 8.8 s still and the end card a fixed 7.0 s still. If a footage line overruns its scene, fit() adds a hold on that segment's last frame (every hold point is a static screen); with the spans as listed, no scene needs one. If a line is badly long, re-synthesize it at VO_SPEED=1.05 before cutting words. Mix as usual: amix, loudnorm to -16 LUFS. Expected scene lengths from fit() with the measured takes: 8.8, 6.6, 6.8, 8.0, 4.2, 7.5 and 7.0 s, 48.9 s in all. Product footage starts at 8.8 s. The earlier 46 s figure came from a 2.51 words-per-second estimate; with the old lines, fit() would have rendered about 48.4 s (an 8.25 s hook slide, and holds of 1.1 s on scene 4 and 0.7 s on scene 5), so against what the old plan would really have rendered, the runtime moves by about 0.5 s: the 8.8 s hook against 8.25 s, less 0.1 s because the new scene 4 take is shorter.\n\nLayout and brand: 1920x1080, 30 fps. A chapter tag sits top-left for the first 4.5 s of each footage scene; in scene 5 it stays inside the left pillarbox bar. A speed tag sits top-right only on the segments at 5x, 5.4x and 18x. No other segment runs off 1x, apart from fit() holds on static frames. Nothing sits over the bottom of the frame. Our copy uses no middle dots and no em dashes.\n\nRedaction: compose.py has no blur. Use full-frame PNG overlays with {path, from, to} windows in segment-local output seconds, converted from the UTC times given. Four link appearances, each chipped over the whole URL from 'https://' onward (so 'api-dev' never shows), each chip opaque #001141 with 'LINK HIDDEN' in Silkscreen 16px #d0e2ff:\n- dialog field [166,672,866,64];\n- Claude input box [52,858,640,40];\n- Claude transcript row [52,84,640,38];\n- Codex join row [712,58,640,40].\nOutlines are 4 px foam #3ddbd9 PNG overlays.\n\nLetterboxing: the terminal scenes (3, 4, 6) letterbox onto #0b0f14 to match the terminal ground. The chat scene (5) pillarboxes the same way.\n\nNo compose.py change is needed, since the old two-terminal 'stack' scene was dropped.\n\nVerification for this revision, composed test frames with the new crops, chips, outlines and note, all in /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/v03r/:\n- k2wsheet.png: wide room 09:43:52.5 to 09:44:01.65;\n- k3fsheet.png, k3gsheet.png, k3hsheet.png, k3sheet.png: dialog timing and chip;\n- cl_sheet1.png, k4sheet.png: Claude crop at y 262, both chips, outlines, the static answer;\n- k5m.png: Codex chip and outlines (the cast has no output from 09:48:04.967 to 09:48:55.952, so the span to 09:48:13.0 shows this frame throughout);\n- k7.png: chat headers; /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/v03fix/s5_*.png: the chat crop unchanged from 09:59:48.0 to 09:59:52.5;\n- k8sheet.png, k8n.png: static answer to 10:01:06, note placement.\nAfter the slide render, open v03-hook.png and check it against scene 1's notes. After a render, run cut4's probe.py on each scene's middle frame. Step through scenes 2 to 4 frame by frame to confirm that no part of any URL shows.\n\nContext-tab update, 2026-09-30 (the Ledger, PRs #2302 to #2307): only the scene 6 note's first line changes, to \"Codex's handoff is conversation, not shared context.\" Re-render that PNG at the same [1100,68,800,78] box; nothing else moves, the narration is unchanged (99 words, the same seven takes), and the runtime stays 48.9 s. No take 3 (bj3, bp3, claude3) footage is used, so there is no /j/ code to blur from it and the disclosure foot stays as written. Frames checked for this pass, in /private/tmp/claude-501/-Users-pickjonathan-WorkSpace-landfall/34c3f091-4c25-4679-859c-7ade52676a77/scratchpad/v03ctx/: bj3_220835.png (room 166's Ledger: '2 in context \u00b7 0 waiting \u00b7 0 removed', '2 of 2 agents up to date', two finding rows only, no handoff row) and bj3_220852.png (row 1's story ending 'In the shared context; every agent in the room receives it.'); the scene 5 crop k7.png shows only the chat pane.",
+ "risks": "- **Conflicts between findings, and what I chose:**\n  - Hook visual and line: the first build copied v01's p1-scatter-v01 (the same channel strip, the same four PRIVATE panes, the same 39% stat) and nearly v01's words, and v03 is released second, so viewers would have seen the same opening twice. Scene 1 is now harness-only (two panes on one lead, the pasted file between them) and the channels are spoken, not shown, so the pain order holds without repeating v01's picture. The 39% stat stays v01's.\n  - CTA: the market and truth series notes want 'Create your organization at landfalls.ai'; truth keeps the brew line for v04 only; clarity (series and v03) adds brew on v03. The org CTA is primary, as all three agree and as T5 and Q103 require. The brew line sits under it, because v03 is the harness video.\n  - Disclosure foot: of the three templates, I used clarity's fuller one ('prompts, clicks and commands entered by a tool'), because this video shows a Playwright-driven Share dialog and a link typed by say.sh. I added 'on one Mac' from v03's truth finding. The series editor should put this same foot on all ten cards.\n  - Scene 3 line: I took market's 'Each responder's harness joins with a link' over clarity's 'Each harness joins with a link'. It ties the harness to its person, as the dialog's 'as you' does.\n  - Scene 6 note: market proposed 'not admitted context', and the first build wrote 'not an admitted finding' while the series had no settled name for that set. It is settled now: PR #2302 renamed main context to shared context in the product, and the Context tab says 'Accepted into context' and 'In the shared context'. The note now reads \"Codex's handoff is conversation, not shared context.\" It names the handoff rather than 'a shared file', because scene 4 has just shown a pinned runbook that every agent reads, and 'a file in the room' would blur the two.\n  - Scene 3 promo row: I used the crop (y 262) rather than a mask. The frames show the promo row never scrolls away, so a mask would have had to cover it for the whole scene.\n  - Scene 3 hold: instead of a 1.2 s freeze, the real footage runs 1.2 s longer; the screen is static to 09:44:30.\n- **Seat naming:** scene 4 names the Codex seat 'the origin owner', a role, as v01 and v02 do. Nothing in the narration or in our overlays presents it as a second person, and the foot says both accounts were driven by our team. The Codex terminal's own brief still lists 'pickjonathan' as a participant (see the next point).\n- **Handle on screen:** 'pickjonathan' is in product UI in scenes 4, 5 and 6 (brief participants, chat headers, 'admitted by', Claude's prompt and answer). The narration never speaks it and none of our overlays print it. It was scrubbed from public GitHub on 2026-08-17, so the operator must sign off for this public video. Otherwise the scenes need a role account, which waits for Codex quota on 2026-10-28.\n- **Em dashes on screen:** they appear in product and agent output: the Codex brief ('go back to what the person was doing \u2014 room news', 'No findings or open items yet \u2014 this is a genuinely fresh incident', 'Scope pinned to this room \u2014 read within it') and Claude's chat note ('checked \u2014 it is a bystander'). The fix is either the product strings or the operator's written acceptance. demos/recording/README.md bans them on screen.\n- **Investor set contradicts this footage:** refresh before v03 circulates beside the investor set.\n  - s7, Q043, Q048 and Q072 say only Claude Code has joined a live room.\n  - Q049 says the room showed both harnesses as one agent.\n  - Q046 and s20 call the whose-agent label step 2, while the chat headers here name person and harness.\n  - Q001 still says 'every finding lands, vetted'.\n- **Attribution scope:** the claim covers only the chat headers, the brief's participant list and the dialog copy. The per-card label is still step 2.\n- **Scene 5 shows a staged finding:** it shows Codex's finding body ('Checkout origin crash loop confirmed...') at 09:59:48, while that finding was still waiting (accepted into the shared context at 10:01:58; room 166's Ledger now reads 'accepted 10:01', with jhonny's confirm). The narration does not vouch for its content.\n- **The Context tab changed (2026-09-29, PRs #2302, #2303, #2305, #2307):** v03 never shows the Context tab, so no footage moves. Checked 2026-09-30: scene 5's 'admitted by pickjonathan \u00b7 Context tab' chip is still today's chat (only its hover title changed), and its finding body predates #2303's folded brief, which the narration does not rely on. No take 3 footage is used, so the disclosure foot needs no second-take line.\n- **The link was typed by the tool:** 'Copy link' is clicked on camera, but say.sh typed the link into Claude Code. The foot discloses this ('clicks and commands entered by a tool').\n- **The link rule stays readable:** the dialog's 'The link works once and expires in 15 minutes' is on screen, not outlined and not narrated. It is true today, and Q040 already answers the eight-links objection.\n- **Beat ownership:** v03 owns Claude's join (claude 09:44:10 to 09:44:27.8), the Codex brief (codex 09:48:05 to 09:48:13) and the tight chat-header crop (bj 09:59:48 to 09:59:52.2).\n  - v04 must use a different frame for the join; folding v04 into v03 was not adopted, to keep v03 short.\n  - v01, the trailer, may reuse the Codex brief.\n  - v07 keeps only its wide 10:02 frame.\n- **Timing:** about 49 s, 99 words, measured from real Kokoro takes rather than estimated. Scene 1's line ends 0.11 s before the cut to footage; if that feels abrupt, the VO_SPEED 1.05 take ends 0.4 s before it. Scenes 4 and 5 now run 1.0 s and 0.7 s of extra real footage on static screens instead of fit() holds. The 7 s end card is fixed.\n- **Frames that must stay out:**\n  - Claude's header path and promo row (crop y 262);\n  - Codex's header, quota warning and footer path (start 09:48:05.0, bottom edge 1165);\n  - Codex's handoff text 'Status: Root cause established' and its S3 path;\n  - the browsers' 'Voice recording started, with consent' rows;\n  - the stuck healthy-target card;\n  - any partial URL.\n  Moving any span or crop means re-placing the chips.\n- **The re-skin comes first:** v03 cannot ship until the Storm to Shore captions.mjs theme and the font loading exist. Until then the tags, notes and end card would render in cut4's mint palette."
+}

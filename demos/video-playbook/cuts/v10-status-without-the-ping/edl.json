@@ -1,0 +1,171 @@
+{
+ "id": "v10-status-without-the-ping",
+ "voice": "af_heart",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/v10-hook.html",
+   "dur": 3.5,
+   "vo": [
+    {
+     "at": 0.2,
+     "text": "Status pings pull engineers off the fix."
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:14:26.1",
+   "to": "10:14:31.9",
+   "speed": 1.0,
+   "dur": 5.8,
+   "crop": [
+    340,
+    90,
+    1550,
+    872
+   ],
+   "vo": [
+    {
+     "at": 0.0,
+     "text": "Landfall drafts the update from the incident's state and only findings the room admitted."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Only findings the room admitted",
+     "from": 0,
+     "to": 4.5
+    },
+    {
+     "type": "callout",
+     "text": "What we know: the two findings the room admitted",
+     "x": 420,
+     "y": 722,
+     "dir": "up",
+     "ax": 60,
+     "from": 1.3,
+     "to": 5.8
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:14:31.9",
+   "to": "10:14:35.6",
+   "speed": 1.0,
+   "dur": 3.7,
+   "crop": [
+    340,
+    90,
+    1550,
+    872
+   ],
+   "vo": [
+    {
+     "at": -0.1,
+     "text": "The incident commander rewrites it in their own words."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "A person edits and approves",
+     "from": 0,
+     "to": 3.7
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:14:39.1",
+   "to": "10:14:44.2",
+   "speed": 1.0,
+   "dur": 5.1,
+   "crop": [
+    340,
+    90,
+    1550,
+    872
+   ],
+   "vo": [
+    {
+     "at": 0.0,
+     "text": "Nothing goes out until a person approves it."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "A person edits and approves",
+     "from": 0,
+     "to": 0.8
+    },
+    {
+     "type": "callout",
+     "text": "No channel connected in this demo: recorded, not delivered",
+     "x": 330,
+     "y": 834,
+     "dir": "up",
+     "ax": 80,
+     "from": 2.2,
+     "to": 5.1
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "10:14:45.0",
+   "to": "10:14:51.0",
+   "speed": 1.0,
+   "dur": 6.0,
+   "crop": [
+    340,
+    90,
+    1550,
+    872
+   ],
+   "vo": [
+    {
+     "at": 0.1,
+     "text": "Responders in the room see live status, and a person approved every update."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "Live status for responders in the room",
+     "from": 0,
+     "to": 4.5
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/v10-phone.html",
+   "dur": 7.9,
+   "vo": [
+    {
+     "at": 0.2,
+     "text": "Or a manager asks their own AI app. It reads the room and says no root cause was confirmed."
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/v10-end.html",
+   "dur": 6.0,
+   "vo": [
+    {
+     "at": 0.2,
+     "text": "Landfall. The shared context layer for live incidents."
+    }
+   ]
+  }
+ ]
+}

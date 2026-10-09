@@ -131,6 +131,44 @@ describe('premium gating (feature 043, SC-011) integration', () => {
     ];
   }
 
+  // 594-scim-onboarding (FR-007/SC-005): the `scim` entitlement's admin
+  // configuration routes get their OWN plan check — assert them the same way,
+  // against a plan that carries `sso` but NOT `scim` isn't a real seeded tier
+  // today, so this reuses the identical starter/team split (`team` carries
+  // both — plans-seed.service.ts).
+  function scimConfigurationRequests(): Array<{ label: string; run: () => request.Test }> {
+    const auth = { Authorization: `Bearer ${ownerToken}` };
+    return [
+      {
+        label: 'POST scim/enable',
+        run: () => request(server).post(`/o/${slug}/scim/enable`).set(auth),
+      },
+      {
+        label: 'POST scim/disable',
+        run: () => request(server).post(`/o/${slug}/scim/disable`).set(auth),
+      },
+      {
+        label: 'GET scim/groups',
+        run: () => request(server).get(`/o/${slug}/scim/groups`).set(auth),
+      },
+      {
+        label: 'PUT scim/groups',
+        run: () =>
+          request(server)
+            .put(`/o/${slug}/scim/groups`)
+            .set(auth)
+            .send({ groupName: 'platform-admins', roleKey: 'admin' }),
+      },
+      {
+        label: 'DELETE scim/groups',
+        run: () =>
+          request(server)
+            .delete(`/o/${slug}/scim/groups?groupName=platform-admins`)
+            .set(auth),
+      },
+    ];
+  }
+
   describe('with the entitlement (the `team` plan)', () => {
     beforeAll(() => setPlan('team'));
 
@@ -140,6 +178,15 @@ describe('premium gating (feature 043, SC-011) integration', () => {
         // The request may still fail for an ORDINARY reason — there is no
         // provider configured yet (404), and the issuer above is unreachable
         // (400/502). What it must never be is `402`.
+        expect({ label, status: res.status }).not.toMatchObject({ status: 402 });
+      }
+    });
+
+    // 594-scim-onboarding (SC-005): the `scim` entitlement's own admin routes,
+    // gated the same way as `sso`'s.
+    it('does NOT refuse SCIM configuration for a plan reason', async () => {
+      for (const { label, run } of scimConfigurationRequests()) {
+        const res = await run();
         expect({ label, status: res.status }).not.toMatchObject({ status: 402 });
       }
     });
@@ -196,11 +243,36 @@ describe('premium gating (feature 043, SC-011) integration', () => {
           error: 'plan_upgrade_required',
           feature: 'sso',
         });
-        // Actionable, and specific about what is missing.
-        expect(String((body as { message: string }).message)).toMatch(/paid plan|upgrade/i);
+        // Actionable, and specific about what is missing. 2026-10-06 (plan
+        // language D4): it names who turns it on, never a plan or an upgrade.
+        expect(String((body as { message: string }).message)).toMatch(/not turned on for your organization yet/);
+        expect(String((body as { message: string }).message)).not.toMatch(/paid plan|upgrade/i);
       }
 
       // Explicitly: NOT an authentication failure, and NOT an outage.
+      expect(results.map((r) => r.status).filter((s) => s === 401)).toHaveLength(0);
+      expect(results.map((r) => r.status).filter((s) => s >= 500)).toHaveLength(0);
+    });
+
+    // 594-scim-onboarding (FR-007/SC-005): closes the verified gap —
+    // ScimAdminController previously carried no entitlement check at all.
+    it('every SCIM configuration endpoint refuses with 402 too', async () => {
+      const results: Array<{ label: string; status: number; body: unknown }> = [];
+      for (const { label, run } of scimConfigurationRequests()) {
+        const res = await run();
+        results.push({ label, status: res.status, body: res.body });
+      }
+
+      for (const { label, status, body } of results) {
+        expect({ label, status }).toMatchObject({ status: 402 });
+        expect(body).toMatchObject({
+          error: 'plan_upgrade_required',
+          feature: 'scim',
+        });
+        expect(String((body as { message: string }).message)).toMatch(/not turned on for your organization yet/);
+        expect(String((body as { message: string }).message)).not.toMatch(/paid plan|upgrade/i);
+      }
+
       expect(results.map((r) => r.status).filter((s) => s === 401)).toHaveLength(0);
       expect(results.map((r) => r.status).filter((s) => s >= 500)).toHaveLength(0);
     });

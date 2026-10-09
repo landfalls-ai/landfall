@@ -1,0 +1,110 @@
+// The lab's calls to Landfall, as the operator: the Go CLI's own login (~/.config/landfall/credentials.json),
+// refreshed when it is about to expire. Never prints a token except `mint`, whose output lab.sh writes
+// straight into an SSM SecureString.
+//
+//   node landfall.mjs connect                  the lab's two connections, if missing
+//   node landfall.mjs mint <kubernetes|mysql>  a fresh agent token on stdout
+//   node landfall.mjs agents                   both agents' states
+//   node landfall.mjs rebind kubernetes        let the cluster agent bind to a rebuilt cluster
+//   node landfall.mjs alert <title> [sev]      open a room scoped to the lab, add the cluster and the database, start Beacon
+//   node landfall.mjs archive <incident-id>    archive a rehearsal room, so the Company second brain does not learn from it
+import fs from 'node:fs';
+import os from 'node:os';
+
+const FILE = os.homedir() + '/.config/landfall/credentials.json';
+const CONNECTIONS = { kubernetes: { id: 'lab', config: { clusterName: 'lab' } }, mysql: { id: 'shop-db', config: { name: 'shop-db' } } };
+const creds = () => JSON.parse(fs.readFileSync(FILE, 'utf8'));
+const API = () => creds().instance?.api ?? 'https://api.landfalls.ai';
+const SLUG = process.env.LANDFALL_ORG ?? creds().org_slug;
+
+async function token() {
+  const c = creds();
+  if (c.expires_at && c.expires_at - Date.now() > 60_000) return c.access_token;
+  const r = await fetch(API() + '/auth/cli-refresh', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ refreshToken: c.refresh_token }),
+  });
+  if (!r.ok) throw new Error(`Landfall login expired (${r.status}); run: landfall login`);
+  const b = await r.json();
+  c.access_token = b.accessToken;
+  c.refresh_token = b.refreshToken ?? c.refresh_token;
+  c.expires_at = typeof b.expiresAt === 'number' ? b.expiresAt : Date.parse(b.expiresAt);
+  fs.writeFileSync(FILE, JSON.stringify(c, null, 2), { mode: 0o600 });
+  return c.access_token;
+}
+
+async function call(method, path, body) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = await fetch(API() + path, {
+      method,
+      headers: { authorization: 'Bearer ' + (await token()), ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (r.status === 429) { await new Promise((res) => setTimeout(res, 11_000)); continue; }
+    const text = await r.text();
+    let json;
+    try { json = JSON.parse(text); } catch { json = undefined; }
+    return { status: r.status, json, text };
+  }
+  throw new Error('rate limited');
+}
+
+const die = (msg) => { console.error(msg); process.exit(1); };
+const [cmd, ...args] = process.argv.slice(2);
+
+if (cmd === 'connect') {
+  for (const [kind, c] of Object.entries(CONNECTIONS)) {
+    const r = await call('POST', `/o/${SLUG}/integrations/${kind}/connections`, { connectionId: c.id, label: c.id, config: c.config });
+    console.log(`${kind}/${c.id}: ${r.status === 201 ? 'added' : r.status === 409 ? 'already there' : `${r.status} ${r.text.slice(0, 160)}`}`);
+  }
+} else if (cmd === 'mint') {
+  const c = CONNECTIONS[args[0]] ?? die('mint kubernetes|mysql');
+  const r = await call('POST', `/o/${SLUG}/integrations/${args[0]}/connections/${c.id}/agent-token`);
+  if (!r.json?.token) die(`mint ${args[0]}: ${r.status} ${r.text.slice(0, 160)}`);
+  process.stdout.write(r.json.token);
+} else if (cmd === 'rebind') {
+  const c = CONNECTIONS[args[0]] ?? die('rebind kubernetes|mysql');
+  const r = await call('POST', `/o/${SLUG}/integrations/${args[0]}/connections/${c.id}/agent-token/rebind`);
+  console.log(`${args[0]}/${c.id}: ${r.status < 300 ? 'binding cleared' : `${r.status} ${r.text.slice(0, 160)}`}`);
+} else if (cmd === 'agents') {
+  for (const kind of Object.keys(CONNECTIONS)) {
+    const r = await call('GET', `/o/${SLUG}/integrations/${kind}/agents`);
+    for (const a of r.json?.agents ?? r.json?.clusters ?? []) {
+      const targets = (a.targets ?? []).map((t) => `${t.name} ${t.state}`).join(', ');
+      console.log(`${kind}/${a.connectionId}: ${a.state}${a.lastSeenAt ? `, last heard ${a.lastSeenAt}` : ''}${targets ? ` (${targets})` : ''}`);
+    }
+  }
+} else if (cmd === 'alert') {
+  const [title, severity = 'sev2'] = args;
+  if (!title) die('alert <title> [sev1..sev4]');
+  const t = await call('POST', `/o/${SLUG}/triggers`, { title, severity, entityHint: 'checkout-api' });
+  const id = t.json?.incidentId || die(`trigger: ${t.status} ${t.text.slice(0, 200)}`);
+  console.log(`room: ${t.json.outcome} ${t.json.workspaceUrl ?? id}`);
+  // Scope the room to the lab's two connections, so Beacon reads the lab and nothing else the organization
+  // has connected (in the operator's organization that includes the production AWS account's CloudTrail,
+  // which would show the lab's own plumbing), then add both to the investigation.
+  for (const [kind, c] of Object.entries(CONNECTIONS)) {
+    const a = await call('POST', `/o/${SLUG}/incidents/${id}/context/attachments`, {
+      kind: 'source',
+      ref: { source: kind, connection: c.id },
+      label: `${kind === 'mysql' ? 'MySQL' : 'Cluster'} ${c.id}`,
+    });
+    const r = await call('POST', `/o/${SLUG}/incidents/${id}/agents/${kind}/${c.id}/involve`);
+    console.log(`${kind}/${c.id}: scoped ${a.status}, added ${r.status}`);
+  }
+  const d = await call('POST', `/o/${SLUG}/incidents/${id}/diagnose`, {});
+  console.log(`Beacon: ${d.status < 300 ? 'started' : `${d.status} ${d.text.slice(0, 160)}`}`);
+} else if (cmd === 'archive') {
+  const id = args[0] ?? die('archive <incident-id>');
+  const ev = await call('GET', `/o/${SLUG}/incidents/${id}/events`);
+  const seq = Math.max(...(ev.json ?? []).map((e) => e.seq));
+  const r = await call('POST', `/o/${SLUG}/incidents/${id}/events`, {
+    type: 'status.changed',
+    expectedSeq: seq + 1,
+    payload: { status: 'archived', reason: 'lab rehearsal' },
+  });
+  console.log(r.status === 201 ? 'archived' : `${r.status} ${r.text.slice(0, 160)}`);
+} else {
+  die('connect | mint <kind> | rebind <kind> | agents | alert <title> [sev] | archive <incident-id>');
+}

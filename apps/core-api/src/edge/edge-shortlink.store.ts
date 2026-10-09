@@ -32,6 +32,7 @@ import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { KV_STORE, REDIS_CLIENT, type KeyValueStore } from '@landfall/kv';
 import { RedisKeyValueStore } from '../kv/redis-kv';
+import { errorMessage } from '../common/error-message';
 
 const KEY_PREFIX = 'landfall:edge:shortlink:';
 
@@ -72,7 +73,7 @@ export class EdgeShortLinkStore {
       await this.store.set(KEY_PREFIX + code, JSON.stringify(entry), ttlSeconds * 1000);
     } catch (error) {
       this.logger.error(
-        `could not write short link: ${error instanceof Error ? error.message : String(error)}`,
+        `could not write short link: ${errorMessage(error)}`,
       );
       throw new ServiceUnavailableException({ error: 'unavailable' });
     }
@@ -87,7 +88,7 @@ export class EdgeShortLinkStore {
       raw = await this.store.get(KEY_PREFIX + code);
     } catch (error) {
       this.logger.error(
-        `could not resolve short link: ${error instanceof Error ? error.message : String(error)}`,
+        `could not resolve short link: ${errorMessage(error)}`,
       );
       throw new ServiceUnavailableException({ error: 'unavailable' });
     }

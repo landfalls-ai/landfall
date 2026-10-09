@@ -60,7 +60,7 @@ function makeService() {
     signalsProxyGrants as never,
     staging as never,
   );
-  return { svc, incidents, realtime, roomState, contextDriver, signalsProxyGrants, staging, TENANT_ID };
+  return { svc, incidents, prisma, realtime, roomState, contextDriver, signalsProxyGrants, staging, TENANT_ID };
 }
 
 describe('EdgeService.heartbeat — presence is ephemeral (US3, FR-001)', () => {
@@ -76,6 +76,79 @@ describe('EdgeService.heartbeat — presence is ephemeral (US3, FR-001)', () => 
   it('still refuses an unknown/unauthorized agent instance (grant unchanged)', async () => {
     const { svc } = makeService();
     await expect(svc.heartbeat('acme', 'inc-1', 'h1', 'not-a-real-instance', 'x')).rejects.toThrow(BadRequestException);
+  });
+});
+
+describe('EdgeService web viewer presence (feature 20260921-101054, research.md R1, T013)', () => {
+  const TENANT_ID = '11111111-1111-4111-8111-111111111111';
+
+  it('touchWebPresence writes a web: member entry with the resolved name, never a durable event, and publishes', async () => {
+    const { svc, incidents, realtime, roomState, contextDriver } = makeService();
+    await svc.touchWebPresence(TENANT_ID, 'inc-1', { sub: 'h1', displayName: 'Ada' }, 'tab-A');
+    expect(incidents.appendEvent).not.toHaveBeenCalled();
+    expect(contextDriver.append).not.toHaveBeenCalled();
+    const [tenantId, incidentId, actor, nowMs, doing] = roomState.setPresence.mock.calls[0];
+    expect(tenantId).toBe(TENANT_ID);
+    expect(incidentId).toBe('inc-1');
+    expect(actor).toEqual({ humanActorId: 'h1', agentInstanceId: 'web:h1:tab-A', kind: 'member', displayName: 'Ada' });
+    expect(actor.edgeAgentLabel).toBeUndefined();
+    expect(Math.abs(Date.now() - nowMs)).toBeLessThan(5_000);
+    expect(doing).toBeUndefined();
+    expect(realtime.publishPresenceUpdated).toHaveBeenCalledWith(TENANT_ID, 'inc-1', expect.any(Array));
+  });
+
+  it('resolves the display name from the member profile when the caller did not supply one', async () => {
+    const { svc, roomState, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValueOnce({ id: 'h1', displayName: 'Grace Hopper', email: 'grace@example.com' });
+    await svc.touchWebPresence(TENANT_ID, 'inc-1', { sub: 'h1' }, 'tab-B');
+    expect(roomState.setPresence.mock.calls[0][2]).toMatchObject({ displayName: 'Grace Hopper', kind: 'member', agentInstanceId: 'web:h1:tab-B' });
+  });
+
+  it('markWebAway rewrites the entry with lastActiveAt older than DEFAULT_STALE_MS so the next read says away, and publishes', async () => {
+    const { svc, roomState, realtime } = makeService();
+    await svc.markWebAway(TENANT_ID, 'inc-1', { sub: 'h1', displayName: 'Ada' }, 'tab-A');
+    const after = Date.now();
+    const [, , actor, lastActiveMs] = roomState.setPresence.mock.calls[0];
+    expect(actor).toMatchObject({ agentInstanceId: 'web:h1:tab-A', kind: 'member' });
+    // `active` is `nowMs - lastActiveMs < DEFAULT_STALE_MS` (45 s): it must be false at
+    // any LATER read, so the clock is read after the call. Read before it, this
+    // assertion held only when both reads fell in the same millisecond, and it
+    // failed CI by one millisecond (44999) on 2026-10-02.
+    expect(after - lastActiveMs).toBeGreaterThanOrEqual(45_000);
+    expect(realtime.publishPresenceUpdated).toHaveBeenCalledTimes(1);
+  });
+
+  it('two tabs of one member are two entries under the same human', async () => {
+    const { svc, roomState } = makeService();
+    await svc.touchWebPresence(TENANT_ID, 'inc-1', { sub: 'h1', displayName: 'Ada' }, 'tab-A');
+    await svc.touchWebPresence(TENANT_ID, 'inc-1', { sub: 'h1', displayName: 'Ada' }, 'tab-B');
+    const ids = roomState.setPresence.mock.calls.map((c) => c[2].agentInstanceId);
+    expect(ids).toEqual(['web:h1:tab-A', 'web:h1:tab-B']);
+    expect(roomState.setPresence.mock.calls.every((c) => c[2].humanActorId === 'h1')).toBe(true);
+  });
+
+  it('the slug wrappers resolve the tenant once and pass the session subject through', async () => {
+    const { svc, incidents, roomState } = makeService();
+    await svc.webHeartbeat('acme', 'inc-1', 'h1', 'tab-A');
+    await svc.webLeave('acme', 'inc-1', 'h1', 'tab-A');
+    expect(incidents.resolveTenantId).toHaveBeenCalledTimes(2);
+    expect(roomState.setPresence).toHaveBeenCalledTimes(2);
+    expect(roomState.setPresence.mock.calls[0][0]).toBe(TENANT_ID);
+    expect(roomState.setPresence.mock.calls[1][2].agentInstanceId).toBe('web:h1:tab-A');
+  });
+
+  it('getPresence lists a web entry as a present human with no edgeAgentLabel', async () => {
+    const { svc, roomState } = makeService();
+    // The fake room state is the same object the service holds; add the read.
+    (roomState as { presenceWithFallback?: jest.Mock }).presenceWithFallback = jest.fn().mockResolvedValue([
+      { humanActorId: 'h1', agentInstanceId: 'web:h1:tab-A', displayName: 'Ada', kind: 'member', active: true, lastActiveMs: Date.now() },
+      { humanActorId: 'h1', agentInstanceId: 'web:h1:tab-B', displayName: 'Ada', kind: 'member', active: false, lastActiveMs: 0 },
+    ]);
+    const { participants } = await svc.getPresence('acme', 'inc-1');
+    expect(participants).toEqual([
+      { humanActorId: 'h1', agentInstanceId: 'web:h1:tab-A', edgeAgentLabel: undefined, displayName: 'Ada', kind: 'member', status: 'present' },
+      { humanActorId: 'h1', agentInstanceId: 'web:h1:tab-B', edgeAgentLabel: undefined, displayName: 'Ada', kind: 'member', status: 'away' },
+    ]);
   });
 });
 

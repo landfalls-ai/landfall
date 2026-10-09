@@ -11,6 +11,12 @@ const ALL_EVENTS: MemoryEventType[] = [
   'memory.entry.downgraded',
   'memory.entry.corrected',
   'memory.entry.deleted',
+  // specs/20261002-second-brain-learning-cycle
+  'memory.entry.corroborated',
+  'memory.entry.superseded',
+  'memory.entry.linked',
+  'memory.entry.evidence_withdrawn',
+  'memory.entry.reinstated',
 ];
 
 describe('nextStatus — the valid transitions', () => {
@@ -58,6 +64,35 @@ describe('nextStatus — the valid transitions', () => {
     expect(nextStatus(null, 'memory.entry.deleted')).toBeNull();
   });
 
+  it('corroborated: only an active belief gains support, and it stays active', () => {
+    expect(nextStatus('active', 'memory.entry.corroborated')).toBe('active');
+    for (const s of ALL_STATUSES.filter((s) => s !== 'active')) {
+      expect(nextStatus(s, 'memory.entry.corroborated')).toBeNull();
+    }
+  });
+
+  it('superseded: only an active belief is retired by its replacement; it is never moved to conflicted', () => {
+    expect(nextStatus('active', 'memory.entry.superseded')).toBe('downgraded');
+    for (const s of ALL_STATUSES.filter((s) => s !== 'active')) {
+      expect(nextStatus(s, 'memory.entry.superseded')).toBeNull();
+    }
+  });
+
+  it('linked and evidence_withdrawn: leave the status as it is, and record nothing against a deleted or unknown entry', () => {
+    for (const ev of ['memory.entry.linked', 'memory.entry.evidence_withdrawn'] as MemoryEventType[]) {
+      for (const s of ['active', 'conflicted', 'downgraded'] as MemoryEntryStatus[]) expect(nextStatus(s, ev)).toBe(s);
+      expect(nextStatus('deleted', ev)).toBeNull();
+      expect(nextStatus(null, ev)).toBeNull();
+    }
+  });
+
+  it('reinstated: only a retired entry comes back, to active', () => {
+    expect(nextStatus('downgraded', 'memory.entry.reinstated')).toBe('active');
+    for (const s of ALL_STATUSES.filter((s) => s !== 'downgraded')) {
+      expect(nextStatus(s, 'memory.entry.reinstated')).toBeNull();
+    }
+  });
+
   it('exhaustively: every (status, event) pair either matches the diagram or is null — no undocumented transition sneaks through', () => {
     const allowed = new Set([
       'null->memory.entry.created->active',
@@ -70,6 +105,15 @@ describe('nextStatus — the valid transitions', () => {
       'active->memory.entry.deleted->deleted',
       'conflicted->memory.entry.deleted->deleted',
       'downgraded->memory.entry.deleted->deleted',
+      'active->memory.entry.corroborated->active',
+      'active->memory.entry.superseded->downgraded',
+      'active->memory.entry.linked->active',
+      'conflicted->memory.entry.linked->conflicted',
+      'downgraded->memory.entry.linked->downgraded',
+      'active->memory.entry.evidence_withdrawn->active',
+      'conflicted->memory.entry.evidence_withdrawn->conflicted',
+      'downgraded->memory.entry.evidence_withdrawn->downgraded',
+      'downgraded->memory.entry.reinstated->active',
     ]);
     for (const from of ALL_STATUSES) {
       for (const ev of ALL_EVENTS) {

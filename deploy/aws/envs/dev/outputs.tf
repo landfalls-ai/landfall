@@ -1,5 +1,5 @@
 output "app_url" {
-  value = "https://dev.landfalls.ai"
+  value = "https://app.landfalls.ai"
 }
 
 output "api_url" {

@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AppConfig } from './config.schema';
+import { isUnsafeSessionSecret, type AppConfig } from './config.schema';
 
 /**
  * Typed accessor over the validated Landfall environment configuration.
@@ -13,6 +13,9 @@ export type BackgroundRole = 'diagnosis' | 'relay' | 'sweeps' | 'reactors';
 
 @Injectable()
 export class AppConfigService {
+  /** Whether the unsafe-session-secret error has been logged in this process. */
+  private static unsafeSessionSecretLogged = false;
+
   constructor(private readonly config: ConfigService<AppConfig, true>) {}
 
   private get<K extends keyof AppConfig>(key: K): AppConfig[K] {
@@ -115,6 +118,11 @@ export class AppConfigService {
     return this.get('WEB_BASE_URL');
   }
 
+  /** specs/20261003-020000-k8s-cluster-agent: the API URL a cluster agent dials; '' = derive from the request. */
+  get clusterAgentApiUrl(): string {
+    return this.get('CLUSTER_AGENT_API_URL').trim().replace(/\/+$/, '');
+  }
+
   /** Extra web origins CORS must also allow, beyond `webBaseUrl`/`publicBaseUrl`
    *  (e.g. a second CloudFront alias for the same deployed SPA) — see
    *  `ADDITIONAL_CORS_ORIGINS`'s own schema comment. Comma-separated; blank
@@ -137,11 +145,26 @@ export class AppConfigService {
   }
 
   /** Feature 026: chat-reactive agent settings. */
-  get chatReaction(): { enabled: boolean; maxPerMin: number; mention: string } {
+  get chatReaction(): {
+    enabled: boolean;
+    maxPerMin: number;
+    mention: string;
+    alwaysReply: boolean;
+    /** specs/20260921-101054-war-room-chat-context (FR-021): the fleet fallback
+     * grace a non-directed question waits for a human answer, in ms. The
+     * organization's `chatQuestionGraceMs` governance setting overrides it. */
+    questionGraceMs: number;
+  } {
+    // 2026-09-21 reversal (research R7): opt-IN now, so only the literal
+    // 'true' enables answer-everything; the schema default is 'false'.
+    const alwaysReplyRaw = this.get('CHAT_REACTION_ALWAYS_REPLY');
+    const grace = Number(this.get('CHAT_REACTION_QUESTION_GRACE_MS'));
     return {
       enabled: this.get('CHAT_REACTION_ENABLED') === 'true',
       maxPerMin: this.get('CHAT_REACTION_MAX_PER_MIN'),
       mention: this.get('CHAT_AGENT_MENTION'),
+      alwaysReply: String(alwaysReplyRaw ?? 'false') === 'true',
+      questionGraceMs: Number.isFinite(grace) && grace >= 0 ? grace : 20_000,
     };
   }
 
@@ -187,6 +210,49 @@ export class AppConfigService {
   /** Feature 036: seed a newly created org with the ONE first-run guided demo (dual-connection wizard). */
   get firstRunDemoEnabled(): boolean {
     return this.get('FIRST_RUN_DEMO_ENABLED') === 'true';
+  }
+
+  /**
+   * Demo sandbox (specs/20261002-124029-practice-rooms): whether the feature is on
+   * for one organization. `PRACTICE_ENABLED` is `off` (the default, and what any
+   * blank value reads as), `all`, or a comma-separated list of organization slugs.
+   * A slug matches exactly, ignoring case and surrounding spaces.
+   */
+  practiceEnabledFor(slug: string): boolean {
+    const wanted = (slug ?? '').trim().toLowerCase();
+    if (!wanted) return false;
+    const entries = this.practiceEnabledEntries();
+    if (entries.length === 1 && entries[0] === 'all') return true;
+    return entries.includes(wanted);
+  }
+
+  /** Whether the Demo sandbox is on for anybody at all in this deployment. */
+  get practiceEnabledAnywhere(): boolean {
+    return this.practiceEnabledEntries().length > 0;
+  }
+
+  /** `PRACTICE_ENABLED` as its entries; empty when the feature is off. */
+  private practiceEnabledEntries(): string[] {
+    const entries = (this.get('PRACTICE_ENABLED') ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    return entries.length === 1 && entries[0] === 'off' ? [] : entries;
+  }
+
+  /** How many demo runs may be in progress across every organization at once. */
+  get practiceMaxConcurrent(): number {
+    return this.get('PRACTICE_MAX_CONCURRENT') ?? 1;
+  }
+
+  /**
+   * Where the SERVER reaches the demo sandbox to build and tick a run. Falls back
+   * to the public sandbox address ({@link demoSandbox}) when unset. People, and the
+   * room's own data source, always use the public address: this one is deployment
+   * configuration, never stored on a connection.
+   */
+  get practiceEngineEndpoint(): string {
+    return (this.get('PRACTICE_ENGINE_ENDPOINT_URL') ?? '').trim() || this.get('DEMO_AWS_ENDPOINT_URL');
   }
 
   /**
@@ -354,7 +420,26 @@ export class AppConfigService {
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.
    */
   get authSessionSecret(): string {
-    return this.get('AUTH_SESSION_SECRET');
+    const secret = this.get('AUTH_SESSION_SECRET');
+    // Refuse to sign or verify with the development key in production, rather
+    // than issue sessions anyone could forge. On AWS `validate()` already
+    // failed boot for this; this covers Fly/Helm, where only the processes
+    // that actually use the key should be affected.
+    if (this.get('NODE_ENV') === 'production' && isUnsafeSessionSecret(secret)) {
+      const message =
+        'AUTH_SESSION_SECRET is empty or still the development default; set a real secret ' +
+        'before this process signs or verifies sessions';
+      // Logged at error level, once: callers such as SessionAuthGuard turn the
+      // throw into a plain 401, so without this the only symptom is that every
+      // sign-in fails (Keycloak tokens included, since the key is read before
+      // the verifier picks a branch). Failing closed is intended.
+      if (!AppConfigService.unsafeSessionSecretLogged) {
+        AppConfigService.unsafeSessionSecretLogged = true;
+        new Logger(AppConfigService.name).error(message);
+      }
+      throw new Error(message);
+    }
+    return secret;
   }
 
   /**
@@ -363,6 +448,11 @@ export class AppConfigService {
    */
   get cliRefreshTokenTtlSeconds(): number {
     return this.get('CLI_REFRESH_TOKEN_TTL');
+  }
+
+  /** How long a just-replaced refresh token is still accepted as a retry. */
+  get cliRefreshReuseGraceSeconds(): number {
+    return this.get('CLI_REFRESH_REUSE_GRACE_SECONDS');
   }
 
   /**
@@ -401,9 +491,7 @@ export class AppConfigService {
     return {
       region,
       ...(endpoint ? { endpoint } : {}),
-      ...(accessKeyId && secretAccessKey
-        ? { credentials: { accessKeyId, secretAccessKey } }
-        : {}),
+      ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),
     };
   }
 
@@ -429,6 +517,45 @@ export class AppConfigService {
    * after the DI container is built. Audio bytes reuse `artifacts.bucket`
    * under a distinct key prefix; there is no separate bucket setting.
    */
+  /**
+   * Which media transport and speech engine the voice room uses (2026-09-14).
+   * Defaults are the simulated token and the mock engine; a real provider is
+   * an explicit choice in config. The token pair and the STT key are read
+   * here, never by the adapters themselves, so the one place a credential
+   * enters the voice path is this getter.
+   */
+  get voiceProviders(): {
+    media: {
+      provider: 'simulated' | 'livekit';
+      url?: string;
+      /** Server-to-server LiveKit API base (LIVEKIT_API_URL, else `url`). */
+      apiUrl?: string;
+      apiKey?: string;
+      apiSecret?: string;
+      /** The role Egress assumes via STS to write recordings to S3 — no
+       * stored key/secret in production (see config.schema.ts's comment). */
+      egressS3RoleArn?: string;
+    };
+    stt: { provider: 'mock' | 'openai-compatible'; url?: string; apiKey?: string; model: string };
+  } {
+    return {
+      media: {
+        provider: this.get('VOICE_MEDIA_PROVIDER'),
+        url: this.get('LIVEKIT_URL'),
+        apiUrl: this.get('LIVEKIT_API_URL') || this.get('LIVEKIT_URL'),
+        apiKey: this.get('LIVEKIT_API_KEY'),
+        apiSecret: this.get('LIVEKIT_API_SECRET'),
+        egressS3RoleArn: this.get('LIVEKIT_EGRESS_S3_ROLE_ARN'),
+      },
+      stt: {
+        provider: this.get('VOICE_STT_PROVIDER'),
+        url: this.get('VOICE_STT_URL'),
+        apiKey: this.get('VOICE_STT_API_KEY'),
+        model: this.get('VOICE_STT_MODEL'),
+      },
+    };
+  }
+
   get voiceAudio(): {
     enabled: boolean;
     retentionDaysDefault: number;
@@ -458,6 +585,16 @@ export class AppConfigService {
   /** 20260823-grandbo-memory-architecture (research.md R8/review S6) — see config.schema.ts. */
   get orgMemoryEmbedTimeoutMs(): number {
     return this.get('ORG_MEMORY_EMBED_TIMEOUT_MS');
+  }
+
+  /** specs/20260825-architecture-map (senior design review M1/M2) — see config.schema.ts. */
+  get architectureQueryTimeoutMs(): number {
+    return this.get('ARCHITECTURE_QUERY_TIMEOUT_MS');
+  }
+
+  /** specs/20260825-architecture-map (senior design review S2/R21) — see config.schema.ts. */
+  get architectureIngestAbandonAfterMs(): number {
+    return this.get('ARCHITECTURE_INGEST_ABANDON_AFTER_MS');
   }
 
   /** #1035 — see config.schema.ts. */
@@ -527,6 +664,49 @@ export class AppConfigService {
   }
 
   /**
+   * specs/106-url-ssrf-boundary (epic #331) — the integrations boundary's own
+   * insecure-URL escape hatch, mirroring {@link tenantIdp}'s
+   * `allowInsecureHttp` getter EXACTLY, including the clamp-in-the-config-
+   * service placement: `INTEGRATIONS_ALLOW_INSECURE_URL` is never set in any
+   * deployed environment, and this clamp means that even if it were, it would
+   * have no effect. Consumed by `IntegrationsService.checkUrlFields` (and the
+   * Buzz connection service's own call into it) as the `allowInsecureHttp`
+   * flag on `@landfall/net-policy`'s `resolveAndValidate`, composed with
+   * `devExemptAddressPolicy`/`devExemptHostnamePolicy` when true — see that
+   * service for how it composes with the per-provider `AddressPolicy` tier
+   * (E1), which is an orthogonal, always-on classification and NOT gated by
+   * this flag.
+   */
+  get integrations(): { allowInsecureUrls: boolean } {
+    const requested = this.get('INTEGRATIONS_ALLOW_INSECURE_URL') === 'true';
+    return {
+      allowInsecureUrls: this.nodeEnv === 'production' ? false : requested,
+    };
+  }
+
+  /**
+   * Which organizations may use the per-connection "plain http to a private
+   * address" opt-in, and to which ranges. Both lists empty (the default) means
+   * the opt-in is refused for every organization. A multi-tenant deployment's
+   * RFC 1918 space is the PLATFORM's network (Loki with auth disabled, OpenFGA,
+   * …), so only a deliberately listed organization, reaching deliberately
+   * listed ranges, may use it. Consumed by `IntegrationsService` (save time,
+   * Test connection) and `TenantCredentialResolver` (every read); the CIDRs are
+   * enforced per resolved address, per hop, by `@landfall/net-policy`.
+   */
+  get integrationsPrivateHttp(): { orgIds: string[]; cidrs: string[] } {
+    const list = (value: string | undefined): string[] =>
+      (value ?? '')
+        .split(',')
+        .map((v) => v.trim())
+        .filter((v) => v.length > 0);
+    return {
+      orgIds: list(this.get('INTEGRATIONS_PRIVATE_HTTP_ORG_IDS')),
+      cidrs: list(this.get('INTEGRATIONS_PRIVATE_HTTP_CIDRS')),
+    };
+  }
+
+  /**
    * Feature 043 (FR-050, T004) — Keycloak is OPTIONAL. `dev` is deployed with
    * no Keycloak at all (feature 035, `deploy_keycloak = false`), and after this
    * feature Keycloak is only ever reachable by `isInternal` organizations. An
@@ -580,7 +760,9 @@ export class AppConfigService {
     // An unparseable override must not silently widen the window; fall back to
     // the compiled-in deadline rather than to "open forever".
     const closesAt =
-      parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date(BROKER_WINDOW_DEFAULT_CLOSES_AT);
+      parsed && !Number.isNaN(parsed.getTime())
+        ? parsed
+        : new Date(BROKER_WINDOW_DEFAULT_CLOSES_AT);
     return { open: Date.now() < closesAt.getTime(), closesAt };
   }
 
@@ -692,7 +874,9 @@ export class AppConfigService {
     if (explicit) name = explicit;
     else if (legacy) {
       if (!(names as readonly string[]).includes(legacy)) {
-        throw new Error(`LANDFALL_AGENT_PROVIDER=${legacy} is not a known model provider (accepted: ${names.join(', ')})`);
+        throw new Error(
+          `LANDFALL_AGENT_PROVIDER=${legacy} is not a known model provider (accepted: ${names.join(', ')})`,
+        );
       }
       name = legacy as (typeof names)[number];
     }
@@ -725,7 +909,11 @@ export class AppConfigService {
   }
 
   /** Phase 1: widget executor selector and its sandbox-worker companions. */
-  get widgetExecutor(): { executor: 'inprocess' | 'sandbox-worker' | 'memory'; workerUrl: string; workerToken: string } {
+  get widgetExecutor(): {
+    executor: 'inprocess' | 'sandbox-worker' | 'memory';
+    workerUrl: string;
+    workerToken: string;
+  } {
     return {
       executor: this.get('WIDGET_EXECUTOR'),
       workerUrl: this.get('SANDBOX_WORKER_URL'),
@@ -736,6 +924,21 @@ export class AppConfigService {
   /** Phase 2: organization-memory backend selector and its Zep companion. */
   get orgMemoryBackend(): { backend: 'postgres' | 'memory' | 'zep'; zepApiKey: string } {
     return { backend: this.get('ORG_MEMORY_BACKEND'), zepApiKey: this.get('ZEP_API_KEY') };
+  }
+
+  /** specs/20261002-second-brain-learning-cycle (FR-027): the learning pass
+   * that runs when an incident is resolved. `enabled` and `useModel` are
+   * opt-OUT (only the literal 'false' turns either off), matching their
+   * schema defaults. */
+  get orgLearning(): { enabled: boolean; useModel: boolean; modelTimeoutMs: number; mergeDistance: number } {
+    const timeout = Number(this.get('ORG_LEARNING_MODEL_TIMEOUT_MS'));
+    const distance = Number(this.get('ORG_LEARNING_MERGE_DISTANCE'));
+    return {
+      enabled: String(this.get('ORG_LEARNING_ENABLED') ?? 'true') !== 'false',
+      useModel: String(this.get('ORG_LEARNING_USE_MODEL') ?? 'true') !== 'false',
+      modelTimeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 120_000,
+      mergeDistance: Number.isFinite(distance) && distance > 0 && distance <= 1 ? distance : 0.25,
+    };
   }
 
   /** Phase 2: process-level default on-call provider (per-tenant override wins). */
@@ -751,12 +954,25 @@ export class AppConfigService {
   /** Phase 3: audit sink selector and fan-out list. */
   get auditSink(): { primary: 'postgres' | 'memory'; fanout: string[] } {
     const raw = this.get('AUDIT_SINK_FANOUT').trim();
-    return { primary: this.get('AUDIT_SINK'), fanout: raw === '' ? [] : raw.split(',').map((s) => s.trim()).filter(Boolean) };
+    return {
+      primary: this.get('AUDIT_SINK'),
+      fanout:
+        raw === ''
+          ? []
+          : raw
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+    };
   }
 
   /** Phase 3: OpenFeature provider selector and flagd companions. */
   get featureFlags(): { provider: 'builtin' | 'flagd'; flagdHost: string; flagdPort: number } {
-    return { provider: this.get('FEATURE_FLAGS_PROVIDER'), flagdHost: this.get('FLAGD_HOST'), flagdPort: this.get('FLAGD_PORT') };
+    return {
+      provider: this.get('FEATURE_FLAGS_PROVIDER'),
+      flagdHost: this.get('FLAGD_HOST'),
+      flagdPort: this.get('FLAGD_PORT'),
+    };
   }
 
   /** Phase 3: workflow runner selector. */
@@ -771,7 +987,11 @@ export class AppConfigService {
 
   /** Phase 0: companions for INTEGRATION_SECRETS_BACKEND=vault (OpenBao/Vault KV v2). */
   get vault(): { addr: string; token: string; mount: string } {
-    return { addr: this.get('VAULT_ADDR'), token: this.get('VAULT_TOKEN'), mount: this.get('VAULT_KV_MOUNT') };
+    return {
+      addr: this.get('VAULT_ADDR'),
+      token: this.get('VAULT_TOKEN'),
+      mount: this.get('VAULT_KV_MOUNT'),
+    };
   }
 
   get diagnosisExecution(): 'inline' | 'queue' {

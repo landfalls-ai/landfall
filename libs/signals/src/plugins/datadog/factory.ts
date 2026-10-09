@@ -39,16 +39,24 @@ export class DatadogSourceFactory implements SourcePluginFactory<DatadogPluginCo
   readonly proxyKey = 'datadog';
   readonly credentialSchema = datadogCredentialSchema;
 
-  create(pluginConfig: DatadogPluginConfig): SourcePlugin {
-    return new DatadogPlugin(pluginConfig);
+  create(pluginConfig: DatadogPluginConfig, deps: FactoryDeps = {}): SourcePlugin {
+    return new DatadogPlugin(deps.fetchImpl ? { ...pluginConfig, fetchImpl: deps.fetchImpl } : pluginConfig);
   }
 
-  buildFrom(config: Record<string, unknown>, secrets: Record<string, string>, _deps: FactoryDeps): SourcePlugin {
+  buildFrom(config: Record<string, unknown>, secrets: Record<string, string>, deps: FactoryDeps): SourcePlugin {
     const parsed = parseStoredConfig(datadogCredentialSchema, config, secrets);
-    return this.create({
-      apiBase: datadogApiBase(parsed),
-      apiKey: parsed.apiKey,
-      appKey: typeof parsed.appKey === 'string' ? parsed.appKey : '',
-    });
+    return this.create(
+      {
+        apiBase: datadogApiBase(parsed),
+        apiKey: parsed.apiKey,
+        appKey: typeof parsed.appKey === 'string' ? parsed.appKey : '',
+      },
+      // specs/107-url-read-time-revalidation (senior design review M8): the
+      // plan's claimed threading location (tenant-credential-resolver.ts,
+      // "alongside apiBase/apiKey/appKey") no longer exists — this
+      // construction moved here during the pluggable-core refactor. `deps`
+      // was previously discarded (`_deps`); it is now the real seam.
+      deps,
+    );
   }
 }

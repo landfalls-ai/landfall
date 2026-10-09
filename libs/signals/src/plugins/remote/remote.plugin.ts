@@ -29,6 +29,7 @@ import type { SourcePlugin } from '../plugin';
 import { REMOTE_SOURCE_TIMEOUT_MS, SourceClientError, type SourceClient, type SourceClientOptions } from './client';
 import { GrpcSourceClient } from './grpc-client';
 import { HttpSourceClient } from './http-client';
+import { isRecord } from '../shape-utils';
 
 export type RemoteTransport = 'http' | 'grpc';
 
@@ -75,9 +76,6 @@ function registerRemoteWindows(operations: readonly OperationDescriptor[]): void
   registerWindows('remote', REMOTE_WINDOWS);
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 function isIso(t: unknown): t is string {
   return typeof t === 'string' && Number.isFinite(Date.parse(t));

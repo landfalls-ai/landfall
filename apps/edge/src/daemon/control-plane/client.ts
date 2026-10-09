@@ -12,6 +12,20 @@
 //   GET  /o/:slug/incidents/:id/plugins?agentInstanceId=…   SignalsController.listIncidentPlugins
 //   POST /o/:slug/incidents/:id/plugins/:source/invoke      SignalsController.invoke
 //
+// specs/20260911-153730-org-signin-dashboard added the ORG-SESSION methods
+// near the bottom of this file (research.md R1/R2/R5/R6). They are called
+// through a SECOND `ControlPlaneClient` instance the daemon constructs —
+// same class, a different `getAccessToken` closure reading the org session's
+// own token, never the incident session's (`main.ts`'s `orgAccessToken`
+// field, deliberately distinct from `accessToken` — data-model.md §1):
+//
+//   POST /auth/edge-refresh                                  EdgeRefreshController
+//   POST /auth/edge-logout                                   EdgeRefreshController
+//   GET  /me/organizations                                   MeController
+//   POST /auth/switch-organization                           AuthController
+//   GET  /o/:slug/incidents                                  IncidentsController (existing, reused)
+//   GET  /o/:slug/postmortems                                PostmortemsController (new)
+//   GET  /o/:slug/members                                    MembersController (new)
 // THE HYDRATION CHAIN IS A CHAIN, NOT TWO INDEPENDENT READS. `frame` returns
 // `version = asOfSeq + 1` alongside `asOfSeq`, and the delta that follows must
 // be asked for with `sinceVersion = asOfSeq` — NOT `version`, which would skip
@@ -76,6 +90,63 @@ export interface EdgeSessionGrant {
   displayName?: string;
   slug: string;
   incidentId: string;
+}
+
+// ---------------------------------------------------------------------------
+// Org session (specs/20260911-153730-org-signin-dashboard, research.md R1/R2/R5/R6)
+// ---------------------------------------------------------------------------
+
+/** `POST /auth/edge-refresh`'s response — the same `RefreshedSession` shape
+ * `CliRefreshService.refresh()` returns for every one of its three clients. */
+export interface OrgRefreshResult {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: string;
+}
+
+/** `GET /me/organizations`'s response item. */
+export interface MyOrganization {
+  slug: string;
+  name: string;
+  role: string;
+}
+
+/** `POST /auth/switch-organization`'s two success shapes (research.md R6's
+ * three outcomes: a re-mint, a `startUrl`, or neither — the daemon treats
+ * "neither present" as the "no sign-in path available" terminal case). */
+export interface SwitchOrganizationResult {
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: string;
+  startUrl?: string;
+}
+
+export interface IncidentSummary {
+  incidentId: string;
+  number: number;
+  title: string | null;
+  status: string | null;
+  severity: string | null;
+}
+
+/** What the list route actually sends — `id`, plus the fields above. */
+interface RawIncidentRow extends Omit<IncidentSummary, 'incidentId'> {
+  id?: string;
+  incidentId?: string;
+}
+
+export interface PostmortemSummary {
+  incidentId: string;
+  number: number;
+  title: string | null;
+  postmortemStatus: 'draft';
+  postmortemUpdatedAt: string;
+}
+
+export interface MemberSummary {
+  userId: string;
+  displayName: string;
+  role: string;
 }
 
 export interface ControlPlaneClientOptions {
@@ -505,6 +576,95 @@ export class ControlPlaneClient {
       body: JSON.stringify(guestDisplayName ? { guestDisplayName } : {}),
       authenticated: false,
     });
+  }
+
+  /**
+   * Exchange the org session's refresh token for a fresh access token
+   * (research.md R2). UNAUTHENTICATED on purpose, same reasoning as
+   * `EdgeRefreshController`: this has to work precisely when the access
+   * token has already expired — the refresh token itself is the credential.
+   */
+  async refreshOrgSession(refreshToken: string): Promise<OrgRefreshResult> {
+    return this.request<OrgRefreshResult>('/auth/edge-refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      authenticated: false,
+    });
+  }
+
+  /** Revoke the org session's refresh chain server-side (FR-007). Silent on
+   * an unknown/already-revoked token, matching the endpoint's own RFC-7009
+   * convention — never throws. */
+  async logoutOrgSession(refreshToken: string): Promise<void> {
+    await this.request<void>('/auth/edge-logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      authenticated: false,
+    });
+  }
+
+  /** Every organization this user belongs to (research.md R6). */
+  async listMyOrganizations(): Promise<MyOrganization[]> {
+    return this.request<MyOrganization[]>('/me/organizations', {
+      method: 'GET',
+      authenticated: true,
+    });
+  }
+
+  /**
+   * Switch the currently active organization (FR-006a). See
+   * `SwitchOrganizationResult`'s doc comment for the three outcomes this can
+   * return — the caller (daemon `org.switch` handler) decides what to do
+   * with each.
+   */
+  async switchOrganization(slug: string): Promise<SwitchOrganizationResult> {
+    return this.request<SwitchOrganizationResult>('/auth/switch-organization', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug }),
+      authenticated: true,
+    });
+  }
+
+  /** Org-wide incidents (existing route, reused as-is — research.md R5). */
+  async listOrgIncidents(slug: string): Promise<IncidentSummary[]> {
+    const result = await this.getJson<{ items: RawIncidentRow[] } | RawIncidentRow[]>(
+      `/o/${encodeURIComponent(slug)}/incidents`,
+    );
+    // The shipped route names the id `id` (`incidents.controller.ts`'s list
+    // shape, verified live 2026-09-14 against api.landfalls.ai); this client
+    // was written against `incidentId`, so every "Open" on the dashboard
+    // sent an empty id and the daemon answered "an incident is required"
+    // (specs/20260914-090029-edge-desktop-parity, T051). Both spellings are
+    // accepted so a stub written the old way keeps working.
+    const rows = Array.isArray(result) ? result : result.items;
+    return rows.map((row) => ({
+      incidentId: row.incidentId ?? row.id ?? '',
+      number: row.number,
+      title: row.title,
+      status: row.status,
+      severity: row.severity,
+    }));
+  }
+
+  /** Org-wide postmortems list (research.md R5a — new endpoint, single
+   * `"draft"` status). */
+  async listOrgPostmortems(slug: string): Promise<PostmortemSummary[]> {
+    const result = await this.getJson<{ items: PostmortemSummary[] }>(
+      `/o/${encodeURIComponent(slug)}/postmortems`,
+    );
+    return result.items;
+  }
+
+  /** Org-wide active member directory (research.md R5b — name + role only,
+   * never email). */
+  async listOrgMembers(slug: string): Promise<MemberSummary[]> {
+    const result = await this.getJson<{ items: MemberSummary[] }>(
+      `/o/${encodeURIComponent(slug)}/members`,
+    );
+    return result.items;
   }
 
   private incidentPath(slug: string, incidentId: string): string {

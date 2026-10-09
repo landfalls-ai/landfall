@@ -18,6 +18,7 @@ import {
   ONCALL_EVENT_TYPES,
   acknowledgedEvent,
   buildPagingNotification,
+  chainIdentity,
   channelBoundEvent,
   dueHandoffWarning,
   handoffOccurredEvent,
@@ -38,6 +39,7 @@ import {
   type HandoffRecord,
   type HandoffWarning,
   type EscalationChainSource,
+  type EscalationLevel,
   type JoinState,
   type OnCallResolution,
   type OnCallResponder,
@@ -47,6 +49,7 @@ import { ProviderNotConfiguredError, type PdScheduleResult, type PdScheduleShift
 import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { isSyntheticTimeline } from '../incidents/incident-events';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
 import { EdgeShareService } from '../edge/edge-share.service';
@@ -373,6 +376,17 @@ export class OnCallService {
   /** OCC append of `oncall.schedule.resolved`; lookupSeq is set to the landing seq
    * (mirrors `appendResolvedEvent`). */
   private async appendScheduleResolvedEvent(slug: string, incidentId: string, resolution: Omit<ScheduleResolution, 'lookupSeq'>): Promise<number> {
+    // 2026-09-28: append only when the answer CHANGED. Every viewer's on-call
+    // panel mount (and the handoff sweep) re-resolves, so an unchanged schedule
+    // used to add one identical row every few minutes to an open room (room 160
+    // gathered seven in an afternoon), each one waking every agent's hooks.
+    // The latest resolution stands until the picture itself moves; `at` and
+    // `query` are when and how we asked, not what we learned.
+    const existing = await this.timeline(slug, incidentId);
+    if (existing.some((e) => e.type === ONCALL_EVENT_TYPES.scheduleResolved)) {
+      const latest = projectScheduleResolution(existing);
+      if (sameScheduleAnswer(latest, resolution)) return latest.lookupSeq;
+    }
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
@@ -401,6 +415,48 @@ export class OnCallService {
     const warningMinutes = await this.handoffWarningMinutes(slug);
     const handoffWarning = dueHandoffWarning(resolution, warningMinutes, new Date().toISOString());
     return { resolution, handoffWarning };
+  }
+
+  // ---- epic #640 (classification-aware routing), story #645 ----
+
+  /**
+   * Resolve the escalation policy, if any, the tenant has mapped `category`
+   * onto, into ready-to-page levels — per contracts/category-escalation-
+   * routing-contract.md §2 (senior design review M2, research.md R0).
+   *
+   * Contract:
+   *  - Returns `undefined` (never throws for this expected case) when: the
+   *    tenant's on-call provider has no entry for `category`; or the mapped
+   *    policy resolves to zero usable levels.
+   *  - Throws for a genuine unexpected failure (secrets-backend outage,
+   *    transport error, an unavailable provider) — `EscalationSweepService`
+   *    (the only real caller) catches this the same way it already catches
+   *    any per-incident sweep failure, treating it identically to `undefined`
+   *    for that tick (research.md R5).
+   *  - Never fabricates a responder or a level: every returned
+   *    `EscalationLevel` traces to a real, live-resolved PagerDuty
+   *    escalation-policy level, widened through the same `mapResponders`
+   *    every other PagerDuty-sourced chain in this service already uses.
+   *  - `providerId` is whichever provider actually answered (`port.
+   *    providerId`) — never a `'pagerduty'` literal type (senior review nit).
+   */
+  async resolveCategoryEscalationPolicy(
+    slug: string,
+    category: string,
+  ): Promise<{ policyRef: string; providerId: string; levels: EscalationLevel[] } | undefined> {
+    const port = await this.integrations.onCallReadPort(slug);
+    const policyId = await port.categoryEscalationPolicyId(category);
+    if (!policyId) return undefined;
+
+    const [result] = await port.readEscalationPolicy({ policyIds: [policyId] });
+    const rawLevels = (result?.levels ?? []).filter((l) => l.responders.length > 0);
+    if (rawLevels.length === 0) return undefined;
+
+    const query = `GET /escalation_policies/${policyId}`;
+    const levels: EscalationLevel[] = await Promise.all(
+      rawLevels.map(async (l) => ({ level: l.level, responders: await this.mapResponders(slug, l.responders, query) })),
+    );
+    return { policyRef: policyId, providerId: port.providerId, levels };
   }
 
   /** `Organization.onCallHandoffWarningMinutes ?? 30` (research.md R7) — never a
@@ -735,10 +791,21 @@ export class OnCallService {
       standingApprovalVersion: string;
     },
   ): Promise<{ status: 'drafted-only' | 'sent' | 'rejected' | 'failed'; messageId: string; reason?: string }> {
-    const idempotencyKey = escalationIdempotencyKey(incidentId, args.responder.responderId, args.resolutionSeq, args.level);
+    // Epic #640, senior design review M1: the idempotency key gains a chain
+    // identity suffix ONLY for a `provider-policy` page — never for
+    // `org-fallback`, the only chain source any incident has ever actually
+    // used before this feature (research.md R2), so this fix cannot change
+    // the key format of an already-in-flight incident's escalation at deploy
+    // time. Without this, a responder at level 1 of BOTH the default chain
+    // and a category-mapped chain would collide on the same key.
+    const chainId =
+      args.chainSource === 'provider-policy'
+        ? chainIdentity({ source: args.chainSource, policyRef: args.policyRef, providerId: args.providerId })
+        : undefined;
+    const idempotencyKey = escalationIdempotencyKey(incidentId, args.responder.responderId, args.resolutionSeq, args.level, chainId);
 
     const state = (await this.incidents.getState(slug, incidentId).catch(() => ({}))) as {
-      state?: { severity?: string | null; entity?: string | null; impact?: string | null };
+      state?: { severity?: string | null; entity?: string | null; impact?: string | null; category?: string | null; categoryConfirmed?: boolean };
     };
     const notice = {
       severity: state?.state?.severity ?? undefined,
@@ -752,11 +819,21 @@ export class OnCallService {
       .mintAckLink(slug, incidentId, args.responder.responderId, args.resolutionSeq)
       .catch(() => undefined);
 
+    // Epic #640, FR-009/research.md R6: state which policy/team this page
+    // targeted and why, but ONLY when it was actually resolved via a
+    // human-confirmed category mapping — no new plumbing (reuses the
+    // `getState()` call above, already made for `notice`).
+    const routedPolicy =
+      args.chainSource === 'provider-policy' && state?.state?.categoryConfirmed && state?.state?.category
+        ? { chainSource: args.chainSource, policyRef: args.policyRef, category: state.state.category }
+        : undefined;
+
     const page = buildPagingNotification({
       incidentId,
       responder: args.responder,
       resolutionSeq: args.resolutionSeq,
       notice,
+      routedPolicy,
       dashboardUrl,
       onboardingSnippet,
       ackUrl,
@@ -849,12 +926,17 @@ export class OnCallService {
    * simulated channel ref. Idempotent — returns the existing binding if present.
    */
   async ensureChannel(slug: string, incidentId: string): Promise<{ channelRef: string; created: boolean }> {
-    const existing = projectChannelMirror(await this.timeline(slug, incidentId), await this.isOpen(slug, incidentId));
+    const timeline = await this.timeline(slug, incidentId);
+    const existing = projectChannelMirror(timeline, await this.isOpen(slug, incidentId));
     if (existing) return { channelRef: existing.channelRef, created: existing.created };
 
     let channelRef: string;
     let created: boolean;
-    const real = await this.integrations.isRealEgress(slug).catch(() => false);
+    // A demo room (specs/20261002-124029-practice-rooms, FR-026) never creates a
+    // real channel in the organization's workspace: it binds the same simulated
+    // ref an organization without real egress gets, so the flow can still be
+    // walked through and nothing leaves the product.
+    const real = isSyntheticTimeline(timeline) ? false : await this.integrations.isRealEgress(slug).catch(() => false);
     if (real) {
       // pluggable-core US4: the tenant's Slack chat port. "Not configured" binds a
       // simulated ref as before; any other failure (a real Slack API error) still
@@ -974,7 +1056,7 @@ export class OnCallService {
     const user = await this.prisma.user
       .findUnique({ where: { id: actorUserId }, select: { displayName: true, email: true } })
       .catch(() => null);
-    return user?.displayName?.trim() || user?.email || actorUserId;
+    return user?.displayName?.trim() || user?.email?.split('@')[0] || actorUserId;
   }
 
   private async tenantId(slug: string): Promise<string> {
@@ -999,4 +1081,22 @@ export class OnCallService {
     }
     throw new ConflictException('could not append oncall event after retries');
   }
+}
+
+/** Whether two schedule resolutions say the same thing: outcome, schedule,
+ * detail and who is on call (current and next shift, responders and times).
+ * When and how the lookup ran (`at`, `query`, `lookupSeq`) is ignored. */
+export function sameScheduleAnswer(
+  a: Omit<ScheduleResolution, 'lookupSeq'>,
+  b: Omit<ScheduleResolution, 'lookupSeq'>,
+): boolean {
+  const shift = (s: ScheduleResolution['current']) =>
+    s ? { startsAt: s.startsAt, endsAt: s.endsAt, responders: s.responders.map((r) => r.responderId).sort() } : null;
+  return (
+    a.outcome === b.outcome &&
+    a.scheduleRef === b.scheduleRef &&
+    (a.detail ?? '') === (b.detail ?? '') &&
+    JSON.stringify(shift(a.current)) === JSON.stringify(shift(b.current)) &&
+    JSON.stringify(shift(a.next)) === JSON.stringify(shift(b.next))
+  );
 }

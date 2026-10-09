@@ -1,0 +1,8 @@
+# Everything a take produces lives in $LANDFALL_DEMO_HOME (~/.landfall-demo), never here.
+__pycache__/
+*.pyc
+out/
+run/
+profiles/
+seats/
+.venv/

@@ -7,13 +7,23 @@
 // (research.md R10), and the app-level projection (frame/delta/search), never
 // storage mechanics directly. `PostgresContextDriver` is the one production
 // implementation — see edge.module.ts.
-import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   assembleFrame,
+  authorNameOf,
   buildDelta,
+  newlyVisibleSince,
+  projectAttachments,
   type ContextFrame,
   type FrameDelta,
   type FrameEvent,
+  type FrameInstructions,
   type FrameParticipant,
   type FrameSearchHit,
   type FrameViewer,
@@ -22,6 +32,7 @@ import type { ActorRef, ParticipantKind } from '@landfall/edge-consolidation';
 import { DEFAULT_STALE_MS } from '@landfall/edge-consolidation';
 import type { PullChannel } from '@landfall/contracts';
 import { catalogForAgents } from '@landfall/widget-catalog';
+import { excerptWindow } from '@landfall/artifacts';
 import { DEFAULT_POLICY, type QuarantinePolicy } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
 import {
@@ -39,8 +50,10 @@ import { EdgeService } from './edge.service';
 import { CONTEXT_DRIVER } from './context-driver.token';
 import { ContextPullService } from './context-pull.service';
 import { JoinedHumansService } from './joined-humans.service';
+import { InstructionsService } from '../instructions/instructions.service';
 
-const presenceField = (humanActorId: string, agentInstanceId: string): string => `${humanActorId}::${agentInstanceId}`;
+const presenceField = (humanActorId: string, agentInstanceId: string): string =>
+  `${humanActorId}::${agentInstanceId}`;
 
 /** The whole presence record's lifetime in the store — generous, well past
  * `DEFAULT_STALE_MS` — so an abandoned incident's presence data does not live
@@ -49,6 +62,38 @@ const presenceField = (humanActorId: string, agentInstanceId: string): string =>
  * value itself is unchanged too — was a 24h Redis hash-level EXPIRE, now the
  * same 24h handed to the driver as `ttlMs` explicitly). */
 const PRESENCE_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** The fields of an event `search` reads as prose, in snippet priority. */
+const SEARCH_TEXT_FIELDS = ['text', 'statement', 'description'] as const;
+
+/**
+ * Does `e` match the lower-cased query, and if so what does the hit show?
+ * `null` means no match. Exported for its unit test.
+ *
+ * Matches the event type, the author, the prose fields, and — since
+ * 2026-09-13 — a shared artifact's filename and the bounded `textExcerpt` of
+ * a text-like file. A hit inside the file shows a window around the words
+ * with the filename in front, so an agent can tell a file hit from a note.
+ */
+export function searchSnippet(e: FrameEvent, lower: string): string | null {
+  const strings = (keys: readonly string[]) =>
+    keys.map((k) => e.payload[k]).filter((v): v is string => typeof v === 'string');
+  const prose = strings(SEARCH_TEXT_FIELDS);
+  const by = authorNameOf(e);
+  if ([e.type, by, ...prose].join(' ').toLowerCase().includes(lower)) {
+    const first = prose[0] ?? e.type;
+    return first.length > 200 ? `${first.slice(0, 199)}…` : first;
+  }
+  if (e.type !== 'artifact.shared') return null;
+  const [filename, excerpt] = [e.payload['filename'], e.payload['textExcerpt']].map((v) =>
+    typeof v === 'string' ? v : '',
+  );
+  const inName = filename.toLowerCase().includes(lower);
+  const inBody = excerpt.toLowerCase().includes(lower);
+  if (!inName && !inBody) return null;
+  const label = filename || 'shared file';
+  return excerpt ? `${label}: ${excerptWindow(excerpt, inBody ? lower : '')}` : label;
+}
 
 function toFrameEvent(e: DriverEvent): FrameEvent {
   return {
@@ -100,6 +145,10 @@ export class RoomStateService {
     // an agent sees in its brief is the one the widget and the verdict use.
     private readonly pulls: ContextPullService,
     private readonly joinedHumans: JoinedHumansService,
+    // specs/20260921-101054-war-room-chat-context (FR-025, R9): the org's
+    // current instructions document rides the frame; passed THROUGH
+    // `assembleFrame`'s options (never derived from events).
+    private readonly instructions: InstructionsService,
   ) {}
 
   // ---- presence — through the driver, never Redis directly (feature 117) ----
@@ -108,7 +157,13 @@ export class RoomStateService {
    * throws on a transient store failure (contracts/cxi-driver-interface.md),
    * so no defensive try/catch is needed here; a dropped presence update costs
    * a stale chip, not a broken heartbeat call. */
-  async setPresence(tenantId: string, incidentId: string, actor: ActorRef, nowMs: number, doing?: string): Promise<void> {
+  async setPresence(
+    tenantId: string,
+    incidentId: string,
+    actor: ActorRef,
+    nowMs: number,
+    doing?: string,
+  ): Promise<void> {
     const record: PresenceRecord = {
       humanActorId: actor.humanActorId,
       agentInstanceId: actor.agentInstanceId,
@@ -124,7 +179,11 @@ export class RoomStateService {
   /** Best-effort; an unreachable store resolves to `[]`, never throws
    * (research.md D2 — "presence unknown", not "nobody active" — unchanged by
    * this feature: the driver's own contract carries the same guarantee). */
-  async listPresence(tenantId: string, incidentId: string, nowMs: number): Promise<FrameParticipant[]> {
+  async listPresence(
+    tenantId: string,
+    incidentId: string,
+    nowMs: number,
+  ): Promise<FrameParticipant[]> {
     const records = await this.driver.listPresence({ tenantId, incidentId });
     return records.map((r) => toFrameParticipant(r, nowMs));
   }
@@ -136,12 +195,42 @@ export class RoomStateService {
    * the HTTP boundary — a plain `Error` subclass would otherwise surface as
    * an unhandled 500, which is a WORSE regression than the "silently became
    * 200 empty" bug this translation exists to avoid (research.md R9/B6). */
+  /**
+   * FR-025: the org's current instructions for this room — the body, plus a
+   * component section only for a component that is PINNED (a `component`
+   * attachment live in the timeline, keyed by `ref.elementId`). Absent while
+   * no version was ever saved. Best-effort: a store failure costs the
+   * instructions block, never the frame.
+   */
+  private async instructionsForFrame(
+    tenantId: string,
+    tl: readonly FrameEvent[],
+  ): Promise<FrameInstructions | undefined> {
+    try {
+      const doc = await this.instructions.current(tenantId);
+      if (doc.version <= 0) return undefined;
+      const pinned = new Set(
+        projectAttachments(tl)
+          .filter((a) => a.kind === 'component')
+          .map((a) => a.ref['elementId'])
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+      );
+      const componentSections = Object.fromEntries(
+        Object.entries(doc.componentSections).filter(([id]) => pinned.has(id)),
+      );
+      return { version: doc.version, body: doc.body, componentSections };
+    } catch {
+      return undefined;
+    }
+  }
+
   private async timeline(scope: ContextScope): Promise<FrameEvent[]> {
     try {
       const events = await this.driver.read(scope);
       return events.map(toFrameEvent);
     } catch (e) {
-      if (e instanceof ContextDriverNotFoundError) throw new NotFoundException(`Incident not found: ${scope.incidentId}`);
+      if (e instanceof ContextDriverNotFoundError)
+        throw new NotFoundException(`Incident not found: ${scope.incidentId}`);
       throw e;
     }
   }
@@ -189,10 +278,16 @@ export class RoomStateService {
 
   private mergePresence(live: FrameParticipant[], tl: FrameEvent[]): FrameParticipant[] {
     const left = this.leftKeys(tl);
-    const stillHere = live.filter((p) => !left.has(presenceField(p.humanActorId, p.agentInstanceId)));
-    const liveKeys = new Set(stillHere.map((p) => presenceField(p.humanActorId, p.agentInstanceId)));
+    const stillHere = live.filter(
+      (p) => !left.has(presenceField(p.humanActorId, p.agentInstanceId)),
+    );
+    const liveKeys = new Set(
+      stillHere.map((p) => presenceField(p.humanActorId, p.agentInstanceId)),
+    );
     const fallback = this.joinedIdentities(tl).filter(
-      (p) => !left.has(presenceField(p.humanActorId, p.agentInstanceId)) && !liveKeys.has(presenceField(p.humanActorId, p.agentInstanceId)),
+      (p) =>
+        !left.has(presenceField(p.humanActorId, p.agentInstanceId)) &&
+        !liveKeys.has(presenceField(p.humanActorId, p.agentInstanceId)),
     );
     return [...stillHere, ...fallback];
   }
@@ -233,7 +328,13 @@ export class RoomStateService {
    * the main context and records a pull (FR-014) — after the frame is
    * assembled, never before, and never able to fail the read. A frame read
    * without one is a human read and records nothing. */
-  async readFrame(slug: string, incidentId: string, humanActorId?: string, agentInstanceId?: string, channel: PullChannel = 'agent-session'): Promise<ContextFrame> {
+  async readFrame(
+    slug: string,
+    incidentId: string,
+    humanActorId?: string,
+    agentInstanceId?: string,
+    channel: PullChannel = 'agent-session',
+  ): Promise<ContextFrame> {
     const nowMs = Date.now();
     const tenantId = await this.incidents.resolveTenantId(slug);
     const scope: ContextScope = { tenantId, incidentId };
@@ -246,15 +347,31 @@ export class RoomStateService {
     // Resolved BEFORE assembling so an unknown/unauthorized instance id is the
     // same 400 `readDelta` already gives, not a frame with a silently dropped
     // attribution.
-    const viewer = humanActorId && agentInstanceId?.trim() ? await this.viewerActor(slug, incidentId, humanActorId, agentInstanceId) : undefined;
+    const viewer =
+      humanActorId && agentInstanceId?.trim()
+        ? await this.viewerActor(slug, incidentId, humanActorId, agentInstanceId)
+        : undefined;
+    const instructions = await this.instructionsForFrame(tenantId, tl);
 
     const frame = assembleFrame(tl, participants, {
-      gate: { policy: gate.policy, gateEnabled: gate.gateEnabled, gateEnabledAt: gate.gateEnabledAt, mode: gate.mode },
+      ...(instructions ? { instructions } : {}),
+      gate: {
+        policy: gate.policy,
+        gateEnabled: gate.gateEnabled,
+        gateEnabledAt: gate.gateEnabledAt,
+        mode: gate.mode,
+      },
       // FR-010: the proposal bar in the agent's awaiting-decision list is
       // rendered against FR-030's live denominator — the SAME fold the quorum
       // uses (joined-humans.service.ts), over the timeline already in hand.
       joinedHumanCount: this.joinedHumans.foldRoster(tl as never, nowMs).denominator.length,
-      incident: { title: state.title, severity: state.severity, status: state.status, alertSource: state.alertSource, alertEntity: state.alertEntity },
+      incident: {
+        title: state.title,
+        severity: state.severity,
+        status: state.status,
+        alertSource: state.alertSource,
+        alertEntity: state.alertEntity,
+      },
       incidentOpen: state.status !== 'resolved' && state.status !== 'closed',
       nowIso: new Date(nowMs).toISOString(),
       freshnessMs: this.lastOccurredMs(tl, nowMs),
@@ -267,23 +384,48 @@ export class RoomStateService {
       asOfSeq: headSeq,
       // Feature 20260904-095747 (D1, FR-003): an agent's frame carries only
       // the claims that agent may see — entered, or its own human's.
-      ...(viewer ? { viewer: { humanActorId: viewer.humanActorId, agentInstanceId: viewer.agentInstanceId } } : {}),
+      ...(viewer
+        ? { viewer: { humanActorId: viewer.humanActorId, agentInstanceId: viewer.agentInstanceId } }
+        : {}),
     });
 
     if (viewer) {
-      await this.pulls.record({ tenantId, incidentId, actor: viewer, route: 'frame', headSeq, channel, timeline: tl, gateEnabled: gate.gateEnabled });
+      await this.pulls.record({
+        tenantId,
+        incidentId,
+        actor: viewer,
+        route: 'frame',
+        headSeq,
+        channel,
+        timeline: tl,
+        gateEnabled: gate.gateEnabled,
+      });
     }
     // Feature 20260904-130050 (FR-023): the widget catalog rides the frame so a
     // bridge session (and its `describe_widget_types` tool) knows every type it
     // may share without another round trip. Static, trusted, additive.
-    return { ...frame, widgetCatalog: catalogForAgents().map((c) => ({ type: c.type, label: c.label, purpose: c.purpose, bestFor: c.bestFor, dataShape: c.dataShape })) };
+    return {
+      ...frame,
+      widgetCatalog: catalogForAgents().map((c) => ({
+        type: c.type,
+        label: c.label,
+        purpose: c.purpose,
+        bestFor: c.bestFor,
+        dataShape: c.dataShape,
+      })),
+    };
   }
 
   /** The viewer's visible timeline — bookkeeping, then quarantine, then
    * admission, through the one `agentVisible` chokepoint, EXACTLY as
    * `incidents.controller.ts`'s `visibleTo()` does for an edge viewer
    * (FR-012, SC-005's regression gate). */
-  private async visible(scope: ContextScope, gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>, viewer: ViewerRef, nowIso: string): Promise<FrameEvent[]> {
+  private async visible(
+    scope: ContextScope,
+    gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>,
+    viewer: ViewerRef,
+    nowIso: string,
+  ): Promise<FrameEvent[]> {
     const tl = await this.timeline(scope);
     return this.visibleFrom(tl, gate, viewer, nowIso);
   }
@@ -292,7 +434,12 @@ export class RoomStateService {
    * needs the raw rows too (the pull dedupe folds `governance.pulled`, which
    * the agent-visible projection drops, FR-018), so it loads once and filters
    * here rather than reading the timeline twice. */
-  private visibleFrom(tl: FrameEvent[], gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>, viewer: ViewerRef, nowIso: string): FrameEvent[] {
+  private visibleFrom(
+    tl: FrameEvent[],
+    gate: Awaited<ReturnType<AdmissionGateService['effectiveGate']>>,
+    viewer: ViewerRef,
+    nowIso: string,
+  ): FrameEvent[] {
     const rows = agentVisible(tl as unknown as SeqRow[], viewer, {
       policy: gate.policy,
       gateEnabled: gate.gateEnabled,
@@ -306,7 +453,14 @@ export class RoomStateService {
    * (verified `agentInstanceId`) records a pull with `route: 'delta'` once the
    * delta is built (FR-014) — deduped to one row per main-context change by
    * `ContextPullService`, since agents call this every turn. */
-  async readDelta(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string | undefined, sinceVersion: number, channel: PullChannel = 'agent-session'): Promise<FrameDelta> {
+  async readDelta(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    agentInstanceId: string | undefined,
+    sinceVersion: number,
+    channel: PullChannel = 'agent-session',
+  ): Promise<FrameDelta> {
     const nowIso = new Date().toISOString();
     const tenantId = await this.incidents.resolveTenantId(slug);
     const scope: ContextScope = { tenantId, incidentId };
@@ -314,19 +468,53 @@ export class RoomStateService {
     const gate = await this.gate.effectiveGate(slug);
     const tl = await this.timeline(scope);
     const visible = this.visibleFrom(tl, gate, viewerActor, nowIso);
-    const events = visible.filter((e) => typeof e.seq === 'number' && e.seq > sinceVersion);
+    // 2026-09-13: an item admitted AFTER this viewer's cursor passed it is
+    // delivered now, not never — see `newlyVisibleSince`.
+    const unlocked = newlyVisibleSince(tl, visible, sinceVersion);
+    const events = [
+      ...unlocked,
+      ...visible.filter((e) => typeof e.seq === 'number' && e.seq > sinceVersion),
+    ];
     const toVersion = this.lastSeq(visible);
-    const viewerNames = [viewerActor.displayName, viewerActor.edgeAgentLabel].filter((n): n is string => Boolean(n));
+    const viewerNames = [viewerActor.displayName, viewerActor.edgeAgentLabel].filter(
+      (n): n is string => Boolean(n),
+    );
+
+    // Statements come from what this viewer may SEE, never the raw timeline:
+    // a withdrawn or voted-out claim's text stays hidden (hide-not-delete),
+    // even in the one-line summary of its earlier admission.
+    const hidden = new Set<number>();
+    for (const e of tl) {
+      const p = (e.payload ?? {}) as Record<string, unknown>;
+      if (e.type === 'claim.withdrawn') hidden.add(Number(p['claimSeq']));
+      if (e.type === 'context.quarantined') hidden.add(Number(p['targetSeq']));
+    }
+    const claimStatements = new Map<number, string>();
+    for (const e of visible) {
+      if (e.type !== 'claim.staged' || typeof e.seq !== 'number' || hidden.has(e.seq)) continue;
+      const statement = (e.payload as Record<string, unknown> | undefined)?.['statement'];
+      if (typeof statement === 'string') claimStatements.set(e.seq, statement);
+    }
 
     const delta = buildDelta(events, viewerActor, sinceVersion, Math.max(toVersion, sinceVersion), {
       viewerNames,
+      claimStatements,
+      // 2026-09-29: a person's ❌ names the lead it rules out, which is often
+      // older than the cursor. Only rows this viewer may read, under the same
+      // hide-not-delete rule as the statements above.
+      visibleRows: visible.filter((e) => typeof e.seq !== 'number' || !hidden.has(e.seq)),
       // `ProjectAttentionOptions`: a 029 quarantine policy at the top level, a
       // NESTED 034 admission options object — the same tenant's REAL gate this
       // read already resolved, so attention can never disagree with it (#250,
       // mirrored from `incident-reader.ts`'s `managerBrief()`).
       admission: {
         policy: this.quarantinePolicy(),
-        admission: { policy: gate.policy, gateEnabled: gate.gateEnabled, gateEnabledAt: gate.gateEnabledAt, now: nowIso },
+        admission: {
+          policy: gate.policy,
+          gateEnabled: gate.gateEnabled,
+          gateEnabledAt: gate.gateEnabledAt,
+          now: nowIso,
+        },
         now: nowIso,
       },
     });
@@ -335,7 +523,16 @@ export class RoomStateService {
       // `throughSeq` is the RAW head the read served through (the same number
       // the frame reports as `asOfSeq`), not the filtered `toVersion`: what the
       // agent now has is "everything visible up to here".
-      await this.pulls.record({ tenantId, incidentId, actor: viewerActor, route: 'delta', headSeq: this.lastSeq(tl), channel, timeline: tl, gateEnabled: gate.gateEnabled });
+      await this.pulls.record({
+        tenantId,
+        incidentId,
+        actor: viewerActor,
+        route: 'delta',
+        headSeq: this.lastSeq(tl),
+        channel,
+        timeline: tl,
+        gateEnabled: gate.gateEnabled,
+      });
     }
     return delta;
   }
@@ -357,7 +554,13 @@ export class RoomStateService {
    * app-level, per contracts/cxi-driver-interface.md's own "NOT part of this
    * contract" section — Semantic search is an app-layer fallback over
    * `read()`'s output, never a driver primitive in CXI-1). */
-  async search(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string | undefined, query: string): Promise<FrameSearchHit[]> {
+  async search(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    agentInstanceId: string | undefined,
+    query: string,
+  ): Promise<FrameSearchHit[]> {
     const q = query.trim();
     if (!q) throw new BadRequestException('a non-empty search query is required');
     const nowIso = new Date().toISOString();
@@ -370,13 +573,16 @@ export class RoomStateService {
     const lower = q.toLowerCase();
     const hits: FrameSearchHit[] = [];
     for (const e of visible) {
-      const by = [e.payload['displayName'], e.payload['edgeAgentLabel']].filter((v) => typeof v === 'string').join(' · ') || 'Participant';
-      const text = [e.type, by, e.payload['text'], e.payload['statement'], e.payload['description']]
-        .filter((v): v is string => typeof v === 'string')
-        .join(' ');
-      if (!text.toLowerCase().includes(lower)) continue;
-      const snippet = [e.payload['text'], e.payload['statement'], e.payload['description']].find((v): v is string => typeof v === 'string') ?? e.type;
-      hits.push({ seq: e.seq ?? -1, type: e.type, by, snippet: snippet.length > 200 ? `${snippet.slice(0, 199)}…` : snippet, occurredAt: e.occurredAt ?? nowIso });
+      const by = authorNameOf(e);
+      const snippet = searchSnippet(e, lower);
+      if (snippet === null) continue;
+      hits.push({
+        seq: e.seq ?? -1,
+        type: e.type,
+        by,
+        snippet,
+        occurredAt: e.occurredAt ?? nowIso,
+      });
     }
     return hits.sort((a, b) => b.seq - a.seq);
   }
@@ -385,7 +591,12 @@ export class RoomStateService {
    * `EdgeService.resolveAgentActor` (verified against this incident's join
    * grant, forced `kind: 'agent'`, the SAME discipline `getDivergence` already
    * uses), or a plain member session with no agent instance at all. */
-  private async viewerActor(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string | undefined): Promise<ActorRef> {
+  private async viewerActor(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    agentInstanceId: string | undefined,
+  ): Promise<ActorRef> {
     const instance = typeof agentInstanceId === 'string' ? agentInstanceId.trim() : '';
     if (instance) return this.edge.resolveAgentActor(slug, incidentId, humanActorId, instance);
     return { humanActorId, agentInstanceId: '', kind: 'member' };

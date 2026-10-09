@@ -7,12 +7,16 @@
 // both the read endpoint (`GET .../state`) and the read-model updater that keeps
 // the denormalized `Incident` columns in sync on every append.
 
+import { isSyntheticIncident, SYNTHETIC_MARKER_EVENT_TYPES } from '@landfall/org-metrics';
+
 /** The dotted event types the incident projection folds over. */
 export const INCIDENT_EVENT_TYPES = [
   'incident.opened',
   'incident.triggered',
   'status.changed',
   'severity.changed',
+  // 2026-09-28: folded into `proposedSeverity`, never into `severity`.
+  'severity.proposed',
   'demo.marked',
   'selfmon.marked',
   'edge.provisional',
@@ -22,6 +26,10 @@ export const INCIDENT_EVENT_TYPES = [
   // fold below deliberately ignores them (they never change incident state).
   'buzz.post.recorded',
   'buzz.post.failed',
+  // 639-incident-classification: the system's auto-suggestion (never
+  // authoritative alone) and a human's confirm/override decision.
+  'category.suggested',
+  'category.changed',
 ] as const;
 
 /**
@@ -37,6 +45,19 @@ export type LifecycleStage = 'triggered' | 'converging' | 'mitigating' | 'landfa
 /** Union of the recognized incident timeline event types. */
 export type IncidentEventType = (typeof INCIDENT_EVENT_TYPES)[number];
 
+/**
+ * The entity an alert resolved to, as folded from `incident.triggered.entity`
+ * (20260921-112107: the contracts `EntityRef` shape, kept structurally so this
+ * reducer stays dependency-light). `label` and `relations` are present only
+ * when the payload carried them well-formed.
+ */
+export interface AlertEntity {
+  kind: string;
+  id: string;
+  label?: string;
+  relations?: Array<{ kind: string; id: string }>;
+}
+
 /** The projected read-model of an incident (a fold over its timeline). */
 export interface IncidentState {
   /** Human title, set when the incident is opened. */
@@ -45,6 +66,22 @@ export interface IncidentState {
   status: string | null;
   /** Severity, set on open and mutated by `severity.changed`. */
   severity: string | null;
+  /**
+   * 2026-09-28 (room copy and declare): the latest severity a trigger
+   * PROPOSED (`severity.proposed`), kept apart from {@link severity} on
+   * purpose. A proposal is not a decision (Principle V, see the
+   * `incident.triggered` case below), so it never becomes the severity of
+   * record; the room header shows it AS a proposal a person can accept, which
+   * is a `severity.changed`. `null` when nothing was ever proposed.
+   */
+  proposedSeverity: string | null;
+  /** Why the latest proposal said what it did (`severity.proposed.basis`). */
+  proposedSeverityBasis: string | null;
+  /**
+   * 2026-09-28: the short description a person gave when declaring the
+   * incident (`incident.opened.description`), or `null`.
+   */
+  description: string | null;
   /**
    * Feature 031: the stable per-org incident number, stamped into the
    * `incident.opened` payload at append time so it is event-sourced/replayable.
@@ -127,7 +164,7 @@ export interface IncidentState {
    * `null` when there is no `incident.triggered` event, or the trigger
    * resolved to no specific entity.
    */
-  alertEntity: { kind: string; id: string } | null;
+  alertEntity: AlertEntity | null;
   /**
    * Feature 20260818 (incident-lifecycle-workflows): the incident's lifecycle stage, folded from
    * `stage.changed` events exactly like `severity` folds from `severity.changed` — a simple
@@ -135,6 +172,26 @@ export interface IncidentState {
    * "not yet advanced past Triggered" (mirrors how `status: null` already reads as `'open'`).
    */
   stage: LifecycleStage | null;
+  /**
+   * 639-incident-classification (FR-001/FR-008): the incident's "color" —
+   * `security`/`infra`/`app` today, or `null` if never suggested/set. Plain
+   * `string | null`, NOT the closed `IncidentCategory` union — same open
+   * shape as {@link status}/{@link severity}/{@link alertSource}, forward-
+   * compatible with a category value a future release adds before this
+   * projection is redeployed to recognize it (the `default` case below never
+   * rejects an unrecognized event, and neither case here validates `category`
+   * against a fixed vocabulary).
+   */
+  category: string | null;
+  /**
+   * `false` while {@link category} reflects only an unreviewed
+   * `category.suggested` auto-suggestion; `true` once a human has confirmed
+   * or overridden it via `category.changed`. ALWAYS `false` when `category`
+   * is `null` — enforced by the `category.changed` case below refusing to
+   * flip this to `true` on a malformed/missing/empty payload (never confirm
+   * on nothing), not merely by convention.
+   */
+  categoryConfirmed: boolean;
 }
 
 /** Minimal shape the fold needs from a timeline event (order by `seq`). */
@@ -149,6 +206,9 @@ export function emptyState(): IncidentState {
     title: null,
     status: null,
     severity: null,
+    proposedSeverity: null,
+    proposedSeverityBasis: null,
+    description: null,
     number: null,
     synthetic: false,
     selfMonitoring: false,
@@ -159,6 +219,8 @@ export function emptyState(): IncidentState {
     alertContext: null,
     alertEntity: null,
     stage: null,
+    category: null,
+    categoryConfirmed: false,
   };
 }
 
@@ -190,15 +252,18 @@ function readBoolean(
 }
 
 /**
- * Reads an `{kind, id}` entity ref field from an event payload, or `null`
- * when absent/malformed. Mirrors `EventEntityRefSchema` structurally rather
- * than importing `@landfall/contracts`'s zod schema here — this fold is a
- * pure, dependency-light reducer and a shape check is all it needs.
+ * Reads an `{kind, id, label?, relations?}` entity ref field from an event
+ * payload, or `null` when absent/malformed. Mirrors `EntityRefSchema`
+ * structurally rather than importing `@landfall/contracts`'s zod schema here —
+ * this fold is a pure, dependency-light reducer and a shape check is all it
+ * needs. 20260921-112107: `label` and the one-level `relations` are KEPT when
+ * present and well-formed (a malformed member is dropped, never coerced);
+ * a malformed `kind`/`id` still yields `null`.
  */
 function readEntity(
   payload: Record<string, unknown>,
   key: string,
-): { kind: string; id: string } | null {
+): AlertEntity | null {
   const value = payload[key];
   if (
     value &&
@@ -206,9 +271,42 @@ function readEntity(
     typeof (value as { kind?: unknown }).kind === 'string' &&
     typeof (value as { id?: unknown }).id === 'string'
   ) {
-    return { kind: (value as { kind: string }).kind, id: (value as { id: string }).id };
+    const v = value as { kind: string; id: string; label?: unknown; relations?: unknown };
+    const out: AlertEntity = { kind: v.kind, id: v.id };
+    if (typeof v.label === 'string' && v.label.length > 0) out.label = v.label;
+    if (Array.isArray(v.relations)) {
+      const relations = v.relations.flatMap((r) =>
+        r &&
+        typeof r === 'object' &&
+        typeof (r as { kind?: unknown }).kind === 'string' &&
+        typeof (r as { id?: unknown }).id === 'string'
+          ? [{ kind: (r as { kind: string }).kind, id: (r as { id: string }).id }]
+          : [],
+      );
+      if (relations.length > 0) out.relations = relations;
+    }
+    return out;
   }
   return null;
+}
+
+/**
+ * Reads `category` from a payload as a non-empty string, or `null` when
+ * absent/malformed/empty (639-incident-classification, the M4 fold guard).
+ *
+ * Deliberately stricter than {@link readString}: an empty string is a real,
+ * distinct failure mode here specifically (a member session appending
+ * `{category: ''}`, which the append boundary does not reject — see
+ * `dto/incidents.ts`'s `CategoryChangedPayloadSchema` doc comment), and
+ * folding it in would set `category = ''` while still being "truthy enough"
+ * to look set — worse than `null`, since every consumer already checks for
+ * `null` but not for an empty string. Treating it the same as "absent" keeps
+ * the published invariant ("`categoryConfirmed` is always `false` when
+ * `category` is `null`") true by construction rather than by convention.
+ */
+function readCategory(payload: Record<string, unknown>, key: string): string | null {
+  const value = readString(payload, key);
+  return value && value.length > 0 ? value : null;
 }
 
 /**
@@ -221,6 +319,16 @@ export function applyEvent(
   event: ProjectableEvent,
 ): IncidentState {
   switch (event.type) {
+    // 2026-09-28 (room copy and declare), PR review: folded from EVERY
+    // `incident.opened`, deliberately, not only the seq-0 one. Every one in
+    // the stream is written either by the server when it creates the
+    // incident or by a signed-in person: the type is human-only, so an
+    // edge/guest (agent) principal gets a 403, and the acting member's name
+    // is stamped server-side. A later one is therefore a person re-titling
+    // the room, which is theirs to do; the room just never shows it as the
+    // declaration (`isDeclarationRow` requires seq 0). Folding only the first
+    // would also silently blank the title of every incident titled the older
+    // way (create, then a titled `incident.opened` at seq 1) on its next refold.
     case 'incident.opened':
       return {
         ...state,
@@ -228,6 +336,18 @@ export function applyEvent(
         status: readString(event.payload, 'status') ?? 'open',
         severity: readString(event.payload, 'severity') ?? state.severity,
         number: readInt(event.payload, 'number') ?? state.number,
+        description: readString(event.payload, 'description') ?? state.description,
+      };
+    // 2026-09-28 (room copy and declare): the trigger's proposal, folded into
+    // its OWN field and never into `severity` (see the comment below). Only
+    // Landfall writes it (`SERVER_ONLY_EVENT_TYPES`, refused on the public
+    // append route), right after the `incident.triggered` whose `source` the
+    // room header uses to say where the proposal came from.
+    case 'severity.proposed':
+      return {
+        ...state,
+        proposedSeverity: readString(event.payload, 'severity') ?? state.proposedSeverity,
+        proposedSeverityBasis: readString(event.payload, 'basis') ?? state.proposedSeverityBasis,
       };
     // Feature 040 (T006a) — a strictly ADDITIVE repair of a latent feature-002
     // defect that feature 040 surfaces rather than causes.
@@ -260,6 +380,11 @@ export function applyEvent(
         alertSource: readString(event.payload, 'source') ?? state.alertSource,
         alertContext: readString(event.payload, 'rawSummary') ?? state.alertContext,
         alertEntity: readEntity(event.payload, 'entity') ?? state.alertEntity,
+        // specs/20261002-124029-practice-rooms: a Demo sandbox room's alert carries
+        // `synthetic: true`, so the projection (and the list fold) says "demo" from
+        // the room's first event, in step with `isSyntheticIncident`. A real alert
+        // carries no such field and changes nothing.
+        synthetic: readBoolean(event.payload, 'synthetic') === true ? true : state.synthetic,
       };
     case 'status.changed':
       return {
@@ -307,6 +432,33 @@ export function applyEvent(
         ...state,
         stage: (readString(event.payload, 'stage') as LifecycleStage | null) ?? state.stage,
       };
+    // 639-incident-classification (research.md Decision 2): an ASYMMETRIC
+    // fold, deliberately not a simple last-write-wins override like
+    // `severity.changed`/`stage.changed` above. A suggestion must never
+    // silently overwrite a human's prior decision — once `categoryConfirmed`
+    // is true, further `category.suggested` events are no-ops for `category`
+    // (e.g. a repeat/retriggered signal after a human already corrected the
+    // classification). A malformed/empty payload also leaves `category`
+    // unchanged, same as every other case in this switch.
+    case 'category.suggested':
+      return state.categoryConfirmed
+        ? state
+        : { ...state, category: readCategory(event.payload, 'category') ?? state.category };
+    // A human decision always wins, unconditionally — but ONLY when the
+    // payload actually carries a usable value (M4: a member session can
+    // append `{category: ''}` or omit the field entirely, since the append
+    // boundary does not payload-validate this type — see
+    // `CategoryChangedPayloadSchema`'s doc comment). Without this guard a
+    // malformed `category.changed` would flip `categoryConfirmed` to `true`
+    // while `category` stayed `null`, breaking the published read contract's
+    // "`categoryConfirmed` is always `false` when `category` is `null`"
+    // invariant. A malformed decision is therefore a no-op, exactly like a
+    // malformed suggestion — it never partially applies.
+    case 'category.changed': {
+      const next = readCategory(event.payload, 'category');
+      if (next === null) return state;
+      return { ...state, category: next, categoryConfirmed: true };
+    }
     default:
       return state;
   }
@@ -334,19 +486,23 @@ export function projectState(events: ProjectableEvent[]): IncidentState {
  */
 export type IncidentTileFields = Pick<
   IncidentState,
-  'selfMonitoring' | 'alertSource' | 'alertContext' | 'alertEntity'
+  'selfMonitoring' | 'alertSource' | 'alertContext' | 'alertEntity' | 'synthetic'
 >;
 
 /**
- * The only event types that can set an {@link IncidentTileFields} field — both
+ * The only event types that can set an {@link IncidentTileFields} field, each
  * appended at most once, at creation time (`incident.triggered` by the trigger
  * gateway at seq 0; `selfmon.marked` right after the verified SNS ingest path
- * creates the incident). Restricting the list read to these types keeps the
+ * creates the incident; `demo.marked` right after a demo path does). Restricting the list read to these types keeps the
  * batch query a few rows per incident instead of a timeline replay.
  */
 export const TILE_MARKER_EVENT_TYPES: readonly string[] = [
   'incident.triggered',
   'selfmon.marked',
+  // specs/20261002-124029-practice-rooms: a demo room's list item carries
+  // `synthetic: true`, which the web shows as a Demo pill. Appended once, right
+  // after the incident is created, like the two above.
+  'demo.marked',
 ];
 
 /**
@@ -355,8 +511,93 @@ export const TILE_MARKER_EVENT_TYPES: readonly string[] = [
  * can never disagree with `GET .../state` about these fields.
  */
 export function foldTileFields(events: ProjectableEvent[]): IncidentTileFields {
-  const { selfMonitoring, alertSource, alertContext, alertEntity } = projectState(events);
-  return { selfMonitoring, alertSource, alertContext, alertEntity };
+  const { selfMonitoring, alertSource, alertContext, alertEntity, synthetic } = projectState(events);
+  return { selfMonitoring, alertSource, alertContext, alertEntity, synthetic };
+}
+
+// ── Demo markers ─────────────────────────────────────────────────────────────
+//
+// Two features mark an incident with `demo.marked { synthetic: true }`, and every
+// reader that only wants to know "is this a real incident?" treats them alike
+// (metrics, analytics, the resolved email, comms egress, similar incidents):
+//
+//   - feature 036's first-run GUIDED demo: `{ synthetic, scenario }`. One per
+//     organization, gated behind a dual-connection wizard, archived when its
+//     suggested fix is recorded as applied.
+//   - the Demo sandbox (specs/20261002-124029-practice-rooms): `{ synthetic,
+//     scenario, practice: { runId } }`. A room a team plays a catalog scenario in.
+//
+// The three readers that implement the GUIDED demo's own behaviour (the manual
+// investigation gate, the auto-archive, the wizard's `GET /demo`) must not treat a
+// Demo sandbox room as one, which is what the two narrower predicates are for.
+// `demo.marked` is server-only (`SERVER_ONLY_EVENT_TYPES`): no client can post one.
+
+/** The minimum of a timeline event these predicates read. */
+export interface MarkerEvent {
+  type?: string | null;
+  payload?: unknown;
+}
+
+function markerPayload(event: MarkerEvent): Record<string, unknown> | null {
+  if (event.type !== 'demo.marked') return null;
+  const payload = event.payload;
+  return payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+}
+
+/** The Demo sandbox run a `demo.marked` event names, or `null` when it names none. */
+export function practiceRunIdOf(event: MarkerEvent): string | null {
+  const practice = markerPayload(event)?.['practice'];
+  if (!practice || typeof practice !== 'object' || Array.isArray(practice)) return null;
+  const runId = (practice as Record<string, unknown>)['runId'];
+  return typeof runId === 'string' && runId.length > 0 ? runId : null;
+}
+
+/** A `demo.marked` event written by the Demo sandbox (it names its run). */
+export function isPracticeMarker(event: MarkerEvent): boolean {
+  return practiceRunIdOf(event) !== null;
+}
+
+/** A `demo.marked` event written by the first-run guided demo: any that names no Demo sandbox run. */
+export function isGuidedDemoMarker(event: MarkerEvent): boolean {
+  return markerPayload(event) !== null && practiceRunIdOf(event) === null;
+}
+
+/**
+ * Whether a timeline belongs to an incident that never really happened: either
+ * kind of demo. The ONE predicate, shared with the metrics library
+ * (`isSyntheticIncident` in `@landfall/org-metrics`), so the egress gates, the
+ * list fold, metrics, analytics and every reactor agree. It accepts
+ * `demo.marked { synthetic: true }` (the marker of record) and `synthetic: true`
+ * on the seq-0 `incident.triggered` (a Demo sandbox room is a demo from its first
+ * event). Both types are server-only, so neither can be forged.
+ */
+export function isSyntheticTimeline(events: readonly MarkerEvent[]): boolean {
+  return isSyntheticIncident(events);
+}
+
+/**
+ * Which of these incidents are synthetic, from ONE bounded read of their marker
+ * events. For a reader that holds incident ids and no timelines (a list, a
+ * reactor). `tx` must be a tenant-set transaction (`withTenant`).
+ */
+export async function syntheticIncidentIds(
+  tx: {
+    timelineEvent: {
+      findMany(args: {
+        where: { tenantId: string; incidentId: { in: string[] }; type: { in: string[] } };
+        select: { incidentId: true; type: true; payload: true };
+      }): Promise<Array<{ incidentId: string; type: string; payload: unknown }>>;
+    };
+  },
+  tenantId: string,
+  incidentIds: readonly string[],
+): Promise<Set<string>> {
+  if (incidentIds.length === 0) return new Set();
+  const markers = await tx.timelineEvent.findMany({
+    where: { tenantId, incidentId: { in: [...incidentIds] }, type: { in: [...SYNTHETIC_MARKER_EVENT_TYPES] } },
+    select: { incidentId: true, type: true, payload: true },
+  });
+  return new Set(markers.filter((m) => isSyntheticIncident([m])).map((m) => m.incidentId));
 }
 
 /**

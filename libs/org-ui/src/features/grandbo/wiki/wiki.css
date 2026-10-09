@@ -1,0 +1,781 @@
+/* The Wiki view of the Company second brain (feature 20261002-second-brain-vault).
+ * Same language as second-brain.css: tokens only, monochrome, colour only where
+ * it says something (the kinds in the local graph, as on the map). The layout
+ * answers to the width of the view itself, not the window, because the same
+ * view sits beside the web app's rail and inside the desktop app's panel. */
+
+.wk {
+  container-type: inline-size;
+  container-name: wk;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* ── The bar above the columns ── */
+.wk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+}
+.wk-bar .wk-pages-toggle {
+  display: none;
+}
+.wk-find {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: var(--wl);
+  padding: 3px 5px 3px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--t2);
+  cursor: pointer;
+}
+.wk-find:hover:not(:disabled) {
+  border-color: var(--t2);
+  color: var(--t1);
+}
+.wk-find:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.wk-find:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: 2px;
+}
+.wk-find kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  padding: 0 7px;
+  background: var(--sf);
+  color: var(--t2);
+}
+.wk-generated {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--t2);
+}
+
+/* ── Columns: pages, the page, its links ── */
+.wk-cols {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr) 272px;
+  gap: 16px;
+  align-items: start;
+}
+
+/* ── The tree ── */
+.wk-tree {
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--sf2);
+  padding: 10px 8px;
+  min-width: 0;
+  font-size: 13px;
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+}
+input.wk-tree-filter {
+  display: block;
+  width: 100%;
+  padding: 4px 11px;
+  margin: 0 0 8px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: var(--sf);
+  font-size: 13px;
+  line-height: 1.5;
+}
+input.wk-tree-filter:focus-visible,
+input.wk-switcher-input:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: 1px;
+}
+.wk-tree-count,
+.wk-tree-empty {
+  margin: 0;
+  padding: 2px 8px 6px;
+  font-size: 12px;
+  color: var(--t2);
+}
+.wk-tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.wk-tree-list--nested {
+  margin: 1px 0 6px 12px;
+  padding-left: 6px;
+  border-left: 1px solid var(--hair);
+}
+.wk-tree-page {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--t2);
+  text-decoration: none;
+  line-height: 1.35;
+}
+.wk-tree-page:hover {
+  background: var(--acdim);
+  color: var(--t1);
+  text-decoration: none;
+}
+.wk-tree-page:focus-visible,
+.wk-folder-head:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: -2px;
+}
+.wk-tree-page--current {
+  background: var(--acdim);
+  color: var(--t1);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--t1);
+}
+.wk-tree-page--retired .wk-tree-title {
+  color: var(--t2);
+  text-decoration: line-through;
+  text-decoration-color: var(--t3);
+}
+.wk-tree-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wk-folder {
+  margin-top: 2px;
+}
+.wk-folder-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+}
+.wk-folder-head--fixed {
+  cursor: default;
+}
+button.wk-folder-head:hover {
+  background: var(--acdim);
+}
+.wk-folder-caret {
+  width: 0;
+  height: 0;
+  border-left: 5px solid var(--t2);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 140ms ease-out;
+  flex: none;
+}
+.wk-folder-head[aria-expanded='true'] .wk-folder-caret {
+  transform: rotate(90deg);
+}
+.wk-folder-count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--t2);
+}
+
+/* A lesson's maturity, as on the map: dotted for a seedling, a plain ring while
+   it grows, filled once established, struck through when retired. */
+.wk-mark {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--t2);
+  box-sizing: border-box;
+}
+.wk-mark--seedling {
+  border-style: dotted;
+}
+.wk-mark--established {
+  background: var(--t1);
+  border-color: var(--t1);
+}
+.wk-mark--retired {
+  border-color: var(--t3);
+  background: linear-gradient(to top right, transparent 42%, var(--t3) 42%, var(--t3) 58%, transparent 58%);
+}
+
+/* ── The page ── */
+.wk-main {
+  min-width: 0;
+}
+.wk-page {
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--sf);
+  padding: 18px 20px 20px;
+  min-width: 0;
+}
+.wk-page-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.wk-title {
+  font-size: 20px;
+  line-height: 1.25;
+  margin: 0;
+  overflow-wrap: anywhere;
+  /* Room for a bar that stays at the top of the window when a page is scrolled to its title. */
+  scroll-margin-top: 72px;
+}
+.wk-title:focus {
+  outline: none;
+}
+.wk-title:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.wk-page-path {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+.wk-redirect,
+.wk-file-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--t2);
+}
+.wk-file-note {
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  color: var(--t1);
+}
+
+.wk-props {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.wk-props-caption {
+  caption-side: top;
+  text-align: left;
+  padding: 0 0 6px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--t2);
+}
+.wk-props th,
+.wk-props td {
+  padding: 5px 10px 5px 0;
+  border-top: 1px solid var(--hair);
+  text-align: left;
+  vertical-align: top;
+}
+.wk-props tr:last-child th,
+.wk-props tr:last-child td {
+  border-bottom: 1px solid var(--hair);
+}
+.wk-props th {
+  width: 9.5em;
+  font-weight: 400;
+  color: var(--t2);
+  white-space: nowrap;
+}
+.wk-props td {
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+.wk-prop-none {
+  color: var(--t2);
+}
+.wk-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.wk-chip {
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--wl);
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.wk-body {
+  max-width: var(--prose-max);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+.wk-body > :first-child {
+  margin-top: 0;
+}
+.wk-body > :last-child {
+  margin-bottom: 0;
+}
+.wk-body p {
+  margin: 0 0 10px;
+}
+.wk-h {
+  margin: 20px 0 8px;
+  line-height: 1.3;
+  scroll-margin-top: 16px;
+}
+h3.wk-h {
+  font-size: 16px;
+}
+h4.wk-h {
+  font-size: 14.5px;
+}
+h5.wk-h,
+h6.wk-h {
+  font-size: 13.5px;
+}
+.wk-body ul,
+.wk-body ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+.wk-body li {
+  margin: 3px 0;
+}
+.wk-body li.wk-task {
+  list-style: none;
+  margin-left: -18px;
+}
+.wk-body li.wk-task input {
+  margin: 0 6px 0 0;
+  vertical-align: -1px;
+}
+.wk-body code {
+  font-size: 12px;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 5px;
+  padding: 0 4px;
+}
+.wk-body pre {
+  margin: 0 0 10px;
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.wk-body pre code {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.wk-body hr {
+  border: 0;
+  border-top: 1px solid var(--hair);
+  margin: 16px 0;
+}
+.wk-body a,
+.wk-link {
+  color: var(--t1);
+  text-decoration: underline;
+  text-decoration-color: var(--t3);
+  text-underline-offset: 3px;
+}
+.wk-body a:hover,
+.wk-link:hover {
+  text-decoration-color: var(--t1);
+}
+.wk-body a:focus-visible,
+.wk-rail a:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+/* A link whose page the wiki does not hold: text, marked, not a link. */
+.wk-link--missing {
+  color: var(--t2);
+  text-decoration: underline dotted var(--t3);
+  cursor: help;
+}
+
+.wk-quote {
+  margin: 0 0 12px;
+  border-left: 2px solid var(--t3);
+  padding: 2px 0 2px 12px;
+  scroll-margin-top: 16px;
+}
+.wk-quote > :last-child {
+  margin-bottom: 0;
+}
+.wk-callout-title {
+  margin-bottom: 3px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--t2);
+}
+/* Where the address landed: the heading or the quoted finding a link named. */
+.wk-body [data-target='true'] {
+  background: var(--acdim);
+  box-shadow: 0 0 0 6px var(--acdim);
+  border-radius: 2px;
+}
+.wk-quote[data-target='true'] {
+  border-left-color: var(--t1);
+}
+
+.wk-table-wrap {
+  margin: 0 0 12px;
+  overflow-x: auto;
+}
+.wk-table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.wk-table th,
+.wk-table td {
+  padding: 5px 12px 5px 0;
+  border-bottom: 1px solid var(--hair);
+  text-align: left;
+  vertical-align: top;
+}
+.wk-table th {
+  font-weight: 600;
+  color: var(--t2);
+}
+.wk-raw {
+  margin: 0;
+}
+
+/* ── The rail ── */
+.wk-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--sf);
+  padding: 14px 16px;
+}
+.wk-rail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.wk-rail-section + .wk-rail-section {
+  border-top: 1px solid var(--hair);
+  padding-top: 12px;
+}
+.wk-rail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.wk-rail-context {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+.wk-rail-kind {
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+/* ── The local graph ── */
+.wk-graph-svg {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  margin: 0 auto;
+}
+.wk-graph-edge {
+  stroke: var(--acbd);
+  stroke-width: 1;
+}
+.wk-graph-node {
+  cursor: pointer;
+}
+.wk-graph-node:focus {
+  outline: none;
+}
+.wk-graph-hit {
+  fill: transparent;
+}
+.wk-graph-node:hover .wk-graph-hit {
+  fill: var(--acdim);
+}
+.wk-graph-node:focus-visible .wk-graph-hit {
+  fill: var(--acdim);
+  stroke: var(--t1);
+  stroke-width: 1.5;
+}
+.wk-graph-dot {
+  fill: var(--viz-other);
+  stroke: var(--sf);
+  stroke-width: 1.5;
+}
+.wk-graph-label {
+  fill: var(--t1);
+  font-family: var(--font-body);
+  font-size: 11.5px;
+}
+.wk-graph-centre circle {
+  fill: var(--ac2);
+}
+.wk-graph-centre text {
+  fill: var(--t1);
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.wk-graph-node--lesson .wk-graph-dot,
+.wk-graph-key--lesson {
+  fill: var(--viz-1);
+  background: var(--viz-1);
+}
+.wk-graph-node--resource .wk-graph-dot,
+.wk-graph-key--resource {
+  fill: var(--viz-7);
+  background: var(--viz-7);
+}
+.wk-graph-node--incident .wk-graph-dot,
+.wk-graph-key--incident {
+  fill: var(--viz-2);
+  background: var(--viz-2);
+}
+.wk-graph-node--improvement .wk-graph-dot,
+.wk-graph-key--improvement {
+  fill: var(--viz-3);
+  background: var(--viz-3);
+}
+.wk-graph-key--other {
+  background: var(--viz-other);
+}
+.wk-graph-key--centre {
+  background: var(--ac2);
+}
+.wk-graph-legend {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--t2);
+}
+.wk-graph-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wk-graph-key {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* ── The quick switcher ── */
+.ds-modal-overlay.wk-switcher-overlay {
+  align-items: flex-start;
+  padding-top: 12vh;
+}
+.ds-modal.wk-switcher {
+  max-width: 560px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wk-switcher:focus {
+  outline: none;
+}
+.wk-switcher-heading {
+  margin: 0 2px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--t2);
+}
+input.wk-switcher-input {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--wl);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.wk-switcher-hint,
+.wk-switcher-keys,
+.wk-switcher-none {
+  margin: 0 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--t2);
+}
+.wk-switcher-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wk-switcher-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.wk-switcher-row--active {
+  background: var(--acdim);
+  box-shadow: inset 2px 0 0 var(--t1);
+}
+.wk-switcher-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+.wk-switcher-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--t2);
+}
+.wk-switcher-path {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* ── Narrower: the rail moves under the page ── */
+@container wk (max-width: 899px) {
+  .wk-cols {
+    grid-template-columns: 204px minmax(0, 1fr);
+  }
+  .wk-rail {
+    grid-column: 2;
+  }
+}
+
+/* ── A phone: the pages become a drawer, everything in one column ── */
+@container wk (max-width: 619px) {
+  .wk-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wk-bar .wk-pages-toggle {
+    display: inline-flex;
+  }
+  .wk-tree {
+    display: none;
+    position: static;
+    max-height: 60vh;
+  }
+  .wk-tree--open {
+    display: block;
+  }
+  .wk-rail {
+    grid-column: 1;
+  }
+  .wk-generated {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+  /* No keyboard on a phone: the button stays, the shortcut is not advertised. */
+  .wk-find {
+    padding-right: 12px;
+  }
+  .wk-find kbd {
+    display: none;
+  }
+  .wk-page {
+    padding: 14px 14px 16px;
+  }
+  .wk-title {
+    font-size: 18px;
+  }
+  .wk-props th {
+    width: 7.5em;
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wk-folder-caret {
+    transition: none;
+  }
+}

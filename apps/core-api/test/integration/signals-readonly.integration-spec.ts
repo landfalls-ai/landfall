@@ -18,6 +18,8 @@ import {
   CloudWatchPlugin,
   DatadogPlugin,
   CoralogixPlugin,
+  AzureMonitorPlugin,
+  GcpMonitoringPlugin,
   PluginRegistry,
   createPluginRegistry,
   type TenantContext,
@@ -31,6 +33,9 @@ const ALLOWED_FACTORY = new Set(['createPluginRegistry']);
 const SENTINEL_SECRET = 'SENTINEL-aws-secret-key';
 const SENTINEL_DD_KEY = 'SENTINEL-datadog-api-key';
 const SENTINEL_CX_KEY = 'SENTINEL-coralogix-api-key';
+// epic #275
+const SENTINEL_AZURE_TOKEN = 'SENTINEL-azure-bearer-token';
+const SENTINEL_GCP_TOKEN = 'SENTINEL-gcp-bearer-token';
 
 const ctx: TenantContext = { tenantId: 't', actorId: 'u' };
 
@@ -57,6 +62,17 @@ function buildRegistry(): PluginRegistry {
       apiBase: 'http://127.0.0.1:1',
       apiKey: SENTINEL_CX_KEY,
     },
+    // epic #275 (research.md R9/T018)
+    azure: {
+      accessToken: SENTINEL_AZURE_TOKEN,
+      armBase: 'http://127.0.0.1:1',
+    },
+    gcp: {
+      accessToken: SENTINEL_GCP_TOKEN,
+      projectId: 'proj-1',
+      monitoringBase: 'http://127.0.0.1:1',
+      loggingBase: 'http://127.0.0.1:1',
+    },
   });
 }
 
@@ -69,7 +85,7 @@ describe('signals: read-only surface + credential proxy (feature 002 US2)', () =
   });
 
   it('exposes only read members on the registry + plugins', () => {
-    for (const ctor of [PluginRegistry, CloudWatchPlugin, DatadogPlugin, CoralogixPlugin]) {
+    for (const ctor of [PluginRegistry, CloudWatchPlugin, DatadogPlugin, CoralogixPlugin, AzureMonitorPlugin, GcpMonitoringPlugin]) {
       const mutating = prototypeMemberNames(
         ctor as unknown as new (...args: never[]) => unknown,
       ).filter((n) => MUTATION_VERB.test(n));
@@ -142,16 +158,21 @@ describe('signals: read-only surface + credential proxy (feature 002 US2)', () =
       { query: 'source logs' },
       ctx,
     );
+    // epic #275 (research.md R9/T018)
+    const azResult = await registry.invoke('azure-monitor', 'discover', { resourceUri: '/x' }, ctx);
+    const gcpResult = await registry.invoke('gcp-monitoring', 'discover', {}, ctx);
 
     // Dead endpoints → graceful degradation (no throw), and no secret in the
     // serialized envelope a caller receives.
-    for (const result of [cwResult, ddResult, cxResult]) {
+    for (const result of [cwResult, ddResult, cxResult, azResult, gcpResult]) {
       expect(result.partial).toBe(true);
       expect(typeof result.error).toBe('string');
       const serialized = JSON.stringify(result);
       expect(serialized).not.toContain(SENTINEL_SECRET);
       expect(serialized).not.toContain(SENTINEL_DD_KEY);
       expect(serialized).not.toContain(SENTINEL_CX_KEY);
+      expect(serialized).not.toContain(SENTINEL_AZURE_TOKEN);
+      expect(serialized).not.toContain(SENTINEL_GCP_TOKEN);
     }
   });
 });

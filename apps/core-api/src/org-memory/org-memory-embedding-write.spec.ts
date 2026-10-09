@@ -73,6 +73,14 @@ function makeFakePrisma() {
         entries.set(where.id, updated);
         return updated;
       },
+      // The guarded write every mutation of an existing entry goes through
+      // (review round 2026-10-02, R6): it lands only on the revision that was read.
+      updateMany: async ({ where, data }: { where: { id: string; revision?: number }; data: Partial<FakeEntryRow> }) => {
+        const current = entries.get(where.id);
+        if (!current || (where.revision !== undefined && current.revision !== where.revision)) return { count: 0 };
+        entries.set(where.id, { ...current, ...data, updatedAt: new Date() });
+        return { count: 1 };
+      },
       findFirst: async ({ where }: { where: { id: string } }) => entries.get(where.id) ?? null,
     },
     $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {

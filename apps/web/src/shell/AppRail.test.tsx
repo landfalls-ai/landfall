@@ -20,38 +20,33 @@ function render(props: Parameters<typeof AppRail>[0] = { slug: 'acme' }): string
 }
 
 describe('AppRail destinations', () => {
-  it('orders them Home, Incidents, Integrations, Grandbo, Settings, Your settings', () => {
+  it('orders them Home, Incidents, Integrations, Company second brain, Architecture, Settings, Your settings', () => {
     mockRole = { role: 'owner', isAdmin: true, isLoading: false, ready: true };
     const html = render();
-    const order = ['Home', 'Incidents', 'Integrations', 'Grandbo', 'Settings', 'Your settings'].map((label) =>
+    const order = ['Home', 'Incidents', 'Integrations', 'Company second brain', 'Architecture', 'Settings', 'Your settings'].map((label) =>
       html.indexOf(`>${label}</span>`),
     );
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it('draws each functional destination as a stroked icon, not a Unicode glyph', () => {
+  it('draws every destination as a stroked icon: no Unicode glyph and no character sprite', () => {
     const html = render();
-    // Three RailIcons glyphs (Home/Integrations/Settings). Incidents and
-    // Grandbo are <img> sprite crops, so they are deliberately not counted
-    // here — they match `rail-icon rail-icon--figure`, not a bare `rail-icon`.
-    expect(html.match(/class="rail-icon"/g)).toHaveLength(4); // Home, Integrations, Settings, Your settings
+    // Home, Incidents, Integrations, Company second brain, Architecture, Settings, Your settings.
+    expect(html.match(/class="rail-icon"/g)).toHaveLength(7);
     expect(html).toContain('stroke="currentColor"');
+    expect(html).not.toContain('rail-icon--figure');
+    expect(html).not.toContain('<img');
     for (const glyph of ['⌂', '⚠', '⇄', '⚙', '◈']) {
       expect(html).not.toContain(glyph);
     }
   });
 
-  it('gives Incidents and Grandbo sprite crops rather than drawn icons', () => {
+  it('names the memory destination Company second brain, with a short name for the collapsed rail', () => {
     const html = render();
-    expect(html.match(/rail-icon--figure/g)).toHaveLength(2);
-    // `moduleNameMapper` collapses every asset import to one stub string, so
-    // the two crops cannot be told apart by `src`. Their intrinsic sizes can,
-    // and those ARE the thing worth pinning: each is a crop of its mascot's
-    // pixel grid, so a regression to the whole figure changes them. Beacon's
-    // lamp is 10x14 out of a 14x18 mascot; Grandbo's head is 33x28.
-    expect(html).toContain('width="10" height="14"');
-    expect(html).toContain('width="33" height="28"');
+    expect(html).toContain('aria-label="Company second brain"');
+    expect(html).toContain('>Second brain</span>');
+    expect(html).not.toContain('Grandbo');
   });
 
   it('marks the active destination', () => {

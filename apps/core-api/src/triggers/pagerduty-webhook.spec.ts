@@ -489,6 +489,43 @@ describe('PagerDutyWebhookSecrets — fails closed, and cheaply (task #237)', ()
     await secrets.forTenant('t1');
     expect(s.list).toHaveBeenCalledTimes(2);
   });
+
+  // feature 091 (GitHub issue #308, epic #307, senior design review M2): this
+  // cache is fed by the same ConfigStore writes the credential-resolver cache
+  // is, and shares the same defect. Registers with the dependency-free hub.
+  describe('registers with the credential-invalidation hub (feature 091)', () => {
+    it('a hub-driven invalidate("t1", "pagerduty") clears the cache — the store IS re-read', async () => {
+      const s = store();
+      const registered: Array<(tenantId: string, integrationId: string) => void> = [];
+      const invalidator = { register: jest.fn((cb) => registered.push(cb)), invalidate: jest.fn() };
+      const secrets = new PagerDutyWebhookSecrets(s as never, invalidator as never);
+      expect(invalidator.register).toHaveBeenCalledTimes(1);
+
+      await secrets.forTenant('t1');
+      registered[0]('t1', 'pagerduty');
+      await secrets.forTenant('t1');
+
+      expect(s.list).toHaveBeenCalledTimes(2);
+    });
+
+    it('a hub-driven invalidate for a DIFFERENT integration leaves this cache untouched', async () => {
+      const s = store();
+      const registered: Array<(tenantId: string, integrationId: string) => void> = [];
+      const invalidator = { register: jest.fn((cb) => registered.push(cb)), invalidate: jest.fn() };
+      const secrets = new PagerDutyWebhookSecrets(s as never, invalidator as never);
+
+      await secrets.forTenant('t1');
+      registered[0]('t1', 'datadog');
+      await secrets.forTenant('t1');
+
+      expect(s.list).toHaveBeenCalledTimes(1);
+    });
+
+    it('constructing without an invalidator (existing single-argument callers) is unaffected', () => {
+      const s = store();
+      expect(() => new PagerDutyWebhookSecrets(s as never)).not.toThrow();
+    });
+  });
 });
 
 describe('PagerDutyWebhookService — open, attach, or neither (task #238)', () => {
@@ -550,6 +587,27 @@ describe('PagerDutyWebhookService — open, attach, or neither (task #238)', () 
       deliveryId: 'EV-1',
       url: 'https://acme.pagerduty.com/incidents/PGR0VU2',
     });
+  });
+
+  it('M2 REGRESSION (senior design review): a suppressed underlying ingestPagerDuty call reports "suppressed" — never "created" with an empty incidentId, and writes no pagerduty.incident.created audit row', async () => {
+    const ingestPagerDuty = jest.fn().mockResolvedValue({ outcome: 'suppressed', incidentId: '', workspaceUrl: '' });
+    const appendSystemEvent = jest.fn().mockResolvedValue({});
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const tx = { timelineEvent: { aggregate: jest.fn().mockResolvedValue({ _max: { seq: 4n } }) }, $executeRaw: jest.fn() };
+    const prisma = { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
+    const service = new PagerDutyWebhookService(
+      prisma as never,
+      { appendSystemEvent } as never,
+      { ingestPagerDuty } as never,
+      audit as never,
+      { webBaseUrl: 'https://app.test' } as never,
+    );
+    jest.spyOn(service as unknown as { decide: () => Promise<unknown> }, 'decide').mockResolvedValue({ replay: false, linkedIncidentId: null });
+
+    const result = await service.ingest(ORG, event());
+
+    expect(result).toEqual({ status: 'suppressed', httpStatus: 200 });
+    expect(audit.record).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'pagerduty.incident.created' }));
   });
 
   it('NEVER opens a second incident for a PagerDuty incident already linked', async () => {

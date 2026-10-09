@@ -262,7 +262,9 @@ describe('T162/T163/T166 — the route\'s structure, asserted from source', () =
   });
 
   it('does the four steps in the order the contract states', () => {
-    const order = ['resolveTenantIdBySlug', 'isLive(', 'isIncidentOpen(', 'this.decisions.record('];
+    // Step 1 reads the tenant PoliciesGuard resolved (`@OrgTenantId()`'s
+    // source), never a second slug lookup.
+    const order = ['req.orgTenant?.tenantId', 'isLive(', 'isIncidentOpen(', 'this.decisions.record('];
     let cursor = -1;
     for (const step of order) {
       const at = code.indexOf(step);

@@ -49,8 +49,10 @@ describe('agent-ports.ts mirrors libs/diagnosis-agent/src/ports.d.mts', () => {
     expect(topLevelMembers(typeBlock(dmts, 'AgentPorts'))).toEqual(
       ['data', 'discover', 'finding', 'hypothesis', 'logs', 'metrics', 'narrate', 'orgMemory', 'proposal', 'room', 'widget'].sort(),
     );
+    // 2026-09-29: `now`/`openedAt`, the server's clock for the prompt and add_widget's window
+    // check (without the date, Beacon wrote widget windows in 2024).
     expect(topLevelMembers(typeBlock(dmts, 'AgentContext'))).toEqual(
-      ['entityHint', 'incidentId', 'narrative', 'scope', 'tenantId', 'widgetCatalog'].sort(),
+      ['entityHint', 'incidentId', 'narrative', 'now', 'openedAt', 'scope', 'tenantId', 'widgetCatalog'].sort(),
     );
   });
 

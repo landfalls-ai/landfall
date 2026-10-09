@@ -1,0 +1,408 @@
+{
+ "id": "v03-every-harness-one-room",
+ "voice": "af_heart",
+ "segments": [
+  {
+   "kind": "slide",
+   "html": "slides/v03-hook.html",
+   "dur": 8.8
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "09:43:52.7",
+   "to": "09:44:01.7",
+   "speed": 5,
+   "crop": [
+    340,
+    0,
+    2540,
+    1428
+   ],
+   "vo": [
+    {
+     "at": -8.7,
+     "text": "Your channels already split the incident. Then every responder's harness adds a private session, and what one agent learns arrives as a paste."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "One war room beside the channels",
+     "from": 0,
+     "to": 1.8
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "09:44:01.7",
+   "to": "09:44:06.4",
+   "crop": [
+    880,
+    620,
+    1120,
+    630
+   ],
+   "vo": [
+    {
+     "at": -1.78,
+     "text": "Landfall adds one war room beside those channels. Each responder's harness joins with a link."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 166,
+     "y": 672,
+     "w": 866,
+     "h": 64,
+     "color": "#001141",
+     "from": 0.12
+    },
+    {
+     "type": "text",
+     "text": "LINK HIDDEN",
+     "size": 16,
+     "color": "#d0e2ff;font-family:Silkscreen,monospace;font-weight:400;letter-spacing:.12em;text-shadow:none",
+     "y": 694,
+     "x": 182,
+     "from": 0.12
+    },
+    {
+     "type": "box",
+     "x": 132,
+     "y": 325,
+     "w": 1580,
+     "h": 108,
+     "from": 0.3
+    },
+    {
+     "type": "note",
+     "text": "MCP: the standard agents use to call tools."
+    },
+    {
+     "type": "tag",
+     "text": "One war room beside the channels",
+     "from": 0,
+     "to": 2.7
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "09:44:10.0",
+   "to": "09:44:23.5",
+   "speed": 5.4,
+   "crop": [
+    0,
+    262,
+    2232,
+    1090
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 52,
+     "y": 858,
+     "w": 640,
+     "h": 40,
+     "color": "#001141",
+     "from": 0,
+     "to": 0.43
+    },
+    {
+     "type": "text",
+     "text": "LINK HIDDEN",
+     "size": 16,
+     "color": "#d0e2ff;font-family:Silkscreen,monospace;font-weight:400;letter-spacing:.12em;text-shadow:none",
+     "y": 868,
+     "x": 68,
+     "from": 0,
+     "to": 0.43
+    },
+    {
+     "type": "mask",
+     "x": 52,
+     "y": 84,
+     "w": 640,
+     "h": 38,
+     "color": "#001141",
+     "from": 0.33
+    },
+    {
+     "type": "text",
+     "text": "LINK HIDDEN",
+     "size": 16,
+     "color": "#d0e2ff;font-family:Silkscreen,monospace;font-weight:400;letter-spacing:.12em;text-shadow:none",
+     "y": 93,
+     "x": 52,
+     "width": 624,
+     "align": "right",
+     "from": 0.33
+    },
+    {
+     "type": "tag",
+     "text": "Claude Code joins as itself",
+     "from": 0,
+     "to": 2.5
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "09:44:23.5",
+   "to": "09:44:27.8",
+   "crop": [
+    0,
+    262,
+    2232,
+    1090
+   ],
+   "vo": [
+    {
+     "at": -2.4,
+     "text": "Claude Code takes the link, joins as itself, reads the brief, and waits."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 52,
+     "y": 84,
+     "w": 640,
+     "h": 38,
+     "color": "#001141"
+    },
+    {
+     "type": "text",
+     "text": "LINK HIDDEN",
+     "size": 16,
+     "color": "#d0e2ff;font-family:Silkscreen,monospace;font-weight:400;letter-spacing:.12em;text-shadow:none",
+     "y": 93,
+     "x": 52,
+     "width": 624,
+     "align": "right"
+    },
+    {
+     "type": "box",
+     "x": 44,
+     "y": 206,
+     "w": 1380,
+     "h": 42,
+     "from": 0.3
+    },
+    {
+     "type": "box",
+     "x": 44,
+     "y": 456,
+     "w": 1860,
+     "h": 66,
+     "from": 0.3
+    },
+    {
+     "type": "tag",
+     "text": "Claude Code joins as itself",
+     "from": 0,
+     "to": 2.0
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "codex",
+   "from": "09:48:05.0",
+   "to": "09:48:13.133",
+   "crop": [
+    0,
+    0,
+    2232,
+    1165
+   ],
+   "vo": [
+    {
+     "at": 0.1,
+     "text": "The origin owner brings Codex: same brief, same pinned runbook, both agents listed. Nobody changes tools."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 712,
+     "y": 58,
+     "w": 640,
+     "h": 40,
+     "color": "#001141"
+    },
+    {
+     "type": "text",
+     "text": "LINK HIDDEN",
+     "size": 16,
+     "color": "#d0e2ff;font-family:Silkscreen,monospace;font-weight:400;letter-spacing:.12em;text-shadow:none",
+     "y": 68,
+     "x": 728
+    },
+    {
+     "type": "box",
+     "x": 78,
+     "y": 648,
+     "w": 1210,
+     "h": 66,
+     "from": 1.0
+    },
+    {
+     "type": "box",
+     "x": 78,
+     "y": 584,
+     "w": 1800,
+     "h": 42,
+     "from": 1.0
+    },
+    {
+     "type": "tag",
+     "text": "Codex joins the same room",
+     "from": 0,
+     "to": 4.5
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "bj",
+   "from": "09:59:48.0",
+   "to": "09:59:52.2",
+   "crop": [
+    1860,
+    110,
+    1020,
+    1228
+   ],
+   "vo": [
+    {
+     "at": 0.1,
+     "text": "The conversation names whose agent posted each finding."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "mask",
+     "x": 538,
+     "y": 0,
+     "w": 866,
+     "h": 34,
+     "color": "#161616"
+    },
+    {
+     "type": "box",
+     "x": 596,
+     "y": 46,
+     "w": 383,
+     "h": 26,
+     "from": 0.3,
+     "color": "#3ddbd9;box-shadow:0 0 18px rgba(61,219,217,.35)"
+    },
+    {
+     "type": "box",
+     "x": 596,
+     "y": 822,
+     "w": 355,
+     "h": 26,
+     "from": 0.3,
+     "color": "#3ddbd9;box-shadow:0 0 18px rgba(61,219,217,.35)"
+    },
+    {
+     "type": "tag",
+     "text": "Whose agent posted what",
+     "from": 0,
+     "to": 4.5
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "10:00:24.2",
+   "to": "10:00:58.4",
+   "speed": 18,
+   "crop": [
+    0,
+    28,
+    2232,
+    1260
+   ],
+   "overlays": [
+    {
+     "type": "tag",
+     "text": "One agent checks another's work",
+     "from": 0,
+     "to": 1.9
+    }
+   ]
+  },
+  {
+   "kind": "footage",
+   "stream": "claude",
+   "from": "10:00:58.4",
+   "to": "10:01:04.0",
+   "crop": [
+    0,
+    28,
+    2232,
+    1260
+   ],
+   "vo": [
+    {
+     "at": -1.8,
+     "text": "Then Claude Code reads Codex's handoff through the room and checks it against the edge log itself."
+    }
+   ],
+   "overlays": [
+    {
+     "type": "box",
+     "x": 44,
+     "y": 150,
+     "w": 1590,
+     "h": 30,
+     "from": 0.3,
+     "color": "#3ddbd9;box-shadow:0 0 18px rgba(61,219,217,.35)"
+    },
+    {
+     "type": "box",
+     "x": 44,
+     "y": 612,
+     "w": 1860,
+     "h": 160,
+     "from": 0.3
+    },
+    {
+     "type": "text",
+     "text": "Codex's handoff is conversation, not shared context.\nClaude Code checks it itself.",
+     "x": 1100,
+     "y": 68,
+     "width": 800,
+     "color": "#eef4ff;font-weight:500;font-size:26px;line-height:1.3;white-space:pre-line;background:#001d6c;padding:6px 18px;box-sizing:border-box;height:78px;border-radius:8px;text-shadow:none;box-shadow:0 0 0 1px rgba(166,200,255,.35),0 10px 30px rgba(0,0,0,.45)"
+    },
+    {
+     "type": "tag",
+     "text": "One agent checks another's work",
+     "from": 0,
+     "to": 2.6
+    }
+   ]
+  },
+  {
+   "kind": "slide",
+   "html": "slides/end-v03.html",
+   "dur": 7.0,
+   "vo": [
+    {
+     "at": 0.3,
+     "text": "Bring the harness you already use. Landfall."
+    }
+   ]
+  }
+ ]
+}

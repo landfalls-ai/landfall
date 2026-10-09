@@ -1,404 +1,335 @@
 import React from 'react';
-
-const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
+import { OnThisPage } from '../../components/OnThisPage';
 
 export function DatadogDoc(): React.ReactElement {
   return (
-    <div className="content-narrow">
-      <div className="eyebrow">Integrations · Telemetry</div>
-      <h1>Connecting Datadog to Landfall</h1>
-      <p className="lead">
-        Datadog plugs into Landfall in two independent directions, and you can do either one
-        first:
-      </p>
-      <ul>
-        <li>
-          <strong>As a source</strong>: Beacon, Landfall's diagnosis agent, queries your Datadog metrics and
-          logs while it works an incident. Two keys and your site.
-        </li>
-        <li>
-          <strong>As a trigger</strong>: a Datadog monitor opens a Landfall incident the moment
-          it alerts. One webhook.
-        </li>
-      </ul>
-      <p>
-        They are worth doing together. A monitor that opens an incident but no source connection
-        gives the agent an alert it cannot investigate; a source connection with no trigger means
-        somebody still has to notice the alert and open the room by hand.
-      </p>
-
-      <div className="flow">
-        <div className="flow-node accent">
-          <div className="fl">Datadog</div>
-          <div className="fn">monitor alerts</div>
-        </div>
-        <div className="flow-arrow">→</div>
-        <div className="flow-node">
-          <div className="fl">Landfall</div>
-          <div className="fn">incident opens</div>
-        </div>
-        <div className="flow-arrow">→</div>
-        <div className="flow-node accent">
-          <div className="fl">Datadog</div>
-          <div className="fn">agent queries back</div>
-        </div>
-      </div>
-
-      <h2 id="what-youll-need">What you'll need</h2>
-      <ul>
-        <li>
-          Your Datadog <strong>site</strong>. It is fixed when the account is created and cannot
-          be changed afterwards; it is shown in Datadog's URL bar and under Organization
-          Settings.
-        </li>
-        <li>Enough access in Datadog to create keys, and to add a webhook and a monitor.</li>
-        <li>An admin on your Landfall organization.</li>
-      </ul>
-
-      {/* ---------------------------------------------------------------- */}
-      <h2 id="source">1. Datadog as a source</h2>
-      <p className="lead">
-        Landfall only ever <em>reads</em> from Datadog: metric timeseries and log searches, while
-        an incident is being investigated. There is no code path through which it writes to,
-        mutes, or deletes anything in your Datadog account.
-      </p>
-
-      <div className="callout warn">
-        <span className="callout-label">Two different kinds of key, and you need both</span>
-        <p style={{ margin: 0 }}>
-          Datadog has an <strong>API key</strong> (identifies your organization) and an{' '}
-          <strong>application key</strong> (identifies a user, and is what actually authorizes
-          reads). They look similar and are not interchangeable. The API key alone passes
-          Landfall's connection test and then every metric and log query fails: the integration
-          shows <strong>Configured</strong> while the agent gets nothing back.
+    <div className="content-row">
+      <div className="content-narrow">
+        <div className="eyebrow">Integrations · Context sources</div>
+        <h1>Connecting Datadog to Landfall</h1>
+        <p className="lead">
+          Connect Datadog so Beacon, the room's AI agent, can query your metrics and logs while it
+          works an incident. A Datadog monitor can also open the incident, and you set that up
+          separately.
         </p>
-      </div>
+        <ul>
+          <li>
+            <strong>As a source</strong>: Beacon reads your Datadog metrics and logs. It takes a
+            Datadog API key, an application key and your Datadog site.
+          </li>
+          <li>
+            <strong>As a trigger</strong>: a monitor opens a Landfall incident through a Datadog
+            webhook. It takes your organization's trigger ingest token. See{' '}
+            <a href="/triggering/datadog">Opening a war room from a Datadog monitor</a>.
+          </li>
+        </ul>
 
-      <ol className="steps">
-        <li>
-          <h3>Organization Settings → API Keys</h3>
-          <p>
-            Click <span className="mono">New Key</span> and name it something you'll recognise
-            later, e.g. <span className="mono">landfall</span>. Copy the value: the list only
-            ever shows the last four characters again.
-          </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">app.datadoghq.com/organization-settings/api-keys</div>
+        <div className="flow">
+          <div className="flow-node accent">
+            <div className="fl">Datadog</div>
+            <div className="fn">API key and application key</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">Landfall</div>
+            <div className="fn">Integrations · Datadog</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node accent">
+            <div className="fl">Beacon</div>
+            <div className="fn">queries metrics and logs</div>
+          </div>
+        </div>
+
+        <h2 id="what-youll-need">What you'll need</h2>
+        <ul>
+          <li>
+            Your Datadog <strong>site</strong>. It is fixed when the account is created, and you
+            can see it in Datadog's address bar and under Organization Settings.
+          </li>
+          <li>
+            Access in Datadog to create an API key and an application key, ideally under a service
+            account.
+          </li>
+          <li>
+            Nothing to open on your network. Landfall calls{' '}
+            <span className="mono">https://api.&lt;your site&gt;</span> from its own servers.
+          </li>
+          <li>An admin of your Landfall organization. The Integrations page is admin-only.</li>
+        </ul>
+
+        <h2 id="create-keys">1. Create an API key and an application key in Datadog</h2>
+        <p>
+          Landfall reads Datadog with two keys. The API key identifies your Datadog organization,
+          and the application key authorizes reads. Landfall's connection test uses only the API
+          key, so it passes without the application key, yet every read needs both.
+        </p>
+        <ol className="steps">
+          <li>
+            <h3>Organization Settings → API Keys</h3>
+            <p>
+              Click <span className="mono">New Key</span> and name it, for example{' '}
+              <span className="mono">landfall</span>. Copy the value now. The list shows only the
+              last four characters afterwards.
+            </p>
+          </li>
+          <li>
+            <h3>Organization Settings → Application Keys</h3>
+            <p>
+              Click <span className="mono">New Key</span> here too and copy the value. An
+              application key belongs to the user who creates it and can do only what that user
+              can do. If that account is deactivated, the key stops working and Landfall's reads
+              fail. For a connection that should outlive one person, create the key under a service
+              account (Organization Settings → Service Accounts).
+            </p>
+          </li>
+        </ol>
+
+        <h2 id="connect">2. Add it to Landfall</h2>
+        <ol className="steps">
+          <li>
+            <h3>Integrations → Context sources → Datadog</h3>
+            <p>
+              In Landfall's left menu, open Integrations. Under Context sources, click the Datadog
+              tile. Paste the <strong>API key</strong> and the <strong>Application key</strong>,
+              and pick your <strong>Site</strong>. Leave <strong>API base override</strong> blank.
+            </p>
+            <figure>
+              <div className="browser-frame">
+                <div className="browser-chrome">
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="url">app.landfalls.ai · Integrations · Datadog</div>
+                </div>
+                <img
+                  src="/images/datadog/connect-panel.jpg"
+                  alt="Landfall Datadog panel reading Not configured, with the API key and Application key masked, Site set to datadoghq.com, API base override empty, and the Test connection and Save integration buttons."
+                  loading="lazy"
+                />
               </div>
-              <img
-                src="/images/datadog/api-keys.jpg"
-                alt="Datadog's API Keys page listing existing keys with their key id, masked value, creation date and last-used time."
-              />
-            </div>
-          </figure>
-        </li>
-        <li>
-          <h3>Organization Settings → Application Keys</h3>
-          <p>
-            Create one here too and copy its value. Application keys belong to the user who
-            created them, so if that account is deactivated the key stops working and Landfall's
-            connection goes unhealthy. For anything long-lived, create it under a service account
-            rather than a person.
+              <figcaption>
+                The panel before a test. The keys in this picture are masked, and Landfall never
+                displays a saved secret back.
+              </figcaption>
+            </figure>
+          </li>
+          <li>
+            <h3>Test connection</h3>
+            <p>
+              Landfall calls Datadog's validate API on your site with the API key. A good key
+              prints <span className="mono">Datadog API key valid (datadoghq.com)</span>, with your
+              own site in the brackets.
+            </p>
+          </li>
+          <li>
+            <h3>Save integration</h3>
+            <p>
+              Click Save integration. Save runs the same check first and stores nothing if the API
+              key fails it. The panel and the Datadog tile now read Configured.
+            </p>
+          </li>
+        </ol>
+
+        <h2 id="result">What it looks like</h2>
+        <p>
+          In the war room, each read Beacon makes shows as a line naming the source and the
+          operation, such as <span className="mono">Investigating &lt;resource&gt; via datadog/queryMetrics</span>.
+          A read outside the incident's scope shows as a denied line instead; see{' '}
+          <a href="#troubleshooting">Troubleshooting</a>.
+        </p>
+
+        <h2 id="what-beacon-reads">What Beacon can read</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Operation</th>
+                <th>What comes back</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="mono">listMetrics</td>
+                <td>
+                  The metric names active since a given time (one hour ago by default), optionally
+                  filtered by host or by a tag such as <span className="mono">env:prod</span>.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">queryMetrics</td>
+                <td>
+                  Timeseries points for a metric query such as{' '}
+                  <span className="mono">avg:aws.cloudfront.5xx_error_rate{'{*}'}</span>, between
+                  a start and an end time.
+                </td>
+              </tr>
+              <tr>
+                <td className="mono">listLogIndexes</td>
+                <td>The log indexes that exist in your Datadog organization.</td>
+              </tr>
+              <tr>
+                <td className="mono">listLogs</td>
+                <td>Log events matching a search query between a start and an end time, up to an optional limit.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Each comes back as Datadog's own API response, unchanged. The operations reach Beacon and
+          every agent that joins the room through <span className="mono">get_signal_catalog</span>{' '}
+          and <span className="mono">query_signals</span>. See{' '}
+          <a href="/architecture/integrations">Integrations architecture</a>.
+        </p>
+
+        <h2 id="trigger">Opening incidents from Datadog</h2>
+        <p>
+          A Datadog webhook can open a Landfall incident when a monitor alerts, and later
+          notifications for the same alert land in that room. It authenticates with your
+          organization's trigger ingest token, a separate credential from these keys, and works
+          with or without the source connection. The steps are on{' '}
+          <a href="/triggering/datadog">Opening a war room from a Datadog monitor</a>.
+        </p>
+
+        <h2 id="troubleshooting">Troubleshooting</h2>
+        <div className="callout warn">
+          <span className="callout-label">Test connection failed?</span>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <li>
+              Check the site first. A key from a <span className="mono">datadoghq.eu</span> account
+              tested against <span className="mono">datadoghq.com</span> is rejected, which reads
+              like a bad key. This is the most common cause.
+            </li>
+            <li>
+              The test reads only the API key field. Make sure the API key is there, and not in the
+              Application key field.
+            </li>
+            <li>
+              <span className="mono">Datadog: API key invalid</span> or{' '}
+              <span className="mono">Datadog validate HTTP &lt;status&gt;</span>: confirm the key
+              was not revoked or rotated since you copied it.
+            </li>
+          </ul>
+        </div>
+
+        <div className="callout warn">
+          <span className="callout-label">Connected, but Beacon finds nothing?</span>
+          <p style={{ margin: 0 }}>
+            Datadog has two kinds of key and they are not interchangeable. The API key alone passes
+            the connection test, and then every metric and log read fails, so the integration shows
+            Configured while Beacon gets nothing back. Enter both keys again, each in its own
+            field, and save. The panel never shows a saved key, and Save needs the API key every
+            time. If the application key was made by a person whose account was later
+            deactivated, create a new one under a service account.
           </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">app.datadoghq.com/organization-settings/application-keys</div>
-              </div>
-              <img
-                src="/images/datadog/application-keys.jpg"
-                alt="Datadog's Application Keys page. Each key lists its name, key id, masked value and owning user; the owner is what makes a personal key fragile."
-              />
-            </div>
-          </figure>
-        </li>
-        <li>
-          <h3>Paste both into Landfall</h3>
-          <p>
-            Open <span className="mono">Settings → Integrations → Datadog</span> for your
-            organization, fill in the fields below, then <strong>Test connection</strong> and{' '}
-            <strong>Save</strong>. A successful test reads "Datadog API key valid
-            (&lt;your-site&gt;)".
+        </div>
+
+        <div className="callout warn">
+          <span className="callout-label">Seeing denied lines in Beacon's activity?</span>
+          <p style={{ margin: 0 }}>
+            A denied line names a read outside the incident's scope. That scope is your
+            organization's connected sources, narrowed to the ones the room was scoped to. If the
+            line names <span className="mono">datadog</span>, check that this integration is saved
+            and that the room is not scoped to other sources only. An incident a Datadog monitor
+            opened is still investigable once the connection is saved.
           </p>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Field</th>
-                  <th>Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>API key</td>
-                  <td>
-                    Sent as <span className="mono">DD-API-KEY</span>. Required.
-                  </td>
-                </tr>
-                <tr>
-                  <td>Application key</td>
-                  <td>
-                    Sent as <span className="mono">DD-APPLICATION-KEY</span>. Optional to save,
-                    required for the agent to read anything.
-                  </td>
-                </tr>
-                <tr>
-                  <td>Site</td>
-                  <td className="mono">
+        </div>
+
+        <h2 id="reference">Reference</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Field</th>
+                <th>Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>API key</td>
+                <td>
+                  Required. Sent as <span className="mono">DD-API-KEY</span>.
+                </td>
+              </tr>
+              <tr>
+                <td>Application key</td>
+                <td>
+                  Optional to save, needed for every read. Sent as{' '}
+                  <span className="mono">DD-APPLICATION-KEY</span>.
+                </td>
+              </tr>
+              <tr>
+                <td>Site</td>
+                <td>
+                  <span className="mono">
                     datadoghq.com · datadoghq.eu · us3.datadoghq.com · us5.datadoghq.com ·
                     ap1.datadoghq.com · ddog-gov.com
-                  </td>
-                </tr>
-                <tr>
-                  <td>API base override</td>
-                  <td>
-                    Leave blank. It exists only to point a test environment at a
-                    Datadog-compatible endpoint.
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </li>
-      </ol>
-
-      <div className="callout warn">
-        <span className="callout-label">Test connection failed?</span>
-        <ul style={{ margin: 0, paddingLeft: 18 }}>
-          <li>
-            Check the site first. A key from a <span className="mono">.eu</span> account validated
-            against <span className="mono">datadoghq.com</span> is rejected as invalid, which
-            reads like a bad key but isn't. This is the most common cause.
-          </li>
-          <li>Confirm the key hasn't been revoked or rotated since you copied it.</li>
-          <li>Make sure the API key went in the API key field, not the application key field.</li>
-        </ul>
-      </div>
-
-      {/* ---------------------------------------------------------------- */}
-      <h2 id="trigger">2. Datadog as a trigger</h2>
-      <p className="lead">
-        A Datadog webhook posts to Landfall's ingest endpoint, authenticated by a per-organization
-        bearer token. The token is what selects your organization, so the URL carries no
-        organization name and cannot be used to guess one.
-      </p>
-
-      <ol className="steps">
-        <li>
-          <h3>Mint a trigger ingest token in Landfall</h3>
-          <p>
-            An owner or admin issues it from your organization's settings. The raw value is shown{' '}
-            <strong>once</strong>: re-issuing replaces the old one immediately, which is also how
-            you revoke it.
-          </p>
-        </li>
-        <li>
-          <h3>Datadog → Integrations → Webhooks → New</h3>
-          <div className="table-wrap">
-            <table>
-              <tbody>
-                <tr>
-                  <th>Name</th>
-                  <td className="mono">landfall</td>
-                </tr>
-                <tr>
-                  <th>URL</th>
-                  <td className="mono">{API_URL}/triggers</td>
-                </tr>
-                <tr>
-                  <th>Custom headers</th>
-                  <td className="mono">
-                    {'{ "Authorization": "Bearer <your ingest token>", "Content-Type": "application/json" }'}
-                  </td>
-                </tr>
-                <tr>
-                  <th>Encode as form</th>
-                  <td>Leave unchecked: Landfall expects a JSON body</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p>Paste this into the Payload field:</p>
-          <pre className="mono">{`{
-  "title": "$ALERT_TITLE",
-  "alert_type": "$ALERT_TYPE",
-  "alert_transition": "$ALERT_TRANSITION",
-  "alert_id": "$ALERT_ID",
-  "event_id": "$ID",
-  "priority": "$ALERT_PRIORITY",
-  "body": "$EVENT_MSG",
-  "tags": ["service:$TAGS[service]", "env:$TAGS[env]"],
-  "link": "$LINK"
-}`}</pre>
-          <div className="callout">
-            <span className="callout-label">One room per alert, not per notification</span>
-            <p style={{ margin: 0 }}>
-              <span className="mono">alert_id</span> tells Landfall <em>which</em> alert a
-              notification is about, so a monitor that re-notifies while it stays in alert lands
-              in the room it already opened instead of opening another.{' '}
-              <span className="mono">alert_transition</span> tells it <em>what happened</em>:
-              a <span className="mono">Recovered</span> notification is recorded on the open room
-              (the room stays open until a person resolves it) and never opens an incident.{' '}
-              <span className="mono">event_id</span> lets a redelivered notification be recognised
-              and not recorded twice. A webhook configured before these three fields existed still
-              works: Landfall then identifies the alert by its title and tags for as long as the
-              room is open, and reads <span className="mono">alert_type: success</span> as the
-              recovery.
-            </p>
-          </div>
-          <div className="callout warn">
-            <span className="callout-label">Why the tags line looks like that</span>
-            <p style={{ margin: 0 }}>
-              The obvious version, <span className="mono">"tags": "$TAGS"</span>, does not work,
-              and it fails <em>quietly</em>. Datadog renders <span className="mono">$TAGS</span>{' '}
-              as a <strong>comma-separated string</strong>, not a JSON array, and Landfall only
-              reads <span className="mono">tags</span> when it is genuinely an array. Your
-              incident still opens, with no service attached to it. The per-key form{' '}
-              <span className="mono">$TAGS[service]</span> pulls one tag's value; wrapping it in a
-              literal array gives Landfall the shape it reads. A monitor with no{' '}
-              <span className="mono">service</span> tag renders empty and is skipped, which is
-              harmless.
-            </p>
-          </div>
-        </li>
-        <li>
-          <h3>Point a monitor at it</h3>
-          <p>
-            Add <span className="mono">@webhook-landfall</span> to the monitor's notification
-            message. Everything else is an ordinary monitor. When it alerts, Datadog records the
-            delivery under <strong>Notifications</strong>, which is the first place to look if no
-            incident appears. Repeats and the recovery land on the room the first alert opened;
-            once a person has resolved that room, the next alert opens a new one.
-          </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">app.datadoghq.com/monitors/…</div>
-              </div>
-              <img
-                src="/images/datadog/monitor-alerting.jpg"
-                alt="A Datadog log monitor in the ALERT state. The right-hand panel shows Status: Alert and 'Notifications: 1 sent to 1 recipient(s)', and the message template below ends with @webhook-landfall."
-              />
-            </div>
-            <figcaption>
-              "1 sent to 1 recipient(s)" is the webhook firing. If that says 0, the monitor never
-              reached Landfall and the problem is in Datadog, not here.
-            </figcaption>
-          </figure>
-        </li>
-      </ol>
-
-      <h3 id="mapping">What Datadog's fields become</h3>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Template field</th>
-              <th>Becomes</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td className="mono">title</td>
-              <td>The incident title. Defaults to "Datadog alert" if absent.</td>
-            </tr>
-            <tr>
-              <td className="mono">priority</td>
-              <td>
-                Severity, and it wins over <span className="mono">alert_type</span>:{' '}
-                <span className="mono">P1</span>→sev1, <span className="mono">P2</span>→sev2,{' '}
-                <span className="mono">P3</span>→sev3, <span className="mono">P4</span>/
-                <span className="mono">P5</span>→sev4.
-              </td>
-            </tr>
-            <tr>
-              <td className="mono">alert_type</td>
-              <td>
-                Severity when no priority is set: <span className="mono">error</span> → sev2,{' '}
-                <span className="mono">warning</span> → sev3.
-              </td>
-            </tr>
-            <tr>
-              <td className="mono">body</td>
-              <td>The summary on the incident's first timeline event.</td>
-            </tr>
-            <tr>
-              <td className="mono">tags</td>
-              <td>
-                Entity context. A <span className="mono">service:&lt;name&gt;</span> entry
-                resolves the incident to that service.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p>
-        Landfall recognises a body as Datadog's when it carries an{' '}
-        <span className="mono">alert_type</span> string or a <span className="mono">tags</span>{' '}
-        array, so keep at least <span className="mono">alert_type</span> even if you drop
-        everything else.
-      </p>
-
-      {/* ---------------------------------------------------------------- */}
-      <h2 id="result">What it looks like when both are connected</h2>
-      <p className="lead">
-        The monitor alerts, the incident opens on its own, and Beacon starts
-        working: querying back into the same telemetry the alert came from.
-      </p>
-      <figure>
-        <div className="browser-frame">
-          <div className="browser-chrome">
-            <div className="dot3" />
-            <div className="dot3" />
-            <div className="dot3" />
-            <div className="url">app.landfalls.ai · war room</div>
-          </div>
-          <img
-            src="/images/datadog/landfall-warroom.jpg"
-            alt="A Landfall war room opened by a Datadog monitor. The canvas shows an investigation-status widget and a two-track remediation widget; the right-hand feed shows the agent querying telemetry live."
-          />
+                  </span>
+                  . Defaults to <span className="mono">datadoghq.com</span>.
+                </td>
+              </tr>
+              <tr>
+                <td>API base override</td>
+                <td>
+                  Leave blank. It exists only to point a test environment at a Datadog-compatible
+                  endpoint.
+                </td>
+              </tr>
+              <tr>
+                <td>Connections</td>
+                <td>One Datadog connection per organization.</td>
+              </tr>
+              <tr>
+                <td>Read operations</td>
+                <td>
+                  <span className="mono">listMetrics</span>, <span className="mono">queryMetrics</span>,{' '}
+                  <span className="mono">listLogIndexes</span>, <span className="mono">listLogs</span>
+                </td>
+              </tr>
+              <tr>
+                <td>Access</td>
+                <td>
+                  Read-only. The test calls <span className="mono">GET /api/v1/validate</span>, and
+                  reads use Datadog's metrics, log index and log search APIs. Landfall has no code
+                  path that writes to, mutes or deletes anything in Datadog.
+                </td>
+              </tr>
+              <tr>
+                <td>Credential cache</td>
+                <td>
+                  A resolved credential is cached in memory for up to 60 seconds so the secret
+                  store is not read on every request. Keys you replace or remove in Landfall stop
+                  being used within that minute.
+                </td>
+              </tr>
+              <tr>
+                <td>Secret storage</td>
+                <td>
+                  Landfall's integration secrets backend (AWS Secrets Manager by default), for your
+                  organization only. The panel never displays a saved key back.
+                </td>
+              </tr>
+              <tr>
+                <td>Revocation</td>
+                <td>
+                  Delete either key in Datadog, and the next read is refused. The panel has no
+                  remove button yet. An admin removes the connection with{' '}
+                  <span className="mono">DELETE /o/&lt;your-org&gt;/integrations/datadog/connections/default</span>.
+                </td>
+              </tr>
+              <tr>
+                <td>Trigger endpoint</td>
+                <td>
+                  <span className="mono">POST https://api.landfalls.ai/triggers</span> with your
+                  ingest token. See{' '}
+                  <a href="/triggering/datadog">Opening a war room from a Datadog monitor</a>.
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        <figcaption>
-          An incident opened by the Datadog webhook, with the agent already investigating.
-        </figcaption>
-      </figure>
-
-      <div className="callout warn">
-        <span className="callout-label">Seeing "denied" lines in the agent's activity?</span>
-        <p style={{ margin: 0 }}>
-          That is the two halves being out of step: the trigger is connected but the source is
-          not. The agent receives a Datadog-shaped alert, tries to query the Datadog resource it
-          names, and is refused because your organization has no Datadog connection saved. Finish
-          section 1 and the same incident becomes investigable.
-        </p>
       </div>
-
-      <h2 id="security">What Landfall does with the connection</h2>
-      <ul>
-        <li>
-          <strong>Reads only.</strong> Metric timeseries and log searches. Nothing in Landfall
-          writes to, mutes, or deletes anything in Datadog.
-        </li>
-        <li>
-          <strong>Per organization.</strong> Your keys belong to your Landfall organization alone
-          and are resolved per request; never shared, never a platform-wide credential.
-        </li>
-        <li>
-          <strong>Revocable from your side.</strong> Delete either key in Datadog, or re-issue the
-          ingest token in Landfall, and access ends immediately with no coordination needed.
-        </li>
-      </ul>
+      <OnThisPage />
     </div>
   );
 }

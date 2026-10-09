@@ -190,6 +190,12 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     setEnv('AWS_SECRET_ACCESS_KEY', localstack.credentials.secretAccessKey);
     setEnv('INTEGRATION_SECRETS_BACKEND', 'aws');
     setEnv('INTEGRATION_SECRETS_PREFIX', TEST_SECRETS_PREFIX);
+    // specs/335-mock-adapter-registry-decision (FR-006): `mock` is registered
+    // only under this explicit opt-in flag now — this suite asserts on `mock`
+    // row durability/dedup/cross-org isolation through the real controller
+    // below, so it opts in via the SAME `setEnv`/restore mechanism this file
+    // already uses for its other process-wide env repoints.
+    setEnv('LANDFALL_MOCK_PROVIDER', '1');
 
     stack = await startStack();
     app = stack.app;
@@ -219,11 +225,17 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
 
   it('persists config across a restart, converges re-configure to one row, and leaves an unconfigured provider a no-op (US1 scenarios 1/2/4/5)', async () => {
     // Configure once, run a passing health check.
-    await request(server).post(`/o/${slugA}/integrations/mock/configure`).set(authA()).send({ config: { apiKey: 'sk-mock-1', baseUrl: 'https://first.example' } }).expect(201);
+    // specs/106-url-ssrf-boundary: `baseUrl` is now checked at configure-time
+    // (`checkUrlFields`) — `*.example` is an IANA-RESERVED, NEVER-resolving
+    // TLD (unlike `example.com`/`.org`/`.net` themselves, which ARE real,
+    // resolvable, IANA-operated domains), so a value under it is refused as
+    // `dns_failure`. `mock` is never in `VERIFY_BEFORE_SAVE`, so this URL is
+    // never actually fetched — only its address needs to be real/resolvable.
+    await request(server).post(`/o/${slugA}/integrations/mock/configure`).set(authA()).send({ config: { apiKey: 'sk-mock-1', baseUrl: 'https://example.com/first' } }).expect(201);
     await request(server).post(`/o/${slugA}/integrations/mock/health-check`).set(authA()).send({ config: { apiKey: 'sk-mock-1' } }).expect(200);
 
     // Re-configure (edit) the SAME provider — scenario 4: must update, not duplicate.
-    await request(server).post(`/o/${slugA}/integrations/mock/configure`).set(authA()).send({ config: { apiKey: 'sk-mock-2', baseUrl: 'https://updated.example' } }).expect(201);
+    await request(server).post(`/o/${slugA}/integrations/mock/configure`).set(authA()).send({ config: { apiKey: 'sk-mock-2', baseUrl: 'https://example.com/updated' } }).expect(201);
 
     // Scenario 5: record a health outcome for a provider NEVER configured on
     // this tenant — must be a no-op, not an implicit configure.
@@ -239,7 +251,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
 
     const mock = providers.find((p) => p.id === 'mock')!;
     expect(mock.configured).toBe(true);
-    expect(mock.nonSecrets).toMatchObject({ baseUrl: 'https://updated.example' }); // the LATEST edit
+    expect(mock.nonSecrets).toMatchObject({ baseUrl: 'https://example.com/updated' }); // the LATEST edit
     expect(mock.secretKeys).toContain('apiKey');
     expect(mock.lastHealthStatus).toBe('connected');
     expect(mock.healthFreshness).toBe('fresh');

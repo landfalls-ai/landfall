@@ -6,6 +6,44 @@ import type { AgentContext, AgentPorts } from './agent-ports';
 
 const nativeImport = new Function('s', 'return import(s)') as (s: string) => Promise<Record<string, unknown>>;
 
+/**
+ * specs/20260921-101054-war-room-chat-context (FR-024, research.md R8): the
+ * room's pinned scope as `runInvestigation` receives it (contracts/brief.md
+ * "Run options"), built by `DiagnosisService` from `projectAttachments` plus
+ * the architecture-map and repo-mapping lookups. Mirrors the `RunScope` JSDoc
+ * typedef in `libs/diagnosis-agent/src/system-prompt.mjs`.
+ */
+export interface RunScope {
+  component?: { title: string; elementKey: string; dependencies: string[] };
+  window?: { since: string; until: string };
+  repos?: Array<{ owner: string; repo: string; service?: string }>;
+  sources?: string[];
+  artifacts?: string[];
+  pastIncidents?: string[];
+}
+
+/** One runbook the host read for the run (FR-026): the URL it cites and the capped text. */
+export interface RunbookText {
+  url: string;
+  text: string;
+}
+
+/** Everything `runInvestigation` takes beyond `ctx`/`ports`. */
+export interface RunInvestigationOptions {
+  model: unknown;
+  // 112-diagnosis-run-scope-fix (R1): optional so the fixture/eval path
+  // (which never passes one) is byte-identical to before.
+  cancelSignal?: AbortSignal;
+  // Feature 20260819 (Beacon): optional and additive (FR-004).
+  orgInstructions?: string;
+  /** A person's suspicion line (FR-027), rendered as untrusted DATA. */
+  focus?: string;
+  /** The room's pinned scope (FR-024), rendered as DATA. */
+  scope?: RunScope;
+  /** The alert-linked runbooks already read (FR-026), one DATA block each. */
+  runbooks?: RunbookText[];
+}
+
 export interface DiagnosisEngine {
   // pluggable-core T021: takes the resolved ModelProviderConfig (from the
   // MODEL_PROVIDER token's `config`) and reads no environment of its own. The
@@ -19,11 +57,7 @@ export interface DiagnosisEngine {
   // pluggable-core T063 (research.md R14): `ctx`/`ports` are the CJS mirror of
   // the lib's ports.d.mts (agent-ports.ts), so every construction of the ports
   // object is checked against what tools.mjs actually consumes.
-  runInvestigation: (
-    ctx: AgentContext,
-    ports: AgentPorts,
-    opts: { model: unknown; cancelSignal?: AbortSignal; orgInstructions?: string },
-  ) => Promise<{ result: unknown; wallMs: number }>;
+  runInvestigation: (ctx: AgentContext, ports: AgentPorts, opts: RunInvestigationOptions) => Promise<{ result: unknown; wallMs: number }>;
   // Feature 20260819 (Beacon): the real default instructions/security rules,
   // re-exported verbatim from the lib so the NestJS controller never re-types
   // them (FR-001's "not a paraphrase" requirement holds at the API layer).
@@ -46,6 +80,25 @@ export interface DiagnosisEngine {
     ctx: AgentContext;
     data: Record<string, unknown>;
   };
+  // specs/20260825-architecture-map (senior design review M7): a bounded,
+  // single-turn, no-tools, structured-output extraction call — text and/or an
+  // image content block in, candidate elements/relationships out. Confirmed
+  // against the installed @strands-agents/sdk@1.10.0 that `structuredOutputSchema`
+  // + `ImageBlock` are real, already-present capabilities (research.md R18).
+  extractArchitecture: (
+    model: unknown,
+    opts: { text: string; imageBytes?: Uint8Array; imageFormat?: string },
+  ) => Promise<{
+    elements: Array<{ elementType: string; elementKey: string; title: string; summary: string; externalKind?: string }>;
+    relationships: Array<{ fromElementKey: string; toElementKey: string }>;
+  }>;
+  // specs/20261002-second-brain-learning-cycle: the learning pass's one model
+  // call (single turn, no tools, structured output). `input` is the record
+  // the host built and is passed to the model as one untrusted-data block.
+  // The result is a DRAFT in the shape of contracts/rest.md section 6; it is
+  // typed `unknown` on purpose, so no caller can use it before
+  // `validateLearningDraft` has checked it against what was shown.
+  synthesizeLearningReview: (model: unknown, input: Record<string, unknown>, opts?: { cancelSignal?: AbortSignal }) => Promise<unknown>;
 }
 
 let cached: Promise<DiagnosisEngine> | null = null;

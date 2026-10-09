@@ -14,9 +14,18 @@ import { releaseLock } from './lock';
 import { runDiscoveryCoverageCheck, runInvestigationCheck } from './checks/investigation';
 import { runDashboardWidgetsCheck, runDashboardLiveUpdateCheck, runCanvasV3WidgetsCheck, runWidgetWindowRequeryCheck } from './checks/dashboard';
 import { runChatReplyCheck } from './checks/chat';
+// specs/20260921-101054-war-room-chat-context (T025, US1): the run-progress row and
+// the confidence wire contract, both read off the completed timeline.
+import { runRunProgressCheck } from './checks/run-progress';
+import { runNoPercentageCheck } from './checks/no-percentage';
 import { joinAsInvestigator } from './mcp-investigator';
 import { runInvestigatorReadsFindingsCheck, runInvestigatorContributionVisibleCheck } from './checks/collaboration';
 import { runOrgMemorySequence } from './checks/org-memory';
+// specs/20260921-101054-war-room-chat-context (T058b, US4): the related-card
+// check, run after org-memory so the org already has at least one resolved
+// prior incident on the books.
+import { runRelatedCardCheck } from './checks/related-card';
+import { runArchitectureMapCheck } from './checks/architecture-map';
 // 20260906-204144-data-source-sdk (US6, T070): the fake-source path, under --with-fake-source.
 import { runSdkChecks } from './checks/sdk';
 import { formatLedger, writeReport, allPassed, type Check, type Run } from './report';
@@ -100,6 +109,15 @@ async function runScenarioChecks(session: Session, scenarioKey: string, options:
     ...(await isolated('investigation-concluded', () =>
       runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, scenarioKey),
     )),
+  );
+
+  // specs/20260921-101054-war-room-chat-context (T025): an `agent.step` landed inside
+  // the run, and every hypothesis's confidence is a 0..1 number on the wire.
+  checks.push(
+    ...(await isolated('run-progress-row', () => runRunProgressCheck(session.accessToken, session.orgSlug, incidentId))),
+  );
+  checks.push(
+    ...(await isolated('no-percentage-rendered', () => runNoPercentageCheck(session.accessToken, session.orgSlug, incidentId))),
   );
 
   // 20260906-204144-data-source-sdk (T039, SC-001): on the completed timeline.
@@ -200,6 +218,35 @@ async function main(): Promise<void> {
   });
   allChecks.push(...orgMemoryChecks);
   process.stdout.write(`${formatLedger(orgMemoryChecks)}\n`);
+
+  // specs/20260921-101054-war-room-chat-context (T058b, US4): its own fresh
+  // investigation, same shape as the org-memory sequence above — by now the
+  // org has at least one resolved prior incident (org-memory's first run) for
+  // the retriever to have a real chance of matching against.
+  process.stdout.write(`\n=== related-card (db-pool-exhaustion) ===\n`);
+  const relatedCardChecks = await isolated('related-card-present', async () => {
+    const { incidentId } = await materializeAndTrigger(session, 'db-pool-exhaustion');
+    await runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, 'db-pool-exhaustion');
+    return runRelatedCardCheck(session.accessToken, session.orgSlug, incidentId);
+  });
+  allChecks.push(...relatedCardChecks);
+  process.stdout.write(`${formatLedger(relatedCardChecks)}\n`);
+
+  // specs/20260825-architecture-map (T035): its own dedicated section, same
+  // shape as the org-memory sequence above — a single fresh investigation is
+  // enough here (unlike org-memory's two-run need, nothing has to be learned
+  // from a first run before seeding).
+  process.stdout.write(`\n=== architecture map (T035) ===\n`);
+  const architectureMapChecks = await isolated('architecture-map-surfaced', () =>
+    runArchitectureMapCheck(session.accessToken, session.orgSlug, 'db-pool-exhaustion', async (key, orgSlug) => {
+      void orgSlug;
+      const { incidentId } = await materializeAndTrigger(session, key);
+      await runInvestigationCheck(session.accessToken, session.orgSlug, incidentId, key);
+      return { incidentId };
+    }),
+  );
+  allChecks.push(...architectureMapChecks);
+  process.stdout.write(`${formatLedger(architectureMapChecks)}\n`);
 
   const run: Run = {
     runId,

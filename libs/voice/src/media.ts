@@ -28,11 +28,13 @@ export interface IssueTokenOptions {
   nowMs?: number;
 }
 
-/** The media-server port. verify()-style: implementations orchestrate, never embed media. */
+/** The media-server port. verify()-style: implementations orchestrate, never embed media.
+ * `issueToken` may be asynchronous: a real SFU's token is a signed JWT and the
+ * signing libraries are async (2026-09-14, the LiveKit adapter in core-api). */
 export interface MediaServerAdapter {
   readonly id: string;
   readonly simulated: boolean;
-  issueToken(opts: IssueTokenOptions): VoiceRoomToken;
+  issueToken(opts: IssueTokenOptions): VoiceRoomToken | Promise<VoiceRoomToken>;
 }
 
 /**
@@ -48,29 +50,40 @@ export class SimulatedMediaServerAdapter implements MediaServerAdapter {
     const now = opts.nowMs ?? Date.now();
     const ttl = opts.ttlMs ?? 60 * 60 * 1000;
     const expiresAt = new Date(now + ttl).toISOString();
-    const claims = { room: opts.room, identity: opts.identity, exp: Math.floor((now + ttl) / 1000), sim: true };
+    const claims = {
+      room: opts.room,
+      identity: opts.identity,
+      exp: Math.floor((now + ttl) / 1000),
+      sim: true,
+    };
     const token = `sim.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`;
-    return { room: opts.room, identity: opts.identity, token, url: 'wss://simulated.local/rtc', expiresAt, simulated: true };
+    return {
+      room: opts.room,
+      identity: opts.identity,
+      token,
+      url: 'wss://simulated.local/rtc',
+      expiresAt,
+      simulated: true,
+    };
   }
 }
 
-/** Result of the recording consent check. */
-export interface ConsentResult {
-  ok: boolean;
-  reason?: string;
-}
-
 /**
- * Recording is consent-gated (constitution II). Starting a recording REQUIRES an
- * explicit, affirmative consent flag from the caller; anything falsy is rejected.
- * Pure — the core-api layer calls this before emitting voice.recording_started.
+ * ACCEPTED DEVIATION from constitution Principle II (2026-09-19, operator directive,
+ * `specs/20260919-voice-passive-presence/`): recording used to be REJECTED without an
+ * explicit, affirmative `consent === true` from the caller (the `checkRecordingConsent`
+ * gate this comment replaces). Voice is now primarily a human-to-human channel — joining
+ * never blocks on a dialog — and background audio capture for later, post-investigation
+ * STT starts automatically once two or more people are in the room, with no per-call
+ * human consent step. See the constitution's Platform Constraints section for the
+ * recorded deviation.
  */
-export function checkRecordingConsent(consent: unknown): ConsentResult {
-  if (consent === true) return { ok: true };
-  return { ok: false, reason: 'recording requires explicit participant consent (consent=true)' };
-}
 
 /** Provenance for a simulated/live recording session (engine label is the adapter id). */
-export function recordingProvenance(adapter: MediaServerAdapter, mode: 'live' | 'batch', recordingKey?: string): VoiceProvenance {
+export function recordingProvenance(
+  adapter: MediaServerAdapter,
+  mode: 'live' | 'batch',
+  recordingKey?: string,
+): VoiceProvenance {
   return { engine: adapter.id, mode, ...(recordingKey ? { recordingKey } : {}) };
 }

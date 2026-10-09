@@ -39,7 +39,7 @@ verify() {
   # NOTE: web e2e tests are NOT part of the merge gate (CI workflow header item 6).
   # They are local-only checks, run by hand or against a real deployed environment.
   # Run locally: `pnpm nx run web:test:e2e`
-  # Run against dev: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`
+  # Run against dev: `E2E_BASE_URL=https://app.landfalls.ai pnpm nx run web:test:e2e`
 
   echo "[autopilot] verify: GREEN"
   return 0

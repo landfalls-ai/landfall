@@ -4,17 +4,44 @@
 // engine validates against server-side. The renderer treats every string as text;
 // no HTML is ever injected.
 import type {
+  AuditActor,
+  AuditEvent,
   ChartData,
   CodeFindingData,
+  EventsData,
   GeoData,
+  GraphData,
+  GraphEdge,
+  GraphNode,
+  GraphTrust,
   LogViewData,
   StatData,
   TableData,
   TimelineData,
+  WidgetEntityRef,
   WidgetType,
 } from '@landfall/widget-catalog';
 
-export type { ChartData, CodeFindingData, GeoData, LogViewData, StatData, TableData, TimelineData, WidgetType };
+export type {
+  AuditActor,
+  AuditEvent,
+  ChartData,
+  CodeFindingData,
+  EventsData,
+  GeoData,
+  GraphData,
+  GraphEdge,
+  GraphNode,
+  GraphTrust,
+  LogViewData,
+  StatData,
+  TableData,
+  TimelineData,
+  WidgetEntityRef,
+  WidgetType,
+};
+// `Tone` is deliberately NOT re-exported here: `../ds` already exports it and the
+// library index would have two members of that name. It is the same union.
 
 export interface Provenance {
   moduleId: string;
@@ -83,6 +110,30 @@ export interface WidgetVM {
   fetchedAt?: string;
   capturedAt?: string;
   refresh?: WidgetRefreshState;
+  /**
+   * Feature 20260921-092354: what the LAST batched render reported for this
+   * widget (the engine's per-render provenance with its plugin calls, the
+   * resolved window). Kept for the info view; the card face never shows it.
+   * Absent for data-only widgets and before the first cycle.
+   */
+  lastRender?: {
+    fetchedAt?: string;
+    window?: { from: string; to: string };
+    provenance?: Record<string, unknown>;
+  };
+  /**
+   * Feature 20260921-102919 (brush to zoom): this viewer's own window for the
+   * widget, set by a brush; the widget is requested for it instead of the canvas
+   * window. Viewer-local; never on the timeline.
+   */
+  override?: { from: string; to: string };
+  /**
+   * Feature 20260921-112107: the entity the widget's read was about, derived
+   * server-side at build and recorded on the render provenance. Absent when no
+   * single entity could be derived (a generic `<source>/query` read) or for a
+   * widget built before this feature.
+   */
+  entity?: { kind: string; id: string; label?: string };
 }
 
 /** Adapter: dashboard-stream widget → view-model. */

@@ -69,17 +69,12 @@ export function parseRoute(): Route {
   const p = new URLSearchParams(window.location.search);
   const slug = p.get('slug') ?? '';
   const incident = p.get('incident') ?? '';
-  if (p.get('warroom')) return { kind: 'warroom', slug, incident, sub: p.get('sub') };
-  if (p.get('me')) return { kind: 'me', slug, tab: p.get('tab') };
-  if (p.get('integrations')) return { kind: 'integrations', slug };
-  if (p.get('security')) return { kind: 'security', slug };
-  if (p.get('org')) return { kind: 'org', slug };
-  if (p.get('postmortem')) return { kind: 'postmortem', slug, incident };
-  if (p.get('comms')) return { kind: 'comms', slug, incident };
-  if (p.get('status')) return { kind: 'status', slug, incident };
-  if (p.get('context')) return { kind: 'context', slug, incident };
-  if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
-  if (p.get('connectAssistant')) return { kind: 'connect-assistant', slug, req: p.get('req') };
+  // External callbacks are matched by PATH first (2026-09-28). They carry
+  // their own query parameters, and `landfall login --org acme` sends
+  // `/cli-auth?nonce=…&org=acme` (and a tenant sign-in lands on
+  // `/auth/sso/complete?…&org=acme`): checked after the query routes, that `org`
+  // matched the org dashboard, the handoff page never rendered, and the CLI
+  // waited until it timed out.
   const path = window.location.pathname.replace(/\/+$/, '');
   if (path === '/cli-auth') return { kind: 'cli-auth' };
   if (path === '/auth/sso/complete') {
@@ -91,6 +86,17 @@ export function parseRoute(): Route {
       returnTo: p.get('returnTo'),
     };
   }
+  if (p.get('warroom')) return { kind: 'warroom', slug, incident, sub: p.get('sub') };
+  if (p.get('me')) return { kind: 'me', slug, tab: p.get('tab') };
+  if (p.get('integrations')) return { kind: 'integrations', slug };
+  if (p.get('security')) return { kind: 'security', slug };
+  if (p.get('org')) return { kind: 'org', slug };
+  if (p.get('postmortem')) return { kind: 'postmortem', slug, incident };
+  if (p.get('comms')) return { kind: 'comms', slug, incident };
+  if (p.get('status')) return { kind: 'status', slug, incident };
+  if (p.get('context')) return { kind: 'context', slug, incident };
+  if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
+  if (p.get('connectAssistant')) return { kind: 'connect-assistant', slug, req: p.get('req') };
   if (path === '/invitations/accept' || p.has('invite')) return { kind: 'accept-invite' };
   // `/o/:slug/incidents/:id/share/redeem` — the exact shape
   // `IncidentShareService.mint` has always emitted into emails and the Share
@@ -116,10 +122,22 @@ function q(params: Record<string, string>): string {
 /** Internal link builders — the only place app URLs are assembled. */
 export const href = {
   org: (slug: string) => q({ org: '1', slug }),
+  // The org dashboard's tabs, as the rail links them (`&tab=…`), and the
+  // settings drawer's section — named builders so `@landfall/org-ui`'s
+  // `OrgRoutes` can be satisfied without string concatenation at call sites
+  // (specs/20260914-090029-edge-desktop-parity, P3b).
+  incidents: (slug: string) => q({ org: '1', slug, tab: 'incidents' }),
+  grandbo: (slug: string) => q({ org: '1', slug, tab: 'grandbo' }),
+  architecture: (slug: string) => q({ org: '1', slug, tab: 'architecture' }),
+  // 20260921-112107: one entity's page (`resource` = `<kind>:<id>`).
+  resources: (slug: string, key?: string | null) => q(key ? { org: '1', slug, tab: 'resources', resource: key } : { org: '1', slug, tab: 'resources' }),
+  settings: (slug: string, section?: string | null) =>
+    q(section ? { org: '1', slug, tab: 'settings', section } : { org: '1', slug, tab: 'settings' }),
   me: (slug: string, tab?: string | null) => q(tab ? { me: '1', slug, tab } : { me: '1', slug }),
   warroom: (slug: string, incident: string, sub?: string | null) =>
     q(sub ? { warroom: '1', slug, incident, sub } : { warroom: '1', slug, incident }),
-  integrations: (slug: string) => q({ integrations: '1', slug }),
+  integrations: (slug: string, section?: string | null) =>
+    q(section ? { org: '1', slug, tab: 'integrations', section } : { org: '1', slug, tab: 'integrations' }),
   security: (slug: string) => q({ security: '1', slug }),
   postmortem: (slug: string, incident: string) => q({ postmortem: '1', slug, incident }),
   comms: (slug: string, incident: string) => q({ comms: '1', slug, incident }),

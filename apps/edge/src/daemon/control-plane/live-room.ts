@@ -105,6 +105,22 @@ export interface LiveRoomOptions {
    * putting one participant's routing decision into another's mirror.
    */
   onDelivery?: (delivery: unknown) => void;
+  /**
+   * Called after every frame snapshot write — the first hydration and each
+   * `presence.updated` refetch (specs/20260914-090029-edge-desktop-parity,
+   * transport-seam §4). The daemon bumps a per-incident presence generation
+   * on it so `room.events` pollers wake for a roster change that produced no
+   * timeline entry.
+   */
+  onFrame?: () => void;
+  /**
+   * `voice.partial` — the live, still-being-spoken transcription hypothesis
+   * (feature 048). Ephemeral: never mirrored, handed to a bounded ring the
+   * `room.events` poller drains. Until 2026-09-14 the daemon had no handler
+   * for it at all, so the shared surface's live caption could never have
+   * rendered inside Edge (senior review, transport-seam §4).
+   */
+  onVoicePartial?: (partial: unknown) => void;
   log?: (message: string, error?: unknown) => void;
   now?: () => Date;
 }
@@ -161,6 +177,7 @@ export class LiveRoom {
       const result = await this.options.reconciler.hydrate();
       this.lastSeq = result.asOfSeq;
       this.markSynced();
+      this.options.onFrame?.();
     } catch (error) {
       this.setConnection({ connected: false, reason: describeFailure(error) });
       this.lastSeq = this.options.reconciler.head();
@@ -257,6 +274,13 @@ export class LiveRoom {
       if (evt?.incidentId && evt.incidentId !== this.options.incidentId) return;
       void this.refreshFrame();
     });
+
+    socket.on('voice.partial', (payload: unknown) => {
+      const partial = payload as { incidentId?: string } | undefined;
+      if (!partial || typeof partial !== 'object') return;
+      if (partial.incidentId && partial.incidentId !== this.options.incidentId) return;
+      this.options.onVoicePartial?.(partial);
+    });
   }
 
   private closeSocket(): void {
@@ -323,6 +347,7 @@ export class LiveRoom {
     try {
       await this.options.reconciler.hydrate();
       this.markSynced();
+      this.options.onFrame?.();
     } catch (error) {
       this.options.log?.('frame refresh failed', error);
     }

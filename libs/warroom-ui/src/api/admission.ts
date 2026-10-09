@@ -15,7 +15,7 @@ import type { VettingActor } from './vetting';
 export type ClaimClass = 'observation' | 'correlation' | 'causal' | 'directive';
 export type AdmissionState = 'staged' | 'admitted' | 'withdrawn';
 export type EvidenceLevel = 'unsupported' | 'asserted' | 'corroborated' | 'reproduced';
-export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered';
+export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered' | 'autonomous-mode';
 export type Position = 'corroborate' | 'contest';
 export type EngagementKind = 'incident' | 'feature' | 'security' | 'network-op' | 'change';
 /** The three states of the gate for an organization (#253). `shadow` is
@@ -23,7 +23,15 @@ export type EngagementKind = 'incident' | 'feature' | 'security' | 'network-op' 
 export type GateMode = 'off' | 'shadow' | 'on';
 
 export interface Contribution {
-  signal: 'corroboration' | 'provenance-class' | 'reproducibility' | 'contradiction' | 'human-override' | 'grandfathered';
+  signal:
+    | 'corroboration'
+    | 'provenance-class'
+    | 'reproducibility'
+    | 'contradiction'
+    | 'human-override'
+    | 'grandfathered'
+    | 'tool-error-taint'
+    | 'autonomous-agreement';
   weight: number;
   why: string;
   actor?: VettingActor;
@@ -39,6 +47,7 @@ export interface Shortfall {
     humanInChain?: boolean;
     verification?: boolean;
     contradiction?: number[];
+    toolErrorTaint?: boolean;
   };
 }
 
@@ -111,6 +120,10 @@ export interface ClaimsView {
   /** #253. Feed rows to badge "would be held in staging". Empty unless shadow. */
   wouldExcludeSeqs?: number[];
   policy: AdmissionPolicy;
+  /** Feature 20260920-132909 (US2/FR-011): whether agent-only admission of
+   * plain observations is currently on for this room. Optional so a response
+   * from a server predating this feature still parses. */
+  isAutonomousModeOn?: boolean;
 }
 
 export interface ClaimExplanation {
@@ -173,6 +186,21 @@ export async function withdrawClaim(slug: string, incident: string, seq: number)
 
 export async function overrideClaim(slug: string, incident: string, seq: number, input: { decision: 'admit' | 'demote'; reason?: string }): Promise<void> {
   await fetchVoid(`${base(slug, incident)}/${seq}/override`, { method: 'POST', body: input });
+}
+
+/** `POST …/claims/autonomous-mode/enable` — a human explicitly turns agent-only
+ * admission of plain observations on for this room (feature 20260920-132909,
+ * US2/FR-005/FR-007). Admin-only server-side (403 for a non-admin member or
+ * an agent-attributed session) — this is the bar-WEAKENING direction. */
+export async function enableAutonomousMode(slug: string, incident: string, reason?: string): Promise<void> {
+  await fetchVoid(`${base(slug, incident)}/autonomous-mode/enable`, { method: 'POST', body: { ...(reason ? { reason } : {}) } });
+}
+
+/** `POST …/claims/autonomous-mode/disable` — any human/member may turn it back
+ * off, regardless of admin status; disabling only ever restores the stricter
+ * default. */
+export async function disableAutonomousMode(slug: string, incident: string): Promise<void> {
+  await fetchVoid(`${base(slug, incident)}/autonomous-mode/disable`, { method: 'POST', body: {} });
 }
 
 /** `POST …/claims/:seq/admit` — an ADMIN admits a waiting item directly, with

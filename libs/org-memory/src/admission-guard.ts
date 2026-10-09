@@ -2,7 +2,8 @@
 // contracts/plugin-contract.md §6, contracts/phase-2-ports.md).
 //
 // `applyWrite` is the only path an extracted claim takes into memory, and
-// every `MemoryWrite` kind carries the `sourceClaimRef` it rests on. This
+// every `MemoryWrite` kind carries the `sourceClaimRef` it rests on (the two
+// learning kinds, corroborate and supersede, included). This
 // wrapper asks the caller-supplied `isAdmitted` about that ref BEFORE the
 // underlying store is touched and rejects with `MemoryAdmissionError` when
 // the answer is no — so no backend (Postgres, Zep, in-memory) can ever be
@@ -72,6 +73,30 @@ class AdmissionGuardedStore implements MemoryStore {
   }
   downgrade(...args: Parameters<MemoryStore['downgrade']>): ReturnType<MemoryStore['downgrade']> {
     return this.inner.downgrade(...args);
+  }
+  // specs/20261002-second-brain-learning-cycle. None of these admits a claim:
+  // a link relates two entries that already passed `applyWrite`, a withdrawal
+  // removes support, and the rest are reads or citation bookkeeping.
+  link(...args: Parameters<MemoryStore['link']>): ReturnType<MemoryStore['link']> {
+    return this.inner.link(...args);
+  }
+  listLinks(...args: Parameters<MemoryStore['listLinks']>): ReturnType<MemoryStore['listLinks']> {
+    return this.inner.listLinks(...args);
+  }
+  listEvents(...args: Parameters<MemoryStore['listEvents']>): ReturnType<MemoryStore['listEvents']> {
+    return this.inner.listEvents(...args);
+  }
+  withdrawEvidence(...args: Parameters<MemoryStore['withdrawEvidence']>): ReturnType<MemoryStore['withdrawEvidence']> {
+    return this.inner.withdrawEvidence(...args);
+  }
+  reinstate(...args: Parameters<MemoryStore['reinstate']>): ReturnType<MemoryStore['reinstate']> {
+    return this.inner.reinstate(...args);
+  }
+  recordCitationOutcome(...args: Parameters<MemoryStore['recordCitationOutcome']>): ReturnType<MemoryStore['recordCitationOutcome']> {
+    return this.inner.recordCitationOutcome(...args);
+  }
+  findCitations(...args: Parameters<MemoryStore['findCitations']>): ReturnType<MemoryStore['findCitations']> {
+    return this.inner.findCitations(...args);
   }
 }
 

@@ -1,384 +1,446 @@
 import React from 'react';
+import { CodeBlock } from '../../components/CodeBlock';
+import { OnThisPage } from '../../components/OnThisPage';
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
 
 export function PagerDutyDoc(): React.ReactElement {
   return (
-    <div className="content-narrow">
-      <div className="eyebrow">Integrations · On-call</div>
-      <h1>Connecting PagerDuty to Landfall</h1>
-      <p className="lead">
-        PagerDuty connects in two independent directions, and each is useful on its own:
-      </p>
-      <ul>
-        <li>
-          <strong>On-call</strong>: Landfall reads who is on shift right now, so the war room
-          knows who to involve. One read-only API token.
-        </li>
-        <li>
-          <strong>Trigger</strong>: a PagerDuty incident opens a Landfall war room the moment it
-          fires. One webhook subscription.
-        </li>
-      </ul>
-
-      <div className="flow">
-        <div className="flow-node accent">
-          <div className="fl">PagerDuty</div>
-          <div className="fn">incident triggers</div>
-        </div>
-        <div className="flow-arrow">→</div>
-        <div className="flow-node">
-          <div className="fl">Landfall</div>
-          <div className="fn">war room opens</div>
-        </div>
-        <div className="flow-arrow">→</div>
-        <div className="flow-node accent">
-          <div className="fl">PagerDuty</div>
-          <div className="fn">who is on call?</div>
-        </div>
-      </div>
-
-      <h2 id="what-youll-need">What you'll need</h2>
-      <ul>
-        <li>A PagerDuty account with permission to create API keys and webhook subscriptions.</li>
-        <li>Your Landfall organization's slug: it appears in your Landfall URL, e.g. <span className="mono">/o/acme/…</span>.</li>
-        <li>An admin on your Landfall organization.</li>
-      </ul>
-      <p>
-        Both live under PagerDuty's <span className="mono">Integrations</span> menu, in the{' '}
-        <strong>Developer Tools</strong> column.
-      </p>
-      <figure>
-        <div className="browser-frame">
-          <div className="browser-chrome">
-            <div className="dot3" />
-            <div className="dot3" />
-            <div className="dot3" />
-            <div className="url">yourcompany.pagerduty.com</div>
-          </div>
-          <img
-            src="/images/pagerduty/integrations-menu.jpg"
-            alt="PagerDuty's Integrations menu open, showing a Developer Tools column containing App Registration, API Access Keys, API Documentation and Generic Webhooks (v3)."
-          />
-        </div>
-        <figcaption>
-          You need two entries here: <strong>API Access Keys</strong> for the on-call half, and{' '}
-          <strong>Generic Webhooks (v3)</strong> for the trigger half.
-        </figcaption>
-      </figure>
-
-      {/* ---------------------------------------------------------------- */}
-      <h2 id="oncall">1. On-call: who is on shift</h2>
-      <p className="lead">
-        Landfall calls exactly one PagerDuty endpoint for this: <span className="mono">GET /oncalls</span>.
-        It never creates, modifies, or resolves anything in PagerDuty. Give it a token scoped to
-        match.
-      </p>
-
-      <ol className="steps">
-        <li>
-          <h3>Integrations → API Access Keys → Create New API Key</h3>
-          <p>
-            Name it something you'll recognise later, e.g.{' '}
-            <span className="mono">landfall-oncall-read</span>, and{' '}
-            <strong>tick "Read-only API Key"</strong>. Landfall only reads, so a read/write key
-            grants more than it will ever use.
-          </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">yourcompany.pagerduty.com/api_keys</div>
-              </div>
-              <img
-                src="/images/pagerduty/create-api-key-readonly.jpg"
-                alt="PagerDuty's Create API Key dialog with a description entered and the Read-only API Key checkbox ticked."
-              />
-            </div>
-            <figcaption>Read-only is the correct choice here, not a precaution.</figcaption>
-          </figure>
-        </li>
-        <li>
-          <h3>Copy the key: it is shown once</h3>
-          <p>
-            PagerDuty displays the value a single time. If you lose it, delete the key and create
-            another; there is no way to reveal it again.
-          </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">yourcompany.pagerduty.com/api_keys</div>
-              </div>
-              <img
-                src="/images/pagerduty/api-keys-list.jpg"
-                alt="PagerDuty's API Access Keys list, showing each key's id, masked value, description, API version and access level."
-              />
-            </div>
-          </figure>
-        </li>
-        <li>
-          <h3>Paste it into Landfall</h3>
-          <p>
-            <span className="mono">Settings → Integrations → PagerDuty</span>, into{' '}
-            <strong>REST API token</strong>. Save, and Landfall verifies it against PagerDuty's{' '}
-            <span className="mono">/abilities</span> endpoint before storing anything: a token
-            that cannot authenticate is refused rather than saved.
-          </p>
-        </li>
-        <li>
-          <h3>Optional: set a default escalation policy for schedule &amp; handoff context</h3>
-          <p>
-            Landfall's war room can show <strong>who is on call now, who is next, and a
-            heads-up before a shift changes mid-incident</strong>, but only once it knows
-            which escalation policy to read (the platform has no automatic way to map an
-            incident to a PagerDuty service). In the same{' '}
-            <span className="mono">Settings → Integrations → PagerDuty</span> form, paste one or
-            more escalation policy ids into <strong>Default escalation policy IDs</strong>{' '}
-            (comma-separated for more than one). You'll find a policy's id in its own PagerDuty
-            URL: <span className="mono">app.pagerduty.com/escalation_policies/&lt;id&gt;</span>.
-            Leaving this unset simply means the on-call/handoff section of the room stays absent,
-            the same as before this setting existed.
-          </p>
-        </li>
-      </ol>
-
-      <div className="callout warn">
-        <span className="callout-label">Reading on-call is not paging anyone</span>
-        <p style={{ margin: 0 }}>
-          Connecting the token lets Landfall <em>resolve</em> the current roster and{' '}
-          <em>draft</em> a page. It does not send anything. Real outbound paging is off by
-          default: the shipped adapter is a dry run that records what it would have sent, and
-          turning it on is a separate, admin-only, per-organization decision. Every page is also
-          approval-gated: an agent drafts, a human approves, and only then does it send.
+    <div className="content-row">
+      <div className="content-narrow">
+        <div className="eyebrow">Integrations · Paging &amp; on-call</div>
+        <h1>Connecting PagerDuty to Landfall</h1>
+        <p className="lead">
+          PagerDuty tells Landfall who is on call, so the war room knows who to involve. Each
+          direction below is set up on its own:
         </p>
-      </div>
+        <ul>
+          <li>
+            <strong>As a source</strong>: Landfall reads who is on call and, once you name an
+            escalation policy, who is next and when the shift changes. Takes a read-only REST API
+            token.
+          </li>
+          <li>
+            <strong>As a trigger</strong>: a PagerDuty incident opens a Landfall war room. Takes a
+            Webhooks v3 subscription and its signing secret; see{' '}
+            <a href="/triggering/pagerduty">Opening a war room from a PagerDuty incident</a>.
+          </li>
+          <li>
+            <strong>Writes (optional)</strong>: acknowledge or resolve from the room, each approved
+            by a person. Reuses the REST API token, which then needs Read &amp; Write access.
+          </li>
+        </ul>
 
-      {/* ---------------------------------------------------------------- */}
-      <h2 id="trigger">2. Trigger: PagerDuty opens a war room</h2>
-      <p className="lead">
-        A PagerDuty <strong>webhook v3 subscription</strong> posts to Landfall, and every delivery
-        is verified against a signing secret PagerDuty issues when you create the subscription.
-      </p>
-
-      <ol className="steps">
-        <li>
-          <h3>Integrations → Generic Webhooks (v3) → New Webhook</h3>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">yourcompany.pagerduty.com/integrations/webhooks</div>
-              </div>
-              <img
-                src="/images/pagerduty/webhooks-empty.jpg"
-                alt="PagerDuty's Your Webhooks page with no subscriptions yet and a New Webhook button."
-              />
-            </div>
-          </figure>
-        </li>
-        <li>
-          <h3>Fill in the subscription</h3>
-          <div className="table-wrap">
-            <table>
-              <tbody>
-                <tr>
-                  <th>Webhook URL</th>
-                  <td className="mono">{API_URL}/triggers/pagerduty/&lt;your-org-slug&gt;</td>
-                </tr>
-                <tr>
-                  <th>Scope type</th>
-                  <td>
-                    <strong>Account</strong> for every service, or <strong>Service</strong> to
-                    limit it to one.
-                  </td>
-                </tr>
-                <tr>
-                  <th>Event subscription</th>
-                  <td className="mono">
-                    incident.triggered · incident.escalated · incident.resolved
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+        <div className="flow">
+          <div className="flow-node accent">
+            <div className="fl">PagerDuty</div>
+            <div className="fn">REST API token</div>
           </div>
-          <p>
-            Deselect everything else. Landfall understands exactly those three and answers{' '}
-            <span className="mono">200</span> to the rest, so subscribing to all of them costs you
-            delivery volume and buys nothing.
-          </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">yourcompany.pagerduty.com/integrations/webhooks/add</div>
-              </div>
-              <img
-                src="/images/pagerduty/new-webhook-form.jpg"
-                alt="PagerDuty's New Webhook form with the Landfall trigger URL, Account scope type and a description filled in."
-              />
-            </div>
-          </figure>
-          <div className="callout warn">
-            <span className="callout-label">The slug in the URL is not a credential</span>
-            <p style={{ margin: 0 }}>
-              It selects which organization's signing secret the delivery is checked against, and
-              nothing more. An unknown slug and a valid slug with a bad signature return the{' '}
-              <em>identical</em> refusal, so the endpoint cannot be used to discover which
-              organizations exist.
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">Landfall</div>
+            <div className="fn">Integrations · Paging &amp; on-call</div>
+          </div>
+          <div className="flow-arrow">→</div>
+          <div className="flow-node">
+            <div className="fl">War room</div>
+            <div className="fn">On-call card</div>
+          </div>
+        </div>
+
+        <h2 id="what-youll-need">What you'll need</h2>
+        <ul>
+          <li>A PagerDuty account that can create API keys.</li>
+          <li>An admin on your Landfall organization.</li>
+          <li>
+            Nothing to open on your network: Landfall calls{' '}
+            <span className="mono">api.pagerduty.com</span> from its own servers.
+          </li>
+        </ul>
+
+        <h2 id="oncall">1. Create a read-only API key in PagerDuty</h2>
+        <ol className="steps">
+          <li>
+            <h3>Integrations → API Access Keys</h3>
+            <p>
+              Open PagerDuty's <strong>Integrations</strong> menu. API Access Keys is in the{' '}
+              <strong>Developer Tools</strong> column.
             </p>
-          </div>
-        </li>
-        <li>
-          <h3>Copy the signing secret: also shown once</h3>
-          <p>
-            On save, PagerDuty shows a signing secret. Paste it into{' '}
-            <span className="mono">Settings → Integrations → PagerDuty → Webhook v3 signing
-            secret</span> in Landfall.
-          </p>
-          <p>
-            Until that secret is stored, every delivery for your organization is refused. That is
-            deliberate: it is what turns the endpoint on, so there is no separate switch that
-            could be on while the secret is missing.
-          </p>
-        </li>
-        <li>
-          <h3>Test it with a real incident</h3>
-          <p>
-            In PagerDuty, <span className="mono">New Incident</span> against any service the
-            subscription covers. A Landfall war room should open within seconds.
-          </p>
-          <figure>
-            <div className="browser-frame">
-              <div className="browser-chrome">
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="dot3" />
-                <div className="url">yourcompany.pagerduty.com/incidents/create</div>
+            <figure>
+              <div className="browser-frame">
+                <div className="browser-chrome">
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="url">yourcompany.pagerduty.com · Incidents</div>
+                </div>
+                <img
+                  src="/images/pagerduty/integrations-menu.jpg"
+                  alt="PagerDuty's Incidents on All Teams page with the Integrations menu open, showing Extensions, Service Integrations and Workflow Integrations, and a Developer Tools column with App Registration, API Access Keys, API Documentation and Generic Webhooks (v3)."
+                  loading="lazy"
+                />
               </div>
-              <img
-                src="/images/pagerduty/create-incident.jpg"
-                alt="PagerDuty's Create New Incident form with a title, impacted service and description filled in."
-              />
-            </div>
-          </figure>
-        </li>
-      </ol>
+              <figcaption>
+                The Integrations menu in PagerDuty. You need <strong>API Access Keys</strong> here;{' '}
+                <strong>Generic Webhooks (v3)</strong> is for the trigger. The account avatar is
+                blurred.
+              </figcaption>
+            </figure>
+          </li>
+          <li>
+            <h3>Create New API Key → Read-only API Key</h3>
+            <p>
+              Name it something you will recognize, for example{' '}
+              <span className="mono">landfall-oncall-read</span>, and tick{' '}
+              <strong>Read-only API Key</strong>. Landfall only reads with this key unless you turn
+              on writes in section 3.
+            </p>
+            <figure>
+              <div className="browser-frame">
+                <div className="browser-chrome">
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="url">yourcompany.pagerduty.com · API Access Keys</div>
+                </div>
+                <img
+                  src="/images/pagerduty/create-api-key-readonly.jpg"
+                  alt="PagerDuty's Create API Key dialog over the empty API Access Keys page, with the description landfall-oncall-read, the Read-only API Key checkbox, and Close and Create Key buttons."
+                  loading="lazy"
+                />
+              </div>
+              <figcaption>
+                The Create API Key dialog with the description{' '}
+                <span className="mono">landfall-oncall-read</span> and the Read-only API Key
+                checkbox. No key exists yet at this point. The account avatar is blurred.
+              </figcaption>
+            </figure>
+          </li>
+          <li>
+            <h3>Create Key, then copy the key</h3>
+            <p>
+              PagerDuty shows the value once. If you lose it, delete the key and create another.
+            </p>
+          </li>
+        </ol>
 
-      <h3 id="events">What each event does</h3>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>PagerDuty event</th>
-              <th>In Landfall</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td className="mono">incident.triggered</td>
-              <td>
-                Opens a war room, or, if that PagerDuty incident already has one, attaches to it
-                rather than opening a second.
-              </td>
-            </tr>
-            <tr>
-              <td className="mono">incident.escalated</td>
-              <td>
-                Appends <span className="mono">pagerduty.escalated</span> to the existing
-                timeline.
-              </td>
-            </tr>
-            <tr>
-              <td className="mono">incident.resolved</td>
-              <td>
-                Appends <span className="mono">pagerduty.resolved</span>. It does{' '}
-                <strong>not</strong> close the war room.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <h2 id="connect">2. Add it to Landfall</h2>
+        <ol className="steps">
+          <li>
+            <h3>Integrations → Paging &amp; on-call → PagerDuty</h3>
+            <p>
+              Open <strong>Integrations</strong> in the left menu and pick the PagerDuty tile under
+              Paging &amp; on-call. Paste the key into <strong>REST API token</strong>. You can
+              leave <strong>Write-back requester email</strong> empty; the address writes use is
+              set in section 3.
+            </p>
+            <figure>
+              <div className="browser-frame">
+                <div className="browser-chrome">
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="dot3" />
+                  <div className="url">app.landfalls.ai · Integrations · PagerDuty</div>
+                </div>
+                <img
+                  src="/images/pagerduty/connect-panel.jpg"
+                  alt="Landfall's PagerDuty panel, Not configured, with the REST API token and Webhook v3 signing secret masked, PABC123 in Default escalation policy IDs, the other fields empty, the scope chips paging and oncall-read, and Test connection and Save integration buttons."
+                  loading="lazy"
+                />
+              </div>
+              <figcaption>
+                The PagerDuty panel before saving, with both secret fields filled and PABC123 as
+                the default escalation policy. The Webhook v3 signing secret is for the trigger and
+                can stay empty if you only want on-call. The secrets in this picture are masked.
+              </figcaption>
+            </figure>
+          </li>
+          <li>
+            <h3>Optional: Default escalation policy IDs</h3>
+            <p>
+              The war room's On-call card shows who is on call now, who is next, and a heads-up
+              before a shift changes mid-incident. It needs to know which escalation policy to read,
+              because Landfall cannot work that out from the incident. Paste one or more policy IDs,
+              separated by commas. A policy's ID is in its PagerDuty URL:{' '}
+              <span className="mono">app.pagerduty.com/escalation_policies/&lt;id&gt;</span>. Leave
+              it empty and the room shows no On-call card.
+            </p>
+          </li>
+          <li>
+            <h3 id="category-routing">Optional: Category-specific escalation policies</h3>
+            <p>
+              If your incidents are classified (<span className="mono">security</span>,{' '}
+              <span className="mono">infra</span> or <span className="mono">app</span>), you can
+              send one category's escalation to a different escalation policy than the default
+              above. For example, a security-classified incident can go to the security team's own
+              on-call chain once its first page goes unanswered. Enter it as category=policyId pairs
+              separated by commas, for example{' '}
+              <span className="mono">security=PABC123,infra=PXYZ789</span>. Save checks each
+              policy ID against PagerDuty and refuses one PagerDuty does not find.
+            </p>
+            <p>
+              A category with no entry here keeps using the default escalation policy above. That
+              includes every incident at an organization that never sets this field. It only
+              affects escalation levels reached after the incident's <em>first</em> page goes
+              unanswered; the roster Landfall pages when an incident opens does not change with
+              category. A person has to confirm the category before it routes (an unreviewed
+              auto-suggested classification does not). Confirming or changing it mid-incident takes
+              effect at the next unanswered escalation.
+            </p>
+          </li>
+          <li>
+            <h3>Test connection</h3>
+            <p>
+              Landfall calls PagerDuty's <span className="mono">GET /abilities</span> with the
+              token. A working token shows <strong>✓ connected</strong> and the line{' '}
+              <span className="mono">connected to PagerDuty</span>.
+            </p>
+          </li>
+          <li>
+            <h3>Save integration</h3>
+            <p>
+              Save stores the token in Landfall's secret store and the tile reads{' '}
+              <strong>Configured</strong>. Save does not check the token itself, so test first.
+              Each save replaces every field on the connection, so fill in every field you use each
+              time, including the signing secret if you set up the trigger.
+            </p>
+          </li>
+        </ol>
 
-      <div className="callout warn">
-        <span className="callout-label">Resolving in PagerDuty does not resolve in Landfall</span>
-        <p style={{ margin: 0 }}>
-          PagerDuty resolving its own incident is a fact about PagerDuty, not a decision about
-          yours. Landfall records it on the timeline and leaves the room open; a human still
-          closes it, after the investigation and postmortem are actually done. If closing the page
-          also closed the room, the record would end at the moment the alarm stopped rather than
-          the moment you understood it.
+        <div className="callout warn">
+          <span className="callout-label">Test connection failed?</span>
+          <ul style={{ margin: 0 }}>
+            <li>
+              <span className="mono">PagerDuty HTTP &lt;status&gt;</span>: PagerDuty refused the
+              token. Check you copied the whole key and that it still exists under API Access Keys.
+            </li>
+            <li>
+              <span className="mono">apiToken required</span>: the REST API token field was empty.
+            </li>
+            <li>Any other line is the network error Landfall saw reaching PagerDuty.</li>
+          </ul>
+        </div>
+
+        <h2 id="enabling-writes">3. Optional: acknowledge or resolve from the room</h2>
+        <p>
+          By default this connection is read-only: on-call reads, schedules and inbound trigger
+          ingestion. An admin can let a room member acknowledge or resolve the linked PagerDuty
+          incident without leaving Landfall. The Integrations page has no switch for this yet, so
+          an admin turns it on with one API call:
+        </p>
+        <CodeBlock title="Terminal">
+          {`SESSION=$(curl -s -X POST ${API_URL}/auth/login \\
+  -H "Content-Type: application/json" \\
+  -d '{"email":"<you>","password":"<your password>","orgSlug":"<your-org-slug>"}' \\
+  | jq -r .accessToken)
+
+curl -X POST ${API_URL}/o/<your-org-slug>/integrations/pagerduty/write-enable \\
+  -H "Authorization: Bearer $SESSION" \\
+  -H "Content-Type: application/json" \\
+  -d '{"enabled": true, "writeAsEmail": "oncall@example.com"}'`}
+        </CodeBlock>
+        <ol>
+          <li>
+            <span className="mono">writeAsEmail</span> is the PagerDuty account Landfall writes as,
+            sent as the requester on every write. This must be a real user in your PagerDuty
+            account. Landfall resolves it to a user id at this step and refuses to enable writes if
+            there is no match.
+          </li>
+          <li>
+            You do not re-enter a credential. The REST API token above is reused, and it must have{' '}
+            <strong>Read &amp; Write</strong> access for a write to succeed. Landfall does not
+            check the token's scope up front; if it is read-only, the first write fails and is
+            recorded as failed.
+          </li>
+          <li>
+            Writes need exactly one PagerDuty connection on the organization. To turn them off,
+            send the same call with <span className="mono">{'{"enabled": false}'}</span>.
+          </li>
+        </ol>
+        <div className="callout">
+          <span className="callout-label">Every write is a person's decision, in the room</span>
+          <p style={{ margin: 0 }}>
+            Turning this on automates nothing. In a room a PagerDuty incident opened, a responder
+            clicks <strong>Acknowledge in PagerDuty</strong> or <strong>Resolve in PagerDuty</strong>.
+            Landfall drafts the write, and a person approves and sends it from the incident's Comms
+            tab before it reaches PagerDuty, the same draft, approve and send gate every outbound
+            message goes through. Landfall also drafts a note for the PagerDuty incident linking
+            back to the room, and drafts no more once one has been sent. It recognizes its own
+            writes on PagerDuty's webhook so nothing loops back as a duplicate. Creating a new
+            PagerDuty incident from the room is not offered.
+          </p>
+        </div>
+
+        <h2 id="result">What it looks like</h2>
+        <p>
+          With a default escalation policy set, the war room shows an <strong>On-call</strong>{' '}
+          card with who is on call <em>now</em> and who is <em>next</em>. When a shift changes
+          within the next 30 minutes, the card adds a line such as <span className="mono">&lt;outgoing&gt; hands off to &lt;incoming&gt; in
+          12 min</span>. With writes on, a room a PagerDuty incident opened also shows the
+          Acknowledge and Resolve buttons.
+        </p>
+        <div className="callout warn">
+          <span className="callout-label">Reading on-call is not paging anyone</span>
+          <p style={{ margin: 0 }}>
+            The token lets Landfall find the current roster and <em>draft</em> a page. Real
+            outbound paging is off by default and records what it would have sent. An admin turns
+            it on per organization with{' '}
+            <span className="mono">PUT /o/&lt;your-org-slug&gt;/oncall/egress</span> and the body{' '}
+            <span className="mono">{'{"enabled": true}'}</span>; there is no screen for it yet. It
+            takes effect only while a chat integration (Slack, Microsoft Teams, Telegram or Buzz)
+            is connected. A page goes to the responder's Slack handle. When Slack cannot reach them
+            (no Slack workspace is connected, or they are not in it) but a known email address is on
+            file, from PagerDuty or the fallback-responder list, Landfall pages them by real email
+            instead. So turning real paging on also turns on paging email; there is no separate
+            opt-in. Each page is drafted and needs a person's approval, and later escalation levels
+            send under a standing approval a person gave.
+          </p>
+        </div>
+
+        <h2 id="what-beacon-reads">What Beacon can read</h2>
+        <p>
+          Nothing through the signal catalog. PagerDuty has no operations in{' '}
+          <span className="mono">get_signal_catalog</span> or{' '}
+          <span className="mono">query_signals</span>, so Beacon and every joined agent cannot query
+          it. The on-call roster reaches people through the room's On-call card and the manager
+          brief (see <a href="/integrations/manager-connector">Manager connector</a>). The
+          Agent-readable column in{' '}
+          <a href="/architecture/integrations">Integrations architecture</a> lists the sources
+          agents can query.
+        </p>
+
+        <h2 id="trigger">Opening incidents from PagerDuty</h2>
+        <p>
+          A PagerDuty Webhooks v3 subscription opens a Landfall war room when a PagerDuty incident
+          triggers, and records its escalations and resolution on that room. Its signing secret is
+          saved on this same PagerDuty connection. Setup:{' '}
+          <a href="/triggering/pagerduty">Opening a war room from a PagerDuty incident</a>.
+        </p>
+
+        <h2 id="troubleshooting">Troubleshooting</h2>
+        <div className="callout warn">
+          <span className="callout-label">Connected, but the room shows no On-call card?</span>
+          <p style={{ margin: 0 }}>
+            The card needs Default escalation policy IDs, and PagerDuty must return someone on
+            call or next for that policy. Check the policy ID and that the policy has someone on
+            call. When PagerDuty returns nobody, the card does not appear.
+          </p>
+        </div>
+        <div className="callout warn">
+          <span className="callout-label">Connected, but Beacon finds nothing?</span>
+          <p style={{ margin: 0 }}>
+            Expected. PagerDuty is not in the signal catalog, so Beacon has nothing to query there.
+          </p>
+        </div>
+        <div className="callout warn">
+          <span className="callout-label">Writes on, but no Acknowledge button?</span>
+          <p style={{ margin: 0 }}>
+            The buttons appear only in a room a PagerDuty incident opened through the trigger, and
+            only while writes are on.
+          </p>
+        </div>
+
+        <h2 id="reference">Reference</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Field</th>
+                <th>Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>REST API token</td>
+                <td>Required. A PagerDuty API key, read-only unless you enable writes.</td>
+              </tr>
+              <tr>
+                <td>Webhook v3 signing secret</td>
+                <td>
+                  Optional. The secret PagerDuty shows when you create the webhook subscription;
+                  used only by the trigger.
+                </td>
+              </tr>
+              <tr>
+                <td>Default escalation policy IDs (comma-separated)</td>
+                <td>Optional. The policies the On-call card and the manager brief read.</td>
+              </tr>
+              <tr>
+                <td>Category-specific escalation policies</td>
+                <td>Optional. category=policyId pairs, checked against PagerDuty on save.</td>
+              </tr>
+              <tr>
+                <td>Write-back requester email</td>
+                <td>
+                  Optional, and not read by writes. Writes use the address given to the
+                  write-enable call in section 3, sent as the requester on every acknowledge,
+                  resolve or note.
+                </td>
+              </tr>
+              <tr>
+                <td>Scopes</td>
+                <td className="mono">paging · oncall-read</td>
+              </tr>
+              <tr>
+                <td>Read operations</td>
+                <td className="mono">
+                  GET /abilities (Test connection) · GET /oncalls · GET /schedules/&#123;id&#125; ·
+                  GET /escalation_policies/&#123;id&#125; · GET /users (only when enabling writes)
+                </td>
+              </tr>
+              <tr>
+                <td>Access</td>
+                <td>
+                  Reads by default, writes only after an admin enables them:{' '}
+                  <span className="mono">PUT /incidents/&#123;id&#125;</span> (acknowledge or
+                  resolve) and <span className="mono">POST /incidents/&#123;id&#125;/notes</span>,
+                  each after a person approves it.
+                </td>
+              </tr>
+              <tr>
+                <td>Where the secrets are stored</td>
+                <td>
+                  Landfall's secret store (AWS Secrets Manager on the hosted service), per
+                  organization. Secret values are never displayed back.
+                </td>
+              </tr>
+              <tr>
+                <td>Revoke</td>
+                <td>
+                  Delete the API key under API Access Keys in PagerDuty, and the webhook
+                  subscription if you set up the trigger. To remove the connection
+                  from Landfall, an admin calls{' '}
+                  <span className="mono">
+                    DELETE /o/&lt;your-org-slug&gt;/integrations/pagerduty/connections/default
+                  </span>
+                  ; there is no button for it yet.
+                </td>
+              </tr>
+              <tr>
+                <td>Trigger endpoint</td>
+                <td className="mono">{API_URL}/triggers/pagerduty/&lt;your-org-slug&gt;</td>
+              </tr>
+              <tr>
+                <td>Events handled</td>
+                <td className="mono">incident.triggered · incident.escalated · incident.resolved</td>
+              </tr>
+              <tr>
+                <td>Real paging</td>
+                <td>
+                  Off by default.{' '}
+                  <span className="mono">PUT /o/&lt;your-org-slug&gt;/oncall/egress</span>, admin
+                  only, no screen yet. Needs a connected chat integration to take effect.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          See <a href="/architecture/integrations">Integrations architecture</a> for how every
+          integration shares this connector shape.
         </p>
       </div>
-
-      <h2 id="troubleshooting">Troubleshooting</h2>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Symptom</th>
-              <th>Cause</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>No war room appears</td>
-              <td>
-                Check the subscription is <strong>active</strong> and that the signing secret is
-                saved in Landfall. PagerDuty retries failures with backoff and eventually disables
-                a subscription that keeps failing.
-              </td>
-            </tr>
-            <tr>
-              <td>Deliveries refused</td>
-              <td>
-                The secret in Landfall doesn't match the subscription's. Secrets are issued per
-                subscription; recreating the webhook issues a new one.
-              </td>
-            </tr>
-            <tr>
-              <td>Wrong organization</td>
-              <td>The slug in the webhook URL doesn't match your Landfall organization.</td>
-            </tr>
-            <tr>
-              <td>On-call shows nobody</td>
-              <td>
-                Landfall reports an empty roster honestly rather than inventing a responder. Check
-                the escalation policy actually has someone on call right now.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <h2 id="security">What Landfall does with the connection</h2>
-      <ul>
-        <li>
-          <strong>Reads only.</strong> The on-call token is used for{' '}
-          <span className="mono">GET /oncalls</span>. Nothing in Landfall writes to PagerDuty.
-        </li>
-        <li>
-          <strong>Every delivery is verified.</strong> Inbound webhooks are checked against the
-          signing secret before anything is created, and an unverified delivery is refused
-          identically to an unknown one.
-        </li>
-        <li>
-          <strong>Per organization.</strong> Both credentials belong to your Landfall organization
-          alone and are resolved per request.
-        </li>
-        <li>
-          <strong>Revocable from your side.</strong> Delete the API key or the webhook
-          subscription in PagerDuty and access ends immediately.
-        </li>
-      </ul>
+      <OnThisPage />
     </div>
   );
 }

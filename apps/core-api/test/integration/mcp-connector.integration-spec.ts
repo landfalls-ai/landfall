@@ -23,6 +23,17 @@
 // and post the consent decision.
 process.env.MCP_GATEWAY_ENABLED = 'true';
 process.env.MCP_TOKEN_SECRET = 'integration-test-MCP-secret-distinct-from-session';
+// Story #205 / spec 071 (epic #187): the product-level admission-gate kill
+// switch, on for the whole file. Safe for every pre-existing test here — an
+// org with no `admissionPolicy` row still resolves to gate mode 'off'
+// (`resolveGateMode`), so `effectiveGate()` returns byte-identically to
+// today regardless of this flag, until this file's own new describe block
+// (below) sets an org's PER-TENANT mode explicitly. Must be set here, before
+// `startStack()` (further down) boots the one Nest app this whole file
+// shares — `AppConfigModule` snapshots the environment at import time, so
+// setting it inside a later `beforeAll` would be too late (same reasoning
+// as `PUBLIC_BASE_URL` below).
+process.env.ADMISSION_GATE_ENABLED = 'true';
 // Point the first-run demo sandbox at a dead address (feature 081). The demo
 // seed is best-effort at org creation: in CI it aborts (no LocalStack) and on
 // a dev machine running `pnpm dev:up` it SUCCEEDS against the local LocalStack
@@ -63,6 +74,9 @@ async function drainThrottle(app: INestApplication): Promise<void> {
   const storage = app.get<RedisThrottlerStorage>(ThrottlerStorage as never, { strict: false });
   await storage.clearNamespace();
 }
+
+import { appRoleClient, assertDefaultDeny, provisionRlsAndAppRole } from './rls-role';
+import { findGrantOfUser, listLiveGrantsOfUser } from '../../src/mcp-gateway/assistant-grants';
 
 jest.setTimeout(240_000);
 
@@ -342,6 +356,18 @@ function toolBody(result: unknown): Record<string, unknown> {
   return JSON.parse(content[0].text) as Record<string, unknown>;
 }
 
+/**
+ * The SDK client's two prompt calls. The repo's ambient typing of the client
+ * (`libs/signals/src/plugins/mcp/mcp-sdk.d.ts`) describes only what the
+ * signals plugin uses, so the two methods this suite needs are named here.
+ */
+function promptsOf(client: Client): {
+  listPrompts(): Promise<{ prompts: Array<{ name: string; description?: string }> }>;
+  getPrompt(args: { name: string }): Promise<{ messages: Array<{ role: string; content: { type: string; text?: string } }> }>;
+} {
+  return client as unknown as ReturnType<typeof promptsOf>;
+}
+
 describe('hosted manager connector (feature 042) — end to end', () => {
   let stack: IntegrationStack;
   let server: Server;
@@ -540,10 +566,15 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(connected.provider.tokensValue?.access_token).not.toBe(sessionA);
     });
 
-    it('advertises exactly the thirteen reads (054 added get_org_history; 081 adds closed history + the two memory reads; 20260906-204144-data-source-sdk adds the two signal tools), and NO capability that changes state (SC-007)', async () => {
+    it('advertises exactly the seventeen reads (054 added get_org_history; 081 adds closed history + the two memory reads; 20260906-204144-data-source-sdk adds the two signal tools; 20261002-second-brain-vault adds the four second brain reads), and NO capability that changes state (SC-007)', async () => {
       const { tools } = await client.listTools();
+      expect(tools).toHaveLength(17);
       expect(tools.map((t) => t.name).sort()).toEqual(
         [
+          'brain_index', // 20261002-second-brain-vault: organization-wide grants only
+          'brain_read', // 20261002-second-brain-vault: organization-wide grants only
+          'brain_recent_changes', // 20261002-second-brain-vault: organization-wide grants only
+          'brain_search', // 20261002-second-brain-vault: organization-wide grants only
           'describe_widget_types', // 20260904-130050: the static widget catalog
           'get_incident_status',
           'get_investigation_summary',
@@ -803,6 +834,44 @@ describe('hosted manager connector (feature 042) — end to end', () => {
         .set('Accept', 'application/json, text/event-stream')
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
         .expect(401);
+    });
+
+    // ⚠️ THE TEST ABOVE PASSES ON A DATABASE WHERE THE ROUTE DOES NOT WORK.
+    // This suite reads as a superuser, which row level security does not bind.
+    // Production reads as `landfall_app`, and `mcp_grants` is FORCE ROW LEVEL
+    // SECURITY: the list route's bare read matched zero rows there, so a
+    // connected assistant could be neither seen nor revoked from Landfall
+    // (found on 2026-10-02 by connecting a real client to production and then
+    // looking for it). This case reads through the same functions the route
+    // uses, on a `landfall_app` connection with the committed policies applied.
+    it('lists and finds a grant on a connection that row level security binds', async () => {
+      await connectClient(baseUrl, slugA, sessionA);
+      const sub = (jwt: string): string => (JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8')) as { sub: string }).sub;
+      const userA = sub(sessionA);
+      const userB = sub(sessionB);
+
+      await provisionRlsAndAppRole(stack.prisma, ['mcp_grants', 'incidents']);
+      const appRole = appRoleClient(process.env.DATABASE_URL as string);
+      try {
+        await assertDefaultDeny(appRole);
+        // The read the route used to make: nothing, and no error either.
+        expect(await appRole.mcpGrant.findMany({ where: { userId: userA, revokedAt: null } })).toHaveLength(0);
+
+        const listed = await listLiveGrantsOfUser(appRole, userA);
+        expect(listed.length).toBeGreaterThan(0);
+        expect(listed.every((g) => g.organizationName === 'Acme')).toBe(true);
+        expect(listed[0].clientName).toBe('Landfall integration client');
+
+        const found = await findGrantOfUser(appRole, userA, listed[0].id);
+        expect(found).toEqual({ id: listed[0].id, tenantId: listed[0].tenantId, clientId: listed[0].clientId });
+
+        // A grant id is not authorization: another person can neither list nor find it.
+        expect(await findGrantOfUser(appRole, userB, listed[0].id)).toBeNull();
+        expect((await listLiveGrantsOfUser(appRole, userB)).map((g) => g.id)).not.toContain(listed[0].id);
+        expect(await findGrantOfUser(appRole, userA, 'not-a-grant-id')).toBeNull();
+      } finally {
+        await appRole.$disconnect();
+      }
     });
   });
 
@@ -1067,8 +1136,104 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     });
 
+    // specs/20261002-second-brain-vault (contracts/vault.md section 4). The
+    // same reads are covered in-process, with a 500 lesson brain for the size
+    // limits, by `src/mcp-gateway/incident-reader.brain.spec.ts`.
+    it('reads the second brain by page path: index, search, read and recent changes, with no raw id (SC-003, SC-004)', async () => {
+      const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+      // The overview: the top-level pages, and each folder with its count and
+      // its first pages. One representation, bounded however large the brain.
+      const index = toolBody(await client.callTool({ name: 'brain_index', arguments: {} }));
+      const top = index.top as Array<{ path: string; kind: string }>;
+      expect(top.map((p) => p.path)).toEqual(expect.arrayContaining(['Start here.md', 'AGENTS.md', 'index.md']));
+      const folders = index.folders as Array<{ folder: string; count: number; more: number; pages: Array<{ path: string }> }>;
+      expect(folders.map((f) => f.folder)).toEqual(['lessons', 'resources', 'incidents', 'improvements', 'notes', 'views', 'maps', 'skills']);
+      const lessonFolder = folders.find((f) => f.folder === 'lessons')!;
+      expect(lessonFolder.count).toBeGreaterThanOrEqual(3);
+      expect(index).not.toHaveProperty('index');
+      expect(index).not.toHaveProperty('pages');
+      expect(JSON.stringify(index)).not.toMatch(uuid);
+
+      // One folder, a part at a time.
+      const listed = toolBody(await client.callTool({ name: 'brain_index', arguments: { folder: 'lessons' } }));
+      expect(listed.count).toBe(lessonFolder.count);
+      expect((listed.pages as Array<{ path: string }>).map((p) => p.path)).toEqual(
+        expect.arrayContaining([
+          'lessons/payments-api database failovers.md',
+          'lessons/CDN vendor config drift.md',
+          // A retired belief stays in the brain, marked.
+          'lessons/legacy queue backlog.md',
+        ]),
+      );
+      expect(listed.nextOffset).toBeNull();
+      const firstOnly = toolBody(await client.callTool({ name: 'brain_index', arguments: { folder: 'lessons', limit: 1 } }));
+      expect(firstOnly.pages as unknown[]).toHaveLength(1);
+      expect(firstOnly.nextOffset).toBe(1);
+      expect(JSON.stringify(listed)).not.toMatch(uuid);
+      const badFolder = await client.callTool({ name: 'brain_index', arguments: { folder: 'secrets' } });
+      expect((badFolder as { isError?: boolean }).isError).toBe(true);
+
+      const search = toolBody(await client.callTool({ name: 'brain_search', arguments: { query: 'failovers' } }));
+      const results = search.results as Array<{ path: string; snippet: string }>;
+      expect(results[0].path).toBe('lessons/payments-api database failovers.md');
+
+      const page = toolBody(
+        await client.callTool({ name: 'brain_read', arguments: { path: 'lessons/payments-api database failovers.md' } }),
+      );
+      expect(String(page.markdown)).toContain('type: lesson');
+      expect(String(page.markdown)).toContain('Two incidents traced to slow database failover on payments-api.');
+      expect(page).toMatchObject({ offset: 0, truncated: false, nextOffset: null, totalChars: String(page.markdown).length });
+      expect(JSON.stringify(page)).not.toMatch(uuid);
+
+      // A page read in parts: the part ends at a line end and names where the next one starts.
+      const part = toolBody(await client.callTool({ name: 'brain_read', arguments: { path: 'AGENTS.md', maxChars: 1000 } }));
+      expect(String(part.markdown).length).toBeLessThanOrEqual(1000);
+      expect(part.truncated).toBe(true);
+      expect(part.nextOffset).toBe(String(part.markdown).length);
+      const following = toolBody(await client.callTool({ name: 'brain_read', arguments: { path: 'AGENTS.md', maxChars: 1000, offset: part.nextOffset } }));
+      expect(following.offset).toBe(part.nextOffset);
+      expect(String(following.markdown).length).toBeGreaterThan(0);
+
+      const retired = toolBody(
+        await client.callTool({ name: 'brain_read', arguments: { path: 'lessons/legacy queue backlog.md' } }),
+      );
+      expect(String(retired.markdown)).toContain('maturity: retired');
+
+      const missing = await client.callTool({ name: 'brain_read', arguments: { path: 'lessons/No such page.md' } });
+      expect((missing as { isError?: boolean }).isError).not.toBe(true);
+      expect(toolBody(missing).found).toBe(false);
+      expect(Array.isArray(toolBody(missing).nearest)).toBe(true);
+
+      const changes = toolBody(await client.callTool({ name: 'brain_recent_changes', arguments: { limit: 5 } }));
+      expect((changes.changes as unknown[]).length).toBeGreaterThan(0);
+      expect((changes.changes as unknown[]).length).toBeLessThanOrEqual(5);
+    });
+
+    it("offers the second brain's skills as prompts to a client that supports prompts (FR-014)", async () => {
+      const { prompts } = await promptsOf(client).listPrompts();
+      expect(prompts.map((p) => p.name)).toEqual(['brain-query', 'brain-health', 'brain-review']);
+      const prompt = await promptsOf(client).getPrompt({ name: 'brain-query' });
+      const first = prompt.messages[0].content;
+      expect(first.type).toBe('text');
+      expect(first.text).toContain('brain_index');
+    });
+
     it('an incident-scoped grant is refused both memory reads and sees at most its incident in the closed list (FR-014)', async () => {
       const pinned = (await connectClient(baseUrl, slugC, sessionC, { incidentNumber: 2 })).client;
+      // specs/20261002-second-brain-vault: the brain spans every incident of the
+      // organization, so the four brain reads are refused the same way, and
+      // none of the brain's prompts is offered.
+      for (const [name, args] of [
+        ['brain_index', {}],
+        ['brain_search', { query: 'payments' }],
+        ['brain_read', { path: 'index.md' }],
+        ['brain_recent_changes', {}],
+      ] as const) {
+        const result = await pinned.callTool({ name, arguments: args });
+        expect((result as { isError?: boolean }).isError).toBe(true);
+        expect(toolBody(result).error).toBe('not permitted: this connection is scoped to one incident');
+      }
+      expect((await promptsOf(pinned).listPrompts()).prompts).toEqual([]);
       for (const name of ['query_org_memory', 'get_org_memory_summary'] as const) {
         const result = await pinned.callTool({
           name,
@@ -1297,6 +1462,198 @@ describe('hosted manager connector (feature 042) — end to end', () => {
         expect(res.body).toEqual({ error: 'unauthorized' });
         void label;
       }
+    });
+  });
+
+  // ---------------------------------------------------------------------
+  // Story #205 / spec 071 (epic #187) — the manager brief across all three
+  // admission-gate states (T003-T007; `specs/071-admission-gate-rollout/`).
+  // Everything here uses its OWN fresh incidents, never 'Acme 1' — this
+  // block runs last in file-declaration order (Jest executes describe/it in
+  // source order) and resets slugA's gate mode back to 'off' in its own
+  // afterAll, so nothing here can perturb any assertion elsewhere in this
+  // file regardless of where a future edit inserts a new describe block.
+  // ---------------------------------------------------------------------
+  describe('admission gate — the brief across all three gate states (story #205 / spec 071)', () => {
+    let client: Client;
+
+    /**
+     * T002: set slugA's admission-gate mode directly via the SAME
+     * `withTenant` Prisma-update `AdmissionPolicyController.patch()` itself
+     * performs (`admission-policy.controller.ts`) — not driven through that
+     * HTTP endpoint, which has its own dedicated coverage in
+     * `admission.integration-spec.ts` and is out of this spec's scope
+     * (FR-008): these tests are about `get_manager_brief`'s READ behavior.
+     *
+     * Deviation from research.md Decision 2, recorded per T001's own
+     * instruction to verify the assumption before relying on it: research.md
+     * pointed at `admission.integration-spec.ts` as prior art for this exact
+     * "direct `withTenant` update" pattern. Reading that file found it
+     * actually drives gate state through the HTTP endpoint end to end
+     * (`request(server).patch('/o/:slug/admission-policy')...`), not a
+     * direct Prisma update — so the real precedent this helper follows is
+     * `AdmissionPolicyController.patch()`'s own implementation, plus
+     * `diagnosis-queue-mode.integration-spec.ts`'s identical test-side
+     * `withTenant`/`resolveTenantIdBySlug` pattern for a different table.
+     */
+    async function setGateMode(mode: 'off' | 'shadow' | 'on'): Promise<void> {
+      const { PrismaService, withTenant, resolveTenantIdBySlug } = await import('@landfall/persistence');
+      const prisma = stack.app.get(PrismaService);
+      const tenantId = (await resolveTenantIdBySlug(prisma, slugA))!;
+      await withTenant(prisma, tenantId, (tx) =>
+        tx.organization.update({
+          where: { id: tenantId },
+          data: { admissionPolicy: { mode, enabled: mode === 'on', enabledAt: new Date().toISOString() } as never },
+        }),
+      );
+    }
+
+    async function openIncident(title: string): Promise<{ id: string; displayId: string }> {
+      const inc = (await request(server).post(`/o/${slugA}/incidents`).set(authA).expect(201)).body as {
+        id: string;
+        displayId: string;
+      };
+      // Feature 20260904-095747 (D7): the create already declared this incident
+      // at seq 0, so the title-setting declaration lands at the head.
+      const head = (
+        await request(server).get(`/o/${slugA}/incidents/${inc.id}/events`).set(authA).expect(200)
+      ).body as Array<{ seq: number }>;
+      await request(server)
+        .post(`/o/${slugA}/incidents/${inc.id}/events`)
+        .set(authA)
+        .send({
+          type: 'incident.opened',
+          expectedSeq: head.length ? Math.max(...head.map((e) => e.seq)) + 1 : 0,
+          payload: { title, status: 'open', severity: 'sev-2' },
+        })
+        .expect(201);
+      return inc;
+    }
+
+    /** An agent-authored, staged claim — never corroborated by this call alone.
+     * Returns the seq it landed on: since feature 20260904-095747 (D7) the
+     * incident is declared at seq 0 by its own create, so the claim's seq is
+     * read from the head rather than counted from the title event. */
+    async function stageAgentClaim(id: string, claimClass: string, statement: string): Promise<number> {
+      const head = (
+        await request(server).get(`/o/${slugA}/incidents/${id}/events`).set(authA).expect(200)
+      ).body as Array<{ seq: number }>;
+      const seq = head.length ? Math.max(...head.map((e) => e.seq)) + 1 : 0;
+      await request(server)
+        .post(`/o/${slugA}/incidents/${id}/events`)
+        .set(authA)
+        .send({
+          type: 'claim.staged',
+          expectedSeq: seq,
+          payload: {
+            claimClass,
+            statement,
+            provenance: [],
+            contradicts: [],
+            humanActorId: '',
+            agentInstanceId: 'diagnosis-agent',
+            displayName: 'Diagnosis Agent',
+            kind: 'agent',
+            at: new Date().toISOString(),
+          },
+        })
+        .expect(201);
+      return seq;
+    }
+
+    beforeAll(async () => {
+      await drainThrottle(stack.app);
+      client = (await connectClient(baseUrl, slugA, sessionA)).client;
+    });
+
+    afterAll(async () => {
+      // Leave slugA exactly as every other describe block in this file found
+      // it — the shipped default — regardless of where Jest happens to run
+      // this block relative to the others.
+      await setGateMode('off');
+    });
+
+    it('T003 — FR-001: shadow does not change the brief at all vs. off, for the same unadmitted claim', async () => {
+      const inc = await openIncident('Shadow-mode parity check');
+      // `correlation` on the `incident` kind (kinds.ts) needs one corroborator
+      // plus a human in the chain — staged and left uncorroborated here, so
+      // it can never cross regardless of gate mode.
+      await stageAgentClaim(inc.id, 'correlation', 'the 5xx spike tracks the origin rollback');
+
+      await setGateMode('off');
+      const offBrief = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
+      );
+
+      await setGateMode('shadow');
+      const shadowBrief = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
+      );
+
+      // `elapsed` advances with wall-clock time; everything the brief
+      // ASSERTS must not — the same `stable()` normalization this file's own
+      // SC-006 ('byte-identical across repeated calls') test already uses.
+      const stable = (b: Record<string, unknown>) => {
+        const { elapsed: _e, ...rest } = b;
+        return JSON.stringify(rest);
+      };
+      expect(stable(shadowBrief)).toBe(stable(offBrief));
+      expect(String(shadowBrief.confidenceNote)).toContain('has not enabled corroboration');
+      expect(shadowBrief.impact).toEqual({ unknown: true });
+    });
+
+    it('T004 — FR-002: gate on reflects a claim that has crossed its admission bar', async () => {
+      const inc = await openIncident('Admitted-claim brief check');
+      // The gate must already be 'on' BEFORE the claim is staged: FR-038's
+      // grandfathering auto-admits anything that PREDATES the moment a gate
+      // was switched on for this tenant (`admission-gate.service.ts`), which
+      // would otherwise admit this claim for free and prove nothing about
+      // real corroboration-based admission.
+      await setGateMode('on');
+      const seq = await stageAgentClaim(inc.id, 'correlation', 'the 5xx spike tracks the origin rollback');
+
+      // The owner corroborates through the real HTTP surface — the same
+      // admission path `admission.integration-spec.ts`'s US1 test uses.
+      await request(server)
+        .post(`/o/${slugA}/incidents/${inc.id}/claims/${seq}/position`)
+        .set(authA)
+        .send({ position: 'corroborate', reason: 'matches the deploy log' })
+        .expect(202);
+
+      const brief = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
+      );
+      expect(brief.impact).toMatchObject({ confidence: 'established', basis: 'admitted-claim' });
+      expect(String((brief.impact as { value?: string }).value)).toContain('5xx spike tracks the origin rollback');
+      expect(JSON.stringify(brief.workingTheories)).not.toContain('5xx spike tracks the origin rollback');
+    });
+
+    it('T005 — FR-002: gate on treats a staged, not-yet-admitted claim exactly like the off state (never partial, never guessed)', async () => {
+      const inc = await openIncident('Not-yet-admitted brief check');
+      // Same ordering note as T004: the gate must be 'on' before staging, or
+      // FR-038 grandfathering auto-admits the claim regardless of corroboration
+      // and this test would prove nothing (caught live: an earlier version of
+      // this test staged first and got `trigger: 'grandfathered'`, not the
+      // real not-yet-admitted outcome this scenario is meant to exercise).
+      await setGateMode('on');
+      // `causal` on the `incident` kind needs TWO corroborators plus both a
+      // human and a member in the chain (kinds.ts) — left at zero, it can
+      // never cross.
+      await stageAgentClaim(inc.id, 'causal', 'the CDN origin rollback caused the 5xx spike');
+
+      const brief = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: inc.displayId } }),
+      );
+
+      // Treated exactly as a never-staged assertion (spec.md US1 scenario
+      // 3): absent from impact, absent from established anything, present
+      // only as a working theory — never a partial or guessed value.
+      expect(brief.impact).toEqual({ unknown: true });
+      expect(JSON.stringify(brief)).not.toContain('"basis":"admitted-claim"');
+      const theories = brief.workingTheories as Array<{ statement: string; basis: string }>;
+      expect(
+        theories.some((t) => t.statement.includes('CDN origin rollback') && t.basis === 'agent-hypothesis'),
+      ).toBe(true);
     });
   });
 

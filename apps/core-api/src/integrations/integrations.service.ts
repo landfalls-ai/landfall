@@ -5,9 +5,13 @@
 // adapters call their real API in verify(), ONLY with the user's config — never
 // autonomously.
 import { effectiveRelayUrl } from '../buzz/relay-url';
+import { isAgentIntegrationId } from '@landfall/contracts';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
+  // specs/20261003-020000-k8s-cluster-agent: a cluster running the Landfall cluster agent.
+  KubernetesIntegrationAdapter,
+  MysqlIntegrationAdapter,
   describeResolution,
   healthFreshness,
   resolveConnection,
@@ -20,6 +24,9 @@ import {
   DatadogIntegrationAdapter,
   CoralogixIntegrationAdapter,
   SentryIntegrationAdapter,
+  // 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR — API Key + API Key ID
+  // + tenant API base URL (research.md Decision 1), not OAuth2 despite the epic title.
+  CortexXdrIntegrationAdapter,
   AzureIntegrationAdapter,
   GcpIntegrationAdapter,
   SlackIntegrationAdapter,
@@ -40,6 +47,15 @@ import {
   // LANDFALL_FAKE_SOURCE=1 (research R9).
   FakeSourceIntegrationAdapter,
   RemoteSourceIntegrationAdapter,
+  // specs/20260825-vendor-status-watch (senior design review S2): no credential (status feeds
+  // are public) — registered unconditionally, unlike the dev-gated fake source above.
+  VendorStatusIntegrationAdapter,
+  findUrlFields,
+  allowsPlainHttpToPrivate,
+  privateHttpEnabledFor,
+  ALLOW_PLAIN_HTTP_PRIVATE_KEY,
+  PLAIN_HTTP_PRIVATE_NOT_ENABLED,
+  type PrivateHttpDeploymentPolicy,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -60,19 +76,33 @@ import {
   type RelayPort,
 } from '@landfall/integrations';
 import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
+// specs/106-url-ssrf-boundary (epic #331): the address/scheme SSRF boundary check.
+import {
+  classifyAddress,
+  classifyHostname,
+  devExemptAddressPolicy,
+  devExemptHostnamePolicy,
+  guardedFetch,
+  resolveAndValidate,
+  SafeFetchError,
+  type AddressPolicy,
+} from '@landfall/net-policy';
+import { randomUUID } from 'node:crypto';
+import { EVENT_BUS, subjectForEvent, type DomainEvent, type EventBus } from '@landfall/events';
 import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
-import type { BuzzResolvedConfig } from '@landfall/comms';
+import type { BuzzResolvedConfig, PagerDutyWriteAccess, OpsgenieWriteAccess } from '@landfall/comms';
 import { InMemoryOnCallProvider } from '../oncall/in-memory-oncall-provider';
 import { PagerDutyOnCallProvider } from '../oncall/pagerduty-oncall-provider';
 import { resolveOnCallProvider, tenantOnCallProviderId } from '../oncall/resolve-oncall-provider';
 import { AppConfigService } from '@landfall/config';
 // 20260906-204144-data-source-sdk: the transport-aware verify probe for the remote source.
 import { probeRemoteSource } from '@landfall/signals';
-import { integrationStaleEmail } from '@landfall/email-templates';
+import { IntegrationStaleNotifier } from './integration-stale-notifier';
+import { AgentLivenessStore } from '../cluster-agents/agent-liveness';
 import { MailerService } from '../onboarding/mailer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CONFIG_STORE } from './config-store.token';
-import { DEFAULT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
+import { DEFAULT_CONNECTION_ID, AWS_ROLE_DRAFT_CONNECTION_ID, assertConnectionId, isRoomScopedConnectionId } from './secrets-backend.port';
 // 20260906-204144-data-source-sdk (US5, T066): per-organization install state from the
 // marketplace. A leaf module (no cycle back through this one); see its header.
 import { SourceInstallService } from '../marketplace/source-install.service';
@@ -99,6 +129,15 @@ export interface EgressStatus {
  * Not a registered provider, so it never appears in any listing/read API. */
 const EGRESS_FLAG_ID = 'oncall-egress';
 
+// 195-paging-sync: the paging write-enable flag (senior design review finding
+// M5) — see `getPagingWriteStatus`/`setPagingWriteEnabled` below.
+export type PagingProviderId = 'pagerduty' | 'opsgenie';
+
+export interface PagingWriteStatus {
+  pagerDuty: { configured: boolean; writeEnabled: boolean; writeAsEmail?: string };
+  opsgenie: { configured: boolean; writeEnabled: boolean };
+}
+
 /**
  * Feature 046 (FR-027): providers whose credentials are VERIFIED AGAINST THE
  * PROVIDER before the connection is persisted, so a credential that cannot
@@ -118,7 +157,23 @@ const EGRESS_FLAG_ID = 'oncall-egress';
 // /api/v1/status/buildinfo call, the same shape as coralogix's/sentry's own pre-save checks.
 // 20260906-204144-data-source-sdk (research R6): `remote-source` joins the set so a row is never
 // saved unverified, and because its verify is what CAPTURES the capabilities the row stores.
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github', 'prometheus', 'loki', 'grafana', 'remote-source']);
+const VERIFY_BEFORE_SAVE = new Set([
+  'aws',
+  'datadog',
+  'coralogix',
+  'sentry',
+  'azure',
+  'gcp',
+  'github',
+  'prometheus',
+  'loki',
+  'grafana',
+  'remote-source',
+  // 641-cortex-xdr-integration (M1 — an extra registration point this feature's own
+  // direct-source-read found beyond the senior review's own list): required so FR-002's
+  // verify-before-save behavior actually fires on configure().
+  'cortex-xdr',
+]);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -127,6 +182,59 @@ const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'az
  * from this set. Multi-connection exists because AWS needs it (several accounts).
  */
 const SINGLE_CONNECTION_PROVIDERS = new Set(['datadog']);
+
+/**
+ * specs/106-url-ssrf-boundary (epic #331 senior design review finding E1,
+ * operator-resolved): the per-provider-class `AddressPolicy` tier.
+ *
+ * Providers where an organization self-hosts telemetry infrastructure on its
+ * OWN private network get the laxer `'allow-private'` tier — the SSRF risk is
+ * bounded (an admin configuring infrastructure they already control), and the
+ * documented, shipped setup for each of these is exactly a private/internal
+ * address or hostname (`http://prometheus:9090`, `http://loki.internal:3100`,
+ * a Grafana/remote-source instance on the org's own VPC). Every other
+ * provider — Buzz's `relayUrl` (an attacker-reachable relay a customer types
+ * in), the mock adapter's arbitrary admin-typed `baseUrl`, AWS's `endpoint`,
+ * Datadog/Sentry's self-hosted-override `apiBase`, Teams' `webhookUrl`, the
+ * MCP-server's `url` — keeps the strict `'public-only'` default. Cloud
+ * metadata (`link-local`) and loopback-in-production are refused under
+ * EITHER tier regardless of this map — see `@landfall/net-policy`'s
+ * `ip-policy.ts` header comment.
+ *
+ * A NEW provider defaults to the strict tier unless explicitly added here —
+ * the safe default is "arbitrary destination", not "my own network".
+ */
+const ALLOW_PRIVATE_ADDRESS_PROVIDERS = new Set(['prometheus', 'loki', 'grafana', 'remote-source']);
+
+/** Byte/time budget for a self-hosted provider's guarded verify fetch. Matches the
+ * resolver's telemetry-read budget (`TenantCredentialResolver`), not
+ * `@landfall/net-policy`'s OIDC-sized defaults, which a capabilities document or
+ * datasource listing can exceed. */
+const VERIFY_READ_MAX_BYTES = 8 * 1024 * 1024;
+const VERIFY_READ_TIMEOUT_MS = 30_000;
+
+function addressPolicyForProvider(id: string): AddressPolicy {
+  return ALLOW_PRIVATE_ADDRESS_PROVIDERS.has(id) ? 'allow-private' : 'public-only';
+}
+
+/** specs/106-url-ssrf-boundary, contracts/url-policy-refusal.md. Never a plain
+ * string — distinguishable from every other `configure`/`health-check`
+ * failure by `error === 'url_refused'` alone. */
+export interface UrlPolicyRefusal {
+  error: 'url_refused';
+  field: string;
+  reason: string;
+}
+
+/** contracts/url-policy-refusal.md's reason-mapping rows 3/5/7/8/9: a
+ * `SafeFetchError`'s address/hostname-level `IpRefusalReason` when one is
+ * present (a forbidden destination), else the fetch-level `FetchRefusalReason`
+ * itself, with `invalid_url` renamed to the more caller-meaningful
+ * `'unparseable'`. */
+function urlPolicyReason(e: SafeFetchError): string {
+  if (e.addressReason) return e.addressReason;
+  return e.reason === 'invalid_url' ? 'unparseable' : e.reason;
+}
 
 /** One configured connection, as returned to an administrator. Never a secret value. */
 export interface ConnectionView {
@@ -157,6 +265,7 @@ function toConnectionView(c: StoredIntegration): ConnectionView {
 @Injectable()
 export class IntegrationsService {
   private readonly logger = new Logger(IntegrationsService.name);
+  private readonly staleNotifier: IntegrationStaleNotifier;
 
   // Concrete adapter instances kept so feature-028 can call the real operations
   // (readOnCall / sendMessage / ensureIncidentChannel) — the same instances are
@@ -165,7 +274,6 @@ export class IntegrationsService {
   private readonly pagerDutyAdapter = new PagerDutyIntegrationAdapter();
 
   private readonly registry = new IntegrationRegistry()
-    .register(new MockIntegrationAdapter())
     .register(this.slackAdapter)
     .register(this.pagerDutyAdapter)
     .register(new OpsgenieIntegrationAdapter())
@@ -174,6 +282,7 @@ export class IntegrationsService {
     .register(new DatadogIntegrationAdapter())
     .register(new CoralogixIntegrationAdapter())
     .register(new SentryIntegrationAdapter())
+    .register(new CortexXdrIntegrationAdapter())
     .register(new AzureIntegrationAdapter())
     .register(new GcpIntegrationAdapter())
     // 20260824-otel-collector: no DI dependency needed (unlike aws/github below) — Prometheus
@@ -185,7 +294,10 @@ export class IntegrationsService {
     .register(new GrafanaIntegrationAdapter())
     // pluggable-core US4 (T084): the generic MCP-server telemetry source. One
     // registration line is the whole integration-side cost of a new source.
-    .register(new McpServerIntegrationAdapter());
+    .register(new McpServerIntegrationAdapter())
+    // specs/20260825-vendor-status-watch (S2): no DI dependency needed — vendor-status has no
+    // platform-level credential to share with another call site, same as Prometheus/Loki above.
+    .register(new VendorStatusIntegrationAdapter());
 
   constructor(
     private readonly prisma: PrismaService,
@@ -217,13 +329,51 @@ export class IntegrationsService {
     // every source counts as installed, which is also what an organization that never
     // chose resolves to (`resolveInstalled`).
     @Optional() private readonly installs?: SourceInstallService,
+    // 20260825-architecture-auto-mapping (senior design review M4, research R16): publishes
+    // 'integration.connected' after a successful aws/github save, so ArchitectureModule's own
+    // reactor listener can trigger a mapping pass WITHOUT this service depending on
+    // ArchitectureModule at all — the coupling is entirely through the event bus. Optional for
+    // the same reason `installs` is: spec files that construct this class positionally stay
+    // untouched, and a missing bus degrades to "no connection-changed trigger this time" (the
+    // daily scheduled pass is an unconditional backstop, research R16) rather than a hard
+    // failure of the connection flow itself.
+    @Optional() @Inject(EVENT_BUS) private readonly bus?: EventBus,
+    // specs/20261003-020000-k8s-cluster-agent (S2): the cluster agents' liveness, which the
+    // `kubernetes` adapter's verify READS (it never probes a cluster). Optional for the same
+    // reason as the two above; absent, a cluster connection's health check says so.
+    @Optional() private readonly clusterLiveness?: AgentLivenessStore,
   ) {
+    this.staleNotifier = new IntegrationStaleNotifier(this.prisma, this.mailer, this.config);
+    this.registry.register(
+      new KubernetesIntegrationAdapter(
+        this.clusterLiveness ? (tenantId, connectionId) => this.clusterLiveness!.view(tenantId, 'kubernetes', connectionId) : undefined,
+      ),
+    );
+    // specs/20261003-030000-mysql-signals: the standalone MySQL agent, same liveness path.
+    this.registry.register(
+      new MysqlIntegrationAdapter(
+        this.clusterLiveness ? (tenantId, connectionId) => this.clusterLiveness!.view(tenantId, 'mysql', connectionId) : undefined,
+      ),
+    );
     // 20260905-104436-buzz-acp-integration: registered here rather than in the field initializer
     // because the adapter reads the runtime mode (an http relay is only acceptable outside
     // production, for the MockServer relay).
     this.registry.register(new BuzzIntegrationAdapter(undefined, this.config.nodeEnv !== 'production'));
     this.registry.register(this.awsAdapter);
     this.registry.register(this.githubAdapter);
+    // specs/335-mock-adapter-registry-decision (epic #331 issue #335): `mock` is
+    // "a template/test IntegrationAdapter" (its own file header) that fetches an
+    // admin-supplied `baseUrl` with the organization's own API key as a bearer
+    // token, with no evidence any real customer/demo/CTF flow ever used it
+    // (research.md R1 — three test files, zero product surfaces). Gated behind
+    // the SAME explicit opt-in shape `LANDFALL_FAKE_SOURCE` already established
+    // for this exact class of decision, four days earlier, in this same
+    // constructor — NOT `nodeEnv`/`DEPLOY_ENV` (see research.md R2: those solve
+    // the INVERTED problem of staying reachable on AWS `dev`, which is the one
+    // environment this decision most needs to close it in).
+    if (process.env.LANDFALL_MOCK_PROVIDER === '1') {
+      this.registry.register(new MockIntegrationAdapter());
+    }
     // 20260906-204144-data-source-sdk (research R9): the fake source is a development aid, never
     // a provider a customer should see. Gated on an explicit opt-in flag rather than on
     // nodeEnv, so even a local run has to ask for it and a production process cannot list it.
@@ -236,7 +386,16 @@ export class IntegrationsService {
     // production, the same gate Buzz's http relay uses above; a production connection is https/grpcs.
     this.registry.register(
       new RemoteSourceIntegrationAdapter((connection, ctx) =>
-        probeRemoteSource({ ...connection, insecure: this.config.nodeEnv !== 'production', fetchImpl: ctx.fetchImpl }),
+        probeRemoteSource({
+          ...connection,
+          // Also plaintext when the connection's admin-set private-network opt-in is on
+          // (http transport only). That only lifts the http client's own scheme gate:
+          // `ctx.fetchImpl` is `verifyFetchFor`'s guarded fetch, which still refuses
+          // plain http unless the deployment lists this organization, and then only to
+          // private/unique-local addresses inside the listed CIDRs, on every hop.
+          insecure: this.config.nodeEnv !== 'production' || connection.allowPlainHttpPrivate === true,
+          fetchImpl: ctx.fetchImpl,
+        }),
       ),
     );
   }
@@ -268,6 +427,142 @@ export class IntegrationsService {
     return this.tenantId(slug);
   }
 
+  /** The deployment's gate on the plain-http opt-in. Optional chaining for the
+   * unit specs that build this service with a bare `{}` config stand-in: absent
+   * means empty, which refuses the opt-in everywhere. */
+  private privateHttpPolicy(): PrivateHttpDeploymentPolicy {
+    return this.config.integrationsPrivateHttp ?? { orgIds: [], cidrs: [] };
+  }
+
+  /** Whether `config` asks for the plain-http opt-in AND this deployment lets
+   * `tenantId` have it; plus the CIDRs every resolved address must fall inside. */
+  private plainHttpPrivateFor(
+    id: string,
+    config: IntegrationConfigValues,
+    tenantId: string | undefined,
+  ): { allowPlainHttpToPrivate: boolean; allowedPrivateCidrs: readonly string[] } {
+    const policy = this.privateHttpPolicy();
+    const allowPlainHttpToPrivate =
+      addressPolicyForProvider(id) === 'allow-private' &&
+      allowsPlainHttpToPrivate(config) &&
+      privateHttpEnabledFor(policy, tenantId);
+    return { allowPlainHttpToPrivate, allowedPrivateCidrs: policy.cidrs };
+  }
+
+  /** A submitted config that turns the opt-in on for an organization this
+   * deployment does not list is refused with a message naming why, never
+   * silently saved as a setting that can never take effect. */
+  private assertPlainHttpPrivatePermitted(tenantId: string, id: string, submitted: IntegrationConfigValues): void {
+    if (addressPolicyForProvider(id) !== 'allow-private') return;
+    if (!allowsPlainHttpToPrivate(submitted)) return;
+    if (!privateHttpEnabledFor(this.privateHttpPolicy(), tenantId)) {
+      throw new BadRequestException(PLAIN_HTTP_PRIVATE_NOT_ENABLED);
+    }
+  }
+
+  /**
+   * The fetch a self-hosted provider's `verify()` (save-time check and Test
+   * connection) uses: the SAME guarded fetch the resolver gives every real read,
+   * so DNS rebinding or a redirect between `checkUrlFields` and the network call
+   * cannot reach loopback/metadata. Without this those adapters fall back to the
+   * global, unguarded `fetch`. Only the allow-private providers get it; every
+   * other adapter's verify is unchanged.
+   */
+  private verifyFetchFor(
+    id: string,
+    config: IntegrationConfigValues,
+    tenantId: string,
+  ): { fetchImpl?: typeof fetch } {
+    if (addressPolicyForProvider(id) !== 'allow-private') return {};
+    const allowInsecureHttp = this.config.integrations?.allowInsecureUrls ?? false;
+    const { allowPlainHttpToPrivate, allowedPrivateCidrs } = this.plainHttpPrivateFor(id, config, tenantId);
+    return {
+      fetchImpl: guardedFetch({
+        allowInsecureHttp,
+        allowPlainHttpToPrivate,
+        allowedPrivateCidrs,
+        addressPolicy: 'allow-private',
+        maxBytes: VERIFY_READ_MAX_BYTES,
+        timeoutMs: VERIFY_READ_TIMEOUT_MS,
+        classifyAddressOverride: allowInsecureHttp ? devExemptAddressPolicy(classifyAddress) : undefined,
+        classifyHostnameOverride: allowInsecureHttp ? devExemptHostnamePolicy(classifyHostname) : undefined,
+      }),
+    };
+  }
+
+  /**
+   * specs/106-url-ssrf-boundary (FR-005/FR-006/FR-009, contracts/url-policy-
+   * refusal.md): the address/scheme SSRF check for every discovered url-typed
+   * (or `urlPolicy: true`) field on `id`'s schema. Called from `configure`,
+   * `patchConfig` (M1 fix — this route used to bypass every check entirely),
+   * and `healthCheck` (both the wizard-supplied-config path and the
+   * empty-config-merged-from-stored path), and from `BuzzConnectionService`
+   * (M2 fix — Buzz's own admin route never went through `IntegrationsService`
+   * at all, so `relayUrl` was completely unvalidated for address).
+   *
+   * Public (not private) so `BuzzConnectionService` — which has no adapter
+   * registry of its own — can call it directly against the `buzz` adapter's
+   * schema. Returns the FIRST refusal found in schema field order, or
+   * `undefined` when every guarded field passes or is absent-and-optional. A
+   * field absent from `config` is skipped: a required-but-absent field is
+   * already refused by `validateConfig` before this ever runs, and an absent
+   * optional field cannot name a forbidden address.
+   */
+  async checkUrlFields(
+    id: string,
+    config: IntegrationConfigValues,
+    /** The organization the config belongs to. Without it the plain-http opt-in is
+     * never honoured (Buzz's own call, which is strict-tier anyway, omits it). */
+    tenantId?: string,
+  ): Promise<UrlPolicyRefusal | undefined> {
+    const adapter = this.registry.get(id);
+    if (!adapter) return undefined; // an unknown id is refused elsewhere, with its own message
+    const fields = findUrlFields(adapter.configSchema);
+    if (fields.length === 0) return undefined;
+
+    // Optional chaining: several existing unit specs construct this service
+    // with a bare `{}` stand-in for `AppConfigService` (they predate this
+    // getter and exercise paths that never touched config before). Fails
+    // closed to the strict default (no insecure http) rather than throwing.
+    const allowInsecureHttp = this.config.integrations?.allowInsecureUrls ?? false;
+    const addressPolicy = addressPolicyForProvider(id);
+    // The connection's own admin-set opt-in (`allowPlainHttpPrivate`, a non-secret
+    // field on the self-hosted providers only), honoured ONLY for an organization the
+    // deployment lists: plain http is then accepted, but only when every resolved
+    // address is RFC 1918 private or IPv6 unique-local AND inside the deployment's
+    // listed CIDRs. Loopback, link-local/metadata, CGNAT and public stay refused over
+    // http. Read from the SAME config being checked (for `patchConfig`, the merged
+    // stored+partial config), so the setting and the URL are judged together.
+    const { allowPlainHttpToPrivate, allowedPrivateCidrs } = this.plainHttpPrivateFor(id, config, tenantId);
+    // R6: widen loopback/private/CGNAT/unique-local ONLY in the local-dev/CI
+    // escape hatch — composed with, never a replacement for, the per-provider
+    // AddressPolicy tier above (link-local/cloud-metadata is refused by
+    // BOTH regardless, per net-policy's own dev-exemption contract).
+    const classifyAddressOverride = allowInsecureHttp ? devExemptAddressPolicy(classifyAddress) : undefined;
+    const classifyHostnameOverride = allowInsecureHttp ? devExemptHostnamePolicy(classifyHostname) : undefined;
+
+    for (const field of fields) {
+      const raw = config?.[field.key];
+      if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) continue;
+      try {
+        await resolveAndValidate(String(raw), {
+          allowInsecureHttp,
+          allowPlainHttpToPrivate,
+          allowedPrivateCidrs,
+          addressPolicy,
+          classifyAddressOverride,
+          classifyHostnameOverride,
+        });
+      } catch (e) {
+        if (e instanceof SafeFetchError) {
+          return { error: 'url_refused', field: field.key, reason: urlPolicyReason(e) };
+        }
+        throw e;
+      }
+    }
+    return undefined;
+  }
+
   /** Provider listing merged with per-tenant configured status + health freshness (NO secret values).
    *
    * FR-017 (T027): reads `store.list()` and NOTHING else. `list()` is Postgres-only
@@ -284,6 +579,10 @@ export class IntegrationsService {
     // from the marketplace has no wizard card. Only telemetry providers are marketplace
     // sources, so a chat/paging/cloud-only provider is never hidden by an install row.
     const uninstalled = this.installs ? await this.installs.uninstalledSourceIds(tenantId) : new Set<string>();
+    // The "plain http to a private address" checkbox is offered only to an organization
+    // this deployment lists (INTEGRATIONS_PRIVATE_HTTP_ORG_IDS/_CIDRS). Everyone else never
+    // sees the field; a direct API call setting it is refused with a clear message.
+    const privateHttp = privateHttpEnabledFor(this.privateHttpPolicy(), tenantId);
     const providers = this.registry
       .describe(capability as never)
       .filter((p) => !(uninstalled.has(p.id) && p.capabilities.includes('telemetry')))
@@ -295,6 +594,14 @@ export class IntegrationsService {
       const c = connections[0];
       return {
         ...p,
+        ...(privateHttp
+          ? {}
+          : {
+              configSchema: {
+                ...p.configSchema,
+                fields: p.configSchema.fields.filter((f) => f.key !== ALLOW_PLAIN_HTTP_PRIVATE_KEY),
+              },
+            }),
         configured: connections.length > 0,
         connectionCount: connections.length,
         connections: connections.map(toConnectionView),
@@ -318,11 +625,21 @@ export class IntegrationsService {
     return this.registry.describe(capability as never);
   }
 
-  /** The organization's configured connections for one provider. Never a secret value. */
+  /**
+   * The organization's configured connections for one provider. Never a secret value.
+   *
+   * 604-aws-iam-onboarding (senior design review M2): filters on `configured`, matching
+   * `listProviders()`'s existing filter — this method previously did not, so an
+   * unconfigured row (an in-progress AWS role-setup draft, `configured:false`) would have
+   * appeared here as if it were a real connection. No caller of this method (checked
+   * across `apps/core-api/src` and `apps/web/src`) wants an unconfigured row back.
+   */
   async listConnections(slug: string, id: string): Promise<{ connections: ConnectionView[] }> {
     const tenantId = await this.tenantId(slug);
     const stored = await this.store.list(tenantId);
-    return { connections: stored.filter((c) => c.integrationId === id).map(toConnectionView) };
+    return {
+      connections: stored.filter((c) => c.integrationId === id && c.configured).map(toConnectionView),
+    };
   }
 
   /**
@@ -351,6 +668,14 @@ export class IntegrationsService {
        * an auto-seeded sandbox is not a customer connecting telemetry, and
        * counting it would credit every signup with activation. */
       seededByPlatform?: boolean;
+      /**
+       * Demo sandbox (specs/20261002-124029-practice-rooms): store this connection
+       * as one that exists for a single incident room. It is left out of every
+       * organization-level listing and is not "the organization connecting
+       * telemetry": no activation event, and no `integration.connected` on the
+       * bus, which would start an architecture mapping pass over a sandbox.
+       */
+      scopeIncidentId?: string;
     } = {},
   ) {
     const tenantId = await this.tenantId(slug);
@@ -375,6 +700,7 @@ export class IntegrationsService {
       label?: string;
       actorUserId?: string | null;
       seededByPlatform?: boolean;
+      scopeIncidentId?: string;
     } = {},
   ) {
     const adapter = this.registry.get(id);
@@ -388,11 +714,46 @@ export class IntegrationsService {
     const v = validateConfig(adapter.configSchema, config ?? {});
     if (!v.ok) throw new BadRequestException(`missing required: ${v.missing.join(', ')}`);
 
+    // specs/106-url-ssrf-boundary (FR-005): refused BEFORE anything else —
+    // the collision check below and VERIFY_BEFORE_SAVE's real network call
+    // must never be reached with a forbidden address.
+    this.assertPlainHttpPrivatePermitted(tenantId, id, config ?? {});
+    const urlRefusal = await this.checkUrlFields(id, config ?? {}, tenantId);
+    if (urlRefusal) throw new BadRequestException(urlRefusal);
+
+    // Epic #640, senior design review M2/S4: any adapter-declared reference
+    // check (e.g. PagerDuty's categoryEscalationPolicies) runs AFTER the SSRF
+    // boundary above, before anything is persisted. Generic — every other
+    // adapter (no `validateReferences` member) is unaffected.
+    const referencesRefusal = await adapter.validateReferences?.(config ?? {}, { tenantId });
+    if (referencesRefusal) throw new BadRequestException(referencesRefusal);
+
     const connectionId = options.connectionId ?? DEFAULT_CONNECTION_ID;
     try {
       assertConnectionId(connectionId);
     } catch (e) {
       throw new BadRequestException((e as Error).message);
+    }
+
+    // 604-aws-iam-onboarding (senior design review M3): the reserved AWS role-setup draft
+    // id is never a valid target for a real connection write, for ANY provider (no
+    // legitimate use of this literal exists) — a direct API call naming it would
+    // otherwise silently overwrite the in-progress draft's secrets and flip `configured`
+    // back to false out from under it. `assertConnectionId`'s regex alone does not catch
+    // this (it accepts underscores), so it is checked explicitly here.
+    if (connectionId === AWS_ROLE_DRAFT_CONNECTION_ID) {
+      throw new BadRequestException(
+        `connection id "${AWS_ROLE_DRAFT_CONNECTION_ID}" is reserved for in-progress AWS role setup and cannot be used directly`,
+      );
+    }
+
+    // Demo sandbox: a demo run's connection id is reserved for the product (see
+    // `isRoomScopedConnectionId`). Only a write that states the room it is for may
+    // use one; an administrator route naming it could otherwise re-arm, with
+    // credentials of its own choosing, the tombstone that keeps an ended demo room
+    // from reading anything.
+    if (isRoomScopedConnectionId(connectionId) && !options.scopeIncidentId) {
+      throw new BadRequestException(`connection id "${connectionId}" is reserved for a demo sandbox and cannot be used directly`);
     }
 
     // FR-009: the Datadog cap. A scoping choice, so the refusal says so — an
@@ -418,7 +779,10 @@ export class IntegrationsService {
     // non-secrets below, the same shallow merge `patchConfig` performs.
     let verified: Record<string, unknown> | undefined;
     if (VERIFY_BEFORE_SAVE.has(id)) {
-      const check = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
+      const check = await this.registry.runHealthCheck(id, config ?? {}, {
+        tenantId,
+        ...this.verifyFetchFor(id, config ?? {}, tenantId),
+      });
       if (check.status !== 'connected') {
         throw new BadRequestException(
           `"${id}" credentials were refused by the provider: ${check.detail ?? 'verification failed'}`,
@@ -437,7 +801,15 @@ export class IntegrationsService {
       secretKeys: Object.keys(secrets),
       secrets,
       configuredAt: new Date().toISOString(),
+      ...(options.scopeIncidentId ? { scopeIncidentId: options.scopeIncidentId } : {}),
     });
+
+    // Demo sandbox: a room-scoped connection is the product's own write for one
+    // demo room. It is not an organization connecting telemetry, so neither the
+    // activation event nor the bus event below fires for it.
+    if (options.scopeIncidentId) {
+      return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };
+    }
 
     // 2026-08-17 activation instrumentation. Fired only AFTER the save, and,
     // for the telemetry/cloud providers, after the provider itself verified the
@@ -449,6 +821,36 @@ export class IntegrationsService {
         provider: id,
         auth_mode: config?.['authMode'] === 'role' ? 'role' : 'keys',
       });
+    }
+
+    // 20260825-architecture-auto-mapping (senior design review M4, research R16): a real
+    // domain event, published directly on the bus rather than through the transactional
+    // outbox — this method has no open Prisma transaction to hook an outbox write into
+    // (`store.save` above isn't itself transactional), and this event's own consumer
+    // (`IntegrationConnectedListener`) already treats a missed delivery as an accepted,
+    // documented trade-off (the daily scheduled architecture-mapping pass is an unconditional
+    // backstop within 24 hours regardless). Fired for EVERY connection change (not gated on
+    // `seededByPlatform`, unlike the analytics capture above) so a platform-seeded connection
+    // still gets mapped. `IntegrationsModule` does not import `ArchitectureModule` or anything
+    // in it — this publish is the entire coupling.
+    if (this.bus && (id === 'aws' || id === 'github')) {
+      const occurredAt = new Date().toISOString();
+      const event: DomainEvent = {
+        id: randomUUID(),
+        tenantId,
+        type: 'integration.connected',
+        streamKey: `integration:${id}:${connectionId}`,
+        seq: 0,
+        actorType: options.actorUserId ? 'human' : 'system',
+        actorId: options.actorUserId ?? 'system:integrations',
+        payload: { tenantId, integrationId: id, connectionId },
+        occurredAt,
+      };
+      try {
+        await this.bus.publish(subjectForEvent(event), event);
+      } catch (e) {
+        this.logger.warn(`integration.connected publish failed for ${id}/${connectionId} (continuing): ${(e as Error).message}`);
+      }
     }
 
     return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };
@@ -513,10 +915,39 @@ export class IntegrationsService {
   ): Promise<ConnectionView> {
     const tenantId = await this.tenantId(slug);
     const existing = await this.store.get(tenantId, id, connectionId);
-    if (!existing?.configured) {
+    // A room-scoped connection (a demo sandbox, live or ended) is not one of the
+    // organization's connections: to every administrator route it does not exist.
+    if (!existing?.configured || existing.scopeIncidentId || isRoomScopedConnectionId(connectionId)) {
       throw new NotFoundException(`no configured "${id}" connection "${connectionId}" for this organization`);
     }
     const merged = { ...existing.nonSecrets, ...partial };
+    // specs/106-url-ssrf-boundary (senior design review M1): this route used to
+    // BYPASS the entire URL check — every url-typed field is non-secret, so it
+    // lands exactly in the map this route rewrites, and an admin could save a
+    // forbidden address here even after #332 shipped `configure`'s own check.
+    // Checked against the MERGED config (existing + partial), the same shape
+    // `checkUrlFields` is written against, so a caller cannot smuggle a
+    // forbidden address in by omitting it from `partial` and relying on the
+    // merge to combine it with an already-stored, previously-valid value —
+    // the full merged result is what is actually persisted, and that is what
+    // is checked.
+    this.assertPlainHttpPrivatePermitted(tenantId, id, partial);
+    const urlRefusal = await this.checkUrlFields(id, merged, tenantId);
+    if (urlRefusal) throw new BadRequestException(urlRefusal);
+    // Epic #640, senior design review M3: this route used to bypass any
+    // adapter-declared reference check ENTIRELY (identical bug class to the
+    // URL-check bypass #331 already fixed above) — `categoryEscalationPolicies`
+    // is a non-secret text field, exactly what this route rewrites unchecked.
+    // Checked against the MERGED, SECRET-COMPLETED config: `validateReferences`
+    // needs `apiToken` (a secret) to call PagerDuty, and this route never
+    // receives a resubmitted secret — mirroring `healthCheck`'s own existing
+    // "verify what's stored" merge (`{...stored.nonSecrets, ...stored.secrets}`).
+    const adapter = this.registry.get(id);
+    const referencesRefusal = await adapter?.validateReferences?.(
+      { ...existing.secrets, ...merged },
+      { tenantId },
+    );
+    if (referencesRefusal) throw new BadRequestException(referencesRefusal);
     await this.store.save(tenantId, {
       ...existing,
       nonSecrets: merged,
@@ -531,7 +962,25 @@ export class IntegrationsService {
    */
   async removeConnection(slug: string, id: string, connectionId: string): Promise<{ removed: true }> {
     const tenantId = await this.tenantId(slug);
+    // A demo run's connection is the product's own (see `isRoomScopedConnectionId`).
+    // After the demo ends its row stays as a tombstone, and removing it would let
+    // the ended room read the organization's own connections. To this route it does
+    // not exist: the answer is the same idempotent one a missing connection gets,
+    // and nothing is removed.
+    if (isRoomScopedConnectionId(connectionId)) return { removed: true };
     await this.store.remove(tenantId, id, connectionId);
+    // specs/20261003-020000-k8s-cluster-agent (FR-002a): removing an agent connection (a cluster,
+    // a MySQL agent) revokes its agent token, so an agent still running there is refused at its
+    // next call. Every agent integration, not one: found on production 2026-10-04, when a removed
+    // MySQL connection's token was still accepted.
+    if (isAgentIntegrationId(id)) {
+      await withTenant(this.prisma, tenantId, (tx) =>
+        tx.integrationAgentToken.updateMany({
+          where: { tenantId, integrationId: id, connectionId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        }),
+      );
+    }
     return { removed: true };
   }
 
@@ -553,7 +1002,23 @@ export class IntegrationsService {
     let effective = config ?? {};
     let stored = Object.keys(effective).length === 0 ? await this.store.get(tenantId, id, connectionId) : undefined;
     if (stored?.configured) effective = { ...stored.nonSecrets, ...stored.secrets };
-    const result = await this.registry.runHealthCheck(id, effective, { tenantId });
+    // specs/106-url-ssrf-boundary (US2, FR-005): the identical check `configure`
+    // applies, run against whichever config is EFFECTIVE for this probe — wizard-
+    // supplied, or (the "test what's stored" path) the merged stored row — so a
+    // probe cannot be used to reach a forbidden address `configure` would refuse.
+    // A wizard-supplied config asking for the opt-in on an organization the deployment
+    // does not list is refused outright. A STORED config is read the way every real
+    // read reads it: the opt-in simply counts as off.
+    if (!stored?.configured) this.assertPlainHttpPrivatePermitted(tenantId, id, effective);
+    const urlRefusal = await this.checkUrlFields(id, effective, tenantId);
+    if (urlRefusal) throw new BadRequestException(urlRefusal);
+    const result = await this.registry.runHealthCheck(id, effective, {
+      tenantId,
+      // specs/20261003-020000-k8s-cluster-agent: a check of a STORED connection says which one
+      // (the kubernetes adapter reads that connection's agent liveness); a pre-save check does not.
+      ...(stored?.configured ? { connectionId } : {}),
+      ...this.verifyFetchFor(id, effective, tenantId),
+    });
     const failed = result.status !== 'connected';
     // Read the row BEFORE recording the outcome: it says both whether this
     // connection is configured at all (a pre-save "Test connection" must not
@@ -608,45 +1073,23 @@ export class IntegrationsService {
     prior: StoredIntegration,
     detail: string | null,
   ): Promise<void> {
-    try {
-      const stillFailingWithinCooldown =
-        prior.lastHealthStatus === 'failed' &&
-        prior.lastHealthCheckAt !== undefined &&
-        Date.now() - Date.parse(prior.lastHealthCheckAt) < STALE_NOTIFY_COOLDOWN_MS;
-      if (stillFailingWithinCooldown) return;
-
-      const admins = await withTenant(this.prisma, tenantId, (tx) =>
-        tx.membership.findMany({
-          where: {
-            tenantId,
-            status: 'active',
-            role: { key: { in: ['owner', 'admin'] } },
-          },
-          select: { user: { select: { email: true } } },
-        }),
-      );
-      const emails = [...new Set(admins.map((m) => m.user.email).filter(Boolean))];
-      if (emails.length === 0) return;
-
-      const base = this.config.publicBaseUrl.replace(/\/$/, '');
-      const email = integrationStaleEmail({
-        integrationsUrl: `${base}/?org=1&slug=${encodeURIComponent(slug)}&tab=integrations`,
-        providerName: this.registry.get(integrationId)?.name ?? integrationId,
-        // Name the connection only when it is a named one — "default" is noise.
-        connectionName:
-          prior.label ?? (connectionId !== DEFAULT_CONNECTION_ID ? connectionId : null),
-        detail,
-      });
-      for (const to of emails) {
-        await this.mailer.send(to, email);
-      }
-    } catch (error) {
-      this.logger.warn(
-        `Could not send integration-stale email for ${integrationId}/${connectionId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
+    const stillFailingWithinCooldown =
+      prior.lastHealthStatus === 'failed' &&
+      prior.lastHealthCheckAt !== undefined &&
+      Date.now() - Date.parse(prior.lastHealthCheckAt) < STALE_NOTIFY_COOLDOWN_MS;
+    if (stillFailingWithinCooldown) return;
+    // specs/20261003-020000-k8s-cluster-agent (S5): the sending half is shared with the
+    // cluster agent liveness sweep (`IntegrationStaleNotifier`); the cooldown above stays here.
+    await this.staleNotifier.notify({
+      slug,
+      tenantId,
+      integrationId,
+      connectionId,
+      providerName: this.registry.get(integrationId)?.name ?? integrationId,
+      // Name the connection only when it is a named one — "default" is noise.
+      connectionName: prior.label ?? (connectionId !== DEFAULT_CONNECTION_ID ? connectionId : null),
+      detail,
+    });
   }
 
   // ---- feature 028: egress posture + real provider operations (all server-side;
@@ -740,6 +1183,52 @@ export class IntegrationsService {
     return (await this.getEgressStatus(slug)).realEgressEnabled;
   }
 
+  /**
+   * Would a comms send through the adapter `providerId` actually reach that
+   * provider for this tenant? (2026-09-28, the Comms tab's line under its
+   * button.) `isRealEgress` is not that question: it is true when ANY chat
+   * provider is connected, and every chat adapter is then registered, so an
+   * org with only Teams would otherwise be told a `#channel` update "goes to
+   * #incidents" and then watch Slack fail with "not configured".
+   *
+   * The answer is the non-secret half of what each adapter resolves at send
+   * time, read WITHOUT a secret because the tab polls it:
+   *   - `slack` | `teams` | `telegram`: real egress enabled AND exactly one
+   *     configured connection for that provider (the `resolveConnection` rule
+   *     `configWithSecrets` applies, so two workspaces, which the send path
+   *     refuses to guess between, read as not ready);
+   *   - `buzz`: the same, and the relay has admitted its bot, as
+   *     `getEgressStatus` requires;
+   *   - `pagerduty` | `opsgenie`: that provider's OWN write flag (independent
+   *     of chat egress, M5) AND exactly one connection, the non-secret half of
+   *     `pagerDutyWriteAccessFor`/`opsgenieWriteAccessFor`.
+   * Any other id (the dry-run and local-mock adapters, and email, which has no
+   * per-tenant connection and is decided by the caller that holds the mail
+   * transport) reads false here. The send path still resolves the credentials
+   * itself and records a failure when they are gone.
+   */
+  async commsProviderReady(slug: string, providerId: string): Promise<boolean> {
+    const tenantId = await this.tenantId(slug);
+    const list = await this.store.list(tenantId);
+    const marker = (id: string) => list.find((c) => c.integrationId === id)?.nonSecrets ?? {};
+    const resolution = resolveConnection(providerId, list);
+    if (resolution.status !== 'ok') return false;
+    const entry = list.find((c) => c.integrationId === providerId && c.connectionId === resolution.connectionId);
+    switch (providerId) {
+      case 'slack':
+      case 'teams':
+      case 'telegram':
+        return Boolean(marker(EGRESS_FLAG_ID)['realEgressEnabled']);
+      case 'buzz':
+        return Boolean(marker(EGRESS_FLAG_ID)['realEgressEnabled'] && entry?.nonSecrets?.['membershipVerifiedAt']);
+      case 'pagerduty':
+      case 'opsgenie':
+        return Boolean(marker(this.pagingFlagId(providerId))['writeEnabled']);
+      default:
+        return false;
+    }
+  }
+
   /** Admin-only, audited enable/disable of real egress for a tenant (FR-016). The
    * caller (controller) enforces the admin policy + records the audit event. */
   async setRealEgress(slug: string, enabled: boolean): Promise<EgressStatus> {
@@ -755,6 +1244,165 @@ export class IntegrationsService {
       configuredAt: new Date().toISOString(),
     });
     return this.getEgressStatus(slug);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 195-paging-sync: the paging write-enable flag. DELIBERATELY NOT folded into
+  // `getEgressStatus`/`isRealEgress` above (senior design review finding M5) —
+  // see this feature's research.md R4 for the full reasoning. An org with
+  // PagerDuty/Opsgenie configured and NO chat provider configured must still be
+  // able to reach a real write once it opts in here; computing this alongside
+  // the chat-egress disjunction is exactly the bug that would prevent that.
+  // ---------------------------------------------------------------------------
+
+  private pagingFlagId(provider: PagingProviderId): string {
+    return `${provider}-write`;
+  }
+
+  /** Marker-row read, independent of `getEgressStatus` (M5). Non-secret, so it
+   * stays readable during a secrets-backend outage, same posture as
+   * `getEgressStatus` itself. */
+  async getPagingWriteStatus(slug: string): Promise<PagingWriteStatus> {
+    const tenantId = await this.tenantId(slug);
+    const list = await this.store.list(tenantId);
+    const byId = new Map(list.map((c) => [c.integrationId, c]));
+    const pagerDutyConfigured = Boolean(byId.get('pagerduty')?.configured);
+    const opsgenieConfigured = Boolean(byId.get('opsgenie')?.configured);
+    const pdFlag = byId.get(this.pagingFlagId('pagerduty'));
+    const ogFlag = byId.get(this.pagingFlagId('opsgenie'));
+    return {
+      pagerDuty: {
+        configured: pagerDutyConfigured,
+        writeEnabled: Boolean(pdFlag?.nonSecrets?.['writeEnabled']),
+        writeAsEmail: typeof pdFlag?.nonSecrets?.['writeAsEmail'] === 'string' ? (pdFlag.nonSecrets['writeAsEmail'] as string) : undefined,
+      },
+      opsgenie: {
+        configured: opsgenieConfigured,
+        writeEnabled: Boolean(ogFlag?.nonSecrets?.['writeEnabled']),
+      },
+    };
+  }
+
+  /**
+   * Admin-only, audited (global `AuditInterceptor`, the `oncall-egress`
+   * precedent) enable/disable of paging writes for one provider (FR-004,
+   * FR-016, S1). On enable:
+   *   1. refuses (`400`) when the tenant has more than one connection for this
+   *      provider (S1/R12 — single-connection-only in v1);
+   *   2. for PagerDuty, requires `writeAsEmail` and resolves it to a real PD
+   *      user id via the read-only `GET /users` endpoint, storing
+   *      `writeAsUserId` (M7) — refuses (`400`) when no PD user matches.
+   * Never re-entering or re-validating the underlying stored credential's
+   * general write scope (R4 — no side-effect-free way to check that).
+   */
+  async setPagingWriteEnabled(slug: string, provider: PagingProviderId, enabled: boolean, writeAsEmail?: string): Promise<PagingWriteStatus> {
+    const tenantId = await this.tenantId(slug);
+    if (enabled) {
+      const connections = (await this.store.list(tenantId)).filter((c) => c.integrationId === provider);
+      if (connections.length > 1) {
+        throw new BadRequestException({ error: 'multiple-connections', provider });
+      }
+      const nonSecrets: Record<string, unknown> = { writeEnabled: true };
+      if (provider === 'pagerduty') {
+        const email = (writeAsEmail ?? '').trim();
+        if (!email) throw new BadRequestException({ error: 'writeAsEmail-required' });
+        const config = await this.configWithSecrets(tenantId, 'pagerduty');
+        if (!config) throw new BadRequestException({ error: 'pagerduty-not-configured' });
+        let resolved: { id: string } | undefined;
+        try {
+          resolved = await this.pagerDutyAdapter.resolveUserId({ ...config, writeAsEmail: email }, email);
+        } catch (e) {
+          this.logger.warn(`pagerduty resolveUserId failed for ${slug}: ${(e as Error).message}`);
+          resolved = undefined;
+        }
+        if (!resolved) throw new BadRequestException({ error: 'writeAsEmail-not-found', provider });
+        nonSecrets['writeAsEmail'] = email;
+        nonSecrets['writeAsUserId'] = resolved.id;
+      }
+      await this.store.save(tenantId, {
+        integrationId: this.pagingFlagId(provider),
+        connectionId: DEFAULT_CONNECTION_ID,
+        configured: true,
+        nonSecrets,
+        secretKeys: [],
+        secrets: {},
+        configuredAt: new Date().toISOString(),
+      });
+    } else {
+      // S8: disabling never touches anything but this flag — no cascading
+      // side effect on in-flight drafts (those fail closed at send time
+      // instead, per R11) and no automatic re-enable path.
+      await this.store.save(tenantId, {
+        integrationId: this.pagingFlagId(provider),
+        connectionId: DEFAULT_CONNECTION_ID,
+        configured: true,
+        nonSecrets: { writeEnabled: false },
+        secretKeys: [],
+        secrets: {},
+        configuredAt: new Date().toISOString(),
+      });
+    }
+    return this.getPagingWriteStatus(slug);
+  }
+
+  /** The tenant's PagerDuty write access, or an honest reason it's unavailable —
+   * bound into `PagerDutyCommsAdapter` by `CommsService.adaptersFor`. */
+  async pagerDutyWriteAccessFor(tenantId: string): Promise<PagerDutyWriteAccess> {
+    const status = await this.getPagingWriteStatusByTenantId(tenantId, 'pagerduty');
+    if (!status.writeEnabled) return { ok: false, reason: 'writes-disabled' };
+    const config = await this.configWithSecrets(tenantId, 'pagerduty');
+    if (!config) return { ok: false, reason: 'not-configured' };
+    const withEmail = { ...config, writeAsEmail: status.writeAsEmail ?? '' };
+    const adapter = this.pagerDutyAdapter;
+    return {
+      ok: true,
+      client: {
+        acknowledge: (id) => adapter.acknowledge(withEmail, id),
+        resolve: (id) => adapter.resolveIncident(withEmail, id),
+        addNote: (id, body) => adapter.addNote(withEmail, id, body),
+      },
+    };
+  }
+
+  /** The tenant's Opsgenie write access — mirrors `pagerDutyWriteAccessFor`. */
+  async opsgenieWriteAccessFor(tenantId: string): Promise<OpsgenieWriteAccess> {
+    const status = await this.getPagingWriteStatusByTenantId(tenantId, 'opsgenie');
+    if (!status.writeEnabled) return { ok: false, reason: 'writes-disabled' };
+    const config = await this.configWithSecrets(tenantId, 'opsgenie');
+    if (!config) return { ok: false, reason: 'not-configured' };
+    const adapter = this.registry.get('opsgenie') as OpsgenieIntegrationAdapter | undefined;
+    if (!adapter) return { ok: false, reason: 'not-configured' };
+    return {
+      ok: true,
+      client: {
+        acknowledge: (id) => adapter.acknowledge(config, id),
+        close: (id) => adapter.close(config, id),
+        addNote: (id, body) => adapter.addNote(config, id, body),
+      },
+    };
+  }
+
+  private async getPagingWriteStatusByTenantId(tenantId: string, provider: PagingProviderId): Promise<{ writeEnabled: boolean; writeAsEmail?: string }> {
+    const flag = await this.store.get(tenantId, this.pagingFlagId(provider), DEFAULT_CONNECTION_ID);
+    return {
+      writeEnabled: Boolean(flag?.nonSecrets?.['writeEnabled']),
+      writeAsEmail: typeof flag?.nonSecrets?.['writeAsEmail'] === 'string' ? (flag.nonSecrets['writeAsEmail'] as string) : undefined,
+    };
+  }
+
+  /**
+   * M7's self-authored-echo comparison value — deliberately NOT part of
+   * `PagingWriteStatus`/`getPagingWriteStatus`'s return shape, which IS what
+   * `GET /o/:slug/integrations/paging-writes` returns verbatim to a war-room
+   * member (`contracts/integrations-write-enable.md`: "writeAsUserId is never
+   * returned to the client"). This is the one internal caller
+   * (`PagerDutyWebhookService.isSelfAuthoredResolve`) that legitimately needs it.
+   */
+  async getPagerDutyWriteAsUserId(slug: string): Promise<string | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const flag = await this.store.get(tenantId, this.pagingFlagId('pagerduty'), DEFAULT_CONNECTION_ID);
+    const id = flag?.nonSecrets?.['writeAsUserId'];
+    return typeof id === 'string' && id ? id : undefined;
   }
 
   // ---- pluggable-core US4 (research.md R18): capability ports, resolved per

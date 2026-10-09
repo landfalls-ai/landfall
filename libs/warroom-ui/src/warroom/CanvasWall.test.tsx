@@ -3,11 +3,13 @@
 // REAL @dnd-kit wall renders, so the handle/grip markers asserted here are the
 // ones `SortableCard` actually injects, not a mock's idea of them. The cards
 // are real `WidgetCard`s, the same consumer `CanvasPanel` hands the chrome to.
+import type React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CanvasWall, NO_OP_CHROME, type WallItem } from './CanvasWall';
 import { WidgetCard } from '../widgets/WidgetCard';
 import type { WidgetVM } from '../widgets/types';
 import { layoutKey, saveLayout } from './state/canvasLayout';
+import { useCanvasLayout } from './hooks/useCanvasLayout';
 
 const SLUG = 'acme';
 const INCIDENT = 'inc-1';
@@ -24,8 +26,16 @@ const item = (id: string, protectedItem?: true): WallItem => ({
 const HANDLE_MARKERS = ['wg-drag', 'aria-label="Drag to reorder"'];
 const GRIP_MARKERS = ['wg-resize', 'aria-label="Resize card"'];
 
-const render = (items: WallItem[]): string =>
-  renderToStaticMarkup(<CanvasWall slug={SLUG} incident={INCIDENT} scope={SCOPE} items={items} />);
+// 20260921-180000: the wall no longer owns the layout — its caller does, so that
+// `CanvasPanel` and the wall can never hold two copies of it (a second instance
+// froze at mount and made compact mode ignore a card the viewer had just resized).
+// This host is what `CanvasPanel` does, minus everything else it does.
+function WallHost({ items }: { items: WallItem[] }): React.ReactElement {
+  const layout = useCanvasLayout(SLUG, INCIDENT, SCOPE);
+  return <CanvasWall layout={layout} items={items} />;
+}
+
+const render = (items: WallItem[]): string => renderToStaticMarkup(<WallHost items={items} />);
 
 const cardIndex = (html: string, id: string): number => {
   const i = html.indexOf(`data-widget-id="${id}"`);

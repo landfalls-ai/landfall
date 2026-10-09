@@ -1,0 +1,245 @@
+{
+  "id": "v04-in-sync-never-interrupted",
+  "voice": "af_heart",
+  "_note": "Take 2 animatic, pre-release only (release gate 1 holds the video until the landfall-cli fix and the re-shoot). Scenes 2 and 3 are one continuous codex span (09:54:33.4 to 09:54:49.0) split at the narration. Scene 4 is two shots cut with no transition (bj3 room 166 Ledger, then take 2 claude); its one voice line sits on the second shot with a negative 'at' so it starts 0.15 s into the first. Box overlays are drawn by captions.mjs with a 4 px border outside the given size, so each box passes w-8/h-8 of the entry's measured outline rectangle. Scene 4b runs to 09:58:09.5 (0.2 s past the entry's 09:58:09.3) so the Kokoro line fits without a freeze; the cast is static there until 09:58:30. QA pass: scene 2's line starts at 1.2 s (was 0.15) so it runs over the typing and no mid-video silence reaches 2.5 s; the scene 4b and scene 5 tags each get an opaque #0B1014 plate the size of the tag's footprint (text the tag already covers, ending in glyph gaps), so Codex's and Claude Code's text no longer ghosts through or peeks above the tag. The plates are tag backing, not masks of content, so the foot's count is unchanged.",
+  "segments": [
+    {
+      "kind": "slide",
+      "html": "slides/v04-hook.html",
+      "dur": 6.2,
+      "vo": [
+        {
+          "at": 0.1,
+          "text": "Mid-incident, findings get pasted into threads and DMs. Your agent sees none of them."
+        }
+      ]
+    },
+    {
+      "kind": "footage",
+      "stream": "codex",
+      "from": "09:54:33.4",
+      "to": "09:54:43.9",
+      "speed": 1,
+      "crop": [
+        0,
+        286,
+        1767,
+        994
+      ],
+      "dur": 10.5,
+      "vo": [
+        {
+          "at": 1.2,
+          "text": "In Landfall, findings go to the war room, and the free CLI brings room news to Claude Code or Codex with your next message."
+        }
+      ],
+      "overlays": [
+        {
+          "type": "tag",
+          "text": "Room news in Codex, on the next prompt",
+          "from": 0,
+          "to": 4.5
+        }
+      ]
+    },
+    {
+      "kind": "footage",
+      "stream": "codex",
+      "from": "09:54:43.9",
+      "to": "09:54:49.0",
+      "speed": 1,
+      "crop": [
+        0,
+        286,
+        1767,
+        994
+      ],
+      "dur": 5.1,
+      "vo": [
+        {
+          "at": 0.15,
+          "text": "Claude Code's note reaches the origin owner's Codex, attributed."
+        }
+      ],
+      "overlays": [
+        {
+          "type": "box",
+          "x": 443,
+          "y": 774,
+          "w": 1450,
+          "h": 38,
+          "from": 0.2
+        }
+      ]
+    },
+    {
+      "kind": "footage",
+      "stream": "bj3",
+      "from": "22:08:47.0",
+      "to": "22:08:51.6",
+      "speed": 1,
+      "crop": [
+        456,
+        1106,
+        1000,
+        412
+      ],
+      "dur": 4.6,
+      "overlays": [
+        {
+          "type": "mask",
+          "x": 253,
+          "y": 438,
+          "w": 296,
+          "h": 65,
+          "color": "#0d0d0d"
+        },
+        {
+          "type": "mask",
+          "x": 1091,
+          "y": 666,
+          "w": 244,
+          "h": 50,
+          "color": "#0d0d0d"
+        },
+        {
+          "type": "box",
+          "x": 242,
+          "y": 574,
+          "w": 777,
+          "h": 63
+        },
+        {
+          "type": "tag",
+          "text": "In the room",
+          "from": 0,
+          "to": 4.6
+        }
+      ]
+    },
+    {
+      "kind": "footage",
+      "stream": "claude",
+      "from": "09:58:06.6",
+      "to": "09:58:09.5",
+      "speed": 1,
+      "crop": [
+        0,
+        621,
+        1300,
+        731
+      ],
+      "dur": 2.9,
+      "vo": [
+        {
+          "at": -4.45,
+          "text": "The room accepts Claude Code's earlier finding into the shared context. Its status line counts what's new."
+        }
+      ],
+      "overlays": [
+        {
+          "type": "mask",
+          "x": 68,
+          "y": 505,
+          "w": 1852,
+          "h": 114,
+          "color": "#0B1014"
+        },
+        {
+          "type": "mask",
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 470,
+          "color": "rgba(11,16,20,0.7)"
+        },
+        {
+          "type": "box",
+          "x": 1582,
+          "y": 927,
+          "w": 152,
+          "h": 52,
+          "from": 0.5
+        },
+        {
+          "type": "mask",
+          "x": 20,
+          "y": 20,
+          "w": 440,
+          "h": 66,
+          "color": "#0B1014"
+        },
+        {
+          "type": "tag",
+          "text": "Claude Code's status line",
+          "from": 0,
+          "to": 2.9
+        }
+      ]
+    },
+    {
+      "kind": "footage",
+      "stream": "codex",
+      "from": "09:59:04.8",
+      "to": "09:59:09.6",
+      "speed": 1,
+      "crop": [
+        0,
+        0,
+        2232,
+        1255
+      ],
+      "dur": 4.8,
+      "vo": [
+        {
+          "at": 0.05,
+          "text": "Codex's next read of the room brings that accepted finding too."
+        }
+      ],
+      "overlays": [
+        {
+          "type": "mask",
+          "x": 83,
+          "y": 334,
+          "w": 1521,
+          "h": 32,
+          "color": "#0B1014"
+        },
+        {
+          "type": "box",
+          "x": 110,
+          "y": 828,
+          "w": 1609,
+          "h": 30
+        },
+        {
+          "type": "mask",
+          "x": 20,
+          "y": 20,
+          "w": 607,
+          "h": 79,
+          "color": "#0B1014",
+          "from": 0,
+          "to": 4.5
+        },
+        {
+          "type": "tag",
+          "text": "The accepted finding reaches Codex",
+          "from": 0,
+          "to": 4.5
+        }
+      ]
+    },
+    {
+      "kind": "slide",
+      "html": "slides/v04-end.html",
+      "dur": 8.8,
+      "vo": [
+        {
+          "at": 0.15,
+          "text": "Create your organization at landfalls dot A I, then install the CLI and its hooks."
+        }
+      ]
+    }
+  ]
+}

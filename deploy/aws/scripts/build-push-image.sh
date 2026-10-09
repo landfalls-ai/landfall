@@ -66,9 +66,23 @@ fi
 # needs, only exist inside a GitHub Actions job, so this is silently absent (byte-for-byte the
 # same command as before) for an operator's local `terraform apply`, per this script's own
 # header comment on staying identical between callers.
+#
+# `BUILDX_CACHE=local` (a self-hosted runner, 2026-10-03) keeps the layer cache in a folder on
+# the machine, `${BUILDX_CACHE_DIR}/<service>`. A local cache only ever grows when it is written
+# in place, so each build writes a fresh copy beside it and the copy replaces the old one once
+# the build has succeeded.
 cache_args=()
+local_cache_dir=""
 if [ "${BUILDX_CACHE:-}" = "gha" ]; then
   cache_args=(--cache-from "type=gha,scope=${service}" --cache-to "type=gha,scope=${service},mode=max")
+elif [ "${BUILDX_CACHE:-}" = "local" ] && [ -n "${BUILDX_CACHE_DIR:-}" ]; then
+  local_cache_dir="${BUILDX_CACHE_DIR}/${service}"
+  mkdir -p "$BUILDX_CACHE_DIR"
+  rm -rf "${local_cache_dir}.new"
+  cache_args=(--cache-to "type=local,dest=${local_cache_dir}.new,mode=max")
+  if [ -d "$local_cache_dir" ]; then
+    cache_args+=(--cache-from "type=local,src=${local_cache_dir}")
+  fi
 fi
 
 # `"${cache_args[@]}"` on a genuinely empty array throws "unbound variable" under `set -u` on
@@ -85,5 +99,10 @@ docker buildx build --platform linux/arm64 --push \
   ${cache_args[@]+"${cache_args[@]}"} \
   -f "${repo_root}/${dockerfile}" \
   "$repo_root"
+
+if [ -n "$local_cache_dir" ] && [ -d "${local_cache_dir}.new" ]; then
+  rm -rf "$local_cache_dir"
+  mv "${local_cache_dir}.new" "$local_cache_dir"
+fi
 
 echo "Pushed ${service} -> ${ecr_repo_url}:latest${extra_tag:+ (+:${extra_tag})}"

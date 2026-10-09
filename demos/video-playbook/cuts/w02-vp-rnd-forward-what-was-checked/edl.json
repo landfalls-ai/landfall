@@ -1,0 +1,56 @@
+{
+  "id": "w02-vp-rnd-forward-what-was-checked",
+  "voice": "af_heart",
+  "note": "PRE-RELEASE CUT (entry HELD). Scenes 3 and 5 are phone illustrations with no reply: get_manager_brief fails for this organization and R2 is not recorded. Scene 2 is take 2 (animatic source), scene 4 is bj3 (room 166 read afterwards). Build with build.py (build_video.py plus localStreams and say).",
+  "localStreams": {
+    "p1push": "/Users/pickjonathan/.landfall-demo/cuts/series/w02-vp-rnd-forward-what-was-checked/src/p1push.mp4",
+    "quad": "/Users/pickjonathan/.landfall-demo/cuts/series/w02-vp-rnd-forward-what-was-checked/src/quad.mp4",
+    "split": "/Users/pickjonathan/.landfall-demo/cuts/series/w02-vp-rnd-forward-what-was-checked/src/split.mp4",
+    "vouch": "/Users/pickjonathan/.landfall-demo/cuts/series/w02-vp-rnd-forward-what-was-checked/src/vouch.mp4"
+  },
+  "say": {"Book a walkthrough at landfalls.ai.": "Book a walkthrough at landfalls dot AI."},
+  "segments": [
+    {"kind": "footage", "stream": "p1push", "from": "0", "to": "6.0", "speed": 1,
+     "vo": [{"at": 0.6, "text": "You get the last pasted guess, or pull an engineer out. Customers are asking."}],
+     "overlays": [
+       {"type": "tag", "text": "For VP R&D and engineering managers", "from": 0, "to": 4.5},
+       {"type": "note", "text": "Illustration", "from": 0, "to": 6.0}
+     ]},
+    {"kind": "footage", "stream": "quad", "from": "0", "to": "34", "speed": 8,
+     "vo": [{"at": 0.2, "text": "Each engineer's own agent works in one Landfall room."}],
+     "overlays": [
+       {"type": "tagc", "text": "Each engineer's own agent, one room", "from": 0, "to": 4.5},
+       {"type": "labels", "items": [
+         {"text": "Jhonny's browser", "x": 16, "y": 14}, {"text": "Jhonny's Claude Code", "x": 976, "y": 14},
+         {"text": "pickjonathan's browser", "x": 16, "y": 554}, {"text": "pickjonathan's Codex", "x": 976, "y": 554}]}
+     ]},
+    {"kind": "footage", "stream": "split", "from": "0", "to": "18", "speed": 4,
+     "vo": [{"at": 1.3, "text": "Nobody stops to answer."}],
+     "overlays": [
+       {"type": "tag", "text": "Landfall, read from your own Claude", "from": 0, "to": 4.5},
+       {"type": "labels", "items": [
+         {"text": "Landfall speaks MCP, the plug AI apps use.", "x": 36, "y": 112},
+         {"text": "Illustration. Claude's reply is not recorded yet.", "x": 36, "y": 156}], "from": 0, "to": 4.5},
+       {"type": "labels", "items": [{"text": "Jhonny's Claude Code, still working", "x": 60, "y": 722}]}
+     ]},
+    {"kind": "slide", "html": "slides/zoom-a.html", "dur": 6.5,
+     "vo": [{"at": 0.5, "text": "The checked finding is known. The crash loop is still a working theory."}]},
+    {"kind": "footage", "stream": "vouch", "from": "0", "to": "5.0", "speed": 1,
+     "vo": [{"at": 0.4, "text": "The other engineer vouches for it, with a reason."}],
+     "overlays": [
+       {"type": "tag", "text": "Checked in the room", "from": 0, "to": 4.5},
+       {"type": "labels", "items": [
+         {"text": "Simulated outage on a sandbox. The vote was scripted by a tool.", "x": 36, "y": 112},
+         {"text": "Animatic. Room 166, read afterwards in the current Context tab.", "x": 36, "y": 156}], "from": 0, "to": 5.0}
+     ]},
+    {"kind": "slide", "html": "slides/zoom-b.html", "dur": 7.2,
+     "vo": [{"at": 1.0, "text": "It's off the guess list, because the room checked it, not because someone said it louder."}],
+     "overlays": [
+       {"type": "tag", "text": "Asked again, after the vote", "from": 0, "to": 4.5},
+       {"type": "labels", "items": [
+         {"text": "Your Claude only reads the room. It cannot vote, approve, run, page or message anyone.", "x": 36, "y": 112}], "from": 0, "to": 4.5}
+     ]},
+    {"kind": "slide", "html": "slides/end.html", "dur": 7.5,
+     "vo": [{"at": 0.3, "text": "Book a walkthrough at landfalls.ai."}]}
+  ]
+}

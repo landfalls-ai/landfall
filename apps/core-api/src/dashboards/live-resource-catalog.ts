@@ -4,7 +4,9 @@
 // window. This is what lets the Diagnosis Agent's on-the-fly widgets actually
 // resolve live data instead of no-data. Mirrors the diagnosis live-data port so
 // the agent's reads and the widgets it builds see the same telemetry.
+import type { EntityRef } from '@landfall/contracts';
 import type { ResourceResolver } from '@landfall/dashboard-engine';
+import { stepSecondsFor } from '@landfall/signals';
 
 const DIST = 'E123ABC';
 const CF_DIMS = [
@@ -48,6 +50,37 @@ const LOGS: Record<string, LogRef> = {
 };
 
 /**
+ * 20260921-112107 (resource identity on every widget, research R2 rule 5): the entity a
+ * catalogue key is ABOUT, read off the same dimension/log-group tables the resolver uses,
+ * so a demo widget groups on the resource page with the live reads of the same thing.
+ * A metric key answers by its dimensions (DistributionId → the distribution, TargetGroup →
+ * the target group as CloudWatch names it, Service → the service, TableName → the table);
+ * a log key answers its log group; the per-region split answers the distribution. Null for
+ * a key the catalogue does not know.
+ */
+export function entityForCatalogKey(key: string): EntityRef | null {
+  const metric = METRICS[key];
+  if (metric) return entityForDimensions(metric.dimensions);
+  if (key === 'cloudfront/5xxErrorRateByRegion') return { kind: 'cloudfront_distribution', id: DIST };
+  const log = LOGS[key];
+  if (log) return { kind: 'log_group', id: log.logGroupName };
+  return null;
+}
+
+function entityForDimensions(dims: Array<{ Name: string; Value: string }>): EntityRef | null {
+  const value = (name: string) => dims.find((d) => d.Name === name)?.Value;
+  const dist = value('DistributionId');
+  if (dist) return { kind: 'cloudfront_distribution', id: dist };
+  const tg = value('TargetGroup');
+  if (tg) return { kind: 'alb_target_group', id: tg };
+  const service = value('Service');
+  if (service) return { kind: 'service', id: service };
+  const table = value('TableName');
+  if (table) return { kind: 'table', id: table };
+  return null;
+}
+
+/**
  * Build the resolver the DashboardsEngine hands to its data proxy. A metric
  * resource → getMetricStatistics over the trailing window; a log resource →
  * filterLogEvents; anything else → null (pass through, unchanged behavior).
@@ -59,6 +92,11 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
     // pre-v3 render paths that carry none.
     const fromMs = invocation.window?.fromMs ?? now() - LOOKBACK_MS;
     const toMs = invocation.window?.toMs ?? now();
+    // specs/20260921-102919-widget-brush-zoom, research R9: this mapped route bypasses
+    // `applyWindow`, so a fixed `Period: 60` gave a zoomed 17-minute window 17 points.
+    // Derive the period from the span the way the generic route does, floored at
+    // CloudWatch's 60s minimum, so a narrower window gets finer points.
+    const period = stepSecondsFor({ fromMs, toMs }, 60);
     const metric = METRICS[resource];
     if (metric) {
       return {
@@ -70,7 +108,7 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
           Dimensions: metric.dimensions,
           StartTime: new Date(fromMs),
           EndTime: new Date(toMs),
-          Period: 60,
+          Period: period,
           Statistics: ['Average'],
         },
       };
@@ -89,7 +127,7 @@ export function buildLiveResourceResolver(now: () => number = Date.now): Resourc
             Label: region,
             MetricStat: {
               Metric: { Namespace: 'AWS/CloudFront', MetricName: '5xxErrorRate', Dimensions: [{ Name: 'DistributionId', Value: DIST }, { Name: 'Region', Value: region }] },
-              Period: 60,
+              Period: period,
               Stat: 'Average',
             },
             ReturnData: true,

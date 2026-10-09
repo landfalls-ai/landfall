@@ -1,22 +1,37 @@
-> # ⏳ SPECIFIED ONLY, NEVER PLANNED OR IMPLEMENTED
+> # ✅ THIS FEATURE'S OWN SCOPE IS IMPLEMENTED (epic #2028) — WAITING ON A SIBLING FOR EFFECT
 >
-> **Verified 2026-09-05: no code exists for this feature.** This directory holds
-> `spec.md` and nothing else — no `plan.md`, no `tasks.md`, no `research.md` — and
-> no commit touching it has ever touched a file under `apps/` or `libs/`.
-> A search of the whole monorepo for its central concept returns nothing.
+> **Updated 2026-09-10.** Full SDD cycle complete: `plan.md`, `research.md`,
+> `data-model.md`, `contracts/`, `quickstart.md`, and `tasks.md` all exist and are
+> current — carried forward from the "specified only" state recorded below, which
+> is no longer current. A mandatory senior design review found 6 must-fix and 7
+> should-fix issues in the first draft of those artifacts; all are resolved (see
+> the "Revision 2026-09-10" notes throughout `research.md`/`plan.md`/
+> `data-model.md`/`contracts/*.md`). Implementation followed: 43 tasks, real code
+> under `apps/core-api/src/architecture/`, a new migration (`0058`), unit tests
+> (all green) plus a live Testcontainers RLS-enforcement run (also green). See
+> `tasks.md`'s own "Requirements coverage" table for the two honestly-recorded
+> scope gaps (FR-004(b)'s managed-AWS-service discovery, and T041's quickstart
+> validation, which needs a live background-worker + NATS + DB all running
+> together and is left to the operator, the same pattern this repo already uses
+> for other features' live-only checks).
 >
-> It is one of a **trio of related specs written on 2026-08-25** that share this
-> state: `20260825-architecture-map` (an organization's correctable architecture
-> model), `20260825-architecture-auto-mapping` (deriving that model from connected
-> integrations instead of uploads), and `20260825-vendor-status-watch` (watching
-> external dependencies against that model). They build on each other in that
-> order and none of the three was carried past `/speckit.specify`.
+> **What this feature can do TODAY, standalone**: run a mapping pass, read AWS/
+> GitHub, score and attribute candidates, and write through
+> `ArchitectureMapWritePort` — tested end to end against an in-memory fake of
+> that port. **What it cannot yet do in production**: persist anything a human
+> can actually see, because the sibling below hasn't shipped a real
+> implementation of that port yet — this feature's own `ArchitectureModule`
+> binds a `NoopArchitectureMapWritePort` in the meantime so the app still boots;
+> swapping in the sibling's real implementation is the only remaining step to
+> make this feature's output visible.
 >
-> The date is not the signal — `20260825-service-extraction-roadmap`, specified
-> the same day, shipped in PR #2008. This trio simply stopped.
->
-> **Read it as a design proposal, not as documentation of the system.** If it is
-> picked up, it needs `/speckit.plan` and `/speckit.tasks` before any code.
+> **Still true**: this is one of a **trio of related specs written on 2026-08-25**:
+> `20260825-architecture-map` (an organization's correctable architecture model —
+> the **hard, blocking dependency** this feature's plan defines an interface
+> against rather than waits on, since that sibling has not itself been planned
+> yet), `20260825-architecture-auto-mapping` (this feature), and
+> `20260825-vendor-status-watch` (watching external dependencies against that
+> model, still specify-only).
 
 ---
 
@@ -59,7 +74,69 @@ more currently, because they are the running system rather than a description of
   same mechanism.
 - The map is **updated on a rescrape trigger**, not rebuilt from scratch each time.
 
-## User Scenarios & Testing *(mandatory)*
+### Session 2026-09-10 (autonomous, non-interactive — see note)
+
+Run non-interactively (no human available to answer, per the operator's standing autonomous-
+pipeline pattern — see CLAUDE.md's Agentic SDLC section). Each answer below is this session's
+own judgment call, grounded in the spec's own text, `PRODUCT_PLAN.md`, and the live state of
+`libs/integrations/src/*-adapter.ts` and the one shipped precedent for exactly this kind of
+inference (`apps/core-api/src/integrations/github-repo-mapping.service.ts`) — not a guess and
+not a business/strategy fork, so none of these were escalated as `needs-human`.
+
+- Q: The Assumptions section says v1 provider scope must be "the cloud provider and the
+  source-control provider with the richest existing read coverage" and instructs the plan
+  phase to name the set explicitly — which two providers? → A: **AWS** (cloud) and **GitHub**
+  (source control). They are the only two adapters in `libs/integrations/src` with inventory-
+  and content-level read surface today (AWS: EC2/ECS/Lambda/ELB-style resource and CloudWatch
+  log-group/metric reads; GitHub: installation-scoped repo listing, code search, and file
+  contents) — every other adapter (Datadog, Coralogix, Grafana, PagerDuty, Slack, …) is a
+  telemetry/paging/chat source, not an architecture source. This is also the only pair for
+  which a real inference precedent already ships (`github-repo-mapping.service.ts`).
+- Q: SC-002 explicitly defers its own numeric accuracy bar to planning — what bar? → A:
+  **Precision ≥ 90%** of derived relationships correct against a hand-verified reference
+  environment; recall is not bar-gated for v1 (a missing dependency degrades an investigation,
+  a fabricated one actively misleads it, per the spec's own stated priority). **Revised
+  2026-09-10 (senior design review S4)**: the write-gate threshold (0.9, applied to this
+  feature's own 0-1 match-quality score) reuses the same cutoff value already shipped as
+  `CONFIDENT_MATCH_THRESHOLD` in `github-repo-mapping.service.ts` for the same class of
+  name-based inference — but a decision threshold is not the same kind of number as a measured
+  precision rate, and citing one as evidence for the other was a mistake in the first draft of
+  this answer. There is no production telemetry establishing that a 0.9 cutoff yields 90%
+  real-world precision for this feature's evidence types; ≥90% is retained here as the v1
+  **target**, validated the honest way — against the hand-verified reference-environment test
+  named in this feature's own contracts, not asserted from the borrowed threshold. If that test
+  does not clear 90%, the fix is to raise the 0.9 cutoff (trading recall for precision, per this
+  criterion's own stated priority), not to treat the number as already proven.
+- Q: FR-013 requires re-derivation "on a recurring schedule" without naming a cadence — what
+  cadence? → A: **Every 24 hours by default**, per organization, in addition to the event- and
+  on-demand triggers FR-013/FR-014 already require (integration connected/changed; operator-
+  requested). Daily is conservative enough to fit comfortably inside the FR-017 budget below
+  while still meeting SC-006's "within one scheduled cycle" bar for a same-day environment
+  change; it is a stated default, not a hardcoded constant — the plan may make it configurable.
+- Q: FR-017 requires "a defined per-organization resource budget" without a number — what
+  budget? → A: **500 provider API calls per connection per provider per pass** (revised
+  2026-09-10, senior design review M5: an organization is not limited to one connection per
+  provider — `IntegrationConfig` explicitly supports several AWS connections per org, e.g. two
+  member accounts or a staging/production split — and the budget is a proxy for one connected
+  account's own rate-limit exposure, so it must scale with the number of accounts an org
+  actually connects, not be shared across them), stopping cleanly and retaining partial results
+  beyond that (FR-017 as written). Deliberately conservative for a first increment with no
+  production telemetry yet to size it against; SC-005 already requires the plan to record
+  measured request volume from a real reference pass, which is the intended input to revising
+  this number later.
+- Q: FR-004's "external and managed services" is broad enough to include things v1's read
+  surface cannot actually observe (e.g., dependencies only visible via live network traffic or
+  distributed tracing) — what counts as an in-scope external dependency for v1? → A: two
+  sources only: **(a) managed AWS services attached to the org's own compute/network resources**
+  (RDS, ElastiCache, SQS/SNS, S3, DynamoDB, and equivalent managed data/messaging services
+  discoverable via AWS resource reads), and **(b) third-party SaaS dependencies inferable from
+  source-control content** (dependency manifests, recognizable SDK imports, and vendor-
+  identifying environment-variable references found via GitHub code search/file reads).
+  Dependencies observable only through live network traffic or distributed tracing are
+  explicitly out of scope for v1 — the read surface named in the Assumptions section does not
+  include either.
+
+
 
 ### User Story 1 - An org that uploaded nothing still gets a map (Priority: P1)
 
@@ -229,7 +306,12 @@ and measure request volume against the provider's published limits.
 - **FR-004**: Derivation MUST identify the organization's services and components, the
   dependencies between them, and the external and managed services they depend on. External
   dependencies are of specific importance: they are what the sibling vendor-status-watch
-  feature consumes.
+  feature consumes. **v1 scope (Clarifications, 2026-09-10)**: an in-scope external dependency
+  is either (a) a managed AWS service attached to the org's own compute/network resources
+  (RDS, ElastiCache, SQS/SNS, S3, DynamoDB, and equivalent), or (b) a third-party SaaS
+  dependency inferable from source-control content (dependency manifests, recognizable SDK
+  imports, vendor-identifying environment-variable references). A dependency observable only
+  through live network traffic or distributed tracing is out of scope for v1.
 - **FR-005**: Every derived element MUST record the specific observation that produced it —
   which integration, which read, and what was seen — in enough detail for a human to judge the
   inference.
@@ -253,8 +335,9 @@ and measure request volume against the provider's published limits.
 
 **Currency**
 
-- **FR-013**: The system MUST re-derive the map on a recurring schedule and when an
-  organization's connected integrations change.
+- **FR-013**: The system MUST re-derive the map on a recurring schedule — **every 24 hours by
+  default per organization** (Clarifications, 2026-09-10) — and when an organization's
+  connected integrations change.
 - **FR-014**: An organization MUST be able to trigger a re-derivation on demand.
 - **FR-015**: Re-derivation MUST revise the existing map in place, preserving element identity,
   human corrections, and history — never rebuild it from empty.
@@ -264,8 +347,12 @@ and measure request volume against the provider's published limits.
 **Operational safety**
 
 - **FR-017**: Derivation MUST operate within provider rate limits and within a defined
-  per-organization resource budget, stopping cleanly and retaining partial results when a
-  budget is reached.
+  per-connection resource budget — **500 provider API calls per connected account per provider
+  per pass by default** (Clarifications, 2026-09-10, revised 2026-09-10 to be per-connection
+  rather than per-organization — an organization may connect more than one account per
+  provider, e.g. two AWS accounts, and each has its own independent rate-limit exposure;
+  revisit the 500 figure once SC-005 records a real reference pass's measured request volume) —
+  stopping cleanly and retaining partial results when a budget is reached.
 - **FR-018**: Derived content MUST be treated as tenant data of the same sensitivity as any
   other: isolated per organization, audited, and never exposed across tenants. Resource
   identifiers read from a customer's account may themselves be sensitive.
@@ -288,10 +375,15 @@ Reuses the Architecture Map feature's entities. Adds:
 
 - **SC-001**: An organization that connects a cloud account and a source-control account, and
   uploads nothing, has a populated Architecture Map without performing any additional step.
-- **SC-002**: Derived dependencies are correct at an accuracy bar agreed during planning,
-  measured against a hand-verified reference environment. **A specific numeric bar must be set
-  before implementation.** Precision is weighted above recall: a missing dependency degrades
-  the investigation, while a fabricated one actively misleads it.
+- **SC-002**: Derived dependencies are correct at **≥90% precision** (Clarifications,
+  2026-09-10; the 0.9 write-gate threshold reuses the value already shipped in
+  `github-repo-mapping.service.ts`, but that value is a decision cutoff, not itself evidence of
+  a 90% precision rate — see the revised Clarifications answer above), measured against a
+  hand-verified reference environment; recall is not bar-gated for v1. Precision is weighted
+  above recall: a missing dependency degrades the investigation, while a fabricated one
+  actively misleads it. A relationship scoring below the 0.9 write-gate threshold is not written
+  at all in v1 (recorded only as a skipped, low-confidence observation), rather than being
+  asserted at a lower confidence state.
 - **SC-003**: An engineer reviewing a derived map can determine, for every element, what it was
   inferred from, without contacting Landfall.
 - **SC-004**: A correction made by an engineer survives every subsequent rescrape — verified by
@@ -313,10 +405,11 @@ Reuses the Architecture Map feature's entities. Adds:
   running services, inspect load-balancer target health, enumerate log groups and metric
   namespaces, list repositories, search code, and read file contents. The work is inference on
   top of those reads, not new provider access.
-- **v1 provider scope is deliberately narrow** — the cloud provider and the source-control
-  provider with the richest existing read coverage. Additional providers are follow-on work
-  and should each be a mapper, not a new pipeline. The plan phase must name the v1 set
-  explicitly.
+- **v1 provider scope is deliberately narrow** — **AWS** (cloud) and **GitHub** (source
+  control) (Clarifications, 2026-09-10): the two providers with the richest existing read
+  coverage in `libs/integrations/src`, and the only pair with a shipped precedent for this
+  class of inference (`github-repo-mapping.service.ts`). Additional providers are follow-on
+  work and should each be a mapper, not a new pipeline.
 - **Security-domain mapping** (identity boundaries, network segmentation, public exposure) is
   **out of scope for v1** and should be specified separately. It is valuable, but its risk
   profile and its evidence sources differ enough from topology mapping that bundling them

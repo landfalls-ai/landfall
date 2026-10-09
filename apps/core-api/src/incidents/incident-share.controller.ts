@@ -5,6 +5,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   HttpCode,
   Param,
@@ -20,6 +21,7 @@ import {
   TICKET_TTL_MINUTES,
 } from './incident-share.service';
 import { IncidentsService } from './incidents.service';
+import { isSyntheticTimeline } from './incident-events';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { MailerService } from '../onboarding/mailer.service';
 
@@ -70,6 +72,13 @@ export class IncidentShareController {
     @Req() req: SessionRequest,
     @Body() body: { email?: string },
   ) {
+    // A demo room sends nothing outside the product (specs/20261002-124029-practice-rooms,
+    // FR-026). This email carries the incident's id, title and severity to whatever
+    // address is given, and would read as a real incident. Refused, with what to do
+    // instead: everyone in the organization can already open the room.
+    if (isSyntheticTimeline(await this.incidents.getTimeline(slug, incidentId))) {
+      throw new ConflictException('This is a demo room, and a demo sends no email. Everyone in your organization can open it from the Incidents page, or send them the room link.');
+    }
     const recipient = body?.email?.trim() || req.user!.email;
     // Bound to the RECIPIENT, not the caller: redeeming this ticket yields at
     // most the recipient's own account (or a guest join if they have none) —

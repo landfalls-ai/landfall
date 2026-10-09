@@ -1,4 +1,17 @@
 <!doctype html>
+<!--
+  NO data-theme HERE, ON PURPOSE (specs/20260914-090029-edge-desktop-parity,
+  T013; contracts/panel-navigation.md §6). `@landfall/warroom-ui`'s tokens.css
+  resolves its light palette on bare `:root` and its dark palette under
+  `prefers-color-scheme: dark`, so with nothing stamped the panel follows the
+  macOS appearance the way every native app and the web app do. Until
+  2026-09-14 this element carried `data-theme="dark"`: `panel.css` at the
+  time was styled on nine tokens tokens.css never defined (`--fg`,
+  `--fg-muted`, `--bg-raised`, …) with dark hex fallbacks, so the panel only
+  looked right when forced dark. `panel.css` is now written on the real
+  tokens, and forcing a theme would make a light-mode Mac show one dark
+  window among its light ones.
+-->
 <html lang="en">
   <head>
     <meta charset="utf-8" />

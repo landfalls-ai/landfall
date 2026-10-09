@@ -71,6 +71,8 @@ export type AgentWidgetCatalogEntry = {
   dataShape?: string;
   options?: {
     queryBacked?: boolean;
+    /** 20260921-140000: Landfall builds this type from its own records. */
+    built?: 'platform';
     window?: boolean;
     groupBy?: boolean;
     maxSeries?: number;
@@ -91,6 +93,13 @@ export type AgentContext = {
   scope: AgentScope;
   /** The widget types the model may build (add_widget's enum, describe_widget_types). Absent on the fixture path. */
   widgetCatalog?: AgentWidgetCatalogEntry[];
+  /**
+   * The server's clock when the run starts (ISO, UTC), and when the incident opened. TRUSTED.
+   * Live path only: without them the model knows times of day from the findings but not the
+   * date, and wrote widget windows in 2024. Absent, the prompt is the fixture's, unchanged.
+   */
+  now?: string;
+  openedAt?: string;
 };
 
 // ---------------------------------------------------------------------------
@@ -129,18 +138,30 @@ export type DataQueryResult = unknown;
  * What the tools narrate to the host, one event per read attempt. Every site in
  * `tools.mjs` carries the full triple (discovery narrates `resource: '(discovery)'`,
  * the org-memory consultation narrates the topic as its resource).
+ *
+ * specs/20260921-101054-war-room-chat-context (research.md R5): a `step` is the
+ * one non-read narration — a short line of what the agent is about to do
+ * ("Querying core-api error rate"), emitted before a tool call. The host lands
+ * it as an `agent.step` timeline event `{ text, runSeq }`; the war room folds
+ * those into the run's live progress row.
  */
-export type NarrationEvent = {
-  kind: 'query' | 'query-failed' | 'denied';
-  source: string;
-  operation: string;
-  resource: string;
-  connection?: string;
-  account?: string;
-  params?: Record<string, unknown>;
-  /** `query-failed` only: `String(raw.error)`. */
-  error?: string;
-};
+export type NarrationEvent =
+  | {
+      kind: 'query' | 'query-failed' | 'denied';
+      source: string;
+      operation: string;
+      resource: string;
+      connection?: string;
+      account?: string;
+      params?: Record<string, unknown>;
+      /** `query-failed` only: `String(raw.error)`. */
+      error?: string;
+    }
+  | {
+      kind: 'step';
+      /** <= 200 chars; the host truncates anything longer. */
+      text: string;
+    };
 
 /** `post_finding`'s payload. `codeRef` and `snippet` travel together or not at all. */
 export type AgentFinding = {
@@ -173,11 +194,21 @@ export type AgentHypothesis = {
   evidence: string[];
 };
 
-/** `propose_remediation`'s payload. SUGGESTION ONLY — a human applies it outside Landfall. */
+/**
+ * `propose_remediation`'s payload. SUGGESTION ONLY: a human applies it outside
+ * Landfall. The host shows it as a fix only when it rests on an evidence-backed
+ * hypothesis; `temporary` puts it in the fast-fix lane instead of the durable one.
+ */
 export type AgentProposal = {
   description: string;
   dryRunPreview: string;
   status: 'proposed';
+  /** A quick, temporary action that stops the impact while the durable fix is made. Absent for the durable fix. */
+  temporary?: boolean;
+  /** Present with `temporary`: what the action affects while it is in place. */
+  blastRadius?: string;
+  /** Present with `temporary`: how to reverse it. */
+  undo?: string;
 };
 
 /** A widget's own default window (`@landfall/widget-catalog`'s `TimeWindow`). */
@@ -191,7 +222,13 @@ export type AgentWidgetSpec = {
   dataContractRef: string;
   /** What the dashboard engine's CodeGenerator template compiles to a signed module. */
   request: {
-    query: {
+    /**
+     * 20260921-140000: a PLATFORM-BUILT widget names the entity it is about instead of
+     * a query, because Landfall assembles it from its own records. Present exactly when
+     * `query` is absent.
+     */
+    subject?: { entityKey: string };
+    query?: {
       source: string;
       operation: string;
       resource: string;
@@ -236,6 +273,14 @@ export type OrgMemoryLookup = {
     summary: string;
     confidence: string;
     sourceIncidentIds: string[];
+    /** specs/20261002-second-brain-learning-cycle (FR-026): how far a belief
+     * can be leaned on. `maturity` is seedling, growing, established or
+     * retired; `corroborations` is how many distinct incidents it rests on;
+     * `contested` is true when an active belief disputes it. Absent on an
+     * architecture-derived entry, which is not a belief. */
+    maturity?: string;
+    corroborations?: number;
+    contested?: boolean;
   }>;
 };
 

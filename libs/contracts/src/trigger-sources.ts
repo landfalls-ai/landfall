@@ -43,6 +43,16 @@ export const TRIGGER_PROVIDER_IDS = [
   // providers (a literal `landfallSource === 'remote'` field), so it is tried only after
   // every other shared-surface shape has had its chance, per this file's own ordering rule.
   'remote',
+  // 641-cortex-xdr-integration (epic #641): Palo Alto Cortex XDR's own
+  // incident-notification webhook, authenticated via `hmac-sha256` mode (its
+  // own per-tenant signing secret) — NOT the shared ingest-token surface the
+  // providers above use. Its relative position in this list therefore does
+  // NOT govern a detection-collision risk the way it does for the
+  // ingest-token-mode providers above (`TriggerProviderRegistry.detect()`
+  // filters by auth mode before ever trying `detects()` — see
+  // `trigger-webhook.guard.ts` and research.md Decision 7's M4/M5
+  // correction). Appended last simply as the newest entry.
+  'cortex-xdr',
 ] as const;
 
 /**
@@ -52,8 +62,26 @@ export const TRIGGER_PROVIDER_IDS = [
  * production from their own machine, opening a provisional room. Neither has
  * an auth mode, a body cap or a detector, so neither is a `TriggerProvider`,
  * but both stamp `incident.triggered` and therefore belong to the vocabulary.
+ *
+ * `vendor-status` (specs/20260825-vendor-status-watch) joins them for a THIRD
+ * reason to be internal rather than a `TriggerProvider`: it is not a person
+ * either, but a background poller inside Landfall detecting a third party's
+ * published disruption — there is no external caller to authenticate, so it
+ * has no auth mode/body cap/detector any more than `manual`/`edge-investigation`
+ * do. See `IncidentTriggeredPayloadSchema.ingest`'s `'internal'` member
+ * (trigger-events.ts) for the credential-path distinction this does NOT
+ * collapse into: `source` says WHERE the trigger came from, `ingest` says
+ * WHICH CREDENTIAL PATH admitted it, and a poller has none.
+ *
+ * `heartbeat` (specs/067-heartbeat-sweep) joins for the SAME third reason as
+ * `vendor-status`: `HeartbeatSweepJob` is a background sweep inside Landfall
+ * detecting a registered heartbeat's own silence, not a third-party payload —
+ * there is no external caller to authenticate. See `apps/core-api/src/triggers/
+ * resolve.ts`'s `heartbeat` arm for how this source resolves an entity and a
+ * proposed severity (a `TriggerProvider`-registry entry would not apply here
+ * for the identical reason it does not for `vendor-status`).
  */
-export const INTERNAL_TRIGGER_SOURCES = ['manual', 'edge-investigation'] as const;
+export const INTERNAL_TRIGGER_SOURCES = ['manual', 'edge-investigation', 'vendor-status', 'heartbeat'] as const;
 
 /** Every source an `incident.triggered` event may carry. */
 export const TRIGGER_SOURCES = [...TRIGGER_PROVIDER_IDS, ...INTERNAL_TRIGGER_SOURCES] as const;

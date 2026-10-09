@@ -31,6 +31,7 @@ import {
   type KeycloakOrgAuthorizer,
   type KeycloakOrgFacts,
 } from '@landfall/auth';
+import { errorMessage } from '../common/error-message';
 
 /**
  * The audit action recorded on every use of FR-049's deprecated broker path.
@@ -172,7 +173,7 @@ export class KeycloakPersonnelGate {
       })
       .catch((error: unknown) => {
         this.logger.error(
-          `failed to audit ${entry.action}: ${error instanceof Error ? error.message : String(error)}`,
+          `failed to audit ${entry.action}: ${errorMessage(error)}`,
         );
       });
   }
