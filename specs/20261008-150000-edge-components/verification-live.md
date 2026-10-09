@@ -49,3 +49,30 @@ Harness: `pnpm nx run diagnosis-agent:pair-harness -- --story=edge-live --permis
   - `/lb` in this lab says the room's AWS connection could not read load balancers: LocalStack here does not serve ELBv2.
   - The desktop showed two Landfall status entries, because the installed mod (0.4.0) and the dev mod both loaded. A user with one mod sees one.
   - The desktop agent noticed its join brief was stamped seq 14 while the newest hypothesis was #70.
+
+## The /landfall console, live (2026-10-09)
+
+Same local stack, harness story `edge-console` (`pnpm nx run diagnosis-agent:pair-harness -- --story=edge-console --permissions=auto --mod=…`), the real CLI built from `landfall-cli` `edge-components`, terminal only. The desktop half is owed: the Mac's screen was locked, and the Claude desktop app can only be driven with it unlocked. Runs `pair-1791524333545` (before the fixes) and the run after them.
+
+| What | Run 1 | Run 2 (after fixes) |
+|---|---|---|
+| `/landfall` with no room lands on the picker | yes | yes |
+| Enter in the picker to the room on the status line | 1.3 s | 1.8 s |
+| Shared context in the conversation on join, no turn started; the agent names the incident, severity and status without a tool | yes, 2 s answer | yes |
+| Beacon's step line on the band | 0.38 s | 0.24 s |
+| Teammate's staged finding as the vote card | 0.65 s | 1.6 s |
+| Key 5 vote, corroborated and admitted | 0.46 s / 0.64 s | yes |
+| New widget toast | 0.37 s | Beacon built no chart this run |
+| Status change to the terminal | 0.43 s | 0.17 s |
+| Open wall re-reads on its own | yes | yes |
+
+The harness's page-text check for the vote on carol's web page missed in both runs; the timeline has the vote, so that check is the harness's.
+
+**Found in run 1 and fixed** (`landfall-cli` `949a377`, `796ebbf`, `eec165a`, `71aed11`, `512a463`):
+- An agent with its own `LANDFALL_AGENT_LABEL` adopting a room the person joined from the console made a second seat. The console's seat was reaped 60 s later, the room read "collab-alice left", and the console's reads under that seat were refused (`no-live-grant`). The adopting agent now joins the console's seat, and console reads use a seat that is in the room. Run 2: one join, no departure.
+- The LB tab blamed the room's AWS connection for Landfall's own refusal. It now says Landfall refused the read, and after mitigation that live reads end once the incident is mitigated or resolved (the server revokes signal grants at mitigated, by design).
+- Home's people rows overflowed with real names (`(you)` wrapped onto a second line).
+- Home's Latest showed plumbing (`no-live-grant`, memory extraction); it now shows room news, and a refused read reads as a plain sentence on the timeline.
+- The switcher showed counts on People and Timeline; only Vote keeps one.
+
+**Open, for the operator:** the picker orders by severity before age (the approved spec), so a brand-new incident with no severity yet sorts below every older SEV2 room. In this org (31 stale open harness rooms) it fell off the visible list; the story has carol set SEV1 before paging, as an incident commander would.
