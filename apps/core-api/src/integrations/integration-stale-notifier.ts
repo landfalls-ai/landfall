@@ -53,7 +53,8 @@ export class IntegrationStaleNotifier {
       const emails = [...new Set(admins.map((m) => m.user.email).filter(Boolean))];
       if (emails.length === 0) return;
 
-      const base = this.config.publicBaseUrl.replace(/\/$/, '');
+      // A link into the web app, so the web address, never the API's host.
+      const base = this.config.webBaseUrl.replace(/\/$/, '');
       const email = integrationStaleEmail({
         integrationsUrl: `${base}/?org=1&slug=${encodeURIComponent(notice.slug)}&tab=integrations`,
         providerName: notice.providerName,

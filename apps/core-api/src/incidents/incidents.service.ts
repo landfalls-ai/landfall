@@ -661,7 +661,10 @@ export class IncidentsService {
       });
       if (users.length === 0) return;
 
-      const base = this.config.publicBaseUrl.replace(/\/$/, '');
+      // The link opens a page of the web app, so it is built on the web
+      // address. `publicBaseUrl` is the API's host, where `/?postmortem=1`
+      // is not a page: the emailed link was dead on every deployed env.
+      const base = this.config.webBaseUrl.replace(/\/$/, '');
       const email = incidentResolvedEmail({
         postmortemUrl: `${base}/?postmortem=1&slug=${encodeURIComponent(slug)}&incident=${encodeURIComponent(incidentId)}`,
         displayId: formatIncidentDisplayId(orgName, notice.number),
