@@ -123,37 +123,31 @@ describe('campaign codes through password registration (M5)', () => {
     expect(completed(captured)[0].props).toEqual({ method: 'password' });
   });
 
-  it('claiming a password on a passwordless account stores codes it does not hold yet', async () => {
-    const existing: UserRow = {
-      id: 'u-invited',
-      email: 'a@b.com',
-      passwordHash: null,
-      emailVerified: true,
-      signupCampaign: null,
-    };
-    const { auth, captured, writes } = build(existing);
-    await auth.register('a@b.com', PASSWORD, PAID);
+  it.each([
+    ['an invitee', true],
+    ['a just-in-time or SCIM user', false],
+  ])(
+    'never sets a password or issues a session on a passwordless account (%s): account takeover guard',
+    async (_label, emailVerified) => {
+      const existing: UserRow = {
+        id: 'u-victim',
+        email: 'a@b.com',
+        passwordHash: null,
+        emailVerified,
+        signupCampaign: null,
+      };
+      const { auth, captured, writes } = build(existing);
+      const result = await auth
+        .register('a@b.com', PASSWORD, PAID)
+        .then((r) => ({ ok: true as const, r }))
+        .catch((e: { status?: number }) => ({ ok: false as const, status: e.status }));
 
-    expect(writes).toEqual([{ op: 'update', data: expect.objectContaining({ signupCampaign: PAID }) }]);
-    expect(completed(captured)[0].props).toEqual({ method: 'password', ...PAID });
-  });
-
-  it('is written once: an account that already holds codes keeps them, and the event carries the stored ones', async () => {
-    const stored = { utm_source: 'linkedin', utm_campaign: 'poc1-li-il' };
-    const existing: UserRow = {
-      id: 'u-existing',
-      email: 'a@b.com',
-      passwordHash: null,
-      emailVerified: true,
-      signupCampaign: stored,
-    };
-    const { auth, captured, writes } = build(existing);
-    await auth.register('a@b.com', PASSWORD, PAID);
-
-    expect(writes).toHaveLength(1);
-    expect(writes[0].data).not.toHaveProperty('signupCampaign');
-    expect(completed(captured)[0].props).toEqual({ method: 'password', ...stored });
-  });
+      // Same refusal a taken email gets, no session, no credential, no write.
+      expect(result).toEqual({ ok: false, status: 409 });
+      expect(writes).toEqual([]);
+      expect(captured.some((c) => c.event === 'signup.completed')).toBe(false);
+    },
+  );
 
   it('a taken email is still refused with the same 409, codes or not, and nothing is stored', async () => {
     const existing: UserRow = {
