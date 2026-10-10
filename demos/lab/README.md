@@ -93,3 +93,21 @@ them: `./lab.sh archive <incident-id>`.
   (2 vCPU, 8 GiB) is the largest allowed and is enough for one demo.
 - **No AWS-side signals.** MiniStack emulates the RDS and EKS APIs but emits no CloudWatch metrics, RDS
   events or logs; the room's database and cluster evidence comes from the Landfall agents.
+
+## Observability: MiniStack to Grafana, and the alert that opens the room
+
+The shop publishes CloudWatch metrics and logs into MiniStack, and break and fix leave CloudTrail events. On the
+box, `observe` (run by `up`) starts a bridge and an OpenTelemetry collector that push them over the VPC peering to
+Loki and Prometheus on the observability instance in the production VPC. Grafana there (a private address, reached
+by SSM port-forward) has the `Lab` folder: the dashboard and the rule `LabCheckoutErrorRateHigh`. Plan, findings
+and the checks: `specs/20261010-lab-observability/plan.md`. A local rehearsal of the whole path:
+`box/observability/compose.local.yaml` (`docker compose -f compose.local.yaml --profile local up -d`).
+
+```sh
+./lab.sh up 4
+./lab.sh watch 15 &      # waits for the room the alert opens, scopes it to the lab, adds both agents, starts Beacon
+./lab.sh break schema    # about three minutes later the room opens
+./lab.sh fix schema; ./lab.sh reset
+node landfall.mjs health loki   # and prometheus: is the organization's connection reaching the stack
+```
+

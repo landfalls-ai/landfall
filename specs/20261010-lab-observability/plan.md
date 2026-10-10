@@ -77,20 +77,35 @@ and with the error rate at about 100% the Grafana rule fires after about two min
 webhook (`alertname=LabCheckoutErrorRateHigh`, `service=checkout-api`, `severity=warning` which is SEV-2).
 `pnpm exec jest` on the alertmanager suites: 49 passed, including the new attach test. Typecheck and lint clean.
 
-## Not yet done (needs production)
+## Applied and verified in production (2026-10-10)
 
-1. `terraform apply` in `envs/demo-lab` (peering, lab route, SSM parameter), then `enable_lab_peering = true`
-   and a targeted apply in `envs/dev` (routes, security group, observability config). Targeted, never the full
-   apply (see CLAUDE.md on `app_source_revision`).
-2. Push `landfall-lab-shop:0.2.0` to ECR Public; `lab.sh up` then `lab.sh shop` and `lab.sh observe`.
-3. In Landfall: point the organization's `default` Loki, Prometheus and Grafana connections at the
-   observability instance (they still say `http://loki:3100`, `http://prometheus:9090`, `http://grafana:3000`,
-   the compose names from when the stack lived on the app instance, which is why every read fails) with
-   `allowPlainHttpPrivate`, and set `INTEGRATIONS_PRIVATE_HTTP_ORG_IDS` / `_CIDRS` on core-api (added to
-   `envs/dev/main.tf`: this organization, `10.0.1.60/32`), rolled out by the targeted-SSM recipe, because the
-   opt-in is refused until the deployment lists both. Grafana's connection also needs a new service-account
-   token: the instance's Grafana database is not the one the old token came from.
-4. A room opened by an alert has no scope, so Beacon reads the organization's whole catalog (including the
-   production AWS account's CloudTrail, which shows the lab's own plumbing). `lab.sh alert` scoped its room
-   by hand. Decide whether an alert's labels should scope the room, or the demo scopes it right after it opens.
-5. Live check: break, wait for the room to open, resolve it, break again and confirm a second room opens.
+- `envs/demo-lab`: peering `pcx-0648837e1da3b00e0` (accepted), one route to `10.0.1.60/32`, SSM
+  `/landfall-lab/observability/private-ip`. `envs/dev`, targeted only: the lab route, the observability security
+  group (the lab push rules and, found missing, the app instance's 9090 and 3000 rules), the two
+  `INTEGRATIONS_PRIVATE_HTTP_*` parameters, the observability config and its redeploy. The full dev plan still
+  wants unrelated drift (local image builds, the app compose parameter, Datadog): not applied. Applying the
+  observability config needs `app_private_ip` pinned to a literal for that one apply, because the module reads the
+  app instance's output and any target on it drags in `build_push_app`.
+- Two things only the apply found: AWS rejects an apostrophe in a security-group description, and SSM rejects `{{`
+  in a value (the dashboard is stored base64).
+- The observability instance's Loki ingester had been "not ready" since about 2026-09-26 (it was refusing pushes);
+  restarting the container fixed it.
+- core-api and background-worker rolled through the staged script with the re-rendered `.env` (exactly the two
+  new keys changed). Loki and Prometheus connections repointed at `10.0.1.60`; health checks `connected`.
+- Live: `lab.sh break schema` opened **Landfall 176** (`LabCheckoutErrorRateHigh`, source alertmanager) about
+  three minutes later, in the `landfall` organization. Beacon read Prometheus (found the error-rate jump, built a
+  chart) and the lab's MySQL. Its three Loki queries failed with a bare 400: a valid query through Landfall's proxy
+  returns the lab's `order not written` lines, and an over-limit one gives only "Loki HTTP 400". The Loki plugin
+  now includes Loki's reason for a 4xx.
+- An alert-opened room does not start Beacon and is unscoped; `lab.sh watch` scopes it to the four lab sources,
+  adds both agents and starts Beacon.
+
+## Still open
+
+1. Merge PR #2356 (it carries the Alertmanager attach fix), then break, resolve or archive, and break again to
+   confirm a second room opens. Production runs the old lookup until then.
+2. The Grafana connection (`http://grafana:3000`) still points at the old host and needs a new service-account
+   token from the observability instance's Grafana.
+3. Whether an alert's labels should scope the room in the product (second PR), instead of `lab.sh watch`.
+4. Rooms 176 and later are real incidents the second brain can learn from: archive rehearsal rooms
+   (`landfall.mjs archive <id>`).
