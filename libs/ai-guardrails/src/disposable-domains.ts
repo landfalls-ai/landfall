@@ -1,89 +1,13 @@
-// disposable-domains.ts: email domains that exist to receive one message and be thrown away, and
-// that a bot registering accounts in bulk reaches for first.
+// disposable-domains.ts: email domains that exist to receive one message and be thrown away, and that a bot
+// registering accounts in bulk reaches for first.
 //
-// This is a short list of the long-standing, widely known services, not a complete feed: keeping a
-// complete list current is a job for a maintained service, and a list this size catches the lazy bulk
-// signup without risking a real customer. An operator adds more with SIGNUP_BLOCKED_EMAIL_DOMAINS, no
-// deploy needed. A domain matches itself and every subdomain of itself.
+// The list itself is a vendored copy of a maintained, CC0 licensed open source list (see
+// disposable-domains.data.ts for the source, license and date). It replaced a hand written list of about 70
+// domains (review S9 of PR #2354). An operator adds a domain with SIGNUP_BLOCKED_EMAIL_DOMAINS, no deploy of
+// this list needed. A domain matches itself and every subdomain of itself.
+import { DISPOSABLE_EMAIL_DOMAIN_LIST } from './disposable-domains.data';
 
-export const DISPOSABLE_EMAIL_DOMAINS: readonly string[] = Object.freeze([
-  '10minutemail.com',
-  '10minutemail.net',
-  '20minutemail.com',
-  '33mail.com',
-  'anonbox.net',
-  'burnermail.io',
-  'byom.de',
-  'crazymailing.com',
-  'dayrep.com',
-  'discard.email',
-  'discardmail.com',
-  'dispostable.com',
-  'dropmail.me',
-  'emailondeck.com',
-  'fakeinbox.com',
-  'fakemail.net',
-  'filzmail.com',
-  'getairmail.com',
-  'getnada.com',
-  'grr.la',
-  'guerrillamail.biz',
-  'guerrillamail.com',
-  'guerrillamail.de',
-  'guerrillamail.net',
-  'guerrillamail.org',
-  'guerrillamailblock.com',
-  'harakirimail.com',
-  'inboxbear.com',
-  'inboxkitten.com',
-  'jetable.org',
-  'mail-temporaire.fr',
-  'mailcatch.com',
-  'maildrop.cc',
-  'maildrop.cc',
-  'mailforspam.com',
-  'mailinator.com',
-  'mailinator.net',
-  'mailinator2.com',
-  'mailnesia.com',
-  'mailnull.com',
-  'mailsac.com',
-  'mintemail.com',
-  'moakt.com',
-  'mohmal.com',
-  'mt2015.com',
-  'mytemp.email',
-  'nada.email',
-  'noclickemail.com',
-  'sharklasers.com',
-  'spam4.me',
-  'spamavert.com',
-  'spambog.com',
-  'spamgourmet.com',
-  'spamherelots.com',
-  'spamhole.com',
-  'temp-mail.io',
-  'temp-mail.org',
-  'tempail.com',
-  'tempinbox.com',
-  'tempmail.com',
-  'tempmail.net',
-  'tempmailaddress.com',
-  'tempmailo.com',
-  'throwawaymail.com',
-  'tmail.ws',
-  'tmpmail.net',
-  'tmpmail.org',
-  'trash-mail.com',
-  'trashmail.com',
-  'trashmail.de',
-  'trashmail.net',
-  'wegwerfmail.de',
-  'yopmail.com',
-  'yopmail.fr',
-  'yopmail.net',
-  'zetmail.com',
-]);
+export const DISPOSABLE_EMAIL_DOMAINS: readonly string[] = DISPOSABLE_EMAIL_DOMAIN_LIST;
 
 const BUILT_IN = new Set(DISPOSABLE_EMAIL_DOMAINS);
 

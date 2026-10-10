@@ -29,6 +29,13 @@ export interface AiLimits {
   diagnosisRunsPerIncident: number;
   diagnosisCooldownSeconds: number;
 
+  /**
+   * Model-calling runs (investigations, chat replies, learning passes, architecture reads; not embeddings)
+   * across EVERY organization in a rolling 24 hours. The bound on total spend that does not grow with the
+   * number of organizations: without it the worst case is (organizations) x (the per-organization caps).
+   */
+  globalAiCallsPerDay: number;
+
   // Per organization, in total.
   artifactsMaxPerOrg: number;
   artifactsMaxBytesPerOrg: number;
@@ -65,19 +72,24 @@ export const DEFAULT_AI_LIMITS: Readonly<AiLimits> = Object.freeze({
   incidentsPerOrgPerDay: 10,
   widgetBuildsPerOrgPerDay: 100,
   invitesPerOrgPerDay: 20,
+  globalAiCallsPerDay: 200,
   diagnosisRunsPerIncident: 3,
   diagnosisCooldownSeconds: 120,
   artifactsMaxPerOrg: 200,
   artifactsMaxBytesPerOrg: 500 * 1024 * 1024,
   orgsPerUser: 2,
-  agentMaxModelCalls: 40,
+  // Lowered from 40 / 120,000 (review S7): typical investigations take 10 to 20 cycles, and the worst case
+  // of a run is (model calls) x (input tokens per call), so 25 x 60,000 is a bounded 1.5M input tokens.
+  // See the worst case arithmetic in docs/runbooks/ai-guardrails.md.
+  agentMaxModelCalls: 25,
   agentMaxToolCalls: 60,
-  agentMaxInputTokens: 120_000,
+  agentMaxInputTokens: 60_000,
   // The shared Haiku 4.5 quota was about 10 requests a minute on 2026-10-04. 8 leaves headroom for the
   // embedding client and for the retries the SDK makes on its own.
   bedrockRpmBudget: 8,
-  bedrockOrgRpmMax: 4,
-  bedrockRpmMaxWaitMs: 20_000,
+  bedrockOrgRpmMax: 6,
+  // Longer than one 60 second window, so a single full window is always waited out (review M2).
+  bedrockRpmMaxWaitMs: 70_000,
   signupPerIpPerDay: 20,
   signupPerEmailPerHour: 5,
   signupBlockedEmailDomains: [],
@@ -143,6 +155,7 @@ export function parseAiLimits(env: Env): AiLimits {
     incidentsPerOrgPerDay: wholeNumber(env['AI_INCIDENTS_PER_ORG_PER_DAY'], d.incidentsPerOrgPerDay),
     widgetBuildsPerOrgPerDay: wholeNumber(env['WIDGET_BUILDS_PER_ORG_PER_DAY'], d.widgetBuildsPerOrgPerDay),
     invitesPerOrgPerDay: wholeNumber(env['INVITES_MAX_PER_ORG_PER_DAY'], d.invitesPerOrgPerDay),
+    globalAiCallsPerDay: wholeNumber(env['AI_GLOBAL_CALLS_PER_DAY'], d.globalAiCallsPerDay),
     diagnosisRunsPerIncident: wholeNumber(env['AI_DIAGNOSIS_RUNS_PER_INCIDENT'], d.diagnosisRunsPerIncident),
     diagnosisCooldownSeconds: wholeNumber(env['AI_DIAGNOSIS_COOLDOWN_SECONDS'], d.diagnosisCooldownSeconds, 0),
     artifactsMaxPerOrg: wholeNumber(env['ARTIFACTS_MAX_PER_ORG'], d.artifactsMaxPerOrg),
@@ -172,6 +185,7 @@ export const AI_LIMIT_ENV_KEYS: readonly string[] = Object.freeze([
   'AI_INCIDENTS_PER_ORG_PER_DAY',
   'WIDGET_BUILDS_PER_ORG_PER_DAY',
   'INVITES_MAX_PER_ORG_PER_DAY',
+  'AI_GLOBAL_CALLS_PER_DAY',
   'AI_DIAGNOSIS_RUNS_PER_INCIDENT',
   'AI_DIAGNOSIS_COOLDOWN_SECONDS',
   'ARTIFACTS_MAX_PER_ORG',

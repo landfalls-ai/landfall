@@ -89,3 +89,22 @@ variable "anomaly_threshold_usd" {
   type        = number
   default     = 20
 }
+
+variable "existing_anomaly_monitor_arn" {
+  description = <<-DESC
+    ARN of a Cost Anomaly Detection monitor that already exists in the account, to attach the daily
+    subscription to. AWS allows one dimensional SERVICE monitor per account and the default one
+    ("Default-Services-Monitor") usually exists already, so this is the safe way to turn the feature on.
+    Find it with:
+      aws ce get-anomaly-monitors --query 'AnomalyMonitors[?MonitorType==`DIMENSIONAL`].[MonitorArn,MonitorName,MonitorDimension]' --output table
+    Empty (the default) attaches nothing.
+  DESC
+  type        = string
+  default     = ""
+}
+
+variable "create_anomaly_monitor" {
+  description = "Create a SERVICE anomaly monitor here. Only true for an account that has NONE: a second dimensional SERVICE monitor fails the apply. Ignored when existing_anomaly_monitor_arn is set. Default false: with neither set, no monitor and no subscription are created."
+  type        = bool
+  default     = false
+}

@@ -65,16 +65,36 @@ resource "aws_budgets_budget" "monthly" {
 # for no gain at this scale. The existing twice-daily cost report (modules/cost_report) is the
 # other daily spend notification, and it already lists spend by service.
 
+# SAFE BY DEFAULT (review S5 of PR #2354). AWS allows ONE dimensional SERVICE monitor per account, and an
+# account that has used Cost Explorer's anomaly detection usually already has the default one
+# ("Default-Services-Monitor"). Creating a second fails the apply. So this module does not create a monitor
+# unless asked, and the subscription is created only when there is a monitor to attach it to:
+#
+#   - existing_anomaly_monitor_arn set     : attach the subscription to that monitor (nothing else is created);
+#   - create_anomaly_monitor = true        : create the monitor here (only if the account has none);
+#   - neither (the default)                : no monitor and no subscription, so apply cannot fail on the limit.
+#
+# To find the existing monitor's ARN:
+#   aws ce get-anomaly-monitors --query 'AnomalyMonitors[?MonitorType==`DIMENSIONAL`].[MonitorArn,MonitorName,MonitorDimension]' --output table
+
 resource "aws_ce_anomaly_monitor" "services" {
+  count = var.create_anomaly_monitor ? 1 : 0
+
   name              = "landfall-service-anomalies"
   monitor_type      = "DIMENSIONAL"
   monitor_dimension = "SERVICE"
 }
 
+locals {
+  anomaly_monitor_arn = var.create_anomaly_monitor ? aws_ce_anomaly_monitor.services[0].arn : var.existing_anomaly_monitor_arn
+}
+
 resource "aws_ce_anomaly_subscription" "daily" {
+  count = local.anomaly_monitor_arn != "" ? 1 : 0
+
   name             = "landfall-anomalies-daily"
   frequency        = "DAILY"
-  monitor_arn_list = [aws_ce_anomaly_monitor.services.arn]
+  monitor_arn_list = [local.anomaly_monitor_arn]
 
   subscriber {
     type    = "EMAIL"

@@ -53,9 +53,23 @@ export class AiModelLimiter {
    *
    * A limit is always at least 1 (the config parser rejects 0 for every cap), so neither window is ever
    * "off".
+   *
+   * A FULL WINDOW IS BACKPRESSURE, NOT A STOP (review M2 of PR #2354). A rolling one minute window frees a
+   * slot within a minute, and an investigation has a run deadline of two minutes, so a run that makes more
+   * calls than the window allows should be slowed to the window's pace, not ended. `deadlineAt` is the
+   * moment the caller's run will be abandoned anyway: the wait lasts until then, and only a wait that
+   * would pass it is a hard stop (a slot that frees after the run is gone is no use to it). With no
+   * deadline (a caller with no run timeout) the wait is capped by `bedrockRpmMaxWaitMs`, whose default is
+   * longer than one window so a single full window is always waited out.
    */
-  async acquire(tenantId: string, limits: Pick<AiLimits, 'bedrockRpmBudget' | 'bedrockOrgRpmMax' | 'bedrockRpmMaxWaitMs'>, sleep: Sleep = realSleep, now: () => number = Date.now): Promise<string | null> {
-    const deadline = now() + limits.bedrockRpmMaxWaitMs;
+  async acquire(
+    tenantId: string,
+    limits: Pick<AiLimits, 'bedrockRpmBudget' | 'bedrockOrgRpmMax' | 'bedrockRpmMaxWaitMs'>,
+    sleep: Sleep = realSleep,
+    now: () => number = Date.now,
+    deadlineAt?: number,
+  ): Promise<string | null> {
+    const deadline = deadlineAt ?? now() + limits.bedrockRpmMaxWaitMs;
     const pause = () => sleep(Math.max(1, Math.min(POLL_MS, deadline - now())));
 
     while (!(await this.window.tryAcquire(`ai:org:${tenantId}`, limits.bedrockOrgRpmMax, WINDOW_MS))) {

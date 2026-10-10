@@ -1024,7 +1024,7 @@ export class DiagnosisService {
             ...(runbooks.length ? { runbooks } : {}),
             // specs/20261010-cost-guardrails: the run's ceiling (model calls, tool calls, per-call input
             // size), the fair share of the Bedrock quota, and the ledger settle when it ends.
-            ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
+            ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId, this.config.diagnosisRunTimeoutMs) } : {}),
           }),
           this.config.diagnosisRunTimeoutMs,
           runDeadlineController,

@@ -465,7 +465,7 @@ export class OrgLearningService {
       return await Promise.race([
         engine.synthesizeLearningReview(model, input, {
           cancelSignal: controller.signal,
-          ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
+          ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId, modelTimeoutMs) } : {}),
         }),
         timeout,
       ]);

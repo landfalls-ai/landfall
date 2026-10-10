@@ -1,15 +1,20 @@
+import { Logger } from '@nestjs/common';
 import { AiGuardrailException } from './ai-guardrail.exception';
 import { AiGuardrailsService } from './ai-guardrails.service';
 
 const TENANT = '00000000-0000-4000-8000-000000000001';
 const INCIDENT = '00000000-0000-4000-8000-0000000000aa';
 
-interface Row { id: string; tenantId: string; kind: string; incidentId?: string; createdAt: Date; outcome: string; inputTokens?: number; outputTokens?: number }
+interface Row { id: string; tenantId: string; kind: string; incidentId?: string; createdAt: Date; outcome: string; inputTokens?: number; outputTokens?: number; stopReason?: string | null }
+
+/** Mirrors COUNTS_AS_A_RUN: a row that never became a run is not counted. */
+const countsAsRun = (r: Row, where: { OR?: unknown }) => !where.OR || !['claim_failed', 'not_started'].includes(r.stopReason ?? '');
 
 /** An in-memory stand-in for the Prisma client: just the calls the service makes, inside one fake transaction. */
 type Person = { createdAt: Date; emailVerified: boolean };
 
-function fakeWorld(opts: { aiDisabledAt?: Date | null; owner?: Person | null; users?: Record<string, Person>; failQueries?: boolean; artifactUsage?: { n: number; total: number } | Error } = {}) {
+function fakeWorld(opts: { aiDisabledAt?: Date | null; owner?: Person | null; users?: Record<string, Person>; failQueries?: boolean; artifactUsage?: { n: number; total: number } | Error; killRow?: string | null | Error; bootRow?: Record<string, boolean> | Error } = {}) {
+  const counters2 = { killReads: 0 };
   const rows: Row[] = [];
   const audits: Array<Record<string, unknown>> = [];
   const counters = { transactions: 0, advisoryLocks: 0, rawQueries: 0 };
@@ -32,10 +37,10 @@ function fakeWorld(opts: { aiDisabledAt?: Date | null; owner?: Person | null; us
         where.id === 'owner-1' ? (opts.owner ?? { createdAt: new Date('2026-01-01'), emailVerified: false }) : (opts.users?.[where.id] ?? null),
     },
     aiUsageEvent: {
-      count: async ({ where }: { where: { kind: string; incidentId?: string; createdAt?: { gte: Date } } }) =>
-        rows.filter((r) => r.kind === where.kind && (!where.incidentId || r.incidentId === where.incidentId) && (!where.createdAt || r.createdAt >= where.createdAt.gte)).length,
-      findFirst: async ({ where, orderBy }: { where: { kind: string; incidentId?: string }; orderBy: { createdAt: 'asc' | 'desc' } }) => {
-        const m = rows.filter((r) => r.kind === where.kind && (!where.incidentId || r.incidentId === where.incidentId)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      count: async ({ where }: { where: { kind: string; incidentId?: string; createdAt?: { gte: Date }; OR?: unknown } }) =>
+        rows.filter((r) => r.kind === where.kind && (!where.incidentId || r.incidentId === where.incidentId) && (!where.createdAt || r.createdAt >= where.createdAt.gte) && countsAsRun(r, where)).length,
+      findFirst: async ({ where, orderBy }: { where: { kind: string; incidentId?: string; OR?: unknown }; orderBy: { createdAt: 'asc' | 'desc' } }) => {
+        const m = rows.filter((r) => r.kind === where.kind && (!where.incidentId || r.incidentId === where.incidentId) && countsAsRun(r, where)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
         const r = orderBy.createdAt === 'asc' ? m[0] : m[m.length - 1];
         return r ? { createdAt: r.createdAt } : null;
       },
@@ -55,6 +60,17 @@ function fakeWorld(opts: { aiDisabledAt?: Date | null; owner?: Person | null; us
     },
   };
   const prisma = {
+    platformSetting: {
+      findUnique: async () => {
+        counters2.killReads += 1;
+        if (opts.killRow instanceof Error) throw opts.killRow;
+        return opts.killRow == null ? null : { value: opts.killRow };
+      },
+    },
+    $queryRaw: async () => {
+      if (opts.bootRow instanceof Error) throw opts.bootRow;
+      return [opts.bootRow ?? { exists: true, can_select: true, can_insert: true, can_update: true }];
+    },
     $transaction: async (fn: (t: unknown) => unknown) => {
       counters.transactions += 1;
       if (opts.failQueries) throw new Error('db down');
@@ -62,16 +78,17 @@ function fakeWorld(opts: { aiDisabledAt?: Date | null; owner?: Person | null; us
     },
   };
   const audit = { record: async (e: Record<string, unknown>) => void audits.push(e) };
-  return { rows, audits, prisma, audit, counters, raw };
+  return { rows, audits, prisma, audit, counters, counters2, raw };
 }
 
 function build(env: Record<string, string>, world = fakeWorld(), admit: (scope: string) => boolean = () => true) {
   const config = { aiLimitEnv: env, aiPriceTableJson: undefined };
-  const limiter = { acquire: async () => null };
+  const acquired: unknown[][] = [];
+  const limiter = { acquire: async (...args: unknown[]) => (acquired.push(args), null) };
   const spent: string[] = [];
   const window = { tryAcquire: async (scope: string) => (spent.push(scope), admit(scope)) };
   const svc = new AiGuardrailsService(world.prisma as never, config as never, limiter as never, window as never, world.audit as never);
-  return { svc, world, spent };
+  return { svc, world, spent, acquired };
 }
 
 const input = (over: Record<string, unknown> = {}) => ({ tenantId: TENANT, kind: 'diagnosis' as const, modelId: 'm', incidentId: INCIDENT, ...over });
@@ -230,6 +247,158 @@ describe('assertArtifactAllowed (finding 7)', () => {
   });
 });
 
+describe('the AI kill switch is read at runtime (review M3)', () => {
+  const TTL = 10_000;
+  afterEach(() => jest.restoreAllMocks());
+
+  it('a platform_settings row of false stops every call within the cache TTL, though the boot default is on', async () => {
+    const { svc } = build({}, fakeWorld({ killRow: 'false' }));
+    for (const kind of ['diagnosis', 'chat', 'learning', 'architecture_ingest'] as const) {
+      const err = await svc.reserve(input({ kind, incidentId: undefined })).catch((e) => e);
+      expect(err.refusal.code).toBe('ai_disabled');
+      expect(err.getStatus()).toBe(503);
+    }
+    expect(await svc.reserveEmbedding(TENANT, 'm')).toBeNull();
+  });
+
+  it('a row of true turns AI back on although the boot default (AI_ENABLED=false) is off: the row wins in both directions', async () => {
+    const { svc } = build({ AI_ENABLED: 'false' }, fakeWorld({ killRow: 'true' }));
+    await expect(svc.reserve(input())).resolves.toMatchObject({ id: 'row-1' });
+  });
+
+  it('with no row, or a value that is not a switch, the boot default applies', async () => {
+    expect(await build({}, fakeWorld({ killRow: null })).svc.aiEnabled()).toBe(true);
+    expect(await build({ AI_ENABLED: 'false' }, fakeWorld({ killRow: null })).svc.aiEnabled()).toBe(false);
+    expect(await build({}, fakeWorld({ killRow: 'maybe' })).svc.aiEnabled()).toBe(true);
+  });
+
+  it('is cached for a short time, then read again, so a flip shows within seconds without a read per call', async () => {
+    const world = fakeWorld({ killRow: 'true' });
+    const { svc } = build({}, world);
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    await svc.aiEnabled();
+    await svc.aiEnabled();
+    expect(world.counters2.killReads).toBe(1);
+    now += TTL + 1;
+    await svc.aiEnabled();
+    expect(world.counters2.killReads).toBe(2);
+  });
+
+  it('when the row cannot be read the last known answer stands: a switch must not fail into an outage', async () => {
+    const world = fakeWorld({ killRow: 'false' });
+    const { svc } = build({}, world);
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    expect(await svc.aiEnabled()).toBe(false);
+    (world.prisma as unknown as { platformSetting: { findUnique: () => Promise<never> } }).platformSetting.findUnique = async () => {
+      throw new Error('db blip');
+    };
+    now += TTL + 1;
+    expect(await svc.aiEnabled()).toBe(false); // still off, not silently back on
+  });
+});
+
+describe('a broken guard (review S1)', () => {
+  afterEach(() => jest.restoreAllMocks());
+  const logged = () => jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+  it('REFUSES the kinds that have a fallback, with a 503 and a marker an alarm can watch', async () => {
+    const spy = logged();
+    for (const kind of ['learning', 'architecture_ingest'] as const) {
+      const { svc } = build({}, fakeWorld({ failQueries: true }));
+      const err = await svc.reserve(input({ kind, incidentId: undefined })).catch((e) => e);
+      expect(err.refusal.code).toBe('guard_unavailable');
+      expect(err.getStatus()).toBe(503);
+    }
+    expect(spy.mock.calls.map((c) => String(c[0])).every((m) => m.includes('AI_GUARDRAIL_FAIL_CLOSED'))).toBe(true);
+  });
+
+  it('still fails OPEN for investigations and chat, but now says so with the fail open marker', async () => {
+    const spy = logged();
+    for (const kind of ['diagnosis', 'chat'] as const) {
+      const r = await build({}, fakeWorld({ failQueries: true })).svc.reserve(input({ kind }));
+      expect(r.id).toBeNull();
+    }
+    expect(spy.mock.calls.map((c) => String(c[0])).every((m) => m.includes('AI_GUARDRAIL_FAIL_OPEN'))).toBe(true);
+  });
+
+  it('the boot check passes when the ledger is readable and writable', async () => {
+    expect(await build({}, fakeWorld()).svc.bootCheck()).toBe(true);
+  });
+
+  it.each([
+    ['the table is missing', { exists: false, can_select: false, can_insert: false, can_update: false }],
+    ['the role cannot write', { exists: true, can_select: true, can_insert: false, can_update: true }],
+    ['the query fails', new Error('permission denied')],
+  ])('the boot check says so loudly, with the marker, when %s, and never throws', async (_n, bootRow) => {
+    const spy = logged();
+    expect(await build({}, fakeWorld({ bootRow })).svc.bootCheck()).toBe(false);
+    expect(String(spy.mock.calls[0]![0])).toContain('AI_GUARDRAIL_BOOT_CHECK_FAILED');
+  });
+});
+
+describe('the global daily cap (review S7) and runs that never started', () => {
+  const NO_COOLDOWN = { AI_DIAGNOSIS_COOLDOWN_SECONDS: '0' };
+
+  it('refuses with a 503 for everyone when the platform wide window is full, and the row does not count', async () => {
+    const full = build(NO_COOLDOWN, fakeWorld(), (s) => s !== 'ai:global-calls-day');
+    const err = await full.svc.reserve(input()).catch((e) => e);
+    expect(err.refusal.code).toBe('global_daily_cap');
+    expect(err.getStatus()).toBe(503);
+    expect(full.world.rows[0]).toMatchObject({ outcome: 'error', stopReason: 'not_started' });
+  });
+
+  it("a run refused by the global cap does not use up the incident's own runs", async () => {
+    const world = fakeWorld();
+    let open = false;
+    const { svc } = build({ ...NO_COOLDOWN, AI_DIAGNOSIS_RUNS_PER_INCIDENT: '3' }, world, (s) => (s === 'ai:global-calls-day' ? open : true));
+    await svc.reserve(input()).catch(() => undefined); // refused, written as not_started
+    open = true;
+    for (let i = 0; i < 3; i += 1) await expect(svc.reserve(input())).resolves.toBeDefined();
+    expect((await svc.reserve(input()).catch((e) => e)).refusal.code).toBe('incident_run_cap');
+  });
+
+  it('a run whose claim failed does not count toward the cap either', async () => {
+    const { svc } = build({ ...NO_COOLDOWN, AI_DIAGNOSIS_RUNS_PER_INCIDENT: '1' });
+    const r = await svc.reserve(input());
+    await r.markFailed('claim_failed');
+    await expect(svc.reserve(input())).resolves.toBeDefined();
+  });
+
+  it('embeddings are not subject to the global run cap', async () => {
+    const { svc } = build({}, fakeWorld(), (s) => s !== 'ai:global-calls-day');
+    expect(await svc.reserveEmbedding(TENANT, 'm')).not.toBeNull();
+  });
+
+  it('the global window is taken only after the organization checks pass, so an org refusal spends none of it', async () => {
+    const { svc, spent } = build({ AI_DIAGNOSIS_RUNS_PER_ORG_PER_DAY: '1', ...NO_COOLDOWN, AI_DIAGNOSIS_RUNS_PER_INCIDENT: '9' });
+    await svc.reserve(input());
+    await svc.reserve(input()).catch(() => undefined); // refused by the org cap
+    expect(spent.filter((s) => s === 'ai:global-calls-day')).toHaveLength(1);
+  });
+});
+
+describe('wording and windows (review S3)', () => {
+  it('the artifact caps are rolling 24 hour windows, and say per day', async () => {
+    const world = fakeWorld({ artifactUsage: { n: 3, total: 0 } });
+    const err = await build({ ARTIFACTS_MAX_PER_ORG: '3' }, world).svc.assertArtifactAllowed(TENANT, 10).catch((e) => e);
+    expect(world.raw.sql).toContain('occurred_at >=');
+    expect(err.refusal.message).toMatch(/shared files per day/);
+  });
+
+  it('the organizations per person limit is permanent, so it never says try again later', () => {
+    let caught: AiGuardrailException | undefined;
+    try {
+      build({ ORGS_MAX_PER_USER: '2' }).svc.assertOrgCreationAllowed(2);
+    } catch (e) {
+      caught = e as AiGuardrailException;
+    }
+    expect(caught!.refusal.message).not.toMatch(/try again|later/i);
+    expect(caught!.refusal.message).toMatch(/limit, not a delay/);
+  });
+});
+
 describe('settle and buildBudget', () => {
   it('settle records tokens, and a failure marked earlier keeps its outcome', async () => {
     const { svc, world } = build({});
@@ -248,10 +417,34 @@ describe('settle and buildBudget', () => {
     expect(world.rows[0]).toMatchObject({ outcome: 'stopped', inputTokens: 50, outputTokens: 5 });
   });
 
-  it('a structured-output call gets a small model-call ceiling and no tools', async () => {
-    const { svc } = build({});
-    const r = await svc.reserve(input({ kind: 'learning', incidentId: undefined }));
-    expect(svc.buildBudget(r, TENANT)).toMatchObject({ maxModelCalls: 6, maxToolCalls: 0 });
+  it.each(['learning', 'architecture_ingest'] as const)(
+    'a structured-output call (%s) has a small model-call ceiling and NO tool ceiling, because its answer is a tool call (review M1)',
+    async (kind) => {
+      const { svc } = build({});
+      const r = await svc.reserve(input({ kind, incidentId: undefined }));
+      const b = svc.buildBudget(r, TENANT);
+      expect(b.maxModelCalls).toBe(6);
+      expect('maxToolCalls' in b).toBe(false); // the old `maxToolCalls: 0` cancelled the only call of every such run
+    },
+  );
+
+  it('an agent run keeps its tool ceiling', async () => {
+    const { svc } = build({ AI_AGENT_MAX_TOOL_CALLS: '9' });
+    const r = await svc.reserve(input());
+    expect(svc.buildBudget(r, TENANT).maxToolCalls).toBe(9);
+  });
+
+  it("the run's own deadline reaches the limiter, so a full window is waited out until then (review M2)", async () => {
+    const { svc, acquired } = build({});
+    const r = await svc.reserve(input());
+    const before = Date.now();
+    await svc.buildBudget(r, TENANT, 120_000).beforeModelCall!();
+    const deadlineAt = acquired[0]![4] as number;
+    expect(deadlineAt).toBeGreaterThanOrEqual(before + 120_000);
+    expect(deadlineAt).toBeLessThan(before + 121_000);
+    // A caller with no run timeout passes no deadline: the limiter then falls back to its own maximum wait.
+    await svc.buildBudget(r, TENANT).beforeModelCall!();
+    expect(acquired[1]![4]).toBeUndefined();
   });
 });
 

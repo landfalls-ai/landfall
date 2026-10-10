@@ -30,6 +30,8 @@ import {
   aiLimitProblems,
   decideCountCap,
   decideModelCall,
+  globalDailyCapRefusal,
+  guardUnavailableRefusal,
   estimateCostUsd,
   parseAiLimits,
   parsePriceTable,
@@ -45,6 +47,29 @@ import { SharedRateWindow } from '../diagnosis/shared-rate-window';
 import type { AgentBudget } from '../diagnosis/esm-loader';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How long the runtime kill switch (a row in platform_settings) is trusted before it is read again. */
+export const KILL_SWITCH_TTL_MS = 10_000;
+
+/**
+ * Stable log markers an alarm can watch (deploy/aws/modules/ai_guardrails). A guard that fails open is
+ * invisible by design to the caller, so the only way anyone learns that every cap has silently stopped
+ * working is a signal: a metric filter on this exact text raises an alarm.
+ */
+export const FAIL_OPEN_MARKER = 'AI_GUARDRAIL_FAIL_OPEN';
+export const FAIL_CLOSED_MARKER = 'AI_GUARDRAIL_FAIL_CLOSED';
+export const BOOT_CHECK_MARKER = 'AI_GUARDRAIL_BOOT_CHECK_FAILED';
+
+/** The kinds of call that have a fallback, so a broken guard can safely REFUSE them (review S1). */
+const FAIL_CLOSED_KINDS: ReadonlySet<AiCallKind> = new Set<AiCallKind>(['learning', 'architecture_ingest']);
+
+/**
+ * A ledger row that never became a run (the claim failed, or the global daily cap refused it) must not
+ * count toward a cap: a person whose run never started should not lose one of their runs for it.
+ */
+const NOT_STARTED_REASONS = ['claim_failed', 'not_started'];
+/** `stop_reason` is nullable, and `NOT (x IN ...)` is NULL for a null, so the null case is spelled out. */
+const COUNTS_AS_A_RUN = { OR: [{ stopReason: null }, { stopReason: { notIn: NOT_STARTED_REASONS } }] };
 
 /** How long an organization's gate (AI switched off, owner unverified) is trusted on the embedding path. */
 const ORG_GATE_TTL_MS = 60_000;
@@ -96,6 +121,7 @@ export class AiGuardrailsService implements OnModuleInit {
   private readonly logger = new Logger(AiGuardrailsService.name);
   readonly limits: AiLimits;
   private readonly prices: Record<string, ModelPrice>;
+  private killCache: { at: number; value: boolean } | undefined;
   private readonly gateCache = new Map<string, { at: number; value: { aiDisabled: boolean; owner: { createdAt: Date; emailVerified: boolean } | null } }>();
 
   constructor(
@@ -109,7 +135,7 @@ export class AiGuardrailsService implements OnModuleInit {
     this.prices = parsePriceTable(this.config.aiPriceTableJson);
   }
 
-  onModuleInit(): void {
+  async onModuleInit(): Promise<void> {
     const problems = aiLimitProblems(this.config.aiLimitEnv);
     if (problems.length > 0) {
       this.logger.warn(`AI limits: these values could not be read, so the safe defaults are in use: ${problems.join(', ')}`);
@@ -119,6 +145,53 @@ export class AiGuardrailsService implements OnModuleInit {
         this.limits.requireVerifiedEmailSince?.toISOString() ?? '(rule off)'
       }`,
     );
+    await this.bootCheck();
+  }
+
+  /**
+   * At boot, prove the ledger exists and the application role can read and write it (review S1). If a
+   * migration did not run, or a grant is missing, every `reserve` would fail and fail OPEN, silently, so
+   * this says so once, loudly, in a line an alarm watches. It never throws: a failed check must not stop
+   * the process from starting.
+   */
+  async bootCheck(): Promise<boolean> {
+    try {
+      const rows = await this.prisma.$queryRaw<Array<{ exists: boolean; can_select: boolean; can_insert: boolean; can_update: boolean }>>`
+        SELECT to_regclass('public.ai_usage_events') IS NOT NULL AS exists,
+               has_table_privilege(current_user, 'ai_usage_events', 'SELECT') AS can_select,
+               has_table_privilege(current_user, 'ai_usage_events', 'INSERT') AS can_insert,
+               has_table_privilege(current_user, 'ai_usage_events', 'UPDATE') AS can_update`;
+      const r = rows[0];
+      if (r && r.exists && r.can_select && r.can_insert && r.can_update) return true;
+      this.logger.error(`${BOOT_CHECK_MARKER}: the AI usage ledger is not usable (${JSON.stringify(r ?? {})}). Every AI limit will fail open until it is fixed. Did migration 0074 run?`);
+      return false;
+    } catch (error) {
+      this.logger.error(`${BOOT_CHECK_MARKER}: could not check the AI usage ledger: ${(error as Error).message}. Every AI limit will fail open until it is fixed.`);
+      return false;
+    }
+  }
+
+  /**
+   * Whether AI is on, read at RUNTIME (review M3). The environment value AI_ENABLED is the boot default; a
+   * row `ai_enabled` in platform_settings overrides it either way, read at most every KILL_SWITCH_TTL_MS, so
+   * an operator can stop all model calls in seconds without touching a container. If the row cannot be
+   * read the last known answer (or the boot default) stands: a switch must not fail into an outage.
+   */
+  async aiEnabled(): Promise<boolean> {
+    const cached = this.killCache;
+    if (cached && Date.now() - cached.at < KILL_SWITCH_TTL_MS) return cached.value;
+    let value = cached?.value ?? this.limits.enabled;
+    try {
+      const row = await this.prisma.platformSetting.findUnique({ where: { key: 'ai_enabled' } });
+      const raw = row?.value.trim().toLowerCase();
+      if (raw === 'false' || raw === '0' || raw === 'off' || raw === 'no') value = false;
+      else if (raw === 'true' || raw === '1' || raw === 'on' || raw === 'yes') value = true;
+      else value = this.limits.enabled; // no row, or a value that is not a switch: the boot default
+    } catch (error) {
+      this.logger.warn(`could not read the AI kill switch, keeping the last known state: ${(error as Error).message}`);
+    }
+    this.killCache = { at: Date.now(), value };
+    return value;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -130,10 +203,11 @@ export class AiGuardrailsService implements OnModuleInit {
    * AiGuardrailException on a refusal; any other error fails open (see the header).
    */
   async reserve(input: ReserveInput): Promise<Reservation> {
-    // The kill switch needs no database at all, so it answers even if the ledger is unreachable.
-    if (!this.limits.enabled) {
+    // The kill switch is read at runtime (a platform_settings row over the boot default) and does not
+    // touch the ledger, so it answers even if the ledger is unreachable.
+    if (!(await this.aiEnabled())) {
       const refusal = decideModelCall({
-        limits: this.limits,
+        limits: { ...this.limits, enabled: false },
         kind: input.kind,
         now: new Date(),
         orgAiDisabled: false,
@@ -148,8 +222,16 @@ export class AiGuardrailsService implements OnModuleInit {
     try {
       outcome = await this.decideAndWrite(input);
     } catch (error) {
+      // Review S1: an unexpected error here used to mean "allow", silently disabling every cap. Now the
+      // kinds that have a fallback (a learning pass, an architecture read) are REFUSED, which costs
+      // nothing, and investigations and chat replies still fail open (an outage of incident handling is
+      // worse than a missed cap) but with a stable marker that an alarm watches.
+      if (FAIL_CLOSED_KINDS.has(input.kind)) {
+        this.logger.error(`${FAIL_CLOSED_MARKER}: the AI limit check failed for ${input.kind}, so the call was refused: ${(error as Error).message}`);
+        throw new AiGuardrailException(guardUnavailableRefusal());
+      }
       this.logger.error(
-        `AI guardrail check failed for ${input.kind} in organization ${input.tenantId}; allowing the call: ${(error as Error).message}`,
+        `${FAIL_OPEN_MARKER}: the AI limit check failed for ${input.kind} in organization ${input.tenantId}; allowing the call: ${(error as Error).message}`,
       );
       return NO_RESERVATION(input.kind);
     }
@@ -158,7 +240,16 @@ export class AiGuardrailsService implements OnModuleInit {
       await this.auditRefusal(input, outcome.decision);
       throw new AiGuardrailException(outcome.decision);
     }
-    return this.reservationFor(input, outcome.id ?? null);
+    const reservation = this.reservationFor(input, outcome.id ?? null);
+
+    // The platform wide daily bound (review S7), taken only AFTER the organization's own checks passed so
+    // that a refusal there does not spend it. A run the global cap then refuses is marked not started, which
+    // keeps it out of every cap's count, and the caller sees a 503 for everyone, not a limit on this org.
+    if (input.kind !== 'embedding' && !(await this.window.tryAcquire('ai:global-calls-day', this.limits.globalAiCallsPerDay, DAY_MS))) {
+      await reservation.markFailed('not_started');
+      throw new AiGuardrailException(globalDailyCapRefusal(this.limits.globalAiCallsPerDay));
+    }
+    return reservation;
   }
 
   /**
@@ -179,10 +270,11 @@ export class AiGuardrailsService implements OnModuleInit {
    * site's contract for "degrade quietly": the caller falls back to lexical matching.
    */
   async reserveEmbedding(tenantId: string, modelId: string): Promise<Reservation | null> {
-    if (!this.limits.enabled) return null;
+    if (!(await this.aiEnabled())) return null;
     const gate = await this.orgGate(tenantId);
     const decision = decideModelCall({
-      limits: this.limits,
+      // The runtime switch (aiEnabled) was checked just above; the boot default must not be applied again.
+      limits: { ...this.limits, enabled: true },
       kind: 'embedding',
       now: new Date(),
       orgAiDisabled: gate.aiDisabled,
@@ -240,7 +332,7 @@ export class AiGuardrailsService implements OnModuleInit {
       const owner = org?.ownerUserId ? await tx.user.findUnique({ where: { id: org.ownerUserId }, select: { createdAt: true, emailVerified: true } }) : null;
 
       const since = new Date(now.getTime() - DAY_MS);
-      const windowWhere = { tenantId: input.tenantId, kind: input.kind, createdAt: { gte: since } };
+      const windowWhere = { tenantId: input.tenantId, kind: input.kind, createdAt: { gte: since }, ...COUNTS_AS_A_RUN };
       const orgCallsLast24h = await tx.aiUsageEvent.count({ where: windowWhere });
       const oldest =
         orgCallsLast24h > 0
@@ -250,14 +342,15 @@ export class AiGuardrailsService implements OnModuleInit {
       let incidentRuns: number | undefined;
       let lastIncidentRunAt: Date | null | undefined;
       if (input.kind === 'diagnosis' && input.incidentId) {
-        const incidentWhere = { tenantId: input.tenantId, kind: 'diagnosis', incidentId: input.incidentId };
+        const incidentWhere = { tenantId: input.tenantId, kind: 'diagnosis', incidentId: input.incidentId, ...COUNTS_AS_A_RUN };
         incidentRuns = await tx.aiUsageEvent.count({ where: incidentWhere });
         const last = incidentRuns > 0 ? await tx.aiUsageEvent.findFirst({ where: incidentWhere, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }) : null;
         lastIncidentRunAt = last?.createdAt ?? null;
       }
 
       const decision = decideModelCall({
-        limits: this.limits,
+        // The runtime switch (aiEnabled) was checked by `reserve`; the boot default must not be applied again.
+        limits: { ...this.limits, enabled: true },
         kind: input.kind,
         now,
         orgAiDisabled: org?.aiDisabledAt != null,
@@ -338,13 +431,19 @@ export class AiGuardrailsService implements OnModuleInit {
    * The ceiling for one run of `kind`, wired to settle `reservation` when the run ends and to wait
    * for a fair share of the Bedrock quota before every request.
    */
-  buildBudget(reservation: Reservation, tenantId: string): AgentBudget {
+  buildBudget(reservation: Reservation, tenantId: string, runDeadlineMs?: number): AgentBudget {
     const agentRun = reservation.kind === 'diagnosis' || reservation.kind === 'chat';
+    // When the caller will abandon the run at a deadline, a full Bedrock window is waited out until then
+    // (see AiModelLimiter.acquire); without one the wait is capped by AI_BEDROCK_RPM_MAX_WAIT_MS.
+    const deadlineAt = runDeadlineMs === undefined ? undefined : Date.now() + runDeadlineMs;
     return {
       maxModelCalls: agentRun ? this.limits.agentMaxModelCalls : STRUCTURED_MAX_MODEL_CALLS,
-      maxToolCalls: agentRun ? this.limits.agentMaxToolCalls : 0,
+      // A structured-output call (the learning pass, an architecture read) has NO tool ceiling at all
+      // (review M1): the SDK delivers its answer as a tool call, and the old `0` cancelled it. The model
+      // call ceiling above is what bounds those calls.
+      ...(agentRun ? { maxToolCalls: this.limits.agentMaxToolCalls } : {}),
       maxInputTokens: this.limits.agentMaxInputTokens,
-      beforeModelCall: () => this.limiter.acquire(tenantId, this.limits),
+      beforeModelCall: () => this.limiter.acquire(tenantId, this.limits, undefined, undefined, deadlineAt),
       onFinish: (stats) =>
         reservation.settle({
           inputTokens: stats.inputTokens,
@@ -411,16 +510,16 @@ export class AiGuardrailsService implements OnModuleInit {
           SELECT COUNT(*) AS n,
                  COALESCE(SUM(CASE WHEN payload->>'size' ~ '^[0-9]{1,15}$' THEN (payload->>'size')::bigint ELSE 0 END), 0) AS total
             FROM timeline_events
-           WHERE tenant_id = ${tenantId}::uuid AND type = 'artifact.shared'`;
+           WHERE tenant_id = ${tenantId}::uuid AND type = 'artifact.shared' AND occurred_at >= ${new Date(Date.now() - DAY_MS)}`;
         return { count: Number(rows[0]?.n ?? 0), bytes: Number(rows[0]?.total ?? 0) };
       });
     } catch (error) {
       this.logger.error(`artifact limit check failed for organization ${tenantId}; allowing the upload: ${(error as Error).message}`);
       return;
     }
-    const byCount = decideCountCap({ used: usage.count, cap: this.limits.artifactsMaxPerOrg, what: 'shared files', per: 'per organization' });
+    const byCount = decideCountCap({ used: usage.count, cap: this.limits.artifactsMaxPerOrg, what: 'shared files', per: 'per day' });
     // The file about to be added counts against the byte cap: used + incoming must stay within it.
-    const byBytes = decideCountCap({ used: usage.bytes + incomingBytes - 1, cap: this.limits.artifactsMaxBytesPerOrg, what: 'bytes of shared files', per: 'per organization' });
+    const byBytes = decideCountCap({ used: usage.bytes + incomingBytes - 1, cap: this.limits.artifactsMaxBytesPerOrg, what: 'bytes of shared files', per: 'per day' });
     const refused = !byCount.ok ? byCount : byBytes;
     if (refused.ok) return;
     await this.record(tenantId, actorId, 'artifact.shared.refused', refused, { count: usage.count, bytes: usage.bytes });
@@ -446,7 +545,7 @@ export class AiGuardrailsService implements OnModuleInit {
 
   /** Throws when a person already owns `orgsPerUser` organizations. Pure: the caller counts. */
   assertOrgCreationAllowed(ownedOrganizations: number): void {
-    const decision = decideCountCap({ used: ownedOrganizations, cap: this.limits.orgsPerUser, what: 'organizations', per: 'per person' });
+    const decision = decideCountCap({ used: ownedOrganizations, cap: this.limits.orgsPerUser, what: 'organizations', per: 'per person', permanent: true });
     if (!decision.ok) throw new AiGuardrailException(decision);
   }
 

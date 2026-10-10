@@ -62,6 +62,36 @@ above. Still not verified: anything needing a real Postgres, Redis or Bedrock. I
 caps (incidents declared by hand, embeddings, widget builds, signup) were tested against fakes, and the guarded
 SQL cast is checked as text, not executed.
 
+## Design review (PR #2354, Opus class review)
+
+The constitution's senior review ran after the build. Each finding was checked against the source first; none
+was wrong. Every fix has a test that fails on the old code. S4 (the register takeover of password-less
+accounts) is owned by another worktree and was not touched.
+
+| # | Finding | Verdict | Change | Test |
+| --- | --- | --- | --- | --- |
+| M1 | `maxToolCalls: 0` for structured kinds cancelled the SDK's structured-output tool call, the only call of every learning pass and architecture read | Real (the tool is `strands_structured_output`) | The hook exempts that tool; `buildBudget` leaves `maxToolCalls` unset for structured kinds | Lib: a model that answers through the structured-output tool completes for both kinds under the real budget values, and with a ceiling of 0; fails without the exemption. Service: the budget has no tool ceiling for those kinds. |
+| M2 | 4 requests a minute and a 20 second wait ended normal investigations on the 5th call | Real | A full window is waited out until the run's own deadline; only a wait that would pass it is a hard stop. Defaults rebalanced: 6 of 8 requests a minute per org, 70 second wait. The deadline is passed from each caller. | Limiter: a run of 9 calls against a window of 6 finishes inside 120 seconds on a fake clock; the old defaults refuse the 5th call; a hard stop only past the deadline. Drift test keeps Terraform equal to the app. |
+| M3 | The runbook and Terraform comments gave the known dangerous `redeploy_compose` recipe, and the kill switch needed a restart | Real | Runbook rewritten around the repo's safe recipe (target only the specific SSM parameters, diff the re-rendered `.env`, then `deploy/aws/scripts/staged-service-rollout.sh`). The emergency stop is now a `platform_settings` row (migration 0076, read only for the app role) read at runtime with a 10 second cache; `AI_ENABLED` is the boot default. | Service: a row of false stops every kind and embeddings; a row of true overrides a boot default of off; no row or a non switch value uses the boot default; the cache TTL; a failed read keeps the last known state. Found on the way: the pure decision re-applied the boot default, fixed. |
+| S1 | Any error in `reserve` meant allow, silently disabling every cap | Real | Learning and architecture reads fail closed (503); investigations and chat fail open with a stable marker; a boot check logs loudly; a metric filter and alarm watch the markers (`modules/ai_guardrails`) | Service: both policies and their markers; the boot check passes, and fails loudly for a missing table, a missing grant and a failing query. The alarm is Terraform: validated, not exercised. |
+| S2 | Webhook started investigations only logged a refusal | Real | `autostartDiagnosis` calls the launcher's new `recordRefused`, which records `agent.run.gaveup` with the reason | New spec: a refusal is recorded; an ordinary failure only logs; a failure to record never escapes. |
+| S3 | The artifact count was lifetime; "try again later" for permanent limits | Real | Count and bytes are a rolling 24 hours (messages say per day, with a retry hint); the organizations per person limit is permanent and says so | Lib and service: the SQL carries the window; permanent wording has no "try again later". |
+| S5 | A second SERVICE anomaly monitor would fail the apply | Likely real (AWS allows one per account) | `existing_anomaly_monitor_arn` / `create_anomaly_monitor`, default creates nothing; how to find the ARN is documented | Terraform validate only; no AWS access. |
+| S6 | Spec, plan and tasks were not truthful; no resend prompt | Real | FR-003, FR-013 and others corrected, tasks ticked honestly, a resend action added to the confirmation page | Typecheck only: there is no DOM test renderer for pages. |
+| S7 | No global bound on spend; the worst case was not documented | Real | `AI_GLOBAL_CALLS_PER_DAY` (200 runs a day, a Redis window taken only after the org checks pass); per run ceilings lowered to 25 calls and 60,000 input tokens; the arithmetic is in the runbook | Service: refuses with a 503, marks the row not started, spends nothing when an org check refuses, embeddings excluded. Lib: the worst case product is bounded. |
+| S8 | The alarm model id duplicated the default | Real | `module.app_instance` outputs `bedrock_model_id` and `bedrock_embedding_model_id`; both env roots pass them; the runbook has the targeted steps for creating the module and the shared resources (never run) | Terraform validate in dev, prod and shared (no dependency cycle). |
+| S9 | Record what was evaluated for the ledger and the disposable list | Done as asked | `plan.md` records LiteLLM, OpenMeter and Bedrock application inference profiles (a design level comparison, not a trial). The hand list is replaced by a vendored CC0 list (9,222 domains) with its licence beside it. | Lib: thousands of domains, still blocks the long standing ones, never a mainstream provider. |
+| Note | Failed or not started rows counted toward the per incident cap | Real, cheap | Rows with a `claim_failed` or `not_started` reason are excluded from every count | Service tests. |
+| Note | No `Retry-After` on 429s | Real, cheap | An exception filter sets it from the refusal | Filter spec. |
+
+Not changed and why: S4 (another agent). The acting person is still not checked by the verified email rule
+(first review round, finding 3): the lookup is the shape INV-1 forbids, so it needs a resolved user id from the
+HTTP layer, which is a larger change than this review.
+
+Still not verified: anything needing a real Postgres, Redis, Bedrock or AWS. The kill switch row, the new
+migration 0076 and the boot check were tested against fakes; the SQL is checked as text. The alarms and the
+anomaly resources are validated, not applied.
+
 ## Decisions that differ from the plan
 
 - The one-time budget is left as it is and a second, monthly budget is added, rather than changing the existing budget's time unit.

@@ -1,5 +1,6 @@
 import {
   DEFAULT_PRICES,
+  DISPOSABLE_EMAIL_DOMAINS,
   emailDomain,
   estimateCostUsd,
   estimateTokens,
@@ -91,9 +92,23 @@ describe('disposable email domains', () => {
     expect(isBlockedEmailDomain('a@x.mailinator.com')).toBe(true);
   });
 
+  it('uses a vendored maintained list (CC0), not a hand list: thousands of domains, still blocking the long-standing ones', () => {
+    expect(DISPOSABLE_EMAIL_DOMAINS.length).toBeGreaterThan(5000);
+    for (const d of ['mailinator.com', 'yopmail.com', 'guerrillamail.com', 'sharklasers.com', 'temp-mail.org']) {
+      expect(isBlockedEmailDomain(`someone@${d}`)).toBe(true);
+    }
+  });
+
+  it('the vendored list never contains a mainstream provider a real customer uses', () => {
+    for (const d of ['gmail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'icloud.com', 'proton.me', 'protonmail.com', 'fastmail.com', 'live.com', 'landfalls.ai']) {
+      expect(isBlockedEmailDomain(`someone@${d}`)).toBe(false);
+    }
+  });
+
   it('does not block an ordinary domain, or one that merely ends with the same letters', () => {
     expect(isBlockedEmailDomain('a@gmail.com')).toBe(false);
-    expect(isBlockedEmailDomain('a@notmailinator.com')).toBe(false);
+    // Matching is on whole labels: a domain that only ENDS with a listed one's letters is not blocked.
+    expect(isBlockedEmailDomain('a@qqqmailinator.com')).toBe(false);
     expect(isBlockedEmailDomain('a@landfalls.ai')).toBe(false);
   });
 

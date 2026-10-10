@@ -67,6 +67,12 @@ module "ai_guardrails" {
   environment = "prod"
   alert_email = var.ai_spend_alert_email
 
+  # specs/20261010-cost-guardrails (review S8): the alarms watch the model the app really invokes.
+  bedrock_chat_model_id      = module.app_instance.bedrock_model_id
+  bedrock_embedding_model_id = module.app_instance.bedrock_embedding_model_id
+  # (review S1) the logs the guard writes its fail open markers to.
+  app_log_groups = ["/landfall/prod/core-api", "/landfall/prod/background-worker", "/landfall/prod/trigger-ingest"]
+
   ai_enabled                      = var.ai_enabled
   ai_require_verified_email_since = var.ai_require_verified_email_since
   limits                          = var.ai_limits

@@ -17,7 +17,9 @@ export type RefusalCode =
   | 'org_daily_cap'
   | 'incident_run_cap'
   | 'incident_cooldown'
-  | 'limit_reached';
+  | 'limit_reached'
+  | 'global_daily_cap'
+  | 'guard_unavailable';
 
 export interface Refusal {
   ok: false;
@@ -166,18 +168,55 @@ export function decideModelCall(input: DecideInput): Decision {
   return { ok: true };
 }
 
-/** A cap that the caller counts itself (incidents, invitations, artifacts, organizations). */
+/**
+ * A cap that the caller counts itself (incidents, invitations, artifacts, organizations).
+ *
+ * `permanent` is for a limit that does not free up by waiting (organizations per person): its message
+ * must not say "try again later", which would send someone back to retry a request that can never succeed
+ * (review S3 of PR #2354). A rolling window does free up, so it keeps the retry wording.
+ */
 export function decideCountCap(args: {
   used: number;
   cap: number;
   what: string;
   per: string;
+  permanent?: boolean;
 }): Decision {
   if (args.used < args.cap) return { ok: true };
   return {
     ok: false,
     code: 'limit_reached',
     status: 429,
-    message: `The limit of ${args.cap} ${args.what} ${args.per} has been reached. Try again later, or contact Landfall if you need more.`,
+    message: args.permanent
+      ? `This is a limit, not a delay: ${args.cap} ${args.what} ${args.per} is the most there can be. Contact Landfall if you need more.`
+      : `The limit of ${args.cap} ${args.what} ${args.per} has been reached. It frees up gradually, so try again later, or contact Landfall if you need more.`,
+    // A rolling window frees a slot within its length; one minute is a safe, honest floor to retry after.
+    ...(args.permanent ? {} : { retryAfterSeconds: 60 }),
+  };
+}
+
+/** The whole platform has used its model-calling budget for the day. */
+export function globalDailyCapRefusal(cap: number): Refusal {
+  return {
+    ok: false,
+    code: 'global_daily_cap',
+    status: 503,
+    message: `AI is at its daily capacity for everyone (${cap} runs in 24 hours). Incidents still open and the room still works. Try again later.`,
+    retryAfterSeconds: 3600,
+  };
+}
+
+/**
+ * The limits could not be checked (the database behind the ledger failed). Used ONLY for the kinds of call
+ * that have a fallback, so refusing them costs nothing: a learning pass falls back to the findings as
+ * stated and an architecture read is marked not read. Investigations and chat replies fail OPEN instead.
+ */
+export function guardUnavailableRefusal(): Refusal {
+  return {
+    ok: false,
+    code: 'guard_unavailable',
+    status: 503,
+    message: 'AI limits could not be checked right now, so this was skipped. Try again later.',
+    retryAfterSeconds: 60,
   };
 }

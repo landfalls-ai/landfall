@@ -37,6 +37,9 @@ module "budget" {
   # modules/budget/spend-guards.tf.
   monthly_limit_usd     = var.monthly_limit_usd
   anomaly_threshold_usd = var.anomaly_threshold_usd
+  # Safe by default: neither of these creates a monitor, so apply cannot hit AWS's one SERVICE monitor limit.
+  existing_anomaly_monitor_arn = var.existing_anomaly_monitor_arn
+  create_anomaly_monitor       = var.create_anomaly_monitor
 }
 
 module "audit" {

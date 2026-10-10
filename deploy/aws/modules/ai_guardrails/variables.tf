@@ -14,15 +14,32 @@ variable "alert_email" {
 }
 
 variable "bedrock_chat_model_id" {
-  description = "The model or inference-profile id the app invokes for chat, diagnosis and learning (BEDROCK_MODEL_ID). Used as the CloudWatch ModelId dimension. Unverified against live metrics: see specs/20261010-cost-guardrails/verification.md."
+  description = <<-EOT
+    The model or inference-profile id the app invokes for chat, diagnosis and learning (BEDROCK_MODEL_ID).
+    Used as the CloudWatch ModelId dimension. The calling root passes module.app_instance's own
+    `bedrock_model_id` output (review S8), so the alarms always watch the model that is really invoked and
+    cannot drift when the model is switched. The default only keeps a standalone plan valid. Unverified
+    against live metrics: see specs/20261010-cost-guardrails/verification.md.
+  EOT
   type        = string
   default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 }
 
 variable "bedrock_embedding_model_id" {
-  description = "The embedding model id (BEDROCK_EMBEDDING_MODEL_ID). Used as the CloudWatch ModelId dimension."
+  description = "The embedding model id (BEDROCK_EMBEDDING_MODEL_ID), passed from module.app_instance's `bedrock_embedding_model_id` output. Used as the CloudWatch ModelId dimension."
   type        = string
   default     = "amazon.titan-embed-text-v2:0"
+}
+
+variable "app_log_groups" {
+  description = <<-EOT
+    CloudWatch log groups of the processes that run the AI guard (core-api, background-worker and
+    trigger-ingest, for example "/landfall/dev/core-api"). A metric filter on each counts the log lines the
+    guard writes when it FAILS OPEN (every limit silently stops working) or finds its ledger unusable at
+    boot (review S1), and an alarm emails when there is any. Empty (the default) creates neither.
+  EOT
+  type        = list(string)
+  default     = []
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -65,7 +82,7 @@ variable "embedding_invocations_per_hour_alarm_threshold" {
 # ---------------------------------------------------------------------------------------------
 
 variable "ai_enabled" {
-  description = "Global kill switch for every model call. false keeps incident intake working and stops all Bedrock calls with a clear message. Change it with a targeted redeploy_compose apply."
+  description = "BOOT DEFAULT of the global kill switch for every model call. false keeps incident intake working and stops all Bedrock calls with a clear message. This is NOT the emergency stop: a row `ai_enabled` in the platform_settings table overrides it at runtime within about 10 seconds with no restart (docs/runbooks/ai-guardrails.md, \"Emergency: stop all AI now\"). Changing this value needs the staged rollout."
   type        = bool
   default     = true
 }
@@ -93,7 +110,7 @@ variable "limits" {
   validation {
     condition = alltrue([
       for k in keys(var.limits) : contains([
-        "diagnosis_runs_per_incident", "diagnosis_runs_per_org_per_day", "diagnosis_cooldown_seconds",
+        "global_calls_per_day", "diagnosis_runs_per_incident", "diagnosis_runs_per_org_per_day", "diagnosis_cooldown_seconds",
         "incidents_per_org_per_day", "chat_replies_per_org_per_day", "learning_passes_per_org_per_day",
         "architecture_ingests_per_org_day", "embedding_calls_per_org_per_day", "agent_max_model_calls",
         "agent_max_tool_calls", "agent_max_input_tokens", "bedrock_rpm_budget", "bedrock_org_rpm_max",

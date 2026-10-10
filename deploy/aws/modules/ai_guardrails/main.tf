@@ -5,9 +5,12 @@
 #
 #   1. Emits every limit as an SSM parameter value (output `ssm_values`), which the calling root
 #      merges into module.secrets. A /landfall/<env>/<NAME> parameter becomes a NAME=value line in
-#      the instance's .env on the next targeted `redeploy_compose` apply (render-env.sh.tftpl), and
-#      every compose service reads .env through env_file, so no compose or user_data template needs
-#      to change. That matters: user_data.sh.tftpl is part of the instance's replace hash.
+#      the instance's .env when render-env.sh next runs (render-env.sh.tftpl), and every compose
+#      service reads .env through env_file, so no compose or user_data template needs to change. That
+#      matters: user_data.sh.tftpl is part of the instance's replace hash. Apply parameters one at a
+#      time with -target on the specific parameter, diff the re-rendered .env, then restart with
+#      deploy/aws/scripts/staged-service-rollout.sh. NEVER the redeploy_compose target: see
+#      docs/runbooks/ai-guardrails.md, "Roll out a change safely".
 #   2. Raises CloudWatch alarms on the Bedrock models the app invokes (throttles, invocations,
 #      tokens), to a dedicated email-only topic.
 #   3. Owns nothing account-wide. The monthly budget and the cost anomaly monitor are singletons and
@@ -24,6 +27,7 @@ locals {
   # STARTING VALUES, chosen to stop abuse rather than to fit measured use (there is no usage data
   # until the ledger has run for a while). They equal the defaults in the app's config schema.
   default_limits = {
+    global_calls_per_day             = 200
     diagnosis_runs_per_incident      = 3
     diagnosis_runs_per_org_per_day   = 20
     diagnosis_cooldown_seconds       = 120
@@ -32,14 +36,17 @@ locals {
     learning_passes_per_org_per_day  = 10
     architecture_ingests_per_org_day = 10
     embedding_calls_per_org_per_day  = 2000
-    agent_max_model_calls            = 40
-    agent_max_tool_calls             = 60
-    agent_max_input_tokens           = 120000
+    # Lowered from 40 and 120000 (review S7): the worst case of a run is (model calls) x (input tokens per
+    # call), and 25 x 60000 is a bounded 1.5M input tokens. See the arithmetic in the runbook.
+    agent_max_model_calls  = 25
+    agent_max_tool_calls   = 60
+    agent_max_input_tokens = 60000
     # The shared Haiku 4.5 quota was about 10 requests a minute on 2026-10-04 (model.mjs). 8 leaves
     # headroom for the embedding client and the retries the SDK makes on its own.
-    bedrock_rpm_budget      = 8
-    bedrock_org_rpm_max     = 4
-    bedrock_rpm_max_wait_ms = 20000
+    bedrock_rpm_budget  = 8
+    bedrock_org_rpm_max = 6
+    # Longer than one 60 second window, so a single full window is always waited out (review M2).
+    bedrock_rpm_max_wait_ms = 70000
     artifacts_max_per_org   = 200
     # 500 MiB.
     artifacts_max_bytes_per_org = 524288000
@@ -58,6 +65,7 @@ locals {
   ssm_values = {
     AI_ENABLED                         = tostring(var.ai_enabled)
     AI_REQUIRE_VERIFIED_EMAIL_SINCE    = var.ai_require_verified_email_since
+    AI_GLOBAL_CALLS_PER_DAY            = tostring(local.limits.global_calls_per_day)
     AI_DIAGNOSIS_RUNS_PER_INCIDENT     = tostring(local.limits.diagnosis_runs_per_incident)
     AI_DIAGNOSIS_RUNS_PER_ORG_PER_DAY  = tostring(local.limits.diagnosis_runs_per_org_per_day)
     AI_DIAGNOSIS_COOLDOWN_SECONDS      = tostring(local.limits.diagnosis_cooldown_seconds)
@@ -203,6 +211,53 @@ resource "aws_cloudwatch_metric_alarm" "chat_tokens" {
     environment = var.environment
     project     = "landfall"
   }
+}
+
+# ---- The guard failing open must be audible (review S1) ----
+#
+# When the AI guard itself breaks (the ledger database errors, a migration did not run), investigations and
+# chat replies still go ahead, because an outage of incident handling is worse than a missed cap. That makes
+# the failure silent: every limit has stopped working and nothing says so. The app therefore writes a stable
+# marker on every such event (apps/core-api/src/ai-guardrails/ai-guardrails.service.ts: FAIL_OPEN_MARKER and
+# BOOT_CHECK_MARKER), and these count it. Any occurrence in five minutes raises the alarm.
+
+resource "aws_cloudwatch_log_metric_filter" "guard_failures" {
+  for_each = toset(var.app_log_groups)
+
+  name           = "${local.name_prefix}-guard-failures"
+  log_group_name = each.value
+  pattern        = "?AI_GUARDRAIL_FAIL_OPEN ?AI_GUARDRAIL_BOOT_CHECK_FAILED"
+
+  metric_transformation {
+    name          = "GuardFailures"
+    namespace     = "Landfall/AiGuardrails"
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "guard_failures" {
+  count = length(var.app_log_groups) > 0 ? 1 : 0
+
+  alarm_name          = "${local.name_prefix}-guard-failing-open"
+  alarm_description   = "The AI guard failed open or found its usage ledger unusable, so the per-organization and global AI caps are NOT being enforced. Check the core-api logs for AI_GUARDRAIL_FAIL_OPEN or AI_GUARDRAIL_BOOT_CHECK_FAILED, and that migration 0074 ran and the app role can read and write ai_usage_events. See docs/runbooks/ai-guardrails.md."
+  namespace           = "Landfall/AiGuardrails"
+  metric_name         = "GuardFailures"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.ai_spend.arn]
+  ok_actions          = [aws_sns_topic.ai_spend.arn]
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+
+  depends_on = [aws_cloudwatch_log_metric_filter.guard_failures]
 }
 
 resource "aws_cloudwatch_metric_alarm" "embedding_invocations" {

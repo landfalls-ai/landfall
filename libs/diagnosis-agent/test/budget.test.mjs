@@ -185,6 +185,70 @@ test('extractArchitecture and synthesizeLearningReview throw the typed error, ne
   await assert.rejects(synthesizeLearningReview(new LoopingModel(), {}, { budget: { maxModelCalls: 1 } }), isStopped('max_model_calls'));
 });
 
+/** A model that answers a structured-output request the way a real one does: by calling the SDK's
+ * `strands_structured_output` tool once with a valid object (review M1 of PR #2354). */
+class StructuredAnswerModel extends Model {
+  calls = 0;
+  #config = { modelId: 'structured', maxTokens: 64 };
+  constructor(answer) {
+    super();
+    this.answer = answer;
+  }
+  updateConfig(c) {
+    this.#config = { ...this.#config, ...c };
+  }
+  getConfig() {
+    return { ...this.#config };
+  }
+  async *stream() {
+    this.calls += 1;
+    yield { type: 'modelMessageStartEvent', role: 'assistant' };
+    yield { type: 'modelContentBlockStartEvent', start: { type: 'toolUseStart', name: 'strands_structured_output', toolUseId: `s${this.calls}` } };
+    yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'toolUseInputDelta', input: JSON.stringify(this.answer) } };
+    yield { type: 'modelContentBlockStopEvent' };
+    yield { type: 'modelMessageStopEvent', stopReason: 'toolUse' };
+    yield { type: 'modelMetadataEvent', usage: { inputTokens: 40, outputTokens: 8, totalTokens: 48 }, metrics: { latencyMs: 1 } };
+  }
+}
+
+// The budget the host really builds for a no-tool, structured call: a small model-call ceiling and NO tool
+// ceiling (AiGuardrailsService.buildBudget). `maxToolCalls: 0` is also passed in one case below, because the
+// old code set exactly that and it cancelled the only call of every learning pass and architecture read.
+const STRUCTURED_BUDGET = { maxModelCalls: 6, maxInputTokens: 60_000 };
+
+test('M1: an architecture read that answers through the structured-output tool completes under the real budget', async () => {
+  const answer = { elements: [{ elementType: 'service', elementKey: 'checkout', title: 'checkout', summary: 'takes orders' }], relationships: [] };
+  const seen = [];
+  const out = await extractArchitecture(new StructuredAnswerModel(answer), { text: 'checkout service', budget: { ...STRUCTURED_BUDGET, onFinish: (s) => seen.push(s) } });
+  assert.equal(out.elements.length, 1);
+  assert.equal(out.elements[0].elementKey, 'checkout');
+  assert.equal(seen[0].stopped, null);
+  assert.equal(seen[0].toolCalls, 0, 'the structured-output call is not counted as one of the agent\'s tool calls');
+});
+
+test('M1: a learning pass that answers through the structured-output tool completes under the real budget', async () => {
+  const answer = { narrative: [], contributingFactors: [], wentWell: [], lessons: [], architecture: { elements: [], relationships: [] }, recommendations: [] };
+  const seen = [];
+  const out = await synthesizeLearningReview(new StructuredAnswerModel(answer), { incident: { title: 'x' } }, { budget: { ...STRUCTURED_BUDGET, onFinish: (s) => seen.push(s) } });
+  assert.deepEqual(out.lessons, []);
+  assert.equal(seen[0].stopped, null);
+  assert.equal(seen[0].modelCalls, 1);
+});
+
+test('M1: the structured-output tool is exempt from the tool ceiling even when the ceiling is 0 (the pre-fix value)', async () => {
+  const answer = { elements: [], relationships: [] };
+  const out = await extractArchitecture(new StructuredAnswerModel(answer), { text: 'x', budget: { ...STRUCTURED_BUDGET, maxToolCalls: 0 } });
+  assert.deepEqual(out, { elements: [], relationships: [] });
+});
+
+test('M1: the exemption is only for that one tool: an agent\'s own tool still counts and still stops at the ceiling', async () => {
+  const { agent, pings } = makeAgent();
+  const guard = attachAgentBudget(agent, { maxToolCalls: 1, maxModelCalls: 50 });
+  await agent.invoke('go');
+  assert.equal(pings(), 1);
+  assert.equal(guard.stats().stopped?.code, 'max_tool_calls');
+});
+
 test('an answer that was NOT stopped is unchanged: its text comes back', async () => {
   const out = await answerDirectedMessage(CTX, PORTS, { model: new MemoryModel({ answer: 'all good' }), question: 'q', budget: { maxModelCalls: 5 } });
   assert.equal(out.text, 'all good');

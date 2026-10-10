@@ -17,6 +17,9 @@
 // Nothing here knows about organizations, ledgers or HTTP. The host passes numbers and callbacks.
 import { BeforeModelCallEvent, BeforeToolCallEvent } from '@strands-agents/sdk';
 
+/** The tool name the Strands SDK uses to carry a structured-output answer (verified in SDK 1.10.0). */
+export const STRUCTURED_OUTPUT_TOOL_NAME = 'strands_structured_output';
+
 /**
  * Thrown by every agent entry point (runInvestigation, answerDirectedMessage, synthesizeLearningReview,
  * extractArchitecture) when its budget stopped the run (finding 10). A stopped run's final assistant text
@@ -133,6 +136,11 @@ export function attachAgentBudget(agent, budget) {
       event.cancel = state.stopped.message;
       return;
     }
+    // The SDK delivers a structured-output call's ANSWER as a tool call, named `strands_structured_output`
+    // (tools/structured-output-tool.js). It is the whole point of a no-tool call such as the learning pass or
+    // an architecture read, so counting it against `maxToolCalls` cancelled the only call of every such run
+    // (review M1 of PR #2354). It is not one of the agent's own tools and is exempt from the tool ceiling.
+    if (event.toolUse && event.toolUse.name === STRUCTURED_OUTPUT_TOOL_NAME) return;
     if (isCeiling(budget.maxToolCalls) && state.toolCalls + 1 > budget.maxToolCalls) {
       event.cancel = stop('max_tool_calls', `Stopped: this run reached its limit of ${budget.maxToolCalls} tool calls.`);
       return;

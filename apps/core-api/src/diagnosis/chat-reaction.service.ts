@@ -737,7 +737,7 @@ export class ChatReactionService implements OnModuleInit {
           knownSoFar,
           // specs/20261010-cost-guardrails: the turn's ceiling, the fair share of the Bedrock quota,
           // and the ledger settle when it ends.
-          ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
+          ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId, this.config.diagnosisRunTimeoutMs) } : {}),
         }),
         this.config.diagnosisRunTimeoutMs,
         deadline,

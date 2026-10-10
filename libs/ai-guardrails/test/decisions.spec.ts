@@ -1,4 +1,4 @@
-import { DEFAULT_AI_LIMITS, decideCountCap, decideModelCall, needsVerifiedEmail, type AiLimits, type DecideInput } from '../src';
+import { DEFAULT_AI_LIMITS, decideCountCap, decideModelCall, globalDailyCapRefusal, needsVerifiedEmail, type AiLimits, type DecideInput } from '../src';
 
 const NOW = new Date('2026-10-12T12:00:00Z');
 
@@ -159,5 +159,24 @@ describe('decideCountCap', () => {
   it('says what the limit is on', () => {
     const d = decideCountCap({ used: 2, cap: 2, what: 'organizations', per: 'per person' });
     expect(d.ok === false && d.message).toMatch(/limit of 2 organizations per person/);
+  });
+});
+
+describe('wording that tells the truth about whether waiting helps (review S3)', () => {
+  it('a rolling window says it frees up and gives a retry hint', () => {
+    const d = decideCountCap({ used: 3, cap: 3, what: 'shared files', per: 'per day' });
+    expect(d.ok === false && d.message).toMatch(/frees up gradually/);
+    expect(d.ok === false && d.retryAfterSeconds).toBe(60);
+  });
+
+  it('a permanent limit never says try again later and carries no retry hint', () => {
+    const d = decideCountCap({ used: 2, cap: 2, what: 'organizations', per: 'per person', permanent: true });
+    expect(d.ok === false && d.message).not.toMatch(/try again|later|frees up/i);
+    expect(d.ok === false && d.message).toMatch(/limit, not a delay/);
+    expect(d.ok === false && d.retryAfterSeconds).toBeUndefined();
+  });
+
+  it('the global daily cap is a 503 for everyone with a retry hint', () => {
+    expect(globalDailyCapRefusal(200)).toMatchObject({ ok: false, code: 'global_daily_cap', status: 503, retryAfterSeconds: 3600 });
   });
 });

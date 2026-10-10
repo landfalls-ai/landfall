@@ -19,6 +19,7 @@ import {
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DiagnosisLauncher } from '../diagnosis/diagnosis-launcher';
+import { AiGuardrailException } from '../ai-guardrails/ai-guardrail.exception';
 import { normalizeManual } from './normalize';
 import { toOpsgenieTrigger } from './providers/opsgenie.provider';
 import { remoteConnectionIdOf } from './providers/remote.provider';
@@ -1232,9 +1233,7 @@ export class TriggersService {
     // gated by DIAGNOSIS_AUTOSTART (default off). Fire-and-forget: the agent run
     // streams onto the timeline and must never block or fail the trigger response.
     if (startDiagnosis && this.config.diagnosisAutostart) {
-      void this.diagnosis
-        .launch(org.slug, incident.id, actorId, org.id)
-        .catch((e) => this.logger.warn(`auto-start diagnosis failed: ${(e as Error).message}`));
+      this.autostartDiagnosis(org, incident.id, actorId);
     }
 
     return {
@@ -1245,6 +1244,25 @@ export class TriggersService {
       proposedSeverity,
       workspaceUrl: `${this.config.webBaseUrl}/o/${org.slug}/incidents/${incident.id}`,
     };
+  }
+
+  /**
+   * Fire-and-forget start of the Diagnosis Agent for a freshly opened incident. It must never block or fail
+   * the trigger response. When the AI guard REFUSES the run (a cap, the kill switch, an unverified owner),
+   * the incident is still open and intake is unaffected, but the room used to learn nothing: only a log
+   * line was written (review S2 of PR #2354). The trigger-ingest process runs the launcher inline, so the
+   * refusal surfaces here as an exception, and the room is told as the queue consumer's path already does:
+   * an `agent.run.gaveup` event carrying the reason.
+   */
+  private autostartDiagnosis(org: TriggerOrg, incidentId: string, actorId: string): void {
+    void this.diagnosis.launch(org.slug, incidentId, actorId, org.id).catch(async (e: unknown) => {
+      if (e instanceof AiGuardrailException) {
+        this.logger.log(`auto-start diagnosis refused by an AI guardrail (${e.refusal.code}) on incident ${incidentId}`);
+        await this.diagnosis.recordRefused(org.slug, incidentId, e.refusal).catch(() => undefined);
+        return;
+      }
+      this.logger.warn(`auto-start diagnosis failed: ${(e as Error).message}`);
+    });
   }
 
   /** Resolves an org (id + slug) for a slug path param (404 if unknown). */

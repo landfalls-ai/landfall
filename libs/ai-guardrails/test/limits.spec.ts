@@ -105,6 +105,7 @@ describe('parseAiLimits', () => {
 
   it('maps every documented environment variable to its own field', () => {
     const l = parseAiLimits({
+      AI_GLOBAL_CALLS_PER_DAY: '99',
       AI_DIAGNOSIS_RUNS_PER_INCIDENT: '11',
       AI_DIAGNOSIS_RUNS_PER_ORG_PER_DAY: '12',
       AI_DIAGNOSIS_COOLDOWN_SECONDS: '13',
@@ -128,6 +129,7 @@ describe('parseAiLimits', () => {
       SIGNUP_MAX_PER_EMAIL_PER_HOUR: '31',
     });
     expect(l).toMatchObject({
+      globalAiCallsPerDay: 99,
       diagnosisRunsPerIncident: 11,
       diagnosisRunsPerOrgPerDay: 12,
       diagnosisCooldownSeconds: 13,
@@ -150,5 +152,25 @@ describe('parseAiLimits', () => {
       signupPerIpPerDay: 30,
       signupPerEmailPerHour: 31,
     });
+  });
+});
+
+describe('the defaults that bound the worst case (review S7, M2)', () => {
+  it('the per run ceilings are the lowered ones, so a run is a bounded number of input tokens', () => {
+    expect(DEFAULT_AI_LIMITS.agentMaxModelCalls * DEFAULT_AI_LIMITS.agentMaxInputTokens).toBeLessThanOrEqual(1_500_000);
+  });
+
+  it('there is a global daily bound that does not depend on the number of organizations', () => {
+    expect(DEFAULT_AI_LIMITS.globalAiCallsPerDay).toBeGreaterThan(0);
+    expect(parseAiLimits({}).globalAiCallsPerDay).toBe(DEFAULT_AI_LIMITS.globalAiCallsPerDay);
+    expect(aiLimitProblems({ AI_GLOBAL_CALLS_PER_DAY: '0' })).toEqual(['AI_GLOBAL_CALLS_PER_DAY="0"']);
+  });
+
+  it('one organization can use more than half of the shared Bedrock requests, so a lone organization finishes a run (review M2)', () => {
+    // At 4 of 8 the lone org was held to 4 a minute, which a 25 call run cannot finish in two minutes.
+    expect(DEFAULT_AI_LIMITS.bedrockOrgRpmMax).toBeGreaterThan(DEFAULT_AI_LIMITS.bedrockRpmBudget / 2);
+    expect(DEFAULT_AI_LIMITS.bedrockOrgRpmMax).toBeLessThanOrEqual(DEFAULT_AI_LIMITS.bedrockRpmBudget);
+    // The wait outlasts one full 60 second window.
+    expect(DEFAULT_AI_LIMITS.bedrockRpmMaxWaitMs).toBeGreaterThan(60_000);
   });
 });

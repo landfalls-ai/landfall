@@ -387,6 +387,19 @@ model EmailVerificationToken {
   @@map("email_verification_tokens")
 }
 
+/// 0076_platform_settings (specs/20261010-cost-guardrails). Platform wide settings an operator changes at
+/// runtime. Global (no tenant, no RLS). The application role may only SELECT it (the migration revokes the
+/// rest), so only an operator, as the database owner, can change a value. Today: key `ai_enabled`, the AI
+/// kill switch, whose row overrides the AI_ENABLED environment boot default.
+model PlatformSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by")
+
+  @@map("platform_settings")
+}
+
 /// 0074_ai_guardrails (specs/20261010-cost-guardrails). The AI usage ledger: one row per model call made
 /// on an organization's behalf, written when the call is reserved and updated when it finishes. The
 /// per-organization and per-incident caps are counted from these rows. Tenant-owned: FORCE ROW LEVEL

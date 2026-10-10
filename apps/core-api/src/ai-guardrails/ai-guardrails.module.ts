@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { AiGuardrailExceptionFilter } from './ai-guardrail-exception.filter';
 import { AuditModule as ObservabilityAuditModule } from '@landfall/observability';
 import { SharedRateWindow } from '../diagnosis/shared-rate-window';
 import { AiGuardrailsService } from './ai-guardrails.service';
@@ -21,7 +23,9 @@ import { AiModelLimiter } from './ai-model-limiter';
   imports: [ObservabilityAuditModule],
   // SharedRateWindow only needs the shared Redis client, which is a global provider. Providing it here
   // is the same arrangement as ArchitectureModule: its only state is a warn-once flag.
-  providers: [AiGuardrailsService, AiModelLimiter, SharedRateWindow],
+  // The filter adds `Retry-After` to a refused call (a rolling window, a cooldown, the global cap). APP_FILTER
+  // is app wide, and it only ever matches AiGuardrailException, so it changes nothing else.
+  providers: [AiGuardrailsService, AiModelLimiter, SharedRateWindow, { provide: APP_FILTER, useClass: AiGuardrailExceptionFilter }],
   exports: [AiGuardrailsService],
 })
 export class AiGuardrailsModule {}
