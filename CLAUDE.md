@@ -286,6 +286,17 @@ own playbook, `demos/video-playbook/README.md`: every video's scenes, transcript
 and slides under `cuts/`, and whether its cut is released or held. Recorders make no sound
 (`--mute-audio`, a silent fake mic), because the operator records at night.
 
+**Running the lab incident demo** (2026-10-10): `demos/lab/INCIDENT-RUNBOOK.md` is the whole process, written to be run
+from top to bottom: bring the lab up and preflight it, start an incident (`./lab.sh incident schema|config|connlimit`,
+`connlimit` being the hard one), let the Grafana alert open the room, bring in a Claude Code terminal with the mod and
+the Claude desktop app as extra responders (`demos/lab/seats.mjs`), and resolve it properly (admit Beacon's finding
+BEFORE Resolve, or the post-mortem and the Company second brain get nothing). It carries the screenshots and every
+gotcha met: never copy a login between profiles (the refresh token rotates and signs the original out), never attach a
+read-only tmux client, `/landfall` is not listed in the desktop app's slash menu (a known app gap), and filming or
+driving the desktop needs the Mac unlocked and iTerm2 granted Screen Recording and Accessibility. The record of what
+was built and verified is `specs/20261010-lab-observability/plan.md`. Still unproven end to end: the Claude desktop
+seat joining and seeing the terminal's widgets and findings, and whether the post-mortem email arrives.
+
 **AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
 
 - If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is _only_ that resource.

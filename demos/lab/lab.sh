@@ -7,7 +7,7 @@
 #   lab.sh down               stop the instance (the disk stays; about $3 a month)
 #   lab.sh status             instance, containers, cluster, shop, and both agents as Landfall sees them
 #   lab.sh preflight          before a demo: instance, shop, agents, Loki and Prometheus connections, open rooms
-#   lab.sh incident [schema|config|both]
+#   lab.sh incident [schema|config|connlimit|both]
 #                             the whole demo in one command: break the shop, wait for the Grafana alert to open the room
 #                             (about 3 minutes), scope it to the lab, add both agents, start Beacon, print the room link
 #   lab.sh break schema|config|both
@@ -124,7 +124,7 @@ cmd_invite() {
 
 cmd_incident() {
   local scenario=${1:-schema} out pid
-  case $scenario in schema|config|both) ;; *) echo "incident schema|config|both"; exit 2 ;; esac
+  case $scenario in schema|config|connlimit|both) ;; *) echo "incident schema|config|connlimit|both"; exit 2 ;; esac
   out=$(mktemp)
   node "$HERE/landfall.mjs" watch 20 > "$out" 2>&1 &
   pid=$!
@@ -158,7 +158,7 @@ case "$cmd" in
     say "stopping $id" ;;
   status) instance; box status; node "$HERE/landfall.mjs" agents ;;
   break|fix)
-    what=${1:?$cmd schema|config|both}
+    what=${1:?$cmd schema|config|connlimit|both}
     if [ "$what" = both ]; then box "$cmd" schema; box "$cmd" config; else box "$cmd" "$what"; fi ;;
   incident) cmd_incident "$@" ;;
   preflight) cmd_preflight ;;
