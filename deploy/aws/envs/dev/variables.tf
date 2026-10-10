@@ -339,3 +339,9 @@ variable "ai_price_table_json" {
   type        = string
   default     = ""
 }
+
+# 20261010-lab-observability: set true once envs/demo-lab has created the peering to the lab.
+variable "enable_lab_peering" {
+  type    = bool
+  default = false
+}

@@ -220,7 +220,16 @@ export class LokiPlugin implements LogsSource {
     }
     const res = await this.fetchImpl(url.toString(), { headers });
     if (!res.ok) {
-      throw new Error(`Loki HTTP ${res.status}`);
+      // A 4xx from Loki is the query's own fault and says why in plain text ("max entries limit per
+      // query exceeded, limit > max_entries_limit (10000 > 5000)", "parse error at line 1, col 1").
+      // Without it the investigator sees a bare "Loki HTTP 400", cannot tell what to change and
+      // repeats the same mistake (three times in one room, 2026-10-10). Bounded, and data to the
+      // agent like every tool result; 5xx stay bare, they are not the query's doing.
+      let reason = '';
+      if (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 403) {
+        reason = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 300);
+      }
+      throw new Error(`Loki HTTP ${res.status}${reason ? `: ${reason}` : ''}`);
     }
     return res.json();
   }

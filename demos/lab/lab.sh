@@ -6,14 +6,20 @@
 #                             the shop, both agents
 #   lab.sh down               stop the instance (the disk stays; about $3 a month)
 #   lab.sh status             instance, containers, cluster, shop, and both agents as Landfall sees them
-#   lab.sh break schema|config
+#   lab.sh preflight          before a demo: instance, shop, agents, Loki and Prometheus connections, open rooms
+#   lab.sh incident [schema|config|both]
+#                             the whole demo in one command: break the shop, wait for the Grafana alert to open the room
+#                             (about 3 minutes), scope it to the lab, add both agents, start Beacon, print the room link
+#   lab.sh break schema|config|both
 #   lab.sh alert [title]      open a room in Landfall scoped to the lab, add the cluster and the database, start Beacon
-#   lab.sh fix schema|config
+#   lab.sh fix schema|config|both
 #   lab.sh reset              the shop back to its starting point
 #   lab.sh archive <id>       archive a rehearsal room (archived rooms teach the second brain nothing)
 #   lab.sh invite <name>      a guest's 4-hour kubeconfig and read-only MySQL login, in ~/.landfall-lab/
 #   lab.sh revoke <name>
 #   lab.sh tokens             mint both agent tokens again and reinstall the agents
+#   lab.sh watch [minutes]    wait for the room the alert opens, then scope it to the lab and add both agents
+#   lab.sh observe            (re)start the pipeline from MiniStack's CloudWatch and CloudTrail to the observability instance
 #   lab.sh box <args>         run box/box.sh on the instance directly (shop, agents, ...)
 #
 # Uses the host's AWS profile (AWS_PROFILE, default profile otherwise) and the Landfall CLI's login.
@@ -75,6 +81,7 @@ cmd_up() {
   local out
   out=$(box up) || { echo "$out"; return 1; }
   echo "$out" | grep '^\[lab\]' || true
+  box observe || say "the observability pipeline did not start (is /landfall-lab/observability/private-ip set?)"
   if echo "$out" | grep -q 'cluster recreated'; then
     node "$HERE/landfall.mjs" rebind kubernetes
     box shop
@@ -115,21 +122,54 @@ cmd_invite() {
   say "guest bundle for $name in $dir (kubeconfig and README.md); send it privately, never by email"
 }
 
+cmd_incident() {
+  local scenario=${1:-schema} out pid
+  case $scenario in schema|config|both) ;; *) echo "incident schema|config|both"; exit 2 ;; esac
+  out=$(mktemp)
+  node "$HERE/landfall.mjs" watch 20 > "$out" 2>&1 &
+  pid=$!
+  if [ "$scenario" = both ]; then box break schema && box break config; else box break "$scenario"; fi
+  say "broken ($scenario). Grafana fires in about 3 minutes and the room opens by itself; waiting for it."
+  wait $pid || true
+  cat "$out"; rm -f "$out"
+}
+
+cmd_preflight() {
+  local id state until
+  read -r id state < <(instance)
+  until=$(aws ec2 describe-tags --region $REGION --filters Name=resource-id,Values="$id" Name=key,Values=landfall:keep-until --query 'Tags[0].Value' --output text)
+  say "instance $id is $state, kept up until $until (UTC)"
+  [ "$state" = running ] || { say "not running: ./lab.sh up 6"; return 1; }
+  box status | grep -E 'ministack|lab-obs|ministack-bridge|landfall|checkout-api|catalog|loadgen|Ready|READY' | head -20
+  node "$HERE/landfall.mjs" agents
+  node "$HERE/landfall.mjs" health loki
+  node "$HERE/landfall.mjs" health prometheus
+  node "$HERE/landfall.mjs" open-rooms
+}
+
 cmd=${1:-}; shift || true
 case "$cmd" in
   up) cmd_up "$@" ;;
-  setup) cmd_up "${1:-4}"; node "$HERE/landfall.mjs" connect; put_token kubernetes; put_token mysql; box shop; box agents; box status ;;
+  setup) cmd_up "${1:-4}"; node "$HERE/landfall.mjs" connect; put_token kubernetes; put_token mysql; box shop; box agents; box observe; box status ;;
   down)
     id=$(instance | cut -f1)
     aws ec2 delete-tags --region $REGION --resources "$id" --tags Key=landfall:keep-until
     aws ec2 stop-instances --region $REGION --instance-ids "$id" >/dev/null
     say "stopping $id" ;;
   status) instance; box status; node "$HERE/landfall.mjs" agents ;;
-  break|fix) box "$cmd" "${1:?$cmd schema|config}" ;;
+  break|fix)
+    what=${1:?$cmd schema|config|both}
+    if [ "$what" = both ]; then box "$cmd" schema; box "$cmd" config; else box "$cmd" "$what"; fi ;;
+  incident) cmd_incident "$@" ;;
+  preflight) cmd_preflight ;;
   alert)
+    # Normally the alert opens the room itself: the Grafana rule on the checkout error rate posts to
+    # Landfall's /triggers/grafana. This opens one by hand when the pipeline is not running.
     title=${1:-"checkout-api: order error rate above 20% for 2 minutes"}
     node "$HERE/landfall.mjs" alert "$title" sev2 ;;
   reset) box reset ;;
+  observe) box observe ;;
+  watch) node "$HERE/landfall.mjs" watch "$@" ;;
   archive) node "$HERE/landfall.mjs" archive "${1:?archive <incident-id>}" ;;
   invite) cmd_invite "$@" ;;
   revoke) box revoke "${1:?revoke <name>}"; rm -rf "$STATE/invites/${1}" ;;

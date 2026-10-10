@@ -1,5 +1,6 @@
 # The demo shop in namespace `shop`. __DB_HOST__, __DB_PORT__ and __SHOP_IMAGE__ are filled by box.sh;
-# the password comes from the shop-db Secret only.
+# the password comes from the shop-db Secret only. ConfigMap lab-aws points the AWS SDK at MiniStack, so
+# the shop's logs and checkout metrics reach CloudWatch there (box.sh shop_aws_config).
 apiVersion: v1
 kind: Service
 metadata: { name: catalog, namespace: shop, labels: { app: catalog } }
@@ -27,11 +28,11 @@ spec:
         - name: catalog
           image: __SHOP_IMAGE__
           args: [catalog]
-          envFrom: [{ secretRef: { name: shop-db } }]
+          envFrom: [{ secretRef: { name: shop-db } }, { configMapRef: { name: lab-aws } }]
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 5 }
           livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10 }
-          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 96Mi } }
+          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 128Mi } }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -50,14 +51,14 @@ spec:
         - name: checkout-api
           image: __SHOP_IMAGE__
           args: [checkout]
-          envFrom: [{ secretRef: { name: shop-db } }]
+          envFrom: [{ secretRef: { name: shop-db } }, { configMapRef: { name: lab-aws } }]
           env:
             - { name: CATALOG_URL, value: "http://catalog:8080" }
             - { name: TOTAL_COLUMN, value: total_cents }
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 5 }
           livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10, failureThreshold: 3 }
-          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 96Mi } }
+          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 128Mi } }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -72,7 +73,8 @@ spec:
         - name: loadgen
           image: __SHOP_IMAGE__
           args: [loadgen]
+          envFrom: [{ configMapRef: { name: lab-aws } }]
           env:
             - { name: CHECKOUT_URL, value: "http://checkout-api:8080" }
             - { name: RATE, value: "4" }
-          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 64Mi } }
+          resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 96Mi } }

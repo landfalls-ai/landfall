@@ -43,19 +43,24 @@ export class AuthService {
   ) {}
 
   /**
-   * Registers a new native account, or "claims" a password on an existing
-   * passwordless account (e.g. one created earlier via magic-link) for the
-   * same email. Rejects if a password is already set for that email (FR-002)
-   * without revealing whether the prior account was password- or
-   * magic-link-created.
+   * Registers a new native account. An email that already has an account of
+   * ANY kind is refused with the same 409, so the response does not reveal
+   * whether the prior account was password-, invitation-, SCIM-, IdP- or
+   * magic-link-created (FR-002).
+   *
+   * Security (2026-10-10): this used to "claim" a password on an existing
+   * passwordless account and return a session for it. Nothing here proves the
+   * caller owns the email, so anyone who knew an invitee's or provisioned
+   * user's address could set its password and sign in as them. An existing
+   * account never gets a credential or a session from this route; the
+   * legitimate first-password paths are password reset and invitation accept.
    *
    * `campaign` (paid-test measurement, 2026-10-06) is the raw, untrusted value
    * the browser sent: the campaign codes its visit arrived with. It is
    * validated again here (`sanitizeCampaign`: the five campaign keys only,
    * values of 1 to 64 lowercase letters, digits, dots, dashes or underscores,
    * everything else dropped) and stored with the account in
-   * `users.signup_campaign`. It is written once: a claim on an account that
-   * already holds codes keeps the stored ones. Whatever is stored is stamped on
+   * `users.signup_campaign`. Whatever is stored is stamped on
    * `signup.completed` here and on `org.created` when this person creates an
    * organization, which ties a paid click to an account with events no ad
    * blocker can drop. Nothing about it can fail the registration.
@@ -65,7 +70,7 @@ export class AuthService {
     const submittedCampaign = sanitizeCampaign(campaign);
 
     const existing = await this.prisma.user.findUnique({ where: { email } });
-    if (existing?.passwordHash) {
+    if (existing) {
       this.analytics.capture(null, 'signup.failed', {
         method: 'password',
         reason: 'email_taken',
@@ -73,38 +78,26 @@ export class AuthService {
       throw new ConflictException('An account with this email is already registered');
     }
 
-    // Written once: an existing account that already holds campaign codes keeps
-    // them, so the codes always describe the visit that first created it.
-    const storedCampaign = existing ? sanitizeCampaign(existing.signupCampaign) : null;
-    const campaignToStore = storedCampaign ? null : submittedCampaign;
-
     const nativeSubject = `native:${randomUUID()}`;
-    const user = existing
-      ? await this.prisma.user.update({
-          where: { id: existing.id },
-          data: { passwordHash, ...(campaignToStore ? { signupCampaign: campaignToStore } : {}) },
-        })
-      : await this.prisma.user.create({
-          data: {
-            email,
-            passwordHash,
-            keycloakSub: nativeSubject,
-            ...(campaignToStore ? { signupCampaign: campaignToStore } : {}),
-          },
-        });
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        keycloakSub: nativeSubject,
+        ...(submittedCampaign ? { signupCampaign: submittedCampaign } : {}),
+      },
+    });
 
     // Feature 043 dual-write: the column above stays the authority through
     // slices 1-2, and this row becomes it at the read flip.
-    if (!existing) {
-      await recordUserIdentity(this.prisma, {
-        userId: user.id,
-        provider: 'native',
-        issuer: NATIVE_ISSUER,
-        subject: nativeSubject,
-        email: user.email,
-        emailVerified: user.emailVerified,
-      });
-    }
+    await recordUserIdentity(this.prisma, {
+      userId: user.id,
+      provider: 'native',
+      issuer: NATIVE_ISSUER,
+      subject: nativeSubject,
+      email: user.email,
+      emailVerified: user.emailVerified,
+    });
 
     // Feature 102 (US2). Emitted here rather than from the registration form,
     // because there is more than one way to become registered: this same
@@ -114,7 +107,7 @@ export class AuthService {
     //
     // The campaign codes on the event are the ones stored with the account,
     // the same ones `org.created` will carry.
-    const accountCampaign: CampaignCodes = storedCampaign ?? campaignToStore ?? {};
+    const accountCampaign: CampaignCodes = submittedCampaign ?? {};
     this.analytics.capture(user.id, 'signup.completed', { method: 'password', ...accountCampaign });
 
     // specs/20261010-cost-guardrails: send the confirmation link. Best effort, it never fails a registration.

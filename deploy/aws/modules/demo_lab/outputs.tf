@@ -13,3 +13,7 @@ output "names" {
 output "stopper_function" {
   value = aws_lambda_function.stopper.function_name
 }
+
+output "observability_peering_id" {
+  value = length(aws_vpc_peering_connection.observability) > 0 ? aws_vpc_peering_connection.observability[0].id : null
+}

@@ -52,6 +52,15 @@ resource "aws_route_table" "public" {
     gateway_id = aws_internet_gateway.main.id
   }
 
+  # The way back to the demo lab's subnet, for the answers to its pushes (20261010-lab-observability).
+  dynamic "route" {
+    for_each = var.lab_peering_connection_id != "" ? [1] : []
+    content {
+      cidr_block                = var.lab_subnet_cidr
+      vpc_peering_connection_id = var.lab_peering_connection_id
+    }
+  }
+
   tags = {
     Name        = "landfall-${var.environment}-public-rt"
     environment = var.environment
@@ -369,6 +378,20 @@ resource "aws_security_group" "observability" {
     to_port         = 3000
     protocol        = "tcp"
     security_groups = [aws_security_group.app_instance.id]
+  }
+
+  # The demo lab's collector pushes its telemetry here over the VPC peering
+  # (20261010-lab-observability): Loki's OTLP endpoint and Prometheus' remote-write receiver, from
+  # the lab's subnet and nothing else. Not the OTLP port, not Grafana: the lab does not read back.
+  dynamic "ingress" {
+    for_each = var.lab_peering_connection_id != "" ? [3100, 9090] : []
+    content {
+      description = "Demo lab telemetry push (${ingress.value}) from the lab subnet over the peering"
+      from_port   = ingress.value
+      to_port     = ingress.value
+      protocol    = "tcp"
+      cidr_blocks = [var.lab_subnet_cidr]
+    }
   }
 
   egress {

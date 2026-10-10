@@ -55,6 +55,9 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.retention.time=3d"
+      # 20261010-lab-observability: the demo lab's collector remote-writes its CloudWatch metrics here
+      # over the VPC peering (security group: the lab's subnet, port 9090 only).
+      - "--web.enable-remote-write-receiver"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus-rules.yml:/etc/prometheus/rules.yml:ro
@@ -135,6 +138,8 @@ services:
     volumes:
       - ./grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
       - ./grafana-alerting.yaml:/etc/grafana/provisioning/alerting/alerting.yaml:ro
+      - ./grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./grafana-dashboard-lab.json:/etc/grafana/dashboards/lab-aws.json:ro
       - grafana-data:/var/lib/grafana
     # Same as prometheus above: core-api's Grafana integration reads the API
     # from the app instance. Private address only; SG-scoped to the app SG.

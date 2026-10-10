@@ -163,6 +163,18 @@ describe('LokiPlugin (20260821-160438-loki)', () => {
     await expect(plugin.invoke('listLabels', {}, CTX)).rejects.toThrow(/Loki HTTP 503/);
   });
 
+  it('a 4xx carries Loki\'s own reason so the investigator can correct the query; a 5xx stays bare', async () => {
+    const reason = 'max entries limit per query exceeded, limit > max_entries_limit (10000 > 5000)';
+    const bad = (async () => new Response(reason, { status: 400 })) as unknown as typeof fetch;
+    await expect(new LokiPlugin(config(), bad).invoke('queryRange', { logql: '{a="b"}', limit: 10000 }, CTX)).rejects.toThrow(
+      `Loki HTTP 400: ${reason}`,
+    );
+    const denied = (async () => new Response('forbidden: token abc', { status: 403 })) as unknown as typeof fetch;
+    await expect(new LokiPlugin(config(), denied).invoke('listLabels', {}, CTX)).rejects.toThrow(/^Loki HTTP 403$/);
+    const down = (async () => new Response('upstream detail', { status: 503 })) as unknown as typeof fetch;
+    await expect(new LokiPlugin(config(), down).invoke('listLabels', {}, CTX)).rejects.toThrow(/^Loki HTTP 503$/);
+  });
+
   it('an unknown operation throws — invoke() does NOT swallow it into a healthy-looking result (contracts/loki-signal-plugin.md)', async () => {
     const plugin = new LokiPlugin(config());
     await expect(plugin.invoke('deleteStream', {}, CTX)).rejects.toThrow(/Unknown loki operation/);

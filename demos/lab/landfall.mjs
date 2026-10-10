@@ -7,6 +7,9 @@
 //   node landfall.mjs agents                   both agents' states
 //   node landfall.mjs rebind kubernetes        let the cluster agent bind to a rebuilt cluster
 //   node landfall.mjs alert <title> [sev]      open a room scoped to the lab, add the cluster and the database, start Beacon
+//   node landfall.mjs open-rooms              the organization's open rooms, newest first (a leftover room hides the next alert)
+//   node landfall.mjs watch [minutes]         wait for the room the Grafana alert opens, then scope it to the lab and add both agents
+//   node landfall.mjs observability <ip>       point the organization's Loki and Prometheus connections at the observability instance
 //   node landfall.mjs archive <incident-id>    archive a rehearsal room, so the Company second brain does not learn from it
 import fs from 'node:fs';
 import os from 'node:os';
@@ -95,6 +98,51 @@ if (cmd === 'connect') {
   }
   const d = await call('POST', `/o/${SLUG}/incidents/${id}/diagnose`, {});
   console.log(`Beacon: ${d.status < 300 ? 'started' : `${d.status} ${d.text.slice(0, 160)}`}`);
+} else if (cmd === 'open-rooms') {
+  const r = await call('GET', `/o/${SLUG}/incidents`);
+  const open = (r.json?.items ?? []).filter((i) => !['archived', 'resolved', 'closed'].includes(String(i.status).toLowerCase()));
+  console.log(open.length ? `${open.length} open room(s):` : 'no open rooms');
+  for (const i of open.slice(0, 8)) console.log(`  ${i.displayId} ${i.status} "${i.title}" (${i.alertSource})  id ${i.id}`);
+} else if (cmd === 'watch') {
+  // The alert opens the room itself (Grafana -> Alertmanager -> Landfall), unscoped. Scope it the moment it
+  // exists: the lab's four sources and nothing else, so Beacon does not read the organization's production
+  // CloudTrail (which shows the lab's own plumbing) or search its repository for this very lab.
+  const since = Date.now() - 5_000;
+  const deadline = Date.now() + (Number(args[0] ?? 15) * 60_000);
+  const sources = [['kubernetes', 'lab', 'Cluster lab'], ['mysql', 'shop-db', 'MySQL shop-db'], ['loki', 'default', 'Loki lab logs'], ['prometheus', 'default', 'Prometheus lab metrics']];
+  let room;
+  while (!room && Date.now() < deadline) {
+    const r = await call('GET', `/o/${SLUG}/incidents`);
+    room = (r.json?.items ?? []).find((i) => Date.parse(i.createdAt) > since && !['archived', 'resolved', 'closed'].includes(String(i.status).toLowerCase()));
+    if (!room) await new Promise((res) => setTimeout(res, 10_000));
+  }
+  if (!room) die('no room opened in time');
+  console.log(`room: ${room.displayId} "${room.title}" (${room.alertSource})`);
+  for (const [kind, id, label] of sources) {
+    const a = await call('POST', `/o/${SLUG}/incidents/${room.id}/context/attachments`, { kind: 'source', ref: { source: kind, connection: id }, label });
+    const inv = kind === 'kubernetes' || kind === 'mysql' ? await call('POST', `/o/${SLUG}/incidents/${room.id}/agents/${kind}/${id}/involve`) : null;
+    console.log(`${kind}/${id}: scoped ${a.status}${inv ? `, added ${inv.status}` : ''}`);
+  }
+  // An alert-opened room does not start Beacon by itself; start it now that the room is scoped.
+  const d = await call('POST', `/o/${SLUG}/incidents/${room.id}/diagnose`, {});
+  console.log(`Beacon: ${d.status < 300 ? 'started' : `${d.status} ${d.text.slice(0, 160)}`}`);
+  console.log(`https://app.landfalls.ai/o/${SLUG}/incidents/${room.id}`);
+} else if (cmd === 'observability') {
+  // The connections were made when the stack lived on the app instance and still name its compose hosts
+  // (http://loki:3100), which do not resolve now that it has its own instance. Plain http to that one private
+  // address is allowed by the deployment (INTEGRATIONS_PRIVATE_HTTP_ORG_IDS / _CIDRS) and by each connection.
+  const ip = args[0] ?? die('observability <private ip of the observability instance>');
+  for (const [kind, port] of [['loki', 3100], ['prometheus', 9090]]) {
+    const r = await call('PATCH', `/o/${SLUG}/integrations/${kind}/connections/default/config`, {
+      baseUrl: `http://${ip}:${port}`,
+      allowPlainHttpPrivate: true,
+    });
+    console.log(`${kind}/default: ${r.status === 200 ? 'now http://' + ip + ':' + port : `${r.status} ${r.text.slice(0, 200)}`}`);
+  }
+} else if (cmd === 'health') {
+  const kind = args[0] ?? die('health <integration> [connectionId]');
+  const r = await call('POST', `/o/${SLUG}/integrations/${kind}/health-check`, { config: {}, connectionId: args[1] ?? 'default' });
+  console.log(`${kind}: ${r.status} ${r.text.slice(0, 300)}`);
 } else if (cmd === 'archive') {
   const id = args[0] ?? die('archive <incident-id>');
   const ev = await call('GET', `/o/${SLUG}/incidents/${id}/events`);
@@ -106,5 +154,5 @@ if (cmd === 'connect') {
   });
   console.log(r.status === 201 ? 'archived' : `${r.status} ${r.text.slice(0, 160)}`);
 } else {
-  die('connect | mint <kind> | rebind <kind> | agents | alert <title> [sev] | archive <incident-id>');
+  die('connect | mint <kind> | rebind <kind> | agents | alert <title> [sev] | watch [minutes] | observability <ip> | health <integration> | archive <incident-id>');
 }
