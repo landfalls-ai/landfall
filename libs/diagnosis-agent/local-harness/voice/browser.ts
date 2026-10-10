@@ -28,7 +28,7 @@ export interface JoinOptions {
  * in as `investigator` by seeding the session token the way the real app
  * reads it (`landfall.accessToken` in localStorage — apps/web/src/api/client.ts),
  * and opens the incident's war room, where useVoice's autoJoin effect joins
- * the voice room with no click required — matching a real user's browser. */
+ * the voice room listening; the microphone opens on a click, as for a real user. */
 export async function joinVoiceRoomAsBrowser(opts: JoinOptions): Promise<VoiceParticipant> {
   const browser = await chromium.launch({
     headless: opts.headless,
@@ -51,6 +51,10 @@ export async function joinVoiceRoomAsBrowser(opts: JoinOptions): Promise<VoicePa
     `${opts.webBase}/?warroom=1&slug=${encodeURIComponent(opts.orgSlug)}&incident=${encodeURIComponent(opts.incidentId)}`,
   );
   await page.waitForSelector('.wr-crew-voice-btn', { timeout: 20_000 });
+  // The room is joined muted. Once the SFU lists this participant the audio
+  // connection is up, and the click opens the microphone.
+  await page.waitForSelector('[data-testid="crew-voice-people"] .wr-crew-avatar', { timeout: 30_000 });
+  await page.click('.wr-crew-voice-btn');
   return { investigator: opts.investigator, browser, page };
 }
 
