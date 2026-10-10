@@ -121,8 +121,8 @@ export interface UseVoiceOptions {
  * down the connection or silently abandons an in-flight recording.
  *
  * 2026-09-14, real voice. When the server's token is not simulated, joining
- * connects the browser to the SFU (audio in both directions, microphone
- * published, active speakers reported by the SFU itself).
+ * connects the browser to the SFU (incoming audio and active speakers reported
+ * by the SFU itself). The microphone is published only after the viewer clicks it.
  */
 export function useVoice(
   slug: string,
@@ -135,10 +135,11 @@ export function useVoice(
   const [mediaConnected, setMediaConnected] = useState(false);
   const [speakingIdentities, setSpeakingIdentities] = useState<string[]>([]);
   const [voiceParticipants, setVoiceParticipants] = useState<string[]>([]);
-  const [micMuted, setMicMuted] = useState(false);
+  const [micMuted, setMicMuted] = useState(true);
   const autoJoin = options.autoJoin ?? true;
   const left = useRef(false);
   const media = useRef<MediaRoomHandle | null>(null);
+  const simulatedRef = useRef(false);
   const connecting = useRef<Promise<MediaRoomHandle> | null>(null);
   const attemptRef = useRef<object | null>(null);
   const speakerName = useRef<string>(options.speakerName ?? '');
@@ -232,6 +233,7 @@ export function useVoice(
    * whose disconnect must not wipe the second's state (observed 2026-09-14). */
   const connect = async (): Promise<string> => {
     const t = await joinVoiceRoom(slug, incident);
+    simulatedRef.current = t.simulated;
     if (t.simulated) {
       await disconnectMedia();
       return 'In the voice room (simulated media room)';
@@ -272,12 +274,9 @@ export function useVoice(
           }
           media.current = handle;
           setMediaConnected(true);
-          setMicMuted(false);
-          setMessage(
-            handle.microphoneError
-              ? `In the voice room, listening only (no microphone: ${handle.microphoneError})`
-              : 'In the voice room, audio live',
-          );
+          // Joined listening: the microphone opens on the viewer's click.
+          setMicMuted(true);
+          setMessage('In the voice room, listening · click the microphone to talk');
         })
         .catch((e: unknown) => {
           if (attemptRef.current === attempt)
@@ -287,7 +286,9 @@ export function useVoice(
     return 'In the voice room, connecting audio…';
   };
 
-  // Entering the incident joins the voice room — no confirm dialog (2026-09-13
+  // Entering the incident joins the voice room LISTENING (2026-10-10: the
+  // microphone is never opened on entry; it opens when the viewer clicks it).
+  // No confirm dialog (2026-09-13
   // operator directive, sharpened 2026-09-19: there is no dialog at all any
   // more). An explicit leave (unmounting) sets `left`, and the effect does not
   // re-join behind it. No one-shot ref guard: React's StrictMode runs this
@@ -330,6 +331,25 @@ export function useVoice(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Mute or unmute. Unmuting is the first time the browser asks for the
+   * microphone; a refusal leaves the person muted and says why. */
+  const toggleMic = async (): Promise<void> => {
+    const m = media.current;
+    if (!m) {
+      // Simulated media has no device to open; the flag alone is the state.
+      if (simulatedRef.current) setMicMuted((v) => !v);
+      return;
+    }
+    const unmute = micMuted;
+    try {
+      await m.setMicrophoneEnabled(unmute);
+      setMicMuted(!unmute);
+      if (unmute) setMessage('In the voice room, microphone on');
+    } catch (e) {
+      setMessage(`Microphone unavailable: ${(e as Error).message}`);
+    }
+  };
+
   const { data: partial } = useQuery<VoicePartial | null>({
     queryKey: voicePartialKey(slug, incident),
     queryFn: () => null,
@@ -365,24 +385,14 @@ export function useVoice(
           .catch((e: unknown) => setMessage(`Could not join the voice room: ${(e as Error).message}`));
         return;
       }
-      const m = media.current;
-      if (!m) return;
-      const next = !micMuted;
-      await m.setMicrophoneEnabled(!next);
-      setMicMuted(next);
+      await toggleMic();
     },
     capabilities: capabilities ?? null,
     mediaConnected,
     speakingIdentities,
     voiceParticipants,
     micMuted,
-    toggleMic: async () => {
-      const m = media.current;
-      if (!m) return;
-      const next = !micMuted;
-      await m.setMicrophoneEnabled(!next);
-      setMicMuted(next);
-    },
+    toggleMic,
     recording,
   };
 }

@@ -1,7 +1,8 @@
 // mediaRoom.ts — the browser half of the real media transport (2026-09-14).
-// Connects to the SFU with the token core-api signed, publishes the
-// microphone, plays every other participant's audio, and reports who the SFU
-// hears speaking. `livekit-client` is imported lazily so nothing under test
+// Connects to the SFU with the token core-api signed, plays every other
+// participant's audio, and reports who the SFU hears speaking. It never opens
+// the microphone on its own: the viewer joins listening, and the microphone is
+// requested only when they click it (`setMicrophoneEnabled(true)`). `livekit-client` is imported lazily so nothing under test
 // (and nothing on the simulated path) ever loads a WebRTC stack.
 //
 // Identity is the human's actor id (core-api signs the token with
@@ -11,9 +12,8 @@
 export interface MediaRoomHandle {
   /** Stop publishing and leave the SFU room. Idempotent. */
   disconnect: () => Promise<void>;
-  /** Set when the room connected but the microphone could not be published
-   * (denied, absent, or slow): the viewer hears the room and is not heard. */
-  microphoneError?: string;
+  /** Publish (true) or stop publishing (false) the microphone. Rejects when the
+   * device is denied, absent, or does not answer in 8 s. */
   setMicrophoneEnabled: (on: boolean) => Promise<void>;
   /** The local microphone's MediaStreamTrack, for capture (recording / speech). */
   microphoneTrack: () => MediaStreamTrack | null;
@@ -72,29 +72,21 @@ export async function connectMediaRoom(opts: ConnectMediaRoomOptions): Promise<M
   });
   await room.connect(opts.url, opts.token);
   reportParticipants();
-  // The room is live once connected. The microphone is a second step with its
-  // own failure: a denied or missing device must leave the person listening,
-  // not out of the room (2026-09-14).
-  let microphoneError: string | undefined;
-  try {
-    await Promise.race([
-      room.localParticipant.setMicrophoneEnabled(true),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('the microphone did not answer in 8 s')), 8000),
-      ),
-    ]);
-  } catch (e) {
-    microphoneError = (e as Error).message || 'microphone unavailable';
-  }
   return {
-    microphoneError,
     disconnect: async () => {
       for (const el of attached) el.remove();
       attached.clear();
       await room.disconnect();
     },
     setMicrophoneEnabled: async (on) => {
-      await room.localParticipant.setMicrophoneEnabled(on);
+      // A denied or missing device must leave the person listening, not out of
+      // the room; the caller reports the rejection.
+      await Promise.race([
+        room.localParticipant.setMicrophoneEnabled(on),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('the microphone did not answer in 8 s')), 8000),
+        ),
+      ]);
     },
     microphoneTrack: () => {
       const pub = room.localParticipant.getTrackPublication(lk.Track.Source.Microphone);
