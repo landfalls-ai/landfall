@@ -17,6 +17,7 @@ import {
   invitationAcceptedEmail,
   organizationInvitationEmail,
   passwordResetEmail,
+  verifyEmailEmail,
   welcomeEmail,
 } from '../src';
 import type { RenderedEmail } from '../src';
@@ -64,6 +65,14 @@ const SAMPLES: Array<{ file: string; email: RenderedEmail }> = [
     email: passwordResetEmail({
       resetUrl: `https://app.landfalls.ai/?resetPassword=1&token=${SAMPLE_TOKEN}`,
       expiresInMinutes: 15,
+    }),
+  },
+
+  {
+    file: 'verify-email.html',
+    email: verifyEmailEmail({
+      verifyUrl: `https://app.landfalls.ai/?verifyEmail=1&token=${SAMPLE_TOKEN}`,
+      expiresInHours: 24,
     }),
   },
 

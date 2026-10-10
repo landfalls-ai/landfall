@@ -17,6 +17,7 @@
     "sourceMap": true,
     "baseUrl": ".",
     "paths": {
+      "@landfall/ai-guardrails": ["libs/ai-guardrails/src/index.ts"],
       "@landfall/architecture-map": ["libs/architecture-map/src/index.ts"],
       "@landfall/artifacts": ["libs/artifacts/src/index.ts"],
       "@landfall/auth": ["libs/auth/src/index.ts"],

@@ -29,5 +29,12 @@ export interface EmbeddingProvider {
    * than failing the first `UPDATE ... ::vector` at runtime.
    */
   readonly dimensions: number;
-  embed(text: string): Promise<number[] | null>;
+  /**
+   * `opts.tenantId` (specs/20261010-cost-guardrails) names the organization the text belongs to, so a
+   * metered implementation can count the call against that organization's daily embedding cap and
+   * record it in the usage ledger. Optional and ignorable: an implementation that does not meter (a
+   * local model, a test double) takes one argument, exactly as before. A call a cap refuses answers
+   * `null`, the contract's own "could not embed this".
+   */
+  embed(text: string, opts?: { tenantId?: string }): Promise<number[] | null>;
 }

@@ -3,6 +3,7 @@
 import { Agent } from '@strands-agents/sdk';
 import { composeSystemPrompt, renderFocus, renderRunScope, renderRunbooks } from './system-prompt.mjs';
 import { buildTools } from './tools.mjs';
+import { attachAgentBudget } from './budget.mjs';
 
 /**
  * specs/20260921-101054-war-room-chat-context (contracts/brief.md "Run
@@ -18,7 +19,12 @@ import { buildTools } from './tools.mjs';
  *   focus?: string;
  *   scope?: import('./system-prompt.mjs').RunScope;
  *   runbooks?: ReadonlyArray<import('./system-prompt.mjs').RunbookText>;
+ *   budget?: import('./budget.mjs').AgentBudget;
  * }} RunInvestigationOptions
+ *
+ * specs/20261010-cost-guardrails: `budget` caps the run's model calls, tool calls and per-call input
+ * size, and lets the host settle its usage ledger when the run ends (budget.mjs). Optional and
+ * additive: omitting it behaves byte-identically to before.
  */
 
 // Feature 20260819 (Beacon): orgInstructions is optional and additive — every
@@ -32,7 +38,7 @@ import { buildTools } from './tools.mjs';
  * @param {import('./ports.d.mts').AgentPorts} ports
  * @param {RunInvestigationOptions} options
  */
-export async function runInvestigation(ctx, ports, { model, cancelSignal, orgInstructions, focus, scope, runbooks }) {
+export async function runInvestigation(ctx, ports, { model, cancelSignal, orgInstructions, focus, scope, runbooks, budget }) {
   // specs/20260921-101054-war-room-chat-context (PR review finding, FR-026
   // fix): `renderRunbooks` (system-prompt.mjs) tells the model to cite a
   // runbook it read as resource `"runbook:<url>"`, but `ctx.scope.resources`
@@ -70,8 +76,13 @@ export async function runInvestigation(ctx, ports, { model, cancelSignal, orgIns
   // up). `cancelSignal` is optional — omitting it (the fixture/eval path,
   // and any caller that predates this fix) behaves byte-identically to
   // before.
-  const result = await agent.invoke(prompt, cancelSignal ? { cancelSignal } : undefined);
-  return { result, wallMs: Date.now() - started };
+  const guard = budget ? attachAgentBudget(agent, budget) : null;
+  try {
+    const result = await agent.invoke(prompt, cancelSignal ? { cancelSignal } : undefined);
+    return { result, wallMs: Date.now() - started, ...(guard ? { budget: guard.stats() } : {}) };
+  } finally {
+    if (guard) await guard.finish();
+  }
 }
 
 /**

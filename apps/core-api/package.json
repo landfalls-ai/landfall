@@ -14,6 +14,7 @@
     "@getzep/zep-cloud": "^3.28.0",
     "@grpc/grpc-js": "1.14.4",
     "@grpc/proto-loader": "0.8.1",
+    "@landfall/ai-guardrails": "workspace:*",
     "@landfall/auth": "workspace:*",
     "@landfall/brain-vault": "workspace:*",
     "@landfall/buzz-bridge": "workspace:*",

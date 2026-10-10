@@ -17,6 +17,7 @@
 import { Agent } from '@strands-agents/sdk';
 import { buildTools } from './tools.mjs';
 import { renderClock, renderScope } from './runner.mjs';
+import { attachAgentBudget } from './budget.mjs';
 
 export const DIRECTED_ANSWER_SYSTEM_PROMPT = `You are the Landfall Diagnosis Agent, answering ONE direct follow-up
 question from a team member in an already-open incident — you are NOT starting a fresh multi-phase investigation.
@@ -109,12 +110,24 @@ export function extractText(result) {
  * verbatim as a silent-seeming reply.
  * @param {import('./ports.d.mts').AgentContext} ctx
  * @param {import('./ports.d.mts').AgentPorts} ports
- * @param {{ model: import('@strands-agents/sdk').Model; cancelSignal?: AbortSignal; question: string; knownSoFar?: string }} options
+ * @param {{ model: import('@strands-agents/sdk').Model; cancelSignal?: AbortSignal; question: string; knownSoFar?: string; budget?: import('./budget.mjs').AgentBudget }} options
+ *
+ * specs/20261010-cost-guardrails: with a `budget`, the returned `budget` carries what the turn used and, in
+ * `stopped`, why the budget ended it. The host must treat a stopped turn as a refusal, not as an answer:
+ * the stop message is also the final assistant text, and `text` would otherwise carry it.
  */
-export async function answerDirectedMessage(ctx, ports, { model, cancelSignal, question, knownSoFar }) {
+export async function answerDirectedMessage(ctx, ports, { model, cancelSignal, question, knownSoFar, budget }) {
   const agent = new Agent({ model, systemPrompt: DIRECTED_ANSWER_SYSTEM_PROMPT, tools: buildTools(ctx, ports), printer: false });
   const prompt = buildDirectedPrompt(ctx, question, knownSoFar);
   const started = Date.now();
-  const result = await agent.invoke(prompt, cancelSignal ? { cancelSignal } : undefined);
-  return { text: extractText(result), result, wallMs: Date.now() - started };
+  const guard = budget ? attachAgentBudget(agent, budget) : null;
+  try {
+    const result = await agent.invoke(prompt, cancelSignal ? { cancelSignal } : undefined);
+    const stats = guard ? guard.stats() : undefined;
+    // A stopped turn has no answer: its final text is the stop message, which is not the model's.
+    const text = stats && stats.stopped ? '' : extractText(result);
+    return { text, result, wallMs: Date.now() - started, ...(stats ? { budget: stats } : {}) };
+  } finally {
+    if (guard) await guard.finish();
+  }
 }

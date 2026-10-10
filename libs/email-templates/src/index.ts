@@ -29,6 +29,7 @@ export { incidentInviteEmail, type IncidentInviteInput } from './templates/incid
  */
 export { incidentPageEmail, type IncidentPageInput } from './templates/incident-page';
 export { passwordResetEmail, type PasswordResetInput } from './templates/password-reset';
+export { verifyEmailEmail, type VerifyEmailInput } from './templates/verify-email';
 
 /**
  * The lifecycle emails. Unlike the three above, none of these carries a

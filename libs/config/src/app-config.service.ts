@@ -941,6 +941,53 @@ export class AppConfigService {
     };
   }
 
+  /**
+   * specs/20261010-cost-guardrails: the raw AI spend limit variables, exactly as set. Not parsed here:
+   * `@landfall/ai-guardrails` reads them tolerantly (a value it cannot read becomes the safe default)
+   * and reports which ones it could not, so this config lib stays free of that dependency.
+   */
+  get aiLimitEnv(): Record<string, string | undefined> {
+    const keys = [
+      'AI_ENABLED',
+      'AI_REQUIRE_VERIFIED_EMAIL_SINCE',
+      'AI_DIAGNOSIS_RUNS_PER_ORG_PER_DAY',
+      'AI_CHAT_REPLIES_PER_ORG_PER_DAY',
+      'AI_LEARNING_PASSES_PER_ORG_PER_DAY',
+      'AI_ARCH_INGESTS_PER_ORG_PER_DAY',
+      'AI_EMBEDDING_CALLS_PER_ORG_PER_DAY',
+      'AI_INCIDENTS_PER_ORG_PER_DAY',
+      'WIDGET_BUILDS_PER_ORG_PER_DAY',
+      'INVITES_MAX_PER_ORG_PER_DAY',
+      'AI_DIAGNOSIS_RUNS_PER_INCIDENT',
+      'AI_DIAGNOSIS_COOLDOWN_SECONDS',
+      'ARTIFACTS_MAX_PER_ORG',
+      'ARTIFACTS_MAX_BYTES_PER_ORG',
+      'ORGS_MAX_PER_USER',
+      'AI_AGENT_MAX_MODEL_CALLS',
+      'AI_AGENT_MAX_TOOL_CALLS',
+      'AI_AGENT_MAX_INPUT_TOKENS',
+      'AI_BEDROCK_RPM_BUDGET',
+      'AI_BEDROCK_ORG_RPM_MAX',
+      'AI_BEDROCK_RPM_MAX_WAIT_MS',
+      'SIGNUP_MAX_PER_IP_PER_DAY',
+      'SIGNUP_MAX_PER_EMAIL_PER_HOUR',
+      'SIGNUP_BLOCKED_EMAIL_DOMAINS',
+    ] as const;
+    const env: Record<string, string | undefined> = {};
+    for (const key of keys) env[key] = this.get(key);
+    return env;
+  }
+
+  /** Cloudflare Turnstile secret key; empty means the registration check is off. */
+  get turnstileSecretKey(): string {
+    return (this.get('TURNSTILE_SECRET_KEY') ?? '').trim();
+  }
+
+  /** Optional JSON override of the AI usage report's price table. */
+  get aiPriceTableJson(): string | undefined {
+    return this.get('AI_PRICE_TABLE_JSON');
+  }
+
   /** Phase 2: process-level default on-call provider (per-tenant override wins). */
   get oncallProvider(): 'pagerduty' | 'memory' {
     return this.get('ONCALL_PROVIDER');

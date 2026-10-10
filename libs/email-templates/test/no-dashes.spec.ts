@@ -12,6 +12,7 @@ import {
   invitationAcceptedEmail,
   organizationInvitationEmail,
   passwordResetEmail,
+  verifyEmailEmail,
   welcomeEmail,
   type RenderedEmail,
 } from '../src';
@@ -80,6 +81,7 @@ const EMAILS: Array<[string, RenderedEmail]> = [
     }),
   ],
   ['password reset', passwordResetEmail({ resetUrl: 'https://app.landfalls.ai/?resetPassword=1&token=t', expiresInMinutes: 15 })],
+  ['verify email', verifyEmailEmail({ verifyUrl: 'https://app.landfalls.ai/?verifyEmail=1&token=t', expiresInHours: 24 })],
 ];
 
 describe.each(EMAILS)('%s', (_name, email) => {

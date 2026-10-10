@@ -739,6 +739,41 @@ export const configSchema = z.object({
   FLAGD_PORT: z.coerce.number().int().default(8013),
   /** Phase 3 — workflow runner. `steps` = today's config-driven step runner. */
   WORKFLOW_RUNNER: z.enum(['steps', 'memory']).default('steps'),
+
+  // ---- specs/20261010-cost-guardrails: AI spend limits ---------------------------------------
+  // Deliberately plain optional strings, NOT validated here. Every other variable in this schema
+  // fails the boot on a bad value; these must not: an SSM typo in a cost limit would crash-loop
+  // production. `@landfall/ai-guardrails` parses them tolerantly (a value it cannot read becomes the
+  // safe default) and `aiLimitProblems` reports which ones it could not read, so the operator is told
+  // at startup. The same names are SSM parameters in deploy/aws/modules/ai_guardrails.
+  AI_ENABLED: z.string().optional(),
+  AI_REQUIRE_VERIFIED_EMAIL_SINCE: z.string().optional(),
+  AI_DIAGNOSIS_RUNS_PER_ORG_PER_DAY: z.string().optional(),
+  AI_CHAT_REPLIES_PER_ORG_PER_DAY: z.string().optional(),
+  AI_LEARNING_PASSES_PER_ORG_PER_DAY: z.string().optional(),
+  AI_ARCH_INGESTS_PER_ORG_PER_DAY: z.string().optional(),
+  AI_EMBEDDING_CALLS_PER_ORG_PER_DAY: z.string().optional(),
+  AI_INCIDENTS_PER_ORG_PER_DAY: z.string().optional(),
+  WIDGET_BUILDS_PER_ORG_PER_DAY: z.string().optional(),
+  INVITES_MAX_PER_ORG_PER_DAY: z.string().optional(),
+  AI_DIAGNOSIS_RUNS_PER_INCIDENT: z.string().optional(),
+  AI_DIAGNOSIS_COOLDOWN_SECONDS: z.string().optional(),
+  ARTIFACTS_MAX_PER_ORG: z.string().optional(),
+  ARTIFACTS_MAX_BYTES_PER_ORG: z.string().optional(),
+  ORGS_MAX_PER_USER: z.string().optional(),
+  AI_AGENT_MAX_MODEL_CALLS: z.string().optional(),
+  AI_AGENT_MAX_TOOL_CALLS: z.string().optional(),
+  AI_AGENT_MAX_INPUT_TOKENS: z.string().optional(),
+  AI_BEDROCK_RPM_BUDGET: z.string().optional(),
+  AI_BEDROCK_ORG_RPM_MAX: z.string().optional(),
+  AI_BEDROCK_RPM_MAX_WAIT_MS: z.string().optional(),
+  SIGNUP_MAX_PER_IP_PER_DAY: z.string().optional(),
+  SIGNUP_MAX_PER_EMAIL_PER_HOUR: z.string().optional(),
+  SIGNUP_BLOCKED_EMAIL_DOMAINS: z.string().optional(),
+  /** Cloudflare Turnstile secret key. Empty or unset leaves the registration check OFF. */
+  TURNSTILE_SECRET_KEY: z.string().optional(),
+  /** Optional JSON override of the price table the AI usage report estimates cost with. */
+  AI_PRICE_TABLE_JSON: z.string().optional(),
 });
 
 /** Fully parsed + validated configuration shape. */

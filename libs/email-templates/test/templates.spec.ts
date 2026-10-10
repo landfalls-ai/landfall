@@ -11,6 +11,7 @@ import {
   invitationAcceptedEmail,
   organizationInvitationEmail,
   passwordResetEmail,
+  verifyEmailEmail,
   welcomeEmail,
   type RenderedEmail,
 } from '../src';
@@ -18,6 +19,7 @@ import {
 const ACCEPT_URL = 'https://app.landfalls.ai/invitations/accept?token=abc123def456ghi789jkl';
 const SHARE_URL = 'https://app.landfalls.ai/o/acme/incidents/x/share/redeem?ticket=a.b.c';
 const RESET_URL = 'https://app.landfalls.ai/?resetPassword=1&token=abc123def456ghi789jkl';
+const VERIFY_URL = 'https://app.landfalls.ai/?verifyEmail=1&token=abc123def456ghi789jkl';
 
 const POSTMORTEM_URL = 'https://app.landfalls.ai/?postmortem=1&slug=acme&incident=019fb74a';
 const DASHBOARD_URL = 'https://app.landfalls.ai/?org=1&slug=acme';
@@ -56,6 +58,11 @@ const CREDENTIAL: Sample[] = [
     name: 'password reset',
     email: passwordResetEmail({ resetUrl: RESET_URL, expiresInMinutes: 15 }),
     url: RESET_URL,
+  },
+  {
+    name: 'verify email',
+    email: verifyEmailEmail({ verifyUrl: VERIFY_URL, expiresInHours: 24 }),
+    url: VERIFY_URL,
   },
 ];
 
