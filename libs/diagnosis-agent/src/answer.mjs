@@ -112,9 +112,9 @@ export function extractText(result) {
  * @param {import('./ports.d.mts').AgentPorts} ports
  * @param {{ model: import('@strands-agents/sdk').Model; cancelSignal?: AbortSignal; question: string; knownSoFar?: string; budget?: import('./budget.mjs').AgentBudget }} options
  *
- * specs/20261010-cost-guardrails: with a `budget`, the returned `budget` carries what the turn used and, in
- * `stopped`, why the budget ended it. The host must treat a stopped turn as a refusal, not as an answer:
- * the stop message is also the final assistant text, and `text` would otherwise carry it.
+ * specs/20261010-cost-guardrails: with a `budget`, the returned `budget` carries what the turn used. A turn
+ * the budget stopped THROWS AgentBudgetStoppedError instead of returning, because its final text is the
+ * stop message and not an answer.
  */
 export async function answerDirectedMessage(ctx, ports, { model, cancelSignal, question, knownSoFar, budget }) {
   const agent = new Agent({ model, systemPrompt: DIRECTED_ANSWER_SYSTEM_PROMPT, tools: buildTools(ctx, ports), printer: false });
@@ -123,10 +123,11 @@ export async function answerDirectedMessage(ctx, ports, { model, cancelSignal, q
   const guard = budget ? attachAgentBudget(agent, budget) : null;
   try {
     const result = await agent.invoke(prompt, cancelSignal ? { cancelSignal } : undefined);
-    const stats = guard ? guard.stats() : undefined;
-    // A stopped turn has no answer: its final text is the stop message, which is not the model's.
-    const text = stats && stats.stopped ? '' : extractText(result);
-    return { text, result, wallMs: Date.now() - started, ...(stats ? { budget: stats } : {}) };
+    // A stopped turn has no answer (finding 10): its final text is the stop message, which is not the
+    // model's. It used to come back as empty text for the caller to notice; it now throws, so there is
+    // no text to post.
+    if (guard) guard.assertNotStopped();
+    return { text: extractText(result), result, wallMs: Date.now() - started, ...(guard ? { budget: guard.stats() } : {}) };
   } finally {
     if (guard) await guard.finish();
   }

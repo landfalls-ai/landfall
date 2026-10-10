@@ -3,8 +3,11 @@ import { SignupGuardService, type FetchLike } from './signup-guard.service';
 
 function build(env: Record<string, string> = {}, secret = '', admit: (scope: string) => boolean = () => true) {
   const config = { aiLimitEnv: env, turnstileSecretKey: secret };
-  const scopes: string[] = [];
-  const window = { tryAcquire: async (scope: string) => (scopes.push(scope), admit(scope)) };
+  const scopes: string[] = []; // windows that were SPENT (tryAcquire)
+  const window = {
+    wouldAdmit: async (scope: string) => admit(scope),
+    tryAcquire: async (scope: string) => (scopes.push(scope), admit(scope)),
+  };
   return { guard: new SignupGuardService(config as never, window as never), scopes };
 }
 const ok = (success: boolean): FetchLike => async () => ({ ok: true, json: async () => ({ success }) });
@@ -32,6 +35,24 @@ describe('SignupGuardService', () => {
     await expect(ip.guard.check(args)).rejects.toMatchObject({ status: 429 });
     const em = build({}, '', (s) => !s.startsWith('signup:email:'));
     await expect(em.guard.check(args)).rejects.toBeInstanceOf(HttpException);
+  });
+
+  it('a refusal on one window spends NOTHING in the other (finding 5)', async () => {
+    const ip = build({}, '', (s) => !s.startsWith('signup:ip:'));
+    await expect(ip.guard.check(args)).rejects.toMatchObject({ status: 429 });
+    expect(ip.scopes).toEqual([]); // before the fix the email slot was already taken
+    const em = build({}, '', (s) => !s.startsWith('signup:email:'));
+    await expect(em.guard.check(args)).rejects.toMatchObject({ status: 429 });
+    expect(em.scopes).toEqual([]);
+  });
+
+  it('a request refused earlier (disposable address, failed Turnstile) spends nothing either', async () => {
+    const d = build();
+    await expect(d.guard.check({ ...args, email: 'x@mailinator.com' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(d.scopes).toEqual([]);
+    const t = build({}, 's');
+    await expect(t.guard.check({ ...args, turnstileToken: 'tok' }, ok(false))).rejects.toBeInstanceOf(BadRequestException);
+    expect(t.scopes).toEqual([]);
   });
 
   describe('Turnstile', () => {

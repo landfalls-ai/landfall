@@ -39,10 +39,33 @@ The full affected run is recorded in the PR.
 - The senior design review by a more capable model that constitution v1.3.0 asks for. The build ran as one agent that was not allowed to start another, so it is owed.
 - Browser verification of the email confirmation page.
 
+## Review follow-up (PR #2354)
+
+A code review (without a verify pass) raised ten findings. Each was checked against the live source first.
+Every fix has a test that fails on the old code.
+
+| # | Finding | Verdict | What changed |
+| --- | --- | --- | --- |
+| 1 | The limiter took an org slot on every poll while the global window was full | Real | Two phases: the org slot once, then only the global window is polled. A busy shared quota no longer shows up as the organization being busy. |
+| 2 | The manual incident cap counted every incident, so an alert storm refused a responder | Real | `incidents` has no source column to filter on, so the cap is its own rolling 24 hour window that only manual declarations feed. Nothing automated can starve it. |
+| 3 | The verified email rule skipped an owner-less org and never checked the actor | Partly real | Owner-less is now an explicit, documented allow (nobody to refuse; a system org must never be locked out). **The actor check is deferred.** The only lookup available is a session subject compared with `users.id`, the shape `identity-lookup-shape.spec.ts` forbids outside audited sites, and call sites hold a subject string, not a resolved user id. Follow-up: thread a resolved user id from the HTTP layer into `reserve`; the pure decision already accepts it. |
+| 4 | Chat reserved before fallible setup, so a throw left a `reserved` row | Real | The reservation is made immediately before the `try` that owns the model call. |
+| 5 | Both signup windows were spent before either was checked | Real | New non-consuming `wouldAdmit`; both are checked, then both spent. A registration that later fails for its own reasons still spends a slot: deliberate, it was an attempt. |
+| 6 | Every embedding paid a transaction, an advisory lock and several queries | Real | `reserveEmbedding`: kill switch from memory, org gate from a 60 second cache, daily cap as a Redis window, one ledger insert when the call ends. Trade-offs: the embedding cap fails open if Redis is down, a switch takes up to 60 seconds to show, and an in-flight embedding has no ledger row yet. |
+| 7 | Artifact caps raced, the `::bigint` cast could throw and disable the byte cap, and two scans ran | Real, lock not added | One scan, a guarded cast (a non numeric size counts as 0 bytes). A lock would have to be held from the check to the later event append in another service, so both caps are documented as soft: concurrent uploads can overshoot by (in flight) x 5 MiB. If the check itself fails the upload is allowed and logged at error level. |
+| 8 | 0 meant "off" for rate limits and "block all" for other caps | Real | 0 is rejected for every cap and reported at startup by `aiLimitProblems`; Terraform rejects it at plan time. 0 stays valid only for the two durations: no cooldown, no waiting for a slot. The runbook says so. |
+| 9 | A verification link ignored a changed address, and old links stayed valid | Real | `verify` compares the token's address with the account's current one; sending a new link retires older unused ones. |
+| 10 | The stop message came back as the agent's final text | Real | `AgentBudgetStoppedError` is thrown by `runInvestigation`, `answerDirectedMessage`, `synthesizeLearningReview` and `extractArchitecture` (a structured-output call translates the SDK's own error into it). Callers handle it by name; a stopped run is recorded as gave up with the guardrail code, a stopped chat turn posts the reason as a notice, a stopped learning call falls back, a stopped ingest is marked not read. |
+
+Run after the fixes: `libs/ai-guardrails` 89, `libs/diagnosis-agent` 177, core-api 350+ suites, and the new and changed specs
+above. Still not verified: anything needing a real Postgres, Redis or Bedrock. In particular the Redis based
+caps (incidents declared by hand, embeddings, widget builds, signup) were tested against fakes, and the guarded
+SQL cast is checked as text, not executed.
+
 ## Decisions that differ from the plan
 
 - The one-time budget is left as it is and a second, monthly budget is added, rather than changing the existing budget's time unit.
-- The verified email rule checks the organization's owner, not the acting person, because the session subject is not reliably a user id.
+- The verified email rule checks the organization owner only. The acting person is not checked (finding 3 above).
 - Incidents opened by monitoring webhooks, the demo seed and practice rooms are never refused by the incident cap. Only incidents declared by hand are.
 - An unexpected error inside the guard fails open (logged at error level). A refusal is never swallowed.
 - `WIDGETS_MAX_PER_ORG` became `WIDGET_BUILDS_PER_ORG_PER_DAY`: widgets are timeline events, not rows.

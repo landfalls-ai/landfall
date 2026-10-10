@@ -18,6 +18,27 @@
 import { BeforeModelCallEvent, BeforeToolCallEvent } from '@strands-agents/sdk';
 
 /**
+ * Thrown by every agent entry point (runInvestigation, answerDirectedMessage, synthesizeLearningReview,
+ * extractArchitecture) when its budget stopped the run (finding 10). A stopped run's final assistant text
+ * is the stop message, which is NOT the model's output: it used to come back as an ordinary result and
+ * only a caller that remembered to read `stats().stopped` kept it from being posted, stored or parsed as
+ * if the model had said it. Throwing makes that impossible by construction: there is no result to misuse.
+ * The ledger has already been settled as `stopped` by the time this is thrown.
+ *
+ * Callers recognise it by `name`, because core-api loads this package through a dynamic import and cannot
+ * hold the class for `instanceof`.
+ */
+export class AgentBudgetStoppedError extends Error {
+  /** @param {{ code: string, message: string }} stopped @param {AgentBudgetStats} stats */
+  constructor(stopped, stats) {
+    super(stopped.message);
+    this.name = 'AgentBudgetStoppedError';
+    this.stopped = stopped;
+    this.stats = stats;
+  }
+}
+
+/**
  * @typedef {object} AgentBudget
  * @property {number} [maxModelCalls] Model calls this run may make (retries count). Undefined: no ceiling.
  * @property {number} [maxToolCalls] Tool calls this run may make. Undefined: no ceiling.
@@ -122,6 +143,11 @@ export function attachAgentBudget(agent, budget) {
   /** @returns {AgentBudgetStats} */
   const stats = () => ({ modelCalls: state.modelCalls, toolCalls: state.toolCalls, ...readUsage(agent), stopped: state.stopped });
 
+  /** Throws AgentBudgetStoppedError if the budget stopped the run. Call after the invoke returned. */
+  const assertNotStopped = () => {
+    if (state.stopped) throw new AgentBudgetStoppedError(state.stopped, stats());
+  };
+
   let finished = false;
   const finish = async () => {
     if (finished) return;
@@ -135,5 +161,5 @@ export function attachAgentBudget(agent, budget) {
     }
   };
 
-  return { stats, finish };
+  return { stats, finish, assertNotStopped };
 }

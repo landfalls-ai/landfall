@@ -8,6 +8,7 @@ import { AppConfigService } from '@landfall/config';
 // specs/20261010-cost-guardrails: the guard every model call site asks before it spends.
 import type { Refusal } from '@landfall/ai-guardrails';
 import { AiGuardrailsService, type Reservation } from '../ai-guardrails/ai-guardrails.service';
+import { isAgentBudgetStopped } from '../ai-guardrails/agent-budget-stopped';
 import { withSpan, markActiveSpanError, setActiveSpanAttribute } from '@landfall/observability';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import type { IncidentLink, TimelineEvent as TimelineEventDto } from '@landfall/contracts';
@@ -1012,7 +1013,7 @@ export class DiagnosisService {
         // is skipped, and the run proceeds with whatever was read.
         const runbooks = await this.runbooks.read(triggerLinks(rawTimeline), (e) => narrateStep(e.text));
         const runDeadlineController = new AbortController();
-        const run = await withDeadline(
+        await withDeadline(
           runInvestigation(ctx, ports, {
             model: buildModel(this.modelProvider.config),
             cancelSignal: runDeadlineController.signal,
@@ -1028,30 +1029,33 @@ export class DiagnosisService {
           this.config.diagnosisRunTimeoutMs,
           runDeadlineController,
         );
-        // A run the budget cut short is NOT a concluded run. Whatever it found is already on the
-        // timeline, and the room is told plainly why it ended, instead of "concluded ok".
-        const stopped = run.budget?.stopped;
-        if (stopped) {
-          status.phase = 'gave up';
-          enqueue('agent.run.gaveup', { error: stopped.message, guardrail: stopped.code });
-          emitStatus();
-        } else {
-          status.phase = 'concluded';
-          enqueue('agent.run.concluded', { ok: true });
-          emitStatus();
-        }
+        status.phase = 'concluded';
+        enqueue('agent.run.concluded', { ok: true });
+        emitStatus();
         emitRemediation(); // re-derive both tracks from the suggestions and hypotheses just produced
       } catch (e) {
-        // The engine's own `finally` has already settled the ledger row as ok or stopped; a failed run
-        // overrides that without touching the token counts it recorded.
-        await reservation?.markFailed();
-        this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
-        status.phase = 'gave up';
-        enqueue('agent.run.gaveup', { error: (e as Error).message });
-        emitStatus();
-        // See the docblock above `withSpan(` — this must run before the
-        // error is swallowed, or the span reports success on a failed run.
-        markActiveSpanError(e);
+        if (isAgentBudgetStopped(e)) {
+          // The budget cut the run short (finding 10): the engine THROWS this rather than returning, so a
+          // stopped run can never be reported as concluded. Whatever it found is already on the timeline,
+          // and the room is told plainly why it ended. The engine's `finally` already settled the ledger
+          // row as `stopped`, so it is not marked failed, and a limit working as designed is not an error.
+          this.logger.warn(`diagnosis run stopped by its budget (${e.stopped.code}) on incident ${incidentId}`);
+          status.phase = 'gave up';
+          enqueue('agent.run.gaveup', { error: e.stopped.message, guardrail: e.stopped.code });
+          emitStatus();
+          emitRemediation();
+        } else {
+          // The engine's own `finally` has already settled the ledger row as ok or stopped; a failed run
+          // overrides that without touching the token counts it recorded.
+          await reservation?.markFailed();
+          this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
+          status.phase = 'gave up';
+          enqueue('agent.run.gaveup', { error: (e as Error).message });
+          emitStatus();
+          // See the docblock above `withSpan(` — this must run before the
+          // error is swallowed, or the span reports success on a failed run.
+          markActiveSpanError(e);
+        }
       }
       // Drain the queue, including what queued tasks add to it while it
       // drains (the suggestion check re-renders the status card), so nothing

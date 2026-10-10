@@ -85,11 +85,18 @@ export async function extractArchitecture(model, opts) {
 
   const guard = opts.budget ? attachAgentBudget(agent, opts.budget) : null;
   try {
-    const result = await agent.invoke(content);
+    let result;
+    try {
+      result = await agent.invoke(content);
+    } catch (e) {
+      // When the budget cancelled the model, the SDK reports its own StructuredOutputError ("failed to
+      // invoke the structured output tool"). The cause is the budget, so the typed error wins.
+      if (guard) guard.assertNotStopped();
+      throw e;
+    }
     // A call the budget stopped read nothing. Throwing makes the host mark the source failed with the
     // reason, instead of recording "no architecture content" for a document that was never read.
-    const stopped = guard ? guard.stats().stopped : null;
-    if (stopped) throw new Error(stopped.message);
+    if (guard) guard.assertNotStopped();
     // `AgentResult.structuredOutput` is typed `z.output<z.ZodType>` (an
     // unparameterized ZodType, since the SDK only knows the schema was PASSED,
     // not its shape) — that widens to `unknown` at the call site, so `??`

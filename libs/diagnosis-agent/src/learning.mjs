@@ -196,11 +196,18 @@ export async function synthesizeLearningReview(model, input, options = {}) {
 
   const guard = options.budget ? attachAgentBudget(agent, options.budget) : null;
   try {
-    const result = await agent.invoke(content, options.cancelSignal ? { cancelSignal: options.cancelSignal } : undefined);
+    let result;
+    try {
+      result = await agent.invoke(content, options.cancelSignal ? { cancelSignal: options.cancelSignal } : undefined);
+    } catch (e) {
+      // When the budget cancelled the model, the SDK reports its own StructuredOutputError ("failed to
+      // invoke the structured output tool"). The cause is the budget, so the typed error wins.
+      if (guard) guard.assertNotStopped();
+      throw e;
+    }
     // A pass the budget stopped has no draft. The host's fallback is the deterministic path, which a
     // thrown error already selects, so say so rather than returning the empty draft as if it were an answer.
-    const stopped = guard ? guard.stats().stopped : null;
-    if (stopped) throw new Error(stopped.message);
+    if (guard) guard.assertNotStopped();
     // See extraction.mjs: `structuredOutput` is typed as an unparameterized
     // ZodType's output, so it is narrowed to this schema's own inferred type.
     const structuredOutput = /** @type {import('zod').infer<typeof LearningDraftSchema> | undefined} */ (result.structuredOutput);

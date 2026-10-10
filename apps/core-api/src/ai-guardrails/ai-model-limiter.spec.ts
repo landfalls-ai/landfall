@@ -64,10 +64,21 @@ describe('AiModelLimiter', () => {
     expect(await l.acquire('a', slow, sleepAndFree, c.now)).toBeNull();
   });
 
-  it('a limit of 0 turns that window off instead of blocking everything', async () => {
+  it('a full global window costs the organization ONE slot, not one per poll (finding 1)', async () => {
     const w = fakeWindow();
     const c = clock();
-    expect(await new AiModelLimiter(w as never).acquire('a', { ...limits, bedrockRpmBudget: 0, bedrockOrgRpmMax: 0 }, c.sleep, c.now)).toBeNull();
-    expect(w.used.size).toBe(0);
+    w.used.set('ai:global', 8); // the shared quota is full
+    const refused = await new AiModelLimiter(w as never).acquire('a', limits, c.sleep, c.now);
+    expect(refused).toMatch(/shared AI capacity is fully used/);
+    expect(c.now()).toBeGreaterThanOrEqual(3000); // it did poll for the whole wait
+    expect(w.used.get('ai:org:a')).toBe(1); // before the fix this ran to the cap of 4 and then blamed the organization
+  });
+
+  it('up to its share of calls, a busy shared quota never makes the organization look like the busy one', async () => {
+    const w = fakeWindow();
+    const c = clock();
+    w.used.set('ai:global', 8);
+    const l = new AiModelLimiter(w as never);
+    for (let i = 0; i < 4; i += 1) expect(await l.acquire('a', { ...limits, bedrockRpmMaxWaitMs: 1500 }, c.sleep, c.now)).toMatch(/shared AI capacity/);
   });
 });

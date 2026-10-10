@@ -14,6 +14,7 @@ import { AppConfigService } from '@landfall/config';
 // specs/20261010-cost-guardrails: the guard asked before the vision/text extraction call.
 import { AiGuardrailsService, type Reservation } from '../ai-guardrails/ai-guardrails.service';
 import { AiGuardrailException } from '../ai-guardrails/ai-guardrail.exception';
+import { isAgentBudgetStopped } from '../ai-guardrails/agent-budget-stopped';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { ObjectStore } from '../object-store/object-store.port';
 import { loadDiagnosisEngine } from '../diagnosis/esm-loader';
@@ -132,6 +133,13 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
         ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
       });
     } catch (e) {
+      if (isAgentBudgetStopped(e)) {
+        // The budget cut the read short (finding 10): the document was NOT read, so it is marked failed
+        // with the reason rather than recorded as "no architecture content". The engine already settled
+        // the ledger row as `stopped`.
+        await this.store.markFailed(tenantId, source.id, `not read: ${e.stopped.message}`);
+        return;
+      }
       // The engine's own `finally` settled the row as ok or stopped; a failed call overrides that.
       await reservation?.markFailed();
       await this.store.markFailed(tenantId, source.id, `extraction failed: ${errorMessage(e)}`);

@@ -32,6 +32,9 @@ export class EmailVerificationService {
   async send(userId: string, email: string): Promise<void> {
     try {
       const rawToken = randomBytes(32).toString('hex');
+      // A new link retires every older unused one for this person (finding 9): otherwise a link that was
+      // emailed days ago, or to an address that has since changed, stays a working credential beside the new one.
+      await this.prisma.emailVerificationToken.updateMany({ where: { userId, consumedAt: null }, data: { consumedAt: new Date() } });
       await this.prisma.emailVerificationToken.create({
         data: { userId, email, tokenHash: this.hash(rawToken), expiresAt: new Date(Date.now() + TOKEN_TTL_MS) },
       });
@@ -56,6 +59,12 @@ export class EmailVerificationService {
   async verify(token: string): Promise<{ verified: true }> {
     const row = await this.prisma.emailVerificationToken.findUnique({ where: { tokenHash: this.hash(token) } });
     if (!row || row.consumedAt || row.expiresAt.getTime() < Date.now()) {
+      throw new GoneException('This confirmation link is no longer valid. Sign in and ask for a new one.');
+    }
+    // The link proves ownership of the address it was SENT to. If the account's address has changed since,
+    // confirming would mark a different address verified (finding 9), so the link is refused.
+    const user = await this.prisma.user.findUnique({ where: { id: row.userId }, select: { email: true } });
+    if (!user || user.email.toLowerCase() !== row.email.toLowerCase()) {
       throw new GoneException('This confirmation link is no longer valid. Sign in and ask for a new one.');
     }
     await this.prisma.$transaction([

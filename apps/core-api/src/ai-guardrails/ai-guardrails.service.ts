@@ -46,6 +46,9 @@ import type { AgentBudget } from '../diagnosis/esm-loader';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** How long an organization's gate (AI switched off, owner unverified) is trusted on the embedding path. */
+const ORG_GATE_TTL_MS = 60_000;
+
 /** Structured-output calls (the learning pass, an architecture read) may retry a malformed answer a few times. */
 const STRUCTURED_MAX_MODEL_CALLS = 6;
 
@@ -57,7 +60,7 @@ export interface ReserveInput {
   modelId: string;
   /** The incident the call is about, for the per-incident diagnosis cap. */
   incidentId?: string;
-  /** Who asked, when a person did. Recorded in the ledger and the audit entry; never used to look a user up. */
+  /** Who asked, when a person did. Recorded in the ledger and the audit entry. Never used to look a user up (see decideAndWrite). */
   actorId?: string;
 }
 
@@ -93,6 +96,7 @@ export class AiGuardrailsService implements OnModuleInit {
   private readonly logger = new Logger(AiGuardrailsService.name);
   readonly limits: AiLimits;
   private readonly prices: Record<string, ModelPrice>;
+  private readonly gateCache = new Map<string, { at: number; value: { aiDisabled: boolean; owner: { createdAt: Date; emailVerified: boolean } | null } }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -158,15 +162,67 @@ export class AiGuardrailsService implements OnModuleInit {
   }
 
   /**
-   * Like `reserve`, but a refusal returns null instead of throwing. For a call site whose contract is
-   * "degrade quietly" (an embedding returns null when it cannot embed).
+   * The embedding path (finding 6). An embedding is made on the retrieval hot path, every memory write
+   * and every memory lookup, so it must not pay what `reserve` pays: a transaction, an advisory lock and
+   * four queries per call. Instead:
+   *
+   *   - the kill switch is read from memory;
+   *   - the per-organization gate (is AI switched off, is the owner unverified) comes from a small
+   *     cache that is at most `ORG_GATE_TTL_MS` old;
+   *   - the daily cap is a rolling 24 hour Redis window, one round trip, correct across replicas;
+   *   - the ledger row is written ONCE, when the call ends, with the real tokens: one insert, no lock.
+   *
+   * The trade-offs, stated: the cap is enforced in Redis, so it fails OPEN if Redis is down (the Bedrock
+   * embedding alarm is the backstop); a switch flipped or an email verified takes up to the cache TTL
+   * to show; and an embedding that is still in flight has no ledger row yet, so the usage read can lag
+   * by a call. The daily cap itself is not weakened. Returns null when refused, which is this call
+   * site's contract for "degrade quietly": the caller falls back to lexical matching.
    */
-  async tryReserve(input: ReserveInput): Promise<Reservation | null> {
+  async reserveEmbedding(tenantId: string, modelId: string): Promise<Reservation | null> {
+    if (!this.limits.enabled) return null;
+    const gate = await this.orgGate(tenantId);
+    const decision = decideModelCall({
+      limits: this.limits,
+      kind: 'embedding',
+      now: new Date(),
+      orgAiDisabled: gate.aiDisabled,
+      owner: gate.owner,
+      actor: null,
+      orgCallsLast24h: 0,
+    });
+    if (!decision.ok) return null;
+    if (!(await this.window.tryAcquire(`embed:${tenantId}`, this.limits.embeddingCallsPerOrgPerDay, DAY_MS))) return null;
+    const write = async (data: Prisma.AiUsageEventUncheckedCreateInput): Promise<void> => {
+      try {
+        await withTenant(this.prisma, tenantId, (tx) => tx.aiUsageEvent.create({ data }));
+      } catch (error) {
+        this.logger.warn(`could not record an embedding in the AI usage ledger: ${(error as Error).message}`);
+      }
+    };
+    return {
+      id: null,
+      kind: 'embedding',
+      settle: (r) => write({ tenantId, kind: 'embedding', modelId, inputTokens: r.inputTokens, outputTokens: r.outputTokens, modelCalls: r.modelCalls, outcome: r.outcome, finishedAt: new Date() }),
+      markFailed: () => write({ tenantId, kind: 'embedding', modelId, outcome: 'error', finishedAt: new Date() }),
+    };
+  }
+
+  /** The two per-organization facts an embedding needs, cached briefly. Fails open: unknown means "no gate". */
+  private async orgGate(tenantId: string): Promise<{ aiDisabled: boolean; owner: { createdAt: Date; emailVerified: boolean } | null }> {
+    const cached = this.gateCache.get(tenantId);
+    if (cached && Date.now() - cached.at < ORG_GATE_TTL_MS) return cached.value;
     try {
-      return await this.reserve(input);
+      const value = await withTenant(this.prisma, tenantId, async (tx) => {
+        const org = await tx.organization.findUnique({ where: { id: tenantId }, select: { aiDisabledAt: true, ownerUserId: true } });
+        const owner = org?.ownerUserId ? await tx.user.findUnique({ where: { id: org.ownerUserId }, select: { createdAt: true, emailVerified: true } }) : null;
+        return { aiDisabled: org?.aiDisabledAt != null, owner };
+      });
+      if (this.gateCache.size > 5000) this.gateCache.clear();
+      this.gateCache.set(tenantId, { at: Date.now(), value });
+      return value;
     } catch (error) {
-      if (error instanceof AiGuardrailException) return null;
-      throw error;
+      this.logger.error(`organization gate lookup failed for ${tenantId}; not gating this embedding: ${(error as Error).message}`);
+      return { aiDisabled: false, owner: null };
     }
   }
 
@@ -205,11 +261,22 @@ export class AiGuardrailsService implements OnModuleInit {
         kind: input.kind,
         now,
         orgAiDisabled: org?.aiDisabledAt != null,
-        // The ORGANIZATION'S OWNER is the account checked, never the acting person. The session
-        // subject is not reliably a User.id (MeService.findUser's own history: conflating them was a
-        // security bug), and the owner check is the one that closes the abuse path anyway: a bot
-        // registers, creates an organization, and everything after runs under that organization,
-        // webhook-launched runs and the background learning pass included.
+        // The ORGANIZATION'S OWNER is the account checked (finding 3, the part that can be done here).
+        // It covers the paths that have no actor: a webhook launched run and the background learning pass.
+        //
+        // NOT checked: the acting person. The only lookup available to this service is the session
+        // subject compared with users.id, which is exactly the shape the repo's INV-1 spec
+        // (identity-lookup-shape.spec.ts) forbids outside two audited sites, and the call sites here hold a
+        // subject string, not a resolved User.id. The honest fix is to thread a resolved user id from the
+        // HTTP layer (MeService.resolveUserId knows the issuer) into `reserve`, and the pure decision
+        // already accepts it (`actor`). Until then an unverified member invited into a verified owner's
+        // organization is not refused. That is recorded as deferred in verification.md.
+        //
+        // The decision for an organization with NO owner: the rule is skipped, so the call is ALLOWED. That
+        // is deliberate. With no owner and no resolvable actor there is no person to refuse, and refusing
+        // would lock a system organization out of incident handling, which is the one thing these guardrails
+        // must never do. The rule only ever refuses a person it can name, created after the cutover, who
+        // has not confirmed their address.
         owner,
         actor: null,
         orgCallsLast24h,
@@ -295,15 +362,19 @@ export class AiGuardrailsService implements OnModuleInit {
 
   /** Throws when `tenantId` has declared `incidentsPerOrgPerDay` incidents by hand in the last 24 hours. */
   async assertIncidentAllowed(tenantId: string, actorId?: string): Promise<void> {
-    await this.assertCount(
-      tenantId,
-      'organization.incident_declared',
-      this.limits.incidentsPerOrgPerDay,
-      'incidents declared by hand',
-      'per day',
-      actorId,
-      (tx) => tx.incident.count({ where: { tenantId, createdAt: { gte: new Date(Date.now() - DAY_MS) } } }),
-    );
+    // Finding 2: this used to COUNT THE INCIDENTS TABLE, which holds every incident of the organization
+    // however it was opened. An alert storm (monitoring webhooks, the demo seed, practice rooms) filled
+    // the count and then refused a responder who tried to declare an incident by hand in the middle of
+    // that very outage. The incident row has no source column to filter on, so the cap is its own rolling
+    // 24 hour window that ONLY this manual path ever feeds: nothing automated can use it up, and the one
+    // path a responder needs mid outage can never be starved by an automated one. Redis backed and
+    // fail-open, like every SharedRateWindow use; a declaration that then fails for its own reasons has
+    // still spent a slot, which is fine at the size of this cap.
+    if (await this.window.tryAcquire(`incident-declared:${tenantId}`, this.limits.incidentsPerOrgPerDay, DAY_MS)) return;
+    const decision = decideCountCap({ used: this.limits.incidentsPerOrgPerDay, cap: this.limits.incidentsPerOrgPerDay, what: 'incidents declared by hand', per: 'per day' });
+    if (decision.ok) return;
+    await this.record(tenantId, actorId, 'organization.incident_declared.refused', decision, { cap: this.limits.incidentsPerOrgPerDay });
+    throw new AiGuardrailException(decision);
   }
 
   /** Throws when `tenantId` has sent `invitesPerOrgPerDay` invitations in the last 24 hours. */
@@ -321,31 +392,39 @@ export class AiGuardrailsService implements OnModuleInit {
 
   /** Throws when one more artifact of `incomingBytes` would pass the organization's count or byte cap. */
   async assertArtifactAllowed(tenantId: string, incomingBytes: number, actorId?: string): Promise<void> {
-    await this.assertCount(
-      tenantId,
-      'artifact.shared',
-      this.limits.artifactsMaxPerOrg,
-      'shared files',
-      'per organization',
-      actorId,
-      (tx) => tx.timelineEvent.count({ where: { tenantId, type: 'artifact.shared' } }),
-    );
-    await this.assertCount(
-      tenantId,
-      'artifact.shared',
-      this.limits.artifactsMaxBytesPerOrg,
-      'bytes of shared files',
-      'per organization',
-      actorId,
-      async (tx) => {
-        const rows = await tx.$queryRaw<Array<{ total: bigint | number | null }>>`
-          SELECT COALESCE(SUM((payload->>'size')::bigint), 0) AS total
+    // Finding 7. ONE scan of the organization's `artifact.shared` events returns both the count and the
+    // bytes (it used to scan twice per upload). The size cast is guarded: `::bigint` on a payload `size`
+    // that is not a plain number (a legacy or malformed event) used to THROW, and assertCount treats a
+    // throw as "allow", so one bad row silently switched the byte cap off for the whole organization.
+    // A size that is not 1 to 15 digits now counts as 0 bytes instead of failing the query.
+    //
+    // NOT locked, deliberately: a lock would have to be held from this check until the new `artifact.shared`
+    // event is appended, which happens in another service after the object store write, and a lock that
+    // is released when this transaction ends serialises nothing that matters. So both caps are SOFT:
+    // concurrent uploads can overshoot by at most (uploads in flight) x (the per file limit, 5 MiB).
+    // If the check itself fails (the database is unreachable) the upload is allowed and the failure is
+    // logged at error level, the same fail-open rule as every other check here.
+    let usage: { count: number; bytes: number };
+    try {
+      usage = await withTenant(this.prisma, tenantId, async (tx) => {
+        const rows = await tx.$queryRaw<Array<{ n: bigint | number; total: bigint | number }>>`
+          SELECT COUNT(*) AS n,
+                 COALESCE(SUM(CASE WHEN payload->>'size' ~ '^[0-9]{1,15}$' THEN (payload->>'size')::bigint ELSE 0 END), 0) AS total
             FROM timeline_events
            WHERE tenant_id = ${tenantId}::uuid AND type = 'artifact.shared'`;
-        // The file about to be added counts against the byte cap, so compare used + incoming below.
-        return Number(rows[0]?.total ?? 0) + incomingBytes - 1;
-      },
-    );
+        return { count: Number(rows[0]?.n ?? 0), bytes: Number(rows[0]?.total ?? 0) };
+      });
+    } catch (error) {
+      this.logger.error(`artifact limit check failed for organization ${tenantId}; allowing the upload: ${(error as Error).message}`);
+      return;
+    }
+    const byCount = decideCountCap({ used: usage.count, cap: this.limits.artifactsMaxPerOrg, what: 'shared files', per: 'per organization' });
+    // The file about to be added counts against the byte cap: used + incoming must stay within it.
+    const byBytes = decideCountCap({ used: usage.bytes + incomingBytes - 1, cap: this.limits.artifactsMaxBytesPerOrg, what: 'bytes of shared files', per: 'per organization' });
+    const refused = !byCount.ok ? byCount : byBytes;
+    if (refused.ok) return;
+    await this.record(tenantId, actorId, 'artifact.shared.refused', refused, { count: usage.count, bytes: usage.bytes });
+    throw new AiGuardrailException(refused);
   }
 
   /**

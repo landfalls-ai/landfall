@@ -34,6 +34,7 @@ import { AppConfigService } from '@landfall/config';
 // specs/20261010-cost-guardrails: the guard asked before each model call of the pass.
 import { AiGuardrailsService, type Reservation } from '../ai-guardrails/ai-guardrails.service';
 import { AiGuardrailException } from '../ai-guardrails/ai-guardrail.exception';
+import { isAgentBudgetStopped } from '../ai-guardrails/agent-budget-stopped';
 import {
   MemoryLearnedPayloadSchema,
   type LearningEmptyReason,
@@ -471,6 +472,13 @@ export class OrgLearningService {
     } catch (err) {
       if (err instanceof AiGuardrailException) {
         this.logger.warn(`learning: the model call was refused by an AI guardrail (${err.refusal.code}), using the findings as stated`);
+        return null;
+      }
+      if (isAgentBudgetStopped(err)) {
+        // The budget cut the call short (finding 10). The engine throws instead of returning an empty
+        // draft, so a stopped call is never mistaken for "the model found nothing". The ledger row was
+        // already settled as `stopped`, so it is not marked failed.
+        this.logger.warn(`learning: the model call was stopped by its budget (${err.stopped.code}), using the findings as stated`);
         return null;
       }
       // The engine's own `finally` settled the row as ok or stopped; a failed call overrides that.

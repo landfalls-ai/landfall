@@ -5,8 +5,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Agent, Model, tool } from '@strands-agents/sdk';
 import { z } from 'zod';
-import { attachAgentBudget } from '../src/budget.mjs';
+import { attachAgentBudget, AgentBudgetStoppedError } from '../src/budget.mjs';
 import { answerDirectedMessage } from '../src/answer.mjs';
+import { runInvestigation } from '../src/runner.mjs';
+import { extractArchitecture } from '../src/extraction.mjs';
+import { synthesizeLearningReview } from '../src/learning.mjs';
+import { MemoryModel } from '../src/providers/memory-model.mjs';
 
 /** A model that asks for the `ping` tool on every turn, forever, and reports 100 in / 10 out each call. */
 class LoopingModel extends Model {
@@ -143,23 +147,46 @@ test('ceilings that are not whole numbers are ignored, never treated as 0', asyn
   assert.equal(guard.stats().stopped, null);
 });
 
-test('answerDirectedMessage: a stopped turn returns no text, so the stop message is never posted as an answer', async () => {
-  const model = new LoopingModel();
-  // buildTools(ctx, ports) is the real tool set; a stand-in ports object is enough for a refused turn
-  // because the budget stops the run before any real tool is asked for. Use the real entry point with
-  // a model ceiling of 1 so the very first model call is allowed and the second is not.
-  const ctx = { incidentId: 'inc-1', entityHint: 'svc', scope: { capabilities: [], resources: [] } };
-  const ports = new Proxy({}, { get: () => () => undefined });
-  const out = await answerDirectedMessage(ctx, ports, {
-    model,
-    question: 'what is wrong?',
-    budget: { maxModelCalls: 1 },
-  }).catch((e) => ({ error: e }));
-  // The scripted model asks for `ping`, which is not in this agent's tool set, so the SDK reports a
-  // tool error to the model and asks again; the ceiling then ends the turn. Either way no text is posted.
-  if ('error' in out) {
-    assert.fail(`the turn should end cleanly, got ${out.error}`);
-  }
-  assert.equal(out.text, '');
-  assert.equal(out.budget.stopped?.code, 'max_model_calls');
+const CTX = { incidentId: 'inc-1', entityHint: 'svc', scope: { capabilities: [], resources: [] } };
+// A stand-in ports object is enough: the budget stops the run before any real tool is asked for.
+const PORTS = new Proxy({}, { get: () => () => undefined });
+const isStopped = (code) => (e) =>
+  e instanceof AgentBudgetStoppedError && e.name === 'AgentBudgetStoppedError' && e.stopped.code === code && e.message === e.stopped.message;
+
+// Finding 10: a stopped run is NOT a result. Every entry point throws, so the stop message (which is the
+// agent's final assistant text) can never be posted, stored or parsed as if the model had said it.
+
+test('runInvestigation throws a typed error when the budget stops it, and the ledger hook still ran once', async () => {
+  const seen = [];
+  await assert.rejects(
+    runInvestigation(CTX, PORTS, { model: new LoopingModel(), budget: { maxModelCalls: 1, onFinish: (s) => seen.push(s) } }),
+    isStopped('max_model_calls'),
+  );
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].stopped?.code, 'max_model_calls');
+  assert.equal(seen[0].modelCalls, 1);
+});
+
+test('runInvestigation without a budget is untouched: it still returns a result', async () => {
+  const out = await runInvestigation(CTX, PORTS, { model: new MemoryModel() });
+  assert.ok(out.result && typeof out.wallMs === 'number');
+  assert.equal(out.budget, undefined);
+});
+
+test('answerDirectedMessage throws a typed error instead of returning the stop message as text', async () => {
+  await assert.rejects(
+    answerDirectedMessage(CTX, PORTS, { model: new LoopingModel(), question: 'what is wrong?', budget: { maxModelCalls: 1 } }),
+    isStopped('max_model_calls'),
+  );
+});
+
+test('extractArchitecture and synthesizeLearningReview throw the typed error, never an empty result that reads as "nothing found"', async () => {
+  await assert.rejects(extractArchitecture(new LoopingModel(), { text: 'x', budget: { maxModelCalls: 1 } }), isStopped('max_model_calls'));
+  await assert.rejects(synthesizeLearningReview(new LoopingModel(), {}, { budget: { maxModelCalls: 1 } }), isStopped('max_model_calls'));
+});
+
+test('an answer that was NOT stopped is unchanged: its text comes back', async () => {
+  const out = await answerDirectedMessage(CTX, PORTS, { model: new MemoryModel({ answer: 'all good' }), question: 'q', budget: { maxModelCalls: 5 } });
+  assert.equal(out.text, 'all good');
+  assert.equal(out.budget.stopped, null);
 });

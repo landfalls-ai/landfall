@@ -41,22 +41,31 @@ export class AiModelLimiter {
   constructor(private readonly window: SharedRateWindow) {}
 
   /**
-   * Waits for a slot. Resolves null when one was taken, or the message to refuse with. A limit of 0
-   * turns that window off rather than blocking everything, because 0 for a rate is far more likely a
-   * mistake than a request to brick the product (use AI_ENABLED for that).
+   * Waits for a slot. Resolves null when one was taken, or the message to refuse with.
+   *
+   * Two phases, in this order, because the order is the fix for a leak: the ORGANIZATION slot is taken
+   * once, and only then is the GLOBAL window polled. The first draft retried both in one loop, so while
+   * the shared window was full every poll took (and never gave back) another organization slot; a busy
+   * shared quota used up the organization's whole share in a few seconds and then reported the
+   * organization as the busy one, with the leak lasting a full window. Taking the organization slot first
+   * still means a refusal at the global window spends one organization slot for nothing, which is the
+   * safer way round: the shared budget must never leak to a caller that was not going to use it.
+   *
+   * A limit is always at least 1 (the config parser rejects 0 for every cap), so neither window is ever
+   * "off".
    */
   async acquire(tenantId: string, limits: Pick<AiLimits, 'bedrockRpmBudget' | 'bedrockOrgRpmMax' | 'bedrockRpmMaxWaitMs'>, sleep: Sleep = realSleep, now: () => number = Date.now): Promise<string | null> {
     const deadline = now() + limits.bedrockRpmMaxWaitMs;
-    for (;;) {
-      const orgOk = limits.bedrockOrgRpmMax === 0 || (await this.window.tryAcquire(`ai:org:${tenantId}`, limits.bedrockOrgRpmMax, WINDOW_MS));
-      if (orgOk) {
-        const globalOk = limits.bedrockRpmBudget === 0 || (await this.window.tryAcquire('ai:global', limits.bedrockRpmBudget, WINDOW_MS));
-        if (globalOk) return null;
-        if (now() >= deadline) return SHARED_BUSY;
-      } else if (now() >= deadline) {
-        return ORG_BUSY;
-      }
-      await sleep(Math.max(1, Math.min(POLL_MS, deadline - now())));
+    const pause = () => sleep(Math.max(1, Math.min(POLL_MS, deadline - now())));
+
+    while (!(await this.window.tryAcquire(`ai:org:${tenantId}`, limits.bedrockOrgRpmMax, WINDOW_MS))) {
+      if (now() >= deadline) return ORG_BUSY;
+      await pause();
     }
+    while (!(await this.window.tryAcquire('ai:global', limits.bedrockRpmBudget, WINDOW_MS))) {
+      if (now() >= deadline) return SHARED_BUSY;
+      await pause();
+    }
+    return null;
   }
 }

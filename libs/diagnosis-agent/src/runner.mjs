@@ -79,6 +79,9 @@ export async function runInvestigation(ctx, ports, { model, cancelSignal, orgIns
   const guard = budget ? attachAgentBudget(agent, budget) : null;
   try {
     const result = await agent.invoke(prompt, cancelSignal ? { cancelSignal } : undefined);
+    // A run the budget stopped is not a result (finding 10): throw, so its stop message can never be taken
+    // for the investigation's own conclusion. The `finally` below still settles the ledger first.
+    if (guard) guard.assertNotStopped();
     return { result, wallMs: Date.now() - started, ...(guard ? { budget: guard.stats() } : {}) };
   } finally {
     if (guard) await guard.finish();

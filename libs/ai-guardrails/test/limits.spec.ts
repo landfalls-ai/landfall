@@ -52,8 +52,23 @@ describe('parseAiLimits', () => {
     expect(parseAiLimits({ AI_DIAGNOSIS_RUNS_PER_ORG_PER_DAY: '7' }).diagnosisRunsPerOrgPerDay).toBe(7);
   });
 
-  it('allows 0, which blocks the kind of call outright', () => {
-    expect(parseAiLimits({ AI_CHAT_REPLIES_PER_ORG_PER_DAY: '0' }).chatRepliesPerOrgPerDay).toBe(0);
+  it('rejects 0 for a cap (finding 8): it is ambiguous, so it is the default and it is reported', () => {
+    expect(parseAiLimits({ AI_CHAT_REPLIES_PER_ORG_PER_DAY: '0' }).chatRepliesPerOrgPerDay).toBe(DEFAULT_AI_LIMITS.chatRepliesPerOrgPerDay);
+    expect(aiLimitProblems({ AI_CHAT_REPLIES_PER_ORG_PER_DAY: '0' })).toEqual(['AI_CHAT_REPLIES_PER_ORG_PER_DAY="0"']);
+  });
+
+  it.each(['AI_BEDROCK_RPM_BUDGET', 'AI_BEDROCK_ORG_RPM_MAX', 'ORGS_MAX_PER_USER', 'SIGNUP_MAX_PER_IP_PER_DAY', 'ARTIFACTS_MAX_BYTES_PER_ORG', 'AI_AGENT_MAX_INPUT_TOKENS'])(
+    '0 is rejected and reported for every other cap (%s)',
+    (key) => {
+      expect(aiLimitProblems({ [key]: '0' })).toEqual([`${key}="0"`]);
+    },
+  );
+
+  it('0 stays valid only where it is a duration: no cooldown, and no waiting for a free slot', () => {
+    const l = parseAiLimits({ AI_DIAGNOSIS_COOLDOWN_SECONDS: '0', AI_BEDROCK_RPM_MAX_WAIT_MS: '0' });
+    expect(l.diagnosisCooldownSeconds).toBe(0);
+    expect(l.bedrockRpmMaxWaitMs).toBe(0);
+    expect(aiLimitProblems({ AI_DIAGNOSIS_COOLDOWN_SECONDS: '0', AI_BEDROCK_RPM_MAX_WAIT_MS: '0' })).toEqual([]);
   });
 
   it.each(['', ' ', 'abc', '-1', '1.5', '1e3', '99999999999999999999', 'NaN'])(

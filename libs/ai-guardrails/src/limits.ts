@@ -85,14 +85,22 @@ export const DEFAULT_AI_LIMITS: Readonly<AiLimits> = Object.freeze({
 
 type Env = Record<string, string | undefined>;
 
-/** A whole number of at least 0. Anything else (unset, empty, a typo, a negative, a fraction) is the
- * default: a typo must never turn a cap into "unlimited" or into an unexpected zero. */
-function wholeNumber(raw: string | undefined, fallback: number): number {
+/**
+ * The two settings where 0 is a meaningful value: a cooldown of 0 seconds is "no cooldown" and a wait of
+ * 0 ms is "do not wait for a free slot". Every other setting is a CAP, and for a cap 0 is not accepted:
+ * it is ambiguous (off, or block everything) and a typo is the likeliest way to get it. To stop AI use
+ * the explicit switches (AI_ENABLED, the per-organization flag), never a zero cap.
+ */
+const ZERO_IS_VALID: ReadonlySet<string> = new Set(['AI_DIAGNOSIS_COOLDOWN_SECONDS', 'AI_BEDROCK_RPM_MAX_WAIT_MS']);
+
+/** A whole number of at least `min` (1 for a cap). Anything else (unset, empty, a typo, a negative, a
+ * fraction, a zero cap) is the default: a typo must never turn a cap into "unlimited" or into a zero. */
+function wholeNumber(raw: string | undefined, fallback: number, min = 1): number {
   if (raw === undefined) return fallback;
   const trimmed = raw.trim();
   if (!/^\d{1,15}$/.test(trimmed)) return fallback;
   const n = Number(trimmed);
-  return Number.isSafeInteger(n) ? n : fallback;
+  return Number.isSafeInteger(n) && n >= min ? n : fallback;
 }
 
 /** Only an explicit "false", "0", "off" or "no" turns the kill switch on. A typo leaves AI running,
@@ -136,7 +144,7 @@ export function parseAiLimits(env: Env): AiLimits {
     widgetBuildsPerOrgPerDay: wholeNumber(env['WIDGET_BUILDS_PER_ORG_PER_DAY'], d.widgetBuildsPerOrgPerDay),
     invitesPerOrgPerDay: wholeNumber(env['INVITES_MAX_PER_ORG_PER_DAY'], d.invitesPerOrgPerDay),
     diagnosisRunsPerIncident: wholeNumber(env['AI_DIAGNOSIS_RUNS_PER_INCIDENT'], d.diagnosisRunsPerIncident),
-    diagnosisCooldownSeconds: wholeNumber(env['AI_DIAGNOSIS_COOLDOWN_SECONDS'], d.diagnosisCooldownSeconds),
+    diagnosisCooldownSeconds: wholeNumber(env['AI_DIAGNOSIS_COOLDOWN_SECONDS'], d.diagnosisCooldownSeconds, 0),
     artifactsMaxPerOrg: wholeNumber(env['ARTIFACTS_MAX_PER_ORG'], d.artifactsMaxPerOrg),
     artifactsMaxBytesPerOrg: wholeNumber(env['ARTIFACTS_MAX_BYTES_PER_ORG'], d.artifactsMaxBytesPerOrg),
     orgsPerUser: wholeNumber(env['ORGS_MAX_PER_USER'], d.orgsPerUser),
@@ -145,7 +153,7 @@ export function parseAiLimits(env: Env): AiLimits {
     agentMaxInputTokens: wholeNumber(env['AI_AGENT_MAX_INPUT_TOKENS'], d.agentMaxInputTokens),
     bedrockRpmBudget: wholeNumber(env['AI_BEDROCK_RPM_BUDGET'], d.bedrockRpmBudget),
     bedrockOrgRpmMax: wholeNumber(env['AI_BEDROCK_ORG_RPM_MAX'], d.bedrockOrgRpmMax),
-    bedrockRpmMaxWaitMs: wholeNumber(env['AI_BEDROCK_RPM_MAX_WAIT_MS'], d.bedrockRpmMaxWaitMs),
+    bedrockRpmMaxWaitMs: wholeNumber(env['AI_BEDROCK_RPM_MAX_WAIT_MS'], d.bedrockRpmMaxWaitMs, 0),
     signupPerIpPerDay: wholeNumber(env['SIGNUP_MAX_PER_IP_PER_DAY'], d.signupPerIpPerDay),
     signupPerEmailPerHour: wholeNumber(env['SIGNUP_MAX_PER_EMAIL_PER_HOUR'], d.signupPerEmailPerHour),
     signupBlockedEmailDomains: domainList(env['SIGNUP_BLOCKED_EMAIL_DOMAINS']),
@@ -197,7 +205,7 @@ export function aiLimitProblems(env: Env): string[] {
     } else if (key === 'SIGNUP_BLOCKED_EMAIL_DOMAINS') {
       const entries = raw.split(',').map((s) => s.trim()).filter(Boolean);
       if (domainList(raw).length !== entries.length) problems.push(`${key}=${JSON.stringify(raw)}`);
-    } else if (wholeNumber(raw, -1) === -1) {
+    } else if (wholeNumber(raw, -1, ZERO_IS_VALID.has(key) ? 0 : 1) === -1) {
       problems.push(`${key}=${JSON.stringify(raw)}`);
     }
   }

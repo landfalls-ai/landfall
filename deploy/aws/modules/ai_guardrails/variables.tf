@@ -104,6 +104,16 @@ variable "limits" {
     ])
     error_message = "limits contains a key this module does not know. See default_limits in modules/ai_guardrails/main.tf for the accepted keys."
   }
+
+  # A cap of 0 is ambiguous (off, or block everything) and the app rejects it too: it falls back to the
+  # default and says so at startup. To stop AI use, set ai_enabled = false or the per-organization flag.
+  # Only the two durations may be 0: no cooldown, and no waiting for a free Bedrock slot.
+  validation {
+    condition = alltrue([
+      for k, v in var.limits : v >= (contains(["diagnosis_cooldown_seconds", "bedrock_rpm_max_wait_ms"], k) ? 0 : 1) && v == floor(v)
+    ])
+    error_message = "Every limit must be a whole number of at least 1. Only diagnosis_cooldown_seconds and bedrock_rpm_max_wait_ms may be 0."
+  }
 }
 
 variable "signup_blocked_email_domains" {

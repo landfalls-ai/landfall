@@ -7,14 +7,30 @@ const INCIDENT = '00000000-0000-4000-8000-0000000000aa';
 interface Row { id: string; tenantId: string; kind: string; incidentId?: string; createdAt: Date; outcome: string; inputTokens?: number; outputTokens?: number }
 
 /** An in-memory stand-in for the Prisma client: just the calls the service makes, inside one fake transaction. */
-function fakeWorld(opts: { aiDisabledAt?: Date | null; owner?: { createdAt: Date; emailVerified: boolean } | null; failQueries?: boolean } = {}) {
+type Person = { createdAt: Date; emailVerified: boolean };
+
+function fakeWorld(opts: { aiDisabledAt?: Date | null; owner?: Person | null; users?: Record<string, Person>; failQueries?: boolean; artifactUsage?: { n: number; total: number } | Error } = {}) {
   const rows: Row[] = [];
   const audits: Array<Record<string, unknown>> = [];
+  const counters = { transactions: 0, advisoryLocks: 0, rawQueries: 0 };
+  const raw: { sql: string } = { sql: '' };
   let seq = 0;
   const tx = {
-    $executeRaw: async () => undefined,
+    // withTenant itself runs a set_config statement through here; only a real advisory lock is counted.
+    $executeRaw: async (strings: TemplateStringsArray) => {
+      if (strings.join('').includes('pg_advisory')) counters.advisoryLocks += 1;
+    },
+    $queryRaw: async (strings: TemplateStringsArray) => {
+      counters.rawQueries += 1;
+      raw.sql = strings.join('?');
+      if (opts.artifactUsage instanceof Error) throw opts.artifactUsage;
+      return [opts.artifactUsage ?? { n: 0, total: 0 }];
+    },
     organization: { findUnique: async () => ({ aiDisabledAt: opts.aiDisabledAt ?? null, ownerUserId: opts.owner === null ? null : 'owner-1' }) },
-    user: { findUnique: async () => opts.owner ?? { createdAt: new Date('2026-01-01'), emailVerified: false } },
+    user: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        where.id === 'owner-1' ? (opts.owner ?? { createdAt: new Date('2026-01-01'), emailVerified: false }) : (opts.users?.[where.id] ?? null),
+    },
     aiUsageEvent: {
       count: async ({ where }: { where: { kind: string; incidentId?: string; createdAt?: { gte: Date } } }) =>
         rows.filter((r) => r.kind === where.kind && (!where.incidentId || r.incidentId === where.incidentId) && (!where.createdAt || r.createdAt >= where.createdAt.gte)).length,
@@ -32,24 +48,30 @@ function fakeWorld(opts: { aiDisabledAt?: Date | null; owner?: { createdAt: Date
         Object.assign(rows.find((r) => r.id === where.id)!, data);
       },
     },
-    incident: { count: async () => rows.length },
+    incident: {
+      count: async () => {
+        throw new Error('the manual incident cap must not read the incidents table (finding 2)');
+      },
+    },
   };
   const prisma = {
     $transaction: async (fn: (t: unknown) => unknown) => {
+      counters.transactions += 1;
       if (opts.failQueries) throw new Error('db down');
       return fn(tx);
     },
   };
   const audit = { record: async (e: Record<string, unknown>) => void audits.push(e) };
-  return { rows, audits, prisma, audit };
+  return { rows, audits, prisma, audit, counters, raw };
 }
 
-function build(env: Record<string, string>, world = fakeWorld()) {
+function build(env: Record<string, string>, world = fakeWorld(), admit: (scope: string) => boolean = () => true) {
   const config = { aiLimitEnv: env, aiPriceTableJson: undefined };
   const limiter = { acquire: async () => null };
-  const window = { tryAcquire: async () => true };
+  const spent: string[] = [];
+  const window = { tryAcquire: async (scope: string) => (spent.push(scope), admit(scope)) };
   const svc = new AiGuardrailsService(world.prisma as never, config as never, limiter as never, window as never, world.audit as never);
-  return { svc, world };
+  return { svc, world, spent };
 }
 
 const input = (over: Record<string, unknown> = {}) => ({ tenantId: TENANT, kind: 'diagnosis' as const, modelId: 'm', incidentId: INCIDENT, ...over });
@@ -119,9 +141,92 @@ describe('AiGuardrailsService.reserve', () => {
     await expect(r.settle({ inputTokens: 1, outputTokens: 1, modelCalls: 1, outcome: 'ok' })).resolves.toBeUndefined();
   });
 
-  it('tryReserve returns null on a refusal and rethrows nothing', async () => {
-    const { svc } = build({ AI_EMBEDDING_CALLS_PER_ORG_PER_DAY: '0' });
-    await expect(svc.tryReserve(input({ kind: 'embedding' }))).resolves.toBeNull();
+});
+
+describe('who the verified email rule checks (finding 3)', () => {
+  const env = { AI_REQUIRE_VERIFIED_EMAIL_SINCE: '2026-10-10T00:00:00Z' };
+  const unverifiedNew: Person = { createdAt: new Date('2026-10-12'), emailVerified: false };
+
+  it('checks the organization OWNER, which covers webhook launched and background calls that have no actor', async () => {
+    const err = await build(env, fakeWorld({ owner: unverifiedNew })).svc.reserve(input()).catch((e) => e);
+    expect(err.refusal.code).toBe('email_not_verified');
+  });
+
+  it('an organization with NO owner is allowed, deliberately: nobody to refuse, and a system org must never be locked out', async () => {
+    await expect(build(env, fakeWorld({ owner: null })).svc.reserve(input())).resolves.toMatchObject({ id: 'row-1' });
+  });
+
+  it('never looks a user up by the actor id (INV-1: a session subject is not compared with users.id here)', async () => {
+    const world = fakeWorld({ owner: { createdAt: new Date('2026-10-11'), emailVerified: true } });
+    const lookups: string[] = [];
+    const find = world.prisma.$transaction;
+    world.prisma.$transaction = async (fn: (t: unknown) => unknown) =>
+      find(async (t: any) => {
+        const original = t.user.findUnique;
+        t.user.findUnique = async (a: { where: { id: string } }) => (lookups.push(a.where.id), original(a));
+        return fn(t);
+      });
+    await build(env, world).svc.reserve(input({ actorId: '00000000-0000-4000-8000-0000000000bb' }));
+    expect(lookups).toEqual(['owner-1']); // only the organization's owner was read
+  });
+});
+
+
+describe('reserveEmbedding, the cheap path (finding 6)', () => {
+  it('takes no advisory lock and no per-call transaction: the org gate is cached, the cap is a window', async () => {
+    const { svc, world, spent } = build({});
+    for (let i = 0; i < 5; i += 1) expect(await svc.reserveEmbedding(TENANT, 'titan')).not.toBeNull();
+    expect(world.counters.advisoryLocks).toBe(0);
+    expect(world.counters.transactions).toBe(1); // ONE gate lookup, then served from the cache
+    expect(spent).toEqual(Array(5).fill(`embed:${TENANT}`));
+  });
+
+  it('still enforces the daily cap, through the window, and a refusal is null (degrade to lexical)', async () => {
+    const { svc } = build({}, fakeWorld(), () => false);
+    expect(await svc.reserveEmbedding(TENANT, 'titan')).toBeNull();
+  });
+
+  it('is gated by the kill switch, the organization switch and an unverified owner', async () => {
+    expect(await build({ AI_ENABLED: 'false' }).svc.reserveEmbedding(TENANT, 'm')).toBeNull();
+    expect(await build({}, fakeWorld({ aiDisabledAt: new Date() })).svc.reserveEmbedding(TENANT, 'm')).toBeNull();
+    const unverified = fakeWorld({ owner: { createdAt: new Date('2026-10-12'), emailVerified: false } });
+    expect(await build({ AI_REQUIRE_VERIFIED_EMAIL_SINCE: '2026-10-10T00:00:00Z' }, unverified).svc.reserveEmbedding(TENANT, 'm')).toBeNull();
+  });
+
+  it('writes the ledger row once, when the call settles, with the real tokens', async () => {
+    const { svc, world } = build({});
+    const r = (await svc.reserveEmbedding(TENANT, 'titan'))!;
+    expect(world.rows).toHaveLength(0);
+    await r.settle({ inputTokens: 42, outputTokens: 0, modelCalls: 1, outcome: 'ok' });
+    expect(world.rows).toHaveLength(1);
+    expect(world.rows[0]).toMatchObject({ kind: 'embedding', inputTokens: 42, outcome: 'ok' });
+  });
+
+  it('fails open when the gate lookup breaks: the embedding still runs', async () => {
+    const { svc } = build({}, fakeWorld({ failQueries: true }));
+    expect(await svc.reserveEmbedding(TENANT, 'titan')).not.toBeNull();
+  });
+});
+
+describe('assertArtifactAllowed (finding 7)', () => {
+  it('does ONE scan for both caps, and the size cast is guarded so a bad row cannot make the query throw', async () => {
+    const world = fakeWorld({ artifactUsage: { n: 1, total: 100 } });
+    await build({}, world).svc.assertArtifactAllowed(TENANT, 10);
+    expect(world.counters.rawQueries).toBe(1);
+    expect(world.raw.sql).toContain("payload->>'size' ~ '^[0-9]{1,15}$'");
+    expect(world.raw.sql).toMatch(/CASE WHEN .* THEN \(payload->>'size'\)::bigint ELSE 0 END/);
+  });
+
+  it('refuses at the count cap and at the byte cap, and says which', async () => {
+    const count = await build({ ARTIFACTS_MAX_PER_ORG: '3' }, fakeWorld({ artifactUsage: { n: 3, total: 0 } })).svc.assertArtifactAllowed(TENANT, 10).catch((e) => e);
+    expect(count.refusal.message).toMatch(/shared files/);
+    const bytes = await build({ ARTIFACTS_MAX_BYTES_PER_ORG: '1000' }, fakeWorld({ artifactUsage: { n: 1, total: 995 } })).svc.assertArtifactAllowed(TENANT, 10).catch((e) => e);
+    expect(bytes.refusal.message).toMatch(/bytes of shared files/);
+    await expect(build({ ARTIFACTS_MAX_BYTES_PER_ORG: '1000' }, fakeWorld({ artifactUsage: { n: 1, total: 990 } })).svc.assertArtifactAllowed(TENANT, 10)).resolves.toBeUndefined();
+  });
+
+  it('when the check itself fails the upload is allowed and the failure is logged, not thrown', async () => {
+    await expect(build({}, fakeWorld({ artifactUsage: new Error('db') })).svc.assertArtifactAllowed(TENANT, 10)).resolves.toBeUndefined();
   });
 });
 
@@ -157,9 +262,15 @@ describe('count caps', () => {
     expect(() => svc.assertOrgCreationAllowed(2)).toThrow(AiGuardrailException);
   });
 
-  it('assertIncidentAllowed refuses at the daily cap', async () => {
-    const { svc } = build({ AI_INCIDENTS_PER_ORG_PER_DAY: '0' });
-    await expect(svc.assertIncidentAllowed(TENANT)).rejects.toBeInstanceOf(AiGuardrailException);
+  it('assertIncidentAllowed counts only MANUAL declarations: its own window, never the incidents table (finding 2)', async () => {
+    // The fake incidents table THROWS if it is read, so reading it (the old behavior, which let an alert
+    // storm refuse a responder declaring an incident by hand) fails this test.
+    const open = build({}, fakeWorld());
+    await expect(open.svc.assertIncidentAllowed(TENANT)).resolves.toBeUndefined();
+    expect(open.spent).toEqual([`incident-declared:${TENANT}`]);
+    const full = build({}, fakeWorld(), () => false);
+    await expect(full.svc.assertIncidentAllowed(TENANT, 'actor-1')).rejects.toBeInstanceOf(AiGuardrailException);
+    expect(full.world.audits[0]).toMatchObject({ action: 'organization.incident_declared.refused', outcome: 'denied' });
   });
 
   it('checkWidgetBuild returns a refusal when the window is full and null when it admits', async () => {

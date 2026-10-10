@@ -305,6 +305,29 @@ describe('DiagnosisService run start (T040/T047/T048, engine mocked)', () => {
     expect(opts.orgInstructions).toBe('Prefer the payments service.');
   });
 
+  it('a run the budget stopped is recorded as gave up with the guardrail code, never as concluded, and its ledger row is not marked failed (finding 10)', async () => {
+    const { svc, events } = makeRun([{ seq: 0, type: 'incident.triggered', payload: { title: 'x' } }]);
+    const reservation = { id: 'row-1', kind: 'diagnosis', settle: jest.fn(async () => undefined), markFailed: jest.fn(async () => undefined) };
+    (svc as unknown as { guardrails: unknown }).guardrails = { reserve: jest.fn(async () => reservation), buildBudget: jest.fn(() => ({})) };
+    const message = 'Stopped: this run reached its limit of 40 model calls.';
+    mockRunInvestigation.mockRejectedValueOnce(Object.assign(new Error(message), { name: 'AgentBudgetStoppedError', stopped: { code: 'max_model_calls', message } }));
+    await svc.executeRun('org', 'inc-1', 'user-1');
+    expect(events.find((e) => e.type === 'agent.run.gaveup')?.payload).toEqual({ error: message, guardrail: 'max_model_calls' });
+    expect(events.some((e) => e.type === 'agent.run.concluded')).toBe(false);
+    expect(reservation.markFailed).not.toHaveBeenCalled();
+    expect(svc.logger.error).not.toHaveBeenCalled(); // a limit working as designed is not an error
+  });
+
+  it('an ordinary failure still marks the ledger row failed (the stop handling is not a blanket swallow)', async () => {
+    const { svc, events } = makeRun([{ seq: 0, type: 'incident.triggered', payload: { title: 'x' } }]);
+    const reservation = { id: 'row-1', kind: 'diagnosis', settle: jest.fn(async () => undefined), markFailed: jest.fn(async () => undefined) };
+    (svc as unknown as { guardrails: unknown }).guardrails = { reserve: jest.fn(async () => reservation), buildBudget: jest.fn(() => ({})) };
+    mockRunInvestigation.mockRejectedValueOnce(new Error('bedrock exploded'));
+    await svc.executeRun('org', 'inc-1', 'user-1');
+    expect(reservation.markFailed).toHaveBeenCalledTimes(1);
+    expect(events.find((e) => e.type === 'agent.run.gaveup')?.payload).toEqual({ error: 'bedrock exploded' });
+  });
+
   it('consumes an un-consumed steer.recorded when the starter passed no focus', async () => {
     const { svc, events } = makeRun([
       { seq: 0, type: 'incident.triggered' },

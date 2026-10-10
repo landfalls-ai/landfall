@@ -3,12 +3,15 @@ import { createHash } from 'node:crypto';
 import { EmailVerificationService } from './email-verification.service';
 
 function build(opts: { verified?: boolean; admit?: boolean } = {}) {
-  const tokens: Array<{ id: string; tokenHash: string; userId: string; expiresAt: Date; consumedAt: Date | null }> = [];
+  const tokens: Array<{ id: string; tokenHash: string; userId: string; email: string; expiresAt: Date; consumedAt: Date | null }> = [];
   const users = new Map([['u1', { email: 'a@b.co', emailVerified: opts.verified ?? false }]]);
   const sent: Array<{ to: string; email: { text: string } }> = [];
   const prisma = {
     emailVerificationToken: {
-      create: async ({ data }: { data: { userId: string; tokenHash: string; expiresAt: Date } }) => void tokens.push({ id: `t${tokens.length}`, consumedAt: null, ...data }),
+      updateMany: async ({ where, data }: { where: { userId: string; consumedAt: null }; data: { consumedAt: Date } }) => {
+        for (const t of tokens) if (t.userId === where.userId && t.consumedAt === null) t.consumedAt = data.consumedAt;
+      },
+      create: async ({ data }: { data: { userId: string; email: string; tokenHash: string; expiresAt: Date } }) => void tokens.push({ id: `t${tokens.length}`, consumedAt: null, ...data }),
       findUnique: async ({ where }: { where: { tokenHash: string } }) => tokens.find((t) => t.tokenHash === where.tokenHash) ?? null,
       update: async ({ where, data }: { where: { id: string }; data: { consumedAt: Date } }) => Object.assign(tokens.find((t) => t.id === where.id)!, data),
     },
@@ -57,6 +60,30 @@ describe('EmailVerificationService', () => {
     const { svc } = build();
     (svc as unknown as { prisma: unknown }).prisma = { emailVerificationToken: { create: async () => { throw new Error('db'); } } };
     await expect(svc.send('u1', 'a@b.co')).resolves.toBeUndefined();
+  });
+
+  it('issuing a new link retires the older ones: only the newest works (finding 9)', async () => {
+    const { svc, sent } = build();
+    await svc.send('u1', 'a@b.co');
+    await svc.send('u1', 'a@b.co');
+    const [first, second] = sent.map((m) => tokenFromMail(m.email.text));
+    await expect(svc.verify(first)).rejects.toBeInstanceOf(GoneException);
+    await expect(svc.verify(second)).resolves.toEqual({ verified: true });
+  });
+
+  it('refuses a link whose address is no longer the account address, and leaves the account unverified (finding 9)', async () => {
+    const { svc, users, sent } = build();
+    await svc.send('u1', 'a@b.co');
+    users.get('u1')!.email = 'new@b.co'; // the address changed after the link was sent
+    await expect(svc.verify(tokenFromMail(sent[0].email.text))).rejects.toBeInstanceOf(GoneException);
+    expect(users.get('u1')!.emailVerified).toBe(false);
+  });
+
+  it('compares the address without regard to case', async () => {
+    const { svc, users, sent } = build();
+    await svc.send('u1', 'A@B.co');
+    users.get('u1')!.email = 'a@b.co';
+    await expect(svc.verify(tokenFromMail(sent[0].email.text))).resolves.toEqual({ verified: true });
   });
 
   it('resend sends for an unverified user, does nothing for a verified one, and is limited to a few an hour', async () => {

@@ -65,6 +65,23 @@ export class SharedRateWindow {
    * mode for this product than one instance briefly reverting to its own local judgment,
    * matching the existing SLO cache's identical tradeoff.
    */
+  /**
+   * Whether `tryAcquire(scope, max, windowMs)` would admit right now, WITHOUT taking a slot. For a caller
+   * that must check several windows and spend none of them unless all admit (registration limits). Not
+   * atomic with a later `tryAcquire`: under a race both windows may briefly admit one extra caller, which
+   * is acceptable for an abuse limit. Fail-open exactly like `tryAcquire`.
+   */
+  async wouldAdmit(scope: string, max: number, windowMs: number = DEFAULT_WINDOW_MS): Promise<boolean> {
+    if (!this.client) return true;
+    try {
+      await this.client.zremrangebyscore(key(scope), '-inf', Date.now() - windowMs);
+      return (await this.client.zcard(key(scope))) < max;
+    } catch (e) {
+      this.logger.warn(`rate window unavailable for ${scope}, admitting: ${errorMessage(e)}`);
+      return true;
+    }
+  }
+
   async tryAcquire(scope: string, max: number, windowMs: number = DEFAULT_WINDOW_MS): Promise<boolean> {
     if (!this.client) {
       if (!this.warnedNoClient) {

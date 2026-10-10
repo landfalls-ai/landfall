@@ -62,9 +62,11 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
     // own "could not embed this" (the caller falls back to lexical matching and leaves the entry's
     // embedding NULL for the backfill), so a cap never fails a memory write or a lookup. A call with
     // no organization (a backfill script) is not metered here; the Bedrock alarms are what watch it.
+    // `reserveEmbedding`, not `reserve` (finding 6): this runs on the retrieval hot path, so it uses the
+    // cheap path (a cached gate and a Redis daily window, one ledger insert when the call ends).
     const reservation =
       opts?.tenantId && this.guardrails
-        ? await this.guardrails.tryReserve({ tenantId: opts.tenantId, kind: 'embedding', modelId: this.config.bedrockEmbeddingModelId })
+        ? await this.guardrails.reserveEmbedding(opts.tenantId, this.config.bedrockEmbeddingModelId)
         : undefined;
     if (reservation === null) return null;
     try {
@@ -78,7 +80,7 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
       );
       const parsed = JSON.parse(new TextDecoder().decode(res.body)) as { embedding?: number[]; inputTextTokenCount?: number };
       // Titan reports the tokens it read; if a response ever omits it, about four characters a token.
-      await reservation?.settle({
+      void reservation?.settle({
         inputTokens: typeof parsed.inputTextTokenCount === 'number' ? parsed.inputTextTokenCount : estimateTokens(text),
         outputTokens: 0,
         modelCalls: 1,
@@ -88,7 +90,7 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
     } catch (e) {
       // FR-007: never throw — the caller's own contract is "null means
       // degrade gracefully", exactly like a timeout.
-      await reservation?.markFailed();
+      void reservation?.markFailed();
       this.logger.warn(`Bedrock embed failed, degrading to no embedding: ${errorMessage(e)}`);
       return null;
     }

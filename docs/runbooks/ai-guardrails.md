@@ -29,11 +29,16 @@ use and adjust.
 | Shared files per organization, count and bytes | `ARTIFACTS_MAX_PER_ORG`, `ARTIFACTS_MAX_BYTES_PER_ORG` | 200, 500 MiB |
 | Organizations one person may own | `ORGS_MAX_PER_USER` | 2 |
 | Model calls, tool calls and input tokens of one agent run | `AI_AGENT_MAX_MODEL_CALLS`, `AI_AGENT_MAX_TOOL_CALLS`, `AI_AGENT_MAX_INPUT_TOKENS` | 40, 60, 120000 |
-| Bedrock requests a minute, all organizations together, and per organization (0 turns a window off) | `AI_BEDROCK_RPM_BUDGET`, `AI_BEDROCK_ORG_RPM_MAX` | 8, 4 |
+| Bedrock requests a minute, all organizations together, and per organization | `AI_BEDROCK_RPM_BUDGET`, `AI_BEDROCK_ORG_RPM_MAX` | 8, 4 |
 | Registrations per IP per day, and per email per hour | `SIGNUP_MAX_PER_IP_PER_DAY`, `SIGNUP_MAX_PER_EMAIL_PER_HOUR` | 20, 5 |
 
-A value the app cannot read (a typo, a negative number) falls back to the default and is named in a warning
+A value the app cannot read (a typo, a negative number, or a zero cap) falls back to the default and is named in a warning
 at startup, so a mistake never stops the app from booting and is never silently unlimited.
+
+A cap of 0 is not accepted for any limit: it is ambiguous (off, or block everything). To stop AI use set
+`AI_ENABLED` to `false` or switch one organization off (below). The only settings where 0 is valid are the
+two durations, `AI_DIAGNOSIS_COOLDOWN_SECONDS` (no cooldown) and `AI_BEDROCK_RPM_MAX_WAIT_MS` (do not wait
+for a free slot). Terraform rejects a zero cap at plan time.
 
 A refusal says what was refused and why. A person calling the API gets 429 (a limit), 403 (an unverified
 email, or an organization whose AI is off) or 503 (AI off for everyone), with a `code` and a `message`. A
