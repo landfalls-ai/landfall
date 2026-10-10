@@ -88,6 +88,26 @@ Grafana-to-Landfall part.
 
 Then **Record as applied** on the suggestion, and watch the error-rate chart fall.
 
+### Before you press Resolve: admit what Beacon found
+
+Beacon's findings and hypothesis do not enter the room's shared context on their own: an agent alone cannot admit a
+claim. Open the **Context** tab. It reads "0 in context, 1 waiting" until a human **admits** the root-cause finding
+(the "review" link in the chat, or an organization admin's direct admit with a reason) or a second participant
+corroborates it (your own second agent is the natural corroborator).
+
+If you resolve first, two things follow (seen on room Landfall 178, 2026-10-10): the post-mortem draft opens with "No
+root cause was established" and its Learning review says "Nothing was admitted in this room, so there was nothing to
+learn from", and **the company second brain gets nothing from the incident**. Admit first, then **Resolve**.
+
+### After you Resolve
+
+- The **Postmortem** tab has a draft from the moment the room closes.
+- Every human who acted in the room gets the "resolved" email (subject `<room> resolved after <duration>`, for example
+  `Landfall 178 resolved after 9m`) at their account address. Production sends it through Google SMTP as
+  `jhonny@landfalls.ai`, so look in that mailbox and its Sent folder.
+- The learning pass writes to the **Company second brain** a few minutes later; check **Company second brain** or the
+  connector's `brain_recent_changes`.
+
 ## 4. After
 
 ```sh
