@@ -83,7 +83,14 @@ webhook (`alertname=LabCheckoutErrorRateHigh`, `service=checkout-api`, `severity
    and a targeted apply in `envs/dev` (routes, security group, observability config). Targeted, never the full
    apply (see CLAUDE.md on `app_source_revision`).
 2. Push `landfall-lab-shop:0.2.0` to ECR Public; `lab.sh up` then `lab.sh shop` and `lab.sh observe`.
-3. In Landfall: connections for Loki, Prometheus and Grafana on the observability instance with
-   `allowPlainHttpPrivate`, attached to the lab room's scope so Beacon can query them. Existing Loki and
-   Prometheus connections in the organization fail every read; find out why first.
-4. Live check: break, wait for the room to open, resolve it, break again and confirm a second room opens.
+3. In Landfall: point the organization's `default` Loki, Prometheus and Grafana connections at the
+   observability instance (they still say `http://loki:3100`, `http://prometheus:9090`, `http://grafana:3000`,
+   the compose names from when the stack lived on the app instance, which is why every read fails) with
+   `allowPlainHttpPrivate`, and set `INTEGRATIONS_PRIVATE_HTTP_ORG_IDS` / `_CIDRS` on core-api (added to
+   `envs/dev/main.tf`: this organization, `10.0.1.60/32`), rolled out by the targeted-SSM recipe, because the
+   opt-in is refused until the deployment lists both. Grafana's connection also needs a new service-account
+   token: the instance's Grafana database is not the one the old token came from.
+4. A room opened by an alert has no scope, so Beacon reads the organization's whole catalog (including the
+   production AWS account's CloudTrail, which shows the lab's own plumbing). `lab.sh alert` scoped its room
+   by hand. Decide whether an alert's labels should scope the room, or the demo scopes it right after it opens.
+5. Live check: break, wait for the room to open, resolve it, break again and confirm a second room opens.

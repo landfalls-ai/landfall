@@ -332,6 +332,13 @@ module "secrets" {
     # login, because WEB_BASE_URL alone can only express one allowed web origin.
     # Additive, never a replacement for it.
     ADDITIONAL_CORS_ORIGINS = "https://dev.landfalls.ai"
+    # 20261010-lab-observability: Beacon reads Loki and Prometheus on the observability instance, plain
+    # http on a private address. A connection's own opt-in (allowPlainHttpPrivate) only counts when the
+    # deployment lists the organization AND the range (libs/integrations/src/plain-http-private.ts), and
+    # neither was ever listed, so every read of the self-monitoring stack failed. One organization, one
+    # address: the observability instance (local.observability_private_ip), nothing wider.
+    INTEGRATIONS_PRIVATE_HTTP_ORG_IDS = "9eabeb50-d7b7-47bc-881e-c1b4d463865b"
+    INTEGRATIONS_PRIVATE_HTTP_CIDRS   = "${local.observability_private_ip}/32"
     # Backfilled 2026-08-21 — see variables.tf's own comment on these four.
     GITHUB_APP_ID             = var.github_app_id
     GITHUB_APP_PRIVATE_KEY    = var.github_app_private_key
