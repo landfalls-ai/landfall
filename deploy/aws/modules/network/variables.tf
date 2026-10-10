@@ -81,3 +81,19 @@ variable "enable_observability_instance" {
   type        = bool
   default     = false
 }
+
+# ---- 20261010-lab-observability: the demo lab's pairing with the observability instance ----
+# Both empty by default, which renders no route and no rule: an environment without a peered lab
+# has no diff at all. The lab's collector pushes its CloudWatch and CloudTrail telemetry to Loki
+# (3100) and Prometheus (9090) on the observability instance over the peering.
+variable "lab_peering_connection_id" {
+  description = "The VPC peering connection to the demo lab (created by envs/demo-lab). Empty = not peered."
+  type        = string
+  default     = ""
+}
+
+variable "lab_subnet_cidr" {
+  description = "The demo lab's public subnet. The only place the observability instance accepts the lab's pushes from."
+  type        = string
+  default     = ""
+}

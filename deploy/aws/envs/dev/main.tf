@@ -52,6 +52,21 @@ module "network" {
   # database SG, not an app-instance-attached group. Unconditionally true here:
   # inert while deploy_keycloak_instance is false.
   keycloak_uses_managed_db = true
+
+  # 20261010-lab-observability: the demo lab's telemetry arrives over a VPC peering that
+  # envs/demo-lab creates. Off until that peering exists (apply the lab first, then set
+  # enable_lab_peering = true here), and a pure no-op while it is off.
+  lab_peering_connection_id = var.enable_lab_peering ? data.aws_vpc_peering_connection.lab[0].id : ""
+  lab_subnet_cidr           = var.enable_lab_peering ? local.lab_subnet_cidr : ""
+}
+
+# ---- 20261010-lab-observability: the peering to the demo lab, looked up by name ----
+# The connection belongs to envs/demo-lab's state (it is created, and accepted, there); this env
+# only reads it, so neither state owns the other's resources.
+data "aws_vpc_peering_connection" "lab" {
+  count  = var.enable_lab_peering ? 1 : 0
+  status = "active"
+  tags   = { Name = "landfall-demo-lab-to-landfall-dev" }
 }
 
 # ---- Feature 044: Keycloak for LANDFALL STAFF ONLY ----
@@ -77,6 +92,8 @@ locals {
   # 20260825 US7: fixed on purpose (the keycloak cycle-breaking pattern) — the app instance
   # names this address (OTLP endpoint, promtail's Loki push) without a module dependency.
   observability_private_ip = "10.0.1.60"
+  # The demo lab's public subnet (modules/demo_lab): the one place its telemetry pushes come from.
+  lab_subnet_cidr = "10.77.1.0/24"
 
   # MUST include the /auth path. Keycloak 26 treats a full-URL KC_HOSTNAME as authoritative and
   # derives the issuer from it, OVERRIDING the KC_HTTP_RELATIVE_PATH=/auth baked into the image.
@@ -315,6 +332,13 @@ module "secrets" {
     # login, because WEB_BASE_URL alone can only express one allowed web origin.
     # Additive, never a replacement for it.
     ADDITIONAL_CORS_ORIGINS = "https://dev.landfalls.ai"
+    # 20261010-lab-observability: Beacon reads Loki and Prometheus on the observability instance, plain
+    # http on a private address. A connection's own opt-in (allowPlainHttpPrivate) only counts when the
+    # deployment lists the organization AND the range (libs/integrations/src/plain-http-private.ts), and
+    # neither was ever listed, so every read of the self-monitoring stack failed. One organization, one
+    # address: the observability instance (local.observability_private_ip), nothing wider.
+    INTEGRATIONS_PRIVATE_HTTP_ORG_IDS = "9eabeb50-d7b7-47bc-881e-c1b4d463865b"
+    INTEGRATIONS_PRIVATE_HTTP_CIDRS   = "${local.observability_private_ip}/32"
     # Backfilled 2026-08-21 — see variables.tf's own comment on these four.
     GITHUB_APP_ID             = var.github_app_id
     GITHUB_APP_PRIVATE_KEY    = var.github_app_private_key

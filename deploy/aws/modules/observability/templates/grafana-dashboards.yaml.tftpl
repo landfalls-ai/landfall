@@ -1,0 +1,10 @@
+# Dashboard provisioning (20261010-lab-observability): the demo lab's CloudWatch / CloudTrail
+# dashboard, read from demos/lab/box/observability/grafana/dashboards so the lab's local rehearsal
+# and this instance show the same thing.
+apiVersion: 1
+providers:
+  - name: lab
+    folder: Lab
+    type: file
+    options:
+      path: /etc/grafana/dashboards

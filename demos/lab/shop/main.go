@@ -9,7 +9,8 @@
 //
 // Configuration is environment only: DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, TOTAL_COLUMN
 // (the orders column checkout writes the amount to, total_cents by default), CATALOG_URL,
-// CHECKOUT_URL, RATE (loadgen requests per second).
+// CHECKOUT_URL, RATE (loadgen requests per second). When AWS_ENDPOINT_URL is set (cloudwatch.go) the
+// logs and the load generator's counts also go to CloudWatch in MiniStack.
 package main
 
 import (
@@ -45,6 +46,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: shop checkout|catalog|loadgen")
 		os.Exit(2)
 	}
+	setupCloudWatchLogs(os.Args[1])
 	switch os.Args[1] {
 	case "checkout":
 		checkout()
@@ -236,12 +238,16 @@ func loadgen() {
 	customers := []string{"c-1001", "c-1002", "c-1003", "c-1004", "c-1005", "c-1006"}
 	client := &http.Client{Timeout: 4 * time.Second}
 	var ok, failed atomic.Int64
+	cw := cloudwatchMetricsClient()
 	go func() {
 		for range time.Tick(10 * time.Second) {
 			o, f := ok.Swap(0), failed.Swap(0)
 			rate := 0.0
 			if o+f > 0 {
 				rate = float64(f) / float64(o+f) * 100
+			}
+			if cw != nil {
+				publishCheckout(cw, o, f, rate)
 			}
 			if f > 0 {
 				log.Warn("checkout summary", "ok", o, "failed", f, "errorRatePct", int(rate))

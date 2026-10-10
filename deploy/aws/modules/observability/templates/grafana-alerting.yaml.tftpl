@@ -110,3 +110,59 @@ groups:
           severity: critical
         annotations:
           summary: 'core-api log pattern rate exceeded threshold over 5 minutes (via Grafana Unified Alerting)'
+
+  # 20261010-lab-observability: the demo lab's checkout error rate, read from the CloudWatch
+  # metric the shop publishes into MiniStack (collector -> Prometheus over the VPC peering). Its
+  # alerts take the same root policy as the rest (Grafana -> Alertmanager -> Landfall), so a
+  # firing rule opens a room in the organization. NoData and errors are OK on purpose: a stopped
+  # lab sends nothing, and that must never open a room. The title must not collide with any rule
+  # above (Alertmanager groups on alertname).
+  - orgId: 1
+    name: demo-lab
+    folder: Lab
+    interval: 1m
+    rules:
+      - uid: lab-checkout-error-rate-high
+        title: LabCheckoutErrorRateHigh
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: landfall-prometheus
+            model:
+              editorMode: code
+              expr: 'max(aws_lab_shop_checkout_error_rate_maximum{service_namespace="lab"})'
+              instant: false
+              range: true
+              intervalMs: 15000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [20]
+              refId: C
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        labels:
+          service: checkout-api
+          severity: warning
+          stack: demo-lab
+        annotations:
+          summary: 'checkout-api: order error rate above 20% for 1 minute (CloudWatch Lab/Shop, via Grafana)'
+          description: 'More than one checkout in five is failing. Source: CloudWatch metric CheckoutErrorRate in the demo lab, read through the OpenTelemetry pipeline.'
