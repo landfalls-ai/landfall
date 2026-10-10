@@ -286,11 +286,30 @@ locals {
 
 # ---- Secrets ----
 
+# ---- AI spend guardrails (specs/20261010-cost-guardrails) ----
+# Every limit becomes an SSM parameter (merged into module.secrets below), plus CloudWatch alarms on
+# the Bedrock models. Nothing here changes behaviour until the core-api image that reads the
+# parameters is deployed. Roll it out with the targeted redeploy_compose apply described in
+# docs/runbooks/ai-guardrails.md, never an untargeted apply (CLAUDE.md, "AWS dev/prod Terraform
+# applies").
+module "ai_guardrails" {
+  source      = "../../modules/ai_guardrails"
+  environment = "dev"
+  alert_email = var.ai_spend_alert_email
+
+  ai_enabled                      = var.ai_enabled
+  ai_require_verified_email_since = var.ai_require_verified_email_since
+  limits                          = var.ai_limits
+  signup_blocked_email_domains    = var.signup_blocked_email_domains
+  turnstile_secret_key            = var.turnstile_secret_key
+  ai_price_table_json             = var.ai_price_table_json
+}
+
 module "secrets" {
   source      = "../../modules/secrets"
   environment = "dev"
 
-  secrets = {
+  secrets = merge({
     AUTH_SESSION_SECRET   = var.auth_session_secret
     SMTP_HOST             = var.smtp_host
     SMTP_PORT             = var.smtp_port
@@ -471,7 +490,12 @@ module "secrets" {
     # MCP_TOKEN_SECRET above — see `generated_values` below.
     DEV_SERVICE_LOGIN_ENABLED        = "true"
     DEV_SERVICE_LOGIN_ALLOWED_EMAILS = var.dev_service_login_allowed_emails
-  }
+    },
+    # specs/20261010-cost-guardrails: every AI spend limit and the kill switch, as one map from
+    # modules/ai_guardrails. Merged here, not into generated_values, because an unset limit is an
+    # empty string and only THIS map drops empty values (SSM refuses an empty parameter).
+    module.ai_guardrails.ssm_values,
+  )
 
   generated_values = {
     DATABASE_URL = local.database_url

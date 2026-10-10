@@ -24,3 +24,15 @@ variable "selfmon_endpoint_url" {
   type        = string
   default     = ""
 }
+
+variable "monthly_limit_usd" {
+  description = "specs/20261010-cost-guardrails: limit of the recurring monthly budget (notify only). A placeholder until a monthly spend baseline exists; 0 removes the budget."
+  type        = number
+  default     = 100
+}
+
+variable "anomaly_threshold_usd" {
+  description = "specs/20261010-cost-guardrails: Cost Anomaly Detection emails a daily summary of anomalies with at least this total impact, in USD."
+  type        = number
+  default     = 20
+}

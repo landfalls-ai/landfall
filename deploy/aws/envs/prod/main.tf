@@ -61,11 +61,25 @@ locals {
 
 # ---- Secrets ----
 
+# ---- AI spend guardrails (specs/20261010-cost-guardrails): see envs/dev for the full note ----
+module "ai_guardrails" {
+  source      = "../../modules/ai_guardrails"
+  environment = "prod"
+  alert_email = var.ai_spend_alert_email
+
+  ai_enabled                      = var.ai_enabled
+  ai_require_verified_email_since = var.ai_require_verified_email_since
+  limits                          = var.ai_limits
+  signup_blocked_email_domains    = var.signup_blocked_email_domains
+  turnstile_secret_key            = var.turnstile_secret_key
+  ai_price_table_json             = var.ai_price_table_json
+}
+
 module "secrets" {
   source      = "../../modules/secrets"
   environment = "prod"
 
-  secrets = {
+  secrets = merge({
     AUTH_SESSION_SECRET    = var.auth_session_secret
     SMTP_HOST              = var.smtp_host
     SMTP_PORT              = var.smtp_port
@@ -96,7 +110,10 @@ module "secrets" {
     SELFMON_SNS_TOPIC_ARN = data.terraform_remote_state.shared.outputs.sns_topic_arn
     SELFMON_ORG_SLUG      = var.selfmon_org_slug
     SELFMON_AWS_REGION    = var.aws_region
-  }
+    },
+    # specs/20261010-cost-guardrails: every AI spend limit and the kill switch (see envs/dev).
+    module.ai_guardrails.ssm_values,
+  )
 
   generated_values = {
     DATABASE_URL         = module.database.database_url
@@ -179,7 +196,7 @@ module "app_instance" {
   expose_postgres_port     = false
   extra_security_group_ids = module.network.app_extra_security_group_ids
   aws_region               = var.aws_region
-  log_group_prefix         = module.logging.log_group_prefix  # feature 039
+  log_group_prefix         = module.logging.log_group_prefix # feature 039
   # 20260825-service-extraction-roadmap US7: prod has NO observability instance yet
   # (this environment has never been applied — deploy/DEPLOY.md). These point at the
   # address a future module "observability" instantiation would pin (mirror dev's
@@ -188,7 +205,7 @@ module "app_instance" {
   # every exporter here (OTEL_*_EXPORTER are 'none' on AWS anyway).
   otel_collector_endpoint = "http://10.0.1.60:4318"
   loki_push_url           = "http://10.0.1.60:3100"
-  logs_write_policy_json   = module.logging.write_policy_json # feature 039
+  logs_write_policy_json  = module.logging.write_policy_json # feature 039
 }
 
 # ---- Static sites: web AND marketing (prod has the landing page — FR-004) ----
@@ -229,4 +246,12 @@ module "budget_action" {
   ec2_instance_id = module.app_instance.instance_id
   rds_instance_id = module.database.instance_id
   manage_rds      = true
+
+  # specs/20261010-cost-guardrails. envs/dev already says MANUAL (feature 092, FR-016) and its
+  # comment is the full reasoning; this block did not, so it fell back to the module default of
+  # AUTOMATIC. That default is right for an environment nobody depends on and wrong for one that
+  # serves customers: crossing the shared ceiling would stop the instance AND the database with
+  # no human involved. prod is written but unapplied today, so this changes nothing live; it
+  # makes sure applying prod can never create that mechanism.
+  approval_model = "MANUAL"
 }
