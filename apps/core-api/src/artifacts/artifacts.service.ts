@@ -15,6 +15,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   PayloadTooLargeException,
   ServiceUnavailableException,
   UnprocessableEntityException,
@@ -45,6 +46,8 @@ import {
 } from '@landfall/edge-consolidation';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
+// specs/20261010-cost-guardrails: the per-organization cap on shared files (count and bytes).
+import { AiGuardrailsService } from '../ai-guardrails/ai-guardrails.service';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ObjectStore } from '../object-store/object-store.port';
 
@@ -116,6 +119,9 @@ export class ArtifactsService {
     private readonly objectStore: ObjectStore,
     private readonly config: AppConfigService,
     @Inject(REDIS_CLIENT) private readonly redisClient: Redis | null,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the service without it;
+    // `ai-guardrails-wiring.spec.ts` proves it resolves in the real module graphs.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   /**
@@ -194,6 +200,9 @@ export class ArtifactsService {
     }
 
     const tenantId = await this.resolveTenantId(slug);
+    // specs/20261010-cost-guardrails: the organization's total count and bytes of shared files, checked
+    // before any object is written. Runs for the direct-upload finalize too, which shares this code.
+    await this.guardrails?.assertArtifactAllowed(tenantId, size, humanActorId);
     const sha256 = contentAddress(bytes);
     const ext = extForContentType(contentType);
     const storageKey = objectKey(tenantId, incidentId, sha256, ext);
@@ -294,6 +303,9 @@ export class ArtifactsService {
     // incident the caller cannot read.
     await this.timeline(slug, incidentId);
     const tenantId = await this.resolveTenantId(slug);
+    // specs/20261010-cost-guardrails: refuse before a presigned URL is handed out, or the bytes would be
+    // uploaded to the bucket first and only refused when the upload is finalized.
+    await this.guardrails?.assertArtifactAllowed(tenantId, sizeBytes);
 
     const grantId = randomUUID();
     const uploadKey = pendingUploadKey(tenantId, incidentId, grantId);

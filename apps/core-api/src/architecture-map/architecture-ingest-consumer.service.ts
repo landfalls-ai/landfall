@@ -9,8 +9,12 @@
 // all, so module exclusivity alone is the enforcement boundary (unlike
 // `DiagnosisConsumerService`, which is dual-purpose enough to warrant a
 // second, redundant role check — not needed here).
-import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+// specs/20261010-cost-guardrails: the guard asked before the vision/text extraction call.
+import { AiGuardrailsService, type Reservation } from '../ai-guardrails/ai-guardrails.service';
+import { AiGuardrailException } from '../ai-guardrails/ai-guardrail.exception';
+import { isAgentBudgetStopped } from '../ai-guardrails/agent-budget-stopped';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { ObjectStore } from '../object-store/object-store.port';
 import { loadDiagnosisEngine } from '../diagnosis/esm-loader';
@@ -42,6 +46,9 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
     private readonly objectStore: ObjectStore,
     private readonly store: PostgresArchitectureMapStore,
     private readonly config: AppConfigService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the consumer without it;
+    // `ai-guardrails-wiring.spec.ts` proves it resolves in the worker's real module graph.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -99,6 +106,21 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
 
     const engine = await loadDiagnosisEngine();
     const modelConfig = resolveModelProviderConfig(this.config);
+
+    // specs/20261010-cost-guardrails: ask the guard before the (vision) call. A refusal is a permanent
+    // answer for this delivery, like a residual secret below: mark the source failed with the reason
+    // and return, so the job is acked and not redelivered. The person who uploaded it sees why in the
+    // document's status, and can upload again when the limit has freed up.
+    let reservation: Reservation | undefined;
+    try {
+      reservation = await this.guardrails?.reserve({ tenantId, kind: 'architecture_ingest', modelId: modelConfig.modelId });
+    } catch (e) {
+      if (e instanceof AiGuardrailException) {
+        await this.store.markFailed(tenantId, source.id, `not read: ${e.refusal.message}`);
+        return;
+      }
+      throw e;
+    }
     const model = engine.buildModel(modelConfig);
 
     let extraction: { elements: Array<{ elementType: string; elementKey: string; title: string; summary: string; externalKind?: string }>; relationships: Array<{ fromElementKey: string; toElementKey: string }> };
@@ -107,8 +129,19 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
         text: rawText,
         imageBytes: isImage || source.contentType === 'application/pdf' ? new Uint8Array(stored.bytes) : undefined,
         imageFormat: isImage ? (source.contentType ?? '').split('/')[1] : undefined,
+        // The call's ceiling, the fair share of the Bedrock quota, and the ledger settle when it ends.
+        ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
       });
     } catch (e) {
+      if (isAgentBudgetStopped(e)) {
+        // The budget cut the read short (finding 10): the document was NOT read, so it is marked failed
+        // with the reason rather than recorded as "no architecture content". The engine already settled
+        // the ledger row as `stopped`.
+        await this.store.markFailed(tenantId, source.id, `not read: ${e.stopped.message}`);
+        return;
+      }
+      // The engine's own `finally` settled the row as ok or stopped; a failed call overrides that.
+      await reservation?.markFailed();
       await this.store.markFailed(tenantId, source.id, `extraction failed: ${errorMessage(e)}`);
       return;
     }

@@ -31,6 +31,15 @@ module "budget" {
   # forgeries, before this is flipped.
   enable_self_monitoring = var.enable_self_monitoring
   selfmon_endpoint_url   = var.selfmon_endpoint_url
+
+  # specs/20261010-cost-guardrails: a recurring monthly budget (notify only) and a Cost Anomaly
+  # Detection monitor, both added beside the unchanged one-time credit ceiling. See
+  # modules/budget/spend-guards.tf.
+  monthly_limit_usd     = var.monthly_limit_usd
+  anomaly_threshold_usd = var.anomaly_threshold_usd
+  # Safe by default: neither of these creates a monitor, so apply cannot hit AWS's one SERVICE monitor limit.
+  existing_anomaly_monitor_arn = var.existing_anomaly_monitor_arn
+  create_anomaly_monitor       = var.create_anomaly_monitor
 }
 
 module "audit" {

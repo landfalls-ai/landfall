@@ -6,6 +6,9 @@ import { MailerService } from '../onboarding/mailer.service';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { RoomContextController } from './room-context.controller';
 import { RoomContextService } from './room-context.service';
+// specs/20261010-cost-guardrails: the per-organization cap on incidents declared by hand. The guard
+// module imports only the observability audit module, so this edge cannot close a cycle.
+import { AiGuardrailsModule } from '../ai-guardrails/ai-guardrails.module';
 
 /**
  * Incident event backbone module (US7). Provides create / append-event /
@@ -14,6 +17,7 @@ import { RoomContextService } from './room-context.service';
  * (OutboxService) and AuthModule (OpenFgaService/PoliciesGuard).
  */
 @Module({
+  imports: [AiGuardrailsModule],
   // RoomContextController (feature 20260921-101054): the room-scope reads. Its
   // service reads the citation and integration-config tables directly through
   // the global PrismaService rather than importing OrgMemoryModule /

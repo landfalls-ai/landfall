@@ -57,6 +57,22 @@ export async function confirmPasswordReset(
 }
 
 /**
+ * specs/20261010-cost-guardrails: confirm an email address from the emailed link. No session needed: the
+ * link's token is the credential. Rejects with the server's message when the link is used or expired.
+ */
+export async function confirmEmailVerification(token: string): Promise<{ verified: true }> {
+  return fetchJson(`${API_BASE}/auth/verify-email`, { method: 'POST', body: { token } });
+}
+
+/**
+ * specs/20261010-cost-guardrails: ask for another confirmation link. Needs a signed-in session (the request
+ * carries it); the server limits this to a few an hour and answers 429 with a message a person can read.
+ */
+export async function resendEmailVerification(): Promise<void> {
+  await fetchVoid(`${API_BASE}/auth/verify-email/resend`, { method: 'POST' });
+}
+
+/**
  * feature 114: revoke the stored refresh chain server-side, so a stray copy
  * of the refresh token elsewhere (another tab, a second device) can't keep
  * silently refreshing after an explicit sign-out. Silent on an unknown/

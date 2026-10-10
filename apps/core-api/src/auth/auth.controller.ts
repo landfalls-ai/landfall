@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, Optional, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
   LoginSchema,
@@ -16,6 +16,7 @@ import { MeService } from '../onboarding/me.service';
 import { authenticationRefused } from '../onboarding/session-auth.guard';
 import { AuthService } from './auth.service';
 import { SwitchOrganizationService } from './switch-organization.service';
+import { SignupGuardService } from './signup-guard.service';
 
 /** Native email+password auth endpoints (feature 037, US1/US2). */
 @Controller('auth')
@@ -24,6 +25,8 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly switcher: SwitchOrganizationService,
     private readonly me: MeService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the controller without it.
+    @Optional() private readonly signupGuard?: SignupGuardService,
   ) {}
 
   /**
@@ -41,7 +44,11 @@ export class AuthController {
   async register(
     @Body(new ZodValidationPipe(RegisterSchema)) body: Register,
     @Body('campaign') campaign: unknown,
+    @Body('turnstileToken') turnstileToken: unknown,
+    @Req() req: { ip?: string },
   ): Promise<VerifyResult> {
+    // Before the argon2 hash, the first expensive step: disposable address, optional Turnstile, per-email and per-IP limits.
+    await this.signupGuard?.check({ email: body.email, ip: req.ip ?? 'unknown', turnstileToken });
     return this.auth.register(body.email, body.password, campaign);
   }
 

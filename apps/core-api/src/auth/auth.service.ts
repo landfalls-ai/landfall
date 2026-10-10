@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '@landfall/persistence';
 import type { Membership, User, VerifyResult } from '@landfall/contracts';
 import * as argon2 from 'argon2';
@@ -10,6 +10,7 @@ import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { allowsPassword } from '@landfall/auth';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { EmailVerificationService } from './email-verification.service';
 import { sanitizeCampaign, type CampaignCodes } from '@landfall/product-analytics';
 
 /**
@@ -37,6 +38,8 @@ export class AuthService {
     private readonly organizations: OrganizationsService,
     private readonly analytics: AnalyticsService,
     private readonly cliRefresh: CliRefreshService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the service without it.
+    @Optional() private readonly emailVerification?: EmailVerificationService,
   ) {}
 
   /**
@@ -106,6 +109,9 @@ export class AuthService {
     // the same ones `org.created` will carry.
     const accountCampaign: CampaignCodes = submittedCampaign ?? {};
     this.analytics.capture(user.id, 'signup.completed', { method: 'password', ...accountCampaign });
+
+    // specs/20261010-cost-guardrails: send the confirmation link. Best effort, it never fails a registration.
+    if (!user.emailVerified) void this.emailVerification?.send(user.id, user.email);
 
     return this.sessionResult(user.id, user.email, user.emailVerified);
   }

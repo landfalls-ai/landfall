@@ -54,7 +54,7 @@ export class PostgresArchitectureRelevance implements ArchitectureRelevancePort 
 
     let queryEmbedding: number[] | null = null;
     try {
-      queryEmbedding = await this.embeddingProvider.embed(topic);
+      queryEmbedding = await this.embeddingProvider.embed(topic, { tenantId });
     } catch (e) {
       this.logger.warn(`architecture relevance embed failed: ${errorMessage(e)}`);
     }

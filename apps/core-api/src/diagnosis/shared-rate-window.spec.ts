@@ -57,6 +57,38 @@ describe('SharedRateWindow (T009, generalized windowMs param, senior design revi
     expect(await window.tryAcquire('scope-a', 1)).toBe(true);
   });
 
+  describe('wouldAdmit (specs/20261010-cost-guardrails): look, never spend', () => {
+    function peekRedis(count: number | Error) {
+      return {
+        zremrangebyscore: jest.fn(async () => 0),
+        zcard: jest.fn(async () => {
+          if (count instanceof Error) throw count;
+          return count;
+        }),
+        eval: jest.fn(async () => 1),
+      } as unknown as Redis & { zcard: jest.Mock; eval: jest.Mock; zremrangebyscore: jest.Mock };
+    }
+
+    it('admits under the max and refuses at it, on the same key tryAcquire uses, and never takes a slot', async () => {
+      const under = peekRedis(2);
+      expect(await new SharedRateWindow(under).wouldAdmit('s', 3, 1_000)).toBe(true);
+      expect(under.zcard).toHaveBeenCalledWith('rate-window:s');
+      expect(under.eval).not.toHaveBeenCalled();
+      expect(await new SharedRateWindow(peekRedis(3)).wouldAdmit('s', 3, 1_000)).toBe(false);
+    });
+
+    it('prunes entries older than the window before it counts', async () => {
+      const c = peekRedis(0);
+      await new SharedRateWindow(c).wouldAdmit('s', 3, 5_000);
+      expect(c.zremrangebyscore).toHaveBeenCalledWith('rate-window:s', '-inf', expect.any(Number));
+    });
+
+    it('fails open like tryAcquire: no client, or a Redis error, admits', async () => {
+      expect(await new SharedRateWindow(null).wouldAdmit('s', 1)).toBe(true);
+      expect(await new SharedRateWindow(peekRedis(new Error('down'))).wouldAdmit('s', 1)).toBe(true);
+    });
+  });
+
   it('different scopes never share a budget: distinct keys per scope', async () => {
     const client = fakeRedis(async () => 1);
     const window = new SharedRateWindow(client);

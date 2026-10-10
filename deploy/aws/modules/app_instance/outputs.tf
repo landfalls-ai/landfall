@@ -31,3 +31,15 @@ output "private_ip" {
   EOT
   value       = aws_instance.app.private_ip
 }
+
+# specs/20261010-cost-guardrails (review S8): the Bedrock model ids the app really invokes, so the AI spend
+# alarms (modules/ai_guardrails) watch these and cannot drift from them when the model is switched.
+output "bedrock_model_id" {
+  description = "The Bedrock model or inference-profile id the app invokes (BEDROCK_MODEL_ID)."
+  value       = var.bedrock_model_id
+}
+
+output "bedrock_embedding_model_id" {
+  description = "The Bedrock embedding model id the app invokes (BEDROCK_EMBEDDING_MODEL_ID)."
+  value       = var.bedrock_embedding_model_id
+}

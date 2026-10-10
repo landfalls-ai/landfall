@@ -67,7 +67,7 @@ function makeFakeIncidents() {
   return { incidents, events };
 }
 
-function makeDeps(chatReaction: Partial<{ alwaysReply: boolean; questionGraceMs: number }> = {}) {
+function makeDeps(chatReaction: Partial<{ alwaysReply: boolean; questionGraceMs: number }> = {}, guardrails?: unknown) {
   const { incidents, events } = makeFakeIncidents();
   const bus = { subscribe: jest.fn() } as unknown as EventBus;
   const prisma = {} as unknown as PrismaService;
@@ -98,8 +98,8 @@ function makeDeps(chatReaction: Partial<{ alwaysReply: boolean; questionGraceMs:
     modelLabel: () => memoryConfig.label,
     capabilities: () => ({ toolCalling: false, streaming: true, maxTokens: 256 }),
   };
-  const svc = new ChatReactionService(bus, incidents, prisma, config, signals, admission, orgMemory, widgetBuild, rateWindow, modelProvider);
-  return { svc, incidents, events, config, rateWindow };
+  const svc = new ChatReactionService(bus, incidents, prisma, config, signals, admission, orgMemory, widgetBuild, rateWindow, modelProvider, guardrails as never);
+  return { svc, incidents, events, config, rateWindow, signals };
 }
 
 // actorId (top-level), not payload.humanActorId, is the real field a plain
@@ -723,5 +723,66 @@ describe('ChatReactionService: remediation suggestions come only from Beacon\'s 
     expect(events.find((e) => e.type === 'agent.message')?.payload.disclosedAsTemplated).toBe(true);
     expect(suggestionsIn(events)).toEqual([]);
     expect(remediationWidgetIn(events)).toEqual([]);
+  });
+});
+
+describe('ChatReactionService: the AI guard (specs/20261010-cost-guardrails, finding 4)', () => {
+  beforeEach(() => mockAnswerDirectedMessage.mockReset());
+  const onEvent = (svc: unknown, text: string) => (svc as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent(text, 0));
+  const reservation = () => ({ id: 'row-1', kind: 'chat', settle: jest.fn(async () => undefined), markFailed: jest.fn(async () => undefined) });
+
+  it('makes NO reservation when the setup before the model call fails: nothing is left reserved to count against the cap', async () => {
+    const guard = { reserve: jest.fn(async () => reservation()), buildBudget: jest.fn(() => ({})) };
+    const { svc, signals } = makeDeps({}, guard);
+    (signals.incidentCatalog as jest.Mock).mockRejectedValue(new Error('catalog down')); // fails inside react(), before the model call
+    await onEvent(svc, 'Beacon, what is wrong?');
+    expect(guard.reserve).not.toHaveBeenCalled();
+    expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+  });
+
+  it('reserves once, immediately before the model call, with the budget attached', async () => {
+    const r = reservation();
+    const guard = { reserve: jest.fn(async () => r), buildBudget: jest.fn(() => ({ maxModelCalls: 3 })) };
+    mockAnswerDirectedMessage.mockResolvedValue({ text: 'fine', result: {}, wallMs: 1 });
+    const { svc } = makeDeps({}, guard);
+    await onEvent(svc, 'Beacon, what is wrong?');
+    expect(guard.reserve).toHaveBeenCalledTimes(1);
+    expect(guard.reserve).toHaveBeenCalledWith(expect.objectContaining({ kind: 'chat', incidentId: 'inc-1' }));
+    expect(mockAnswerDirectedMessage).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ budget: { maxModelCalls: 3 } }));
+  });
+
+  it('a failed model call marks the reservation failed, so it is not left as a run that is still going', async () => {
+    const r = reservation();
+    mockAnswerDirectedMessage.mockRejectedValue(new Error('bedrock down'));
+    const { svc } = makeDeps({}, { reserve: jest.fn(async () => r), buildBudget: jest.fn(() => ({})) });
+    await onEvent(svc, 'Beacon, what is wrong?');
+    expect(r.markFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it('a turn the budget stopped posts the stop reason as a template notice, never as the model\'s answer, and is not marked failed (finding 10)', async () => {
+    const r = reservation();
+    const stopped = Object.assign(new Error('Stopped: this run reached its limit of 40 model calls.'), {
+      name: 'AgentBudgetStoppedError',
+      stopped: { code: 'max_model_calls', message: 'Stopped: this run reached its limit of 40 model calls.' },
+    });
+    mockAnswerDirectedMessage.mockRejectedValue(stopped);
+    const { svc, events } = makeDeps({}, { reserve: jest.fn(async () => r), buildBudget: jest.fn(() => ({})) });
+    await onEvent(svc, 'Beacon, what is wrong?');
+    const replies = events.filter((e) => e.type === 'agent.message');
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.payload).toMatchObject({ text: stopped.message, synthesized: false, disclosedAsTemplated: true });
+    expect(r.markFailed).not.toHaveBeenCalled();
+    // No "I hit an error" or "couldn't put together an answer" beside it.
+    expect(JSON.stringify(replies)).not.toMatch(/hit an error|clear answer/);
+  });
+
+  it('a refusal posts the specific reason as a template notice and never calls the engine', async () => {
+    const { AiGuardrailException } = jest.requireActual('../ai-guardrails/ai-guardrail.exception');
+    const guard = { reserve: jest.fn(async () => { throw new AiGuardrailException({ ok: false, code: 'org_daily_cap', status: 429, message: 'Daily limit reached.' }); }) };
+    const { svc, events } = makeDeps({}, guard);
+    await onEvent(svc, 'Beacon, what is wrong?');
+    expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+    const reply = events.find((e) => e.type === 'agent.message');
+    expect(reply?.payload).toMatchObject({ text: 'Daily limit reached.', synthesized: false, disclosedAsTemplated: true });
   });
 });

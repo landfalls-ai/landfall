@@ -7,8 +7,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+// specs/20261010-cost-guardrails: the per-organization cap on invitations sent in a day.
+import { AiGuardrailsService } from '../ai-guardrails/ai-guardrails.service';
 import {
   orgByTenantId,
   PrismaService,
@@ -94,6 +97,9 @@ export class InvitationsService {
     private readonly organizations: OrganizationsService,
     private readonly analytics: AnalyticsService,
     private readonly cliRefresh: CliRefreshService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the service without it;
+    // `ai-guardrails-wiring.spec.ts` proves it resolves in the real module graphs.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   /**
@@ -110,6 +116,10 @@ export class InvitationsService {
   ): Promise<Invitation> {
     const tenantId = await this.resolveTenantId(slug);
     await this.requireAdmin(tenantId, callerUserId, 'invitation.sent');
+    // specs/20261010-cost-guardrails: after the admin check (a non-admin is refused as before), before
+    // the invitation row and the email. Every invitation is an outbound email from our own domain, so
+    // an organization that can send without limit can damage the sending reputation of everyone.
+    await this.guardrails?.assertInviteAllowed(tenantId, callerUserId);
 
     const { invitation, rawToken, roleKey } = await withTenant(
       this.prisma,

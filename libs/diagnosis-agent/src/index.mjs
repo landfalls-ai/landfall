@@ -2,6 +2,8 @@
 // runtime dynamic import (Strands is ESM-only).
 export { buildModel, MODEL_PROVIDER_NAMES } from './model.mjs';
 export { runInvestigation } from './runner.mjs';
+// specs/20261010-cost-guardrails: the ceiling on one run's model calls, tool calls and input size.
+export { attachAgentBudget, AgentBudgetStoppedError } from './budget.mjs';
 export { buildTools } from './tools.mjs';
 export { buildWidgetSpec } from './codegen.mjs';
 export { SCENARIO, runScenario } from './scenario.mjs';

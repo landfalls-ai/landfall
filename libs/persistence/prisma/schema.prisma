@@ -79,6 +79,14 @@ model Organization {
   // an org that never opted in should not be able to tell that the feature
   // exists. Admin-settable; enforcement is server-side in DeclaredIntentService.
   edgeAutoAttachEnabled         Boolean   @default(false) @map("edge_auto_attach_enabled")
+  /// 0074_ai_guardrails (specs/20261010-cost-guardrails): the per-organization AI switch. NULL
+  /// is the normal state and means AI is on; a timestamp means an operator turned AI off for this
+  /// organization then, and `aiDisabledReason` says why. Set by an operator with SQL (see
+  /// docs/runbooks/ai-guardrails.md); there is deliberately no endpoint, so an organization cannot
+  /// switch its own limit back on. Tenant configuration, not an event: a plain column, the
+  /// precedent of guestJoinEnabled.
+  aiDisabledAt                  DateTime? @map("ai_disabled_at") @db.Timestamptz(6)
+  aiDisabledReason              String?   @map("ai_disabled_reason")
   /// Story #213: how many minutes ahead of an on-call handoff this organization
   /// wants to be warned, when the handoff falls during an open incident. NULL is
   /// the normal state and means "use the platform default" (30 minutes) — it is
@@ -240,6 +248,8 @@ model Organization {
   sloDefinitions            SloDefinition[]
   integrationConfigs        IntegrationConfig[]
   integrationAgentTokens    IntegrationAgentToken[]
+  /// 0074_ai_guardrails: the usage ledger, one row per model call made for this organization.
+  aiUsageEvents             AiUsageEvent[]
   sourceInstalls            SourceInstall[]
   /// 594-scim-onboarding: durable SCIM group→role mapping (replaces the old
   /// in-memory ScimService.groupRoleMap).
@@ -353,8 +363,70 @@ model User {
   cliRefreshChains   CliRefreshChain[]
   /// feature 105. Pending `landfall login` polls, one per handoff attempt.
   cliHandoffGrants   CliHandoffGrant[]
+  /// 0075_email_verification. Single-use links that prove the person owns the address.
+  emailVerificationTokens EmailVerificationToken[]
 
   @@map("users")
+}
+
+/// 0075_email_verification (specs/20261010-cost-guardrails). A single-use, time-limited token emailed to
+/// confirm a password signup's address. Only the SHA-256 hash is stored. Global like `User`: an account
+/// has no tenant, so there is no RLS. A used row is marked consumed, never deleted.
+model EmailVerificationToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  email      String    @db.Citext
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
+}
+
+/// 0076_platform_settings (specs/20261010-cost-guardrails). Platform wide settings an operator changes at
+/// runtime. Global (no tenant, no RLS). The application role may only SELECT it (the migration revokes the
+/// rest), so only an operator, as the database owner, can change a value. Today: key `ai_enabled`, the AI
+/// kill switch, whose row overrides the AI_ENABLED environment boot default.
+model PlatformSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by")
+
+  @@map("platform_settings")
+}
+
+/// 0074_ai_guardrails (specs/20261010-cost-guardrails). The AI usage ledger: one row per model call made
+/// on an organization's behalf, written when the call is reserved and updated when it finishes. The
+/// per-organization and per-incident caps are counted from these rows. Tenant-owned: FORCE ROW LEVEL
+/// SECURITY. `landfall_app` may select, insert and update but not delete (the migration revokes it).
+/// The CHECK constraints on kind, outcome and the counts live only in the migration.
+model AiUsageEvent {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  /// A plain column, not a foreign key: the ledger outlives an incident.
+  incidentId   String?   @map("incident_id") @db.Uuid
+  /// diagnosis | chat | learning | architecture_ingest | embedding
+  kind         String
+  modelId      String    @map("model_id")
+  actorId      String?   @map("actor_id")
+  inputTokens  Int       @default(0) @map("input_tokens")
+  outputTokens Int       @default(0) @map("output_tokens")
+  modelCalls   Int       @default(0) @map("model_calls")
+  /// reserved | ok | error | stopped
+  outcome      String    @default("reserved")
+  stopReason   String?   @map("stop_reason")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, kind, createdAt(sort: Desc)], map: "ai_usage_events_tenant_kind_created_idx")
+  @@map("ai_usage_events")
 }
 
 /// One way a person proves who they are. A person may hold several: a native

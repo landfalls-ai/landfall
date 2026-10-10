@@ -71,3 +71,40 @@ variable "selfmon_endpoint_url" {
     error_message = "selfmon_endpoint_url must be an https:// URL — SNS delivery over plaintext http would expose alert contents in transit."
   }
 }
+
+# ---- specs/20261010-cost-guardrails: spend guards (see spend-guards.tf) ----
+
+variable "monthly_limit_usd" {
+  description = <<-DESC
+    Limit of the recurring MONTHLY budget (notify only, never an action). A PLACEHOLDER: there was
+    no monthly spend baseline when it was added, so read the cost report and set a number that is
+    comfortably above a normal month. 0 removes the budget.
+  DESC
+  type        = number
+  default     = 100
+}
+
+variable "anomaly_threshold_usd" {
+  description = "Cost Anomaly Detection emails a daily summary of anomalies whose total impact is at least this many USD."
+  type        = number
+  default     = 20
+}
+
+variable "existing_anomaly_monitor_arn" {
+  description = <<-DESC
+    ARN of a Cost Anomaly Detection monitor that already exists in the account, to attach the daily
+    subscription to. AWS allows one dimensional SERVICE monitor per account and the default one
+    ("Default-Services-Monitor") usually exists already, so this is the safe way to turn the feature on.
+    Find it with:
+      aws ce get-anomaly-monitors --query 'AnomalyMonitors[?MonitorType==`DIMENSIONAL`].[MonitorArn,MonitorName,MonitorDimension]' --output table
+    Empty (the default) attaches nothing.
+  DESC
+  type        = string
+  default     = ""
+}
+
+variable "create_anomaly_monitor" {
+  description = "Create a SERVICE anomaly monitor here. Only true for an account that has NONE: a second dimensional SERVICE monitor fails the apply. Ignored when existing_anomaly_monitor_arn is set. Default false: with neither set, no monitor and no subscription are created."
+  type        = bool
+  default     = false
+}

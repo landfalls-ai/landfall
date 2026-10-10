@@ -10,6 +10,7 @@
 // actor + provenance, and the `validated` event records the BUILD INPUTS so a
 // module can be rebuilt after a restart (research.md R8).
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { AiGuardrailsService } from '../ai-guardrails/ai-guardrails.service';
 import { entityKey } from '@landfall/contracts';
 import type { Scope, WidgetIntent, WidgetTransform } from '@landfall/dashboard-engine';
 import { parseWindow, validateWidgetData } from '@landfall/widget-catalog';
@@ -49,6 +50,10 @@ export class WidgetBuildService {
      * refuses with a reason rather than throwing.
      */
     @Optional() @Inject(ARCHITECTURE_MAP_STORE) private readonly architectureMap?: ArchitectureMapStore,
+    // specs/20261010-cost-guardrails: the per-organization cap on widget builds in a day. Optional so a
+    // unit spec can build the service without it; `ai-guardrails-wiring.spec.ts` proves it resolves in
+    // the real module graphs.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   /**
@@ -69,6 +74,12 @@ export class WidgetBuildService {
      * agent's databases) is read only for it. */
     incidentId?: string,
   ): Promise<WidgetBuildOutcome> {
+    // specs/20261010-cost-guardrails: each build runs sandbox compute and reads a data source, so an
+    // organization has a daily number of them. A refused build is an outcome the agent reads and tells
+    // the room about (`error` is the message a person should see), not an exception, and it writes no
+    // timeline events: nothing was requested.
+    const refusal = await this.guardrails?.checkWidgetBuild(tenantId);
+    if (refusal) return { ok: false, stage: 'build', error: refusal.message };
     const q = spec.request?.query ?? { source: '', operation: '', resource: '' };
     await append('agent.widget.requested', {
       // #1045: source carried from the build's own request, not fabricated —

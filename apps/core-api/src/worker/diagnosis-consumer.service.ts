@@ -6,6 +6,7 @@ import { AppConfigService } from '@landfall/config';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { DIAGNOSIS_RUN_REQUESTED, type DiagnosisRunRequested } from '../diagnosis/diagnosis-launcher';
 import { DiagnosisService } from '../diagnosis/diagnosis.service';
+import { AiGuardrailException } from '../ai-guardrails/ai-guardrail.exception';
 import { IncidentsService } from '../incidents/incidents.service';
 
 /** Matches every job the launcher enqueues, across all tenants. */
@@ -131,6 +132,15 @@ export class DiagnosisConsumerService implements OnModuleInit {
       ack();
       this.logger.log(`run finished for incident ${job.incidentId} (org ${job.slug})`);
     } catch (e) {
+      // specs/20261010-cost-guardrails: the guard refused this run (a cap, the kill switch, an
+      // unverified email). A redelivery would be refused the same way, and a daily cap that frees up
+      // hours later must not resurrect a request nobody is waiting for any more, so the job is acked,
+      // not left for JetStream to redeliver. The room is told why no investigation started.
+      if (e instanceof AiGuardrailException) {
+        await this.refused(job, e);
+        ack();
+        return;
+      }
       if (e instanceof ConflictException) {
         try {
           const recovered = await this.diagnosis.recoverAbandonedRun(job.slug, job.incidentId, staleAfterMs);
@@ -138,6 +148,11 @@ export class DiagnosisConsumerService implements OnModuleInit {
             try {
               await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy, job.focus ? { focus: job.focus } : {});
             } catch (again) {
+              if (again instanceof AiGuardrailException) {
+                await this.refused(job, again);
+                ack();
+                return;
+              }
               if (!(again instanceof ConflictException)) {
                 // Non-conflict = the CLAIM infra failed post-recovery
                 // (review round 2, non-blocking): the gaveup is appended, so
@@ -184,5 +199,11 @@ export class DiagnosisConsumerService implements OnModuleInit {
         `run claim failed for incident ${job.incidentId}; leaving unacked for redelivery: ${(e as Error).message}`,
       );
     }
+  }
+
+  /** Tells the room why the run did not start, and logs it. Never throws. */
+  private async refused(job: DiagnosisRunRequested, e: AiGuardrailException): Promise<void> {
+    this.logger.warn(`run for incident ${job.incidentId} refused by an AI guardrail (${e.refusal.code}); job dropped`);
+    await this.diagnosis.recordRefusedRun(job.slug, job.incidentId, e.refusal);
   }
 }

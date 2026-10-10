@@ -17,6 +17,9 @@ import { OrgMemoryModule } from '../org-memory/org-memory.module';
 // composes `orgInstructions` from it. InstructionsModule imports nothing from
 // this app's cycle-prone modules, so this edge is safe.
 import { InstructionsModule } from '../instructions/instructions.module';
+// specs/20261010-cost-guardrails: the guard DiagnosisService and ChatReactionService ask before a model
+// call. It imports only the observability audit module, so this edge cannot close a cycle.
+import { AiGuardrailsModule } from '../ai-guardrails/ai-guardrails.module';
 import { DiagnosisController } from './diagnosis.controller';
 import { DiagnosisLauncher } from './diagnosis-launcher';
 import { DiagnosisService } from './diagnosis.service';
@@ -39,7 +42,7 @@ import { resolveModelProvider } from './resolve-model-provider';
 import { RunbookReaderService } from './runbook-reader.service';
 
 @Module({
-  imports: [IncidentsModule, DashboardsModule, SignalsModule, VettingModule, OrgMemoryModule, InstructionsModule],
+  imports: [IncidentsModule, DashboardsModule, SignalsModule, VettingModule, OrgMemoryModule, InstructionsModule, AiGuardrailsModule],
   controllers: [DiagnosisController, AgentDefinitionController],
   // ChatReactionService (feature 026) subscribes to incident events on the global
   // NATS bus at init and reacts to human chat questions. SharedRateWindow

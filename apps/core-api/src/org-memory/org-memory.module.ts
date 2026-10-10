@@ -51,7 +51,8 @@ import { OrgMemoryBackfillService } from './org-memory-backfill.service';
 import { OrgMemoryAdminController } from './org-memory-admin.controller';
 import { OrgMemoryIncidentHistoryController, OrgMemorySummaryController } from './org-memory-summary.controller';
 import { EMBEDDING_PROVIDER } from './embedding-provider.token';
-import { embeddingProviderFactory } from './org-memory-embedding.provider';
+import { EMBEDDING_PROVIDER_INJECT, embeddingProviderFactory } from './org-memory-embedding.provider';
+import { AiGuardrailsModule } from '../ai-guardrails/ai-guardrails.module';
 import { MEMORY_BACKEND, MEMORY_RETRIEVER, MEMORY_STORE } from './memory.tokens';
 import { PostgresMemoryRetriever } from './postgres-memory-retriever';
 import { PostgresMemoryStore } from './postgres-memory-store';
@@ -66,7 +67,7 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
   // AuditModule (specs/20261002-second-brain-vault): the vault download writes
   // one explicit audit record. It imports only the global PersistenceModule, so
   // it adds no edge that could close a cycle.
-  imports: [IncidentsModule, VettingModule, ArchitectureMapModule, ImprovementsModule, AuditModule],
+  imports: [IncidentsModule, VettingModule, ArchitectureMapModule, ImprovementsModule, AuditModule, AiGuardrailsModule],
   controllers: [OrgMemoryAdminController, OrgMemoryIncidentHistoryController, OrgMemorySummaryController, OrgLearningController, MemoryVaultController],
   providers: [
     // The production default (today's behaviour) — always constructed: the
@@ -128,7 +129,9 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
     SessionAuthGuard,
     // 20260823-grandbo-memory-architecture (research.md R8/R9): selected per
     // LANDFALL_AGENT_PROVIDER, mirroring model.mjs's own chat-model branch.
-    { provide: EMBEDDING_PROVIDER, useFactory: embeddingProviderFactory, inject: [AppConfigService] },
+    // specs/20261010-cost-guardrails: the guard is injected so each embedding counts against the
+    // organization's daily cap and lands in the usage ledger.
+    { provide: EMBEDDING_PROVIDER, useFactory: embeddingProviderFactory, inject: [...EMBEDDING_PROVIDER_INJECT] },
   ],
   // OrgMemoryReadService is the one read seam diagnosis.service.ts and
   // chat-reaction.service.ts plug into (ports.orgMemory / chat lookup), and

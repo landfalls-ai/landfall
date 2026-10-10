@@ -16,8 +16,10 @@ import { MailerService } from './mailer.service';
  * needs to sign a session or send mail. Depends on OrganizationsModule for
  * org provisioning. PersistenceModule + AppConfigModule are global.
  */
+import { AiGuardrailsModule } from '../ai-guardrails/ai-guardrails.module';
+
 @Module({
-  imports: [OrganizationsModule, IncidentsModule],
+  imports: [OrganizationsModule, IncidentsModule, AiGuardrailsModule],
   controllers: [OnboardingController, MeController],
   providers: [MeService, SessionAuthGuard, SessionIssuer, MailerService],
   exports: [SessionIssuer, MailerService, MeService],

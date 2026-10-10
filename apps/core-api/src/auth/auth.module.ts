@@ -9,6 +9,10 @@ import { AuthService } from './auth.service';
 import { SwitchOrganizationService } from './switch-organization.service';
 import { PasswordResetController } from './password-reset.controller';
 import { PasswordResetService } from './password-reset.service';
+import { EmailVerificationController } from './email-verification.controller';
+import { EmailVerificationService } from './email-verification.service';
+import { SignupGuardService } from './signup-guard.service';
+import { SharedRateWindow } from '../diagnosis/shared-rate-window';
 
 /**
  * Native email+password auth (feature 037): registration + login as the
@@ -25,10 +29,14 @@ import { PasswordResetService } from './password-reset.service';
   // sign-in pin itself to the caller's organization when they belong to exactly
   // one — which is what removes the "which organization?" step.
   imports: [OnboardingModule, AuditModule, OrganizationsModule],
-  controllers: [AuthController, PasswordResetController],
+  controllers: [AuthController, PasswordResetController, EmailVerificationController],
   providers: [
     AuthService,
     PasswordResetService,
+    // specs/20261010-cost-guardrails: email verification, and the checks that run before a registration.
+    EmailVerificationService,
+    SignupGuardService,
+    SharedRateWindow,
     SwitchOrganizationService,
     // Provided here rather than imported from `TenantIdpModule`, which is a
     // DynamicModule: importing it a second time would risk Nest instantiating

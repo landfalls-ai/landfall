@@ -22,6 +22,7 @@ import { StatusPage } from './pages/StatusPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { OrgDashboardPage } from './pages/OrgDashboardPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { CliAuthHandoff } from './features/auth/CliAuthHandoff';
 import { SsoCompletePage } from './pages/SsoCompletePage';
 import { SecuritySettingsPage } from './pages/SecuritySettingsPage';
@@ -255,6 +256,8 @@ function renderRoute(route: Route): React.ReactElement {
       );
     case 'reset-password':
       return <ResetPasswordPage token={route.token} />;
+    case 'verify-email':
+      return <VerifyEmailPage token={route.token} />;
     case 'cli-auth':
       return <CliAuthHandoff />;
     case 'connect-assistant':

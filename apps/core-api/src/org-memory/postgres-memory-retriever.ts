@@ -99,7 +99,7 @@ export class PostgresMemoryRetriever implements MemoryRetriever {
     const lexicalIds = matchRelevantEntries(active, topic, CANDIDATE_POOL).map((e) => e.id);
 
     const queryEmbedding = await withTimeout(
-      Promise.resolve().then(() => this.embeddingProvider.embed(topic)),
+      Promise.resolve().then(() => this.embeddingProvider.embed(topic, { tenantId })),
       this.embedTimeoutMs,
       null,
     );
@@ -253,7 +253,7 @@ export class PostgresMemoryRetriever implements MemoryRetriever {
   async indexEntry(tenantId: string, entry: { id: string; title: string; summary: string }): Promise<void> {
     let vec: number[] | null;
     try {
-      vec = await this.embeddingProvider.embed(`${entry.title}\n${entry.summary}`);
+      vec = await this.embeddingProvider.embed(`${entry.title}\n${entry.summary}`, { tenantId });
     } catch (e) {
       this.logger.warn(`embed failed for entry ${entry.id}, embedding left NULL: ${errorMessage(e)}`);
       return;

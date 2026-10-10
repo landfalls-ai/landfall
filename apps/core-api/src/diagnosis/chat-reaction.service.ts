@@ -8,8 +8,12 @@
 // `agent.message` reply and refreshes the w-status widget. Loop-safe (reacts
 // only to human chat.message), at-most-once per message (event-sourced
 // `agent.reaction {sourceSeq}` marker), rate-limited.
-import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+// specs/20261010-cost-guardrails: the guard asked before this turn's model call.
+import { AiGuardrailsService, type Reservation } from '../ai-guardrails/ai-guardrails.service';
+import { AiGuardrailException } from '../ai-guardrails/ai-guardrail.exception';
+import { isAgentBudgetStopped } from '../ai-guardrails/agent-budget-stopped';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -98,6 +102,9 @@ export class ChatReactionService implements OnModuleInit {
     // pluggable-core T021: the resolved model provider whose `config` the ESM
     // engine's buildModel(config) takes (it reads no environment of its own).
     @Inject(MODEL_PROVIDER) private readonly modelProvider: ModelProviderPort,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the service without it;
+    // `ai-guardrails-wiring.spec.ts` proves it resolves in the real module graphs.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -690,17 +697,71 @@ export class ChatReactionService implements OnModuleInit {
       },
     };
 
+    // specs/20261010-cost-guardrails: ask the guard here, and NOT at the top of this method (finding 4). A
+    // reservation writes a ledger row that counts against the cap, so it must be made only when the very
+    // next statement is the `try` that settles or fails it. It used to be made before the timeline load,
+    // the admission filter and the port construction above, any of which can throw, and a throw there left
+    // a `reserved` row that no one would ever settle, counting against the organization's cap for 24 hours.
+    // A refusal is answered in the room with the specific reason, the same way the rate-limit notice above
+    // is: a person asked a question and is watching for an answer, so silence is never the failure mode.
+    // Not a model answer, so it is marked as a template notice.
+    let reservation: Reservation | undefined;
+    try {
+      reservation = await this.guardrails?.reserve({
+        tenantId,
+        kind: 'chat',
+        incidentId,
+        actorId: humanActorId,
+        modelId: this.modelProvider.config.modelId,
+      });
+    } catch (e) {
+      if (!(e instanceof AiGuardrailException)) throw e;
+      await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
+        text: e.refusal.message,
+        provenance: ['incident timeline'],
+        inReplyToSeq,
+        at: new Date().toISOString(),
+        synthesized: false,
+        disclosedAsTemplated: true,
+      }).catch(() => undefined);
+      return;
+    }
     const deadline = new AbortController();
-    const { text } = await withDeadline(
-      engine.answerDirectedMessage(ctx, ports, {
-        model: engine.buildModel(this.modelProvider.config),
-        cancelSignal: deadline.signal,
-        question,
-        knownSoFar,
-      }),
-      this.config.diagnosisRunTimeoutMs,
-      deadline,
-    );
+    let answered: Awaited<ReturnType<typeof engine.answerDirectedMessage>>;
+    try {
+      answered = await withDeadline(
+        engine.answerDirectedMessage(ctx, ports, {
+          model: engine.buildModel(this.modelProvider.config),
+          cancelSignal: deadline.signal,
+          question,
+          knownSoFar,
+          // specs/20261010-cost-guardrails: the turn's ceiling, the fair share of the Bedrock quota,
+          // and the ledger settle when it ends.
+          ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId, this.config.diagnosisRunTimeoutMs) } : {}),
+        }),
+        this.config.diagnosisRunTimeoutMs,
+        deadline,
+      );
+    } catch (err) {
+      if (isAgentBudgetStopped(err)) {
+        // The budget cut the turn short (finding 10). The engine THROWS this rather than returning text,
+        // so the stop message can never be posted as if the model had said it. Say why, as a template
+        // notice, and stop: the ledger row was already settled as `stopped` by the engine.
+        await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
+          text: err.stopped.message,
+          provenance: ['incident timeline'],
+          inReplyToSeq,
+          at: new Date().toISOString(),
+          synthesized: false,
+          disclosedAsTemplated: true,
+        }).catch(() => undefined);
+        return;
+      }
+      // The engine's own `finally` settled the row as ok or stopped; a failed turn overrides that.
+      await reservation?.markFailed();
+      throw err;
+    }
+    const { text } = answered;
     // Every write this turn made has landed (or failed and been logged)
     // before anything below reads the timeline back.
     await Promise.all([...pending, ordered.catch(() => undefined)]);

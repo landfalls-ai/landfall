@@ -136,7 +136,7 @@ describe('PostgresMemoryStore — indexEntry wiring across all four write sites 
     await flush(); // flush the fire-and-forget indexEntry
     await flush();
 
-    expect(embed).toHaveBeenCalledWith('db pool exhausted\ncore-api ran out of connections');
+    expect(embed).toHaveBeenCalledWith('db pool exhausted\ncore-api ran out of connections', { tenantId: expect.any(String) });
     expect(vectorUpdates).toHaveLength(1);
   });
 
@@ -159,7 +159,7 @@ describe('PostgresMemoryStore — indexEntry wiring across all four write sites 
     await flush();
     await flush();
 
-    expect(embed).toHaveBeenCalledWith('revised title\nrevised summary');
+    expect(embed).toHaveBeenCalledWith('revised title\nrevised summary', { tenantId: expect.any(String) });
     expect(vectorUpdates).toHaveLength(1);
   });
 
@@ -188,7 +188,7 @@ describe('PostgresMemoryStore — indexEntry wiring across all four write sites 
     await flush();
     await flush();
 
-    expect(embed).toHaveBeenCalledWith('manual title\nmanual summary');
+    expect(embed).toHaveBeenCalledWith('manual title\nmanual summary', { tenantId: expect.any(String) });
     expect(vectorUpdates).toHaveLength(1);
   });
 
@@ -212,7 +212,7 @@ describe('PostgresMemoryStore — indexEntry wiring across all four write sites 
     await flush();
     await flush();
 
-    expect(embed).toHaveBeenCalledWith('after\nafter summary');
+    expect(embed).toHaveBeenCalledWith('after\nafter summary', { tenantId: expect.any(String) });
     expect(vectorUpdates).toHaveLength(1);
   });
 

@@ -16,6 +16,8 @@ import { validatedFlag } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { ObjectStoreModule } from '../object-store/object-store.module';
+// specs/20261010-cost-guardrails: the per-organization cap on shared files (count and bytes).
+import { AiGuardrailsModule } from '../ai-guardrails/ai-guardrails.module';
 import { ArtifactGrantsController } from './artifact-grants.controller';
 import { ArtifactsController } from './artifacts.controller';
 import { ArtifactsService } from './artifacts.service';
@@ -26,7 +28,7 @@ export class ArtifactsModule {
     const directUpload = validatedFlag('ARTIFACT_DIRECT_UPLOAD_ENABLED');
     return {
       module: ArtifactsModule,
-      imports: [IncidentsModule, ObjectStoreModule],
+      imports: [IncidentsModule, ObjectStoreModule, AiGuardrailsModule],
       controllers: directUpload
         ? [ArtifactsController, ArtifactGrantsController]
         : [ArtifactsController],

@@ -64,6 +64,15 @@ export class DiagnosisLauncher {
   ) {}
 
   /**
+   * Tells the room an investigation was refused by the AI guard (review S2): for the callers that start runs
+   * inline and fire-and-forget (the monitoring webhook path), where the refusal would otherwise only be a
+   * log line. The queue consumer does the same through DiagnosisService directly.
+   */
+  async recordRefused(slug: string, incidentId: string, refusal: Parameters<DiagnosisService['recordRefusedRun']>[2]): Promise<void> {
+    await this.diagnosis.recordRefusedRun(slug, incidentId, refusal);
+  }
+
+  /**
    * Launch an investigation for `slug`/`incidentId` on behalf of `actor`.
    * `tenantId` may be passed when the caller already holds it (the trigger
    * pipeline does); otherwise it is resolved from the slug — through

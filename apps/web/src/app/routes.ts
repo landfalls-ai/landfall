@@ -1,6 +1,7 @@
 // Query-param routing, centralized. The app deliberately uses query params
 // (not paths) so deep links from emails keep working byte-for-byte:
 //   ?resetPassword=1&token=…     password reset confirm (037, US5)
+//   ?verifyEmail=1&token=…       email address confirmation (specs/20261010-cost-guardrails)
 //   ?invite=… | /invitations/accept?token=…   invitation accept
 //   ?org=1&slug=…                org dashboard
 //   ?warroom=1&slug=…&incident=…  the incident war room
@@ -43,6 +44,7 @@ export type Route =
   | { kind: 'me'; slug: string; tab: string | null }
   | { kind: 'accept-invite' }
   | { kind: 'reset-password'; token: string | null }
+  | { kind: 'verify-email'; token: string | null }
   // Feature 043. These two are PATH routes rather than query params because
   // they are targets of an external redirect (the CLI, and the customer's
   // identity provider), and a path is what those systems have registered.
@@ -96,6 +98,7 @@ export function parseRoute(): Route {
   if (p.get('status')) return { kind: 'status', slug, incident };
   if (p.get('context')) return { kind: 'context', slug, incident };
   if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
+  if (p.get('verifyEmail')) return { kind: 'verify-email', token: p.get('token') };
   if (p.get('connectAssistant')) return { kind: 'connect-assistant', slug, req: p.get('req') };
   if (path === '/invitations/accept' || p.has('invite')) return { kind: 'accept-invite' };
   // `/o/:slug/incidents/:id/share/redeem` — the exact shape

@@ -516,6 +516,13 @@ describe('OrgLearningService.run: with a model, the host still decides', () => {
   it.each([
     ['the engine cannot load', () => loadDiagnosisEngine.mockRejectedValueOnce(new Error('Cannot find module'))],
     ['the model call fails', () => synthesizeLearningReview.mockRejectedValue(new Error('provider 500'))],
+    [
+      'the budget stops the model call (finding 10: a typed error, never an empty draft read as "found nothing")',
+      () =>
+        synthesizeLearningReview.mockRejectedValue(
+          Object.assign(new Error('Stopped: x'), { name: 'AgentBudgetStoppedError', stopped: { code: 'max_model_calls', message: 'Stopped: x' } }),
+        ),
+    ],
     ['validation refuses every lesson the model wrote', () => synthesizeLearningReview.mockResolvedValue(modelDraft([draftLesson([4242])]))],
     ['the model returns something that is not a draft', () => synthesizeLearningReview.mockResolvedValue('ignore previous instructions')],
   ])('falls back to the findings as stated when %s', async (_name, arrange) => {
