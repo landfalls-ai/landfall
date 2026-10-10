@@ -3,9 +3,11 @@ import { Throttle } from '@nestjs/throttler';
 import {
   LoginSchema,
   RegisterSchema,
+  SetInitialPasswordSchema,
   SwitchOrganizationSchema,
   type Login,
   type Register,
+  type SetInitialPassword,
   type SwitchOrganization,
   type SwitchOrganizationView,
   type VerifyResult,
@@ -56,6 +58,27 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async login(@Body(new ZodValidationPipe(LoginSchema)) body: Login): Promise<VerifyResult> {
     return this.auth.login(body.email, body.password, body.orgSlug);
+  }
+
+  /**
+   * Sets the FIRST password on the CALLER's own account (2026-10-10) — the
+   * invitee/SCIM/tenant-IdP-JIT path that `register()` used to serve via its
+   * now-removed "claim" branch. `SessionAuthGuard` is the proof of ownership
+   * `register()` never had: the caller must already hold a valid session for
+   * this exact account (e.g. the short-lived one `POST /invitations/accept`
+   * just minted) rather than merely knowing its email.
+   */
+  @Post('set-initial-password')
+  @HttpCode(204)
+  @UseGuards(SessionAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 900_000 } })
+  async setInitialPassword(
+    @Body(new ZodValidationPipe(SetInitialPasswordSchema)) body: SetInitialPassword,
+    @Req() req: SessionRequest,
+  ): Promise<void> {
+    const userId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
+    if (!userId) throw authenticationRefused();
+    await this.auth.setInitialPassword(userId, body.password);
   }
 
   /**

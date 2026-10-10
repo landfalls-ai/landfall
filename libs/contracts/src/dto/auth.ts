@@ -16,6 +16,18 @@ export const RegisterSchema = z.object({
 export type Register = z.infer<typeof RegisterSchema>;
 
 /**
+ * Set the FIRST password on the caller's own, already-authenticated account
+ * (2026-10-10, the replacement for the account-takeover "claim" branch
+ * `register()` used to allow — see `AuthService.register`'s own header).
+ * No email: the caller is identified by their session, not by a submitted
+ * address.
+ */
+export const SetInitialPasswordSchema = z.object({
+  password: z.string().min(12).max(256),
+});
+export type SetInitialPassword = z.infer<typeof SetInitialPasswordSchema>;
+
+/**
  * Sign in with email + password (US2).
  *
  * Feature 045 adds `orgSlug`, and it is OPTIONAL on purpose. When it is
