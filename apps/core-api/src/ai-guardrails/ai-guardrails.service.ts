@@ -22,7 +22,9 @@
 // every other part of the product needs, so "the ledger is down" and "the product is down" coincide.
 import { Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { NotFoundException } from '@nestjs/common';
+import { Prisma, PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
+import { requireOrgAdmin } from '../organizations/org-admin';
 import { AuditService } from '@landfall/observability';
 import {
   aiLimitProblems,
@@ -417,6 +419,20 @@ export class AiGuardrailsService implements OnModuleInit {
     } catch (error) {
       this.logger.warn(`could not audit ${action}: ${(error as Error).message}`);
     }
+  }
+
+  /**
+   * The admin read behind `GET /o/:slug/ai-usage`: resolves the slug (a bare by-slug read 404s under row
+   * level security, so it goes through the SECURITY DEFINER resolver), requires an owner or admin of that
+   * organization, and returns the report. The slug lookup lives here rather than in the controller, which
+   * the repo's `no-controller-slug-lookups` rule requires.
+   */
+  async usageReportForAdmin(slug: string, userId: string, days: number): Promise<UsageReport> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    if (!this.audit) throw new Error('AuditService is required to read AI usage');
+    await requireOrgAdmin(this.prisma, this.audit, tenantId, userId, 'ai.usage.read', 'ai', 'You must be an owner or admin of this organization to read its AI usage');
+    return this.usageReport(tenantId, days);
   }
 
   /**

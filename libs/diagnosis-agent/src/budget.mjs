@@ -39,12 +39,19 @@ import { BeforeModelCallEvent, BeforeToolCallEvent } from '@strands-agents/sdk';
  * @property {{ code: string, message: string } | null} stopped Why the budget stopped the run, or null.
  */
 
-/** A ceiling is a whole number of at least 0. Anything else (undefined, NaN, negative) is "none". */
+/**
+ * A ceiling is a whole number of at least 0. Anything else (undefined, NaN, negative) is "none".
+ * @param {unknown} n
+ * @returns {n is number}
+ */
 function isCeiling(n) {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0;
 }
 
-/** Reads the SDK's accumulated usage, tolerating a build or provider that reports none. */
+/**
+ * Reads the SDK's accumulated usage, tolerating a build or provider that reports none.
+ * @param {import('@strands-agents/sdk').Agent} agent
+ */
 function readUsage(agent) {
   try {
     const m = agent.metrics;

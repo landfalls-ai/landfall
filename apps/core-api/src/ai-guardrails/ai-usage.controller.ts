@@ -1,9 +1,6 @@
 import { BadRequestException, Controller, Get, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
-import { AuditService } from '@landfall/observability';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { MeService } from '../onboarding/me.service';
-import { requireOrgAdmin } from '../organizations/org-admin';
 import { AiGuardrailsService, type UsageReport } from './ai-guardrails.service';
 
 const DEFAULT_DAYS = 7;
@@ -18,8 +15,6 @@ const MAX_DAYS = 90;
 export class AiUsageController {
   constructor(
     private readonly guardrails: AiGuardrailsService,
-    private readonly prisma: PrismaService,
-    private readonly audit: AuditService,
     private readonly me: MeService,
   ) {}
 
@@ -32,18 +27,6 @@ export class AiUsageController {
     }
     const userId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
     if (!userId) throw new NotFoundException('User not found');
-    // A bare by-slug read 404s under row-level security: resolve through the SECURITY DEFINER function.
-    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
-    await requireOrgAdmin(
-      this.prisma,
-      this.audit,
-      tenantId,
-      userId,
-      'ai.usage.read',
-      'ai',
-      'You must be an owner or admin of this organization to read its AI usage',
-    );
-    return this.guardrails.usageReport(tenantId, parsed);
+    return this.guardrails.usageReportForAdmin(slug, userId, parsed);
   }
 }

@@ -510,7 +510,7 @@ describe('PostgresMemoryStore: concurrent and refused learned writes (review rou
     expect(after).toMatchObject({ status: 'active', title: 'checkout-api exhausts its pool', summary: 'When concurrency exceeds the pool, checkout-api returns 5xx.', sourceIncidentIds: [first.incidentId] });
     const withdrawn = (await store.listEvents(TENANT, id)).at(-1)!;
     expect(withdrawn).toMatchObject({ eventType: 'memory.entry.evidence_withdrawn', payload: { restored: { title: 'checkout-api exhausts its pool', summary: 'When concurrency exceeds the pool, checkout-api returns 5xx.' } } });
-    expect(embed).toHaveBeenCalledWith('checkout-api exhausts its pool\nWhen concurrency exceeds the pool, checkout-api returns 5xx.');
+    expect(embed).toHaveBeenCalledWith('checkout-api exhausts its pool\nWhen concurrency exceeds the pool, checkout-api returns 5xx.', { tenantId: expect.any(String) });
   });
 
   it('withdrawing a finding that did not reword the entry restores nothing', async () => {
