@@ -386,7 +386,7 @@ resource "aws_security_group" "observability" {
   dynamic "ingress" {
     for_each = var.lab_peering_connection_id != "" ? [3100, 9090] : []
     content {
-      description = "Demo lab telemetry push (${ingress.value}) from the lab's subnet over the peering"
+      description = "Demo lab telemetry push (${ingress.value}) from the lab subnet over the peering"
       from_port   = ingress.value
       to_port     = ingress.value
       protocol    = "tcp"

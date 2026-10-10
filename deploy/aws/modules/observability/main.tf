@@ -94,10 +94,11 @@ locals {
     "loki-rules-yml"             = local.loki_rules_rendered
     "grafana-datasources-yaml"   = local.grafana_datasources_rendered
     "grafana-alerting-yaml"      = local.grafana_alerting_rendered
-    # 20261010-lab-observability. NOT fetched by user_data (editing it replaces the instance): the
+    # 20261010-lab-observability. The dashboard is base64 because SSM refuses a value containing
+    # "{{" (Grafana's legendFormat uses it); the redeploy step decodes it. NOT fetched by user_data (editing it replaces the instance): the
     # redeploy step below carries them, and runs again whenever the instance is replaced.
     "grafana-dashboards-yaml"    = local.grafana_dashboards_rendered
-    "grafana-dashboard-lab-json" = local.grafana_dashboard_lab_rendered
+    "grafana-dashboard-lab-json" = base64encode(local.grafana_dashboard_lab_rendered)
   }
 }
 
@@ -192,7 +193,7 @@ resource "null_resource" "redeploy_compose" {
     command = <<-EOT
       set -e
       COMMANDS=$(cat <<'JSON'
-      ["set -e","cd /opt/landfall-obs","aws ssm get-parameter --name ${local.ssm_prefix}/docker-compose-yml --query Parameter.Value --output text --region ${var.aws_region} | base64 -d | gunzip > docker-compose.yml","for f in otel-collector-config-yaml:otel-collector-config.yaml prometheus-yml:prometheus.yml prometheus-rules-yml:prometheus-rules.yml alertmanager-yml:alertmanager.yml loki-config-yaml:loki-config.yaml loki-rules-yml:loki-rules.yml grafana-datasources-yaml:grafana-datasources.yaml grafana-alerting-yaml:grafana-alerting.yaml grafana-dashboards-yaml:grafana-dashboards.yaml grafana-dashboard-lab-json:grafana-dashboard-lab.json; do aws ssm get-parameter --name ${local.ssm_prefix}/$${f%%:*} --query Parameter.Value --output text --region ${var.aws_region} > $${f##*:}; done","echo GRAFANA_ADMIN_PASSWORD=$(aws ssm get-parameter --name ${local.ssm_prefix}/GRAFANA_ADMIN_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}) > .env","docker compose pull --quiet || true","docker compose up -d --remove-orphans"]
+      ["set -e","cd /opt/landfall-obs","aws ssm get-parameter --name ${local.ssm_prefix}/docker-compose-yml --query Parameter.Value --output text --region ${var.aws_region} | base64 -d | gunzip > docker-compose.yml","for f in otel-collector-config-yaml:otel-collector-config.yaml prometheus-yml:prometheus.yml prometheus-rules-yml:prometheus-rules.yml alertmanager-yml:alertmanager.yml loki-config-yaml:loki-config.yaml loki-rules-yml:loki-rules.yml grafana-datasources-yaml:grafana-datasources.yaml grafana-alerting-yaml:grafana-alerting.yaml grafana-dashboards-yaml:grafana-dashboards.yaml; do aws ssm get-parameter --name ${local.ssm_prefix}/$${f%%:*} --query Parameter.Value --output text --region ${var.aws_region} > $${f##*:}; done","aws ssm get-parameter --name ${local.ssm_prefix}/grafana-dashboard-lab-json --query Parameter.Value --output text --region ${var.aws_region} | base64 -d > grafana-dashboard-lab.json","echo GRAFANA_ADMIN_PASSWORD=$(aws ssm get-parameter --name ${local.ssm_prefix}/GRAFANA_ADMIN_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}) > .env","docker compose pull --quiet || true","docker compose up -d --remove-orphans"]
       JSON
       )
       COMMAND_ID=$(aws ssm send-command \
