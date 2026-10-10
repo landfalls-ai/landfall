@@ -7,6 +7,7 @@
 //   node landfall.mjs agents                   both agents' states
 //   node landfall.mjs rebind kubernetes        let the cluster agent bind to a rebuilt cluster
 //   node landfall.mjs alert <title> [sev]      open a room scoped to the lab, add the cluster and the database, start Beacon
+//   node landfall.mjs open-rooms              the organization's open rooms, newest first (a leftover room hides the next alert)
 //   node landfall.mjs watch [minutes]         wait for the room the Grafana alert opens, then scope it to the lab and add both agents
 //   node landfall.mjs observability <ip>       point the organization's Loki and Prometheus connections at the observability instance
 //   node landfall.mjs archive <incident-id>    archive a rehearsal room, so the Company second brain does not learn from it
@@ -97,6 +98,11 @@ if (cmd === 'connect') {
   }
   const d = await call('POST', `/o/${SLUG}/incidents/${id}/diagnose`, {});
   console.log(`Beacon: ${d.status < 300 ? 'started' : `${d.status} ${d.text.slice(0, 160)}`}`);
+} else if (cmd === 'open-rooms') {
+  const r = await call('GET', `/o/${SLUG}/incidents`);
+  const open = (r.json?.items ?? []).filter((i) => !['archived', 'resolved', 'closed'].includes(String(i.status).toLowerCase()));
+  console.log(open.length ? `${open.length} open room(s):` : 'no open rooms');
+  for (const i of open.slice(0, 8)) console.log(`  ${i.displayId} ${i.status} "${i.title}" (${i.alertSource})  id ${i.id}`);
 } else if (cmd === 'watch') {
   // The alert opens the room itself (Grafana -> Alertmanager -> Landfall), unscoped. Scope it the moment it
   // exists: the lab's four sources and nothing else, so Beacon does not read the organization's production
