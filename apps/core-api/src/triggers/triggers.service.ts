@@ -909,7 +909,8 @@ export class TriggersService {
    * projection two seq-0-shaped events to fold, and the whole point of finding the existing room
    * is to append nothing to it.
    *
-   * Deliberately NOT time-bounded (matching PagerDuty's own attach lookup, and unlike its
+   * Deliberately NOT time-bounded, but a room a person has ended no longer takes a repeat (see
+   * `findAlertmanagerIncidentByGroupKey`). Not time-bounded matches PagerDuty's own attach lookup, unlike its
    * SEPARATE replay-window check): a Prometheus alert can stay firing for hours, and a repeat
    * notification must still find its room regardless of how long ago it opened. There is no
    * companion "replay" check the way `PagerDutyWebhookService` has one — this route only ever
@@ -964,15 +965,22 @@ export class TriggersService {
     tenantId: string,
     groupKey: string,
   ): Promise<string | null> {
+    // A room that was resolved, closed or archived does not take a repeat: the same alert firing
+    // again later is a new situation, the rule every other automated source already follows
+    // ({@link decideForExternalRef}). Without this the first room an alert ever opened would
+    // absorb every later firing of it, however long ago a person closed it.
+    const endedStatuses = [...DEFAULT_RESOLVED_STATUSES, 'archived'].map((x) => x.toLowerCase());
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
       tx.$queryRaw<Array<{ incident_id: string }>>(
         Prisma.sql`
           SELECT e.incident_id
           FROM timeline_events e
+          JOIN incidents i ON i.id = e.incident_id
           WHERE e.tenant_id = ${tenantId}::uuid
             AND e.type = 'incident.triggered'
             AND e.payload->'externalRef'->>'system' = 'alertmanager'
             AND e.payload->'externalRef'->>'id' = ${groupKey}
+            AND (i.status IS NULL OR lower(i.status) NOT IN (${Prisma.join(endedStatuses)}))
           ORDER BY e.occurred_at DESC
           LIMIT 1
         `,

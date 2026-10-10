@@ -14,6 +14,7 @@
 #   lab.sh invite <name>      a guest's 4-hour kubeconfig and read-only MySQL login, in ~/.landfall-lab/
 #   lab.sh revoke <name>
 #   lab.sh tokens             mint both agent tokens again and reinstall the agents
+#   lab.sh observe            (re)start the pipeline from MiniStack's CloudWatch and CloudTrail to the observability instance
 #   lab.sh box <args>         run box/box.sh on the instance directly (shop, agents, ...)
 #
 # Uses the host's AWS profile (AWS_PROFILE, default profile otherwise) and the Landfall CLI's login.
@@ -75,6 +76,7 @@ cmd_up() {
   local out
   out=$(box up) || { echo "$out"; return 1; }
   echo "$out" | grep '^\[lab\]' || true
+  box observe || say "the observability pipeline did not start (is /landfall-lab/observability/private-ip set?)"
   if echo "$out" | grep -q 'cluster recreated'; then
     node "$HERE/landfall.mjs" rebind kubernetes
     box shop
@@ -118,7 +120,7 @@ cmd_invite() {
 cmd=${1:-}; shift || true
 case "$cmd" in
   up) cmd_up "$@" ;;
-  setup) cmd_up "${1:-4}"; node "$HERE/landfall.mjs" connect; put_token kubernetes; put_token mysql; box shop; box agents; box status ;;
+  setup) cmd_up "${1:-4}"; node "$HERE/landfall.mjs" connect; put_token kubernetes; put_token mysql; box shop; box agents; box observe; box status ;;
   down)
     id=$(instance | cut -f1)
     aws ec2 delete-tags --region $REGION --resources "$id" --tags Key=landfall:keep-until
@@ -127,9 +129,12 @@ case "$cmd" in
   status) instance; box status; node "$HERE/landfall.mjs" agents ;;
   break|fix) box "$cmd" "${1:?$cmd schema|config}" ;;
   alert)
+    # Normally the alert opens the room itself: the Grafana rule on the checkout error rate posts to
+    # Landfall's /triggers/grafana. This opens one by hand when the pipeline is not running.
     title=${1:-"checkout-api: order error rate above 20% for 2 minutes"}
     node "$HERE/landfall.mjs" alert "$title" sev2 ;;
   reset) box reset ;;
+  observe) box observe ;;
   archive) node "$HERE/landfall.mjs" archive "${1:?archive <incident-id>}" ;;
   invite) cmd_invite "$@" ;;
   revoke) box revoke "${1:?revoke <name>}"; rm -rf "$STATE/invites/${1}" ;;

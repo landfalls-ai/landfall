@@ -47,3 +47,20 @@ variable "idle_minutes" {
   type        = number
   default     = 45
 }
+
+variable "observability_vpc_id" {
+  description = "The production VPC holding the observability instance. Empty = no observability peering (the lab stays alone in its VPC)."
+  type        = string
+  default     = ""
+}
+
+variable "observability_private_ip" {
+  description = "The observability instance's private address: the only host the lab routes to over the peering, and what lab.sh's `observe` pushes telemetry to."
+  type        = string
+  default     = ""
+}
+
+variable "peering_name" {
+  type    = string
+  default = "landfall-demo-lab-to-landfall-dev"
+}

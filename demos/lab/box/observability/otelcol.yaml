@@ -1,0 +1,59 @@
+# The lab's collector: MiniStack's CloudWatch Logs, CloudWatch metrics (through the bridge) and CloudTrail
+# (through the bridge, which writes it into a CloudWatch Logs group the way a real trail would) go
+# out as OTLP. On the lab box the OTLP target is the observability instance's Loki and Prometheus
+# over the VPC peering; locally it is the stack in compose.yaml.
+receivers:
+  # Every log group under /lab/ (the shop's three roles and the CloudTrail group), found on each
+  # poll, so a group that appears later (the shop starting after the pipeline) is picked up.
+  aws_cloudwatch:
+    region: us-east-1
+    logs:
+      poll_interval: 10s
+      max_events_per_request: 200
+      groups:
+        autodiscover:
+          prefix: /lab/
+          limit: 20
+  prometheus/bridge:
+    config:
+      scrape_configs:
+        - job_name: lab-cloudwatch
+          scrape_interval: 15s
+          static_configs:
+            - targets: [ministack-bridge:5000]
+
+processors:
+  memory_limiter: { check_interval: 2s, limit_percentage: 80, spike_limit_percentage: 25 }
+  resource/lab:
+    attributes:
+      - { key: deployment.environment.name, value: demo-lab, action: upsert }
+      - { key: service.namespace,           value: lab,      action: upsert }
+  # service.name is the log group's last path segment (checkout-api, catalog, loadgen, cloudtrail);
+  # Loki indexes these resource attributes as stream labels, everything else stays metadata.
+  transform/service:
+    log_statements:
+      - context: resource
+        statements:
+          - set(attributes["service.name"], attributes["cloudwatch.log.group.name"])
+          - replace_pattern(attributes["service.name"], "^.*/", "")
+          - set(attributes["loki.resource.labels"], "service.name, service.namespace, deployment.environment.name")
+  batch: { timeout: 5s }
+
+exporters:
+  otlp_http/loki:
+    endpoint: ${env:LOKI_OTLP_ENDPOINT}
+  prometheus_remote_write:
+    endpoint: ${env:PROM_REMOTE_WRITE}
+    resource_to_telemetry_conversion: { enabled: true }
+  debug: { verbosity: basic }
+
+service:
+  pipelines:
+    logs:
+      receivers: [aws_cloudwatch]
+      processors: [memory_limiter, resource/lab, transform/service, batch]
+      exporters: [otlp_http/loki]
+    metrics:
+      receivers: [prometheus/bridge]
+      processors: [memory_limiter, resource/lab, batch]
+      exporters: [prometheus_remote_write]

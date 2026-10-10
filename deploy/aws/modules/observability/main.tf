@@ -74,6 +74,10 @@ locals {
   loki_rules_rendered          = replace(templatefile("${path.module}/templates/loki-rules.yml.tftpl", {}), local.strip, "")
   grafana_datasources_rendered = replace(templatefile("${path.module}/templates/grafana-datasources.yaml.tftpl", {}), local.strip, "")
   grafana_alerting_rendered    = replace(templatefile("${path.module}/templates/grafana-alerting.yaml.tftpl", {}), local.strip, "")
+  grafana_dashboards_rendered  = replace(templatefile("${path.module}/templates/grafana-dashboards.yaml.tftpl", {}), local.strip, "")
+  # One source for the lab's dashboard, shared with its local rehearsal; minified to stay under the
+  # SSM Advanced-tier ceiling.
+  grafana_dashboard_lab_rendered = jsonencode(jsondecode(file("${path.module}/../../../../demos/lab/box/observability/grafana/dashboards/lab-aws.json")))
 
   user_data_rendered = templatefile("${path.module}/templates/user_data.sh.tftpl", {
     aws_region = var.aws_region
@@ -90,6 +94,10 @@ locals {
     "loki-rules-yml"             = local.loki_rules_rendered
     "grafana-datasources-yaml"   = local.grafana_datasources_rendered
     "grafana-alerting-yaml"      = local.grafana_alerting_rendered
+    # 20261010-lab-observability. NOT fetched by user_data (editing it replaces the instance): the
+    # redeploy step below carries them, and runs again whenever the instance is replaced.
+    "grafana-dashboards-yaml"    = local.grafana_dashboards_rendered
+    "grafana-dashboard-lab-json" = local.grafana_dashboard_lab_rendered
   }
 }
 
@@ -184,7 +192,7 @@ resource "null_resource" "redeploy_compose" {
     command = <<-EOT
       set -e
       COMMANDS=$(cat <<'JSON'
-      ["set -e","cd /opt/landfall-obs","aws ssm get-parameter --name ${local.ssm_prefix}/docker-compose-yml --query Parameter.Value --output text --region ${var.aws_region} | base64 -d | gunzip > docker-compose.yml","for f in otel-collector-config-yaml:otel-collector-config.yaml prometheus-yml:prometheus.yml prometheus-rules-yml:prometheus-rules.yml alertmanager-yml:alertmanager.yml loki-config-yaml:loki-config.yaml loki-rules-yml:loki-rules.yml grafana-datasources-yaml:grafana-datasources.yaml grafana-alerting-yaml:grafana-alerting.yaml; do aws ssm get-parameter --name ${local.ssm_prefix}/$${f%%:*} --query Parameter.Value --output text --region ${var.aws_region} > $${f##*:}; done","echo GRAFANA_ADMIN_PASSWORD=$(aws ssm get-parameter --name ${local.ssm_prefix}/GRAFANA_ADMIN_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}) > .env","docker compose pull --quiet || true","docker compose up -d --remove-orphans"]
+      ["set -e","cd /opt/landfall-obs","aws ssm get-parameter --name ${local.ssm_prefix}/docker-compose-yml --query Parameter.Value --output text --region ${var.aws_region} | base64 -d | gunzip > docker-compose.yml","for f in otel-collector-config-yaml:otel-collector-config.yaml prometheus-yml:prometheus.yml prometheus-rules-yml:prometheus-rules.yml alertmanager-yml:alertmanager.yml loki-config-yaml:loki-config.yaml loki-rules-yml:loki-rules.yml grafana-datasources-yaml:grafana-datasources.yaml grafana-alerting-yaml:grafana-alerting.yaml grafana-dashboards-yaml:grafana-dashboards.yaml grafana-dashboard-lab-json:grafana-dashboard-lab.json; do aws ssm get-parameter --name ${local.ssm_prefix}/$${f%%:*} --query Parameter.Value --output text --region ${var.aws_region} > $${f##*:}; done","echo GRAFANA_ADMIN_PASSWORD=$(aws ssm get-parameter --name ${local.ssm_prefix}/GRAFANA_ADMIN_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}) > .env","docker compose pull --quiet || true","docker compose up -d --remove-orphans"]
       JSON
       )
       COMMAND_ID=$(aws ssm send-command \

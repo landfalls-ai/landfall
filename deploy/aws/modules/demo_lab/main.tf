@@ -2,6 +2,11 @@
 # runs MiniStack, through which the lab gets a real MySQL 8.4 (RDS API) and a real k3s cluster (EKS API),
 # the demo shop, and the Landfall Kubernetes and MySQL agents. Never in the production VPC; the instance
 # role reads only its own SSM parameters; the instance is stopped between demos.
+#
+# ONE deliberate exception (20261010-lab-observability): a VPC peering to the production VPC, routed to
+# the observability instance's single address and nothing else, so the lab's CloudWatch and CloudTrail
+# telemetry can reach Loki and Prometheus there and Beacon can read them from inside that VPC. The
+# production side admits only the lab's subnet on the two push ports (modules/network).
 
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
@@ -32,7 +37,31 @@ resource "aws_route_table" "public" {
     cidr_block = "0.0.0.0/0"
     gateway_id = aws_internet_gateway.lab.id
   }
+  # One address in the production VPC and no more: the observability instance.
+  dynamic "route" {
+    for_each = var.observability_vpc_id != "" ? [1] : []
+    content {
+      cidr_block                = "${var.observability_private_ip}/32"
+      vpc_peering_connection_id = aws_vpc_peering_connection.observability[0].id
+    }
+  }
   tags = { Name = "${var.name}-public" }
+}
+
+resource "aws_vpc_peering_connection" "observability" {
+  count       = var.observability_vpc_id != "" ? 1 : 0
+  vpc_id      = aws_vpc.lab.id
+  peer_vpc_id = var.observability_vpc_id
+  # Same account and region: accepted by this very apply, nothing for anyone to click.
+  auto_accept = true
+  tags        = { Name = var.peering_name }
+}
+
+resource "aws_ssm_parameter" "observability_ip" {
+  count = var.observability_private_ip != "" ? 1 : 0
+  name  = "/landfall-lab/observability/private-ip"
+  type  = "String"
+  value = var.observability_private_ip
 }
 
 resource "aws_route_table_association" "public" {

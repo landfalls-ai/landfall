@@ -5,6 +5,7 @@
 #   up                 MiniStack, the database (RDS API) and the cluster (EKS API), the public forwards
 #   shop               the shop's database, users, migrations and services
 #   agents             the Landfall Kubernetes agent (Helm) and MySQL agent (Docker), tokens from SSM
+#   observe            the pipeline that sends MiniStack's CloudWatch and CloudTrail to the observability instance
 #   break <scenario>   schema | config
 #   fix <scenario>     schema | config
 #   reset              the shop back to its starting schema, data and configuration
@@ -17,7 +18,7 @@ LAB=/opt/lab
 HERE=$(cd "$(dirname "$0")" && pwd)
 REGISTRY=public.ecr.aws/r9i3z7v6
 MINISTACK_IMAGE=ministackorg/ministack:1.5.21
-SHOP_IMAGE=$REGISTRY/landfall-lab-shop:0.1.0
+SHOP_IMAGE=$REGISTRY/landfall-lab-shop:0.2.0
 AGENT_VERSION=0.1.0
 LANDFALL_API=https://api.landfalls.ai
 REGION=us-east-1
@@ -79,6 +80,9 @@ cmd_up() {
     say "starting $c"; docker start "$c" >/dev/null
   done
   for _ in $(seq 60); do ms sts get-caller-identity >/dev/null 2>&1 && break; sleep 2; done
+  # MiniStack's CloudTrail records nothing until told to, and forgets that when it restarts.
+  curl -fsS -X POST http://127.0.0.1:4566/_ministack/config -H 'content-type: application/json' \
+    -d '{"cloudtrail._recording_enabled":"true"}' >/dev/null
 
   if ! ms rds describe-db-instances --db-instance-identifier shop-db >/dev/null 2>&1; then
     say "creating the database shop-db (MySQL 8.4)"
@@ -124,6 +128,7 @@ cmd_up() {
 
   forward lab-k8s 6443 "$port"
   forward lab-mysql 3306 "$(db_port)"
+  kubectl get namespace shop >/dev/null 2>&1 && shop_aws_config || true
   say "up: database on $(db_port), cluster API on $port, public forwards on 6443 and 3306"
 }
 
@@ -144,6 +149,44 @@ migrate() {
     say "migration $job did not complete"; return 1
   fi
   kubectl -n shop logs "job/$job" | grep -E 'Successfully applied|up to date|Migrating' | sed 's/^/  flyway: /' || true
+}
+
+ministack_ip() { docker inspect ministack --format '{{(index .NetworkSettings.Networks "ms-lab").IPAddress}}'; }
+
+# The shop's pods reach MiniStack by its address on the ms-lab network, which the k3s container shares.
+shop_aws_config() {
+  local want have
+  want=http://$(ministack_ip):4566
+  have=$(kubectl -n shop get configmap lab-aws -o jsonpath='{.data.AWS_ENDPOINT_URL}' 2>/dev/null || true)
+  kubectl -n shop create configmap lab-aws --from-literal=AWS_ENDPOINT_URL="$want" --from-literal=AWS_REGION=$REGION \
+    --from-literal=AWS_ACCESS_KEY_ID=shop --from-literal=AWS_SECRET_ACCESS_KEY=test \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  if [ -n "$have" ] && [ "$have" != "$want" ]; then
+    say "MiniStack moved to $want: restarting the shop"
+    kubectl -n shop rollout restart deploy/catalog deploy/checkout-api deploy/loadgen >/dev/null
+  fi
+}
+
+# A change a person would find in CloudTrail, made by the release tooling's own identity.
+release_event() { # parameter, value
+  AWS_ACCESS_KEY_ID=release-pipeline AWS_SECRET_ACCESS_KEY=test aws --region $REGION --endpoint-url http://127.0.0.1:4566 \
+    ssm put-parameter --name "$1" --type String --overwrite --value "$2" >/dev/null
+}
+
+cmd_observe() {
+  local obs dir=$LAB/observability ms=http://ministack:4566
+  obs=$(param_get /landfall-lab/observability/private-ip)
+  rm -rf $dir && mkdir -p $dir && cp -r $HERE/observability/. $dir/
+  local aws_env=(-e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test -e AWS_REGION=$REGION -e AWS_DEFAULT_REGION=$REGION -e AWS_ENDPOINT_URL=$ms)
+  docker rm -f lab-obs-bridge ministack-bridge yace lab-obs-otelcol >/dev/null 2>&1 || true
+  docker run -d --name ministack-bridge --restart unless-stopped --network ms-lab "${aws_env[@]}" \
+    -v $dir/ministack_bridge.py:/app/ministack_bridge.py:ro python:3.13-slim \
+    sh -c 'pip install -q --no-cache-dir boto3==1.40.40 && exec python -u /app/ministack_bridge.py' >/dev/null
+  docker run -d --name lab-obs-otelcol --restart unless-stopped --network ms-lab --memory 384m "${aws_env[@]}" \
+    -e LOKI_OTLP_ENDPOINT=http://$obs:3100/otlp -e PROM_REMOTE_WRITE=http://$obs:9090/api/v1/write \
+    -v $dir/otelcol.yaml:/etc/otelcol/config.yaml:ro otel/opentelemetry-collector-contrib:0.162.0 \
+    --config=/etc/otelcol/config.yaml >/dev/null
+  say "observability pipeline running: MiniStack CloudWatch and CloudTrail -> $obs (Loki :3100, Prometheus :9090)"
 }
 
 cmd_shop() {
@@ -167,6 +210,7 @@ SQL
   migrations_configmap
   migrate
   mysql_root -e "GRANT SELECT ON shop.flyway_schema_history TO 'landfall'@'%';"
+  shop_aws_config
   sed "s#__SHOP_IMAGE__#$SHOP_IMAGE#" $HERE/shop.yaml | kubectl apply -f - >/dev/null
   kubectl -n shop rollout status deploy/catalog --timeout=180s >/dev/null
   kubectl -n shop rollout status deploy/checkout-api --timeout=180s >/dev/null
@@ -208,10 +252,12 @@ cmd_break() {
   case "${1:-}" in
     schema)
       say "deploying migration V3 (amounts in minor units with a currency) ahead of the checkout change"
+      release_event /shop/release/schema-version V3
       migrations_configmap migrations-break-V3__amounts_with_currency.sql
       migrate ;;
     config)
       say "rolling catalog onto the read replica's port, which is not there"
+      release_event /shop/catalog/db-port 3307
       kubectl -n shop set env deploy/catalog DB_PORT=3307 >/dev/null
       kubectl -n shop annotate deploy/catalog kubernetes.io/change-cause="catalog: read from the replica" --overwrite >/dev/null ;;
     *) echo "break schema|config"; exit 2 ;;
@@ -222,10 +268,12 @@ cmd_fix() {
   case "${1:-}" in
     schema)
       say "rolling checkout 1.5.0, which writes amount_minor"
+      release_event /shop/checkout/total-column amount_minor
       kubectl -n shop set env deploy/checkout-api TOTAL_COLUMN=amount_minor >/dev/null
       kubectl -n shop annotate deploy/checkout-api kubernetes.io/change-cause="checkout 1.5.0 (multi-currency)" --overwrite >/dev/null
       kubectl -n shop rollout status deploy/checkout-api --timeout=180s >/dev/null ;;
     config)
+      release_event /shop/catalog/db-port 3306
       kubectl -n shop rollout undo deploy/catalog >/dev/null
       kubectl -n shop rollout status deploy/catalog --timeout=180s >/dev/null ;;
     *) echo "fix schema|config"; exit 2 ;;
@@ -235,6 +283,8 @@ cmd_fix() {
 
 cmd_reset() {
   say "resetting the shop"
+  release_event /shop/release/schema-version V2
+  release_event /shop/catalog/db-port 3306
   kubectl -n shop scale deploy/loadgen --replicas=0 >/dev/null 2>&1 || true
   mysql_root -e "DROP DATABASE IF EXISTS shop; CREATE DATABASE shop;"
   kubectl -n shop delete job -l app=migrations --ignore-not-found >/dev/null
@@ -242,6 +292,7 @@ cmd_reset() {
   migrate
   mysql_root -e "GRANT SELECT ON shop.flyway_schema_history TO 'landfall'@'%';"
   kubectl -n shop delete deploy catalog checkout-api loadgen --ignore-not-found >/dev/null
+  shop_aws_config
   sed "s#__SHOP_IMAGE__#$SHOP_IMAGE#" $HERE/shop.yaml | kubectl apply -f - >/dev/null
   kubectl -n shop rollout status deploy/checkout-api --timeout=180s >/dev/null
   say "reset done"
@@ -304,6 +355,7 @@ cmd_status() {
   kubectl get nodes 2>/dev/null || true
   kubectl -n shop get deploy,pods 2>/dev/null || true
   kubectl -n landfall get pods 2>/dev/null || true
+  docker ps --format '{{.Names}} {{.Status}}' | grep -E 'lab-obs|ministack-bridge' || true
   kubectl -n shop logs deploy/loadgen --tail=3 2>/dev/null || true
 }
 
@@ -311,6 +363,7 @@ case "${1:-}" in
   up) cmd_up ;;
   shop) cmd_shop ;;
   agents) cmd_agents ;;
+  observe) cmd_observe ;;
   break) cmd_break "${2:-}" ;;
   fix) cmd_fix "${2:-}" ;;
   reset) cmd_reset ;;

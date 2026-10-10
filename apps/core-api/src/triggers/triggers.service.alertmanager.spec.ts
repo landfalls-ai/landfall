@@ -52,3 +52,34 @@ describe('TriggersService.ingestAlertmanager — M2 regression', () => {
     expect(result.outcome).not.toBe('opened');
   });
 });
+
+// A person closing a room ends it: the same alert firing again later opens a new room instead of
+// attaching to the one from last week (the rule decideForExternalRef already applies to every
+// other automated source). Exercises the real lookup against a recording stand-in for the
+// transaction, since the rule lives in the SQL.
+describe('TriggersService.ingestAlertmanager — attach lookup', () => {
+  function withRecordedLookup(rows: Array<{ incident_id: string }>) {
+    const queries: Array<{ sql: string; values: unknown[] }> = [];
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      $queryRaw: jest.fn().mockImplementation((q: { sql: string; values: unknown[] }) => {
+        queries.push({ sql: q.sql, values: q.values });
+        return Promise.resolve(rows);
+      }),
+    };
+    const prisma = { $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) };
+    const config = { webBaseUrl: 'https://app.test', diagnosisAutostart: false };
+    const service = new TriggersService({} as never, prisma as never, {} as never, config as never, {} as never, {} as never);
+    return { service, queries };
+  }
+
+  it('only attaches to a room that has not been resolved, closed or archived', async () => {
+    const { service, queries } = withRecordedLookup([{ incident_id: 'inc-open' }]);
+    const result = await service.ingestAlertmanager(normalized(), ORG, 'groupkey-1', EXTERNAL_REF);
+    expect(result).toMatchObject({ outcome: 'attached', incidentId: 'inc-open' });
+    const lookup = queries.find((q) => q.sql.includes("'alertmanager'"));
+    expect(lookup?.sql).toContain('JOIN incidents i ON i.id = e.incident_id');
+    expect(lookup?.sql).toMatch(/lower\(i\.status\) NOT IN/);
+    expect(lookup?.values).toEqual(expect.arrayContaining(['archived', 'resolved', 'closed']));
+  });
+});

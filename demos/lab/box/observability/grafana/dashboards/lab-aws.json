@@ -1,0 +1,299 @@
+{
+ "uid": "lab-aws",
+ "title": "Demo lab: MiniStack CloudWatch and CloudTrail",
+ "tags": [
+  "lab",
+  "ministack"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "10s",
+ "time": {
+  "from": "now-30m",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Checkout error rate now",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "landfall-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 5
+       },
+       {
+        "color": "red",
+        "value": 20
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "area",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "landfall-prometheus"
+     },
+     "expr": "max(aws_lab_shop_checkout_error_rate_maximum{service_namespace=\"lab\"})",
+     "legendFormat": ""
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "Checkout error rate (CloudWatch Lab/Shop)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "landfall-prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 18,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 12,
+      "showPoints": "never"
+     },
+     "max": 100,
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "landfall-prometheus"
+     },
+     "expr": "max(aws_lab_shop_checkout_error_rate_maximum{service_namespace=\"lab\"})",
+     "legendFormat": "error rate %"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Checkouts per minute: ok vs failed",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "landfall-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 5,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 12,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "landfall-prometheus"
+     },
+     "expr": "sum(aws_lab_shop_checkout_ok_sum{service_namespace=\"lab\"})",
+     "legendFormat": "ok"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "landfall-prometheus"
+     },
+     "expr": "sum(aws_lab_shop_checkout_failed_sum{service_namespace=\"lab\"})",
+     "legendFormat": "failed"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "CloudTrail API calls by event",
+   "datasource": {
+    "type": "loki",
+    "uid": "landfall-loki"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 5,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 12,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "landfall-loki"
+     },
+     "expr": "sum by (eventName)(count_over_time({service_name=\"cloudtrail\", service_namespace=\"lab\"} | json [2m]))",
+     "legendFormat": "{{eventName}}"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "type": "logs",
+   "title": "Shop logs (CloudWatch Logs)",
+   "datasource": {
+    "type": "loki",
+    "uid": "landfall-loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 13,
+    "w": 12,
+    "h": 12
+   },
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending",
+    "enableLogDetails": true,
+    "dedupStrategy": "none"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "landfall-loki"
+     },
+     "expr": "{service_namespace=\"lab\", service_name=~\"checkout-api|catalog|loadgen\"}",
+     "queryType": "range"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "logs",
+   "title": "CloudTrail events",
+   "datasource": {
+    "type": "loki",
+    "uid": "landfall-loki"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 13,
+    "w": 12,
+    "h": 12
+   },
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending",
+    "enableLogDetails": true,
+    "dedupStrategy": "none"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "landfall-loki"
+     },
+     "expr": "{service_namespace=\"lab\", service_name=\"cloudtrail\"} | json | line_format \"{{.eventName}} {{.eventSource}} by {{.userIdentity_userName}}\"",
+     "queryType": "range"
+    }
+   ]
+  }
+ ],
+ "templating": {
+  "list": []
+ },
+ "annotations": {
+  "list": []
+ }
+}
