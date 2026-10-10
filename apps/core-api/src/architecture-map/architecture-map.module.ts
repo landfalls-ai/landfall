@@ -21,11 +21,11 @@
 // than reaching into OrgMemoryModule's, which is exactly what would recreate
 // the cycle.
 import { Module } from '@nestjs/common';
-import { AppConfigService } from '@landfall/config';
 import { ARCHITECTURE_MAP_STORE, ARCHITECTURE_MAP_WRITE_PORT, ARCHITECTURE_RELEVANCE_PORT } from '@landfall/architecture-map';
 import { ObjectStoreModule } from '../object-store/object-store.module';
 import { EMBEDDING_PROVIDER } from '../org-memory/embedding-provider.token';
-import { embeddingProviderFactory } from '../org-memory/org-memory-embedding.provider';
+import { EMBEDDING_PROVIDER_INJECT, embeddingProviderFactory } from '../org-memory/org-memory-embedding.provider';
+import { AiGuardrailsModule } from '../ai-guardrails/ai-guardrails.module';
 import { ArchitectureMapController } from './architecture-map.controller';
 import { ArchitectureMapService } from './architecture-map.service';
 import { ArchitectureIngestRecoverySweep } from './architecture-ingest-recovery-sweep';
@@ -34,7 +34,7 @@ import { PostgresArchitectureMapWritePort } from './postgres-architecture-map-wr
 import { PostgresArchitectureRelevance } from './postgres-architecture-relevance';
 
 @Module({
-  imports: [ObjectStoreModule],
+  imports: [ObjectStoreModule, AiGuardrailsModule],
   controllers: [ArchitectureMapController],
   providers: [
     PostgresArchitectureMapStore,
@@ -45,7 +45,9 @@ import { PostgresArchitectureRelevance } from './postgres-architecture-relevance
     { provide: ARCHITECTURE_MAP_STORE, useExisting: PostgresArchitectureMapStore },
     { provide: ARCHITECTURE_RELEVANCE_PORT, useExisting: PostgresArchitectureRelevance },
     { provide: ARCHITECTURE_MAP_WRITE_PORT, useExisting: PostgresArchitectureMapWritePort },
-    { provide: EMBEDDING_PROVIDER, useFactory: embeddingProviderFactory, inject: [AppConfigService] },
+    // specs/20261010-cost-guardrails: the guard is injected so each embedding counts against the
+    // organization's daily cap and lands in the usage ledger.
+    { provide: EMBEDDING_PROVIDER, useFactory: embeddingProviderFactory, inject: [...EMBEDDING_PROVIDER_INJECT] },
   ],
   exports: [
     ObjectStoreModule,

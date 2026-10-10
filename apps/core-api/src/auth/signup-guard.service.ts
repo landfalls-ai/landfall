@@ -1,0 +1,68 @@
+import { BadRequestException, HttpException, Injectable, Logger } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
+import { isBlockedEmailDomain, parseAiLimits, type AiLimits } from '@landfall/ai-guardrails';
+import { createHash } from 'node:crypto';
+import { SharedRateWindow } from '../diagnosis/shared-rate-window';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+
+/**
+ * specs/20261010-cost-guardrails (signup protection): what runs BEFORE a registration costs anything
+ * (the argon2 hash is the first expensive step). In order: a disposable address, an optional Turnstile
+ * check, a per-email limit and a per-IP limit. The existing 5 per 15 minutes per IP throttle stays on
+ * the route; these are the longer windows a patient bot gets under it.
+ *
+ * The client address is `req.ip`, which is what the throttler keys on too (AppThrottlerGuard falls
+ * through to it for HTTP), so a limit here and a limit there describe the same caller.
+ */
+@Injectable()
+export class SignupGuardService {
+  private readonly logger = new Logger(SignupGuardService.name);
+  private readonly limits: AiLimits;
+
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly window: SharedRateWindow,
+  ) {
+    this.limits = parseAiLimits(this.config.aiLimitEnv);
+  }
+
+  async check(args: { email: string; ip: string; turnstileToken?: unknown }, doFetch: FetchLike = fetch as unknown as FetchLike): Promise<void> {
+    if (isBlockedEmailDomain(args.email, this.limits.signupBlockedEmailDomains)) {
+      throw new BadRequestException('Please register with your work email address. Temporary addresses are not accepted.');
+    }
+
+    const secret = this.config.turnstileSecretKey;
+    if (secret && !(await this.turnstileOk(secret, args.turnstileToken, args.ip, doFetch))) {
+      throw new BadRequestException('We could not confirm you are a person. Please try again.');
+    }
+
+    const emailKey = createHash('sha256').update(args.email.trim().toLowerCase()).digest('hex').slice(0, 32);
+    const emailOk = await this.window.tryAcquire(`signup:email:${emailKey}`, this.limits.signupPerEmailPerHour, HOUR_MS);
+    const ipOk = await this.window.tryAcquire(`signup:ip:${args.ip}`, this.limits.signupPerIpPerDay, DAY_MS);
+    if (!emailOk || !ipOk) {
+      throw new HttpException('Too many registration attempts. Please try again later.', 429);
+    }
+  }
+
+  /** Fails CLOSED: with a secret configured the operator asked for the check, so an unreachable verifier refuses. */
+  private async turnstileOk(secret: string, token: unknown, ip: string, doFetch: FetchLike): Promise<boolean> {
+    if (typeof token !== 'string' || token.length === 0 || token.length > 2048) return false;
+    try {
+      const res = await doFetch(SITEVERIFY, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ secret, response: token, remoteip: ip }).toString(),
+      });
+      if (!res.ok) return false;
+      return (await res.json() as { success?: boolean }).success === true;
+    } catch (e) {
+      this.logger.warn(`Turnstile verification failed to run: ${(e as Error).message}`);
+      return false;
+    }
+  }
+}

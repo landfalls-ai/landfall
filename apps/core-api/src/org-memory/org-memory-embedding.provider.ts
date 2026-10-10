@@ -7,11 +7,14 @@
 // this codebase's established answer to needing the same branch logic in two
 // places without a shared dependency is tested duplication — e.g.
 // `diagnosis.service.ts`'s own `agentModelLabel()` + its drift-guard test).
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
 import { AppConfigService } from '@landfall/config';
+import { estimateTokens } from '@landfall/ai-guardrails';
 import type { EmbeddingProvider } from '@landfall/org-memory';
 import { errorMessage } from '../common/error-message';
+// specs/20261010-cost-guardrails: counts each call against the organization's daily embedding cap.
+import { AiGuardrailsService } from '../ai-guardrails/ai-guardrails.service';
 
 /**
  * Production: Amazon Bedrock Titan Embed v2 (`BEDROCK_EMBEDDING_MODEL_ID`,
@@ -45,11 +48,25 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
   private readonly logger = new Logger(BedrockEmbeddingProvider.name);
   private readonly client: BedrockRuntimeClient;
 
-  constructor(private readonly config: AppConfigService) {
+  constructor(
+    private readonly config: AppConfigService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the provider without it.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
+  ) {
     this.client = new BedrockRuntimeClient({ region: this.config.aws.region });
   }
 
-  async embed(text: string): Promise<number[] | null> {
+  async embed(text: string, opts?: { tenantId?: string }): Promise<number[] | null> {
+    // specs/20261010-cost-guardrails: with an organization named, this call counts against its daily
+    // embedding cap and is written to the usage ledger. A refusal is `null`, which is this contract's
+    // own "could not embed this" (the caller falls back to lexical matching and leaves the entry's
+    // embedding NULL for the backfill), so a cap never fails a memory write or a lookup. A call with
+    // no organization (a backfill script) is not metered here; the Bedrock alarms are what watch it.
+    const reservation =
+      opts?.tenantId && this.guardrails
+        ? await this.guardrails.tryReserve({ tenantId: opts.tenantId, kind: 'embedding', modelId: this.config.bedrockEmbeddingModelId })
+        : undefined;
+    if (reservation === null) return null;
     try {
       const res = await this.client.send(
         new InvokeModelCommand({
@@ -59,11 +76,19 @@ export class BedrockEmbeddingProvider implements EmbeddingProvider {
           body: JSON.stringify({ inputText: text }),
         }),
       );
-      const parsed = JSON.parse(new TextDecoder().decode(res.body)) as { embedding?: number[] };
+      const parsed = JSON.parse(new TextDecoder().decode(res.body)) as { embedding?: number[]; inputTextTokenCount?: number };
+      // Titan reports the tokens it read; if a response ever omits it, about four characters a token.
+      await reservation?.settle({
+        inputTokens: typeof parsed.inputTextTokenCount === 'number' ? parsed.inputTextTokenCount : estimateTokens(text),
+        outputTokens: 0,
+        modelCalls: 1,
+        outcome: 'ok',
+      });
       return Array.isArray(parsed.embedding) ? parsed.embedding : null;
     } catch (e) {
       // FR-007: never throw — the caller's own contract is "null means
       // degrade gracefully", exactly like a timeout.
+      await reservation?.markFailed();
       this.logger.warn(`Bedrock embed failed, degrading to no embedding: ${errorMessage(e)}`);
       return null;
     }
@@ -117,7 +142,16 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
  * openai-compatible, memory) falls back to Ollama, local dev's own default,
  * rather than throwing — an embedding failure must degrade gracefully
  * (FR-007), not crash the DI graph at boot. */
-export function embeddingProviderFactory(config: AppConfigService): EmbeddingProvider {
+export function embeddingProviderFactory(config: AppConfigService, guardrails?: AiGuardrailsService): EmbeddingProvider {
   const provider = config.modelProvider.name;
-  return provider === 'bedrock' ? new BedrockEmbeddingProvider(config) : new OllamaEmbeddingProvider();
+  return provider === 'bedrock' ? new BedrockEmbeddingProvider(config, guardrails) : new OllamaEmbeddingProvider();
 }
+
+/**
+ * The `inject` list of every module binding that uses {@link embeddingProviderFactory}: the config, and
+ * the AI guard when the module graph has it. The factory builds the provider by hand, so Nest cannot
+ * inject the guard into the class itself, and a binding that forgot this list would silently run
+ * unmetered. Optional, so a module (or a unit test) that does not import the guard module still builds.
+ * specs/20261010-cost-guardrails.
+ */
+export const EMBEDDING_PROVIDER_INJECT = [AppConfigService, { token: AiGuardrailsService, optional: true }] as const;

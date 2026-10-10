@@ -8,8 +8,11 @@
 // `agent.message` reply and refreshes the w-status widget. Loop-safe (reacts
 // only to human chat.message), at-most-once per message (event-sourced
 // `agent.reaction {sourceSeq}` marker), rate-limited.
-import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+// specs/20261010-cost-guardrails: the guard asked before this turn's model call.
+import { AiGuardrailsService, type Reservation } from '../ai-guardrails/ai-guardrails.service';
+import { AiGuardrailException } from '../ai-guardrails/ai-guardrail.exception';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -98,6 +101,9 @@ export class ChatReactionService implements OnModuleInit {
     // pluggable-core T021: the resolved model provider whose `config` the ESM
     // engine's buildModel(config) takes (it reads no environment of its own).
     @Inject(MODEL_PROVIDER) private readonly modelProvider: ModelProviderPort,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the service without it;
+    // `ai-guardrails-wiring.spec.ts` proves it resolves in the real module graphs.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -414,6 +420,31 @@ export class ChatReactionService implements OnModuleInit {
    * feature exists to close).
    */
   private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number, tenantId: string, humanActorId: string): Promise<void> {
+    // specs/20261010-cost-guardrails: ask the guard BEFORE any context is assembled, so a refused turn
+    // costs nothing. A refusal is answered in the room with the specific reason, the same way the
+    // rate-limit notice above is: a person asked a question and is watching for an answer, so silence
+    // is never the failure mode. Not a model answer, so it is marked as a template notice.
+    let reservation: Reservation | undefined;
+    try {
+      reservation = await this.guardrails?.reserve({
+        tenantId,
+        kind: 'chat',
+        incidentId,
+        actorId: humanActorId,
+        modelId: this.modelProvider.config.modelId,
+      });
+    } catch (e) {
+      if (!(e instanceof AiGuardrailException)) throw e;
+      await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
+        text: e.refusal.message,
+        provenance: ['incident timeline'],
+        inReplyToSeq,
+        at: new Date().toISOString(),
+        synthesized: false,
+        disclosedAsTemplated: true,
+      }).catch(() => undefined);
+      return;
+    }
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const p = (e: { payload?: unknown }) => (e.payload ?? {}) as Record<string, unknown>;
     // The SECOND agent-context assembly boundary — same composition, same order,
@@ -691,16 +722,30 @@ export class ChatReactionService implements OnModuleInit {
     };
 
     const deadline = new AbortController();
-    const { text } = await withDeadline(
-      engine.answerDirectedMessage(ctx, ports, {
-        model: engine.buildModel(this.modelProvider.config),
-        cancelSignal: deadline.signal,
-        question,
-        knownSoFar,
-      }),
-      this.config.diagnosisRunTimeoutMs,
-      deadline,
-    );
+    let answered: Awaited<ReturnType<typeof engine.answerDirectedMessage>>;
+    try {
+      answered = await withDeadline(
+        engine.answerDirectedMessage(ctx, ports, {
+          model: engine.buildModel(this.modelProvider.config),
+          cancelSignal: deadline.signal,
+          question,
+          knownSoFar,
+          // specs/20261010-cost-guardrails: the turn's ceiling, the fair share of the Bedrock quota,
+          // and the ledger settle when it ends.
+          ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
+        }),
+        this.config.diagnosisRunTimeoutMs,
+        deadline,
+      );
+    } catch (err) {
+      // The engine's own `finally` settled the row as ok or stopped; a failed turn overrides that.
+      await reservation?.markFailed();
+      throw err;
+    }
+    const { text } = answered;
+    // A turn the budget cut short has no answer (answer.mjs returns empty text): say why, not the
+    // generic "couldn't put together a clear answer" below.
+    const stoppedMessage = answered.budget?.stopped?.message;
     // Every write this turn made has landed (or failed and been logged)
     // before anything below reads the timeline back.
     await Promise.all([...pending, ordered.catch(() => undefined)]);
@@ -723,7 +768,7 @@ export class ChatReactionService implements OnModuleInit {
       // template-shaped notice case (synthesized:false), same contract as
       // the pre-existing honest-miss path in onEvent's catch block.
       await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
-        text: "I looked into that but couldn't put together a clear answer — try rephrasing, or ask me to check a specific signal.",
+        text: stoppedMessage ?? "I looked into that but couldn't put together a clear answer — try rephrasing, or ask me to check a specific signal.",
         provenance: ['incident timeline'],
         inReplyToSeq,
         at: new Date().toISOString(),

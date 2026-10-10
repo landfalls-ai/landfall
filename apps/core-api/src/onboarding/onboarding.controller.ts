@@ -1,4 +1,5 @@
-import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, Optional, Post, Req, UseGuards } from '@nestjs/common';
+import { AiGuardrailsService } from '../ai-guardrails/ai-guardrails.service';
 import {
   CreateOrganizationSchema,
   type CreateOrganization,
@@ -26,6 +27,8 @@ export class OnboardingController {
     private readonly incidents: IncidentsService,
     private readonly config: AppConfigService,
     private readonly mailer: MailerService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the controller without it.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   /** Create the caller's first organization (they become owner). */
@@ -39,6 +42,11 @@ export class OnboardingController {
   ): Promise<Organization> {
     // SessionAuthGuard guarantees req.user is populated.
     const userId = req.user!.sub;
+    // specs/20261010-cost-guardrails: a person may own a few organizations, not an unbounded number.
+    if (this.guardrails) {
+      const owned = (await this.organizations.listForUser(userId)).filter((o) => o.role === 'owner').length;
+      this.guardrails.assertOrgCreationAllowed(owned);
+    }
     const org = await this.organizations.create(userId, body);
     // Feature 019c: optionally seed demo incidents so the dashboard is explorable
     // on day one. Best-effort — a seeding failure never fails org creation.

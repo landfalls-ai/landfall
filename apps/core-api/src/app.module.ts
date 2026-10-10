@@ -55,6 +55,9 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
 import { ScimModule } from './scim/scim.module';
 import { AuditModule as AuditQueryModule } from './audit/audit.module';
+// specs/20261010-cost-guardrails: the admin-only per-organization AI usage read (GET /o/:slug/ai-usage).
+// It brings the guard module with it; each call site's own module imports the guard too.
+import { AiUsageModule } from './ai-guardrails/ai-usage.module';
 import { McpGatewayModule } from './mcp-gateway/mcp-gateway.module';
 import { SloModule } from './slo/slo.module';
 import { DemoModule } from './demo/demo.module';
@@ -232,6 +235,7 @@ import { ClusterAgentsModule } from './cluster-agents/cluster-agents.module';
     RealtimeModule.register(),
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).
     AuditQueryModule,
+    AiUsageModule,
     // Feature 030 — hosted, remote READ-ONLY MCP gateway for mobile clients
     // (Claude iOS / ChatGPT) over OAuth. Config-gated + default-OFF: mounted
     // only when MCP_GATEWAY_ENABLED='true' (a new internet-facing surface).

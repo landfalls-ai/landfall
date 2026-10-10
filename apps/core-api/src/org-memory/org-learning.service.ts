@@ -29,8 +29,11 @@
 // engine that cannot load, a call that fails or times out) the pass still
 // learns: the admitted findings as stated, and the review says so (FR-006).
 import { randomUUID } from 'node:crypto';
-import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+// specs/20261010-cost-guardrails: the guard asked before each model call of the pass.
+import { AiGuardrailsService, type Reservation } from '../ai-guardrails/ai-guardrails.service';
+import { AiGuardrailException } from '../ai-guardrails/ai-guardrail.exception';
 import {
   MemoryLearnedPayloadSchema,
   type LearningEmptyReason,
@@ -175,6 +178,9 @@ export class OrgLearningService {
     // compared with existing ones in the space retrieval already uses.
     @Inject(EMBEDDING_PROVIDER) private readonly embedder: EmbeddingProvider,
     private readonly downgrade: OrgMemoryDowngradeService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the service without it;
+    // `ai-guardrails-wiring.spec.ts` proves it resolves in the real module graphs.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   /**
@@ -327,7 +333,7 @@ export class OrgLearningService {
       knownBeliefs: knownBeliefs.map((b) => ({ ref: b.ref, lens: b.lens, subject: b.subject, title: b.title, statement: b.statement, maturity: b.maturity })),
       knownElements,
     };
-    let modelDraft = await this.modelDraft(modelInput);
+    let modelDraft = await this.modelDraft(modelInput, tenantId, incidentId);
     this.logDraft(incidentId, modelDraft, 1);
     // A THIN draft: admitted claims went in, and neither a narrative nor a lesson
     // came out. On production (2026-10-02) the model once answered with the
@@ -335,7 +341,7 @@ export class OrgLearningService {
     // So a thin draft is asked for once more before it is believed.
     if (claims.length > 0 && isThinDraft(modelDraft)) {
       this.logger.warn(`learning: the model draft for incident ${incidentId} has no narrative and no lesson for ${claims.length} admitted claims; asking once more`);
-      const second = await this.modelDraft(modelInput);
+      const second = await this.modelDraft(modelInput, tenantId, incidentId);
       this.logDraft(incidentId, second, 2);
       if (second !== null && !isThinDraft(second)) modelDraft = second;
     }
@@ -395,7 +401,7 @@ export class OrgLearningService {
     const embed = async (value: string): Promise<number[] | null> =>
       withTimeout(
         Promise.resolve()
-          .then(() => this.embedder.embed(value))
+          .then(() => this.embedder.embed(value, { tenantId }))
           .catch(() => null),
         EMBED_TIMEOUT_MS,
         null,
@@ -431,15 +437,22 @@ export class OrgLearningService {
     );
   }
 
-  private async modelDraft(input: Record<string, unknown>): Promise<unknown | null> {
+  private async modelDraft(input: Record<string, unknown>, tenantId: string, incidentId: string): Promise<unknown | null> {
     const { useModel, modelTimeoutMs } = this.config.orgLearning;
     if (!useModel) return null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
+    // Declared outside the try so the catch can mark the ledger row failed.
+    let reservation: Reservation | undefined;
     try {
       const modelConfig = resolveModelProviderConfig(this.config);
       // The in-memory provider is a test double that answers nothing useful.
       if (modelConfig.name === 'memory') return null;
+      // specs/20261010-cost-guardrails: one reservation per MODEL CALL (a thin draft is asked for a
+      // second time, which is a second call and a second row). A refusal means no model call: the pass
+      // falls back to the findings as stated, exactly as it does when the model fails, so a learning
+      // pass is never lost to a limit, only made plainer.
+      reservation = await this.guardrails?.reserve({ tenantId, kind: 'learning', incidentId, modelId: modelConfig.modelId });
       const engine = await loadDiagnosisEngine();
       const model = engine.buildModel(modelConfig);
       const timeout = new Promise<never>((_, reject) => {
@@ -448,8 +461,20 @@ export class OrgLearningService {
           reject(new Error(`timed out after ${modelTimeoutMs} ms`));
         }, modelTimeoutMs);
       });
-      return await Promise.race([engine.synthesizeLearningReview(model, input, { cancelSignal: controller.signal }), timeout]);
+      return await Promise.race([
+        engine.synthesizeLearningReview(model, input, {
+          cancelSignal: controller.signal,
+          ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
+        }),
+        timeout,
+      ]);
     } catch (err) {
+      if (err instanceof AiGuardrailException) {
+        this.logger.warn(`learning: the model call was refused by an AI guardrail (${err.refusal.code}), using the findings as stated`);
+        return null;
+      }
+      // The engine's own `finally` settled the row as ok or stopped; a failed call overrides that.
+      await reservation?.markFailed();
       this.logger.warn(`learning: model draft failed, using the findings as stated: ${errorMessage(err)}`);
       return null;
     } finally {

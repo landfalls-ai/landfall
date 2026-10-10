@@ -51,6 +51,10 @@ import { PostmortemsModule } from '../postmortems/postmortems.module';
 // inclusion does not reach background-worker's separate root module.
 import { FlagsModule } from '../flags/flags.module';
 import { ArchitectureIngestConsumerService } from '../architecture-map/architecture-ingest-consumer.service';
+// specs/20261010-cost-guardrails: ArchitectureIngestConsumerService is a ROOT provider of this module,
+// and a module's exports are not transitive, so the guard has to be imported here directly even though
+// DiagnosisModule and ArchitectureMapModule import it too.
+import { AiGuardrailsModule } from '../ai-guardrails/ai-guardrails.module';
 import { DiagnosisConsumerService } from './diagnosis-consumer.service';
 import { WorkerRealtimeModule } from './worker-realtime.module';
 import { ArchitectureModule } from '../architecture/architecture.module';
@@ -87,6 +91,7 @@ import { MappingPassConsumerService } from './mapping-pass.consumer';
     // Postgres + Redis + NATS readiness — exactly this process's real
     // dependency set too, so the core-api health module is reused as-is.
     CoreApiHealthModule,
+    AiGuardrailsModule,
     DiagnosisModule,
     // DiagnosisConsumerService (a ROOT provider here) injects IncidentsService
     // for its already-satisfied idempotency check — module visibility is not

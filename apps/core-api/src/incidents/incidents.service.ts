@@ -5,7 +5,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+// specs/20261010-cost-guardrails: the per-organization cap on incidents declared by hand.
+import { AiGuardrailsService } from '../ai-guardrails/ai-guardrails.service';
 import {
   Prisma,
   PrismaService,
@@ -165,6 +168,9 @@ export class IncidentsService {
     private readonly mailer: MailerService,
     private readonly config: AppConfigService,
     private readonly analytics: AnalyticsService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the service without it;
+    // `ai-guardrails-wiring.spec.ts` proves it resolves in the real module graphs.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   /**
@@ -219,6 +225,12 @@ export class IncidentsService {
   ): Promise<IncidentView> {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
+    // specs/20261010-cost-guardrails: only an incident a PERSON declares is capped. A trigger (a
+    // monitoring webhook), the demo seed and a practice room are never refused here: incident intake
+    // must keep working when an organization is busy, which is the whole point of the product. What an
+    // alert storm can spend is bounded by the diagnosis caps instead, which stop the AI and leave the
+    // incident open.
+    if (source === 'manual') await this.guardrails?.assertIncidentAllowed(tenantId, actor);
     // Resolved BEFORE the transaction opens: `users` is a global table (no RLS
     // concern) and a slow profile read must not hold the org-counter row lock.
     const declarationPayload =

@@ -39,11 +39,13 @@ import { DashboardsEngine } from './dashboards.engine';
 import { DashboardsService } from './dashboards.service';
 import { resolveWidgetExecutor } from './resolve-widget-executor';
 import { WidgetBuildService } from './widget-build.service';
+// specs/20261010-cost-guardrails: the per-organization cap on widget builds in a day.
+import { AiGuardrailsModule } from '../ai-guardrails/ai-guardrails.module';
 import { WidgetCatalogController } from './widget-catalog.controller';
 import { WidgetModuleStore } from './widget-module-store';
 
 @Module({
-  imports: [IncidentsModule, TenantSignalsModule, WidgetDataModule],
+  imports: [IncidentsModule, TenantSignalsModule, WidgetDataModule, AiGuardrailsModule],
   controllers: [DashboardsController, WidgetCatalogController],
   providers: [
     DashboardsService,

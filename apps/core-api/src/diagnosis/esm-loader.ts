@@ -28,9 +28,36 @@ export interface RunbookText {
   text: string;
 }
 
+/**
+ * specs/20261010-cost-guardrails: what one agent run used, and why the budget stopped it, if it did.
+ * Mirrors `AgentBudgetStats` in `libs/diagnosis-agent/src/budget.mjs`.
+ */
+export interface AgentBudgetStats {
+  modelCalls: number;
+  toolCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cycleCount: number;
+  stopped: { code: string; message: string } | null;
+}
+
+/**
+ * The ceiling on one run (`libs/diagnosis-agent/src/budget.mjs`). Every field is optional: a missing
+ * ceiling is no ceiling. `onFinish` is how the host settles its usage ledger, on success and failure.
+ */
+export interface AgentBudget {
+  maxModelCalls?: number;
+  maxToolCalls?: number;
+  maxInputTokens?: number;
+  beforeModelCall?: () => Promise<string | null | undefined>;
+  onFinish?: (stats: AgentBudgetStats) => void | Promise<void>;
+}
+
 /** Everything `runInvestigation` takes beyond `ctx`/`ports`. */
 export interface RunInvestigationOptions {
   model: unknown;
+  /** specs/20261010-cost-guardrails: optional; omitting it is byte-identical to before. */
+  budget?: AgentBudget;
   // 112-diagnosis-run-scope-fix (R1): optional so the fixture/eval path
   // (which never passes one) is byte-identical to before.
   cancelSignal?: AbortSignal;
@@ -57,7 +84,11 @@ export interface DiagnosisEngine {
   // pluggable-core T063 (research.md R14): `ctx`/`ports` are the CJS mirror of
   // the lib's ports.d.mts (agent-ports.ts), so every construction of the ports
   // object is checked against what tools.mjs actually consumes.
-  runInvestigation: (ctx: AgentContext, ports: AgentPorts, opts: RunInvestigationOptions) => Promise<{ result: unknown; wallMs: number }>;
+  runInvestigation: (
+    ctx: AgentContext,
+    ports: AgentPorts,
+    opts: RunInvestigationOptions,
+  ) => Promise<{ result: unknown; wallMs: number; budget?: AgentBudgetStats }>;
   // Feature 20260819 (Beacon): the real default instructions/security rules,
   // re-exported verbatim from the lib so the NestJS controller never re-types
   // them (FR-001's "not a paraphrase" requirement holds at the API layer).
@@ -71,8 +102,8 @@ export interface DiagnosisEngine {
   answerDirectedMessage: (
     ctx: AgentContext,
     ports: AgentPorts,
-    opts: { model: unknown; cancelSignal?: AbortSignal; question: string; knownSoFar?: string },
-  ) => Promise<{ text: string; result: unknown; wallMs: number }>;
+    opts: { model: unknown; cancelSignal?: AbortSignal; question: string; knownSoFar?: string; budget?: AgentBudget },
+  ) => Promise<{ text: string; result: unknown; wallMs: number; budget?: AgentBudgetStats }>;
   // 079: the scope is a per-source capability catalog (see live-data.ts's
   // ScopeCapability) — the fixture scenario carries the same AgentContext
   // shape the live path builds, minus the live-only fields.
@@ -87,7 +118,7 @@ export interface DiagnosisEngine {
   // + `ImageBlock` are real, already-present capabilities (research.md R18).
   extractArchitecture: (
     model: unknown,
-    opts: { text: string; imageBytes?: Uint8Array; imageFormat?: string },
+    opts: { text: string; imageBytes?: Uint8Array; imageFormat?: string; budget?: AgentBudget },
   ) => Promise<{
     elements: Array<{ elementType: string; elementKey: string; title: string; summary: string; externalKind?: string }>;
     relationships: Array<{ fromElementKey: string; toElementKey: string }>;
@@ -98,7 +129,11 @@ export interface DiagnosisEngine {
   // The result is a DRAFT in the shape of contracts/rest.md section 6; it is
   // typed `unknown` on purpose, so no caller can use it before
   // `validateLearningDraft` has checked it against what was shown.
-  synthesizeLearningReview: (model: unknown, input: Record<string, unknown>, opts?: { cancelSignal?: AbortSignal }) => Promise<unknown>;
+  synthesizeLearningReview: (
+    model: unknown,
+    input: Record<string, unknown>,
+    opts?: { cancelSignal?: AbortSignal; budget?: AgentBudget },
+  ) => Promise<unknown>;
 }
 
 let cached: Promise<DiagnosisEngine> | null = null;

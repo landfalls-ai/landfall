@@ -3,8 +3,11 @@
 // the ESM Strands lib, loaded via a native dynamic import; its tool ports are
 // bound here to the trusted incident context. The model comes from the
 // MODEL_PROVIDER port (pluggable-core): local Ollama/Qwen by default in dev.
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+// specs/20261010-cost-guardrails: the guard every model call site asks before it spends.
+import type { Refusal } from '@landfall/ai-guardrails';
+import { AiGuardrailsService, type Reservation } from '../ai-guardrails/ai-guardrails.service';
 import { withSpan, markActiveSpanError, setActiveSpanAttribute } from '@landfall/observability';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import type { IncidentLink, TimelineEvent as TimelineEventDto } from '@landfall/contracts';
@@ -265,6 +268,9 @@ export class DiagnosisService {
     // (FR-025) and the alert-linked runbook reader (FR-026).
     private readonly instructions: InstructionsService,
     private readonly runbooks: RunbookReaderService,
+    // specs/20261010-cost-guardrails: optional so a unit spec can build the service without it;
+    // `ai-guardrails-wiring.spec.ts` proves it resolves in the real module graphs.
+    @Optional() private readonly guardrails?: AiGuardrailsService,
   ) {}
 
   /**
@@ -338,12 +344,12 @@ export class DiagnosisService {
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
   async startRun(slug: string, incidentId: string, actor: string, opts: RunStartOptions = {}): Promise<{ status: string; incidentId: string }> {
-    const { runSeq, focus } = await this.claimRunStart(slug, incidentId, actor, opts);
+    const { runSeq, focus, reservation } = await this.claimRunStart(slug, incidentId, actor, opts);
     // Detached on purpose — this is the pre-extraction contract every HTTP
     // caller relies on (returns in milliseconds; the body runs for up to
     // DIAGNOSIS_RUN_TIMEOUT_MS). The body never rejects (its own catch turns
     // failure into `agent.run.gaveup`), so `void` discards nothing.
-    void this.runInvestigationBody(slug, incidentId, runSeq, focus);
+    void this.runInvestigationBody(slug, incidentId, runSeq, focus, reservation);
     return { status: 'started', incidentId };
   }
 
@@ -359,9 +365,24 @@ export class DiagnosisService {
    * run failure, only for a failed CLAIM.
    */
   async executeRun(slug: string, incidentId: string, actor: string, opts: RunStartOptions = {}): Promise<{ status: string; incidentId: string }> {
-    const { runSeq, focus } = await this.claimRunStart(slug, incidentId, actor, opts);
-    await this.runInvestigationBody(slug, incidentId, runSeq, focus);
+    const { runSeq, focus, reservation } = await this.claimRunStart(slug, incidentId, actor, opts);
+    await this.runInvestigationBody(slug, incidentId, runSeq, focus, reservation);
     return { status: 'finished', incidentId };
+  }
+
+  /**
+   * specs/20261010-cost-guardrails: a queued run the guard refused. The queue consumer acks the job (a
+   * redelivery would be refused the same way, and a daily cap that frees up hours later must not
+   * resurrect a request nobody is waiting for any more) and calls this so the room is told, in words,
+   * why no investigation started. `agent.run.gaveup` is the terminal event the war room already renders;
+   * on its own, with no `agent.run.started` before it, it leaves `isRunActive` false. Best effort.
+   */
+  async recordRefusedRun(slug: string, incidentId: string, refusal: Refusal): Promise<void> {
+    try {
+      await this.append(slug, incidentId, 'agent.run.gaveup', { error: refusal.message, guardrail: refusal.code });
+    } catch (e) {
+      this.logger.warn(`could not record the refused run on incident ${incidentId}: ${(e as Error).message}`);
+    }
   }
 
   /**
@@ -408,7 +429,7 @@ export class DiagnosisService {
     incidentId: string,
     actor: string,
     opts: RunStartOptions,
-  ): Promise<{ runSeq: number; focus?: RunFocus }> {
+  ): Promise<{ runSeq: number; focus?: RunFocus; reservation?: Reservation }> {
     // A body focus is a person's line: name them the way chat.message does
     // (the global users table; best-effort, the id alone is still correct).
     const displayName = (opts.focus ?? '').trim() ? await this.displayNameFor(actor) : undefined;
@@ -427,16 +448,34 @@ export class DiagnosisService {
       if (isRunActive(timeline)) {
         throw new ConflictException('An investigation is already in progress for this incident.');
       }
+      // specs/20261010-cost-guardrails: ask the guard AFTER the "already running" check (a duplicate
+      // request must not spend a reservation) and BEFORE anything is written. A refusal throws here,
+      // inside the lock, so no `agent.run.started` lands and the caller sees the 429, 403 or 503. The
+      // reservation is a ledger row the per-organization and per-incident caps count from now on.
+      const reservation = await this.guardrails?.reserve({
+        tenantId: await this.resolveTenantId(slug),
+        kind: 'diagnosis',
+        incidentId,
+        actorId: actor,
+        modelId: this.modelProvider.config.modelId,
+      });
       const focus = resolveRunFocus(timeline, actor, opts.focus, displayName);
       // Awaited, not enqueued — this append must land (and the transaction
       // holding the lock must observe it) before the lock is released, or a
       // second concurrent caller blocked on the same lock could acquire it
       // and re-read the timeline before this write is visible.
-      const runSeq = await this.append(slug, incidentId, 'agent.run.started', {
-        model: this.modelProvider.modelLabel(),
-        ...(focus ? { focus: focus.focus, focusedBy: focus.focusedBy } : {}),
-      });
-      return focus ? { runSeq, focus } : { runSeq };
+      let runSeq: number;
+      try {
+        runSeq = await this.append(slug, incidentId, 'agent.run.started', {
+          model: this.modelProvider.modelLabel(),
+          ...(focus ? { focus: focus.focus, focusedBy: focus.focusedBy } : {}),
+        });
+      } catch (e) {
+        // The run never started, so the reservation must not stand as a run that did.
+        await reservation?.markFailed('claim_failed');
+        throw e;
+      }
+      return { runSeq, ...(focus ? { focus } : {}), ...(reservation ? { reservation } : {}) };
     });
   }
 
@@ -501,7 +540,7 @@ export class DiagnosisService {
    * stamped on every `agent.step` the engine narrates; `focus` is what that
    * row recorded (FR-027), handed to the engine as untrusted DATA.
    */
-  private async runInvestigationBody(slug: string, incidentId: string, runSeq: number, focus?: RunFocus): Promise<void> {
+  private async runInvestigationBody(slug: string, incidentId: string, runSeq: number, focus?: RunFocus, reservation?: Reservation): Promise<void> {
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
@@ -973,7 +1012,7 @@ export class DiagnosisService {
         // is skipped, and the run proceeds with whatever was read.
         const runbooks = await this.runbooks.read(triggerLinks(rawTimeline), (e) => narrateStep(e.text));
         const runDeadlineController = new AbortController();
-        await withDeadline(
+        const run = await withDeadline(
           runInvestigation(ctx, ports, {
             model: buildModel(this.modelProvider.config),
             cancelSignal: runDeadlineController.signal,
@@ -982,15 +1021,30 @@ export class DiagnosisService {
             ...(focus ? { focus: focus.focus } : {}),
             ...(runScope ? { scope: runScope } : {}),
             ...(runbooks.length ? { runbooks } : {}),
+            // specs/20261010-cost-guardrails: the run's ceiling (model calls, tool calls, per-call input
+            // size), the fair share of the Bedrock quota, and the ledger settle when it ends.
+            ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
           }),
           this.config.diagnosisRunTimeoutMs,
           runDeadlineController,
         );
-        status.phase = 'concluded';
-        enqueue('agent.run.concluded', { ok: true });
-        emitStatus();
+        // A run the budget cut short is NOT a concluded run. Whatever it found is already on the
+        // timeline, and the room is told plainly why it ended, instead of "concluded ok".
+        const stopped = run.budget?.stopped;
+        if (stopped) {
+          status.phase = 'gave up';
+          enqueue('agent.run.gaveup', { error: stopped.message, guardrail: stopped.code });
+          emitStatus();
+        } else {
+          status.phase = 'concluded';
+          enqueue('agent.run.concluded', { ok: true });
+          emitStatus();
+        }
         emitRemediation(); // re-derive both tracks from the suggestions and hypotheses just produced
       } catch (e) {
+        // The engine's own `finally` has already settled the ledger row as ok or stopped; a failed run
+        // overrides that without touching the token counts it recorded.
+        await reservation?.markFailed();
         this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
         status.phase = 'gave up';
         enqueue('agent.run.gaveup', { error: (e as Error).message });
