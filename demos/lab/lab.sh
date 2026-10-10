@@ -14,6 +14,7 @@
 #   lab.sh invite <name>      a guest's 4-hour kubeconfig and read-only MySQL login, in ~/.landfall-lab/
 #   lab.sh revoke <name>
 #   lab.sh tokens             mint both agent tokens again and reinstall the agents
+#   lab.sh watch [minutes]    wait for the room the alert opens, then scope it to the lab and add both agents
 #   lab.sh observe            (re)start the pipeline from MiniStack's CloudWatch and CloudTrail to the observability instance
 #   lab.sh box <args>         run box/box.sh on the instance directly (shop, agents, ...)
 #
@@ -135,6 +136,7 @@ case "$cmd" in
     node "$HERE/landfall.mjs" alert "$title" sev2 ;;
   reset) box reset ;;
   observe) box observe ;;
+  watch) node "$HERE/landfall.mjs" watch "$@" ;;
   archive) node "$HERE/landfall.mjs" archive "${1:?archive <incident-id>}" ;;
   invite) cmd_invite "$@" ;;
   revoke) box revoke "${1:?revoke <name>}"; rm -rf "$STATE/invites/${1}" ;;

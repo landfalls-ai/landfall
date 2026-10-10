@@ -90,7 +90,7 @@ func (s *cwLogSink) flushLoop() {
 	}
 }
 
-// setupCloudWatchLogs replaces the package logger with one that also writes to /lab/shop/<role>.
+// setupCloudWatchLogs replaces the package logger with one that also writes to /lab/shop/<service>.
 func setupCloudWatchLogs(role string) {
 	if !cloudwatchEnabled() {
 		return
@@ -100,7 +100,13 @@ func setupCloudWatchLogs(role string) {
 		return
 	}
 	host, _ := os.Hostname()
-	sink := &cwLogSink{client: cloudwatchlogs.NewFromConfig(cfg), group: "/lab/shop/" + role, stream: host}
+	// The checkout role is the checkout-api service everywhere else (its Deployment, the alert, the
+	// dashboard), so its log group is named for the service.
+	service := role
+	if role == "checkout" {
+		service = "checkout-api"
+	}
+	sink := &cwLogSink{client: cloudwatchlogs.NewFromConfig(cfg), group: "/lab/shop/" + service, stream: host}
 	go sink.flushLoop()
 	log = slog.New(cwLogHandler{slog.NewJSONHandler(os.Stdout, nil), sink})
 }
