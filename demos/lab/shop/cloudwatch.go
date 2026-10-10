@@ -37,6 +37,12 @@ func (h cwLogHandler) Handle(ctx context.Context, r slog.Record) error {
 	buf := &lineBuffer{}
 	_ = slog.NewJSONHandler(buf, nil).Handle(ctx, r)
 	h.sink.add(string(buf.b), r.Time)
+	// An error is often the last thing a process says before it exits (checkout refuses to serve on a
+	// schema mismatch and exits): send it now, not on the next 3 s tick, or the line that names the cause
+	// never reaches CloudWatch.
+	if r.Level >= slog.LevelError {
+		h.sink.flush()
+	}
 	return h.Handler.Handle(ctx, r)
 }
 
@@ -52,6 +58,7 @@ type lineBuffer struct{ b []byte }
 func (l *lineBuffer) Write(p []byte) (int, error) { l.b = append(l.b, p...); return len(p), nil }
 
 type cwLogSink struct {
+	sendMu sync.Mutex // one PutLogEvents at a time, so batches reach the stream in order
 	mu     sync.Mutex
 	events []logtypes.InputLogEvent
 	client *cloudwatchlogs.Client
@@ -68,25 +75,36 @@ func (s *cwLogSink) add(msg string, t time.Time) {
 	s.events = append(s.events, logtypes.InputLogEvent{Message: aws.String(msg), Timestamp: aws.Int64(t.UnixMilli())})
 }
 
-func (s *cwLogSink) flushLoop() {
-	ctx := context.Background()
-	// Both calls fail harmlessly when the group or stream already exists, the normal case.
+// ensure creates the group and stream. Both calls fail harmlessly when they already exist, the normal case.
+// It runs before the first line is logged, so even a process that fails at once has somewhere to write.
+func (s *cwLogSink) ensure() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
 	_, _ = s.client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{LogGroupName: &s.group})
 	_, _ = s.client.CreateLogStream(ctx, &cloudwatchlogs.CreateLogStreamInput{LogGroupName: &s.group, LogStreamName: &s.stream})
+}
+
+func (s *cwLogSink) flushLoop() {
 	for range time.Tick(3 * time.Second) {
-		s.mu.Lock()
-		batch := s.events
-		s.events = nil
-		s.mu.Unlock()
-		if len(batch) == 0 {
-			continue
-		}
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err := s.client.PutLogEvents(cctx, &cloudwatchlogs.PutLogEventsInput{LogGroupName: &s.group, LogStreamName: &s.stream, LogEvents: batch})
-		cancel()
-		if err != nil {
-			os.Stderr.WriteString("cloudwatch logs: " + err.Error() + "\n")
-		}
+		s.flush()
+	}
+}
+
+// flush sends what is buffered; safe to call from any goroutine.
+func (s *cwLogSink) flush() {
+	s.mu.Lock()
+	batch := s.events
+	s.events = nil
+	s.mu.Unlock()
+	if len(batch) == 0 {
+		return
+	}
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if _, err := s.client.PutLogEvents(ctx, &cloudwatchlogs.PutLogEventsInput{LogGroupName: &s.group, LogStreamName: &s.stream, LogEvents: batch}); err != nil {
+		os.Stderr.WriteString("cloudwatch logs: " + err.Error() + "\n")
 	}
 }
 
@@ -107,6 +125,7 @@ func setupCloudWatchLogs(role string) {
 		service = "checkout-api"
 	}
 	sink := &cwLogSink{client: cloudwatchlogs.NewFromConfig(cfg), group: "/lab/shop/" + service, stream: host}
+	sink.ensure()
 	go sink.flushLoop()
 	log = slog.New(cwLogHandler{slog.NewJSONHandler(os.Stdout, nil), sink})
 }

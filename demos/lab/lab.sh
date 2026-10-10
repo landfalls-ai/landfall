@@ -6,9 +6,13 @@
 #                             the shop, both agents
 #   lab.sh down               stop the instance (the disk stays; about $3 a month)
 #   lab.sh status             instance, containers, cluster, shop, and both agents as Landfall sees them
-#   lab.sh break schema|config
+#   lab.sh preflight          before a demo: instance, shop, agents, Loki and Prometheus connections, open rooms
+#   lab.sh incident [schema|config|both]
+#                             the whole demo in one command: break the shop, wait for the Grafana alert to open the room
+#                             (about 3 minutes), scope it to the lab, add both agents, start Beacon, print the room link
+#   lab.sh break schema|config|both
 #   lab.sh alert [title]      open a room in Landfall scoped to the lab, add the cluster and the database, start Beacon
-#   lab.sh fix schema|config
+#   lab.sh fix schema|config|both
 #   lab.sh reset              the shop back to its starting point
 #   lab.sh archive <id>       archive a rehearsal room (archived rooms teach the second brain nothing)
 #   lab.sh invite <name>      a guest's 4-hour kubeconfig and read-only MySQL login, in ~/.landfall-lab/
@@ -118,6 +122,31 @@ cmd_invite() {
   say "guest bundle for $name in $dir (kubeconfig and README.md); send it privately, never by email"
 }
 
+cmd_incident() {
+  local scenario=${1:-schema} out pid
+  case $scenario in schema|config|both) ;; *) echo "incident schema|config|both"; exit 2 ;; esac
+  out=$(mktemp)
+  node "$HERE/landfall.mjs" watch 20 > "$out" 2>&1 &
+  pid=$!
+  if [ "$scenario" = both ]; then box break schema && box break config; else box break "$scenario"; fi
+  say "broken ($scenario). Grafana fires in about 3 minutes and the room opens by itself; waiting for it."
+  wait $pid || true
+  cat "$out"; rm -f "$out"
+}
+
+cmd_preflight() {
+  local id state until
+  read -r id state < <(instance)
+  until=$(aws ec2 describe-tags --region $REGION --filters Name=resource-id,Values="$id" Name=key,Values=landfall:keep-until --query 'Tags[0].Value' --output text)
+  say "instance $id is $state, kept up until $until (UTC)"
+  [ "$state" = running ] || { say "not running: ./lab.sh up 6"; return 1; }
+  box status | grep -E 'ministack|lab-obs|ministack-bridge|landfall|checkout-api|catalog|loadgen|Ready|READY' | head -20
+  node "$HERE/landfall.mjs" agents
+  node "$HERE/landfall.mjs" health loki
+  node "$HERE/landfall.mjs" health prometheus
+  node "$HERE/landfall.mjs" open-rooms
+}
+
 cmd=${1:-}; shift || true
 case "$cmd" in
   up) cmd_up "$@" ;;
@@ -128,7 +157,11 @@ case "$cmd" in
     aws ec2 stop-instances --region $REGION --instance-ids "$id" >/dev/null
     say "stopping $id" ;;
   status) instance; box status; node "$HERE/landfall.mjs" agents ;;
-  break|fix) box "$cmd" "${1:?$cmd schema|config}" ;;
+  break|fix)
+    what=${1:?$cmd schema|config|both}
+    if [ "$what" = both ]; then box "$cmd" schema; box "$cmd" config; else box "$cmd" "$what"; fi ;;
+  incident) cmd_incident "$@" ;;
+  preflight) cmd_preflight ;;
   alert)
     # Normally the alert opens the room itself: the Grafana rule on the checkout error rate posts to
     # Landfall's /triggers/grafana. This opens one by hand when the pipeline is not running.

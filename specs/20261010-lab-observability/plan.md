@@ -100,6 +100,15 @@ webhook (`alertname=LabCheckoutErrorRateHigh`, `service=checkout-api`, `severity
 - An alert-opened room does not start Beacon and is unscoped; `lab.sh watch` scopes it to the four lab sources,
   adds both agents and starts Beacon.
 
+## Rehearsal 2 (2026-10-10): logs now reach Beacon
+
+Room Landfall 177 had no widget from Loki: checkout logs its schema failure and exits at once, and the shop's
+CloudWatch logger sent in 3 s batches, so the line that names the cause never left the process. Shop 0.2.2 sends
+error-level lines synchronously and creates the log group before the first line. Room Landfall 178 (after
+`lab.sh incident schema`): Beacon built an error-rate chart (Prometheus), ready replicas (Kubernetes), **Checkout
+API Error Logs (Loki)**, a MySQL error table and the remediation, and concluded at 95% in about 2.5 minutes.
+Screenshots in `screenshots/`; the run sheet is `demos/lab/INCIDENT-RUNBOOK.md`.
+
 ## Still open
 
 1. Merge PR #2356 (it carries the Alertmanager attach fix), then break, resolve or archive, and break again to

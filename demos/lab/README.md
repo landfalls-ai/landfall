@@ -96,6 +96,8 @@ them: `./lab.sh archive <incident-id>`.
 
 ## Observability: MiniStack to Grafana, and the alert that opens the room
 
+**To run it: `INCIDENT-RUNBOOK.md`** (preflight, `./lab.sh incident`, what the room looks like, cleanup).
+
 The shop publishes CloudWatch metrics and logs into MiniStack, and break and fix leave CloudTrail events. On the
 box, `observe` (run by `up`) starts a bridge and an OpenTelemetry collector that push them over the VPC peering to
 Loki and Prometheus on the observability instance in the production VPC. Grafana there (a private address, reached
