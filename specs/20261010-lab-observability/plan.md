@@ -109,6 +109,22 @@ error-level lines synchronously and creates the log group before the first line.
 API Error Logs (Loki)**, a MySQL error table and the remediation, and concluded at 95% in about 2.5 minutes.
 Screenshots in `screenshots/`; the run sheet is `demos/lab/INCIDENT-RUNBOOK.md`.
 
+## Rehearsal 3 (2026-10-10): a hard incident and two real clients
+
+- `lab.sh incident connlimit`: the shop's database user capped at 1 connection (CloudTrail breadcrumb from
+  `release-pipeline`), sessions killed, routine redeploy. A cap of 2 left one healthy pod per service (no customer
+  impact, no alert), so it is 1. Beacon (room Landfall 179) found the cause (it cited 2, from stale history).
+- A CloudTrail ingestion bug found by a real client: the bridge stamped each event with its own time, a few seconds in
+  the past, and the collector's poll cursor had moved on, so late events were skipped for good. It now stamps the
+  bridging time (original `eventTime` stays in the JSON) and replays the last 30 minutes at start.
+- `demos/lab/seats.mjs`: alice (Claude Code 2.1.296 with the mod, in tmux) joined from a share link; Beacon's widgets
+  reached her Wall tab, her agent's Loki finding corrected Beacon in the web room, and her chart is an `edge.widget`
+  on her dashboard.
+- Mistakes worth keeping: copying a CLI login into the seat's profile signed the real CLI out (refresh tokens rotate);
+  a read-only `tmux attach` makes every tmux command fail.
+- Not done: the Claude desktop seat (macOS permissions and a locked screen), screen recording, the desktop `/landfall`
+  menu experiment (`~/lf-live/landfall-overlay`). Instructions: `demos/lab/INCIDENT-RUNBOOK.md`.
+
 ## Still open
 
 1. Merge PR #2356 (it carries the Alertmanager attach fix), then break, resolve or archive, and break again to

@@ -107,7 +107,9 @@ def main():
         except Exception as e:  # MiniStack not up yet
             print("waiting for MiniStack:", e, flush=True)
             time.sleep(3)
-    since = datetime.now(timezone.utc) - timedelta(minutes=1)
+    # A short replay at start: events recorded while the bridge was down (or lost to the stamping flaw above)
+    # come through; the ones already in Loki appear twice, which a reader tells apart by eventID.
+    since = datetime.now(timezone.utc) - timedelta(minutes=int(os.environ.get("BRIDGE_REPLAY_MINUTES", "30")))
     seen = set()
     while True:
         started = datetime.now(timezone.utc)
@@ -123,8 +125,10 @@ def main():
                     if name in SKIP or name.startswith(READS):
                         continue
                     ct["eventName"] = name
-                    out.append({"timestamp": int(e["EventTime"].timestamp() * 1000),
-                                "message": json.dumps(ct)})
+                    # Stamped with the time it is bridged, not the event's own: the collector's poll cursor moves
+                    # on every 10 s, so an entry stamped a few seconds in the past is skipped for good. The event's
+                    # own time stays in the CloudTrail JSON (eventTime).
+                    out.append({"timestamp": int(time.time() * 1000) + len(out), "message": json.dumps(ct)})
             if out:
                 out.sort(key=lambda x: x["timestamp"])
                 logs.put_log_events(logGroupName=GROUP, logStreamName=STREAM, logEvents=out)

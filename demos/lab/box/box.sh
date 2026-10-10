@@ -6,7 +6,7 @@
 #   shop               the shop's database, users, migrations and services
 #   agents             the Landfall Kubernetes agent (Helm) and MySQL agent (Docker), tokens from SSM
 #   observe            the pipeline that sends MiniStack's CloudWatch and CloudTrail to the observability instance
-#   break <scenario>   schema | config
+#   break <scenario>   schema | config | connlimit
 #   fix <scenario>     schema | config
 #   reset              the shop back to its starting schema, data and configuration
 #   invite <name>      a 4-hour read-only kubeconfig and a read-only MySQL user, into SSM for lab.sh
@@ -260,7 +260,21 @@ cmd_break() {
       release_event /shop/catalog/db-port 3307
       kubectl -n shop set env deploy/catalog DB_PORT=3307 >/dev/null
       kubectl -n shop annotate deploy/catalog kubernetes.io/change-cause="catalog: read from the replica" --overwrite >/dev/null ;;
-    *) echo "break schema|config"; exit 2 ;;
+    connlimit)
+      # Hard to find: nothing crashes on its own and the schema is fine. The shop's database user gets a
+      # connection cap (a change someone made to "tighten" it), and a routine redeploy then has more pods
+      # than the cap allows connections for, so some fail at start with a misleading "schema check
+      # failed" and the rest fail requests intermittently. Kubernetes shows restarts, never a bad image;
+      # the only breadcrumb is the release pipeline's CloudTrail event.
+      say "capping the shop's database user at 1 connection, then a routine redeploy"
+      release_event /shop/db/max-user-connections 1
+      mysql_root -e "ALTER USER 'shop'@'%' WITH MAX_USER_CONNECTIONS 1;"
+      # A cap only limits NEW connections, so the pods' open ones would carry on; ending them (what a DBA does
+      # after a change like this) makes every pod reconnect and compete for one slot.
+      mysql_root -N -e "SELECT CONCAT('KILL ', id, ';') FROM information_schema.processlist WHERE user = 'shop'" | mysql_root >/dev/null 2>&1 || true
+      kubectl -n shop rollout restart deploy/catalog deploy/checkout-api >/dev/null
+      kubectl -n shop annotate deploy/catalog deploy/checkout-api kubernetes.io/change-cause="routine redeploy (config refresh)" --overwrite >/dev/null ;;
+    *) echo "break schema|config|connlimit"; exit 2 ;;
   esac
 }
 
@@ -276,13 +290,21 @@ cmd_fix() {
       release_event /shop/catalog/db-port 3306
       kubectl -n shop rollout undo deploy/catalog >/dev/null
       kubectl -n shop rollout status deploy/catalog --timeout=180s >/dev/null ;;
-    *) echo "fix schema|config"; exit 2 ;;
+    connlimit)
+      release_event /shop/db/max-user-connections 0
+      mysql_root -e "ALTER USER 'shop'@'%' WITH MAX_USER_CONNECTIONS 0;"
+      kubectl -n shop rollout restart deploy/catalog deploy/checkout-api >/dev/null
+      kubectl -n shop rollout status deploy/checkout-api --timeout=180s >/dev/null
+      kubectl -n shop rollout status deploy/catalog --timeout=180s >/dev/null ;;
+    *) echo "fix schema|config|connlimit"; exit 2 ;;
   esac
   say "fixed $1"
 }
 
 cmd_reset() {
   say "resetting the shop"
+  mysql_root -e "ALTER USER IF EXISTS 'shop'@'%' WITH MAX_USER_CONNECTIONS 0;" || true
+  release_event /shop/db/max-user-connections 0
   release_event /shop/release/schema-version V2
   release_event /shop/catalog/db-port 3306
   kubectl -n shop scale deploy/loadgen --replicas=0 >/dev/null 2>&1 || true
