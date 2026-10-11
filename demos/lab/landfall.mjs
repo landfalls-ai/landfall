@@ -124,9 +124,12 @@ if (cmd === 'connect') {
   const sources = [['kubernetes', 'lab', 'Cluster lab'], ['mysql', 'shop-db', 'MySQL shop-db'], ['loki', 'default', 'Loki lab logs'], ['prometheus', 'default', 'Prometheus lab metrics']];
   let room;
   while (!room && Date.now() < deadline) {
-    const r = await call('GET', `/o/${SLUG}/incidents`);
-    room = (r.json?.items ?? []).find((i) => Date.parse(i.createdAt) > since && !['archived', 'resolved', 'closed'].includes(String(i.status).toLowerCase()));
-    if (!room) await new Promise((res) => setTimeout(res, 10_000));
+    // A rate-limited or failed poll is not the end of the watch: try again until the deadline.
+    try {
+      const r = await call('GET', `/o/${SLUG}/incidents`);
+      room = (r.json?.items ?? []).find((i) => Date.parse(i.createdAt) > since && !['archived', 'resolved', 'closed'].includes(String(i.status).toLowerCase()));
+    } catch (e) { console.error(`watch: poll failed (${e.message}); retrying`); }
+    if (!room) await new Promise((res) => setTimeout(res, 15_000));
   }
   if (!room) die('no room opened in time');
   console.log(`room: ${room.displayId} "${room.title}" (${room.alertSource})`);
