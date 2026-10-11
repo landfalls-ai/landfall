@@ -103,6 +103,18 @@ if (cmd === 'connect') {
   const open = (r.json?.items ?? []).filter((i) => !['archived', 'resolved', 'closed'].includes(String(i.status).toLowerCase()));
   console.log(open.length ? `${open.length} open room(s):` : 'no open rooms');
   for (const i of open.slice(0, 8)) console.log(`  ${i.displayId} ${i.status} "${i.title}" (${i.alertSource})  id ${i.id}`);
+} else if (cmd === 'archive-alert-rooms') {
+  // Alertmanager rooms are the lab's alarms, and an open one swallows the next firing of the same alert
+  // (it is deduplicated onto the open room instead of opening a new one). Close the stale ones first.
+  const r = await call('GET', `/o/${SLUG}/incidents`);
+  const stale = (r.json?.items ?? []).filter((i) => i.alertSource === 'alertmanager' && !['archived', 'resolved', 'closed'].includes(String(i.status).toLowerCase()));
+  for (const i of stale) {
+    const ev = await call('GET', `/o/${SLUG}/incidents/${i.id}/events`);
+    const seq = Math.max(...(ev.json ?? []).map((e) => e.seq));
+    const a = await call('POST', `/o/${SLUG}/incidents/${i.id}/events`, { type: 'status.changed', expectedSeq: seq + 1, payload: { status: 'archived', reason: 'stale lab alert room' } });
+    console.log(`archived ${i.displayId} "${i.title}": ${a.status}`);
+  }
+  if (!stale.length) console.log('no stale alert rooms');
 } else if (cmd === 'watch') {
   // The alert opens the room itself (Grafana -> Alertmanager -> Landfall), unscoped. Scope it the moment it
   // exists: the lab's four sources and nothing else, so Beacon does not read the organization's production

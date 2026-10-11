@@ -65,6 +65,23 @@ wait_ssm() {
   say "the instance did not come online in SSM"; return 1
 }
 
+# The shop must be taking checkouts with no errors before anything depends on it. A first deploy right
+# after the cluster is created can race the database, so reset once, then fail loudly with the evidence.
+shop_gate() {
+  local tries=0 rate
+  while [ $tries -lt 2 ]; do
+    for _ in $(seq 18); do
+      rate=$(box status 2>/dev/null | grep -o 'errorRatePct":[0-9.]*' | tail -1 | cut -d: -f2)
+      [ "$rate" = 0 ] && { say "shop healthy (0% errors)"; return 0; }
+      sleep 10
+    done
+    tries=$((tries + 1))
+    [ $tries -lt 2 ] && { say "shop not healthy (error rate ${rate:-unknown}%); resetting it once"; box reset >/dev/null || true; }
+  done
+  say "the shop is not healthy after a reset; state follows"; box status | tail -25
+  return 1
+}
+
 cmd_up() {
   local hours=${1:-4} id state until
   read -r id state < <(instance)
@@ -84,8 +101,11 @@ cmd_up() {
   box observe || say "the observability pipeline did not start (is /landfall-lab/observability/private-ip set?)"
   if echo "$out" | grep -q 'cluster recreated'; then
     node "$HERE/landfall.mjs" rebind kubernetes
-    box shop
+    box shop || say "box shop failed; the gate below will reset it"
+    shop_gate || return 1
     box agents
+  else
+    shop_gate || return 1
   fi
 }
 
@@ -125,13 +145,18 @@ cmd_invite() {
 cmd_incident() {
   local scenario=${1:-schema} out pid
   case $scenario in schema|config|connlimit|both) ;; *) echo "incident schema|config|connlimit|both"; exit 2 ;; esac
+  # Never break a shop that is not healthy, and clear stale alert rooms: an open one swallows the new alert.
+  shop_gate || { say "refusing to start: fix the shop first (./lab.sh reset)"; exit 1; }
+  node "$HERE/landfall.mjs" archive-alert-rooms
   out=$(mktemp)
-  node "$HERE/landfall.mjs" watch 20 > "$out" 2>&1 &
+  node "$HERE/landfall.mjs" watch 8 > "$out" 2>&1 &
   pid=$!
   if [ "$scenario" = both ]; then box break schema && box break config; else box break "$scenario"; fi
   say "broken ($scenario). Grafana fires in about 3 minutes and the room opens by itself; waiting for it."
-  wait $pid || true
+  if wait $pid; then cat "$out"; rm -f "$out"; return 0; fi
   cat "$out"; rm -f "$out"
+  say "the alert opened no room; opening one by hand"
+  node "$HERE/landfall.mjs" alert "checkout-api: order error rate above 20% for 2 minutes" sev2
 }
 
 cmd_preflight() {
