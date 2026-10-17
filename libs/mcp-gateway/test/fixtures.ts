@@ -20,6 +20,7 @@ import type {
   InvestigationSummaryView,
   ManagerBriefView,
   MemoryOverviewView,
+  BusinessStatusConnectorView,
   MemoryTopicView,
   OngoingIncidentView,
   OpenDecisionsView,
@@ -284,6 +285,11 @@ export class SpyReader implements IncidentReader {
   async memoryOverview(_s: SessionScope): Promise<MemoryOverviewView> {
     this.calls.push('memoryOverview');
     return { totalEntries: 0, bySubjectType: {}, byStatus: {}, mostRecentUpdateAt: null };
+  }
+
+  async businessStatus(_s: SessionScope): Promise<BusinessStatusConnectorView> {
+    this.calls.push('businessStatus');
+    return { openIncidents: 1, processes: [{ title: 'Checkout', state: 'affected', level: 'full outage', confidence: 'established', incidents: ['Acme 1'] }], note: 'n' };
   }
 
   // specs/20261002-second-brain-vault: a three-page brain. The reader renders

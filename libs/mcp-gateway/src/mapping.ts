@@ -237,11 +237,17 @@ export async function dispatchTool(
     chatgptCompat?: boolean;
     /** The web app's public origin, for the links a frame may build (FR-10). */
     webBaseUrl?: string;
+    /** specs/20261017-business-impact-v2: whether `get_business_status` exists in this deployment. */
+    businessImpact?: boolean;
   },
 ): Promise<ToolResult> {
   // (1) Catalog gate — every unknown name and every local-bridge write name.
   const tool = toolByName(name);
   if (!isKnownTool(name) || !tool) {
+    return err(`unknown tool: ${sanitizeToolName(name)}`);
+  }
+  // A tool that exists only while business impact is on is unknown, not refused, while it is off.
+  if (name === 'get_business_status' && !opts?.businessImpact) {
     return err(`unknown tool: ${sanitizeToolName(name)}`);
   }
   if (tool.alias && !opts?.chatgptCompat) {
@@ -301,6 +307,13 @@ export async function dispatchTool(
   // BEFORE the reader is touched — a filtered-empty result would be an
   // existence oracle for other incidents (research D5); the pinned grant's
   // memory view remains the incident-anchored get_org_history.
+  // specs/20261017-business-impact-v2: organization-wide, so an incident-scoped grant is refused before the reader
+  // is touched, for the same reason as the memory reads: it spans every open incident of the organization.
+  if (name === 'get_business_status') {
+    if (typeof scope.incidentScope === 'object') return err(INCIDENT_SCOPED_MEMORY_REFUSAL);
+    return ok(await reader.businessStatus(scope));
+  }
+
   if (name === 'query_org_memory' || name === 'get_org_memory_summary') {
     if (typeof scope.incidentScope === 'object') return err(INCIDENT_SCOPED_MEMORY_REFUSAL);
     if (name === 'get_org_memory_summary') return ok(await reader.memoryOverview(scope));

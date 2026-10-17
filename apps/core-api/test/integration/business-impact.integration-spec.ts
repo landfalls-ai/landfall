@@ -472,6 +472,19 @@ describe('Business-process impact (flag on)', () => {
     expect(brief.stakeholderUpdate).not.toContain('Order tracking');
   });
 
+  it('v2: the connector tool get_business_status, through the real reader, carries human incident ids only', async () => {
+    const prisma = stack.app.get(PrismaService);
+    const tenantId = (await resolveTenantIdBySlug(prisma, slug))!;
+    const reader = stack.app.get(McpIncidentReader);
+    const view = await reader.businessStatus({ sub: 'member', displayName: 'Member', kind: 'human', tenantId, slug, orgName: 'Org', scopes: ['mcp:read'], grantId: 'g', incidentScope: 'organization' } as never);
+    expect(view.openIncidents).toBeGreaterThanOrEqual(1);
+    const checkout = view.processes.find((p) => p.title === 'Checkout')!;
+    expect(checkout).toMatchObject({ state: 'affected', confidence: 'established' });
+    expect(checkout.incidents.length).toBeGreaterThanOrEqual(1);
+    // No raw identifier anywhere in what a connector client receives.
+    expect(JSON.stringify(view)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  });
+
   // Runs LAST: it drops and recreates business_process_profiles from the committed migration.
   it('US4: migration 0078 applies as committed; row level security isolates tenants under landfall_app; the checks hold', async () => {
     const prisma = stack.app.get(PrismaService);

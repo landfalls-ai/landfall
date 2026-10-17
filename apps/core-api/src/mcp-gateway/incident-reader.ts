@@ -46,6 +46,7 @@ import {
   BRAIN_LISTING_MAX_BYTES,
   BRAIN_ROW_TITLE_CHARS,
   buildManagerBrief,
+  buildBusinessStatusView,
   pendingDecisionsNote,
   type AcknowledgementView,
   type BrainChangesView,
@@ -74,6 +75,7 @@ import {
   type IncidentCanvasView,
   type InvestigationSummaryView,
   type ManagerBriefView,
+  type BusinessStatusConnectorView,
   type MemoryMatchView,
   type MemoryOverviewView,
   type MemoryTopicView,
@@ -735,6 +737,16 @@ export class McpIncidentReader implements IncidentReader {
       onCallSchedule: await this.onCallScheduleOf(tl.events, scope.tenantId),
       businessImpact: await this.businessImpactOf(scope.tenantId, tl.events),
     });
+  }
+
+  /**
+   * specs/20261017-business-impact-v2: `get_business_status`. The dispatcher only calls this for an
+   * organization-wide grant and while business impact is on; the slug is the grant's own, already cross-checked
+   * against its tenant. Human incident ids only, through the pure `buildBusinessStatusView`.
+   */
+  async businessStatus(scope: SessionScope): Promise<BusinessStatusConnectorView> {
+    const status = await this.moduleRef.get(BusinessImpactService, { strict: false }).businessStatus(scope.slug);
+    return buildBusinessStatusView(status);
   }
 
   /**
