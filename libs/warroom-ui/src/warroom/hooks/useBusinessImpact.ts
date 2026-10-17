@@ -7,6 +7,19 @@ import { getBusinessImpact, reportProcessImpact, type IncidentBusinessImpact } f
 
 export const businessImpactKey = (slug: string, incident: string): [string, string, string] => ['business-impact', slug, incident];
 
+/** The read's polling policy, exported so it is testable without rendering. */
+export function businessImpactQueryOptions(slug: string, incident: string) {
+  return {
+    queryKey: businessImpactKey(slug, incident),
+    queryFn: () => getBusinessImpact(slug, incident),
+    // A `null` answer means the feature is off for this deployment: the route is not registered, so asking again
+    // every 30 seconds would only add a 404 per open room. Stop polling and keep the answer fresh for the session.
+    refetchInterval: (query: { state: { data: unknown } }) => (query.state.data === null ? (false as const) : 30_000),
+    staleTime: (query: { state: { data: unknown } }) => (query.state.data === null ? Infinity : 0),
+    retry: 1,
+  };
+}
+
 export interface UseBusinessImpact {
   data: IncidentBusinessImpact | null | undefined;
   isLoading: boolean;
@@ -18,7 +31,7 @@ export interface UseBusinessImpact {
 export function useBusinessImpact(slug: string, incident: string): UseBusinessImpact {
   const qc = useQueryClient();
   const key = businessImpactKey(slug, incident);
-  const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => getBusinessImpact(slug, incident), refetchInterval: 30_000, retry: 1 });
+  const { data, isLoading } = useQuery(businessImpactQueryOptions(slug, incident));
   const m = useMutation({
     mutationFn: (v: { processId: string; withdrawn: boolean }) => reportProcessImpact(slug, incident, v.processId, v.withdrawn),
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
