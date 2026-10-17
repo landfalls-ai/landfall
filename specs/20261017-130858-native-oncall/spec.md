@@ -119,6 +119,9 @@ An admin switches the organization's on-call source to Landfall and picks a defa
 - **A schedule or policy in use by a policy or the org default.** It cannot be deleted. It can be archived only after nothing references it.
 - **Concurrent edits.** The last write wins, and every change is in the audit history.
 - **Paging copy** never shows internal identifiers. People are shown by display name.
+- **Source switched during an open incident.** Escalation starts a fresh chain from the new source at step 1, and the existing on-call list stands until it is re-resolved.
+- **Automatic escalation needs re-approval after policy changes.** Editing the default policy, or switching the source, invalidates the admin's standing approval for automatic escalation pages. The room records each refused escalation until an admin re-grants it from the On-call tab, which always shows whether automatic escalation is currently approved.
+- **One-person rotation.** A shift ending and starting with the same person is recorded as a handoff, as with PagerDuty today. No brief is sent for it.
 
 ## Requirements *(mandatory)*
 
@@ -157,6 +160,8 @@ An admin switches the organization's on-call source to Landfall and picks a defa
   - handoff warnings and records;
   - the handoff brief.
 - **FR-013**: Organizations that do not select Landfall MUST see no change.
+- **FR-013a**: When Landfall is the source, escalation MUST follow the default policy's steps. Category routing, where configured, still takes precedence, and the org fallback list applies only when no policy is usable. Step 1's people are paged once, at the start of the round, not again by the timer.
+- **FR-013b**: The On-call tab MUST show whether automatic escalation is approved, and MUST let an admin grant or revoke it.
 - **FR-014**: All on-call data MUST be confined to its organization.
 
 **Product rules**

@@ -12,7 +12,7 @@ The feature adds a **native `OnCallProvider`**: Landfall's own implementation of
   - each level carries its own `waitMinutes`;
   - repeat is unrolled into levels;
   - skipped steps are reported.
-- The **existing escalation sweep** reads `level.waitMinutes` when present and keeps the org-wide timeout otherwise. That is its only behaviour change.
+- The **existing escalation sweep** gains, for native orgs only, a default-policy chain tier with stable level numbers, per-step waits and recorded skips (research review table #1 to #3). PagerDuty orgs are unchanged.
 - An **org setting** (`organizations.oncall_source`, `oncall_default_policy_id`) selects the native provider in `tenantOnCallProviderId`. Everything downstream works unchanged:
   - paging, ack and the escalation sweep;
   - the handoff sweep, which calls `readSchedules` on the native provider;
@@ -51,7 +51,7 @@ The feature adds a **native `OnCallProvider`**: Landfall's own implementation of
 
 **Integration Definition of Done**: N/A. This is native capability, not an external integration.
 
-**Mandatory senior design review**: not yet run.
+**Mandatory senior design review**: run 2026-10-17, 17 findings (6 MUST-FIX), all resolved. The table in research.md is binding over R3 to R8. Key changes: the sweep gains a native-only default-policy chain tier, stable level numbers with a recorded `oncall.escalation.skipped`, the step-1 attempted rule, a native-only `resolveOnCall` default, the approval fingerprint plus a grant UI, unmerged per-shift port answers, an On-call tab rather than a route, and up/down reordering with no `@dnd-kit`.
 
 ## Project Structure
 
@@ -71,8 +71,7 @@ apps/core-api/src/native-oncall/
 apps/core-api/src/integrations/integrations.service.ts   onCallProviders() registers native; tenantOnCallProviderId honours oncall_source
 apps/core-api/src/oncall/escalation-sweep.service.ts      level.waitMinutes ?? config.timeoutMinutes; skipped-step note
 libs/org-ui/src/api/oncall.ts (+ proxy-allowlist rows)
-libs/org-ui/src/pages/OnCallPage.tsx + features/oncall/* (schedules, layer editor, shifts list, overrides, policies, source)
-apps/web routing + nav entry
+libs/org-ui/src/features/oncall/* as an `oncall` tab in OrgDashboardPage (schedules, layer editor, shifts list, overrides, policies, source, standing-approval status with grant and revoke)
 apps/docs/src/pages/oncall/NativeOnCall.tsx (+ nav, App route)
 ```
 
