@@ -421,6 +421,16 @@ export function ManagerConnectorDoc(): React.ReactElement {
               </tr>
               <tr>
                 <td>
+                  <span className="mono">get_business_status</span>
+                </td>
+                <td>
+                  Which parts of the business open incidents affect right now, worst first, with how
+                  badly and which incidents. Shown only when business impact is switched on, and only
+                  to organization-wide connections.
+                </td>
+              </tr>
+              <tr>
+                <td>
                   <span className="mono">brain_index</span>, <span className="mono">brain_search</span>,{' '}
                   <span className="mono">brain_read</span>,{' '}
                   <span className="mono">brain_recent_changes</span>

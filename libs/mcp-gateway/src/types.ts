@@ -328,7 +328,10 @@ export type ReadToolName =
   | 'brain_index'
   | 'brain_search'
   | 'brain_read'
-  | 'brain_recent_changes';
+  | 'brain_recent_changes'
+  // specs/20261017-business-impact-v2: every business process affected or at risk across the open incidents.
+  // Organization-wide grants only, and listed only while business impact is on.
+  | 'get_business_status';
 
 export type WriteToolName = 'acknowledge_incident';
 
@@ -858,6 +861,38 @@ export interface BusinessImpactView {
   note: string;
 }
 
+/** specs/20261017-business-impact-v2: the business status as the core computes it (structural; no import). */
+export interface BusinessStatusInput {
+  openIncidents: number;
+  processes: readonly {
+    title: string;
+    tier: number | null;
+    owner: string | null;
+    state: 'affected' | 'at-risk';
+    level: 'degraded' | 'partial' | 'full' | 'restored' | null;
+    established: boolean;
+    incidents: readonly { displayId: string }[];
+  }[];
+}
+
+/** `get_business_status` result. Human incident ids only; never a raw id. */
+export interface BusinessStatusConnectorView {
+  openIncidents: number;
+  processes: Array<{
+    title: string;
+    state: 'affected' | 'at-risk';
+    /** Plain words: degraded, partial outage, full outage. Absent when not stated or at risk. */
+    level?: string;
+    confidence: Confidence;
+    tier?: number;
+    owner?: string;
+    /** The incidents showing it, by human-readable id (`Acme 42`). */
+    incidents: string[];
+  }>;
+  /** Fixed template. Says what is and is not known. */
+  note: string;
+}
+
 export interface ManagerBriefView {
   /** Feature 081 (FR-006): emitted FIRST, and only when the incident is no
    * longer ongoing — the manager's lead question ("how did it end?") answered
@@ -1082,6 +1117,9 @@ export interface IncidentReader {
   queryMemory(scope: SessionScope, topic: string): Promise<MemoryTopicView>;
   /** Feature 081 (US2): the org-wide memory overview, counts only. */
   memoryOverview(scope: SessionScope): Promise<MemoryOverviewView>;
+  /** specs/20261017-business-impact-v2: the business status across the open incidents. The dispatcher has already
+   * refused an incident-scoped grant and a deployment with business impact off. */
+  businessStatus(scope: SessionScope): Promise<BusinessStatusConnectorView>;
   /** specs/20261002-second-brain-vault: the second brain's pages. All four
    * are reads over ONE rendering of the brain with internal ids omitted, the
    * same rendering a member downloads. The dispatcher has already refused an

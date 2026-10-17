@@ -32,6 +32,7 @@ import { AppConfigService } from '@landfall/config';
 import { Prisma, PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { verifyMcpAccessToken } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
+import { isBusinessImpactEnabled } from '../business-impact/business-impact-flag';
 import {
   CONNECTOR_INSTRUCTIONS,
   catalogFor,
@@ -366,7 +367,7 @@ export class McpGatewayService {
     );
 
     server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: catalogFor(scope.scopes, { chatgptCompat }).map(toolListEntry),
+      tools: catalogFor(scope.scopes, { chatgptCompat, businessImpact: isBusinessImpactEnabled() }).map(toolListEntry),
     }));
 
     // 20260921-160000 (MCP Apps): the UI resources. Gated on the same read scope
@@ -398,6 +399,8 @@ export class McpGatewayService {
       const args = request.params?.arguments;
       const result: ToolResult = await dispatchTool(name, args, scope, this.reader, {
         chatgptCompat,
+        // specs/20261017-business-impact-v2: get_business_status exists only while business impact is on.
+        businessImpact: isBusinessImpactEnabled(),
         // specs/20261008-150000-edge-components (FR-10): the web origin a frame may
         // build a link to the organization's incidents page from.
         webBaseUrl: this.config.webBaseUrl,
