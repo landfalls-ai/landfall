@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20261017-120818-jira-follow-ups`
 **Created**: 2026-10-17
-**Status**: Implemented (PR pending) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+**Status**: Implemented (PR #2373) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
 line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
 because it reads as unbuilt work. See specs/README.md. -->
 **Input**: User description: "Jira follow-ups: action items captured from an incident, confirmed by a human, pushed to Jira, with the ticket link and status flowing back into the incident, and still-open follow-ups surfaced when a similar incident recurs." Operator decision 2026-10-17: Jira first. GitHub: stories #621 and #622 and epic #2033. This spec supersedes epic #614's "one-way push only" line: the operator's plan asks for status to flow back.
