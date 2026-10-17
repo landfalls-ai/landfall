@@ -57,3 +57,6 @@ export * from './catch-up-text';
 //     (specs/20261017-130858-native-oncall), pure and zone-correct (luxon).
 export * from './native-schedule';
 export * from './native-policy';
+//   • evaluateRouting / routingRulesCanonical — routing rules and automatic
+//     paging (specs/20261017-oncall-routing-autopage), pure, zone-correct.
+export * from './routing';
