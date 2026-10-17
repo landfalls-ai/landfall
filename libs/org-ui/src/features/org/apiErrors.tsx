@@ -30,6 +30,13 @@ function looksLikeRawCode(message: string): boolean {
   return /^[a-z][a-z0-9_]*$/.test(message);
 }
 
+/** What `fetchJson` says when the edge answered with a bare status and no body:
+ * Caddy's rate-limit 429 and its 502/503/504 while the app restarts. */
+function bareStatus(message: string): number | null {
+  const m = /^Request failed \((\d{3})\)$/.exec(message);
+  return m ? Number(m[1]) : null;
+}
+
 function isNetworkFailure(message: string): boolean {
   return /failed to fetch|networkerror|load failed/i.test(message);
 }
@@ -66,6 +73,11 @@ export function humanizeApiError(error: unknown, fallback: string): string {
   if (KNOWN_CODES[message]) return KNOWN_CODES[message];
   if (isNetworkFailure(message)) {
     return "Couldn't reach the server. Check your connection and try again.";
+  }
+  const status = bareStatus(message);
+  if (status === 429) return 'Landfall is busy right now. This will load again in a moment.';
+  if (status === 502 || status === 503 || status === 504) {
+    return 'Landfall is briefly unavailable. This will load again in a moment.';
   }
   if (isOrganizationNotFound(message)) {
     console.error('Unrecognised organization-not-found leak:', message);
