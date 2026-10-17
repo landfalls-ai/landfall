@@ -259,6 +259,19 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('GET', `/o/${SLUG}/architecture-map/picture`, '401', 'learning.ts'),
   row('GET', `/o/${SLUG}/architecture-map/elements/${ID}/why`, '401', 'learning.ts'),
   row('GET', `/o/${SLUG}/architecture-map/relationships/${ID}/why`, '401', 'learning.ts'),
+  // Business-process impact (specs/20261017-business-process-impact). The
+  // incident read and the member's report ride the incident session; the
+  // catalog is organization-admin work, so a guest is refused locally.
+  row('GET', `${I}/business-impact`, 'ok', 'businessImpact.ts'),
+  row('POST', `${I}/process-impact`, '401', 'businessImpact.ts'),
+  row('GET', `/o/${SLUG}/architecture-map/processes`, '401', 'businessProcesses.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/processes`, '401', 'businessProcesses.ts'),
+  row('PATCH', `/o/${SLUG}/architecture-map/processes/${ID}`, '401', 'businessProcesses.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/processes/${ID}/confirm`, '401', 'businessProcesses.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/process-links`, '401', 'businessProcesses.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/process-links/${ID}/confirm`, '401', 'businessProcesses.ts'),
+  row('DELETE', `/o/${SLUG}/architecture-map/process-links/${ID}`, '401', 'businessProcesses.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/process-questionnaire`, '401', 'businessProcesses.ts'),
   row('GET', `/o/${SLUG}/improvements`, '401', 'learning.ts'),
   row('PATCH', `/o/${SLUG}/improvements/${ID}`, '401', 'learning.ts'),
   // The learning review of one incident, read from its postmortem. It quotes
