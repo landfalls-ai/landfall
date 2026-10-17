@@ -5,24 +5,24 @@
 
 ## Backend
 
-- [ ] T001 Constitution **v2.3.3**: a Platform Constraints accepted-deviation entry for `routing-auto-page`, worded per review #15, plus a Sync Impact Report and a version bump.
-- [ ] T002 libs/comms rule registry (#7): `SYSTEM_APPROVAL_RULES` used by `reduceMessage`, `canSend` and the `approveByRule` signature. The kind and human-only checks are enforced. Gate tests: the new rule is accepted for a page on Slack and on email; refused for other kinds, for paging and Jira channels, for an unknown rule and for a human approval with a forged rule. Catch-up behaviour is unchanged.
-- [ ] T003 Routing facts (#4):
+- [x] T001 Constitution **v2.3.3**: a Platform Constraints accepted-deviation entry for `routing-auto-page`, worded per review #15, plus a Sync Impact Report and a version bump.
+- [x] T002 libs/comms rule registry (#7): `SYSTEM_APPROVAL_RULES` used by `reduceMessage`, `canSend` and the `approveByRule` signature. The kind and human-only checks are enforced. Gate tests: the new rule is accepted for a page on Slack and on email; refused for other kinds, for paging and Jira channels, for an unknown rule and for a human approval with a forged rule. Catch-up behaviour is unchanged.
+- [x] T003 Routing facts (#4):
   - `NormalizedTrigger.tags`, bounded, filled by datadog, alertmanager, grafana, cloudwatch, opsgenie, cortex-xdr and remote `normalize` (with provider tests);
   - `routing` on the triggered payload in `ingest()`;
   - the optional `routing` field in `IncidentTriggeredPayloadSchema`;
   - the `dedup.spec` assertions updated.
-- [ ] T004 Migration `0082` and the Prisma models per data-model.md (check that 0082 is free).
-- [ ] T005 `libs/contracts`: zod for rules (conditions, action, hours), the test-rules request and response, and the approval views. `oncall.routing.decided` goes in `SERVER_ONLY_EVENT_TYPES` (#16), and the human-only events test is updated.
-- [ ] T006 `libs/oncall/src/routing.ts`, a pure `evaluateRouting(rules, facts, atIso)` covering:
+- [x] T004 Migration `0082` and the Prisma models per data-model.md (check that 0082 is free).
+- [x] T005 `libs/contracts`: zod for rules (conditions, action, hours), the test-rules request and response, and the approval views. `oncall.routing.decided` goes in `SERVER_ONLY_EVENT_TYPES` (#16), and the human-only events test is updated.
+- [x] T006 `libs/oncall/src/routing.ts`, a pure `evaluateRouting(rules, facts, atIso)` covering:
   - conditions (AND across fields, OR within one);
   - order and the catch-all;
   - support hours with hold and skip, using luxon, with DST and windows wrapping midnight;
   - dynamic urgency;
   - `rulesVersion` (the hash input).
   - Exhaustive tests.
-- [ ] T007 Rules CRUD, reorder, the test-rules dry run, and auto-page approval status, grant and revoke in the native-oncall controller and service. Admin writes, member reads, and an audit record on every change. Unit tests.
-- [ ] T008 `AutoPageService` plus a reactor in OnCallModule (`reactors` role) on `severity.proposed` (#1):
+- [x] T007 Rules CRUD, reorder, the test-rules dry run, and auto-page approval status, grant and revoke in the native-oncall controller and service. Admin writes, member reads, and an audit record on every change. Unit tests.
+- [x] T008 `AutoPageService` plus a reactor in OnCallModule (`reactors` role) on `severity.proposed` (#1):
   - check the seed is complete;
   - check exclusions (#12);
   - evaluate the rules;
@@ -31,14 +31,14 @@
   - for a paged decision: walk the chain (#2), with `oncall.escalation.skipped` for empty levels and the first non-empty level paged through the escalation-page path with rule approval (#7). Links are minted as the approver (#8), contact order comes from `contactFor`, and `oncall.resolved` is appended with those responders;
   - honour `AUTO_PAGE_ENABLED` (#10) and the not-approved, low-urgency, no-match, held and failed outcomes.
   - Unit tests.
-- [ ] T009 Backstop in the escalation sweep (#6): recent unrouted incidents, and held releases whose window is open, through the per-tenant entry point. The index on `incidents (tenant_id, created_at)` is in the migration.
-- [ ] T010 Routed chain tier in **both** sweep paths (#3, #9):
+- [x] T009 Backstop in the escalation sweep (#6): recent unrouted incidents, and held releases whose window is open, through the per-tenant entry point. The index on `incidents (tenant_id, created_at)` is in the migration.
+- [x] T010 Routed chain tier in **both** sweep paths (#3, #9):
   - the auto-page approval authorises levels 2 and beyond of a routed chain;
   - `pre` uses `initialRoundLevels`;
   - PagerDuty-sourced orgs go through `sweepIncident`.
   - Tests: PagerDuty and native chains with no routing decision are byte-identical.
-- [ ] T011 `AUTO_PAGE_ENABLED` and the cap settings in config.
-- [ ] T012 Integration spec `oncall-routing.integration-spec.ts`:
+- [x] T011 `AUTO_PAGE_ENABLED` and the cap settings in config.
+- [x] T012 Integration spec `oncall-routing.integration-spec.ts`:
   - an alert opens an incident, it is routed, and step 1 is paged;
   - a repeat does not re-page;
   - not approved means no page;
