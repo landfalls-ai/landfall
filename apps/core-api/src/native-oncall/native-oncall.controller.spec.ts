@@ -33,4 +33,17 @@ describe('NativeOnCallController authorization metadata', () => {
       expect(relationOf(method)).toBeUndefined();
     },
   );
+
+  // specs/20261017-oncall-routing-autopage: members read the rules and the
+  // approval; every write, and the dry run, stay admin.
+  it.each(['listRoutingRules', 'getAutoPageApproval'] as const)('%s narrows to member', (method) => {
+    expect(relationOf(method)).toBe('member');
+  });
+
+  it.each(['createRoutingRule', 'reorderRoutingRules', 'patchRoutingRule', 'deleteRoutingRule', 'testRouting', 'grantAutoPageApproval', 'revokeAutoPageApproval'] as const)(
+    '%s stays admin (no method override)',
+    (method) => {
+      expect(relationOf(method)).toBeUndefined();
+    },
+  );
 });

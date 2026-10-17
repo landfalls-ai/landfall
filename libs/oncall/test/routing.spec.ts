@@ -3,7 +3,9 @@
 // (DST and windows past midnight), dynamic urgency and the approval's canonical
 // version text.
 import {
+  decideRoutingOutcome,
   evaluateRouting,
+  isRoutingExcludedSource,
   nextSupportWindowOpening,
   resolveUrgency,
   routedPolicyKeys,
@@ -190,5 +192,32 @@ describe('routingRulesCanonical', () => {
   it('routedPolicyKeys lists each enabled policy once', () => {
     const pd = rule({ action: { policy: { provider: 'pagerduty', id: 'PABC' }, urgency: 'high' } });
     expect(routedPolicyKeys([a, b, pd, rule({ enabled: false, action: { policy: { provider: 'native', id: 'p-off' }, urgency: 'high' } })])).toEqual(['native:p-platform', 'pagerduty:PABC']);
+  });
+});
+
+describe('decideRoutingOutcome', () => {
+  const high = evaluateRouting([rule()], alert, AT);
+  const base = { autoPageEnabled: true, evaluation: high, approved: true };
+
+  it('pages an approved high-urgency match', () => {
+    expect(decideRoutingOutcome(base)).toEqual({ outcome: 'paged' });
+  });
+
+  it('excluded first, then the off switch', () => {
+    expect(decideRoutingOutcome({ ...base, excludedReason: 'synthetic', autoPageEnabled: false })).toEqual({ outcome: 'excluded', reason: 'synthetic' });
+    expect(decideRoutingOutcome({ ...base, autoPageEnabled: false })).toEqual({ outcome: 'disabled', reason: 'auto-page-disabled' });
+  });
+
+  it('no match, low urgency, then the approval, then a hold', () => {
+    expect(decideRoutingOutcome({ ...base, evaluation: { rule: null, hours: 'none' } }).outcome).toBe('no-match');
+    const low = evaluateRouting([rule({ action: { policy: { provider: 'native', id: 'p' }, urgency: 'low' } })], alert, AT);
+    expect(decideRoutingOutcome({ ...base, evaluation: low, approved: false }).outcome).toBe('low-urgency');
+    expect(decideRoutingOutcome({ ...base, approved: false }).outcome).toBe('not-approved');
+    expect(decideRoutingOutcome({ ...base, evaluation: { ...high, hours: 'hold' } }).outcome).toBe('held');
+  });
+
+  it('excludes the vendor pagers and human-declared sources', () => {
+    for (const s of ['pagerduty', 'opsgenie', 'manual', 'edge-investigation', 'vendor-status', 'heartbeat', 'buzz']) expect(isRoutingExcludedSource(s)).toBe(true);
+    for (const s of ['datadog', 'github', 'remote', 'cloudwatch']) expect(isRoutingExcludedSource(s)).toBe(false);
   });
 });

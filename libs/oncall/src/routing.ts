@@ -213,3 +213,41 @@ export function routingRulesCanonical(rules: readonly RoutingRuleSpec[], policyF
 export function routedPolicyKeys(rules: readonly RoutingRuleSpec[]): string[] {
   return [...new Set(rules.filter((r) => r.enabled).map((r) => `${r.action.policy.provider}:${r.action.policy.id}`))].sort();
 }
+
+/**
+ * Sources routing never pages for (research R3, review 12): PagerDuty and
+ * Opsgenie already page their own people, and the human-declared ones (a
+ * manual declaration, an edge investigation, a vendor-status declaration, a
+ * heartbeat and a Buzz reaction) were raised by a person who can page by hand.
+ */
+export const ROUTING_EXCLUDED_SOURCES = ['pagerduty', 'opsgenie', 'manual', 'edge-investigation', 'vendor-status', 'heartbeat', 'buzz'] as const;
+
+export function isRoutingExcludedSource(source: string): boolean {
+  return (ROUTING_EXCLUDED_SOURCES as readonly string[]).includes(source);
+}
+
+/** Every outcome a routing decision records (FR-007). */
+export type RoutingOutcome = 'paged' | 'held' | 'low-urgency' | 'not-approved' | 'rate-limited' | 'no-match' | 'excluded' | 'failed' | 'disabled';
+
+/**
+ * The outcome of one evaluation BEFORE the per-organization cap, which only the
+ * claim transaction can count (review 5). In order: an excluded incident, the
+ * platform off switch, no rule, low urgency, no valid approval, a hold outside
+ * support hours, and otherwise a page. `paged` here means "page, if the cap
+ * allows".
+ */
+export function decideRoutingOutcome(input: {
+  autoPageEnabled: boolean;
+  excludedReason?: string;
+  evaluation: RoutingEvaluation;
+  approved: boolean;
+}): { outcome: Exclude<RoutingOutcome, 'rate-limited' | 'failed'>; reason?: string } {
+  if (input.excludedReason) return { outcome: 'excluded', reason: input.excludedReason };
+  if (!input.autoPageEnabled) return { outcome: 'disabled', reason: 'auto-page-disabled' };
+  const ev = input.evaluation;
+  if (!ev.rule) return { outcome: 'no-match' };
+  if (ev.effectiveUrgency === 'low') return { outcome: 'low-urgency' };
+  if (!input.approved) return { outcome: 'not-approved' };
+  if (ev.hours === 'hold') return { outcome: 'held' };
+  return { outcome: 'paged' };
+}
