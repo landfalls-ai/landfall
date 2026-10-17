@@ -1,0 +1,79 @@
+// overviewModel: the pure part of the Overview home panels. What counts as an
+// open incident, which improvements lead, and how the second brain's thoughts
+// roll up into a few numbers and a short "what we learned" list. No React and
+// no I/O, so the rules are tested without a render.
+import type { GrandboEntry, Improvement, Incident, Maturity, Priority } from '../../api';
+
+/** The same words the incident list already uses to colour a status green. */
+const SETTLED_STATUS = /resolv|closed|mitigat|recover/i;
+
+export function isOpenIncident(incident: Pick<Incident, 'status'>): boolean {
+  return !(incident.status && SETTLED_STATUS.test(incident.status));
+}
+
+/** "SEV-1", "sev2" and "P3" all carry their rank as a digit; anything else sorts last. */
+function severityRank(severity: string | null): number {
+  const digit = severity?.match(/\d/)?.[0];
+  return digit ? Number(digit) : 9;
+}
+
+/** Open incidents first by severity, then newest. */
+export function openIncidents(items: readonly Incident[], limit: number): Incident[] {
+  return items
+    .filter(isOpenIncident)
+    .sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || b.createdAt.localeCompare(a.createdAt))
+    .slice(0, limit);
+}
+
+/** The newest settled incidents, newest first. */
+export function recentlySettled(items: readonly Incident[], limit: number): Incident[] {
+  return items
+    .filter((i) => !isOpenIncident(i))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, limit);
+}
+
+const PRIORITY_RANK: Record<Priority, number> = { p1: 0, p2: 1, p3: 2 };
+
+/** Open improvements, most urgent first; within a priority, oldest first (the longest-waiting). */
+export function leadingImprovements(items: readonly Improvement[], limit: number): Improvement[] {
+  return items
+    .filter((i) => i.status === 'open')
+    .sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || a.createdAt.localeCompare(b.createdAt))
+    .slice(0, limit);
+}
+
+export interface BrainSummary {
+  /** Thoughts still offered to investigations (not retired, not deleted). */
+  total: number;
+  byMaturity: Record<Maturity, number>;
+  /** Learned from incidents, as opposed to typed in by a person. */
+  fromIncidents: number;
+  /** The strongest few: most supporting incidents first, then most recently confirmed. */
+  top: GrandboEntry[];
+}
+
+export function summarizeBrain(entries: readonly GrandboEntry[], topLimit: number): BrainSummary {
+  const live = entries.filter((e) => e.status !== 'deleted' && e.maturity !== 'retired');
+  const byMaturity: Record<Maturity, number> = { seedling: 0, growing: 0, established: 0, retired: 0 };
+  for (const e of live) byMaturity[e.maturity ?? 'seedling'] += 1;
+  const top = [...live]
+    .sort(
+      (a, b) =>
+        (b.corroborations ?? 0) - (a.corroborations ?? 0) ||
+        (b.lastConfirmedAt ?? b.updatedAt).localeCompare(a.lastConfirmedAt ?? a.updatedAt),
+    )
+    .slice(0, topLimit);
+  return { total: live.length, byMaturity, fromIncidents: live.filter((e) => e.kind === 'lesson').length, top };
+}
+
+/** "3 days ago" style age for a settled incident; empty when the date is not one. */
+export function ageLabel(iso: string, now: number = Date.now()): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return '';
+  const mins = Math.max(0, Math.round((now - t) / 60_000));
+  if (mins < 60) return `${Math.max(1, mins)}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
