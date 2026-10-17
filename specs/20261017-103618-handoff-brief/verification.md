@@ -20,7 +20,7 @@ It also caught a real defect that unit tests could not see: the bus event's `seq
 
 ## What could not run, and why
 
-- **`edge` project tests**: `pnpm nx test edge` refuses to start because its global setup requires the `external/landfall-cli` submodule, which is not initialised in this worktree. Run with a no-op global setup, 88 of 95 suites and 1015 of 1041 tests passed. All 7 failing suites fail on the missing `landfall-cli` and `landfall-buzz-pack` submodules, not on frame content. CI on the PR runs them with submodules.
+- **`edge` project tests**: first CI run failed one test, `proxy-allowlist.spec.ts`, because the new `GET …/oncall/catch-up` api function had no proxy allow-list row. A row was added (`apps/edge/src/daemon/ipc/proxy-allowlist.ts`). With the submodules initialised, `pnpm nx test edge` then passed: 95 suites, 1041 tests.
 - **Agent rendering in the external `landfall-cli` bridge mode**: not checked. `get_brief` in `apps/edge/src/mcp-serve/main.ts` passes `brief` through verbatim, so `brief.catchUp` reaches Edge-served agents. Whether the CLI's own bridge mode forwards unknown `brief` keys is unverified.
 - **Real Slack and email delivery**: not exercised. No real-egress org exists locally. Delivery was verified through the simulation adapter, which records `simulated`. The first real-world check is a handoff in an org with real egress enabled.
 - **Handoff latency on production (SC-001)**: bounded by the existing 10-minute sweep. It was not measured live.
