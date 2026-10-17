@@ -52,3 +52,8 @@ export * from './escalation-approval';
 export * from './chat-bridge';
 // specs/20261017-103618-handoff-brief: the plain-text render of a CatchUpView.
 export * from './catch-up-text';
+//   • whoIsOnCall / shiftsUnmerged / shiftsMerged / portCurrentNext and
+//     expandPolicy — Landfall's own schedules and escalation policies
+//     (specs/20261017-130858-native-oncall), pure and zone-correct (luxon).
+export * from './native-schedule';
+export * from './native-policy';

@@ -34,11 +34,31 @@ import type {
   OnCallResponder,
 } from './types';
 
-/** A level with no reachable responder cannot be paged, so it is not a level. */
+/** A level with no reachable responder cannot be paged, so it is not a level.
+ * A level's own `waitMinutes` is carried when it has one (native policies); a
+ * PagerDuty level has none, so its shape is unchanged. */
 function usableLevels(levels: EscalationLevel[] | undefined): EscalationLevel[] {
   return (levels ?? [])
     .filter((l) => l && Array.isArray(l.responders) && l.responders.length > 0)
-    .map((l) => ({ level: l.level, responders: l.responders }))
+    .map((l) => ({ level: l.level, responders: l.responders, ...(l.waitMinutes !== undefined ? { waitMinutes: l.waitMinutes } : {}) }))
+    .sort((a, b) => a.level - b.level);
+}
+
+/** Every level of a `stableLevels` chain, kept as numbered, with a level that
+ * has nobody marked skipped (review #3). */
+function stableLevelsOf(levels: EscalationLevel[] | undefined): EscalationLevel[] {
+  return (levels ?? [])
+    .filter((l) => l && Number.isInteger(l.level) && l.level > 0)
+    .map((l) => {
+      const responders = Array.isArray(l.responders) ? l.responders : [];
+      const skipped = responders.length === 0 ? (l.skipped ?? { reason: 'nobody-on-call' as const, scheduleIds: [] }) : undefined;
+      return {
+        level: l.level,
+        responders,
+        ...(l.waitMinutes !== undefined ? { waitMinutes: l.waitMinutes } : {}),
+        ...(skipped ? { skipped } : {}),
+      };
+    })
     .sort((a, b) => a.level - b.level);
 }
 
@@ -58,14 +78,31 @@ export function buildEscalationChain(input: {
   providerId?: string;
   policyLevels?: EscalationLevel[];
   orgFallback?: OnCallResponder[];
+  /** Native policies (review #3): keep level numbers and skipped levels as
+   * given. The policy is still only used when at least one level has someone
+   * in it; otherwise the org fallback applies, as for any other policy. */
+  stableLevels?: boolean;
 }): EscalationChain {
-  const fromPolicy = usableLevels(input.policyLevels);
+  if (input.stableLevels) {
+    const levels = stableLevelsOf(input.policyLevels);
+    if (levels.some((l) => l.responders.length > 0)) {
+      return {
+        source: 'provider-policy',
+        policyRef: input.policyRef ?? '',
+        ...(input.providerId ? { providerId: input.providerId } : {}),
+        levels,
+        stableLevels: true,
+      };
+    }
+  }
+
+  const fromPolicy = input.stableLevels ? [] : usableLevels(input.policyLevels);
   if (fromPolicy.length > 0) {
     return {
       source: 'provider-policy',
       policyRef: input.policyRef ?? '',
       ...(input.providerId ? { providerId: input.providerId } : {}),
-      levels: fromPolicy.map((l, i) => ({ level: i + 1, responders: l.responders })),
+      levels: fromPolicy.map((l, i) => ({ level: i + 1, responders: l.responders, ...(l.waitMinutes !== undefined ? { waitMinutes: l.waitMinutes } : {}) })),
     };
   }
 
@@ -130,7 +167,9 @@ export function chainIdentity(
 export function attemptedEscalationLevels(events: OnCallEvent[], resolutionSeq?: number, chainId?: string): number[] {
   const seen = new Set<number>();
   for (const e of events ?? []) {
-    if (e?.type !== ONCALL_EVENT_TYPES.escalationPaged) continue;
+    // A recorded skip (native policies, review #3) is an attempt: the level was
+    // reached and nobody was there to page, so the chain moves past it.
+    if (e?.type !== ONCALL_EVENT_TYPES.escalationPaged && e?.type !== ONCALL_EVENT_TYPES.escalationSkipped) continue;
     if (resolutionSeq !== undefined && e.payload?.resolutionSeq !== resolutionSeq) continue;
     if (chainId !== undefined) {
       const eventChainId = chainIdentity({
@@ -178,9 +217,13 @@ export function resolveNextEscalation(
   events: OnCallEvent[] = [],
   resolutionSeq?: number,
   chainId?: string,
+  /** Levels the caller knows were already paged without an escalation event:
+   * a native chain's level 1 is the round's own initial page (review #2), so
+   * the timer must not page those people a second time. */
+  preAttemptedLevels: number[] = [],
 ): EscalationStep {
-  const attempted = attemptedEscalationLevels(events, resolutionSeq, chainId);
-  const attemptedSet = new Set(attempted);
+  const attemptedSet = new Set([...attemptedEscalationLevels(events, resolutionSeq, chainId), ...preAttemptedLevels]);
+  const attempted = [...attemptedSet].sort((a, b) => a - b);
   const base = {
     chainSource: chain?.source ?? ('none' as EscalationChainSource),
     policyRef: chain?.policyRef ?? '',
@@ -214,5 +257,12 @@ export function resolveNextEscalation(
     };
   }
 
-  return { ...base, outcome: 'next-level', level: next.level, responders: next.responders };
+  return {
+    ...base,
+    outcome: 'next-level',
+    level: next.level,
+    responders: next.responders,
+    ...(next.waitMinutes !== undefined ? { waitMinutes: next.waitMinutes } : {}),
+    ...(next.skipped ? { skipped: next.skipped } : {}),
+  };
 }
