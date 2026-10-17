@@ -87,7 +87,7 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 - **Handoff to the same person.** If the incoming and outgoing responder are the same person, no message is sent.
 - **Several handoffs in quick succession.** Each recorded handoff produces at most one brief per incoming responder. If the incident resolves before delivery, the brief is not sent.
 - **Handoff during a closed incident.** No brief is sent. The existing handoff feature records handoffs only for open incidents, and this feature adds no other trigger.
-- **Delivery failure.** If the outbound channel errors, the failure is recorded on the timeline and shown in the room. It is retried a bounded number of times and never reported as delivered.
+- **Delivery failure.** If the outbound channel errors, the send is retried a small fixed number of times. A final failure is recorded on the timeline and shown in the room, and is never reported as delivered.
 - **Security incidents.** The content rules are identical. The handoff message carries only the incident's human-readable identifier, never internal identifiers.
 - **Message sent but never read.** The timeline records that the brief was sent, not that it was read. Read tracking is out of scope.
 
@@ -120,7 +120,7 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 
 - **FR-013**: When a member opens an open incident's room for the first time and the brief has at least one item, the room MUST show the catch-up card before the conversation.
 - **FR-014**: A member MUST be able to dismiss the card, have it stay dismissed for them, and reopen a current version on demand.
-- **FR-015**: A joining harness agent's join result MUST carry the same three sections, labelled the same way.
+- **FR-015**: The brief a joining harness agent reads on joining MUST carry the same three sections, labelled the same way. Pages awaiting acknowledgement may be omitted from the agent's copy when they are not available to it, and the agent's copy says so.
 
 **Resolution (US3)**
 
@@ -129,7 +129,7 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 
 **Integrity**
 
-- **FR-018**: Each brief sent or posted MUST be recorded as an event on the incident timeline. The event records the moment (handoff, join or resolve), the recipient or destination, the channel, and the outcome (delivered, simulated, unreachable or failed).
+- **FR-018**: Each brief sent or posted (handoff and resolve) MUST be recorded as an event on the incident timeline. The event records the moment, the recipient or destination, the channel, and the outcome (delivered, simulated, unreachable, skipped or failed). Showing the late-join card is a view, not a send, and is not recorded.
 - **FR-019**: Each triggering occurrence MUST produce at most one brief per recipient, even when processed concurrently by several service instances or retried.
 - **FR-020**: All reads and deliveries MUST be confined to the incident's own organization. No content from another organization can appear in a brief.
 - **FR-021**: The feature MUST behave identically for operational and security incidents.
@@ -138,13 +138,13 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 
 - **Catch-up brief**: a read-only rendering of an incident's recorded state at one moment. It has Known, Tried and Pending sections, a reflected-at time and the incident's human-readable identifier. It is derived, never stored as a separate source of truth.
 - **Brief delivery record**: a timeline event saying a brief was sent or posted. It holds the moment, the recipient or destination, the channel, the outcome, and a reference to the triggering occurrence, which is used for at-most-once delivery.
-- **Card dismissal**: a per-member, per-incident flag saying the member has dismissed the late-join card.
+- **Card dismissal**: a per-member, per-incident flag saying the member has dismissed the late-join card. It is remembered in the member's browser, the same way the room already remembers what a member has read.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: For every shift handoff recorded during an open incident, the incoming responder receives exactly one catch-up within 5 minutes, or the room shows why they did not. Zero handoffs pass silently.
+- **SC-001**: For every shift handoff recorded during an open incident, the incoming responder receives exactly one catch-up within 15 minutes of the shift boundary, or the room shows why they did not. Zero recorded handoffs pass silently.
 - **SC-002**: In a tested battery of duplicate and concurrent triggers, no recipient ever receives more than one brief for the same occurrence.
 - **SC-003**: Given identical recorded incident state, two renderings of the brief are identical.
 - **SC-004**: In a tested battery including quarantined items and unconfirmed hypotheses, no quarantined item appears on any surface. No unconfirmed hypothesis appears under Known, or in any message sent outside Landfall.
@@ -156,7 +156,9 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 - The incoming responder's reachable channel is whatever the existing on-call features already resolve (Slack today, and the other channels from notification-channel breadth). This feature adds no new channel.
 - The late-join card is shown to any member who has not dismissed it for that incident, whenever the brief has at least one item. That covers members who were in the room before the first finding: they see the card on their next visit unless they dismissed it.
 - The section item bound is a product constant (initially 5 per section). It is not configurable per organization in this feature.
-- The bounded retry for a failed delivery is a small fixed number of attempts over a few minutes. Exact values are set in planning.
+- The bounded retry for a failed delivery is a small fixed number of attempts within a few seconds. Exact values are set in planning.
+- A shift handoff is noticed on the existing on-call sweep's next tick after the boundary (every 10 minutes today), which is why SC-001 allows 15 minutes.
+- Card dismissal does not follow a member across browsers or devices. That matches how the room already remembers what a member has read, and avoids a timeline event for a purely personal view.
 - Pages not yet acknowledged come from the existing page-acknowledgement feature (055). Where an organization uses no paging, that part of Pending is simply empty.
 
 ## Out of Scope
