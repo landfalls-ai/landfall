@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BusinessProcessesBody, profileSummary, type BusinessProcessesHandlers } from './BusinessProcessesBody';
+import { BusinessProcessesBody, calibrationText, profileSummary, type BusinessProcessesHandlers } from './BusinessProcessesBody';
 import type { BusinessProcessView } from '../../api';
 
 const noop = async (): Promise<never> => undefined as never;
@@ -88,5 +88,38 @@ describe('<BusinessProcessesBody> SLO bindings (specs/20261017-business-impact-v
   it('shows nothing about SLOs when none are bound and the caller cannot bind', () => {
     const html = renderSlo(process({ slos: [] }), true, handlers);
     expect(html).not.toContain('Measured by SLO');
+  });
+});
+
+describe('calibrationText (v2 slice 3)', () => {
+  const c = (over: Partial<import('../../api').ProcessCalibrationView>) => ({ processId: 'p1', title: 'Checkout', predictedNotHurt: 0, hurtMapped: 0, hurtUnmapped: 0, review: null, ...over });
+  it('suggests linking a process hurt without a link', () => {
+    expect(calibrationText(c({ hurtUnmapped: 2, review: 'missing-link' }), 10)).toBe(
+      'Reported affected in 2 of the last 10 closed incidents without a link to what was touched. Consider linking it to the systems involved.',
+    );
+    expect(calibrationText(c({ hurtUnmapped: 1, review: 'missing-link' }), 1)).toContain('Reported affected in the last closed incident');
+  });
+  it('suggests reviewing a link that predicted harm that never came', () => {
+    expect(calibrationText(c({ predictedNotHurt: 4, review: 'soft-dependency' }), 12)).toContain('At risk in 4 of the last 12 closed incidents and never reported affected');
+  });
+  it('is quiet with nothing to say', () => {
+    expect(calibrationText(c({}), 10)).toBeNull();
+    expect(calibrationText(undefined, 10)).toBeNull();
+    expect(calibrationText(c({ hurtMapped: 1 }), 0)).toBeNull();
+    expect(calibrationText(c({ hurtMapped: 1 }), 1)).toBe('Affected in the last closed incident.');
+    expect(calibrationText(c({ hurtMapped: 2, predictedNotHurt: 1 }), 5)).toBe('Affected in 2 of the last 5 closed incidents; at risk without harm in 1 of the last 5 closed incidents.');
+  });
+  it('renders on the process row', () => {
+    const html = renderToStaticMarkup(
+      <BusinessProcessesBody
+        processes={[process()]}
+        technical={[]}
+        calibration={{ incidentsConsidered: 5, processes: [c({ predictedNotHurt: 3, review: 'soft-dependency' })] }}
+        isAdmin={false}
+        busy={false}
+        handlers={handlers}
+      />,
+    );
+    expect(html).toContain('At risk in 3 of the last 5 closed incidents');
   });
 });

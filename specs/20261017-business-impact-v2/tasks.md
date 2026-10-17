@@ -20,9 +20,10 @@ Legend: `[x]` done, `[ ]` not done. One PR per slice.
 
 ## Slice 3: postmortem business section and calibration (Story 3)
 
-- [ ] T020 Postmortem Business impact section from the same projections
-- [ ] T021 Per-link outcome counters and the unmapped-impact insight
-- [ ] T022 Review proposals for links predicted but never hurt; never auto-delete
+- [x] T020 Postmortem Business impact section: `recordSection` from the same projections (peak level, duration, recovery outcome, evidence), handed to the pure scribe fold by `ScribeService`; markdown export and the postmortem page render it
+- [x] T021 Unmapped impact: a member can report a catalog process no link reaches ("Something else affected?"); the traversal keeps it as an entry with `mapped: false`; calibration counts predicted-not-hurt, hurt-mapped and hurt-unmapped per process over the 30 most recent closed incidents (`GET .../process-calibration`)
+- [x] T022 Review suggestions on the catalog row: `soft-dependency` (at risk 3+ times, never hurt) and `missing-link` (hurt without a link); nothing is changed automatically
+- Calibration is computed on demand against the CURRENT catalog (recorded decision): no new storage, at the cost of up to 30 timeline reads per catalog view, cached client-side for five minutes
 
 ## Slice 4: catalog checks (Story 4)
 

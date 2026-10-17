@@ -351,6 +351,38 @@ export interface OnCallResponderEntry {
   paged: boolean;
 }
 
+/**
+ * What the business went through (specs/20261017-business-impact-v2 slice 3). Computed by the caller from the
+ * same projections the room and the manager brief use and handed to the fold, which copies it unchanged: the
+ * process catalog is current tenant state, not timeline data, so taking it in keeps `buildPostmortem` pure.
+ */
+export interface BusinessImpactRecordSection {
+  /** Processes shown as affected: reported by a member or measured by a burning SLO. */
+  affected: BusinessImpactRecordEntry[];
+  /** Processes that depended on what the incident touched but were never shown as affected. */
+  predictedNotHurt: string[];
+  /** Processes reported affected although no link reaches them: the map is missing a dependency. */
+  unmapped: string[];
+}
+
+export interface BusinessImpactRecordEntry {
+  title: string;
+  /** The worst level any standing report held during the incident (`null`: no level stated). */
+  peakLevel: 'degraded' | 'partial' | 'full' | null;
+  /** True once every reporter said it works again. */
+  restored: boolean;
+  established: boolean;
+  startedAt?: string;
+  endedAt?: string;
+  /** Whole minutes from start to end; absent while the window is open. */
+  durationMinutes?: number;
+  rtoMinutes?: number;
+  /** `open`: the impact was still open when the record was built. */
+  recovery?: 'met' | 'breached' | 'open';
+  evidence: string[];
+  mapped: boolean;
+}
+
 /** The on-call roster + paging/channel-mirror ledger folded into the postmortem
  * (feature 028), so the draft records who was paged and who actually engaged. */
 export interface OnCallSection {
@@ -499,6 +531,9 @@ export interface PostmortemDraft {
   voice?: VoiceSummarySection;
   /** Present only when on-call was resolved for the incident (feature 028). */
   onCall?: OnCallSection;
+  /** Present only when business impact is on and the incident touched or was reported to touch a business
+   * process (specs/20261017-business-impact-v2 slice 3). */
+  businessImpact?: BusinessImpactRecordSection;
   /** Present only when the timeline carried vetting events — every flagged/
    * down-voted context item with poster, outcome, and rejection reason
    * (feature 029). Mirrors the optional `voice?` section. */

@@ -644,6 +644,7 @@ function buildBusinessImpactView(b: BusinessImpactInput): BusinessImpactView {
       ...(e.impactWindow?.endedAt ? { impactEndedAt: e.impactWindow.endedAt } : {}),
       ...(e.recovery ? { recoveryTargetAt: e.recovery.targetAt } : {}),
       ...(e.recovery && e.recovery.state !== 'running' ? { recoveryOutcome: e.recovery.state } : {}),
+      ...(e.mapped === false ? { unmapped: true as const } : {}),
     })),
     ...(b.truncated ? { truncated: { omitted: b.omittedCount } } : {}),
     note,

@@ -102,3 +102,25 @@ export async function bindProcessSlo(slug: string, processId: string, sloId: str
 export async function unbindProcessSlo(slug: string, processId: string, sloId: string): Promise<void> {
   await fetchVoid(`${base(slug)}/processes/${encodeURIComponent(processId)}/slos/${encodeURIComponent(sloId)}`, { method: 'DELETE' });
 }
+
+/** specs/20261017-business-impact-v2 slice 3: how each process's predictions held up across recent closed incidents. */
+export interface ProcessCalibrationView {
+  processId: string;
+  title: string;
+  predictedNotHurt: number;
+  hurtMapped: number;
+  hurtUnmapped: number;
+  review: 'soft-dependency' | 'missing-link' | null;
+}
+
+export interface CalibrationView {
+  incidentsConsidered: number;
+  processes: ProcessCalibrationView[];
+}
+
+export async function getProcessCalibration(slug: string): Promise<CalibrationView | null> {
+  const res = await fetchResponse(`${base(slug)}/process-calibration`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`calibration unavailable (${res.status})`);
+  return (await res.json()) as CalibrationView;
+}

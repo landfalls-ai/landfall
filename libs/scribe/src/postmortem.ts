@@ -42,6 +42,7 @@ import {
 import { projectArtifacts, type ArtifactView } from '@landfall/artifacts';
 import {
   SCRIBE_EVENT_TYPES,
+  type BusinessImpactRecordSection,
   type Hypothesis,
   type OnCallSection,
   type ParticipantSection,
@@ -410,6 +411,8 @@ export interface PostmortemAdmissionOptions {
 export interface BuildPostmortemOptions {
   governance?: PostmortemGovernanceOptions;
   admission?: PostmortemAdmissionOptions;
+  /** specs/20261017-business-impact-v2 slice 3: copied into the record unchanged when present and non-empty. */
+  businessImpact?: BusinessImpactRecordSection | null;
 }
 
 /** The three `reason` texts a considered hypothesis can carry when no claim
@@ -1609,6 +1612,7 @@ export function buildPostmortem(
     artifacts,
     ...(voice ? { voice } : {}),
     ...(onCall ? { onCall } : {}),
+    ...(businessImpactSection(options?.businessImpact) ? { businessImpact: options!.businessImpact! } : {}),
     ...(wrongContext ? { wrongContext } : {}),
     ...(consideredNotAdmitted ? { consideredNotAdmitted } : {}),
     ...(decisions ? { decisions } : {}),
@@ -1824,4 +1828,9 @@ export function draftedEvent(
   summary: string,
 ): { type: string; payload: Record<string, unknown> } {
   return { type: SCRIBE_EVENT_TYPES.drafted, payload: { author, at, summary } };
+}
+
+/** A business section is shown only when it has something to say. */
+function businessImpactSection(b: BusinessImpactRecordSection | null | undefined): boolean {
+  return !!b && (b.affected.length > 0 || b.predictedNotHurt.length > 0 || b.unmapped.length > 0);
 }

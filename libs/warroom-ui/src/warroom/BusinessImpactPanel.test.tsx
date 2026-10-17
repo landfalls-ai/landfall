@@ -105,3 +105,26 @@ describe('evidenceText (v2 slice 2)', () => {
     expect(evidenceText({ kind: 'member-report', by: 'Dana' })).toBe('reported by Dana');
   });
 });
+
+describe('unmapped impact (v2 slice 3)', () => {
+  it('says plainly that a reported process is not linked to what the incident touches', () => {
+    const html = render(data([entry({ label: 'observed', established: true, mapped: false, path: ['Checkout'], evidence: [{ kind: 'member-report', by: 'Dana' }] })]));
+    expect(html).toContain('not linked to anything this incident touches');
+    expect(html).not.toContain('Checkout &gt;');
+  });
+
+  it('offers to report another process the room does not show', () => {
+    const d = { ...data([entry()]), otherProcesses: [{ id: 'p9', title: 'Payroll run' }] };
+    const html = render(d);
+    expect(html).toContain('Something else affected?');
+    expect(html).toContain('Payroll run');
+  });
+});
+
+describe('a recovery target on another day names the date (v2 slice 3)', () => {
+  it('says the date when the target is not on the start day', () => {
+    expect(timingText(entry({ label: 'observed', impactWindow: { startedAt: '2026-10-17T13:36:00Z', endedAt: null }, recovery: { targetAt: '2026-10-18T13:36:00Z', state: 'running' } }))).toBe(
+      'since 13:36 UTC, recovery target Oct 18 13:36 UTC',
+    );
+  });
+});

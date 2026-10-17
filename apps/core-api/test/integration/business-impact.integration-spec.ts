@@ -349,6 +349,39 @@ describe('Business-process impact (flag on)', () => {
     expect(Number(left[0].n)).toBe(1);
   });
 
+  it('v2 slice 3: unmapped impact, the record\'s Business impact section, and calibration across closed incidents', async () => {
+    const warehouse = await request(server).post(`${map()}/processes`).set(bearer(adminToken)).send({ title: 'Warehouse picking', profile: { criticalityTier: 2, rtoMinutes: 240 } }).expect(201);
+    const warehouseId = warehouse.body.id as string;
+
+    // The room offers it as "something else", and a member reports it although no link reaches it.
+    const before = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    expect((before.body.otherProcesses as Array<{ id: string }>).map((p) => p.id)).toContain(warehouseId);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: warehouseId, level: 'full' }).expect(204);
+    const after = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    const p = (after.body.impact.entries as Array<{ title: string; mapped?: boolean; label: string; path: string[] }>).find((e) => e.title === 'Warehouse picking')!;
+    expect(p).toMatchObject({ label: 'observed', mapped: false, path: ['Warehouse picking'] });
+    expect((after.body.otherProcesses as Array<{ id: string }>).map((x) => x.id)).not.toContain(warehouseId);
+
+    // The post-incident record carries the section.
+    const record = await request(server).get(`${incidentBase()}/postmortem`).set(bearer(memberToken)).expect(200);
+    const section = record.body.businessImpact as { affected: Array<{ title: string; peakLevel: string | null; mapped: boolean }>; predictedNotHurt: string[]; unmapped: string[] };
+    expect(section.unmapped).toEqual(['Warehouse picking']);
+    expect(section.affected.find((a) => a.title === 'Warehouse picking')).toMatchObject({ peakLevel: 'full', mapped: false });
+    expect(section.predictedNotHurt).toContain('Order tracking');
+
+    // Close the incident, then calibration reads it.
+    await appendRaw('status.changed', { status: 'resolved' });
+    const cal = await request(server).get(`${map()}/process-calibration`).set(bearer(memberToken)).expect(200);
+    expect(cal.body.incidentsConsidered).toBeGreaterThanOrEqual(1);
+    const byTitle = new Map((cal.body.processes as Array<{ title: string; review: string | null; predictedNotHurt: number; hurtUnmapped: number }>).map((c) => [c.title, c]));
+    expect(byTitle.get('Warehouse picking')).toMatchObject({ hurtUnmapped: 1, review: 'missing-link' });
+    expect(byTitle.get('Order tracking')!.predictedNotHurt).toBe(1);
+    expect(byTitle.get('Order tracking')!.review).toBeNull(); // one miss is not yet a pattern
+    // Another organization's calibration is its own.
+    const theirs = await request(server).get(`${map(otherSlug)}/process-calibration`).set(bearer(otherToken)).expect(200);
+    expect((theirs.body.processes as Array<{ title: string }>).some((c) => c.title === 'Warehouse picking')).toBe(false);
+  });
+
   // Runs LAST: it drops and recreates business_process_profiles from the committed migration.
   it('US4: migration 0078 applies as committed; row level security isolates tenants under landfall_app; the checks hold', async () => {
     const prisma = stack.app.get(PrismaService);

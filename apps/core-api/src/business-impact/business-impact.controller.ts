@@ -37,6 +37,12 @@ export class BusinessCatalogController {
     return this.service.listProcesses(slug);
   }
 
+  // specs/20261017-business-impact-v2 slice 3: how predictions held up across recent closed incidents.
+  @Get('process-calibration')
+  calibration(@Param('slug') slug: string) {
+    return this.service.calibration(slug);
+  }
+
   @Post('processes')
   @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
   create(@Param('slug') slug: string, @Body(new ZodValidationPipe(CreateProcessSchema)) body: z.infer<typeof CreateProcessSchema>, @Req() req: SessionRequest) {

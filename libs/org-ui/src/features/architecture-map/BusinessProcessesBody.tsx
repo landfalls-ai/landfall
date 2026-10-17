@@ -7,7 +7,7 @@
 // phrased as fact unless it is established.
 import React, { useState } from 'react';
 import { Badge, Button, SectionLabel } from '@landfall/warroom-ui';
-import { PROCESS_QUESTIONS, type BusinessProcessInput, type BusinessProcessLinkView, type BusinessProcessView, type QuestionnaireAnswer } from '../../api';
+import { PROCESS_QUESTIONS, type ProcessCalibrationView, type BusinessProcessInput, type BusinessProcessLinkView, type BusinessProcessView, type QuestionnaireAnswer } from '../../api';
 
 export interface TechnicalElementOption {
   id: string;
@@ -31,6 +31,27 @@ export interface BusinessProcessesHandlers {
 export interface SloOption {
   id: string;
   name: string;
+}
+
+/**
+ * What recent closed incidents say about a process's links, in plain words, or `null` when there is nothing to say.
+ * A suggestion for an administrator; nothing is changed automatically.
+ */
+export function calibrationText(c: ProcessCalibrationView | undefined, incidentsConsidered: number): string | null {
+  if (!c || incidentsConsidered === 0) return null;
+  const inN = (n: number): string =>
+    incidentsConsidered === 1 ? 'in the last closed incident' : `in ${n} of the last ${incidentsConsidered} closed incidents`;
+  if (c.review === 'missing-link') {
+    return `Reported affected ${inN(c.hurtUnmapped)} without a link to what was touched. Consider linking it to the systems involved.`;
+  }
+  if (c.review === 'soft-dependency') {
+    return `At risk ${inN(c.predictedNotHurt)} and never reported affected. Its links may be softer dependencies than they look; worth reviewing.`;
+  }
+  if (c.hurtMapped > 0) {
+    const atRisk = c.predictedNotHurt > 0 ? `; at risk without harm ${inN(c.predictedNotHurt)}` : '';
+    return `Affected ${inN(c.hurtMapped)}${atRisk}.`;
+  }
+  return null;
 }
 
 export const SLO_HELP =
@@ -247,6 +268,7 @@ function ProcessRow({
   process,
   technical,
   slos,
+  calibration,
   isAdmin,
   busy,
   handlers,
@@ -254,6 +276,7 @@ function ProcessRow({
   process: BusinessProcessView;
   technical: TechnicalElementOption[];
   slos: SloOption[];
+  calibration: string | null;
   isAdmin: boolean;
   busy: boolean;
   handlers: BusinessProcessesHandlers;
@@ -283,6 +306,11 @@ function ProcessRow({
       {process.summary && <div className="ds-muted">{process.summary}</div>}
       {summary && <div className="ds-muted">{summary}</div>}
       {process.profile.workaround && <div className="ds-muted">By hand meanwhile: {process.profile.workaround}</div>}
+      {calibration && (
+        <div className="ds-muted" role="note" style={{ fontStyle: 'italic' }}>
+          {calibration}
+        </div>
+      )}
 
       {editing && (
         <ProcessForm
@@ -385,6 +413,7 @@ export function BusinessProcessesBody({
   processes,
   technical,
   slos = [],
+  calibration,
   isAdmin,
   busy,
   handlers,
@@ -393,6 +422,8 @@ export function BusinessProcessesBody({
   technical: TechnicalElementOption[];
   /** The organization's SLOs, offered for binding (specs/20261017-business-impact-v2 slice 2). */
   slos?: SloOption[];
+  /** How predictions held up across recent closed incidents (slice 3). */
+  calibration?: { incidentsConsidered: number; processes: ProcessCalibrationView[] } | null;
   isAdmin: boolean;
   busy: boolean;
   handlers: BusinessProcessesHandlers;
@@ -434,7 +465,16 @@ export function BusinessProcessesBody({
       ) : (
         <div className="am-rows">
           {processes.map((p) => (
-            <ProcessRow key={p.id} process={p} technical={technical} slos={slos} isAdmin={isAdmin} busy={busy} handlers={handlers} />
+            <ProcessRow
+              key={p.id}
+              process={p}
+              technical={technical}
+              slos={slos}
+              calibration={calibration ? calibrationText(calibration.processes.find((c) => c.processId === p.id), calibration.incidentsConsidered) : null}
+              isAdmin={isAdmin}
+              busy={busy}
+              handlers={handlers}
+            />
           ))}
         </div>
       )}

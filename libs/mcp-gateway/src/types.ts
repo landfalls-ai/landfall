@@ -824,6 +824,8 @@ export interface BusinessImpactInput {
     level?: 'degraded' | 'partial' | 'full' | 'restored' | null;
     impactWindow?: { startedAt: string; endedAt: string | null } | null;
     recovery?: { targetAt: string; state: 'running' | 'met' | 'breached' } | null;
+    /** slice 3: `false` when reported affected although no link reaches it from what the incident touches. */
+    mapped?: false;
   }[];
   truncated: boolean;
   omittedCount: number;
@@ -848,6 +850,8 @@ export interface BusinessImpactView {
     recoveryTargetAt?: string;
     /** `met`/`breached` once the impact ended. An open impact reports only its target time: the brief never reads a clock. */
     recoveryOutcome?: 'met' | 'breached';
+    /** Reported affected although no link reaches it from what the incident touches. */
+    unmapped?: true;
   }>;
   truncated?: { omitted: number };
   /** Fixed template. Says what is and is not known. */

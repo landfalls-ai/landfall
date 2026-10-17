@@ -135,3 +135,37 @@ export function rollUpLevel(levels: readonly (ImpactLevel | null)[]): ImpactLeve
   if (stated.length === 0) return null;
   return stated.reduce((worst, l) => (SEVERITY[l] > SEVERITY[worst] ? l : worst));
 }
+
+/**
+ * Per process: the worst level any standing report held at any point in the incident (specs/20261017-business-impact-v2
+ * slice 3), for the post-incident record, where "how bad did it get" matters more than "how is it now". A withdrawn
+ * report never counts (it was a mistake); `restored` never counts as a peak. Processes reported only without a level
+ * are absent.
+ */
+export function projectPeakLevels(events: readonly TimelineLike[]): Map<string, Exclude<ImpactLevel, 'restored'>> {
+  // Replay with withdrawal: a report counts toward the peak only if its author never withdrew it afterwards.
+  const history = new Map<string, { levels: ImpactLevel[]; withdrawn: boolean }>(); // processId\0member
+  for (const e of events) {
+    const f = readReport(e);
+    if (!f) continue;
+    const k = key(f.report);
+    const h = history.get(k) ?? { levels: [], withdrawn: false };
+    if (f.withdrawn) h.withdrawn = true;
+    else {
+      h.withdrawn = false;
+      if (f.report.level) h.levels.push(f.report.level);
+    }
+    history.set(k, h);
+  }
+  const peak = new Map<string, Exclude<ImpactLevel, 'restored'>>();
+  for (const [k, h] of history) {
+    if (h.withdrawn) continue;
+    const processId = k.slice(0, k.indexOf('\u0000'));
+    for (const l of h.levels) {
+      if (l === 'restored') continue;
+      const cur = peak.get(processId);
+      if (!cur || SEVERITY[l] > SEVERITY[cur]) peak.set(processId, l);
+    }
+  }
+  return peak;
+}

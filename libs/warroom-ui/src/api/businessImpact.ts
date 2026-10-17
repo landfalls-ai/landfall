@@ -27,6 +27,8 @@ export interface BusinessImpactEntry {
   level?: ImpactLevel | null;
   impactWindow?: { startedAt: string; endedAt: string | null } | null;
   recovery?: { targetAt: string; state: 'running' | 'met' | 'breached' } | null;
+  /** `false`: reported affected although no link reaches it from what the incident touches. */
+  mapped?: false;
 }
 
 export type ImpactLevel = 'degraded' | 'partial' | 'full' | 'restored';
@@ -45,6 +47,8 @@ export interface IncidentBusinessImpact {
   myReports: string[];
   /** The level of each of the member's own reports (`null`: no level stated). */
   myLevels?: Record<string, ImpactLevel | null>;
+  /** The organization's other processes, so a member can report one no link reached. */
+  otherProcesses?: Array<{ id: string; title: string }>;
 }
 
 export async function getBusinessImpact(slug: string, incident: string): Promise<IncidentBusinessImpact | null> {
