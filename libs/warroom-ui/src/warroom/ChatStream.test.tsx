@@ -182,6 +182,12 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
     expect(filterChatEvents([learned], 'user-sam')).toHaveLength(0);
   });
 
+  it('catchup.sent reaches the main feed (resolve card and handoff lines)', () => {
+    const resolveCard = ev(12, 'catchup.sent', { moment: 'resolve', triggerKey: 'resolve:10', destination: { kind: 'room' } });
+    const handoffLine = ev(13, 'catchup.sent', { moment: 'handoff', triggerKey: 'handoff:k', destination: { kind: 'responder', displayName: 'Dana' }, outcome: 'simulated' });
+    expect(filterChatEvents([resolveCard, handoffLine], 'all')).toHaveLength(2);
+  });
+
   it('memory.proposal.decided never renders its own row — it folds into the proposal card', () => {
     const html = render(
       [

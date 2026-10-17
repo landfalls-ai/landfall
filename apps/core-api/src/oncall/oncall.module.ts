@@ -26,6 +26,8 @@ import { EscalationApprovalService } from './escalation-approval.service';
 import { EscalationSweepService } from './escalation-sweep.service';
 import { ChatBridgeModule } from '../triggers/chat-bridge.module';
 import { ChatBridgeController } from './chat-bridge.controller';
+import { CatchUpService } from './catch-up.service';
+import { CatchUpResolveListener } from './catch-up-resolve.listener';
 
 @Module({
   // ScheduleModule.forRoot() — needed by both story #213's (epic #193 P0-3)
@@ -71,6 +73,11 @@ import { ChatBridgeController } from './chat-bridge.controller';
     EscalationConfigService,
     EscalationApprovalService,
     EscalationSweepService,
+    // specs/20261017-103618-handoff-brief: the catch-up view (late-join card,
+    // handoff brief, resolve summary) and the reactor that posts the resolve
+    // summary. The handoff sweep above calls CatchUpService on every tick.
+    CatchUpService,
+    CatchUpResolveListener,
     // pluggable-core US4 (research.md R18): the PROCESS-LEVEL default
     // `OnCallProvider` (`ONCALL_PROVIDER` selector: `pagerduty` | `memory`).
     // Per-tenant callers do not inject this — they go through

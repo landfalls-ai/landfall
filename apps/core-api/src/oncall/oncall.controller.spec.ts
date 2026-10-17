@@ -7,7 +7,9 @@
 // than by hoping a future signature change is noticed in review.
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
+import { RequestMethod } from '@nestjs/common';
 import type { OnCallService } from './oncall.service';
+import type { CatchUpService } from './catch-up.service';
 import { OnCallController } from './oncall.controller';
 
 const SLUG = 'acme';
@@ -34,7 +36,7 @@ describe('OnCallController — POST .../oncall/ack (T013)', () => {
       },
     } as unknown as OnCallService;
 
-    const res = await new OnCallController(oncall).ack(SLUG, INCIDENT, {
+    const res = await new OnCallController(oncall, {} as never).ack(SLUG, INCIDENT, {
       headers: {},
       user: { ...SESSION, kind: 'member' },
     });
@@ -59,5 +61,23 @@ describe('OnCallController — POST .../oncall/ack (T013)', () => {
       expect.arrayContaining(['SessionAuthGuard', 'PoliciesGuard']),
     );
     expect(Reflect.getMetadata('__guards__', OnCallController.prototype.ack)).toBeUndefined();
+  });
+});
+
+describe('OnCallController: GET .../oncall/catch-up (handoff brief, US2)', () => {
+  it('returns the room-audience catch-up for the incident in the path', async () => {
+    const view = { audience: 'room', empty: true };
+    const readCatchUp = jest.fn().mockResolvedValue(view);
+    const controller = new OnCallController({} as OnCallService, { readCatchUp } as unknown as CatchUpService);
+    await expect(controller.catchUpView(SLUG, INCIDENT)).resolves.toBe(view);
+    expect(readCatchUp).toHaveBeenCalledWith(SLUG, INCIDENT, 'room');
+  });
+
+  it('is a GET at catch-up with no body, under the same class-level guards and member permission as join-states', () => {
+    expect(Reflect.getMetadata('path', OnCallController.prototype.catchUpView)).toBe('catch-up');
+    expect(Reflect.getMetadata('method', OnCallController.prototype.catchUpView)).toBe(RequestMethod.GET);
+    expect(routeArgTypes('catchUpView')).not.toContain(RouteParamtypes.BODY);
+    expect(Reflect.getMetadata('__guards__', OnCallController.prototype.catchUpView)).toBeUndefined();
+    expect(Reflect.getMetadata('__guards__', OnCallController.prototype.joinStates)).toBeUndefined();
   });
 });

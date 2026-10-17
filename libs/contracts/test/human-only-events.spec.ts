@@ -60,6 +60,8 @@ describe('HUMAN_ONLY_EVENT_TYPES', () => {
 describe('SERVER_ONLY_EVENT_TYPES', () => {
   it("names the trigger's alert, its severity proposal, the two room markers and what the memory learned, and nothing else", () => {
     expect([...SERVER_ONLY_EVENT_TYPES].sort()).toEqual([
+      // specs/20261017-103618-handoff-brief: the record of a catch-up brief
+      'catchup.sent',
       // specs/20261003-020000-k8s-cluster-agent: only Landfall says a cluster is part of a room
       'cluster.involved',
       'demo.marked',
@@ -79,6 +81,10 @@ describe('SERVER_ONLY_EVENT_TYPES', () => {
   it('never overlaps the human-only list: a type is either a person\'s or the server\'s', () => {
     for (const t of SERVER_ONLY_EVENT_TYPES) expect(isHumanOnlyEventType(t)).toBe(false);
     for (const t of HUMAN_ONLY_EVENT_TYPES) expect(isServerOnlyEventType(t)).toBe(false);
+  });
+  it('keeps the catch-up record out of every client hand', () => {
+    expect(isServerOnlyEventType('catchup.sent')).toBe(true);
+    expect(isHumanOnlyEventType('catchup.sent')).toBe(false);
   });
   it('leaves the declaration and the decision to people', () => {
     expect(isServerOnlyEventType('incident.opened')).toBe(false);

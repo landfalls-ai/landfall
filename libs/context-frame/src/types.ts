@@ -106,6 +106,9 @@ export interface FrameBrief {
   open: FrameBriefItem[]; // includes open remediation proposals (projectTracks)
   /** Pending main-context items with their tallies (FR-010). Never established. */
   awaitingDecision: AwaitingDecisionItem[];
+  /** The late-join catch-up, folded from the sections above (handoff brief).
+   * Additive and optional: the agent copy, room audience, no pages, no label. */
+  catchUp?: CatchUpView;
 }
 
 /** The human a room-level decision is attributed to (feature 20260921-101054,
@@ -232,4 +235,54 @@ export interface FrameViewer {
   humanActorId?: string;
   agentInstanceId?: string;
   kind?: ParticipantKind;
+}
+
+// ── Catch-up view (specs/20261017-103618-handoff-brief, data-model.md) ──────
+// A bounded, three-section projection of the brief for someone arriving late:
+// what is known, what was tried, what is still pending. Derived, never stored
+// as truth; built by `buildCatchUp` (catch-up.ts) and nothing else.
+
+/** Why an item sits where it does. `unconfirmed` is a working theory and only
+ * ever appears for the room audience, under Pending. */
+export type CatchUpItemKind =
+  | 'established'
+  | 'ruled-out'
+  | 'applied'
+  | 'suggested'
+  | 'decision'
+  | 'awaiting-corroboration'
+  | 'unacked-page'
+  | 'unconfirmed';
+
+export interface CatchUpItem {
+  /** The source event; `null` for a page item, `-1` for a remediation proposal
+   * that has no event seq of its own. */
+  seq: number | null;
+  /** One line, at most 240 characters, whitespace collapsed. Untrusted text. */
+  text: string;
+  /** Display name. Omitted in the compact (agent) copy. */
+  by?: string;
+  kind: CatchUpItemKind;
+}
+
+export interface CatchUpSection {
+  items: CatchUpItem[];
+  /** How many items were cut by the per-section limit. */
+  more: number;
+}
+
+export interface CatchUpView {
+  /** `{organization} {number}`, never a raw id. Absent in the agent copy. */
+  incidentLabel?: string;
+  title: string | null;
+  asOf: string;
+  asOfSeq: number;
+  audience: 'room' | 'external';
+  known: CatchUpSection;
+  tried: CatchUpSection;
+  pending: CatchUpSection;
+  /** False for the agent copy, which cannot see join states. */
+  pagesIncluded: boolean;
+  /** True when all three sections have zero items. */
+  empty: boolean;
 }

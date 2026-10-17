@@ -18,10 +18,10 @@ describe('OnCallController — schedule-resolution routes (story #212/#213)', ()
       },
     } as unknown as OnCallService;
 
-    await new OnCallController(oncall).resolveSchedule(SLUG, INCIDENT, undefined);
+    await new OnCallController(oncall, {} as never).resolveSchedule(SLUG, INCIDENT, undefined);
     expect(calls[0]).toEqual([SLUG, INCIDENT, {}]);
 
-    await new OnCallController(oncall).resolveSchedule(SLUG, INCIDENT, { escalationPolicyIds: ['P1'] });
+    await new OnCallController(oncall, {} as never).resolveSchedule(SLUG, INCIDENT, { escalationPolicyIds: ['P1'] });
     expect(calls[1]).toEqual([SLUG, INCIDENT, { escalationPolicyIds: ['P1'] }]);
   });
 
@@ -30,7 +30,7 @@ describe('OnCallController — schedule-resolution routes (story #212/#213)', ()
       getScheduleResolution: jest.fn().mockResolvedValue({ resolution: { outcome: 'no-coverage' }, handoffWarning: null }),
     } as unknown as OnCallService;
 
-    const res = await new OnCallController(oncall).scheduleResolution(SLUG, INCIDENT);
+    const res = await new OnCallController(oncall, {} as never).scheduleResolution(SLUG, INCIDENT);
     expect(oncall.getScheduleResolution).toHaveBeenCalledWith(SLUG, INCIDENT);
     expect(res).toMatchObject({ resolution: { outcome: 'no-coverage' }, handoffWarning: null });
   });

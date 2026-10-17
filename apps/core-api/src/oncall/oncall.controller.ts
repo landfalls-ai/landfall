@@ -7,12 +7,16 @@ import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@n
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { OnCallService, type ResolveArgs } from './oncall.service';
+import { CatchUpService } from './catch-up.service';
 
 @Controller('o/:slug/incidents/:incidentId/oncall')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class OnCallController {
-  constructor(private readonly oncall: OnCallService) {}
+  constructor(
+    private readonly oncall: OnCallService,
+    private readonly catchUp: CatchUpService,
+  ) {}
 
   /** Run a PagerDuty on-call read + append `oncall.resolved` (honest when empty/failed). */
   @Post('resolve')
@@ -31,6 +35,17 @@ export class OnCallController {
   @Get('join-states')
   joinStates(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
     return this.oncall.getJoinStates(slug, incidentId);
+  }
+
+  /**
+   * The late-join catch-up (specs/20261017-103618-handoff-brief, US2): what is
+   * known, what was tried and what is still pending, for the room audience with
+   * unanswered pages. A read-only projection that records nothing; it is
+   * returned for a closed incident too, and the client hides the card.
+   */
+  @Get('catch-up')
+  catchUpView(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
+    return this.catchUp.readCatchUp(slug, incidentId, 'room');
   }
 
   /** Draft a targeted, idempotent page per (still-unpaged) responder. Approve/send

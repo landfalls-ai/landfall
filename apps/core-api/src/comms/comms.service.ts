@@ -10,6 +10,7 @@ import {
   buildMilestoneMessage,
   buildStatusUpdate,
   canSend,
+  CATCH_UP_BRIEF_RULE,
   draftedEvent,
   EmailCommsAdapter,
   failedEvent,
@@ -53,6 +54,9 @@ import { IntegrationsService } from '../integrations/integrations.service';
  * server agree on one channel instead of each hard-coding it.
  */
 export const DEFAULT_STATUS_CHANNEL = '#incidents';
+
+/** The system actor a rule-based approval is recorded under. */
+const RULE_APPROVER = 'oncall-service';
 
 /** Whether an approved message to `channel` would actually be delivered. */
 export interface CommsDelivery {
@@ -413,6 +417,35 @@ export class CommsService {
     const ev = approvedEvent(messageId, version || m.version, author, new Date().toISOString(), await this.approverName(author));
     await this.append(slug, incidentId, ev.type, ev.payload, author);
     return { messageId, status: 'approved' as const };
+  }
+
+  /**
+   * A SYSTEM approval under one named rule (specs/20261017-103618-handoff-brief,
+   * research R3): the automatic catch-up brief. It is recorded honestly as
+   * `actorType: 'system'` by `oncall-service` with `rule` in the payload, never
+   * stamped as a human, and `canSend` accepts it only for that rule on a
+   * non-paging channel. A paging channel is refused here BEFORE anything is
+   * written, so the timeline never holds an approval that could not be honoured.
+   */
+  async approveByRule(slug: string, incidentId: string, messageId: string, version: string, rule: typeof CATCH_UP_BRIEF_RULE) {
+    const m = reduceMessage(messageId, await this.events(slug, incidentId));
+    if (!m) throw new NotFoundException(`message ${messageId} not found`);
+    if (isPagingChannel(m.channel)) {
+      throw new ForbiddenException('a rule-based approval cannot authorize a PagerDuty/Opsgenie write; a human must approve this message directly');
+    }
+    const ev = approvedEvent(messageId, version || m.version, RULE_APPROVER, new Date().toISOString(), undefined, rule);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, RULE_APPROVER);
+        return { messageId, status: 'approved' as const };
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append rule approval after retries');
   }
 
   /**

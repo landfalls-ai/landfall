@@ -23,6 +23,7 @@ import { PrismaService, withTenant } from '@landfall/persistence';
 import { ONCALL_EVENT_TYPES, handoffIdempotencyKey } from '@landfall/oncall';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { OnCallService } from './oncall.service';
+import { CatchUpService } from './catch-up.service';
 
 /** Incidents with an `oncall.schedule.resolved` event, examined per organization
  * per sweep tick. */
@@ -52,6 +53,9 @@ export class OnCallHandoffSweepService implements ScheduledJob {
     private readonly prisma: PrismaService,
     private readonly integrations: IntegrationsService,
     private readonly oncall: OnCallService,
+    // specs/20261017-103618-handoff-brief (R4): LAST, so every existing
+    // positional construction only gains a trailing argument.
+    private readonly catchUp: CatchUpService,
   ) {}
   async sweep(now: Date = new Date()): Promise<void> {
     // 20260825-service-extraction-roadmap US4: role-gated — an unset
@@ -114,6 +118,15 @@ export class OnCallHandoffSweepService implements ScheduledJob {
         await this.sweepIncident(slug, marker.incidentId, now);
       } catch (err) {
         this.logger.warn(`oncall handoff sweep failed for incident ${marker.incidentId} in ${slug}: ${(err as Error).message}`);
+      }
+      // The handoff brief (research R4): every tick, whatever the handoff
+      // check above concluded, so a handoff recorded on an earlier tick (or
+      // by a replica that crashed before briefing it) is still briefed. Its
+      // own try: a brief failure never breaks the sweep.
+      try {
+        await this.catchUp.deliverPendingHandoffBriefs(slug, marker.incidentId, now);
+      } catch (err) {
+        this.logger.warn(`handoff brief delivery failed for incident ${marker.incidentId} in ${slug}: ${(err as Error).message}`);
       }
     }
   }

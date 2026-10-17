@@ -197,6 +197,13 @@ export class AppConfigService {
     return this.get('ONCALL_MIRROR_ENABLED') === 'true';
   }
 
+  /** Handoff brief: whether the catch-up brief may be sent automatically (kill switch; default on). */
+  get catchUpAutoSend(): boolean {
+    // Off only for an explicit negative, so an unset value (a hand-built config)
+    // reads as the shipped default, on.
+    return !['false', '0', 'off', 'no'].includes(String(this.get('CATCH_UP_AUTO_SEND') ?? '').trim().toLowerCase());
+  }
+
   /** Feature 028: max channel-mirror refreshes per incident per minute. */
   get oncallMirrorMaxPerMin(): number {
     return this.get('ONCALL_MIRROR_MAX_PER_MIN');

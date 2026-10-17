@@ -7,6 +7,7 @@ import {
   buildMilestoneMessage,
   buildStatusUpdate,
   canSend,
+  CATCH_UP_BRIEF_RULE,
   draftedEvent,
   reduceMessage,
   selectAdapter,
@@ -92,5 +93,61 @@ describe('comms egress gate (feature 009, Constitution V)', () => {
     const r = await new SimulationCommsAdapter().send({ channel: CHANNEL, body: BODY }, { tenantId: 't', incidentId: 'i', sentBy: 'user-a' });
     expect(r.simulated).toBe(true);
     expect(r.output).toContain('[simulated]');
+  });
+});
+
+// specs/20261017-103618-handoff-brief (research R3): the one named rule under
+// which a SYSTEM approval opens the gate. Everything else stays human-only.
+describe('comms egress gate: the catch-up-brief rule', () => {
+  const v = versionOf(CHANNEL, BODY);
+  const drafted = (channel = CHANNEL) => ev(draftedEvent(ID, channel, BODY, 'catch-up-handoff', iso(0)));
+  const ruleApproval = (rule: string | undefined, channel = CHANNEL, actor: 'human' | 'system' = 'system') =>
+    ev(approvedEvent(ID, versionOf(channel, BODY), 'oncall-service', iso(1000), undefined, rule), actor);
+
+  it('accepts a system approval carrying the catch-up-brief rule', () => {
+    const m = reduceMessage(ID, [drafted(), ruleApproval(CATCH_UP_BRIEF_RULE)]);
+    expect(m?.approvedByRule).toBe(CATCH_UP_BRIEF_RULE);
+    expect(m?.approvedByHuman).toBe(false);
+    expect(canSend(m, hasAdapter(CHANNEL)).ok).toBe(true);
+  });
+
+  it('refuses an unknown rule', () => {
+    const m = reduceMessage(ID, [drafted(), ruleApproval('anything-else')]);
+    expect(canSend(m, hasAdapter(CHANNEL)).reason).toBe('approver-not-human');
+  });
+
+  it('refuses a system approval with no rule (approver-not-human is kept)', () => {
+    const m = reduceMessage(ID, [drafted(), ruleApproval(undefined)]);
+    expect(m?.approvedByRule).toBeUndefined();
+    expect(canSend(m, hasAdapter(CHANNEL)).reason).toBe('approver-not-human');
+  });
+
+  it('refuses the rule on a paging channel', () => {
+    const ch = 'pagerduty:note:PD123';
+    const m = reduceMessage(ID, [drafted(ch), ruleApproval(CATCH_UP_BRIEF_RULE, ch)]);
+    expect(canSend(m, true).ok).toBe(false);
+    const og = 'opsgenie:note:AL-1';
+    const m2 = reduceMessage(ID, [drafted(og), ruleApproval(CATCH_UP_BRIEF_RULE, og)]);
+    expect(canSend(m2, true).ok).toBe(false);
+  });
+
+  it('ignores a rule field on a human approval', () => {
+    const m = reduceMessage(ID, [drafted(), ruleApproval(CATCH_UP_BRIEF_RULE, CHANNEL, 'human')]);
+    expect(m?.approvedByRule).toBeUndefined();
+    expect(m?.approvedByHuman).toBe(true);
+  });
+
+  it('still binds to the current version', () => {
+    const stale = ev(approvedEvent(ID, versionOf(CHANNEL, 'other'), 'oncall-service', iso(1000), undefined, CATCH_UP_BRIEF_RULE), 'system');
+    expect(canSend(reduceMessage(ID, [drafted(), stale]), hasAdapter(CHANNEL)).ok).toBe(false);
+  });
+
+  it('is at most once like every other send', () => {
+    const sent = ev(sentEvent(ID, v, CHANNEL, { ok: true, simulated: true }, 'oncall-service', iso(2000)));
+    expect(canSend(reduceMessage(ID, [drafted(), ruleApproval(CATCH_UP_BRIEF_RULE), sent]), hasAdapter(CHANNEL)).reason).toBe('already-sent');
+  });
+
+  it('leaves the human path unchanged: omitting the rule param adds no payload field', () => {
+    expect(approvedEvent(ID, v, 'user-a', iso(0)).payload).not.toHaveProperty('rule');
   });
 });

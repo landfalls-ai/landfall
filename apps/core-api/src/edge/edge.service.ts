@@ -447,6 +447,17 @@ export class EdgeService {
    * behavior change from the pre-116 projection, recorded here rather than
    * silently made.
    */
+  /**
+   * The room's context frame as a human read sees it: no viewer, so nothing is
+   * narrowed and no pull is recorded (`RoomStateService.readFrame` without an
+   * agent id). For a reader outside this module, the handoff brief's catch-up
+   * (specs/20261017-103618-handoff-brief), which must not inject
+   * `RoomStateService` directly: EdgeModule provides it and does not export it.
+   */
+  readRoomFrame(slug: string, incidentId: string) {
+    return this.roomState.readFrame(slug, incidentId);
+  }
+
   async getPresence(slug: string, incidentId: string) {
     const participants = await this.roomState.presenceWithFallback(slug, incidentId);
     return {

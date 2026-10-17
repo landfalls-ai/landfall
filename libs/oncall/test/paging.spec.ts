@@ -6,6 +6,7 @@ import {
   escalationIdempotencyKey,
   escapeUntrusted,
   pagingIdempotencyKey,
+  responderChannel,
 } from '../src';
 import type { OnCallResponder, PagingInput } from '../src';
 
@@ -313,5 +314,33 @@ describe('escalationIdempotencyKey', () => {
     expect(escalationIdempotencyKey('inc', 'P', 1, 12)).not.toBe(
       escalationIdempotencyKey('inc', 'P', 12, 1),
     );
+  });
+});
+
+// --- responderChannel (specs/20261017-103618-handoff-brief) -------------------
+describe('responderChannel', () => {
+  it('picks the Slack handle when it is reachable', () => {
+    expect(responderChannel(responder)).toEqual({ channel: 'U0SLACK1', kind: 'slack' });
+  });
+
+  it('falls back to email when Slack is not reachable', () => {
+    expect(responderChannel({ ...responder, slackReachable: 'unmatched', slackHandle: undefined })).toEqual({ channel: 'email:dana@acme.example', kind: 'email' });
+  });
+
+  it('reports a responder with neither as unreachable, never as the sentinel channel', () => {
+    const none = { ...responder, slackReachable: 'unmatched' as const, slackHandle: undefined, email: undefined };
+    expect(responderChannel(none)).toEqual({ unreachable: true });
+  });
+
+  it('agrees with buildPagingNotification on every reachable case', () => {
+    for (const r of [responder, { ...responder, slackReachable: 'unmatched' as const, slackHandle: undefined }]) {
+      const picked = responderChannel(r);
+      expect('channel' in picked && picked.channel).toBe(buildPagingNotification(input({ responder: r })).channel);
+    }
+  });
+
+  it('leaves the paging notification for an unreachable responder on the slack:unmatched sentinel', () => {
+    const none = { ...responder, slackReachable: 'unmatched' as const, slackHandle: undefined, email: undefined };
+    expect(buildPagingNotification(input({ responder: none })).channel).toBe('slack:unmatched:PUSER1');
   });
 });

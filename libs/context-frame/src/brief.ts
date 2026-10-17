@@ -62,6 +62,7 @@ import type {
   FrameParticipant,
 } from './types';
 import { lastRunStartedSeq, latestSteer, projectAttachments, projectListening } from './attachments';
+import { buildCatchUp } from './catch-up';
 import {
   leadTextOf,
   projectReactionRuledOut,
@@ -455,6 +456,18 @@ export function assembleFrame(
       }
     : opts.incident;
 
+  // Handoff brief (R8): the late-join catch-up rides the agent's brief,
+  // folded from the sections above. Room audience, compact items, no pages
+  // (join states are not in the frame) and no label (the frame has no
+  // organization name or number). Built last so it never folds itself.
+  brief.catchUp = buildCatchUp(brief, {
+    audience: 'room',
+    compact: true,
+    title: opts.incident.title,
+    asOf: newestOccurredAt(events) ?? opts.nowIso,
+    asOfSeq: opts.asOfSeq,
+  });
+
   return {
     version: opts.version,
     asOfSeq: opts.asOfSeq,
@@ -467,6 +480,17 @@ export function assembleFrame(
     ...(opts.instructions ? { instructions: opts.instructions } : {}),
     ...(focus ? { focus } : {}),
   };
+}
+
+/** The `occurredAt` of the highest-seq event that carries one: the newest
+ * moment the frame reflects, read from the events rather than a clock. */
+function newestOccurredAt(events: readonly FrameEvent[]): string | undefined {
+  let best: FrameEvent | undefined;
+  for (const e of events) {
+    if (!e.occurredAt || typeof e.seq !== 'number') continue;
+    if (!best || e.seq > (best.seq as number)) best = e;
+  }
+  return best?.occurredAt;
 }
 
 /**

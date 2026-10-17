@@ -58,6 +58,9 @@ const CARD_TYPES: ReadonlySet<string> = new Set([
   // specs/20261003-020000-k8s-cluster-agent (S9): a Kubernetes cluster is part of this
   // investigation. Its removal (`cluster.uninvolved`) folds into the card, never a row.
   'cluster.involved',
+  // specs/20261017-103618-handoff-brief: the resolve summary card, plus the system
+  // line recording each handoff brief sent, skipped or failed.
+  'catchup.sent',
 ]);
 
 /**

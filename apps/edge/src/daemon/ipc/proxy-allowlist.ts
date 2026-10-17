@@ -141,6 +141,7 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `${I}/edge/proposals/${ID}/vote`, 'ok', 'governance.ts'),
   // ---- on-call ------------------------------------------------------------
   row('GET', `${I}/oncall/join-states`, 'ok', 'oncall.ts'),
+  row('GET', `${I}/oncall/catch-up`, 'ok', 'catchUp.ts'),
   row('GET', `${I}/oncall/schedule-resolution`, 'ok', 'oncall.ts'),
   row('POST', `${I}/oncall/schedule-resolution`, 'ok', 'oncall.ts'),
   // ---- paging / comms -----------------------------------------------------

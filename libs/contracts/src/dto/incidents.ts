@@ -180,6 +180,11 @@ export const SERVER_ONLY_EVENT_TYPES = [
   // offered hint the server matched. A client that could post one could make any
   // cluster queryable in any room, so it is refused on the public route.
   'cluster.involved',
+  // specs/20261017-103618-handoff-brief: the record that a catch-up brief was
+  // sent (or deliberately not sent) to a responder, the room or the mirrored
+  // channel. It is the at-most-once evidence for the automatic sends and the
+  // body of the room's "Resolved" card, so only Landfall may write one.
+  'catchup.sent',
 ] as const;
 export type ServerOnlyEventType = (typeof SERVER_ONLY_EVENT_TYPES)[number];
 export function isServerOnlyEventType(type: string): type is ServerOnlyEventType {

@@ -380,6 +380,14 @@ export const configSchema = z.object({
   /** Max channel-mirror refreshes per incident per minute (flood bound). */
   ONCALL_MIRROR_MAX_PER_MIN: z.coerce.number().default(12),
 
+  // Handoff brief (specs/20261017-103618-handoff-brief): the catch-up brief is sent
+  // to the incoming on-call responder, and a resolve summary to the mirrored
+  // channel, WITHOUT a person approving each message. Default ON because the
+  // operator asked for automatic sends; 'false' is the kill switch (briefs are
+  // recorded as skipped, nothing leaves the product). Real delivery is still
+  // behind each organization's own real-egress opt-in.
+  CATCH_UP_AUTO_SEND: z.string().default('true'),
+
   // Comms egress webhook (feature 016). When set (dev/CI), approved comms messages
   // POST to this LOCAL mock endpoint (Slack/Teams/PagerDuty-shaped) instead of the
   // dry-run simulation adapter. NEVER a real provider — real integrations are 018.
