@@ -477,7 +477,7 @@ export class InvitationsService {
     // other pinned mint), which only ever adds the pin this session was
     // missing — never removes one. Flagged here rather than fixed, since
     // reconciling the original mint's own claim shape is a separate concern.
-    const acceptOrg = await orgByTenantId(this.prisma, tenantId, { sessionGeneration: true });
+    const acceptOrg = await orgByTenantId(this.prisma, tenantId, { sessionGeneration: true, slug: true });
     const { refreshToken } = await this.cliRefresh.mint({
       userId: user.id,
       tenantId,
@@ -502,6 +502,9 @@ export class InvitationsService {
       // here means "created", and it is exact rather than a heuristic. The
       // comment on `recordUserIdentity` above depends on the same property.
       created: createdHere,
+      // specs/20261017-oncall-contact-details (S1): the accept page's contact
+      // step saves to this organization.
+      ...(acceptOrg?.slug ? { organizationSlug: acceptOrg.slug } : {}),
     };
   }
 

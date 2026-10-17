@@ -56,6 +56,8 @@ describe('invitations (US3) integration', () => {
     // accept page uses this to offer "create your password" (issue #1308's
     // sibling UX gap).
     expect(accept.body.passwordSet).toBe(false);
+    // specs/20261017-oncall-contact-details (S1): the org just joined, for the contact step.
+    expect(accept.body.organizationSlug).toBe(slug);
 
     // The guided step's backend contract: registering with the invited email
     // sets a password on the existing password-less account rather than

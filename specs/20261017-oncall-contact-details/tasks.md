@@ -5,30 +5,30 @@
 
 ## Backend
 
-- [ ] T001 Add `libphonenumber-js` to `apps/core-api/package.json` and `libs/contracts/package.json`, then reinstall. Create `libs/contracts/src/dto/member-contact.ts`:
+- [x] T001 Add `libphonenumber-js` to `apps/core-api/package.json` and `libs/contracts/package.json`, then reinstall. Create `libs/contracts/src/dto/member-contact.ts`:
   - phone: a leading `+` required, `isValidPhoneNumber` from `libphonenumber-js/min`, normalised to E.164;
   - IANA zone: reuse the native on-call validator;
   - order: unique values from `slack | email | phone`;
   - optional second email.
   - Messages never echo the input.
   - Tests.
-- [ ] T002 Migration `0081_member_contact_details` and the Prisma model per S8, then `db:generate`.
-- [ ] T003 `apps/core-api/src/member-contact/`:
+- [x] T002 Migration `0081_member_contact_details` and the Prisma model per S8, then `db:generate`.
+- [x] T003 `apps/core-api/src/member-contact/`:
   - `MemberContactService`: get self, upsert self, skip self; `contactStatus` (admin, states only); get one (admin, audited `member.contact.viewed`); `eraseForMembership(tx, tenantId, userId)`; `resolveContactForResponder(tenantId, responder)`. Every read joins active memberships.
   - Controllers: self routes keyed by the resolved user id (M6), and admin routes with `@RequirePermission('admin', …)`.
   - Upserts audited as `member.contact.updated`, with metadata `{changed: [...]}`.
   - Module wired in `app.module`.
   - Unit tests, including another org's 404, a non-member's 403 and a member reading someone else.
-- [ ] T004 `scim.service.ts` deprovision: call `eraseForMembership` inside the same transaction, before the status update (M1). Test it.
-- [ ] T005 `libs/oncall/src/paging.ts` and types: an optional `contact` input on `responderChannel` and `buildPagingNotification`. Walk the order, append the missing deliverable methods (S4), skip phone with a note. A deep-equality test proves output is unchanged with no contact (M3).
-- [ ] T006 The three send sites call `resolveContactForResponder` and pass `contact`:
+- [x] T004 `scim.service.ts` deprovision: call `eraseForMembership` inside the same transaction, before the status update (M1). Test it.
+- [x] T005 `libs/oncall/src/paging.ts` and types: an optional `contact` input on `responderChannel` and `buildPagingNotification`. Walk the order, append the missing deliverable methods (S4), skip phone with a note. A deep-equality test proves output is unchanged with no contact (M3).
+- [x] T006 The three send sites call `resolveContactForResponder` and pass `contact`:
   - `OnCallService.pageResponders`;
   - `sendEscalationPage`;
   - the catch-up handoff brief.
   - Each adds `contactChoice` (kinds only) to the `comms.drafted` extra (M4).
   - A structural test asserts that the `oncall.resolved` and `comms.drafted` payloads carry no phone, time zone or order (S7).
-- [ ] T007 The invitation accept response gains `organizationSlug` (S1). Update the contracts and the test.
-- [ ] T008 `apps/core-api/test/integration/member-contact.integration-spec.ts`:
+- [x] T007 The invitation accept response gains `organizationSlug` (S1). Update the contracts and the test.
+- [x] T008 `apps/core-api/test/integration/member-contact.integration-spec.ts`:
   - self save and read;
   - prompt state;
   - admin status and an audited reveal;
