@@ -101,9 +101,13 @@ describe('bar geometry', () => {
 describe('labels and colours', () => {
   it('initials', () => {
     expect(initials('Ann Lee')).toBe('AL');
-    expect(initials('  ann  ')).toBe('A');
+    expect(initials('  ann  ')).toBe('AN');
+    expect(initials('jhonny+daniel-test2')).toBe('JT');
+    expect(initials('jhonny')).toBe('JH');
     expect(initials('Mary Jane Watson')).toBe('MW');
     expect(initials(null)).toBe('');
+    expect(barLabel('Nobody', 5, true)).toBe('');
+    expect(barLabel('Nobody', 20, true)).toBe('Nobody');
   });
 
   it('shows the name when wide, initials when narrow, nothing when tiny', () => {

@@ -133,12 +133,17 @@ export function barState(seg: Pick<TimelineSeg, 'start' | 'end'>, nowMs: number)
   return 'current';
 }
 
-/** "AB" for two words, "A" for one; "" when there is no name. */
+/**
+ * "AB" from the first and last word, splitting on spaces and on the separators
+ * account names use (`.`, `+`, `_`, `-`), so "jhonny+daniel-test2" is "JT" rather
+ * than "J". A single word gives its first two letters; "" when there is no name.
+ */
 export function initials(name: string | null | undefined): string {
-  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  const words = (name ?? '').trim().split(/[\s.+_-]+/).filter(Boolean);
   if (words.length === 0) return '';
+  if (words.length === 1) return Array.from(words[0]).slice(0, 2).join('').toUpperCase();
   const first = Array.from(words[0])[0] ?? '';
-  const last = words.length > 1 ? (Array.from(words[words.length - 1])[0] ?? '') : '';
+  const last = Array.from(words[words.length - 1])[0] ?? '';
   return (first + last).toUpperCase();
 }
 
@@ -146,8 +151,10 @@ export function initials(name: string | null | undefined): string {
 export const NAME_FITS_PCT = 16;
 
 /** What a bar prints, by how wide it is. */
-export function barLabel(name: string | null, widthPct: number): string {
+export function barLabel(name: string | null, widthPct: number, gap = false): string {
   if (!name) return '';
+  // A gap is not a person: spell it out when it fits, never abbreviate it to "N".
+  if (gap) return widthPct >= NAME_FITS_PCT ? name : '';
   if (widthPct >= NAME_FITS_PCT) return name;
   return widthPct >= 2 ? initials(name) : '';
 }
