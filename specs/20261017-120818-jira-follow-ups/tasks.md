@@ -81,7 +81,7 @@
 
 ## Phase 5: US4, recurrence (P4)
 
-- [ ] T017 [US4] `related-incidents.service.ts`: attach `openFollowUps` (open or in-progress, max 5, from `incident_follow_ups` inside `withTenant` with an explicit tenant filter) to each candidate. `RelatedIncidentsCard.tsx` renders them, with description, owner, status and link. Tests, including another tenant's follow-ups never appearing.
+- [x] T017 [US4] `related-incidents.service.ts`: attach `openFollowUps` (open or in-progress, max 5, from `incident_follow_ups` inside `withTenant` with an explicit tenant filter) to each candidate. `RelatedIncidentsCard.tsx` renders them, with description, owner, status and link. Tests, including another tenant's follow-ups never appearing.
 
 ## Phase 6: Integration, docs, polish
 
@@ -99,6 +99,6 @@
   - a `nav.ts` entry, an `App.tsx` route and a `DocsIndex` card;
   - a ticketing row on `architecture/Integrations.tsx`;
   - `specs/NEXT-SPEC.md`: the tenant offboarding purge note.
-- [ ] T020 `pnpm nx affected -t lint typecheck test --base=origin/dev`, all green, with the edge suite run with submodules. Run the integration spec alone.
-- [ ] T021 Screenshots against a local stack plus the mock: the follow-ups section with candidates, a linked follow-up, the room lines, and the related card. Write them to `screenshots/` and docs images where the guide uses them. Write `verification.md` (what ran and what could not: a real Jira site, Jira-side screenshots).
-- [ ] T022 Tick the tasks, set the spec Status, open the PR with screenshots, merge when verify is green, and confirm the deploy.
+- [x] T020 `pnpm nx affected -t lint typecheck test --base=origin/dev`, all green, with the edge suite run with submodules. Run the integration spec alone.
+- [x] T021 Screenshots against a local stack plus the mock: the follow-ups section with candidates, a linked follow-up, the room lines, and the related card. Write them to `screenshots/` and docs images where the guide uses them. Write `verification.md` (what ran and what could not: a real Jira site, Jira-side screenshots).
+- [x] T022 Tick the tasks, set the spec Status, open the PR with screenshots, merge when verify is green, and confirm the deploy.
