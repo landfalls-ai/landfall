@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 <!-- SPECKIT START -->
 
+**Active plan:** `specs/20261017-business-process-impact/plan.md` (business-process impact mapping on the architecture map; default-off behind `BUSINESS_IMPACT_ENABLED`).
+
 **Shipped 2026-10-02 (PRs #2314, #2315, #2316, #2317, #2319, #2320), all deployed:** the Company
 second brain became a learning organism, and three things around it. (1) **It learns by itself**
 (`specs/20261002-second-brain-learning-cycle/`): after every resolved room a learning pass reads the

@@ -125,12 +125,14 @@ Two organizations each keep their own catalog. One never sees the other's proces
 - **FR-017**: The section MUST stay bounded in size and state when entries were omitted.
 - **FR-018**: Adding the new kind MUST NOT change the behavior of existing technical map content, the existing brief fields, or any existing integration for organizations that have no processes.
 - **FR-019**: The feature MUST ship without any automatic notification of business owners, without live revenue calculation, and without importing from external catalogs.
+- **FR-020**: A member of the incident MUST be able to report that a specific process is affected. The report is recorded on the incident timeline with who made it and when, counts as `observed` evidence for that process, and is withdrawable by its author.
 
 ### Key Entities
 
 - **Business process**: something the organization does that a person outside engineering recognizes (Checkout, Payroll run). Has a name, summary, confidence (established or unconfirmed), source and history like any map item.
 - **Process profile**: the business attributes of one process: owner, criticality tier, recovery-time target, manual workaround, who is affected.
 - **Process link**: a dependency from a process to a technical item or another process, with confidence, source, and who confirmed it.
+- **Impact report**: a member's recorded statement that one process is affected during one incident; the strongest `observed` evidence.
 - **Affected-process entry**: a computed, not stored, result for one incident: process, label (`observed` or `at-risk`), why-path, evidence, and whether it is established.
 
 ## Success Criteria *(mandatory)*
