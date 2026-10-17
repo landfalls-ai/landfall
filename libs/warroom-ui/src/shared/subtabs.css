@@ -4,9 +4,13 @@
 .wr-subtabs {
   flex: none;
   display: flex;
-  align-items: center;
+  /* One fixed height shared with the chat column's room bar (roster.css), so
+     the two bottom rules meet in one line across the room. */
+  box-sizing: border-box;
+  height: var(--page-strip-h);
+  align-items: flex-end;
   gap: 4px;
-  padding: 8px var(--page-pad-x) 0; /* same gutter as the header and body */
+  padding: 0 var(--page-pad-x); /* same gutter as the header and body */
   background: var(--sf);
   border-bottom: 1px solid var(--hair);
   min-width: 0;
@@ -20,7 +24,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding-bottom: 7px;
+  align-self: center;
   font-size: 11px;
   color: var(--t3);
   min-width: 0;

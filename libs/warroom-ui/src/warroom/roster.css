@@ -1,7 +1,7 @@
 /* roster.css — the war-room ROOM BAR (2026-09-21 design correction to
    feature 20260921-101054, R16).
 
-   One ~34px row at the head of the chat column, in place of the four stacked
+   One row at the head of the chat column, in place of the four stacked
    strips that used to sit there (`.wr-roster` 92px + the top `.wr-ctxstrip`
    93px + `.wr-search` 33px + `.wr-crew` 43px = 261px of permanent chrome):
 
@@ -22,7 +22,7 @@
   position: relative;
   z-index: 3; /* the popovers sit above the stream below them */
   box-sizing: border-box;
-  height: 34px;
+  height: var(--page-strip-h); /* the incident tab strip's height, so both rules line up */
   display: flex;
   align-items: center;
   gap: 8px;
