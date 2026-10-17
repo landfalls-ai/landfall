@@ -265,6 +265,16 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   // the organization's memory and links into the second brain, so it needs the
   // organization session like the comms reads: a guest is refused locally.
   row('GET', `${I}/learning`, '401', 'learning.ts'),
+  // Feature 20261017-120818-jira-follow-ups (contracts/http.md): follow-ups on
+  // the postmortem and the owner picker's member list. The Jira push is a
+  // person's click that drafts, approves and sends one comms message; it is
+  // not a remediation. All need the organization session.
+  row('GET', `${I}/follow-ups`, '401', 'followUps.ts'),
+  row('POST', `${I}/follow-ups`, '401', 'followUps.ts'),
+  row('PATCH', `${I}/follow-ups/${ID}`, '401', 'followUps.ts'),
+  row('POST', `${I}/follow-ups/candidates/${ID}/dismiss`, '401', 'followUps.ts'),
+  row('POST', `${I}/follow-ups/${ID}/jira`, '401', 'followUps.ts'),
+  row('GET', `/o/${SLUG}/members`, '401', 'followUps.ts'),
   // Feature 20261002-second-brain-vault (contracts/vault.md section 3): the
   // second brain as a vault. Three reads and no write. The page's path travels
   // as a query parameter (it holds slashes), so the row is the fixed route.

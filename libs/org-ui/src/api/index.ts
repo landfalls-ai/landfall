@@ -33,6 +33,7 @@ export * from './buzz';
 export * from './comms';
 export * from './demo';
 export * from './governanceSettings';
+export * from './followUps';
 export * from './guestJoin';
 export * from './integrations';
 // specs/20261003-020000-k8s-cluster-agent: cluster connections and their agent tokens.

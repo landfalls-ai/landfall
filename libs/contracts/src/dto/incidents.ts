@@ -185,6 +185,17 @@ export const SERVER_ONLY_EVENT_TYPES = [
   // channel. It is the at-most-once evidence for the automatic sends and the
   // body of the room's "Resolved" card, so only Landfall may write one.
   'catchup.sent',
+  // specs/20261017-120818-jira-follow-ups: follow-ups. Written only by
+  // FollowUpsService, behind its own validated routes (the human ones with the
+  // member's display name the service resolved, the status read-back by the
+  // sweep). Left open, a client could link a follow-up to any issue or mark it
+  // closed in Jira.
+  'followup.created',
+  'followup.updated',
+  'followup.candidate.dismissed',
+  'followup.linked',
+  'followup.external_status',
+  'followup.external_unavailable',
 ] as const;
 export type ServerOnlyEventType = (typeof SERVER_ONLY_EVENT_TYPES)[number];
 export function isServerOnlyEventType(type: string): type is ServerOnlyEventType {

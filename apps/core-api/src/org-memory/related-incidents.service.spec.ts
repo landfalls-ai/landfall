@@ -59,7 +59,29 @@ interface Harness {
   beliefStats: jest.Mock;
 }
 
-function harness(opts: { entries?: MemoryEntry[]; incidentRows?: IncidentRow[]; stats?: Record<string, Partial<BeliefStats>>; beliefStatsFails?: boolean } = {}): Harness {
+/** specs/20261017-120818-jira-follow-ups: a projection row. */
+interface FollowUpRow {
+  tenantId: string;
+  incidentId: string;
+  description: string;
+  ownerName: string | null;
+  status: string;
+  issueKey: string | null;
+  issueUrl: string | null;
+}
+
+function harness(
+  opts: {
+    entries?: MemoryEntry[];
+    incidentRows?: IncidentRow[];
+    stats?: Record<string, Partial<BeliefStats>>;
+    beliefStatsFails?: boolean;
+    /** Rows of `incident_follow_ups`; absent means the table is not mocked at all. */
+    followUpRows?: FollowUpRow[];
+    /** Simulate a connection RLS does not bind: return every row whatever the filter. */
+    followUpsIgnoreFilter?: boolean;
+  } = {},
+): Harness {
   const timeline: TimelineEvent[] = [];
   const append = (type: string, payload: Record<string, unknown>): number => {
     const seq = timeline.length;
@@ -103,6 +125,17 @@ function harness(opts: { entries?: MemoryEntry[]; incidentRows?: IncidentRow[]; 
           return {};
         }),
       },
+      ...(opts.followUpRows
+        ? {
+            incidentFollowUp: {
+              findMany: jest.fn(async ({ where }: { where: { tenantId: string; incidentId: { in: string[] }; status: { in: string[] } } }) =>
+                opts.followUpsIgnoreFilter
+                  ? opts.followUpRows!
+                  : opts.followUpRows!.filter((r) => r.tenantId === where.tenantId && where.incidentId.in.includes(r.incidentId) && where.status.in.includes(r.status)),
+              ),
+            },
+          }
+        : {}),
     }),
   );
 
@@ -377,5 +410,76 @@ describe('RelatedIncidentsService: a synthetic room (R10)', () => {
     h.append('incident.triggered', { title: 'real', synthetic: false });
     await h.deliver({ type: 'agent.run.started' });
     expect(h.recordCitation).toHaveBeenCalledTimes(2);
+  });
+});
+
+// specs/20261017-120818-jira-follow-ups (T017, research R7, FR-016/FR-017).
+describe('RelatedIncidentsService: open follow-ups on each related incident', () => {
+  const OTHER_TENANT = '00000000-0000-7000-8000-0000000000ff';
+  const fu = (over: Partial<FollowUpRow>): FollowUpRow => ({
+    tenantId: TENANT,
+    incidentId: PAST_A,
+    description: 'Add a pool saturation alarm',
+    ownerName: 'Ravi',
+    status: 'open',
+    issueKey: 'OPS-7',
+    issueUrl: 'https://acme.atlassian.net/browse/OPS-7',
+    ...over,
+  });
+  const entries = [memoryEntry({ id: 'entry-1', sourceIncidentIds: [PAST_A, PAST_B] })];
+  const incidentRows = [
+    { id: PAST_A, number: 7, title: 'checkout-api 5xx spike' },
+    { id: PAST_B, number: 12, title: 'checkout-api pool exhaustion' },
+  ];
+
+  async function cardFor(followUpRows: FollowUpRow[], extra: { followUpsIgnoreFilter?: boolean } = {}) {
+    const h = harness({ entries, incidentRows, followUpRows, ...extra });
+    await h.deliver({ type: 'agent.run.started' });
+    const [card] = h.timeline.filter((e) => e.type === 'related.suggested');
+    expect(RelatedSuggestedPayloadSchema.safeParse(card.payload).success).toBe(true);
+    return (card.payload as { candidates: Array<Record<string, unknown>> }).candidates;
+  }
+
+  it("lists a related incident's open and in-progress follow-ups with owner, status and link", async () => {
+    const [a, b] = await cardFor([
+      fu({}),
+      fu({ description: 'Raise the pool', status: 'in-progress', ownerName: null, issueKey: null, issueUrl: null }),
+      fu({ incidentId: PAST_B, status: 'done' }),
+    ]);
+    expect(a['openFollowUps']).toEqual([
+      { description: 'Add a pool saturation alarm', ownerName: 'Ravi', status: 'open', issueKey: 'OPS-7', issueUrl: 'https://acme.atlassian.net/browse/OPS-7' },
+      { description: 'Raise the pool', status: 'in-progress' },
+    ]);
+    // all of B's follow-ups are done: nothing extra is shown
+    expect(b['openFollowUps']).toBeUndefined();
+  });
+
+  it('carries at most five per incident', async () => {
+    const [a] = await cardFor(Array.from({ length: 7 }, (_, i) => fu({ description: `item ${i}` })));
+    expect(a['openFollowUps']).toHaveLength(5);
+  });
+
+  it("never shows another organization's follow-ups, even when the read is not bound by RLS", async () => {
+    const [a] = await cardFor([fu({ tenantId: OTHER_TENANT, description: 'their secret' }), fu({})], { followUpsIgnoreFilter: true });
+    expect(JSON.stringify(a)).not.toContain('their secret');
+    expect(a['openFollowUps']).toHaveLength(1);
+  });
+
+  it('reads with an explicit tenant filter and open statuses only', async () => {
+    const h = harness({ followUpRows: [] });
+    const findMany = jest.fn(async () => []);
+    withTenant.mockImplementationOnce(async (_p: unknown, tenantId: string, fn: (tx: unknown) => unknown) => {
+      expect(tenantId).toBe(TENANT);
+      return fn({ incidentFollowUp: { findMany } });
+    });
+    await h.service.openFollowUpsFor(TENANT, [PAST_A]);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: TENANT, incidentId: { in: [PAST_A] }, status: { in: ['open', 'in-progress'] } } }));
+  });
+
+  it('a failed read costs the follow-ups, never the card', async () => {
+    const h = harness({ entries, incidentRows });
+    await h.deliver({ type: 'agent.run.started' });
+    const [card] = h.timeline.filter((e) => e.type === 'related.suggested');
+    expect((card.payload as { candidates: unknown[] }).candidates).toHaveLength(2);
   });
 });

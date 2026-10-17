@@ -8,7 +8,9 @@
 // 627-aws-security-signals: 'security' is the AWS connection's new shared read-scope
 // tag for GuardDuty/Security Hub/WAFv2 findings — one tag for all three, per that
 // feature's #632 design constraint, not a tag per plugin (research.md R4).
-export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read' | 'source-control' | 'security';
+// specs/20261017-120818-jira-follow-ups: 'ticketing' is a work tracker (Jira) that
+// follow-ups are pushed to through the comms gate; not a telemetry source.
+export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read' | 'source-control' | 'security' | 'ticketing';
 
 /** A single wizard field. `secret` values are stored via the vault path, never echoed. */
 export interface ConfigField {

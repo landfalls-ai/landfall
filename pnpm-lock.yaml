@@ -711,6 +711,8 @@ importers:
         specifier: ^7.8.1
         version: 7.8.1
 
+  libs/follow-ups: {}
+
   libs/heartbeat-sweep:
     dependencies:
       '@landfall/triggers':

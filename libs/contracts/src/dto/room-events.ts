@@ -19,6 +19,7 @@
 //      validated (or deliberately not validated) elsewhere and widening them here
 //      must not reject a pre-existing payload.
 import { z, type ZodTypeAny } from 'zod';
+import { RelatedOpenFollowUpSchema } from './follow-ups';
 
 // ── Shared fragments ───────────────────────────────────────────────────────
 
@@ -224,6 +225,10 @@ export const RelatedCandidateSchema = z.object({
   title: z.string(),
   score: z.number(),
   entryIds: z.array(z.string()),
+  /** specs/20261017-120818-jira-follow-ups (research R7): that incident's
+   * follow-ups still open or in progress when the card was written, a snapshot.
+   * Optional, so a card written before it still parses. */
+  openFollowUps: z.array(RelatedOpenFollowUpSchema).max(5).optional(),
 });
 export type RelatedCandidate = z.infer<typeof RelatedCandidateSchema>;
 

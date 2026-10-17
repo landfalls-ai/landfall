@@ -22,7 +22,20 @@ export interface RelatedCandidate {
   title: string;
   score: number;
   entryIds?: string[];
+  /** Follow-ups that were still open on that incident when this was suggested
+   * (feature 20261017-120818-jira-follow-ups). A snapshot; at most five. */
+  openFollowUps?: OpenFollowUp[];
 }
+
+export interface OpenFollowUp {
+  description: string;
+  ownerName?: string;
+  status: 'open' | 'in-progress';
+  issueKey?: string;
+  issueUrl?: string;
+}
+
+const FOLLOW_UP_STATUS: Record<OpenFollowUp['status'], string> = { open: 'open', 'in-progress': 'in progress' };
 
 /** A lesson the second brain offers when a room opens (`related.suggested.beliefs`). */
 export interface OfferedBelief {
@@ -123,6 +136,38 @@ function CandidateRow({
           </button>
         </div>
       ) : null}
+      <OpenFollowUps items={candidate.openFollowUps} />
+    </div>
+  );
+}
+
+/** What was promised after that incident and is still not done: if the same thing
+ * is happening again, this is the first place to look. Text only. */
+function OpenFollowUps({ items }: { items?: OpenFollowUp[] }): React.ReactElement | null {
+  const shown = (items ?? []).filter((f) => f && typeof f.description === 'string').slice(0, 5);
+  if (shown.length === 0) return null;
+  return (
+    <div className="wr-card-followups" data-testid="related-open-followups">
+      <div className="wr-card-followups-label">Still open from then</div>
+      <ul className="wr-card-followups-list">
+        {shown.map((f, i) => (
+          <li key={i} data-testid="related-open-followup">
+            {f.description}
+            <span className="wr-card-followups-meta">
+              {f.ownerName ? ` · ${f.ownerName}` : ''} · {FOLLOW_UP_STATUS[f.status] ?? f.status}
+              {f.issueKey ? ' · ' : ''}
+              {f.issueKey &&
+                (f.issueUrl && /^https?:\/\//i.test(f.issueUrl) ? (
+                  <a href={f.issueUrl} target="_blank" rel="noreferrer noopener" title="Open this ticket in Jira">
+                    {f.issueKey}
+                  </a>
+                ) : (
+                  f.issueKey
+                ))}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

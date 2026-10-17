@@ -90,6 +90,16 @@ describe('groupIntegrations (feature 20260818, US1)', () => {
     expect(allIds).toContain('mystery');
   });
 
+  it('maps ticketing to the Work tracking group, after the others', () => {
+    const jira = provider({ id: 'jira', capabilities: ['ticketing'] as unknown as string[] });
+    const slack = provider({ id: 'slack', capabilities: ['chat'] });
+
+    const groups = groupIntegrations([jira, slack]);
+
+    expect(groups.map((g) => g.key)).toEqual(['chat', 'ticketing']);
+    expect(groups[1].label).toBe('Work tracking');
+  });
+
   it('returns an empty array for an empty input, and never throws', () => {
     expect(groupIntegrations([])).toEqual([]);
   });

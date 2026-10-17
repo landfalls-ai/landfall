@@ -14,7 +14,7 @@
 // this derived from real data rather than a second, drift-prone list.
 import type { Provider } from '../../api';
 
-export type IntegrationGroupKey = 'context-source' | 'paging' | 'chat' | 'source-control';
+export type IntegrationGroupKey = 'context-source' | 'paging' | 'chat' | 'source-control' | 'ticketing';
 
 export interface IntegrationGroup {
   key: IntegrationGroupKey;
@@ -27,11 +27,12 @@ const GROUP_LABELS: Record<IntegrationGroupKey, string> = {
   paging: 'Paging & on-call',
   chat: 'Chat',
   'source-control': 'Source control',
+  ticketing: 'Work tracking',
 };
 
 // Fixed output order regardless of input order, so the UI's group order never
 // depends on API response ordering.
-const GROUP_ORDER: IntegrationGroupKey[] = ['context-source', 'paging', 'chat', 'source-control'];
+const GROUP_ORDER: IntegrationGroupKey[] = ['context-source', 'paging', 'chat', 'source-control', 'ticketing'];
 
 // Which capability values map to which group. A capability not present here
 // is a defensive no-op (none exist among real adapters today) rather than a
@@ -43,6 +44,8 @@ const CAPABILITY_TO_GROUP: Record<string, IntegrationGroupKey> = {
   paging: 'paging',
   'oncall-read': 'paging',
   chat: 'chat',
+  // specs/20261017-120818-jira-follow-ups: Jira, where follow-ups are pushed.
+  ticketing: 'ticketing',
 };
 
 /**

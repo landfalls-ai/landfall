@@ -323,6 +323,8 @@ model Organization {
   incidentLearningReviews   IncidentLearningReview[]
   improvements              Improvement[]
   architectureEvidence      ArchitectureEvidence[]
+  /// specs/20261017-120818-jira-follow-ups (migration 0077).
+  incidentFollowUps         IncidentFollowUp[]
 
   @@map("organizations")
 }
@@ -878,6 +880,7 @@ model Incident {
   opsgenieAlertLinks OpsgenieAlertLink[]
   chatBridgeBindings ChatBridgeBinding[]
   buzzDeliveries     BuzzDelivery[]
+  followUps          IncidentFollowUp[]
 
   @@unique([tenantId, number])
   @@index([tenantId])
@@ -1712,6 +1715,45 @@ model RelatedIncidentJudgment {
   @@index([tenantId, incidentId])
   @@index([tenantId, relatedIncidentId])
   @@map("related_incident_judgments")
+}
+
+/// specs/20261017-120818-jira-follow-ups (migration 0077): the follow-ups of an
+/// incident, a PROJECTION of its `followup.*` timeline events and never the
+/// truth. FollowUpsService upserts a row from the re-folded timeline after every
+/// append, only ever advancing `lastSeq` (senior design review finding 6), and
+/// can rebuild the whole incident's rows from the timeline. It exists for the
+/// two reads that cross incidents: the Jira status sweep and the open follow-ups
+/// shown beside a related incident.
+model IncidentFollowUp {
+  tenantId           String    @map("tenant_id") @db.Uuid
+  incidentId         String    @map("incident_id") @db.Uuid
+  followUpId         String    @map("follow_up_id") @db.Uuid
+  /// The first 500 characters.
+  description        String
+  ownerName          String?   @map("owner_name")
+  /// 'open' | 'in-progress' | 'done' | 'dropped'.
+  status             String
+  issueKey           String?   @map("issue_key")
+  issueUrl           String?   @map("issue_url")
+  /// 'new' | 'indeterminate' | 'done'.
+  externalCategory   String?   @map("external_category")
+  externalStatusName String?   @map("external_status_name")
+  externalCheckedAt  DateTime? @map("external_checked_at") @db.Timestamptz(6)
+  /// 'not-found' | 'forbidden' | 'unauthorized'.
+  externalUnavailable String?  @map("external_unavailable")
+  /// When a Jira push was drafted and has not yet been sent, failed or linked;
+  /// the sweep reconciles a stale one.
+  pushPendingSince   DateTime? @map("push_pending_since") @db.Timestamptz(6)
+  /// The newest timeline seq folded into this row.
+  lastSeq            BigInt    @map("last_seq")
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  incident     Incident     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, followUpId])
+  @@index([tenantId, incidentId])
+  @@map("incident_follow_ups")
 }
 
 /// specs/20260921-101054-war-room-chat-context (data-model.md, migration 0068):

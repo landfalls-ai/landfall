@@ -27,6 +27,7 @@ import { ApplyExternallyForm, RecordAppliedButton, useApplyForm, type AppliedRec
 import { AppliedLine } from './SuggestionsCard';
 import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { attributionFromPayload, attributionLabel } from '../lib/attribution';
+import { handleLinkClick, href } from '../navigation';
 import { isNote } from '../lib/findings';
 import type { AnswerRef } from './answers';
 import type { QueryGroup } from './coalesceQueries';
@@ -927,6 +928,87 @@ export function catchUpLine(
   }
 }
 
+// ── specs/20261017-120818-jira-follow-ups: follow-up system lines ─────────────
+// Six server-written event types, each a single plain line. The wording names
+// people and the Jira key, never an id. `followUpTexts` (followUpId to
+// description) lets an update or a status line say WHICH follow-up it is about.
+
+const FOLLOW_UP_STATUS_WORDS: Record<string, string> = {
+  open: 'Open',
+  'in-progress': 'In progress',
+  done: 'Done',
+  dropped: 'Dropped',
+};
+
+const FOLLOW_UP_UNAVAILABLE_WORDS: Record<string, string> = {
+  'not-found': 'Jira no longer has it',
+  forbidden: 'Landfall is not allowed to read it',
+  unauthorized: 'the Jira sign-in no longer works',
+};
+
+function followUpWho(p: Record<string, unknown>): string {
+  return typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : 'Someone';
+}
+
+function clip(text: string, max = 140): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}...` : t;
+}
+
+/** The one-line wording for a `followup.*` event, or null when the payload cannot support one. */
+export function followUpLine(
+  type: string,
+  p: Record<string, unknown>,
+  texts?: ReadonlyMap<string, string>,
+): { text: string; tone?: 'warning' } | null {
+  const known = typeof p.followUpId === 'string' ? texts?.get(p.followUpId) : undefined;
+  const about = known ? ` "${clip(known, 80)}"` : '';
+  switch (type) {
+    case 'followup.created': {
+      if (typeof p.description !== 'string' || !p.description.trim()) return null;
+      const owner = typeof p.ownerName === 'string' && p.ownerName.trim() ? ` (owner: ${p.ownerName.trim()})` : '';
+      return { text: `${followUpWho(p)} added a follow-up: ${clip(p.description)}${owner}` };
+    }
+    case 'followup.updated': {
+      const changes: string[] = [];
+      if (typeof p.status === 'string') changes.push(`marked it ${(FOLLOW_UP_STATUS_WORDS[p.status] ?? p.status).toLowerCase()}`);
+      if (typeof p.ownerName === 'string' && p.ownerName.trim()) changes.push(`made ${p.ownerName.trim()} the owner`);
+      if (typeof p.description === 'string' && p.description.trim()) changes.push('reworded it');
+      if (changes.length === 0) return null;
+      return { text: `${followUpWho(p)} updated a follow-up${about}: ${changes.join(', ')}` };
+    }
+    case 'followup.candidate.dismissed':
+      return { text: `${followUpWho(p)} dismissed a suggested follow-up` };
+    case 'followup.linked': {
+      if (typeof p.issueKey !== 'string' || !p.issueKey) return null;
+      return { text: `Created in Jira: ${p.issueKey}${known ? ` for "${clip(known, 80)}"` : ''}` };
+    }
+    case 'followup.external_status': {
+      if (typeof p.issueKey !== 'string' || !p.issueKey) return null;
+      if (p.statusCategory === 'done') return { text: `Closed in Jira (${p.issueKey})` };
+      const name = typeof p.statusName === 'string' && p.statusName.trim() ? p.statusName.trim() : 'a new status';
+      return { text: `${p.issueKey} is now ${name} in Jira` };
+    }
+    case 'followup.external_unavailable': {
+      if (typeof p.issueKey !== 'string' || !p.issueKey) return null;
+      const why = FOLLOW_UP_UNAVAILABLE_WORDS[String(p.reason)] ?? 'it could not be read';
+      return { text: `Ticket ${p.issueKey} is unavailable in Jira: ${why}`, tone: 'warning' };
+    }
+    default:
+      return null;
+  }
+}
+
+/** Event types the follow-up lines cover; ChatStream lets exactly these through. */
+export const FOLLOW_UP_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'followup.created',
+  'followup.updated',
+  'followup.candidate.dismissed',
+  'followup.linked',
+  'followup.external_status',
+  'followup.external_unavailable',
+]);
+
 export function SystemLine({
   tone,
   children,
@@ -1007,6 +1089,8 @@ export interface RenderContext {
   widgetTitles?: ReadonlyMap<number, string>;
   /** specs/20261003-020000-k8s-cluster-agent: `cluster.involved` seq to who removed it. */
   clusterRemovals?: Map<number, { by?: string }>;
+  /** specs/20261017-120818-jira-follow-ups: followUpId to its description, so an update line names the follow-up. */
+  followUpTexts?: ReadonlyMap<string, string>;
   /** Take a cluster out of the investigation. Undefined for a read-only viewer. */
   onRemoveCluster?: (connectionId: string, integrationId?: string) => Promise<unknown>;
 }
@@ -1798,6 +1882,37 @@ export function renderMessage(
         <SystemLine key={key} tone={bad ? 'warning' : undefined}>
           {text}
           {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
+    // specs/20261017-120818-jira-follow-ups: the six server-written follow-up
+    // events are single system lines. Where a person can act on them, the line
+    // points at the postmortem page, where follow-ups are managed.
+    case 'followup.created':
+    case 'followup.updated':
+    case 'followup.candidate.dismissed':
+    case 'followup.linked':
+    case 'followup.external_status':
+    case 'followup.external_unavailable': {
+      const line = followUpLine(e.type, p as Record<string, unknown>, ctx.followUpTexts);
+      if (!line) return null;
+      const manage =
+        (e.type === 'followup.created' || e.type === 'followup.linked') && ctx.orgSlug && ctx.incidentId
+          ? href.postmortem(ctx.orgSlug, ctx.incidentId)
+          : undefined;
+      return (
+        <SystemLine key={key} tone={line.tone}>
+          {line.text}
+          {time ? ` · ${time}` : ''}
+          {manage && (
+            <>
+              {' · '}
+              <a href={manage} onClick={(ev) => handleLinkClick(ev, manage)}>
+                Manage follow-ups
+              </a>
+            </>
+          )}
         </SystemLine>
       );
     }
