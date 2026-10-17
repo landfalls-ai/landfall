@@ -67,6 +67,9 @@ describe('SERVER_ONLY_EVENT_TYPES', () => {
       'demo.marked',
       'incident.triggered',
       'memory.learned',
+      // specs/20261017-business-process-impact: a member's "this process is affected" report; the reporter
+      // is stamped by the server, so no client may post one
+      'process.impact_reported',
       'selfmon.marked',
       'severity.proposed',
     ]);
@@ -85,6 +88,10 @@ describe('SERVER_ONLY_EVENT_TYPES', () => {
   it('keeps the catch-up record out of every client hand', () => {
     expect(isServerOnlyEventType('catchup.sent')).toBe(true);
     expect(isHumanOnlyEventType('catchup.sent')).toBe(false);
+  });
+  it('keeps the business-process impact report out of every client hand', () => {
+    expect(isServerOnlyEventType('process.impact_reported')).toBe(true);
+    expect(isHumanOnlyEventType('process.impact_reported')).toBe(false);
   });
   it('leaves the declaration and the decision to people', () => {
     expect(isServerOnlyEventType('incident.opened')).toBe(false);

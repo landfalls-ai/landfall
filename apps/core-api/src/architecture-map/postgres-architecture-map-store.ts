@@ -10,7 +10,7 @@
 // pure, unit-tested functions (matching.ts, data-model.md §7, senior design
 // review M9) — this file only applies whatever that decision says, via
 // Prisma. No parallel matching logic exists here.
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import {
@@ -38,6 +38,7 @@ import {
   type IncidentObservationInput,
   type IncidentObservationResult,
   type MemoryConfidence,
+  type ProcessProfile,
   type ObservationEvidence,
 } from '@landfall/architecture-map';
 
@@ -273,6 +274,35 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
   async listActiveRelationships(tenantId: string): Promise<ArchitectureRelationship[]> {
     const rows = await withTenant(this.prisma, tenantId, (tx) => tx.architectureRelationship.findMany({ where: { tenantId, status: 'active' } }));
     return rows.map(toRelationship);
+  }
+
+  // -- specs/20261017-business-process-impact -------------------------------
+
+  async listProcessProfiles(tenantId: string): Promise<Record<string, ProcessProfile>> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) => tx.businessProcessProfile.findMany({ where: { tenantId } }));
+    const out: Record<string, ProcessProfile> = {};
+    for (const r of rows) {
+      out[r.elementId] = { owner: r.owner, criticalityTier: r.criticalityTier, rtoMinutes: r.rtoMinutes, workaround: r.workaround, affectedWho: r.affectedWho };
+    }
+    return out;
+  }
+
+  async setProcessProfile(tenantId: string, elementId: string, profile: ProcessProfile, actorUserId: string): Promise<ProcessProfile> {
+    const element = await this.getElement(tenantId, elementId);
+    if (!element || element.elementType !== 'business_process') throw new NotFoundException('process not found');
+    // Event first, projection second: the log is the truth, the row is rebuildable from it.
+    await this.appendEventWithRetry(tenantId, 'element', elementId, 'element.profile_updated', `user:${actorUserId}`, null, { ...profile });
+    const data = {
+      owner: profile.owner,
+      criticalityTier: profile.criticalityTier,
+      rtoMinutes: profile.rtoMinutes,
+      workaround: profile.workaround,
+      affectedWho: profile.affectedWho,
+    };
+    await withTenant(this.prisma, tenantId, (tx) =>
+      tx.businessProcessProfile.upsert({ where: { elementId }, create: { elementId, tenantId, ...data }, update: data }),
+    );
+    return profile;
   }
 
   async getElement(tenantId: string, elementId: string): Promise<ArchitectureElement | null> {

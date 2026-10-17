@@ -47,6 +47,7 @@ import { AwsResourceAccessModule } from './integrations/aws-resource-access.modu
 import { MarketplaceModule } from './marketplace/marketplace.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { VoiceModule } from './voice/voice.module';
+import { BusinessImpactModule } from './business-impact/business-impact.module';
 import { ArchitectureModule } from './architecture/architecture.module';
 import { CommsModule } from './comms/comms.module';
 import { OnCallModule } from './oncall/oncall.module';
@@ -194,6 +195,9 @@ import { ClusterAgentsModule } from './cluster-agents/cluster-agents.module';
     MarketplaceModule,
     MetricsModule,
     VoiceModule,
+    // specs/20261017-business-process-impact: which business processes an incident touches. DEFAULT-OFF
+    // (BUSINESS_IMPACT_ENABLED): when unset its routes do not exist and the manager brief is unchanged.
+    BusinessImpactModule,
     // 20260825-architecture-auto-mapping: dual-imported here AND in worker-app.module.ts
     // (VoiceModule/OrgMemoryModule's own precedent) — the controller/read/trigger surface
     // needs this process's HTTP routing; the scheduled job and connection-changed reactor

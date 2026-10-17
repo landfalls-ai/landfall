@@ -12,6 +12,7 @@ import type {
   ArchitectureRelationship,
   ArchitectureSource,
   ArchitectureTargetType,
+  ProcessProfile,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -20,7 +21,7 @@ import type {
 
 export interface CreateSourceInput {
   tenantId: string;
-  domain: 'code' | 'infrastructure' | 'security';
+  domain: 'code' | 'infrastructure' | 'security' | 'business';
   filename: string;
   contentType: string;
   /** null for a `status: 'duplicate'` row (data-model.md §7a) — no bytes are
@@ -92,6 +93,12 @@ export interface ArchitectureMapStore {
 
   listActiveElements(tenantId: string): Promise<ArchitectureElement[]>;
   listActiveRelationships(tenantId: string): Promise<ArchitectureRelationship[]>;
+
+  // -- specs/20261017-business-process-impact --------------------------------
+  /** The business profile of every process of the tenant that has one, keyed by element id. */
+  listProcessProfiles(tenantId: string): Promise<Record<string, ProcessProfile>>;
+  /** Replace one process's profile (the full profile is the unit) and append `element.profile_updated`. */
+  setProcessProfile(tenantId: string, elementId: string, profile: ProcessProfile, actorUserId: string): Promise<ProcessProfile>;
   getElement(tenantId: string, elementId: string): Promise<ArchitectureElement | null>;
   getRelationship(tenantId: string, relationshipId: string): Promise<ArchitectureRelationship | null>;
   findElementByKey(tenantId: string, elementType: ArchitectureElementType, elementKey: string): Promise<ArchitectureElement | null>;

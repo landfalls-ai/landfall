@@ -41,7 +41,13 @@ export class PostgresArchitectureRelevance implements ArchitectureRelevancePort 
   }
 
   private async doFindRelevant(tenantId: string, topic: string, candidatePool: number): Promise<RelevantEntries> {
-    const [elements, relationships] = await Promise.all([this.store.listActiveElements(tenantId), this.store.listActiveRelationships(tenantId)]);
+    const [allElements, allRelationships] = await Promise.all([this.store.listActiveElements(tenantId), this.store.listActiveRelationships(tenantId)]);
+    // specs/20261017-business-process-impact (FR-018): business processes and the links that touch them are
+    // for people reading an incident, not for the diagnosis agent. Left out here, an agent's architecture
+    // context is identical with and without a process catalog.
+    const processIds = new Set(allElements.filter((e) => e.elementType === 'business_process').map((e) => e.id));
+    const elements = allElements.filter((e) => !processIds.has(e.id));
+    const relationships = allRelationships.filter((r) => !processIds.has(r.fromElementId) && !processIds.has(r.toElementId));
     const sourceTitles = await this.resolveSourceTitles(tenantId, [...elements.flatMap((e) => e.sourceIds), ...relationships.flatMap((r) => r.sourceIds)]);
     const resolve = (ids: readonly string[]) => ids.map((id) => sourceTitles.get(id) ?? id);
 
@@ -72,10 +78,13 @@ export class PostgresArchitectureRelevance implements ArchitectureRelevancePort 
       tx.$queryRaw<{ id: string; kind: string }[]>`
         SELECT id, 'element' AS kind FROM architecture_elements
         WHERE tenant_id = ${tenantId}::uuid AND status = 'active' AND embedding IS NOT NULL
+          AND element_type <> 'business_process'
           AND embedding <=> ${vec}::vector < ${MAX_VECTOR_DISTANCE}
         UNION ALL
         SELECT id, 'relationship' AS kind FROM architecture_relationships
         WHERE tenant_id = ${tenantId}::uuid AND status = 'active' AND embedding IS NOT NULL
+          AND from_element_id NOT IN (SELECT id FROM architecture_elements WHERE tenant_id = ${tenantId}::uuid AND element_type = 'business_process')
+          AND to_element_id NOT IN (SELECT id FROM architecture_elements WHERE tenant_id = ${tenantId}::uuid AND element_type = 'business_process')
           AND embedding <=> ${vec}::vector < ${MAX_VECTOR_DISTANCE}
         LIMIT ${candidatePool}
       `,

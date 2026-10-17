@@ -59,6 +59,7 @@ import {
   type BrainSearchView,
   type BriefCoverage,
   type BriefOnCallSchedule,
+  type BusinessImpactInput,
   type ClaimLike,
   type ClosedCandidateRow,
   type ClosedIncidentListView,
@@ -104,6 +105,8 @@ import {
   NOTHING_ON_RECORD_MESSAGE,
 } from '@landfall/mcp-gateway';
 import { projectWidgets, pinnedWidgetSeqs, needsResolution } from '@landfall/widget-catalog';
+import { BusinessImpactService } from '../business-impact/business-impact.service';
+import { isBusinessImpactEnabled } from '../business-impact/business-impact-flag';
 import { recentChanges, searchVault } from '@landfall/brain-vault';
 import { deriveFocus, type FrameEvent } from '@landfall/context-frame';
 
@@ -730,7 +733,25 @@ export class McpIncidentReader implements IncidentReader {
       coverage: tl.coverage,
       orgHistory: (await this.getOrgHistory(scope, incident)).entries,
       onCallSchedule: await this.onCallScheduleOf(tl.events, scope.tenantId),
+      businessImpact: await this.businessImpactOf(scope.tenantId, tl.events),
     });
+  }
+
+  /**
+   * specs/20261017-business-process-impact: which business processes this incident touches. Asked of
+   * `BusinessImpactService` lazily (the `dashboards()` idiom above), because the connector must not take a
+   * constructor edge to a module that is optional. Off, or on any failure, this is `null` and the brief is
+   * byte-identical to before the feature: a brief that failed to load because one section could not be
+   * computed is a worse outcome than a brief without that section.
+   */
+  private async businessImpactOf(tenantId: string, events: TimelineEventDto[]): Promise<BusinessImpactInput | null> {
+    if (!isBusinessImpactEnabled()) return null;
+    try {
+      return await this.moduleRef.get(BusinessImpactService, { strict: false }).computeFromTimeline(tenantId, events as never);
+    } catch (err) {
+      this.logger.warn(`business impact not computed: ${(err as Error).message}`);
+      return null;
+    }
   }
 
   /**
