@@ -290,3 +290,268 @@
   font-size: 13px;
   color: var(--t2);
 }
+
+/* schedule timeline (timeline-ui.md): a grid of day columns, one row per layer.
+ * The scroll box is the only thing that scrolls sideways; the page never does.
+ * Person colours are the dataviz tokens, so light and dark are handled there. */
+.oc-tl-title {
+  align-items: center;
+  justify-content: space-between;
+}
+.oc-tl-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.oc-tl-bar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+.oc-tl-nav {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  align-items: center;
+}
+.oc-tl-range {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t1);
+  margin-right: auto;
+}
+.oc-tl-toggle {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--t2);
+  background: transparent;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  padding: 3px 12px;
+  cursor: pointer;
+}
+.oc-tl-toggle--on {
+  color: var(--on-ac);
+  background: var(--accent, var(--ac2));
+  border-color: var(--accent, var(--ac2));
+}
+.oc-tl {
+  --oc-label-w: 168px;
+  --oc-row-h: 44px;
+  --oc-head-h: 28px;
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.oc-tl-inner {
+  position: relative;
+  min-width: calc(var(--oc-label-w) + var(--oc-days, 7) * 96px);
+}
+.oc-tl-head,
+.oc-tl-row {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+.oc-tl-head {
+  height: var(--oc-head-h);
+}
+.oc-tl-row {
+  height: var(--oc-row-h);
+  border-top: 1px solid var(--bd);
+}
+.oc-tl-row--layer,
+.oc-tl-row--overrides {
+  background: var(--sf2);
+}
+.oc-tl-label {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  flex: 0 0 var(--oc-label-w);
+  width: var(--oc-label-w);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--t1);
+  background: inherit;
+  border-right: 1px solid var(--bd);
+}
+.oc-tl-head .oc-tl-label {
+  background: var(--bg);
+}
+.oc-tl-row--final .oc-tl-label {
+  font-weight: 700;
+  background: var(--bg);
+}
+.oc-tl-label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oc-tl-icon {
+  flex: 0 0 auto;
+  color: var(--t3);
+}
+.oc-tl-track {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+}
+.oc-tl-month {
+  box-sizing: border-box;
+  padding: 6px 10px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--t1);
+  border-left: 1px solid var(--bd);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.oc-tl-day {
+  box-sizing: border-box;
+  padding: 6px 8px 0;
+  font-size: 12px;
+  color: var(--t2);
+  border-left: 1px solid var(--bd);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-tl-day--today {
+  color: var(--t1);
+  font-weight: 600;
+}
+.oc-tl-cell {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--bd);
+  pointer-events: none;
+}
+.oc-bar {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  min-width: 4px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: #fff;
+  background: var(--viz-other);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.oc-bar-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oc-bar--past {
+  opacity: 0.4;
+}
+.oc-bar--cs {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.oc-bar--ce {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.oc-bar--gap {
+  color: var(--t3);
+  background: transparent;
+  border: 1px dashed var(--am, var(--t3));
+}
+.oc-bar--sel,
+.oc-bar:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: 1px;
+}
+.oc-tl-now-lane {
+  position: absolute;
+  top: calc(var(--oc-head-h) * 2);
+  bottom: 0;
+  left: var(--oc-label-w);
+  right: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.oc-tl-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--rd);
+}
+.oc-tl-now::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rd);
+}
+.oc-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-self: flex-start;
+  min-width: 260px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.oc-pop-who {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--t1);
+}
+.oc-pop-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.oc-pop-times {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--t1);
+}
+.oc-pop-times dt {
+  color: var(--t3);
+}
+.oc-pop-times dd {
+  margin: 0;
+}
