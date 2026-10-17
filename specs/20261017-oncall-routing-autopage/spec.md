@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/oncall-routing-autopage`
 **Created**: 2026-10-17
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+**Status**: Implemented (PR pending) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
 line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
 because it reads as unbuilt work. See specs/README.md. -->
 **Input**: Operator direction 2026-10-17: "add routing rules and auto-paging" after native on-call (`specs/20261017-130858-native-oncall`).

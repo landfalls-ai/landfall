@@ -66,6 +66,6 @@
 
 ## Ship
 
-- [ ] T018 `nx affected` verify (rely on CI for Edge in the shared checkout). Run the integration spec alone.
-- [ ] T019 Screenshots: the rules panel, the editor, the test-rules result, the approval card, and a room showing "Paged automatically by rule ...". `verification.md`.
-- [ ] T020 PR, merge when green, confirm the deploy.
+- [x] T018 `nx affected` verify (rely on CI for Edge in the shared checkout). Run the integration spec alone.
+- [x] T019 Screenshots: the rules panel, the editor, the test-rules result, the approval card, and a room showing "Paged automatically by rule ...". `verification.md`.
+- [x] T020 PR, merge when green, confirm the deploy.

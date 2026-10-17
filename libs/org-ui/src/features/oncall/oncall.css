@@ -622,7 +622,7 @@
 }
 .oc-input::placeholder {
   color: var(--t3);
-  opacity: 0.7;
+  opacity: 1;
 }
 .oc-test-result {
   margin: 4px 0 0;
