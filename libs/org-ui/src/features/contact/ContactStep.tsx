@@ -4,7 +4,7 @@
 // banner is not shown straight after. Either way `onDone` moves on.
 import React, { useMemo, useState } from 'react';
 import { Button } from '@landfall/warroom-ui';
-import { saveMyContact, skipMyContact } from '../../api/contact';
+import { ContactValidationError, saveMyContact, skipMyContact, type ContactFieldErrors } from '../../api/contact';
 import { humanizeApiError } from '../org/apiErrors';
 import { supportedZones, viewerZone } from '../oncall/zones';
 import { ContactForm } from './ContactForm';
@@ -15,14 +15,21 @@ export function ContactStep({ slug, onDone }: { slug: string; onDone: () => void
   const [draft, setDraft] = useState<ContactDraft>(() => draftFrom(null, viewerZone()));
   const [busy, setBusy] = useState<'save' | 'skip' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [serverErrors, setServerErrors] = useState<ContactFieldErrors | undefined>(undefined);
 
   async function save(): Promise<void> {
     setBusy('save');
     setError(null);
+    setServerErrors(undefined);
     try {
       await saveMyContact(slug, toInput(draft));
       onDone();
     } catch (err) {
+      if (err instanceof ContactValidationError) {
+        setServerErrors(err.fields);
+        setBusy(null);
+        return;
+      }
       setError(humanizeApiError(err, 'Could not save your contact details.'));
       setBusy(null);
     }
@@ -39,7 +46,7 @@ export function ContactStep({ slug, onDone }: { slug: string; onDone: () => void
 
   return (
     <div className="ct-step" data-testid="contact-step">
-      <ContactForm draft={draft} zones={zones} disabled={busy !== null} {...(error ? { notice: error } : {})} onChange={setDraft} />
+      <ContactForm draft={draft} zones={zones} disabled={busy !== null} {...(error ? { notice: error } : {})} {...(serverErrors ? { serverErrors } : {})} onChange={(next) => { setDraft(next); setServerErrors(undefined); }} />
       <div style={{ display: 'flex', flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         <Button variant="primary" disabled={busy !== null || draftErrors(draft).length > 0} onClick={() => void save()}>
           {busy === 'save' ? 'Saving…' : 'Save'}

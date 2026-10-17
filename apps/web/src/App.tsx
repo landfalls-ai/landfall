@@ -138,7 +138,9 @@ function RequireSession({
  */
 function ShellContactPrompt({ slug }: { slug: string }): React.ReactElement {
   const edgeScope = React.useMemo(() => decodeEdgeScope(getAccessToken()), []);
-  return <ContactPrompt slug={slug} enabled={!edgeScope} />;
+  const route = parseRoute();
+  const onContactTab = route.kind === 'me' && route.tab === 'contact';
+  return <ContactPrompt slug={slug} enabled={!edgeScope} hidden={onContactTab} />;
 }
 
 /**

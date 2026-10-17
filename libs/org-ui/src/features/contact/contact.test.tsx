@@ -9,6 +9,7 @@ jest.mock('../../host', () => ({
 }));
 
 import type { ContactStatusItem, MyContact } from '../../api/contact';
+import { fieldErrorsFromIssues } from '../../api/contact';
 import { ContactForm } from './ContactForm';
 import { ContactBanner, REMINDER_TEXT } from './ContactPrompt';
 import { ContactBadge } from './ContactBadge';
@@ -24,6 +25,8 @@ import {
   badgeFor,
   contactChoiceNote,
   draftErrors,
+  draftFieldErrors,
+  PHONE_FIELD_MESSAGE,
   draftFrom,
   orderSentence,
   phoneFirstWithoutNumber,
@@ -128,7 +131,8 @@ describe('<ContactForm>', () => {
 
   it('shows validation and save problems as alerts', () => {
     const out = renderToStaticMarkup(<ContactForm draft={{ ...draft, phone: '12345' }} zones={ZONES} onChange={noop} notice="Could not save your contact details." />);
-    expect(out).toContain('Start your number with +');
+    expect(out).toContain('data-testid="contact-error-phone"');
+    expect(out).toContain('Enter a mobile number with its country code');
     expect(out).toContain('Could not save your contact details.');
   });
 });
@@ -231,5 +235,58 @@ describe('page draft record (contactChoice)', () => {
 
   it('prints nothing extra for a page without a choice', () => {
     expect(renderToStaticMarkup(<CommsLedger messages={[base]} />)).not.toContain('contact-choice-note');
+  });
+});
+
+describe('phone validation parity with the server', () => {
+  const d = (phone: string) => ({ phone, timeZone: 'UTC', order: ['email' as const], secondEmail: '' });
+
+  it('rejects a UK number the server rejects, with the field message', () => {
+    expect(draftFieldErrors(d('+44 7700 900123')).phone).toBe(PHONE_FIELD_MESSAGE);
+    const html = renderToStaticMarkup(<ContactForm draft={draftFrom({ phone: '+44 7700 900123', timeZone: 'UTC', order: ['email'], secondEmail: null }, 'UTC')} zones={ZONES} onChange={noop} />);
+    expect(html).toContain('data-testid="contact-error-phone"');
+    expect(html).not.toContain('Validation failed');
+  });
+
+  it('accepts a valid UK mobile and a number without a leading +  is refused', () => {
+    expect(draftFieldErrors(d('+44 7911 123456')).phone).toBeUndefined();
+    expect(draftFieldErrors(d('07911 123456')).phone).toBe(PHONE_FIELD_MESSAGE);
+    expect(draftFieldErrors(d('')).phone).toBeUndefined();
+  });
+});
+
+describe('server issues next to their fields', () => {
+  it('maps issues by the first path segment and ignores the rest', () => {
+    expect(
+      fieldErrorsFromIssues([
+        { path: 'phone', message: 'enter a mobile number with its country code, starting with +' },
+        { path: 'order.0', message: 'expected slack, email or phone' },
+        { path: '(root)', message: 'x' },
+        { path: 'phone', message: 'second phone issue' },
+        { path: 'secondEmail', message: 'enter a valid email address' },
+      ]),
+    ).toEqual({
+      phone: 'enter a mobile number with its country code, starting with +',
+      order: 'expected slack, email or phone',
+      secondEmail: 'enter a valid email address',
+    });
+    expect(fieldErrorsFromIssues(undefined)).toEqual({});
+  });
+
+  it('shows a server message under its field and no generic text', () => {
+    const html = renderToStaticMarkup(
+      <ContactForm draft={draftFrom({ phone: '+14155550100', timeZone: 'UTC', order: ['email'], secondEmail: null }, 'UTC')} zones={ZONES} onChange={noop} serverErrors={{ timeZone: 'unknown time zone' }} />,
+    );
+    expect(html).toContain('data-testid="contact-error-timeZone"');
+    expect(html).toContain('unknown time zone');
+    expect(html).not.toContain('Validation failed');
+  });
+});
+
+describe('layout hooks', () => {
+  it('lays the layer people out on one grid and the order buttons as buttons', () => {
+    const form = renderToStaticMarkup(<ContactForm draft={draftFrom(null, 'UTC')} zones={ZONES} onChange={noop} />);
+    expect(form).toContain('ds-btn--outline');
+    expect(form).not.toMatch(/ct-order-item[^]*ds-btn--ghost/);
   });
 });

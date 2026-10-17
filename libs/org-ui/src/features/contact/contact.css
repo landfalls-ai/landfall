@@ -71,14 +71,16 @@
 .ct-banner {
   position: fixed;
   z-index: 40;
-  right: 16px;
+  left: 50%;
   bottom: 16px;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(720px, calc(100vw - 32px));
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  max-width: min(520px, calc(100vw - 32px));
   padding: 10px 14px;
   font-size: 13px;
   color: var(--t1);
@@ -87,8 +89,14 @@
   border-radius: 10px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
 }
+/* Room at the bottom of the page while the banner shows. */
+.ct-has-banner body,
+.ct-has-banner .shell-main,
+.ct-has-banner .edge-shell__content {
+  padding-bottom: 80px;
+}
 .ct-banner-text {
-  flex: 1 1 220px;
+  flex: 1 1 320px;
 }
 .ct-banner-actions {
   display: flex;
@@ -99,4 +107,25 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* Layer editor people: one grid so Up, Down, Remove and Show details line up
+ * across rows; a revealed card sits below its row. */
+.oc-people--grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) repeat(4, auto);
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 4px;
+}
+.oc-people--grid > .oc-person {
+  display: contents;
+}
+.oc-people--grid .ct-reveal-card,
+.oc-people--grid .ct-reveal-error {
+  grid-column: 1 / -1;
+  margin: 0 0 4px;
+}
+.oc-people--grid .oc-person-name {
+  min-width: 0;
 }

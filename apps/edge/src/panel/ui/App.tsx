@@ -578,7 +578,7 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
               page === 'me' ? (
                 <>
                   <YourSettingsPage slug={orgSession.orgSlug} tab={destination.query?.tab ?? null} />
-                  <ContactPrompt slug={orgSession.orgSlug} />
+                  <ContactPrompt slug={orgSession.orgSlug} hidden={destination.query?.tab === 'contact'} />
                 </>
               ) : (
                 <>

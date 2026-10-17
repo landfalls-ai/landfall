@@ -135,7 +135,7 @@ export function AcceptInvite(): React.ReactElement {
   if (passwordStep !== 'done') {
     return (
       <div className="card">
-        <h1>Welcome — set your password</h1>
+        <h1>Welcome, set your password</h1>
         <p className="muted">
           You&apos;ve joined the organization. Create a password so you can sign
           in again later with {result?.user.email}.
@@ -195,7 +195,7 @@ export function AcceptInvite(): React.ReactElement {
       <h1>You&apos;re in!</h1>
       <p className="muted">
         {orgCount > 1
-          ? `You've joined the organization — you now belong to ${orgCount}. Welcome aboard.`
+          ? `You've joined the organization, and you now belong to ${orgCount}. Welcome aboard.`
           : "You've joined the organization. Welcome aboard."}
       </p>
       <a className="button" href={landing}>

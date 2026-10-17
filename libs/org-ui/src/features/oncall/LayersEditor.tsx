@@ -69,13 +69,12 @@ function MemberPicker({
       {layer.memberUserIds.length === 0 ? (
         <span className="oc-hint">Nobody yet.</span>
       ) : (
-        <ol className="oc-people">
+        <ol className="oc-people oc-people--grid">
           {layer.memberUserIds.map((id, i) => (
             <li key={id} className="oc-person">
               <span className="oc-person-name">
                 {memberName(members, id)}
                 {contactStatus && <ContactBadge item={contactStatus.get(id)} />}
-                {revealSlug && contactStatus && <RevealContact slug={revealSlug} userId={id} displayName={memberName(members, id)} />}
               </span>
               <Button small variant="ghost" aria-label={`Move ${memberName(members, id)} earlier`} disabled={i === 0} onClick={() => onChange(moveItem(layer.memberUserIds, i, -1))}>
                 Up
@@ -86,6 +85,7 @@ function MemberPicker({
               <Button small variant="ghost" aria-label={`Remove ${memberName(members, id)}`} onClick={() => onChange(removeAt(layer.memberUserIds, i))}>
                 Remove
               </Button>
+              {revealSlug && contactStatus && <RevealContact slug={revealSlug} userId={id} displayName={memberName(members, id)} />}
             </li>
           ))}
         </ol>

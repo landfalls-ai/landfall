@@ -3,7 +3,7 @@
 // shell and in the desktop app's organization pages; the caller passes
 // `enabled={false}` for guest and edge-scoped sessions. "Not now" hides it for
 // the session; saving the details removes it for good.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@landfall/warroom-ui';
 import { handleLinkClick, href } from '../../host';
 import { dismissContactReminder, isContactReminderDismissed, shouldRemind, useContactPrompt } from './useContactPrompt';
@@ -28,10 +28,19 @@ export function ContactBanner({ slug, onDismiss }: { slug: string; onDismiss: ()
   );
 }
 
-export function ContactPrompt({ slug, enabled = true }: { slug: string; enabled?: boolean }): React.ReactElement | null {
+/** While the banner shows, the page gets room at its bottom so no page action is covered. */
+export const BANNER_ROOM_CLASS = 'ct-has-banner';
+
+export function ContactPrompt({ slug, enabled = true, hidden = false }: { slug: string; enabled?: boolean; hidden?: boolean }): React.ReactElement | null {
   const data = useContactPrompt(slug, enabled);
   const [, bump] = useState(0);
-  if (!shouldRemind(data, isContactReminderDismissed(slug))) return null;
+  const showing = !hidden && shouldRemind(data, isContactReminderDismissed(slug));
+  useEffect(() => {
+    if (!showing) return undefined;
+    document.documentElement.classList.add(BANNER_ROOM_CLASS);
+    return () => document.documentElement.classList.remove(BANNER_ROOM_CLASS);
+  }, [showing]);
+  if (!showing) return null;
   return (
     <ContactBanner
       slug={slug}

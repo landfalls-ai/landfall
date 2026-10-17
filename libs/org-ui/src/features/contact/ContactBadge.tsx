@@ -4,6 +4,7 @@
 // demand, and each fetch is an audited read, so nothing is prefetched.
 import React from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { Button } from '@landfall/warroom-ui';
 import { revealMemberContact, type ContactStatusItem } from '../../api/contact';
 import { humanizeApiError } from '../org/apiErrors';
 import { badgeFor, orderSentence } from './model';
@@ -23,17 +24,11 @@ export function RevealContact({ slug, userId, displayName }: { slug: string; use
   const m = useMutation({ mutationFn: () => revealMemberContact(slug, userId) });
   return (
     <>
-      <button
-        type="button"
-        className="link ct-reveal"
-        aria-label={`Show contact details for ${displayName}`}
-        disabled={m.isPending}
-        onClick={() => m.mutate()}
-      >
+      <Button small variant="ghost" aria-label={`Show contact details for ${displayName}`} disabled={m.isPending} onClick={() => m.mutate()}>
         {m.isPending ? 'Loading…' : 'Show details'}
-      </button>
+      </Button>
       {m.isError && (
-        <span className="oc-error" role="alert">
+        <span className="oc-error ct-reveal-error" role="alert">
           {humanizeApiError(m.error, 'Could not load their contact details.')}
         </span>
       )}

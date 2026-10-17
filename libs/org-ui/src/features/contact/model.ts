@@ -1,6 +1,7 @@
 // model.ts — pure helpers and copy for the on-call contact details
 // (specs/20261017-oncall-contact-details). No React, no network.
-import type { ContactInput, ContactMethod, ContactStatusItem, MyContact } from '../../api/contact';
+import { isValidContactPhone } from '@landfall/contracts/src/dto/member-contact';
+import type { ContactFieldErrors, ContactInput, ContactMethod, ContactStatusItem, MyContact } from '../../api/contact';
 
 export const CONTACT_QUESTION = "How should we reach you when you're on call?";
 export const PRIVACY_LINE = "Only you and your organization's admins can see your phone number.";
@@ -47,21 +48,25 @@ export function toInput(draft: ContactDraft): ContactInput {
   };
 }
 
-/** Quick checks before the round trip; the server's validation is the real one.
- *  Messages never repeat what was typed. */
-export function draftErrors(draft: ContactDraft): string[] {
-  const out: string[] = [];
+export const PHONE_FIELD_MESSAGE = 'Enter a mobile number with its country code, starting with +, for example +1 415 555 0100.';
+
+/** Quick checks before the round trip, per field. The phone uses the SAME
+ *  rule as the server (`isValidContactPhone` from the contracts: a leading +
+ *  and libphonenumber's validity check), so a number the form accepts is a
+ *  number the server accepts. Messages never repeat what was typed. */
+export function draftFieldErrors(draft: ContactDraft): ContactFieldErrors {
+  const out: ContactFieldErrors = {};
   const phone = draft.phone.trim();
-  if (phone !== '' && !/^\+[\d\s().-]{6,}$/.test(phone)) {
-    out.push('Start your number with + and the country code, for example +1 415 555 0100.');
-  }
-  if (draft.timeZone.trim() === '') out.push('Choose your time zone.');
-  if (draft.order.length === 0) out.push('Choose at least one way to reach you.');
+  if (phone !== '' && !isValidContactPhone(phone)) out.phone = PHONE_FIELD_MESSAGE;
+  if (draft.timeZone.trim() === '') out.timeZone = 'Choose your time zone.';
+  if (draft.order.length === 0) out.order = 'Choose at least one way to reach you.';
   const email = draft.secondEmail.trim();
-  if (email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    out.push('That second email does not look right.');
-  }
+  if (email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) out.secondEmail = 'That second email does not look right.';
   return out;
+}
+
+export function draftErrors(draft: ContactDraft): string[] {
+  return Object.values(draftFieldErrors(draft));
 }
 
 /** True when the first choice is a phone the person has not given. */

@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@landfall/warroom-ui';
-import { getMyContact, saveMyContact } from '../../api/contact';
+import { ContactValidationError, getMyContact, saveMyContact } from '../../api/contact';
 import { SkeletonLines, humanizeApiError } from '../org/apiErrors';
 import { ContactForm } from '../contact/ContactForm';
 import { contactQueryKey } from '../contact/useContactPrompt';
@@ -29,6 +29,7 @@ export function ContactSettings({ slug }: { slug: string }): React.ReactElement 
   });
   if (q.isLoading) return <SkeletonLines count={3} />;
   const errors = draftErrors(draft);
+  const validation = save.error instanceof ContactValidationError ? save.error : null;
   return (
     <section className="card" data-testid="contact-settings">
       <h2>Contact details</h2>
@@ -40,8 +41,10 @@ export function ContactSettings({ slug }: { slug: string }): React.ReactElement 
         onChange={(next) => {
           setDraft(next);
           setSaved(false);
+          if (save.isError) save.reset();
         }}
-        {...(save.isError ? { notice: humanizeApiError(save.error, 'Could not save your contact details.') } : {})}
+        {...(validation ? { serverErrors: validation.fields } : {})}
+        {...(save.isError && !validation ? { notice: humanizeApiError(save.error, 'Could not save your contact details.') } : {})}
       />
       {saved && !save.isError && <p className="muted small">Saved.</p>}
       <div style={{ display: 'flex', flexDirection: 'row', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>

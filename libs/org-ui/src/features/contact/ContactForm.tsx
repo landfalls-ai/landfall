@@ -3,7 +3,7 @@
 // markup out. Used by Your settings and by the invitation step.
 import React from 'react';
 import { Button } from '@landfall/warroom-ui';
-import type { ContactMethod } from '../../api/contact';
+import type { ContactFieldErrors, ContactMethod } from '../../api/contact';
 import { moveItem } from '../oncall/model';
 import {
   CONTACT_QUESTION,
@@ -11,7 +11,7 @@ import {
   PHONE_NOT_YET_NOTE,
   PRIVACY_LINE,
   SECOND_EMAIL_NOTE,
-  draftErrors,
+  draftFieldErrors,
   phoneFirstWithoutNumber,
   type ContactDraft,
 } from './model';
@@ -25,10 +25,18 @@ export interface ContactFormProps {
   disabled?: boolean;
   /** A failure line from the last save. */
   notice?: string;
+  /** Messages the server returned for named fields. They win over the quick checks. */
+  serverErrors?: ContactFieldErrors;
 }
 
-export function ContactForm({ draft, zones, onChange, disabled, notice }: ContactFormProps): React.ReactElement {
-  const errors = draftErrors(draft);
+export function ContactForm({ draft, zones, onChange, disabled, notice, serverErrors }: ContactFormProps): React.ReactElement {
+  const errors = { ...draftFieldErrors(draft), ...(serverErrors ?? {}) };
+  const fieldError = (f: keyof ContactFieldErrors): React.ReactElement | null =>
+    errors[f] ? (
+      <span className="oc-error" role="alert" data-testid={`contact-error-${f}`}>
+        {errors[f]}
+      </span>
+    ) : null;
   const zoneOptions = zones.includes(draft.timeZone) || draft.timeZone === '' ? zones : [draft.timeZone, ...zones];
   return (
     <div className="ct-form" data-testid="contact-form">
@@ -47,6 +55,7 @@ export function ContactForm({ draft, zones, onChange, disabled, notice }: Contac
           onChange={(e) => onChange({ ...draft, phone: e.target.value })}
         />
         <span className="oc-hint">Start with + and your country code. {PRIVACY_LINE}</span>
+        {fieldError('phone')}
       </label>
 
       <label className="oc-field">
@@ -58,6 +67,7 @@ export function ContactForm({ draft, zones, onChange, disabled, notice }: Contac
             </option>
           ))}
         </select>
+        {fieldError('timeZone')}
       </label>
 
       <div className="oc-field">
@@ -67,16 +77,17 @@ export function ContactForm({ draft, zones, onChange, disabled, notice }: Contac
             <li key={m} className="ct-order-item">
               <span className="ct-order-rank">{i + 1}.</span>
               <span className="ct-order-name">{METHOD_LABEL[m]}</span>
-              <Button small variant="ghost" aria-label={`Move ${METHOD_LABEL[m]} earlier`} disabled={disabled || i === 0} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, -1) })}>
+              <Button small variant="outline" aria-label={`Move ${METHOD_LABEL[m]} earlier`} disabled={disabled || i === 0} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, -1) })}>
                 Up
               </Button>
-              <Button small variant="ghost" aria-label={`Move ${METHOD_LABEL[m]} later`} disabled={disabled || i === draft.order.length - 1} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, 1) })}>
+              <Button small variant="outline" aria-label={`Move ${METHOD_LABEL[m]} later`} disabled={disabled || i === draft.order.length - 1} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, 1) })}>
                 Down
               </Button>
             </li>
           ))}
         </ol>
         <span className="oc-hint">{PHONE_NOT_YET_NOTE}</span>
+        {fieldError('order')}
         {phoneFirstWithoutNumber(draft) && <span className="oc-warn">Phone is first, but no number is entered yet.</span>}
       </div>
 
@@ -91,15 +102,9 @@ export function ContactForm({ draft, zones, onChange, disabled, notice }: Contac
           onChange={(e) => onChange({ ...draft, secondEmail: e.target.value })}
         />
         <span className="oc-hint">{SECOND_EMAIL_NOTE}</span>
+        {fieldError('secondEmail')}
       </label>
 
-      {errors.length > 0 && (
-        <ul className="oc-errors" role="alert">
-          {errors.map((e) => (
-            <li key={e}>{e}</li>
-          ))}
-        </ul>
-      )}
       {notice && (
         <p className="oc-error" role="alert">
           {notice}
