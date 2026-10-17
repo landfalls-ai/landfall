@@ -15,7 +15,7 @@ import { OnboardingFlow } from './pages/OnboardingFlow';
 import { AcceptInvite } from './invitations/AcceptInvite';
 import { RedeemSharePage } from './pages/RedeemSharePage';
 import { decodeEdgeScope } from './lib/edgeSession';
-import { ContactPrompt } from '@landfall/org-ui';
+import { ContactPrompt, contactReminderAllowedOnRoute } from '@landfall/org-ui';
 import { WarRoomPage } from './pages/WarRoomPage';
 import { PostmortemPage } from './pages/PostmortemPage';
 import { CommsPage } from './pages/CommsPage';
@@ -140,7 +140,7 @@ function ShellContactPrompt({ slug }: { slug: string }): React.ReactElement {
   const edgeScope = React.useMemo(() => decodeEdgeScope(getAccessToken()), []);
   const route = parseRoute();
   const onContactTab = route.kind === 'me' && route.tab === 'contact';
-  return <ContactPrompt slug={slug} enabled={!edgeScope} hidden={onContactTab} />;
+  return <ContactPrompt slug={slug} enabled={!edgeScope} hidden={onContactTab || !contactReminderAllowedOnRoute(route.kind)} />;
 }
 
 /**

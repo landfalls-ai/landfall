@@ -20,6 +20,7 @@ export * from './api/resources';
 export { IntegrationsPage } from './pages/IntegrationsPage';
 export { YourSettingsPage } from './pages/YourSettingsPage';
 export { ContactPrompt } from './features/contact/ContactPrompt';
+export { contactReminderAllowedOnRoute } from './features/contact/useContactPrompt';
 export { ContactStep } from './features/contact/ContactStep';
 export { SecuritySettingsPage } from './pages/SecuritySettingsPage';
 export { PostmortemPage } from './pages/PostmortemPage';

@@ -25,6 +25,7 @@ import {
   moveItem,
   policyErrors,
   toggleDay,
+  providerDisplayName,
 } from './model';
 
 type El = React.ReactElement<{ children?: React.ReactNode; onClick?: () => void; disabled?: boolean; onChange?: (e: unknown) => void; 'aria-label'?: string }>;
@@ -475,5 +476,23 @@ describe('copy', () => {
       html(<PoliciesPanel policies={[POLICY]} schedules={SCHEDULES} members={MEMBERS} defaultPolicyId={null} editing={null} editingId={null} onEdit={jest.fn()} onChangeDraft={jest.fn()} onSave={jest.fn()} onCancel={jest.fn()} onArchive={jest.fn()} />),
     ].join('\n');
     expect(all).not.toContain('—');
+  });
+});
+
+describe('provider display names', () => {
+  it('maps ids to names a person knows', () => {
+    expect(providerDisplayName('pagerduty')).toBe('PagerDuty');
+    expect(providerDisplayName('PagerDuty')).toBe('PagerDuty');
+    expect(providerDisplayName('opsgenie')).toBe('Opsgenie');
+    expect(providerDisplayName('memory')).toBe('In-memory (test)');
+    expect(providerDisplayName('splunk_on_call')).toBe('Splunk On Call');
+  });
+
+  it('shows the display name in the source panel copy and select', () => {
+    const src = { source: 'derived', defaultPolicyId: null, complete: false, derivedProvider: 'pagerduty' } as const;
+    const out = html(<SourcePanel {...sourceProps({ source: src })} />);
+    expect(out).toContain('On-call comes from PagerDuty.');
+    expect(out).toContain('Connected provider (PagerDuty)');
+    expect(out).not.toContain('pagerduty');
   });
 });
