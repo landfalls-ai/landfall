@@ -13,6 +13,7 @@ import {
   type UpdateProfile,
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { privateCache } from '../common/private-cache';
 import { SessionAuthGuard, type SessionRequest } from './session-auth.guard';
 import { MeService } from './me.service';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -43,6 +44,8 @@ export class MeController {
    * already a member of) alongside "create a new one".
    */
   @Get('organizations')
+  // Changes only when a membership is created, which ends in a full navigation.
+  @privateCache(30, 60)
   async listOrganizations(@Req() req: SessionRequest): Promise<MyOrganization[]> {
     // req.user.sub is the Keycloak subject for SSO sessions, not the internal
     // User.id memberships.userId actually stores — resolve it first (the same

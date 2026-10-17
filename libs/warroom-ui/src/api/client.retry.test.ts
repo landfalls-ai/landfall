@@ -87,6 +87,26 @@ describe('GET retry on a rate-limit refusal', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
+  it.each([502, 503, 504])('sends a GET again after a %i (the app was not answering)', async (status) => {
+    fetchSpy.mockResolvedValueOnce(json({ message: 'unavailable' }, status)).mockResolvedValueOnce(json({ ok: 4 }));
+    const pending = fetchJson<{ ok: number }>(`${API}/state`);
+    await jest.advanceTimersByTimeAsync(1000);
+    await expect(pending).resolves.toEqual({ ok: 4 });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a 500: the app failed on this request', async () => {
+    fetchSpy.mockResolvedValue(json({ message: 'boom' }, 500));
+    await expect(fetchJson(`${API}/state`)).rejects.toThrow('boom');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('never repeats a write after a 503', async () => {
+    fetchSpy.mockResolvedValue(json({ message: 'unavailable' }, 503));
+    await expect(fetchVoid(`${API}/steer`, { method: 'POST', body: { a: 1 } })).rejects.toThrow('unavailable');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('does not retry any other failure', async () => {
     fetchSpy.mockResolvedValue(json({ message: 'Not found' }, 404));
     await expect(fetchJson(`${API}/state`)).rejects.toThrow('Not found');
