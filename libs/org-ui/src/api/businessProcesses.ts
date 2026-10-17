@@ -32,6 +32,8 @@ export interface BusinessProcessView {
   slos?: BusinessProcessSloView[];
   /** slice 4: what would make this process less useful in an incident. Absent from older servers. */
   findings?: CatalogFinding[];
+  /** slice 6: channels that get an automatic update when this process is confirmed affected or works again. */
+  subscriptions?: string[];
 }
 
 export type CatalogFinding = 'no-links' | 'no-owner' | 'no-recovery-target' | 'unconfirmed-links' | 'tier-target-mismatch';
@@ -151,4 +153,13 @@ export async function getBusinessStatus(slug: string): Promise<BusinessStatusVie
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`business status unavailable (${res.status})`);
   return (await res.json()) as BusinessStatusView;
+}
+
+/** specs/20261017-business-impact-v2 slice 6: subscribe a channel to automatic updates for a process (administrators). */
+export async function subscribeProcess(slug: string, processId: string, channel: string): Promise<{ added: boolean }> {
+  return fetchJson<{ added: boolean }>(`${base(slug)}/processes/${encodeURIComponent(processId)}/subscriptions`, { method: 'POST', body: { channel } });
+}
+
+export async function unsubscribeProcess(slug: string, processId: string, channel: string): Promise<void> {
+  await fetchVoid(`${base(slug)}/processes/${encodeURIComponent(processId)}/subscriptions/${encodeURIComponent(channel)}`, { method: 'DELETE' });
 }

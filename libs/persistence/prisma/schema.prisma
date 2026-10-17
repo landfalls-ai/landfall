@@ -2883,6 +2883,22 @@ model BusinessProcessSloBinding {
   @@map("business_process_slo_bindings")
 }
 
+/// specs/20261017-business-impact-v2 (migration 0082): channels subscribed to a business process. The
+/// subscription is the approved rule for automatic updates (constitution v2.3.3). No Prisma relations,
+/// for the same reason as BusinessProcessProfile.
+model BusinessProcessSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  elementId String   @map("element_id") @db.Uuid
+  channel   String
+  createdBy String?  @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([elementId, channel], map: "business_process_subscriptions_element_channel_key")
+  @@index([tenantId])
+  @@map("business_process_subscriptions")
+}
+
 /// How a member wants to be reached when on call (specs/20261017-oncall-contact-details,
 /// migration 0081). One row per membership, tenant-scoped, FORCE RLS. Erased in the
 /// transaction that ends the membership; read only through an active membership.

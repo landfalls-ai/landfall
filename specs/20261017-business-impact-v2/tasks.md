@@ -36,7 +36,9 @@ Legend: `[x]` done, `[ ]` not done. One PR per slice.
 
 ## Slice 6: subscriptions (Story 6)
 
-- [ ] T050 Blocked on the operator's answer: does an admin-approved rule count as human approval to send?
+- [x] T050 Operator answered 2026-10-17: "Send automatically". Constitution v2.3.3 records the second named rule, `business-impact-update`, beside `catch-up-brief`; `libs/comms` accepts exactly `SYSTEM_SEND_RULES`, never on a paging or work-tracker channel
+- [x] T051 Subscriptions (migration `0082_business_process_subscriptions`, FORCE RLS): admin `POST`/`DELETE .../processes/:id/subscriptions`, channel validated (no whitespace, 1 to 200 characters, never human-only), "Send updates" on the Business tab, Edge allow-list rows
+- [x] T052 Automatic updates: after a member report or an SLO burn, each established, observed process with subscribers gets ONE fixed-template message per state (level, or working again) per channel (`libs/architecture-map/src/business-updates.ts`), drafted at most once (`draftOnce`), approved under the rule, and sent through the comms gate; at-risk and unconfirmed entries never send
 
 ## Accuracy follow-ups (delivered with slice 6 still blocked)
 

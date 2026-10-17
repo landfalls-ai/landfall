@@ -46,6 +46,8 @@ export function BusinessProcessesSection({ slug, isAdmin }: { slug: string; isAd
         importAnswers: bp.importAnswers,
         bindSlo: bp.bindSlo,
         unbindSlo: bp.unbindSlo,
+        subscribe: bp.subscribe,
+        unsubscribe: bp.unsubscribe,
       }}
       />
     </>
