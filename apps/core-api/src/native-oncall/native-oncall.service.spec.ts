@@ -169,3 +169,64 @@ describe('source', () => {
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'oncall.source.changed', metadata: { from: 'derived', to: 'landfall', defaultPolicyId: POL } }));
   });
 });
+
+describe('timeline', () => {
+  const row = (over: Record<string, unknown>) => ({
+    precedence: 1,
+    endsAtLocal: null,
+    shiftKind: 'weekly',
+    shiftHours: null,
+    handoffTime: '00:00',
+    restrictions: [],
+    ...over,
+  });
+  const scheduleRow = {
+    id: SCHED,
+    name: 'Primary',
+    timeZone: 'UTC',
+    archivedAt: null,
+    layers: [
+      row({ id: 'L-week', name: 'Weekly', precedence: 1, startsAtLocal: '2026-03-02T00:00', memberUserIds: [ME] }),
+      row({ id: 'L-day', name: 'Daily', precedence: 2, shiftKind: 'daily', startsAtLocal: '2026-03-02T00:00', memberUserIds: [OTHER, ME] }),
+    ],
+    overrides: [{ id: 'O9', userId: ME, startsAt: new Date('2026-03-03T10:00:00Z'), endsAt: new Date('2026-03-03T12:00:00Z'), createdAt: new Date('2026-03-01T00:00:00Z') }],
+  };
+  const NOW = new Date('2026-03-04T15:00:00Z'); // a Wednesday
+
+  it('defaults to the current week in the schedule zone and returns final, each layer, and overrides', async () => {
+    const { svc, tx } = make();
+    tx.onCallSchedule.findMany.mockResolvedValue([scheduleRow]);
+    const view = await svc.timeline(TENANT, SCHED, undefined, undefined, NOW);
+    expect(view.timeZone).toBe('UTC');
+    expect(view.from).toBe('2026-03-02T00:00:00.000Z');
+    expect(view.to).toBe('2026-03-09T00:00:00.000Z');
+    // layers come highest precedence first, and each runs alone (no override in them)
+    expect(view.layers.map((l) => l.name)).toEqual(['Daily', 'Weekly']);
+    expect(view.layers[0].segments).toHaveLength(7);
+    expect(view.layers[0].segments[0]).toMatchObject({ displayName: 'Other', source: 'layer' });
+    expect(view.layers[0].segments[1]).toMatchObject({ displayName: 'Me' });
+    expect(view.layers[1].segments).toEqual([expect.objectContaining({ displayName: 'Me', start: view.from, end: view.to })]);
+    // the override is a row, and wins in the final answer
+    expect(view.overrides).toEqual([{ start: '2026-03-03T10:00:00.000Z', end: '2026-03-03T12:00:00.000Z', userId: ME, displayName: 'Me', source: 'override' }]);
+    expect(view.final.some((s) => s.source === 'override' && s.start === '2026-03-03T10:00:00.000Z')).toBe(true);
+    expect(view.final.every((s) => s.source !== 'gap')).toBe(true);
+  });
+
+  it('shows a gap in final but omits gaps from a layer', async () => {
+    const { svc, tx } = make();
+    tx.onCallSchedule.findMany.mockResolvedValue([{ ...scheduleRow, layers: [row({ id: 'L-x', name: 'Empty', startsAtLocal: '2026-03-02T00:00', memberUserIds: [] })], overrides: [] }]);
+    const view = await svc.timeline(TENANT, SCHED, undefined, undefined, NOW);
+    expect(view.final).toEqual([expect.objectContaining({ source: 'gap', userId: null, displayName: null })]);
+    expect(view.layers[0].segments).toEqual([]);
+  });
+
+  it('refuses a window over 31 days or backwards, and another organization schedule is a 404', async () => {
+    const { svc, tx } = make();
+    tx.onCallSchedule.findMany.mockResolvedValue([scheduleRow]);
+    await expect(svc.timeline(TENANT, SCHED, '2026-03-01T00:00:00Z', '2026-04-05T00:00:00Z', NOW)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.timeline(TENANT, SCHED, '2026-03-05T00:00:00Z', '2026-03-01T00:00:00Z', NOW)).rejects.toBeInstanceOf(BadRequestException);
+    tx.onCallSchedule.findMany.mockResolvedValue([]);
+    await expect(svc.timeline(TENANT, SCHED, undefined, undefined, NOW)).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.onCallSchedule.findMany.mock.calls.at(-1)?.[0].where).toMatchObject({ tenantId: TENANT });
+  });
+});

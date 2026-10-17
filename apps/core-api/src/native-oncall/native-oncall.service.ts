@@ -10,12 +10,14 @@
 // Times: layers are stored in the schedule's local wall time; overrides as
 // instants (review #8). Views never carry a raw id where a person is shown;
 // every person comes with a display name.
+import { DateTime } from 'luxon';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditService } from '@landfall/observability';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import {
   MAX_SHIFT_WINDOW_DAYS,
   shiftsMerged,
+  shiftsUnmerged,
   whoIsOnCall,
   type NativePolicyStep,
   type Segment,
@@ -95,6 +97,29 @@ export interface ShiftsView {
   timeZone: string;
   segments: Array<{ start: string; end: string; userId: string | null; displayName: string | null; source: Segment['source'] }>;
 }
+
+export interface TimelineSeg {
+  start: string;
+  end: string;
+  userId: string | null;
+  displayName: string | null;
+  source: Segment['source'];
+}
+
+export interface TimelineView {
+  timeZone: string;
+  from: string;
+  to: string;
+  /** What actually rings: layers and overrides merged, gaps included. */
+  final: TimelineSeg[];
+  /** Each layer on its own, in precedence order (highest first), gaps omitted. */
+  layers: Array<{ id: string; name: string; segments: TimelineSeg[] }>;
+  /** The override rows that touch the window. */
+  overrides: TimelineSeg[];
+}
+
+/** The longest window the timeline serves. */
+export const MAX_TIMELINE_DAYS = 31;
 
 export interface PolicyView {
   id: string;
@@ -307,6 +332,54 @@ export class NativeOnCallService {
         source: s.source,
       })),
     };
+  }
+
+  /**
+   * The schedule drawn as a calendar: the final answer, each layer's own
+   * rotation and the overrides, for [from, to), at most 31 days. The default is
+   * the current week (Monday start) in the schedule's zone. A layer row is the
+   * engine run on that layer alone, without overrides, unmerged so each shift
+   * boundary shows; its gaps are left out (the final row shows them).
+   */
+  async timeline(tenantId: string, scheduleId: string, fromIso?: string, toIso?: string, now = new Date()): Promise<TimelineView> {
+    const explicit = fromIso ? new Date(fromIso) : undefined;
+    const peek = explicit ?? now;
+    // The zone is not known before the load, so the default window is computed
+    // from a first read of the schedule over a one-instant window.
+    let schedule = (await loadSchedules(this.prisma, tenantId, [scheduleId], peek, new Date(peek.getTime() + 1))).get(scheduleId);
+    if (!schedule) throw new NotFoundException('schedule not found');
+    const zone = schedule.timeZone;
+    const weekStart = DateTime.fromJSDate(now, { zone }).startOf('week');
+    const from = explicit ?? weekStart.toJSDate();
+    const to = toIso ? new Date(toIso) : explicit ? new Date(from.getTime() + 7 * DAY_MS) : weekStart.plus({ weeks: 1 }).toJSDate();
+    if (!(to.getTime() > from.getTime())) throw new BadRequestException('to must be after from');
+    if (to.getTime() - from.getTime() > MAX_TIMELINE_DAYS * DAY_MS) {
+      throw new BadRequestException(`the window is longer than ${MAX_TIMELINE_DAYS} days`);
+    }
+    schedule = (await loadSchedules(this.prisma, tenantId, [scheduleId], from, to)).get(scheduleId);
+    if (!schedule) throw new NotFoundException('schedule not found');
+    const members = await activeMembers(this.prisma, tenantId);
+    const opts = { isActive: (u: string) => members.has(u) };
+    const fromS = from.toISOString();
+    const toS = to.toISOString();
+    const extra = await namesOf(this.prisma, schedule.engine.overrides.map((o) => o.userId).filter((u) => !members.has(u)));
+    const nameOf = (u: string | null): string | null => (u ? (members.get(u)?.displayName ?? extra.get(u) ?? null) : null);
+    const seg = (s: Segment): TimelineSeg => ({ start: s.start, end: s.end, userId: s.userId, displayName: nameOf(s.userId), source: s.source });
+
+    const final = shiftsMerged(schedule.engine, fromS, toS, opts).map(seg);
+    const layers = [...schedule.engine.layers]
+      .sort((a, b) => b.precedence - a.precedence)
+      .map((layer) => ({
+        id: layer.id,
+        name: layer.name ?? 'Layer',
+        segments: shiftsUnmerged({ timeZone: schedule!.engine.timeZone, layers: [layer], overrides: [] }, fromS, toS, opts)
+          .filter((s) => s.source !== 'gap')
+          .map(seg),
+      }));
+    const overrides = [...schedule.engine.overrides]
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+      .map((o) => ({ start: o.startsAt, end: o.endsAt, userId: o.userId, displayName: nameOf(o.userId), source: 'override' as const }));
+    return { timeZone: zone, from: fromS, to: toS, final, layers, overrides };
   }
 
   // ---- overrides ----

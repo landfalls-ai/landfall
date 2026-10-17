@@ -6,6 +6,7 @@ import {
   NativeOverrideCreateSchema,
   NativePolicyCreateSchema,
   NativeScheduleCreateSchema,
+  NativeTimelineQuerySchema,
   isSupportedTimeZone,
 } from '../src';
 
@@ -60,5 +61,11 @@ describe('native on-call request bodies', () => {
   it('takes a source of derived or landfall', () => {
     expect(NativeOnCallSourcePutSchema.safeParse({ source: 'landfall', defaultPolicyId: U1 }).success).toBe(true);
     expect(NativeOnCallSourcePutSchema.safeParse({ source: 'pagerduty' }).success).toBe(false);
+  });
+
+  it('takes an optional from and to for the timeline, as instants', () => {
+    expect(NativeTimelineQuerySchema.safeParse({}).success).toBe(true);
+    expect(NativeTimelineQuerySchema.safeParse({ from: '2026-03-02T00:00:00Z', to: '2026-03-09T00:00:00Z' }).success).toBe(true);
+    expect(NativeTimelineQuerySchema.safeParse({ from: 'yesterday' }).success).toBe(false);
   });
 });
