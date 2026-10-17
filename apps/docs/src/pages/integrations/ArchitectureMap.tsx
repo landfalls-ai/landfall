@@ -199,6 +199,24 @@ export function ArchitectureMapDoc(): React.ReactElement {
             </li>
           </ul>
         </div>
+        <h3 id="business-impact-levels">How bad, and for how long</h3>
+        <p>
+          When you report a process, choose how badly it is affected: <strong>Degraded</strong>,{' '}
+          <strong>Partial outage</strong> or <strong>Full outage</strong>. If several people report
+          the same process, the room shows the worst level anyone reported. When it works again,
+          press <strong>Working again</strong>. Use <strong>Withdraw my report</strong> only when
+          the report was a mistake, because withdrawing erases the report, while Working again
+          keeps a record that the process was hurt.
+        </p>
+        <p>
+          The room times each reported process from the first report. If the process has a
+          recovery target, it also shows when that target falls, for example{' '}
+          <em>since 10:02 UTC, recovery target 10:32 UTC</em>, and says so plainly once the target
+          has passed. The impact ends when everyone who reported the process says it works again.
+          The manager brief shows the same start and target as clock times, and once the impact has
+          ended it says whether the target was met. A process that works again is listed in the
+          forwarded paragraph as working again, not as affected.
+        </p>
 
         <h2 id="result">What it looks like</h2>
         <p>

@@ -221,6 +221,14 @@ export interface AffectedProcess {
   path: string[];
   /** Present (non-empty) only when `label` is `observed`. */
   evidence: BusinessImpactEvidence[];
+  /** specs/20261017-business-impact-v2: the worst level the standing reports state (`null`: affected,
+   * level not stated, or `at-risk`). `restored` once every standing report says the process works again. */
+  level?: 'degraded' | 'partial' | 'full' | 'restored' | null;
+  /** When the reported impact started and, once restored, ended. Absent without timed reports. */
+  impactWindow?: { startedAt: string; endedAt: string | null } | null;
+  /** The recovery-time target as a clock: `targetAt` = start + RTO. `running` while open and within target
+   * (or when no current time was supplied), `met`/`breached` once judged. Absent without both an RTO and a window. */
+  recovery?: { targetAt: string; state: 'running' | 'met' | 'breached' } | null;
 }
 
 export interface BusinessImpact {

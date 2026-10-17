@@ -18,6 +18,8 @@ import {
   normalizeElementKey,
   normalizeProcessProfile,
   projectImpactReports,
+  projectImpactWindows,
+  type ImpactLevel,
   type ArchitectureElement,
   type ArchitectureMapStore,
   type BusinessImpact,
@@ -42,12 +44,15 @@ export interface IncidentBusinessImpact {
   impact: BusinessImpact;
   /** Processes the signed-in member has reported as affected, so the widget can offer Withdraw. */
   myReports: string[];
+  /** The level of each of the member's own reports (`null`: no level stated). specs/20261017-business-impact-v2. */
+  myLevels: Record<string, ImpactLevel | null>;
 }
 
 interface TimelineRow {
   type: string;
   payload?: Record<string, unknown> | null;
   seq?: number;
+  occurredAt?: string | Date | null;
 }
 
 const redact = (s: string): string => redactText(s).value;
@@ -69,7 +74,7 @@ export class BusinessImpactService {
   // ── the computation ──────────────────────────────────────────────────────
 
   /** Pure given the timeline: used by the manager brief (which already read the timeline) and the widget route. */
-  async computeFromTimeline(tenantId: string, events: readonly TimelineRow[]): Promise<BusinessImpact> {
+  async computeFromTimeline(tenantId: string, events: readonly TimelineRow[], opts: { asOf?: string } = {}): Promise<BusinessImpact> {
     const [elements, relationships, profiles] = await Promise.all([
       this.store.listActiveElements(tenantId, { includeProcesses: true }),
       this.store.listActiveRelationships(tenantId, { includeProcesses: true }),
@@ -91,7 +96,11 @@ export class BusinessImpactService {
       relationships,
       affectedElementIds: [...affected],
       // Evidence is shown by the reporter's name, so that is what the traversal is handed as `reportedBy`.
-      reports: projectImpactReports(events).map((r) => ({ processId: r.processId, reportedBy: r.reportedByName })),
+      reports: projectImpactReports(events).map((r) => ({ processId: r.processId, reportedBy: r.reportedByName, ...(r.level ? { level: r.level } : {}) })),
+      // specs/20261017-business-impact-v2: when each process's reported impact started and ended. The manager
+      // brief passes no `asOf`, so its output stays a pure function of the timeline; the room passes now.
+      windows: projectImpactWindows(events),
+      ...(opts.asOf ? { asOf: opts.asOf } : {}),
       // v1: no claim carries a typed process entity yet, so claim evidence is not wired (research.md R4).
       claims: [],
       profiles,
@@ -101,16 +110,19 @@ export class BusinessImpactService {
   async forIncident(slug: string, incidentId: string, memberId: string): Promise<IncidentBusinessImpact> {
     const tenantId = await requireTenantId(this.prisma, slug);
     const events = await this.incidents.getTimeline(slug, incidentId);
-    const impact = await this.computeFromTimeline(tenantId, events as unknown as TimelineRow[]);
-    const myReports = projectImpactReports(events as unknown as TimelineRow[])
-      .filter((r) => r.reportedBy === memberId)
-      .map((r) => r.processId);
-    return { impact, myReports };
+    const impact = await this.computeFromTimeline(tenantId, events as unknown as TimelineRow[], { asOf: new Date().toISOString() });
+    const mine = projectImpactReports(events as unknown as TimelineRow[]).filter((r) => r.reportedBy === memberId);
+    return { impact, myReports: mine.map((r) => r.processId), myLevels: Object.fromEntries(mine.map((r) => [r.processId, r.level])) };
   }
 
   // ── a member reports (or withdraws) impact ───────────────────────────────
 
-  async reportImpact(slug: string, incidentId: string, input: { processId: string; withdrawn?: boolean }, member: { id: string; displayName: string }): Promise<void> {
+  async reportImpact(
+    slug: string,
+    incidentId: string,
+    input: { processId: string; withdrawn?: boolean; level?: ImpactLevel },
+    member: { id: string; displayName: string },
+  ): Promise<void> {
     if (!isUuid(input.processId)) throw new NotFoundException('process not found');
     const tenantId = await requireTenantId(this.prisma, slug);
     const process = await this.store.getElement(tenantId, input.processId);
@@ -118,9 +130,10 @@ export class BusinessImpactService {
 
     for (let attempt = 0; attempt < 6; attempt++) {
       const timeline = await this.incidents.getTimeline(slug, incidentId);
-      const mine = projectImpactReports(timeline as unknown as TimelineRow[]).some((r) => r.processId === process.id && r.reportedBy === member.id);
-      // At most once per state: reporting twice or withdrawing nothing is a no-op, not a second event.
-      if (input.withdrawn ? !mine : mine) return;
+      const mine = projectImpactReports(timeline as unknown as TimelineRow[]).find((r) => r.processId === process.id && r.reportedBy === member.id);
+      // At most once per state: the same report twice, or withdrawing nothing, is a no-op, not a second event.
+      // A report at a different level is a new state (specs/20261017-business-impact-v2).
+      if (input.withdrawn ? !mine : mine && mine.level === (input.level ?? null)) return;
       const expectedSeq = timeline.length ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(
@@ -129,7 +142,13 @@ export class BusinessImpactService {
           {
             type: PROCESS_IMPACT_REPORTED,
             expectedSeq,
-            payload: { processId: process.id, processTitle: process.title, reportedBy: member.id, reportedByName: member.displayName, ...(input.withdrawn ? { withdrawn: true } : {}) },
+            payload: {
+              processId: process.id,
+              processTitle: process.title,
+              reportedBy: member.id,
+              reportedByName: member.displayName,
+              ...(input.withdrawn ? { withdrawn: true } : input.level ? { level: input.level } : {}),
+            },
           },
           'business-impact',
         );

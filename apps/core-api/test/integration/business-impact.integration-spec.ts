@@ -182,6 +182,38 @@ describe('Business-process impact (flag on)', () => {
     expect((after.body.impact.entries as Array<{ title: string; label: string }>).find((e) => e.title === 'Checkout')!.label).toBe('at-risk');
   });
 
+  it('v2: a level, the impact window from the real event time, the recovery clock, then working again closes the window', async () => {
+    const before = Date.now();
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial' }).expect(204);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(adminToken)).send({ processId: checkoutId, level: 'full' }).expect(204);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'bogus' }).expect(400);
+
+    type Entry = { title: string; level?: string | null; impactWindow?: { startedAt: string; endedAt: string | null }; recovery?: { targetAt: string; state: string } };
+    const open = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    const c = (open.body.impact.entries as Entry[]).find((e) => e.title === 'Checkout')!;
+    expect(c.level).toBe('full'); // the worst standing report wins
+    expect(open.body.myLevels).toEqual({ [checkoutId]: 'partial' });
+    const started = Date.parse(c.impactWindow!.startedAt);
+    expect(started).toBeGreaterThanOrEqual(before - 5_000);
+    expect(c.impactWindow!.endedAt).toBeNull();
+    expect(Date.parse(c.recovery!.targetAt) - started).toBe(30 * 60_000); // the profile's 30-minute RTO
+    expect(c.recovery!.state).toBe('running');
+
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'restored' }).expect(204);
+    const stillOpen = (await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200)).body.impact.entries as Entry[];
+    expect(stillOpen.find((e) => e.title === 'Checkout')!.impactWindow!.endedAt).toBeNull(); // the admin still reports it down
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(adminToken)).send({ processId: checkoutId, level: 'restored' }).expect(204);
+    const closed = (await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200)).body.impact.entries as Entry[];
+    const done = closed.find((e) => e.title === 'Checkout')!;
+    expect(done.level).toBe('restored');
+    expect(done.impactWindow!.endedAt).not.toBeNull();
+    expect(done.recovery!.state).toBe('met');
+
+    // Clean up for the tests that follow: both reports withdrawn, back to at-risk.
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, withdrawn: true }).expect(204);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(adminToken)).send({ processId: checkoutId, withdrawn: true }).expect(204);
+  });
+
   it('US3: a client cannot post the report event itself (the reporter is the server\'s word)', async () => {
     const res = await request(server)
       .post(`${incidentBase()}/events`)

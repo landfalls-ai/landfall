@@ -5,7 +5,7 @@ const ev = (payload: Record<string, unknown>, type = PROCESS_IMPACT_REPORTED) =>
 describe('projectImpactReports', () => {
   it('returns a standing report with the reporter name', () => {
     expect(projectImpactReports([ev({ processId: 'p1', reportedBy: 'u1', reportedByName: 'Dana Levi' })])).toEqual([
-      { processId: 'p1', reportedBy: 'u1', reportedByName: 'Dana Levi' },
+      { processId: 'p1', reportedBy: 'u1', reportedByName: 'Dana Levi', level: null },
     ]);
   });
 

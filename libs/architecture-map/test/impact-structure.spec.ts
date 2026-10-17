@@ -11,8 +11,10 @@ describe('structure', () => {
   it('impact.ts imports only its own types: no model, clock, I/O or randomness', () => {
     const src = read('src/impact.ts');
     const imports = [...src.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);
-    expect(imports).toEqual(['./types']);
-    expect(src).not.toMatch(/Date\.now|new Date\(|Math\.random|process\.env|fetch\(|await /);
+    // impact-reports is pure too (next test). `new Date(ms)` only formats a given time; reading the clock
+    // (`Date.now`, a bare `new Date()`) stays forbidden: the current time arrives only as the `asOf` input.
+    expect(imports.sort()).toEqual(['./impact-reports', './types']);
+    expect(src).not.toMatch(/Date\.now|new Date\(\)|Math\.random|process\.env|fetch\(|await /);
   });
 
   it('impact-reports.ts and business-extraction.ts do no I/O either', () => {

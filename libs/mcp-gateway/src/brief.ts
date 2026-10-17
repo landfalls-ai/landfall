@@ -269,6 +269,7 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
       resolution: input.resolution ?? null,
       elapsed,
       businessAreas: input.businessImpact ? establishedBusinessAreas(input.businessImpact) : [],
+      businessRestored: input.businessImpact ? establishedRestoredAreas(input.businessImpact) : [],
     }),
     confidenceNote: confidenceNote(input.confidence.gateEnabled),
     ...(input.resolution
@@ -506,6 +507,7 @@ function buildStakeholderUpdate(i: {
   resolution: { at: string; how: string } | null;
   elapsed: string;
   businessAreas: readonly string[];
+  businessRestored?: readonly string[];
 }): string {
   const severity = i.severity ? `currently rated ${i.severity}` : 'currently being assessed';
   const at = clockUtc(i.startedAt);
@@ -515,9 +517,9 @@ function buildStakeholderUpdate(i: {
       ? `We are investigating an issue reported at ${at}, ${severity}.`
       : `We are aware of an issue affecting ${trimTerminal(i.impact.value)}. It began at ${at} and is ${severity}.`;
   // Only business areas that are established AND observed are ever named here.
-  const opening = i.businessAreas.length
-    ? `${openingSentence} Business areas affected: ${joinList(i.businessAreas)}.`
-    : openingSentence;
+  const affected = i.businessAreas.length ? ` Business areas affected: ${joinList(i.businessAreas)}.` : '';
+  const restored = i.businessRestored?.length ? ` Working again: ${joinList(i.businessRestored)}.` : '';
+  const opening = `${openingSentence}${affected}${restored}`;
 
   if (i.lifecycle !== 'ongoing') {
     const how = i.resolution?.how ? ` ${trimTerminal(i.resolution.how)}.` : '';
@@ -601,8 +603,22 @@ export const BUSINESS_NOTE_NOT_KNOWN = 'Business impact has not been mapped for 
  * and the label check is repeated here so this stays safe if that ever changes.
  */
 function establishedBusinessAreas(b: BusinessImpactInput): string[] {
-  return b.entries.filter((e) => e.label === 'observed' && e.established).map((e) => oneLine(e.title));
+  return b.entries
+    .filter((e) => e.label === 'observed' && e.established && e.level !== 'restored')
+    .map((e) => (e.level ? `${oneLine(e.title)} (${LEVEL_WORDS[e.level]})` : oneLine(e.title)));
 }
+
+/** Established, observed processes every reporter now says work again (specs/20261017-business-impact-v2). */
+function establishedRestoredAreas(b: BusinessImpactInput): string[] {
+  return b.entries.filter((e) => e.label === 'observed' && e.established && e.level === 'restored').map((e) => oneLine(e.title));
+}
+
+const LEVEL_WORDS: Record<'degraded' | 'partial' | 'full' | 'restored', string> = {
+  degraded: 'degraded',
+  partial: 'partial outage',
+  full: 'full outage',
+  restored: 'restored',
+};
 
 function evidenceText(e: BusinessImpactInput['entries'][number]['evidence'][number]): string {
   return e.kind === 'member-report' ? `reported by ${oneLine(e.by)}` : 'noted in a finding recorded in the room';
@@ -621,6 +637,11 @@ function buildBusinessImpactView(b: BusinessImpactInput): BusinessImpactView {
       ...(typeof e.tier === 'number' ? { tier: e.tier } : {}),
       ...(typeof e.rtoMinutes === 'number' ? { rtoMinutes: e.rtoMinutes } : {}),
       ...(e.owner ? { owner: oneLine(e.owner) } : {}),
+      ...(e.level ? { level: LEVEL_WORDS[e.level] } : {}),
+      ...(e.impactWindow ? { impactStartedAt: e.impactWindow.startedAt } : {}),
+      ...(e.impactWindow?.endedAt ? { impactEndedAt: e.impactWindow.endedAt } : {}),
+      ...(e.recovery ? { recoveryTargetAt: e.recovery.targetAt } : {}),
+      ...(e.recovery && e.recovery.state !== 'running' ? { recoveryOutcome: e.recovery.state } : {}),
     })),
     ...(b.truncated ? { truncated: { omitted: b.omittedCount } } : {}),
     note,
