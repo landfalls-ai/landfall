@@ -338,6 +338,9 @@ model Organization {
   oncallLayers              OnCallLayer[]
   oncallOverrides           OnCallOverride[]
   oncallEscalationPolicies  OnCallEscalationPolicy[]
+  oncallRoutingRules        OnCallRoutingRule[]
+  oncallAutoPageApprovals   OnCallAutoPageApproval[]
+  oncallRoutingDecisions    OnCallRoutingDecision[]
 
   @@map("organizations")
 }
@@ -897,6 +900,7 @@ model Incident {
 
   @@unique([tenantId, number])
   @@index([tenantId])
+  @@index([tenantId, createdAt], map: "incidents_tenant_created_idx")
   @@map("incidents")
 }
 
@@ -2069,6 +2073,74 @@ model OnCallEscalationPolicy {
 
   @@index([tenantId])
   @@map("oncall_escalation_policies")
+}
+
+/// specs/20261017-oncall-routing-autopage (migration 0082): one routing rule, in order. The catch-all
+/// (at most one, a partial unique index in SQL) is always last; `(tenant_id, position)` is unique and
+/// deferred in SQL so a reorder can rewrite every position in one transaction.
+model OnCallRoutingRule {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  position     Int
+  name         String
+  enabled      Boolean  @default(true)
+  isCatchAll   Boolean  @default(false) @map("is_catch_all")
+  /// `{sources?, severities?, categories?, entityIds?, states?, tags?: [{key, value}]}`.
+  conditions   Json     @default("{}")
+  /// `{policy: {provider: 'native' | 'pagerduty', id}, urgency: 'high' | 'low' | 'dynamic'}`.
+  action       Json
+  /// `{zone, windows: [{days, from, to}], outside: 'hold' | 'skip'}` or null.
+  supportHours Json?    @map("support_hours")
+  createdBy    String   @map("created_by") @db.Uuid
+  updatedBy    String   @map("updated_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("oncall_routing_rules")
+}
+
+/// Append-only (migration 0082): a grant or a revoke of automatic paging, versioned to the rules and
+/// every routed policy's fingerprint. Valid when the latest row is `granted` with the current version.
+model OnCallAutoPageApproval {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  status       String
+  rulesVersion String   @map("rules_version")
+  decidedBy    String   @map("decided_by") @db.Uuid
+  decidedAt    DateTime @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, decidedAt], map: "oncall_autopage_approvals_tenant_decided_idx")
+  @@map("oncall_autopage_approvals")
+}
+
+/// One routing decision per incident, for every outcome (migration 0082, review 6). The unique
+/// `(tenant_id, incident_id)` is the claim; `paged_at` is what the per-org cap counts.
+model OnCallRoutingDecision {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  incidentId   String    @map("incident_id") @db.Uuid
+  outcome      String
+  ruleId       String?   @map("rule_id") @db.Uuid
+  rulesVersion String?   @map("rules_version")
+  policyRef    String?   @map("policy_ref")
+  providerId   String?   @map("provider_id")
+  urgency      String?
+  releaseAt    DateTime? @map("release_at") @db.Timestamptz(6)
+  pagedAt      DateTime? @map("paged_at") @db.Timestamptz(6)
+  reason       String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, incidentId], map: "oncall_routing_decisions_tenant_incident_key")
+  @@index([tenantId, pagedAt], map: "oncall_routing_decisions_tenant_paged_idx")
+  @@map("oncall_routing_decisions")
 }
 
 // ---------------------------------------------------------------------------
