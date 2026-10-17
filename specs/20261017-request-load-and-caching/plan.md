@@ -1,6 +1,6 @@
 # Plan: fewer requests, fewer 429s
 
-Status: Phase 1 implemented (PR below); Phases 2-5 proposed. Date: 2026-10-17.
+Status: Phase 1 and Phase 4 implemented and live; Phases 2, 3 and 5 proposed. Date: 2026-10-17.
 
 ## Problem
 
@@ -110,6 +110,24 @@ Each phase ships on its own and is reversible. Phases 1-2 are client-only.
   confirm `fetchJson` sends no `cache: 'no-store'`.
 
 ### Phase 4: edge rate limit keyed by identity (deploy/aws)
+
+> **Implemented and applied to production 2026-10-17.** Three zones in the Caddyfile instead of the
+> one per-IP zone: `anonymous_ip` (no `Authorization` header, per IP, 60 / 10 s, as before),
+> `per_session` (per bearer token, 120 / 10 s) and `ip_backstop` (per IP, 600 / 10 s, so forged
+> tokens cannot mint unlimited buckets). The per-zone `match` is required: caddy-ratelimit does not
+> skip an empty key, so a header zone without a matcher would put every anonymous request in one
+> shared bucket. A `handle_errors` route puts CORS headers (our own origins only, never a
+> wildcard) and `Access-Control-Expose-Headers: Retry-After` on the 429, so a browser reports a
+> rate limit instead of "Failed to fetch". The per-session key is the whole Authorization header,
+> so no JWT parsing is needed; it also means a client that refreshes its token starts a fresh bucket.
+>
+> Verified live from one address: 200 anonymous requests in parallel gave 60 x 401 and 140 x 429; a
+> signed-in request passed while the anonymous bucket was exhausted; one token got 120 then 429 while
+> a second token was unaffected; the 429 carried `retry-after` and, for an allowed origin only,
+> the CORS headers. Applied with a targeted plan of the one SSM parameter, validated with the
+> production caddy image, then a restart of the caddy container only (backup
+> `/opt/landfall/Caddyfile.bak-20261017T094117Z`). Rollback: copy that backup over `Caddyfile` and
+> `docker compose restart caddy`, then revert the template.
 
 - Keep the per-IP zone as a coarse flood guard but raise it (for example 240 per 10 s), and add a
   second zone keyed per caller. Whether Caddy can key on the JWT `sub` needs a spike: the
