@@ -1,4 +1,20 @@
 <!--
+SYNC IMPACT REPORT (v2.3.3, 2026-10-17)
+Version change: 2.3.2 to 2.3.3
+Bump rationale: PATCH. Records an accepted deviation; no principle added, removed or redefined.
+Raised by specs/20261017-oncall-routing-autopage (operator direction 2026-10-17: "add routing rules
+and auto-paging"; senior design review finding 15).
+
+1. Platform Constraints gains "ACCEPTED DEVIATION from Principle V: a routed first page goes to a
+   person without a per-message human approval". One named rule, `routing-auto-page`, kind `page`
+   only, Slack DM or email only, under a versioned admin opt-in that also covers the routed chain's
+   later steps, with the `AUTO_PAGE_ENABLED` off switch. It reconciles v2.3.1's "paging channel"
+   as a write to a paging provider, not a page to a person.
+
+Templates checked: plan-template.md, spec-template.md, tasks-template.md: no change needed.
+-->
+
+<!--
 SYNC IMPACT REPORT (v2.3.2, 2026-10-17)
 Version change: 2.3.1 to 2.3.2
 Bump rationale: PATCH. Records a standing clarification of Principle V; nothing redefined.
@@ -573,6 +589,22 @@ specs, authoritative contracts, and continuous evals.
   by the human who asked for it, and never approved by a rule or a standing approval. Each such
   provider is a human-only channel in `libs/comms` (`isHumanOnlyChannel`). This covers creating a
   record in a team's own tool; it never covers changing infrastructure.
+- **ACCEPTED DEVIATION from Principle V: a routed first page goes to a person without a
+  per-message human approval** (v2.3.3, `specs/20261017-oncall-routing-autopage/`, operator
+  direction 2026-10-17). When an organization's own routing rules send a newly opened incident to
+  an escalation policy at high urgency, Landfall pages that policy's first non-empty step by
+  itself. The page passes through the one comms gate: the approval is appended as an honest system
+  event carrying `rule: 'routing-auto-page'`, and `canSend` accepts that rule only for message
+  kind `page`, sent to a person by Slack DM or email. Human-only channels (PagerDuty, Opsgenie,
+  Jira) stay refused; nothing is ever written to a paging provider or a work tracker automatically.
+  The authority is an admin's versioned opt-in: it covers exactly the ordered rules and the
+  fingerprint of every policy they route to, any change withdraws it, and it also covers the routed
+  chain's later steps, which the escalation timer then pages without a click. Real delivery still
+  requires the organization's own real-egress opt-in. Practice, demo and self-monitoring incidents
+  never page automatically, and `AUTO_PAGE_ENABLED=false` stops every automatic page, held release
+  and routed-chain escalation without a deploy. This reconciles v2.3.1: "paging channel" there means
+  a write to a paging provider, not a page to a person. A plan MUST NOT cite this entry for any
+  other message kind or add a rule name without its own entry here.
 - **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
   authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
   stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
@@ -679,4 +711,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.3.2 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17
+**Version**: 2.3.3 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17
