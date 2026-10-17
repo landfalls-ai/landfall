@@ -393,6 +393,16 @@ export const configSchema = z.object({
   // behind each organization's own real-egress opt-in.
   CATCH_UP_AUTO_SEND: z.string().default('true'),
 
+  // Routing rules and automatic paging (specs/20261017-oncall-routing-autopage,
+  // constitution v2.3.3). An organization's approved routing rules page the
+  // routed policy's first step without a per-message approval. 'false' is the
+  // platform off switch: no automatic page, no held release, and no escalation
+  // of a routed chain, whatever the approvals say. The cap is per organization:
+  // at most AUTO_PAGE_MAX_ROUNDS automatic rounds per AUTO_PAGE_WINDOW_MINUTES.
+  AUTO_PAGE_ENABLED: z.string().default('true'),
+  AUTO_PAGE_MAX_ROUNDS: z.coerce.number().int().min(0).default(10),
+  AUTO_PAGE_WINDOW_MINUTES: z.coerce.number().int().min(1).default(10),
+
   // Comms egress webhook (feature 016). When set (dev/CI), approved comms messages
   // POST to this LOCAL mock endpoint (Slack/Teams/PagerDuty-shaped) instead of the
   // dry-run simulation adapter. NEVER a real provider — real integrations are 018.

@@ -203,3 +203,18 @@ describe('AppConfigService catch-up auto-send (CATCH_UP_AUTO_SEND)', () => {
     expect(makeConfig({ CATCH_UP_AUTO_SEND: 'false' }).catchUpAutoSend).toBe(false);
   });
 });
+
+// specs/20261017-oncall-routing-autopage: the automatic paging off switch and cap.
+describe('AppConfigService automatic paging (AUTO_PAGE_*)', () => {
+  it('is on by default and off for an explicit negative', () => {
+    expect(makeConfig({}).autoPageEnabled).toBe(true);
+    for (const v of ['false', '0', 'off', 'no', ' FALSE ']) expect(makeConfig({ AUTO_PAGE_ENABLED: v }).autoPageEnabled).toBe(false);
+  });
+
+  it('caps 10 rounds per 10 minutes by default, both configurable', () => {
+    expect(makeConfig({}).autoPageMaxRounds).toBe(10);
+    expect(makeConfig({}).autoPageWindowMinutes).toBe(10);
+    expect(makeConfig({ AUTO_PAGE_MAX_ROUNDS: 3, AUTO_PAGE_WINDOW_MINUTES: 5 }).autoPageMaxRounds).toBe(3);
+    expect(makeConfig({ AUTO_PAGE_MAX_ROUNDS: 3, AUTO_PAGE_WINDOW_MINUTES: 5 }).autoPageWindowMinutes).toBe(5);
+  });
+});
