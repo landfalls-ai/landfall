@@ -37,6 +37,12 @@ export class BusinessCatalogController {
     return this.service.listProcesses(slug);
   }
 
+  // specs/20261017-business-impact-v2 slice 5: every process affected or at risk across the open incidents.
+  @Get('business-status')
+  businessStatus(@Param('slug') slug: string) {
+    return this.service.businessStatus(slug);
+  }
+
   // specs/20261017-business-impact-v2 slice 3: how predictions held up across recent closed incidents.
   @Get('process-calibration')
   calibration(@Param('slug') slug: string) {

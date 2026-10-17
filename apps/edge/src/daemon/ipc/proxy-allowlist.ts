@@ -267,6 +267,7 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `${I}/process-impact`, '401', 'businessImpact.ts'),
   row('GET', `/o/${SLUG}/architecture-map/processes`, '401', 'businessProcesses.ts'),
   row('GET', `/o/${SLUG}/architecture-map/process-calibration`, '401', 'businessProcesses.ts'),
+  row('GET', `/o/${SLUG}/architecture-map/business-status`, '401', 'businessProcesses.ts'),
   row('POST', `/o/${SLUG}/architecture-map/processes`, '401', 'businessProcesses.ts'),
   row('PATCH', `/o/${SLUG}/architecture-map/processes/${ID}`, '401', 'businessProcesses.ts'),
   row('POST', `/o/${SLUG}/architecture-map/processes/${ID}/confirm`, '401', 'businessProcesses.ts'),
