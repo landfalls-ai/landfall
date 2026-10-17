@@ -5,48 +5,48 @@
 
 ## Phase 1: Foundation
 
-- [ ] T001 [P] `libs/follow-ups` (new pure lib: project.json, tsconfig and jest following `libs/dual-track`, with the path alias in `tsconfig.base.json`):
+- [x] T001 [P] `libs/follow-ups` (new pure lib: project.json, tsconfig and jest following `libs/dual-track`, with the path alias in `tsconfig.base.json`):
   - `types.ts` and `events.ts` (builders for every `followup.*` type in data-model.md, each human payload carrying `displayName`);
   - `project.ts` `projectFollowUps(events)` with the fold rules, including review finding 15;
   - `candidates.ts` `deriveCandidates(events, improvements)` per review finding 9 (every `remediation.proposed` plus `reduceRemediation`), with exclusion and normalisation.
   - Exhaustive unit tests.
-- [ ] T002 [P] `libs/contracts/src/dto/follow-ups.ts`: zod DTOs for create, update, view, candidate and push result. Add all six `followup.*` types to `SERVER_ONLY_EVENT_TYPES`, and update `libs/contracts/test/human-only-events.spec.ts`. Add the optional `RelatedCandidate.openFollowUps` (max 5) in `room-events.ts`.
-- [ ] T003 Migration `libs/persistence/prisma/migrations/0077_incident_follow_ups/migration.sql`:
+- [x] T002 [P] `libs/contracts/src/dto/follow-ups.ts`: zod DTOs for create, update, view, candidate and push result. Add all six `followup.*` types to `SERVER_ONLY_EVENT_TYPES`, and update `libs/contracts/test/human-only-events.spec.ts`. Add the optional `RelatedCandidate.openFollowUps` (max 5) in `room-events.ts`.
+- [x] T003 Migration `libs/persistence/prisma/migrations/0077_incident_follow_ups/migration.sql`:
   - the table with every data-model column, including `last_seq`;
   - FORCE RLS and a `tenant_isolation` policy;
   - the indexes, including the partial one;
   - grants to `landfall_app` following migration 0070;
   - SECURITY DEFINER `landfall_list_follow_up_sync_tenant_ids()` following 0012/0061.
   - Add the Prisma model, then run `pnpm nx run persistence:db:generate`.
-- [ ] T004 libs/comms:
+- [x] T004 libs/comms:
   - `jira-target.ts`: parse and format `jira:create:<KEY>`, and `isJiraChannel`.
   - `isHumanOnlyChannel`.
   - `canSend` rule branch refuses human-only channels.
   - `JiraCommsAdapter` (template `pagerduty-comms-adapter.ts`): it receives an injected `jiraWriteAccessFor(tenantId)` result containing a client, never a token. It re-checks the project, creates the issue with the label `landfall-fu-<followUpId>`, and returns `output: JSON {key}`.
   - Tests, including that a rule approval and a standing approval are refused for `jira:`.
-- [ ] T005 libs/integrations `jira-adapter.ts`:
+- [x] T005 libs/integrations `jira-adapter.ts`:
   - an `IntegrationAdapter` with capability `ticketing` (add it to the `Capability` union and check exhaustive switches) and `configSchema` per data-model.md (siteUrl with no path or query);
   - `verify` = `GET /myself`, `validateReferences` = `GET /project/{key}`;
   - `docsPath: 'integrations/jira'`;
   - a `JiraClient` (`createIssue` with an Atlassian Document Format description and labels, `searchByLabel`, `getIssueStatus`) taking an injected fetch.
   - Contract tests with an injected fetch.
-- [ ] T006 core-api integrations and comms wiring:
+- [x] T006 core-api integrations and comms wiring:
   - register the Jira adapter;
   - add `'jira'` to `VERIFY_BEFORE_SAVE`;
   - `jiraWriteAccessFor(slug | tenantId)`, mirroring `pagerDutyWriteAccessFor`: `guardedFetch` client, `writeEnabled`, and the platform kill switch `platform_settings` key `jira_push_enabled` (missing means enabled);
   - in `CommsService`: register `JiraCommsAdapter` in `adaptersFor`; add `assertJiraDraftAllowed` in `draft()` (review finding 1); use `isHumanOnlyChannel` in `approve(viaStandingApproval)`, `approveByRule` and `deliveryFor`.
   - Tests for each refusal.
-- [ ] T007 Extract `CommsService.draftOnce(slug, incidentId, {idempotencyKey, channel, body, kind, extra, actor})` from `CatchUpService.draftApproveSend`, including the in-flight grace and the explicit `comms.message.failed{interrupted}` (finding 4). Migrate `CatchUpService` and `OnCallService.sendEscalationPage` to it, keeping their existing tests green.
+- [x] T007 Extract `CommsService.draftOnce(slug, incidentId, {idempotencyKey, channel, body, kind, extra, actor})` from `CatchUpService.draftApproveSend`, including the in-flight grace and the explicit `comms.message.failed{interrupted}` (finding 4). Migrate `CatchUpService` and `OnCallService.sendEscalationPage` to it, keeping their existing tests green.
 
 ## Phase 2: US1, follow-ups (P1)
 
-- [ ] T008 [US1] `apps/core-api/src/follow-ups/follow-ups.service.ts`:
+- [x] T008 [US1] `apps/core-api/src/follow-ups/follow-ups.service.ts`:
   - list (fold, candidates, Jira status block, `pushAllowed`), create, update and dismiss;
   - actor `displayName` resolution (finding 7);
   - owner resolution from org members, with a 400 when not a member;
   - append via `IncidentsService.appendEvent` with an OCC retry loop;
   - a projection upsert guarded by `last_seq` (finding 6), and `rebuildFollowUpProjection`.
-- [ ] T009 [US1] `follow-ups.controller.ts` per contracts/http.md, plus `follow-ups.module.ts`, wired in `app.module.ts`. Unit tests for the service and controller.
+- [x] T009 [US1] `follow-ups.controller.ts` per contracts/http.md, plus `follow-ups.module.ts`, wired in `app.module.ts`. Unit tests for the service and controller.
 - [x] T010 [P] [US1] `libs/org-ui/src/api/followUps.ts` (list, create, update, dismiss, push, `listMembers`) with an Edge proxy allow-list row for each in `apps/edge/src/daemon/ipc/proxy-allowlist.ts`. Run `apps/edge/test/proxy-allowlist.spec.ts`.
 - [x] T011 [US1] `libs/org-ui/src/features/follow-ups/FollowUpsSection.tsx` and hooks, mounted unconditionally in `libs/org-ui/src/pages/PostmortemPage.tsx` near `LearningReviewSection`:
   - the list, with status, owner picker, edit and drop;
@@ -57,7 +57,7 @@
 
 ## Phase 3: US2, Jira push (P2)
 
-- [ ] T013 [US2] `FollowUpsService.pushToJira`, per research R4 and findings 1, 2, 4, 5 and 11:
+- [x] T013 [US2] `FollowUpsService.pushToJira`, per research R4 and findings 1, 2, 4, 5 and 11:
   - refuse when already linked, not allowed, or in a practice room;
   - for attempt > 1, run the label search first;
   - `draftOnce` with key `followup:<id>:jira:<attempt>`, kind `jira-create` and `extra.followUpId`;
@@ -70,7 +70,7 @@
 
 ## Phase 4: US3, status flow-back (P3)
 
-- [ ] T016 [US3] `follow-up-jira-sync.job.ts`:
+- [x] T016 [US3] `follow-up-jira-sync.job.ts`:
   - `@ScheduledJobProvider`, cron `*/10 * * * *`, `ownedBy: 'sweeps'`;
   - tenants via the SECURITY DEFINER function, tolerating it being missing;
   - per tenant, inside `withTenant`, `jiraWriteAccessFor` (read uses the same client) and up to 200 issues;
@@ -85,7 +85,7 @@
 
 ## Phase 6: Integration, docs, polish
 
-- [ ] T018 `apps/core-api/test/integration/follow-ups.integration-spec.ts` with an in-process fake Jira server. It covers:
+- [x] T018 `apps/core-api/test/integration/follow-ups.integration-spec.ts` with an in-process fake Jira server. It covers:
   - create, update and dismiss;
   - another org's 404;
   - the generic comms route refusing `jira:create:OTHER`;
