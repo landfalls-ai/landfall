@@ -295,6 +295,7 @@ export function BusinessImpactRecordView({ section }: { section: NonNullable<Pos
                   {e.recovery === 'met' ? `within ${e.rtoMinutes} min target` : `past ${e.rtoMinutes} min target`}
                 </Badge>
               )}
+              {typeof e.detectedAfterMinutes === 'number' && e.detectedAfterMinutes > 0 && <span className="ds-muted">noticed {e.detectedAfterMinutes} min after it began</span>}
               {!e.mapped && <span className="ds-muted">not linked to the systems this incident touched</span>}
               {e.evidence.length > 0 && (
                 <span className="ds-muted" style={{ flexBasis: '100%' }}>

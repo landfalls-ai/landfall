@@ -128,3 +128,16 @@ describe('a recovery target on another day names the date (v2 slice 3)', () => {
     );
   });
 });
+
+describe('it started earlier (v2)', () => {
+  it('offers the member a way to say the impact began earlier, only on their own active report', () => {
+    const mine = render(data([entry({ label: 'observed', established: true, level: 'partial', evidence: [{ kind: 'member-report', by: 'Dana' }] })], {}, ['p1'], { p1: 'partial' }));
+    expect(mine).toContain('It started earlier:');
+    expect(mine).toContain('15 min ago');
+    expect(mine).toContain('2 hours ago');
+    const notMine = render(data([entry()]));
+    expect(notMine).not.toContain('It started earlier:');
+    const restored = render(data([entry({ label: 'observed', established: true, level: 'restored', evidence: [{ kind: 'member-report', by: 'Dana' }] })], {}, ['p1'], { p1: 'restored' }));
+    expect(restored).not.toContain('It started earlier:');
+  });
+});

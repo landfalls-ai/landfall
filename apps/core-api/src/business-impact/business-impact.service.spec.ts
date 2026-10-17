@@ -182,6 +182,12 @@ describe('computeFromTimeline and forIncident', () => {
     expect(brief.recovery?.state).toBe('running');
   });
 
+  it('the resource the triggering alert named reaches the map too, with no canvas at all (v2)', async () => {
+    const { svc } = build(makeStore({ elements: [db, api, checkout], relationships: [rel(api, db), rel(checkout, api)] }));
+    const impact = await svc.computeFromTimeline('tenant-1', [{ type: 'incident.triggered', seq: 0, payload: { entity: { kind: 'rds', id: 'orders-db' } } }]);
+    expect(impact.entries.map((e) => [e.title, e.label])).toEqual([['Checkout', 'at-risk']]);
+  });
+
   it('is not-known with no processes and none-mapped when nothing reaches them', async () => {
     expect((await build(makeStore({ elements: [db] })).svc.computeFromTimeline('tenant-1', widgetEvents)).state).toBe('not-known');
     expect((await build(makeStore({ elements: [db, checkout] })).svc.computeFromTimeline('tenant-1', widgetEvents)).state).toBe('none-mapped');

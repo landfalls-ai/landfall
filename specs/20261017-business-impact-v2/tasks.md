@@ -37,3 +37,9 @@ Legend: `[x]` done, `[ ]` not done. One PR per slice.
 ## Slice 6: subscriptions (Story 6)
 
 - [ ] T050 Blocked on the operator's answer: does an admin-approved rule count as human approval to send?
+
+## Accuracy follow-ups (delivered with slice 6 still blocked)
+
+- [x] T060 The triggering alert's resource (`incident.triggered` entity) reaches the map like a canvas entity (`libs/architecture-map/src/incident-inputs.ts`). Findings with a typed resource were considered and deferred: reading them needs the admission chokepoint (vetting), which would pull a dependency ring into the business-impact module.
+- [x] T061 Backdated start: optional `startedAt` on a report (not in the future, at most a day before the incident opened, else 400); the window and so the recovery clock move earlier, never later; "It started earlier" control in the room; the record gains "noticed N min after it began" (Datadog's time to detect)
+- [x] T062 The manager brief's Business impact section proven through the connector's real reader (`McpIncidentReader.managerBrief`) against real Postgres: established entry with level and start in the section and in the forwardable paragraph, at-risk entry only as a working theory. The OAuth handshake itself is still not exercised here (the connector spec covers it without the flag).

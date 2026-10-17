@@ -15,6 +15,7 @@ import { ARCHITECTURE_RELEVANCE_PORT, type ArchitectureRelevancePort } from '@la
 import { Prisma, PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import { BusinessImpactService } from '../../src/business-impact/business-impact.service';
+import { McpIncidentReader } from '../../src/mcp-gateway/incident-reader';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { readTokenFromEmail } from './mailhog';
@@ -67,6 +68,9 @@ describe('Business-process impact (flag on)', () => {
     process.env.AWS_SECRET_ACCESS_KEY = localstack.credentials.secretAccessKey;
     process.env.ARTIFACTS_BUCKET = 'landfall-artifacts-test';
     process.env.BUSINESS_IMPACT_ENABLED = 'true';
+    // The manager connector's reader, so the brief's Business impact section is proven through the real reader.
+    process.env.MCP_GATEWAY_ENABLED = 'true';
+    process.env.MCP_TOKEN_SECRET = 'business-impact-spec-MCP-secret-distinct-from-session';
 
     stack = await startStack();
     server = stack.app.getHttpServer();
@@ -93,6 +97,8 @@ describe('Business-process impact (flag on)', () => {
 
   afterAll(async () => {
     delete process.env.BUSINESS_IMPACT_ENABLED;
+    delete process.env.MCP_GATEWAY_ENABLED;
+    delete process.env.MCP_TOKEN_SECRET;
     await stack?.stop();
     await localstack?.stop();
   }, 60_000);
@@ -424,6 +430,46 @@ describe('Business-process impact (flag on)', () => {
 
     const theirs = (await request(server).get(`${map(otherSlug)}/business-status`).set(bearer(otherToken)).expect(200)).body as Status;
     expect(theirs.processes.some((p) => p.title === 'Checkout')).toBe(false);
+  });
+
+  it('v2: a backdated start moves the recovery clock; a future or far-past start is refused; the manager brief carries it all', async () => {
+    const inc3 = (await request(server).post(`/o/${slug}/incidents`).set(bearer(adminToken)).send({ title: 'Payments degraded' }).expect(201)).body.id as string;
+    const base3 = `/o/${slug}/incidents/${inc3}`;
+    const seq3 = async (): Promise<number> => {
+      const tl = (await request(server).get(`${base3}/events`).set(bearer(adminToken)).expect(200)).body as Array<{ seq: number }>;
+      return tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+    };
+    const raw3 = async (type: string, payload: Record<string, unknown>) =>
+      request(server).post(`${base3}/events`).set(bearer(adminToken)).send({ type, expectedSeq: await seq3(), payload }).expect(201);
+    await raw3('agent.widget.requested', { widgetId: 'w3', title: 'orders-db', widgetType: 'chart', resource: 'rds/orders-db' });
+    await raw3('agent.widget.validated', { widgetId: 'w3', type: 'chart', entity: { kind: 'rds', id: 'orders-db', label: 'orders-db' } });
+
+    const tenMinAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    await request(server).post(`${base3}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial', startedAt: new Date(Date.now() + 3_600_000).toISOString() }).expect(400);
+    await request(server).post(`${base3}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial', startedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() }).expect(400);
+    await request(server).post(`${base3}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial', startedAt: 'yesterday' }).expect(400);
+    await request(server).post(`${base3}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial', startedAt: tenMinAgo }).expect(204);
+
+    const room = (await request(server).get(`${base3}/business-impact`).set(bearer(memberToken)).expect(200)).body;
+    const c = (room.impact.entries as Array<{ title: string; impactWindow: { startedAt: string }; recovery: { targetAt: string } }>).find((e) => e.title === 'Checkout')!;
+    expect(c.impactWindow.startedAt).toBe(tenMinAgo);
+    expect(Date.parse(c.recovery.targetAt) - Date.parse(tenMinAgo)).toBe(1440 * 60_000); // Checkout's target was edited to a day above
+
+    // The manager brief, through the connector's real reader (everything but the OAuth handshake).
+    const prisma = stack.app.get(PrismaService);
+    const tenantId = (await resolveTenantIdBySlug(prisma, slug))!;
+    const row = await prisma.incident.findUniqueOrThrow({ where: { id: inc3 }, select: { number: true } });
+    const reader = stack.app.get(McpIncidentReader);
+    const brief = await reader.managerBrief(
+      { sub: 'member', displayName: 'Member', kind: 'human', tenantId, slug, orgName: 'Org', scopes: ['mcp:read'], grantId: 'test-grant', incidentScope: 'organization' } as never,
+      { ref: { displayId: `Org ${row.number}`, number: row.number, title: 'Payments degraded' }, incidentId: inc3, lifecycle: 'ongoing' } as never,
+    );
+    const section = brief.businessImpact!;
+    expect(section.state).toBe('impacted');
+    expect(section.entries.find((e) => e.title === 'Checkout')).toMatchObject({ label: 'observed', confidence: 'established', level: 'partial outage', impactStartedAt: tenMinAgo });
+    expect(brief.stakeholderUpdate).toContain('Business areas affected: Checkout (partial outage).');
+    expect(section.entries.find((e) => e.title === 'Order tracking')).toMatchObject({ label: 'at-risk', confidence: 'working-theory' });
+    expect(brief.stakeholderUpdate).not.toContain('Order tracking');
   });
 
   // Runs LAST: it drops and recreates business_process_profiles from the committed migration.
