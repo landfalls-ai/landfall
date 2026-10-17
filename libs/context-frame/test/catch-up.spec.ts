@@ -60,6 +60,28 @@ describe('buildCatchUp: sections and audience', () => {
     expect(u.map((i) => i.text)).toEqual(['Maybe the cache is cold']);
   });
 
+  it('lists a theory the room is voting on once, as the decision, for the room', () => {
+    const voting = brief({
+      workingTheory: [item(9, 'Maybe the cache is cold', 'working-theory')],
+      awaitingDecision: [{ kind: 'finding', seq: 9, statement: 'Maybe the cache is cold', by: 'Dana Ops', bar: '', tally: '', notEstablished: true }],
+    });
+    const v = buildCatchUp(voting, opts({ audience: 'room' }));
+    expect(v.pending.items.map((i) => [i.seq, i.kind])).toEqual([[9, 'decision']]);
+  });
+
+  it('never sends a theory outside as the finding the room is voting on', () => {
+    const voting = brief({
+      workingTheory: [item(9, 'Maybe the cache is cold', 'working-theory')],
+      awaitingDecision: [
+        { kind: 'finding', seq: 9, statement: 'Maybe the cache is cold', by: 'Dana Ops', bar: '', tally: '', notEstablished: true },
+        { kind: 'proposal', seq: 12, statement: 'Scale the pool', by: 'Ravi IC', bar: '', tally: '', notEstablished: true },
+      ],
+    });
+    const v = buildCatchUp(voting, opts({ audience: 'external' }));
+    expect(JSON.stringify(v)).not.toContain('cache is cold');
+    expect(v.pending.items.map((i) => i.text)).toEqual(['Scale the pool']);
+  });
+
   it('gives the external audience no working theory anywhere', () => {
     const v = buildCatchUp(b, opts({ audience: 'external' }));
     expect(JSON.stringify(v)).not.toContain('cache is cold');

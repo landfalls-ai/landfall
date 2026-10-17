@@ -474,3 +474,41 @@ describe('assembleFrame — a withdrawn claim is not listed (2026-09-28, room 16
     expect([...frame.brief.established, ...frame.brief.workingTheory].map((i) => i.seq)).not.toContain(0);
   });
 });
+
+describe('assembleFrame: the agent copy of the catch-up (handoff brief, R8)', () => {
+  it('rides the brief: room audience, compact items, no pages, no label', () => {
+    const events: FrameEvent[] = [
+      { ...wrap(stagedEvent({ claimClass: 'observation', statement: 'origin pool unhealthy on 3 hosts', actor: dana }, T(5))), occurredAt: T(5) },
+      { ...wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6))), occurredAt: T(6) },
+    ];
+    const frame = assembleFrame(events, noParticipants, { ...baseOpts(true), asOfSeq: 1 });
+    const view = frame.brief.catchUp!;
+    expect(view.audience).toBe('room');
+    expect(view.pagesIncluded).toBe(false);
+    expect(view.incidentLabel).toBeUndefined();
+    expect(view.title).toBe(summary.title);
+    expect(view.asOfSeq).toBe(1);
+    expect(view.asOf).toBe(T(6));
+    expect(view.known.items).toEqual([{ seq: 0, kind: 'established', text: 'origin pool unhealthy on 3 hosts' }]);
+  });
+
+  it('an under-corroborated claim is never Known: it is pending once, as the decision awaiting the room', () => {
+    const events: FrameEvent[] = [wrap(stagedEvent({ claimClass: 'causal', statement: 'the rollback caused the 5xx spike', actor: dana }, T(5)))];
+    const view = assembleFrame(events, noParticipants, baseOpts(true)).brief.catchUp!;
+    expect(view.known.items).toEqual([]);
+    expect(view.pending.items).toEqual([{ seq: 0, kind: 'decision', text: 'the rollback caused the 5xx spike' }]);
+  });
+
+  it('a working theory with nothing awaiting (gate off) is pending, marked unconfirmed', () => {
+    const events: FrameEvent[] = [wrap(stagedEvent({ claimClass: 'observation', statement: 'origin pool unhealthy on 3 hosts', actor: dana }, T(5)))];
+    const view = assembleFrame(events, noParticipants, baseOpts(false)).brief.catchUp!;
+    expect(view.known.items).toEqual([]);
+    expect(view.pending.items).toEqual([{ seq: 0, kind: 'unconfirmed', text: 'origin pool unhealthy on 3 hosts' }]);
+  });
+
+  it('an empty room is an empty view, as of the caller-supplied time when no event carries one', () => {
+    const view = assembleFrame([], noParticipants, baseOpts(false)).brief.catchUp!;
+    expect(view.empty).toBe(true);
+    expect(view.asOf).toBe(T(20));
+  });
+});

@@ -64,11 +64,19 @@ export function buildCatchUp(brief: FrameBrief, opts: BuildCatchUpOptions): Catc
     if (APPLIED_BASES.has(i.basis)) tried.push(toItem(i, 'applied', i.statement));
     else pending.push(toItem(i, i.basis.startsWith('remediation-') ? 'suggested' : 'awaiting-corroboration', i.statement));
   }
-  for (const d of brief.awaitingDecision) pending.push(toItem(d, 'decision', d.statement));
   // A working theory is never established. The room may see it, marked
-  // unconfirmed; a message that leaves the product never carries one.
+  // unconfirmed; a message that leaves the product never carries one, not
+  // even as the finding the room is still voting on (the same claim).
+  const theorySeqs = new Set(brief.workingTheory.map((w) => w.seq));
+  for (const d of brief.awaitingDecision) {
+    if (opts.audience === 'external' && d.kind === 'finding' && theorySeqs.has(d.seq)) continue;
+    pending.push(toItem(d, 'decision', d.statement));
+  }
+  // A claim already awaiting the room's decision is listed once, as that
+  // decision, not a second time as the same unconfirmed theory.
   if (opts.audience === 'room') {
-    for (const w of brief.workingTheory) pending.push(toItem(w, 'unconfirmed', w.statement));
+    const awaiting = new Set(brief.awaitingDecision.map((d) => d.seq));
+    for (const w of brief.workingTheory) if (!awaiting.has(w.seq)) pending.push(toItem(w, 'unconfirmed', w.statement));
   }
 
   const pageItems: CatchUpItem[] = (opts.pages ?? [])

@@ -8,6 +8,7 @@ import type { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import type { IntegrationsService } from '../integrations/integrations.service';
 import type { OnCallService } from './oncall.service';
+import type { CatchUpService } from './catch-up.service';
 import { OnCallHandoffSweepService } from './oncall-handoff-sweep.service';
 
 const SLUG = 'acme';
@@ -53,8 +54,15 @@ function makeSweep(oncallOverrides: Partial<OnCallService> = {}) {
     ...oncallOverrides,
   } as unknown as OnCallService;
 
+  // `$transaction` runs the callback against a fake transaction client, so
+  // `withTenant` (and the per-org discovery query) can run without a database.
+  const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
+    timelineEvent: { findMany: jest.fn().mockResolvedValue([{ incidentId: INCIDENT }]) },
+  };
   const prisma = {
     organization: { findMany: jest.fn().mockResolvedValue([{ id: TENANT_ID, slug: SLUG }]) },
+    $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   } as unknown as PrismaService;
 
   // pluggable-core US4: the sweep reads the org default through the tenant's
@@ -65,7 +73,18 @@ function makeSweep(oncallOverrides: Partial<OnCallService> = {}) {
     defaultEscalationPolicyIds,
   } as unknown as IntegrationsService;
 
-  return { sweep: new OnCallHandoffSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma, integrations, oncall), oncall, prisma, integrations, appendHandoffIfAbsent };
+  // specs/20261017-103618-handoff-brief: the catch-up service is the LAST
+  // constructor parameter; the sweep hands it every open incident it enumerates.
+  const catchUp = { deliverPendingHandoffBriefs: jest.fn().mockResolvedValue(undefined) } as unknown as CatchUpService;
+
+  return {
+    sweep: new OnCallHandoffSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma, integrations, oncall, catchUp),
+    oncall,
+    prisma,
+    integrations,
+    appendHandoffIfAbsent,
+    catchUp,
+  };
 }
 
 function callSweepIncident(sweep: OnCallHandoffSweepService, slug: string, incident: string, now: Date): Promise<void> {
@@ -204,6 +223,28 @@ describe('OnCallHandoffSweepService.sweep — org discovery skip (story #213)', 
   it('one organization discovery failure does not throw out of sweep()', async () => {
     const { sweep, prisma } = makeSweep();
     (prisma.organization.findMany as jest.Mock).mockRejectedValue(new Error('db down'));
+    await expect(sweep.sweep(NOW)).resolves.toBeUndefined();
+  });
+});
+
+describe('OnCallHandoffSweepService.sweep: the handoff brief (specs/20261017-103618-handoff-brief, R4)', () => {
+  it('hands every enumerated open incident to deliverPendingHandoffBriefs after its own handoff check', async () => {
+    const { sweep, catchUp, appendHandoffIfAbsent } = makeSweep();
+    await sweep.sweep(NOW);
+    expect(appendHandoffIfAbsent).toHaveBeenCalledTimes(1);
+    expect(catchUp.deliverPendingHandoffBriefs).toHaveBeenCalledWith(SLUG, INCIDENT, NOW);
+  });
+
+  it('still delivers the backlog when the handoff check itself returns early or throws', async () => {
+    const { sweep, catchUp, oncall } = makeSweep();
+    (oncall.getScheduleResolution as jest.Mock).mockRejectedValue(new Error('pagerduty down'));
+    await sweep.sweep(NOW);
+    expect(catchUp.deliverPendingHandoffBriefs).toHaveBeenCalledWith(SLUG, INCIDENT, NOW);
+  });
+
+  it('a brief failure never breaks the sweep', async () => {
+    const { sweep, catchUp } = makeSweep();
+    (catchUp.deliverPendingHandoffBriefs as jest.Mock).mockRejectedValue(new Error('comms down'));
     await expect(sweep.sweep(NOW)).resolves.toBeUndefined();
   });
 });

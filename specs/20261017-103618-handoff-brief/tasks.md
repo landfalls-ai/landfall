@@ -29,18 +29,18 @@ Format: `[ID] [P?] [Story] Description`. `[P]` means it can run in parallel with
 
 ## Phase 2: US1, shift-handoff brief (P1)
 
-- [ ] T010 [US1] `apps/core-api/src/oncall/catch-up.service.ts`: add `CatchUpService` with `readCatchUp(slug, incidentId, audience)`.
+- [x] T010 [US1] `apps/core-api/src/oncall/catch-up.service.ts`: add `CatchUpService` with `readCatchUp(slug, incidentId, audience)`.
   - It uses `RoomStateService.readFrame(slug, incidentId)` with no agent id.
   - For the room audience it adds unacknowledged pages: `OnCallService.assembleJoinState` items with `join==='not-joined'` whose responder is in `sentAtByResponder` (make that accessible if it is private).
   - It builds `incidentLabel` from the org name and incident number. Find how `IncidentReader` or `getState` gets `{org} {number}` and reuse that.
-- [ ] T011 [US1] `CatchUpService.deliverPendingHandoffBriefs(slug, incidentId)` per research R4, exactly. It covers the 24 h window, the triggerKey check, the skipped reasons, the synthetic check, the kill switch, the roster lookup from the newest `oncall.schedule.resolved` by `incomingResponderId`, and unreachable before the draft.
+- [x] T011 [US1] `CatchUpService.deliverPendingHandoffBriefs(slug, incidentId)` per research R4, exactly. It covers the 24 h window, the triggerKey check, the skipped reasons, the synthetic check, the kill switch, the roster lookup from the newest `oncall.schedule.resolved` by `incomingResponderId`, and unreachable before the draft.
   - The draft copies `sendEscalationPage`'s re-read/re-check/`expectedSeq` loop with `idempotencyKey = handoff:<key>:responder` and kind `catch-up-handoff`.
   - An existing draft is reconciled and not re-sent.
   - Then `approveByRule`, then one `comms.send`, then `catchup.sent` via `appendSystemEvent` (actor `oncall-service`) in a conflict-retry loop that re-checks for an existing `catchup.sent`.
   - The room link is `${webBase}/o/${slug}/incidents/${incidentId}`. Find the existing web-base config used in emails.
-- [ ] T012 [US1] `oncall-handoff-sweep.service.ts`: after its existing per-incident handoff handling, call `catchUp.deliverPendingHandoffBriefs(slug, incidentId)` for every open incident it enumerates, inside try/catch with a warn log. `CatchUpService` is the LAST constructor parameter. Update `oncall-handoff-sweep.service.spec.ts` construction.
-- [ ] T013 [US1] `oncall.module.ts`: register `CatchUpService`.
-- [ ] T014 [US1] `apps/core-api/src/oncall/catch-up.service.spec.ts`, with mocked collaborators:
+- [x] T012 [US1] `oncall-handoff-sweep.service.ts`: after its existing per-incident handoff handling, call `catchUp.deliverPendingHandoffBriefs(slug, incidentId)` for every open incident it enumerates, inside try/catch with a warn log. `CatchUpService` is the LAST constructor parameter. Update `oncall-handoff-sweep.service.spec.ts` construction.
+- [x] T013 [US1] `oncall.module.ts`: register `CatchUpService`.
+- [x] T014 [US1] `apps/core-api/src/oncall/catch-up.service.spec.ts`, with mocked collaborators:
   - delivered (real), simulated, failed (one attempt only), unreachable (no draft);
   - same-person, resolved, synthetic, auto-send off and responder-not-found are each recorded once;
   - a second call is a no-op;
@@ -51,8 +51,8 @@ Format: `[ID] [P?] [Story] Description`. `[P]` means it can run in parallel with
 
 ## Phase 3: US2, late-join card (P2)
 
-- [ ] T016 [US2] `oncall.controller.ts`: `@Get('catch-up')` returns `catchUp.readCatchUp(slug, incidentId, 'room')`, with the existing guard and permission decorators copied from a sibling read route (`join-states`). Add a unit or controller test.
-- [ ] T017 [US2] `libs/context-frame/src/brief.ts` `assembleFrame`: set `brief.catchUp = buildCatchUp(brief, {audience: 'room', compact: true, asOf, asOfSeq, title})` with no pages and no label. Extend `libs/context-frame/test/brief.spec.ts` and confirm that existing edge tests (`apps/edge`) still pass.
+- [x] T016 [US2] `oncall.controller.ts`: `@Get('catch-up')` returns `catchUp.readCatchUp(slug, incidentId, 'room')`, with the existing guard and permission decorators copied from a sibling read route (`join-states`). Add a unit or controller test.
+- [x] T017 [US2] `libs/context-frame/src/brief.ts` `assembleFrame`: set `brief.catchUp = buildCatchUp(brief, {audience: 'room', compact: true, asOf, asOfSeq, title})` with no pages and no label. Extend `libs/context-frame/test/brief.spec.ts` and confirm that existing edge tests (`apps/edge`) still pass.
 - [x] T018 [P] [US2] `libs/warroom-ui/src/api/catchUp.ts`: a fetcher using the same API client helper as the sibling oncall fetchers.
 - [x] T019 [P] [US2] `libs/warroom-ui/src/warroom/state/catchUpDismissed.ts`: try/catch `localStorage` get, set and clear, following `lib/projections/unread.ts`.
 - [x] T020 [US2] `libs/warroom-ui/src/warroom/hooks/useCatchUp.ts`: react-query keyed on `[catch-up, slug, incidentId, headSeq]`, with `enabled` while visible and `staleTime` 15 s.
@@ -67,17 +67,17 @@ Format: `[ID] [P?] [Story] Description`. `[P]` means it can run in parallel with
 
 ## Phase 4: US3, resolve summary (P3)
 
-- [ ] T024 [US3] `CatchUpService.postResolveSummary(slug, incidentId, seq)` per research R5. The room post is a `catchup.sent{room, view, reResolution}` (the first write, with a conflict loop). The channel post follows the R4 draft-keyed sequence with key `resolve:<seq>:channel`, and only when a channel is bound, the incident is not synthetic and auto-send is on.
-- [ ] T025 [US3] `apps/core-api/src/oncall/catch-up-resolve.listener.ts`: modelled on `signals/incident-resolve-revocation.listener.ts`.
+- [x] T024 [US3] `CatchUpService.postResolveSummary(slug, incidentId, seq)` per research R5. The room post is a `catchup.sent{room, view, reResolution}` (the first write, with a conflict loop). The channel post follows the R4 draft-keyed sequence with key `resolve:<seq>:channel`, and only when a channel is bound, the incident is not synthetic and auto-send is on.
+- [x] T025 [US3] `apps/core-api/src/oncall/catch-up-resolve.listener.ts`: modelled on `signals/incident-resolve-revocation.listener.ts`.
   - It is gated on `runsBackgroundRole('reactors')`, handles `status.changed` with `actorType !== 'system'`, and uses a tenant→slug lookup.
   - It confirms the transition with `DEFAULT_RESOLVED_STATUSES`, then calls `postResolveSummary`.
   - It swallows errors. Register it in `oncall.module.ts`.
-- [ ] T026 [US3] Unit tests: one post per transition, a re-resolution is labelled, a duplicate bus delivery is a no-op, a synthetic incident gets the room post and no channel send, `mitigated` triggers it, and a system actor does not.
+- [x] T026 [US3] Unit tests: one post per transition, a re-resolution is labelled, a duplicate bus delivery is a no-op, a synthetic incident gets the room post and no channel send, `mitigated` triggers it, and a system actor does not.
 - [x] T027 [US3] `messageRenderers.tsx`: the room post renders as a "Resolved: catch-up" card (or "Resolved again: catch-up") from `payload.view`, reusing `CatchUpCard`'s section rendering as a shared presentational piece. Add tests.
 
 ## Phase 5: Integration and polish
 
-- [ ] T028 `apps/core-api/test/integration/catch-up.integration-spec.ts`, modelled on `oncall-schedule-handoff.integration-spec.ts`:
+- [x] T028 `apps/core-api/test/integration/catch-up.integration-spec.ts`, modelled on `oncall-schedule-handoff.integration-spec.ts`:
   - the GET route for a member, and the refusal for another org's member;
   - `catchup.sent` refused on the public append route;
   - a human resolve yields exactly one room `catchup.sent`, and a reopen plus re-resolve yields a second with `reResolution`;
