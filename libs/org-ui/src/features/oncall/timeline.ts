@@ -17,6 +17,8 @@ export interface TimelineDay {
   endMs: number;
   /** "Monday 29" (or "Mon 29" in a long range). */
   label: string;
+  /** "Mon 12 Oct": carries the month, for narrow screens. */
+  shortLabel: string;
   month: number;
   year: number;
 }
@@ -58,6 +60,7 @@ export function dayStartMs(key: string, zone: string): number {
   return iso ? Date.parse(iso) : Date.parse(`${key}T00:00:00Z`);
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** `count` day columns starting at a local date. */
@@ -73,6 +76,7 @@ export function buildWindow(startKey: string, count: number, zone: string): Time
       startMs: dayStartMs(key, zone),
       endMs: dayStartMs(addDays(key, 1), zone),
       label: `${count > 7 ? name.slice(0, 3) : name} ${d}`,
+      shortLabel: `${name.slice(0, 3)} ${d} ${MONTHS[m - 1].slice(0, 3)}`,
       month: m,
       year: y,
     });
@@ -80,7 +84,6 @@ export function buildWindow(startKey: string, count: number, zone: string): Time
   return { days, startMs: days[0].startMs, endMs: days[days.length - 1].endMs };
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** The month header: consecutive days of one month, as a share of the window. */
 export function monthSpans(win: TimelineWindow): MonthSpan[] {
@@ -166,6 +169,20 @@ export function personColor(key: string): string {
   let h = 5381;
   for (let i = 0; i < key.length; i += 1) h = ((h * 33) ^ key.charCodeAt(i)) >>> 0;
   return PERSON_COLORS[h % PERSON_COLORS.length];
+}
+
+/**
+ * Colours for one view: people get palette slots in the order they first appear
+ * (across all rows), so nobody in view shares a colour until there are more than
+ * eight of them; past that, the hash picks.
+ */
+export function assignPersonColors(keys: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const k of keys) {
+    if (!k || out.has(k)) continue;
+    out.set(k, out.size < PERSON_COLORS.length ? PERSON_COLORS[out.size] : personColor(k));
+  }
+  return out;
 }
 
 /** The key a segment's colour comes from (the person, never the layer). */

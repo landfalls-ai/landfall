@@ -185,6 +185,18 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
 
       {summary && detailQ.data && (
         <>
+          <ScheduleTimelineSection
+            slug={slug}
+            scheduleId={summary.id}
+            scheduleZone={detailQ.data.timeZone}
+            viewerZone={viewerZone()}
+            canOverride={role.isAdmin || Boolean(selfUserId)}
+            onOverride={(p) => {
+              setPrefill({ ...p, n: Date.now() });
+              setTimeout(() => document.querySelector('[data-testid="oc-overrides"]')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50);
+            }}
+          />
+
           {role.isAdmin && (
             <section className="oc-section" aria-label="Schedule settings">
               <h3 className="oc-h3">{detailQ.data.name}</h3>
@@ -216,18 +228,6 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
               )}
             </section>
           )}
-
-          <ScheduleTimelineSection
-            slug={slug}
-            scheduleId={summary.id}
-            scheduleZone={detailQ.data.timeZone}
-            viewerZone={viewerZone()}
-            canOverride={role.isAdmin || Boolean(selfUserId)}
-            onOverride={(p) => {
-              setPrefill({ ...p, n: Date.now() });
-              setTimeout(() => document.querySelector('[data-testid="oc-overrides"]')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50);
-            }}
-          />
 
           <OverridesPanel
             key={prefill?.n ?? 0}

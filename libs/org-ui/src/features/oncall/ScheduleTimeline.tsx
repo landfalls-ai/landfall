@@ -17,6 +17,7 @@ import {
   monthSpans,
   nowPct,
   overridePrefill,
+  assignPersonColors,
   personColor,
   popoverInfo,
   rangeLabel,
@@ -88,6 +89,8 @@ export function ScheduleTimeline(props: ScheduleTimelineProps): React.ReactEleme
   const zone = data.timeZone;
   const [selected, setSelected] = useState<string | null>(initialSelected ?? null);
   const rows = rowsOf(data);
+  const colors = assignPersonColors(rows.flatMap((r) => r.segs.filter((x) => x.source !== 'gap').map(segPersonKey)));
+  const colorOf = (seg: TimelineSeg): string => colors.get(segPersonKey(seg)) ?? personColor(segPersonKey(seg));
   const months = monthSpans(win);
   const now = nowPct(nowMs, win.startMs, win.endMs);
   const total = win.endMs - win.startMs;
@@ -151,7 +154,8 @@ export function ScheduleTimeline(props: ScheduleTimelineProps): React.ReactEleme
                   className={`oc-tl-day${d.key === todayKey ? ' oc-tl-day--today' : ''}`}
                   style={{ flex: `0 0 ${((d.endMs - d.startMs) / total) * 100}%` }}
                 >
-                  {d.label}
+                  <span className="oc-tl-d-full">{d.label}</span>
+                  <span className="oc-tl-d-short">{d.shortLabel}</span>
                 </div>
               ))}
             </div>
@@ -175,13 +179,13 @@ export function ScheduleTimeline(props: ScheduleTimelineProps): React.ReactEleme
                   const gap = seg.source === 'gap';
                   const state = barState(seg, nowMs);
                   const name = gap ? NOBODY_LABEL : seg.displayName;
-                  const color = gap ? undefined : personColor(segPersonKey(seg));
+                  const color = gap ? undefined : colorOf(seg);
                   return (
                     <button
                       key={id}
                       type="button"
                       className={`oc-bar oc-bar--${state}${gap ? ' oc-bar--gap' : ''}${selected === id ? ' oc-bar--sel' : ''}${g.clippedStart ? ' oc-bar--cs' : ''}${g.clippedEnd ? ' oc-bar--ce' : ''}`}
-                      style={{ left: `${g.leftPct}%`, width: `${g.widthPct}%`, background: color }}
+                      style={{ left: `${g.leftPct}%`, width: `${g.widthPct}%`, ['--oc-c' as string]: color }}
                       aria-expanded={selected === id}
                       aria-label={`${name ?? 'Former member'}, ${shortWhen(seg, zone)}`}
                       data-testid="oc-bar"
@@ -206,7 +210,7 @@ export function ScheduleTimeline(props: ScheduleTimelineProps): React.ReactEleme
       {picked && info && (
         <div className="oc-pop" role="dialog" aria-label="Shift details" data-testid="oc-pop">
           <div className="oc-pop-who">
-            {picked.seg.source !== 'gap' && <span className="oc-pop-dot" style={{ background: personColor(segPersonKey(picked.seg)) }} aria-hidden="true" />}
+            {picked.seg.source !== 'gap' && <span className="oc-pop-dot" style={{ background: colorOf(picked.seg) }} aria-hidden="true" />}
             <strong>{info.who}</strong>
           </div>
           <dl className="oc-pop-times">
@@ -271,7 +275,7 @@ export function ScheduleTimelineSection(props: ScheduleTimelineSectionProps): Re
 
   const gaps = q.data ? q.data.final.filter((s) => s.source === 'gap').length : 0;
   return (
-    <section className="oc-section" aria-label="Schedule timeline" data-testid="oc-schedule-timeline">
+    <section className="oc-section oc-section--wide" aria-label="Schedule timeline" data-testid="oc-schedule-timeline">
       <div className="oc-row oc-tl-title">
         <h3 className="oc-h3">Schedule</h3>
         <Button small variant="ghost" onClick={() => setAsList(!asList)}>

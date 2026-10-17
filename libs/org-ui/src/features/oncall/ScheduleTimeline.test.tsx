@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { TimelineView } from '../../api/nativeOnCall';
 import { ScheduleTimeline, rowsOf, type ScheduleTimelineProps } from './ScheduleTimeline';
-import { buildWindow, personColor } from './timeline';
+import { PERSON_COLORS, buildWindow } from './timeline';
 
 type El = React.ReactElement<{ children?: React.ReactNode; onClick?: () => void; 'aria-label'?: string }>;
 function expand(node: React.ReactNode): React.ReactNode {
@@ -88,6 +88,12 @@ function props(over: Partial<ScheduleTimelineProps> = {}): ScheduleTimelineProps
 }
 
 describe('ScheduleTimeline', () => {
+  it('prints both day labels, the short one carrying the month for narrow screens', () => {
+    const out = html(<ScheduleTimeline {...props()} />);
+    expect(out).toContain('class="oc-tl-d-full">Monday 12<');
+    expect(out).toContain('class="oc-tl-d-short">Mon 12 Oct<');
+  });
+
   it('draws final, each layer and overrides as rows, with day and month headers', () => {
     expect(rowsOf(DATA).map((r) => r.label)).toEqual(['Final schedule', 'Primary', 'Backup', 'Overrides']);
     const out = html(<ScheduleTimeline {...props()} />);
@@ -100,8 +106,9 @@ describe('ScheduleTimeline', () => {
     const out = html(<ScheduleTimeline {...props()} />);
     // Bo's 09:00 to 17:00 override: a third of a day of seven
     expect(out).toContain('width:4.7619');
-    const ann = personColor('u-ann');
-    expect(out.split(`background:${ann}`).length - 1).toBe(3); // final x2, Primary x1
+    // first to appear gets the first palette slot, in every row
+    expect(out.split(`--oc-c:${PERSON_COLORS[0]}`).length - 1).toBe(3); // final x2, Primary x1
+    expect(out.split(`--oc-c:${PERSON_COLORS[1]}`).length - 1).toBe(3); // Bo: final, Backup, Overrides
   });
 
   it('fades the past, keeps the present and future solid, and shows gaps dashed', () => {

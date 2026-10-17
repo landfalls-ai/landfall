@@ -3,6 +3,7 @@ import {
   NAME_FITS_PCT,
   PERSON_COLORS,
   addDays,
+  assignPersonColors,
   barGeometry,
   barLabel,
   barState,
@@ -117,6 +118,20 @@ describe('labels and colours', () => {
     expect(PERSON_COLORS).toContain(personColor('u-bo'));
     const colours = new Set(['a', 'b', 'c', 'd', 'e', 'f'].map(personColor));
     expect(colours.size).toBeGreaterThan(2);
+  });
+});
+
+describe('colour assignment per view', () => {
+  it('gives distinct palette slots in order of first appearance, then falls back to the hash', () => {
+    const keys = Array.from({ length: 10 }, (_, i) => `u${i}`);
+    const m = assignPersonColors(['u0', 'u1', 'u0', ...keys.slice(2)]);
+    expect([...m.values()].slice(0, 8)).toEqual([...PERSON_COLORS]);
+    expect(new Set([...m.values()].slice(0, 8)).size).toBe(8);
+    expect(m.get('u8')).toBe(personColor('u8'));
+    expect(assignPersonColors(['b', 'a']).get('b')).toBe(PERSON_COLORS[0]);
+  });
+  it('carries a short day label with the month', () => {
+    expect(buildWindow('2026-10-12', 7, 'UTC').days[0].shortLabel).toBe('Mon 12 Oct');
   });
 });
 
