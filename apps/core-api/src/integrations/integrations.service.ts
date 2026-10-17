@@ -99,6 +99,8 @@ import type { BuzzResolvedConfig, PagerDutyWriteAccess, OpsgenieWriteAccess, Jir
 import { InMemoryOnCallProvider } from '../oncall/in-memory-oncall-provider';
 import { PagerDutyOnCallProvider } from '../oncall/pagerduty-oncall-provider';
 import { resolveOnCallProvider, tenantOnCallProviderId } from '../oncall/resolve-oncall-provider';
+import { NATIVE_ONCALL_PROVIDER_ID, NativeOnCallProvider } from '../native-oncall/native-oncall-provider';
+import { nativeOrgSettings } from '../native-oncall/native-oncall-data';
 import { AppConfigService } from '@landfall/config';
 // 20260906-204144-data-source-sdk: the transport-aware verify probe for the remote source.
 import { probeRemoteSource } from '@landfall/signals';
@@ -1532,6 +1534,11 @@ export class IntegrationsService {
    * operations (PagerDuty today); built once, keyed by provider id. */
   private readonly adapterOnCallProviders = new Map<string, OnCallProvider>();
   private inMemoryOnCall?: InMemoryOnCallProvider;
+  /** Landfall's own schedules (specs/20261017-130858-native-oncall, review #11):
+   * registered for every deployment, chosen only by an org's `oncall_source`,
+   * never a process default. Built over this service's PrismaService, the one
+   * thing it needs, so no module edge is added. */
+  private nativeOnCall?: NativeOnCallProvider;
 
   /**
    * Every on-call provider this deployment can offer. Registry adapters with the
@@ -1555,6 +1562,8 @@ export class IntegrationsService {
       this.inMemoryOnCall ??= new InMemoryOnCallProvider(this.config.nodeEnv);
       providers.set('memory', this.inMemoryOnCall);
     }
+    this.nativeOnCall ??= new NativeOnCallProvider(this.prisma);
+    providers.set(NATIVE_ONCALL_PROVIDER_ID, this.nativeOnCall);
     return providers;
   }
 
@@ -1575,7 +1584,12 @@ export class IntegrationsService {
    */
   async onCallProviderFor(slug: string): Promise<{ provider: OnCallProvider; tenantId: string }> {
     const tenantId = await this.tenantId(slug);
-    const tenantProviderId = tenantOnCallProviderId(await this.store.list(tenantId), this.registry);
+    // specs/20261017-130858-native-oncall (R6, review #11): an org that chose
+    // Landfall as its on-call source reads Landfall's own schedules, whatever
+    // it has connected. Every other org keeps the connection-derived choice.
+    const settings = await nativeOrgSettings(this.prisma, tenantId);
+    const tenantProviderId =
+      settings.source === 'landfall' ? NATIVE_ONCALL_PROVIDER_ID : tenantOnCallProviderId(await this.store.list(tenantId), this.registry);
     const provider = resolveOnCallProvider({
       tenantId,
       tenantProviderId,
@@ -1588,9 +1602,23 @@ export class IntegrationsService {
   /** The tenant-bound READ port over `onCallProviderFor`. Reads throw
    * `OnCallProviderNotConfiguredError` when the tenant has no credentials for
    * the provider; callers record an honest `lookup-failed`. */
-  async onCallReadPort(slug: string): Promise<OnCallReadPort> {
+  async onCallReadPort(slug: string, nowMs?: number): Promise<OnCallReadPort> {
     const { provider, tenantId } = await this.onCallProviderFor(slug);
-    return bindOnCallReadPort(provider, { tenantId });
+    // `nowMs` lets one sweep tick read every tenant at the same instant
+    // (native on-call, review #12); absent, a provider reads its own clock.
+    return bindOnCallReadPort(provider, nowMs === undefined ? { tenantId } : { tenantId, nowMs });
+  }
+
+  /** The on-call provider the org's connections would choose, ignoring its
+   * `oncall_source` setting: what "derived" means on the On-call tab. Null when
+   * nothing is connected, or when the connections are ambiguous. */
+  async derivedOnCallProviderId(slug: string): Promise<string | null> {
+    const tenantId = await this.tenantId(slug);
+    try {
+      return tenantOnCallProviderId(await this.store.list(tenantId), this.registry) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /**

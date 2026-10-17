@@ -218,6 +218,12 @@ export interface EscalationLevel {
    * has to know whether these came from PagerDuty or from a fallback list. */
   level: number;
   responders: OnCallResponder[];
+  /** This level's own ack wait (native policies, specs/20261017-130858-native-oncall).
+   * Absent for PagerDuty and fallback levels, which wait the org-wide timeout. */
+  waitMinutes?: number;
+  /** A native step that resolved to nobody: it stays in a `stableLevels` chain
+   * with no responders, and the sweep records the skip instead of paging. */
+  skipped?: { reason: 'nobody-on-call'; scheduleIds: string[]; scheduleNames?: string[] };
 }
 
 /** The ordered chain to escalate along, from exactly one source (never blended). */
@@ -229,6 +235,9 @@ export interface EscalationChain {
    * fallback or empty chain. Provenance, so `source` can stay vendor-neutral. */
   providerId?: string;
   levels: EscalationLevel[];
+  /** Native chains (review #3): level numbers are kept as given, never
+   * renumbered, and skipped levels are kept. Absent everywhere else. */
+  stableLevels?: boolean;
 }
 
 /** The next escalation step, or an honest account of why there is not one. */
@@ -247,6 +256,11 @@ export interface EscalationStep {
   totalLevels: number;
   /** Human-readable reason, present on every non-`next-level` outcome. */
   detail?: string;
+  /** Set when the next level of a `stableLevels` chain is a skipped step: the
+   * caller records `oncall.escalation.skipped` for it and resolves again. */
+  skipped?: { reason: 'nobody-on-call'; scheduleIds: string[]; scheduleNames?: string[] };
+  /** The next level's own wait, when the chain carries one. */
+  waitMinutes?: number;
 }
 
 /** A minimal timeline event shape the projections read (subset of TimelineEventDto). */
@@ -286,6 +300,11 @@ export interface EscalationConfig {
   timeoutMinutes: number;
   /** NULL column -> [] (FR-005). */
   fallbackResponders: FallbackResponder[];
+  /** Present only when the org's on-call source is Landfall: a sha256 of the
+   * source and the default native policy's content (review #5). Folded into
+   * `escalationPolicyVersionOf`, so editing that policy or switching the source
+   * invalidates the standing approval. Absent for every other org. */
+  nativePolicyFingerprint?: string;
 }
 
 /** The current validity of an org's standing escalation-policy approval, as the

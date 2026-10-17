@@ -89,6 +89,21 @@ describe('renderMessage — oncall.escalation.* (feature 056)', () => {
     expect(render({ type: 'oncall.escalation.paged', payload: { resolutionSeq: 1 } })).toBe('');
   });
 
+  it('renders a skipped step with the schedule names', () => {
+    const html = render({
+      type: 'oncall.escalation.skipped',
+      payload: { level: 2, chainId: 'c', reason: 'nobody-on-call', scheduleIds: ['s1'], scheduleNames: ['Platform secondary'] },
+    });
+    expect(html).toContain('Step 2 skipped: nobody on call on Platform secondary');
+  });
+
+  it('renders a skipped step without names, and nothing without a level', () => {
+    const html = render({ type: 'oncall.escalation.skipped', payload: { level: 3, scheduleIds: ['s1'] } });
+    expect(html).toContain('Step 3 skipped: nobody on call');
+    expect(html).not.toContain('on call on');
+    expect(render({ type: 'oncall.escalation.skipped', payload: {} })).toBe('');
+  });
+
   it('renders exhaustion loudly, with the ascending levels tried', () => {
     const html = render({
       type: 'oncall.escalation.exhausted',

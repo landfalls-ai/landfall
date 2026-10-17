@@ -32,8 +32,8 @@ describe('AppRail destinations', () => {
 
   it('draws every destination as a stroked icon: no Unicode glyph and no character sprite', () => {
     const html = render();
-    // Home, Incidents, Integrations, Company second brain, Architecture, Settings, Your settings.
-    expect(html.match(/class="rail-icon"/g)).toHaveLength(7);
+    // Home, Incidents, On-call, Integrations, Company second brain, Architecture, Settings, Your settings.
+    expect(html.match(/class="rail-icon"/g)).toHaveLength(8);
     expect(html).toContain('stroke="currentColor"');
     expect(html).not.toContain('rail-icon--figure');
     expect(html).not.toContain('<img');

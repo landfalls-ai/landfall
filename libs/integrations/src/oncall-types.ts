@@ -64,11 +64,20 @@ export interface PdEscalationLevel {
    * Corrected from an earlier single-`scheduleId` field (PR review finding): that
    * shape silently dropped any level fed by more than one schedule. */
   scheduleIds?: string[];
+  /** This level's own ack wait in minutes (native policies,
+   * specs/20261017-130858-native-oncall). Absent for PagerDuty. */
+  waitMinutes?: number;
+  /** A native step that resolved to nobody. Only a `stableLevels` result
+   * carries one, with `responders: []`. */
+  skipped?: { reason: 'nobody-on-call'; scheduleIds: string[]; scheduleNames?: string[] };
 }
 
 export interface PdEscalationPolicyResult {
   policyId: string;
   levels: PdEscalationLevel[];
+  /** Native policies: level numbers are stable (`repeatIndex * steps + step`),
+   * skipped levels are kept, and callers must not renumber. Absent for PagerDuty. */
+  stableLevels?: boolean;
 }
 
 export interface EscalationPolicyQuery {

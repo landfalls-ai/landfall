@@ -266,6 +266,9 @@ importers:
       livekit-server-sdk:
         specifier: 2.19.0
         version: 2.19.0
+      luxon:
+        specifier: ^3.5.0
+        version: 3.5.0
       nodemailer:
         specifier: ^6.9.0
         version: 6.10.1
@@ -297,6 +300,9 @@ importers:
       '@aws-sdk/client-cloudwatch-logs':
         specifier: ^3.700.0
         version: 3.1092.0
+      '@types/luxon':
+        specifier: ^3.4.2
+        version: 3.4.2
       '@types/nodemailer':
         specifier: ^6.4.0
         version: 6.4.24
@@ -818,7 +824,15 @@ importers:
         specifier: ^2.10.0
         version: 2.10.0(@opentelemetry/api@1.9.1)
 
-  libs/oncall: {}
+  libs/oncall:
+    dependencies:
+      luxon:
+        specifier: ^3.5.0
+        version: 3.5.0
+    devDependencies:
+      '@types/luxon':
+        specifier: ^3.4.2
+        version: 3.4.2
 
   libs/org-memory:
     dependencies:

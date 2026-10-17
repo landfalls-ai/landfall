@@ -459,7 +459,7 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 
 ## 12. Remaining open questions
 
-- **Build vs. buy** for paging & status page — integrate PagerDuty/Opsgenie + Statuspage/Instatus rather than build (recommended), or own it?
+- **Build vs. buy** for paging & status page — **On-call scheduling: decided 2026-10-17, build.** Landfall owns schedules (layers, restrictions, overrides) and escalation policies, selectable per organization beside the PagerDuty/Opsgenie integrations, which stay (`specs/20261017-130858-native-oncall`). Automatic paging from alerts, SMS/voice/push and calendar export are not in that slice. **Status page: still open** — integrate Statuspage/Instatus rather than build (recommended), or own it?
 - **Service catalog source** for ownership/expertise routing — Backstage, a homegrown registry, or infer from CODEOWNERS + deploy history?
 - **Call bridge** — which conferencing tool to transcribe (Zoom / Meet / Slack huddle)?
 

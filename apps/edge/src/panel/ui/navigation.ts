@@ -27,6 +27,8 @@ export type Destination = (
   | { page: 'architecture' }
   /** 20260921-112107: one entity's page; the key rides in `query.resource`. */
   | { page: 'resources' }
+  /** specs/20261017-130858-native-oncall: the On-call tab. */
+  | { page: 'oncall' }
   | { page: 'settings'; section?: OrgSettingsSection }
   | { page: 'me'; tab?: 'profile' | 'assistants' | 'api-keys' }
   | { page: 'attach' }
@@ -95,6 +97,7 @@ export function destinationFromRoute(route: string): Destination | undefined {
     grandbo: 'grandbo',
     architecture: 'architecture',
     resources: 'resources',
+    oncall: 'oncall',
     settings: 'settings',
   };
   if (segments[0] === 'home' && q.get('tab') && HOME_TABS[q.get('tab')!]) {
@@ -112,6 +115,7 @@ export function destinationFromRoute(route: string): Destination | undefined {
     case 'grandbo':
     case 'architecture':
     case 'resources':
+    case 'oncall':
     case 'settings':
     case 'me':
     case 'attach':

@@ -7,6 +7,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import type { EscalationConfig, FallbackResponder } from '@landfall/oncall';
+import { nativePolicyFingerprint } from '../native-oncall/native-oncall-data';
 
 /** Documented default when an org has never configured a timeout (FR-001). */
 export const DEFAULT_ESCALATION_TIMEOUT_MINUTES = 5;
@@ -29,9 +30,15 @@ export class EscalationConfigService {
       escalationTimeoutMinutes: true,
       escalationFallbackResponders: true,
     });
+    // specs/20261017-130858-native-oncall (review #5): when the org's on-call
+    // source is Landfall, the default native policy decides who is paged
+    // automatically, so its fingerprint joins the standing approval's version.
+    // Absent for every other org, whose version is therefore unchanged.
+    const fingerprint = await nativePolicyFingerprint(this.prisma, tenantId);
     return {
       timeoutMinutes: org?.escalationTimeoutMinutes ?? DEFAULT_ESCALATION_TIMEOUT_MINUTES,
       fallbackResponders: (org?.escalationFallbackResponders as FallbackResponder[] | null) ?? [],
+      ...(fingerprint ? { nativePolicyFingerprint: fingerprint } : {}),
     };
   }
 

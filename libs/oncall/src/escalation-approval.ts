@@ -11,6 +11,13 @@
 // does not store or own it, so it cannot be content-hashed here. A PD-policy
 // edit therefore does not invalidate a standing approval — a named, accepted
 // gap (research.md R7), not an oversight.
+//
+// Amended for native on-call (specs/20261017-130858-native-oncall, review #5):
+// when the org's on-call source is Landfall, Landfall DOES store and own the
+// default escalation policy, so its fingerprint (`nativePolicyFingerprint`) is
+// part of the hash. Editing that policy, or switching the source, changes who
+// can be paged automatically and so invalidates the approval. The fingerprint
+// is absent for every other org, so their versions are unchanged.
 
 import type { EscalationConfig } from './types';
 
@@ -24,7 +31,7 @@ import type { EscalationConfig } from './types';
 export function escalationPolicyVersionOf(config: EscalationConfig): string {
   const canonical = `${config.timeoutMinutes}|${config.fallbackResponders
     .map((r) => `${r.responderId}:${r.displayName}:${r.email ?? ''}`)
-    .join(',')}`;
+    .join(',')}${config.nativePolicyFingerprint ? `|native:${config.nativePolicyFingerprint}` : ''}`;
   let h = 5381;
   for (let i = 0; i < canonical.length; i++) h = ((h << 5) + h + canonical.charCodeAt(i)) >>> 0;
   return `v${h.toString(16)}`;

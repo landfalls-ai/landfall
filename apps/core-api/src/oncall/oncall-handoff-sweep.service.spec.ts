@@ -56,12 +56,15 @@ function makeSweep(oncallOverrides: Partial<OnCallService> = {}) {
 
   // `$transaction` runs the callback against a fake transaction client, so
   // `withTenant` (and the per-org discovery query) can run without a database.
+  // Discovery goes through the SECURITY DEFINER enumerator (`$queryRaw`,
+  // migration 0079) and then reads each tenant's slug under RLS.
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
     timelineEvent: { findMany: jest.fn().mockResolvedValue([{ incidentId: INCIDENT }]) },
+    organization: { findUnique: jest.fn().mockResolvedValue({ slug: SLUG }) },
   };
   const prisma = {
-    organization: { findMany: jest.fn().mockResolvedValue([{ id: TENANT_ID, slug: SLUG }]) },
+    $queryRaw: jest.fn().mockResolvedValue([{ tenant_id: TENANT_ID }]),
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   } as unknown as PrismaService;
 
@@ -213,7 +216,7 @@ describe('OnCallHandoffSweepService.sweep — org discovery skip (story #213)', 
   it('skips an org with no default escalation policy configured — never touches the timeline', async () => {
     const { sweep, integrations, oncall } = makeSweep();
     ((integrations as unknown as { defaultEscalationPolicyIds: jest.Mock }).defaultEscalationPolicyIds).mockResolvedValue(undefined);
-    // `sweep()` itself will still attempt `prisma.organization.findMany` and the
+    // `sweep()` itself will still run tenant discovery and the
     // per-org `withTenant` scan; what matters here is that the per-incident work
     // (which needs a real DB) is never reached for an org with no default.
     await sweep.sweep(NOW).catch(() => undefined);
@@ -222,7 +225,7 @@ describe('OnCallHandoffSweepService.sweep — org discovery skip (story #213)', 
 
   it('one organization discovery failure does not throw out of sweep()', async () => {
     const { sweep, prisma } = makeSweep();
-    (prisma.organization.findMany as jest.Mock).mockRejectedValue(new Error('db down'));
+    (prisma.$queryRaw as unknown as jest.Mock).mockRejectedValue(new Error('db down'));
     await expect(sweep.sweep(NOW)).resolves.toBeUndefined();
   });
 });

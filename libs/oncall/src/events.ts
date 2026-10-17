@@ -48,6 +48,11 @@ export const ONCALL_EVENT_TYPES = {
    * 2026-08-19). Never conflated with `escalationExhausted` — a missing approval
    * is a configuration/governance gap, not "the chain ran out of people". */
   escalationRefused: 'oncall.escalation.refused',
+  /** A native escalation step resolved to nobody when the timer reached it
+   * (specs/20261017-130858-native-oncall, review #3). Recorded so the skip is
+   * visible in the room, and counted by `attemptedEscalationLevels` as an
+   * attempt, so the chain moves on to the next step in the same tick. */
+  escalationSkipped: 'oncall.escalation.skipped',
 } as const;
 
 export type OnCallEventType = (typeof ONCALL_EVENT_TYPES)[keyof typeof ONCALL_EVENT_TYPES];
@@ -250,6 +255,40 @@ export function escalationRefusedEvent(
   };
 }
 
+/** `oncall.escalation.skipped` — a native step reached by the timer had
+ * nobody on call. Carries the same round and chain provenance as
+ * `oncall.escalation.paged` (so the attempted-level fold scopes it the same
+ * way), the chain identity itself, and which schedules were empty. */
+export function escalationSkippedEvent(
+  resolutionSeq: number,
+  level: number,
+  chainSource: EscalationChainSource,
+  policyRef: string,
+  chainId: string,
+  scheduleIds: string[],
+  at: string,
+  providerId?: string,
+  /** Display names of `scheduleIds`, in the same order, so the room line can
+   * name the schedule ("nobody on call on Platform secondary"), never an id. */
+  scheduleNames?: string[],
+): BuiltEvent {
+  return {
+    type: ONCALL_EVENT_TYPES.escalationSkipped,
+    payload: {
+      resolutionSeq,
+      level,
+      chainSource,
+      policyRef,
+      ...(providerId ? { providerId } : {}),
+      chainId,
+      reason: 'nobody-on-call',
+      scheduleIds,
+      ...(scheduleNames?.length ? { scheduleNames } : {}),
+      at,
+    },
+  };
+}
+
 /** Type guard: is this an `oncall.*` event this lib owns? NOT automatic — every
  * new type must be added to this chain by hand (research.md R4/senior design
  * review correction to 059's data-model.md, which claimed otherwise). */
@@ -263,6 +302,7 @@ export function isOnCallEvent(type: string): type is OnCallEventType {
     type === ONCALL_EVENT_TYPES.escalationExhausted ||
     type === ONCALL_EVENT_TYPES.scheduleResolved ||
     type === ONCALL_EVENT_TYPES.handoffOccurred ||
-    type === ONCALL_EVENT_TYPES.escalationRefused
+    type === ONCALL_EVENT_TYPES.escalationRefused ||
+    type === ONCALL_EVENT_TYPES.escalationSkipped
   );
 }

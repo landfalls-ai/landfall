@@ -73,6 +73,7 @@ import { GrandboPage } from '../features/grandbo/GrandboPage';
 // sub-section that would hide it from everyone but an admin).
 import { ArchitectureMapPage } from '../features/architecture-map/ArchitectureMapPage';
 import { ResourcePage } from '../features/resources/ResourcePage';
+import { OnCallTab } from '../features/oncall/OnCallTab';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { RetractionDeliveryConfig } from '../admin/RetractionDeliveryConfig';
 import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
@@ -85,8 +86,8 @@ import { useOrgOverview } from '../features/org/useOrgOverview';
 import { PageHeader } from '../features/shared/PageHeader';
 import '../features/org/org.css';
 
-type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'resources';
-const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings', 'grandbo', 'architecture', 'resources'];
+type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'resources' | 'oncall';
+const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings', 'grandbo', 'architecture', 'resources', 'oncall'];
 
 /** The top bar's section title. The rail is the ONE navigation (feature 048
  * follow-up): this page no longer renders its own duplicate tab row, so the
@@ -102,6 +103,8 @@ const TAB_TITLE: Record<Tab, string> = {
   architecture: 'Architecture map',
   // 20260921-112107: one entity's page (reached by link from an entity chip).
   resources: 'Resources',
+  // specs/20261017-130858-native-oncall: schedules, overrides, escalation policies.
+  oncall: 'On-call',
 };
 
 // The rail's active-section mapping for `?tab=…` lives in
@@ -639,6 +642,8 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
             {tab === 'architecture' && <ArchitectureMapPage slug={slug} isAdmin={role.isAdmin} />}
 
             {tab === 'resources' && <ResourcePage slug={slug} />}
+
+            {tab === 'oncall' && <OnCallTab slug={slug} />}
 
             {tab === 'settings' && role.ready && !role.isAdmin && (
               <>

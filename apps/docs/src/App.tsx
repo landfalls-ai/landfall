@@ -13,6 +13,7 @@ import { MysqlDoc } from './pages/integrations/Mysql';
 import { DatadogDoc } from './pages/integrations/Datadog';
 import { PagerDutyDoc } from './pages/integrations/PagerDuty';
 import { JiraDoc } from './pages/integrations/Jira';
+import { NativeOnCallDoc } from './pages/integrations/NativeOnCall';
 import { AwsDoc } from './pages/integrations/Aws';
 import { AzureDoc } from './pages/integrations/Azure';
 import { GcpDoc } from './pages/integrations/Gcp';
@@ -93,6 +94,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/datadog': () => <DatadogDoc />,
   '/integrations/pagerduty': () => <PagerDutyDoc />,
   '/integrations/jira': () => <JiraDoc />,
+  '/integrations/native-oncall': () => <NativeOnCallDoc />,
   '/integrations/aws': () => <AwsDoc />,
   '/integrations/azure': () => <AzureDoc />,
   '/integrations/gcp': () => <GcpDoc />,

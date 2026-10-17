@@ -44,6 +44,7 @@ export * from './learning';
 export * from './maintenance-windows';
 export * from './marketplace';
 export * from './metrics';
+export * from './nativeOnCall';
 export * from './overview';
 export * from './org-memory';
 export * from './orgAuth';

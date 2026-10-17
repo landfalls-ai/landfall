@@ -75,6 +75,16 @@ export function IncidentsIcon(): React.ReactElement {
   );
 }
 
+/** On-call: a clock face, for who is on call now (specs/20261017-130858-native-oncall). */
+export function OnCallIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <circle cx="10" cy="10" r="6.6" />
+      <path d="M10 6.2V10l2.6 1.8" />
+    </Glyph>
+  );
+}
+
 /** Company second brain: a hub and three connected thoughts, the page's own mind map in miniature. */
 export function SecondBrainIcon(): React.ReactElement {
   return (

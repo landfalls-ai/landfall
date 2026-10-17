@@ -1942,6 +1942,22 @@ export function renderMessage(
       );
     }
 
+    // specs/20261017-130858-native-oncall: a step whose schedule has nobody on call is
+    // recorded and passed over, so the room can see why a level never paged.
+    case 'oncall.escalation.skipped': {
+      const level = typeof p.level === 'number' ? p.level : null;
+      if (level == null) return null;
+      const names = Array.isArray(p.scheduleNames)
+        ? (p.scheduleNames as unknown[]).filter((n): n is string => typeof n === 'string' && n.length > 0)
+        : [];
+      return (
+        <SystemLine key={key} tone="warning">
+          ⚠ Step {level} skipped: nobody on call{names.length > 0 ? ` on ${names.join(', ')}` : ''}
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
     case 'oncall.escalation.refused': {
       const reason = String(p.reason ?? '');
       const label =

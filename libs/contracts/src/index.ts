@@ -41,6 +41,9 @@ export * from './dto/marketplace';
 export * from './dto/room-events';
 // Follow-ups and Jira ticket trace (specs/20261017-120818-jira-follow-ups).
 export * from './dto/follow-ups';
+// Native on-call (specs/20261017-130858-native-oncall): schedules, layers,
+// overrides, escalation policies and the on-call source.
+export * from './dto/native-oncall';
 export * from './dto/canvas-layout-event';
 // Suggest-only remediation: the record that a person applied a suggestion
 // outside Landfall, for Beacon's suggestions and any agent's alike.

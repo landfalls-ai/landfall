@@ -1,0 +1,282 @@
+// PoliciesPanel — escalation policies (specs/20261017-130858-native-oncall, User
+// Story 3). A policy is ordered steps; each step pages some schedules and people,
+// then waits before the next. After the last step the whole policy can repeat.
+// Admin only. Pure: data and handlers in, markup out.
+import React from 'react';
+import { Button } from '@landfall/warroom-ui';
+import type { PolicyInput, PolicyStep, PolicyTarget, PolicyView, ScheduleSummary } from '../../api/nativeOnCall';
+import type { OrgMember } from '../../api';
+import { REAPPROVAL_NOTE, blankStep, moveItem, policyErrors, removeAt, replaceAt } from './model';
+
+export function targetLabel(
+  target: PolicyTarget,
+  schedules: readonly ScheduleSummary[],
+  members: readonly OrgMember[],
+): string {
+  if (target.kind === 'schedule') {
+    const s = schedules.find((x) => x.id === target.id);
+    return s ? `Schedule: ${s.name}` : 'Schedule that was removed';
+  }
+  const m = members.find((x) => x.userId === target.id);
+  return m ? m.displayName : 'Former member';
+}
+
+export function stepSummary(
+  step: PolicyStep,
+  index: number,
+  schedules: readonly ScheduleSummary[],
+  members: readonly OrgMember[],
+): string {
+  const who = step.targets.map((t) => targetLabel(t, schedules, members).replace(/^Schedule: /, '')).join(', ') || 'nobody';
+  return `Step ${index + 1}: page ${who}, then wait ${step.waitMinutes} minute${step.waitMinutes === 1 ? '' : 's'}`;
+}
+
+export function repeatSummary(repeat: number): string {
+  if (repeat === 0) return 'Does not repeat.';
+  return `Repeats ${repeat} more time${repeat === 1 ? '' : 's'} if nobody answers.`;
+}
+
+export interface PolicyEditorProps {
+  policy: PolicyInput;
+  schedules: readonly ScheduleSummary[];
+  members: readonly OrgMember[];
+  onChange: (p: PolicyInput) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  saving?: boolean;
+  notice?: string;
+  /** Saving changes the default policy, so it ends the standing approval. */
+  isDefault?: boolean;
+}
+
+function StepEditor({
+  step,
+  index,
+  count,
+  schedules,
+  members,
+  onChange,
+  onMove,
+  onRemove,
+}: {
+  step: PolicyStep;
+  index: number;
+  count: number;
+  schedules: readonly ScheduleSummary[];
+  members: readonly OrgMember[];
+  onChange: (s: PolicyStep) => void;
+  onMove: (dir: -1 | 1) => void;
+  onRemove: () => void;
+}): React.ReactElement {
+  const has = (t: PolicyTarget): boolean => step.targets.some((x) => x.kind === t.kind && x.id === t.id);
+  return (
+    <li className="oc-step" data-testid="oc-step">
+      <div className="oc-layer-head">
+        <span className="oc-rank">Step {index + 1}</span>
+        <Button small variant="ghost" disabled={index === 0} onClick={() => onMove(-1)}>
+          Move up
+        </Button>
+        <Button small variant="ghost" disabled={index === count - 1} onClick={() => onMove(1)}>
+          Move down
+        </Button>
+        <Button small variant="ghost" disabled={count === 1} onClick={onRemove}>
+          Remove step
+        </Button>
+      </div>
+      <div className="oc-chips">
+        {step.targets.length === 0 && <span className="oc-hint">Nobody chosen yet.</span>}
+        {step.targets.map((t, i) => (
+          <span key={`${t.kind}:${t.id}`} className="oc-chip">
+            {targetLabel(t, schedules, members)}
+            <button type="button" className="oc-chip-x" aria-label={`Remove ${targetLabel(t, schedules, members)}`} onClick={() => onChange({ ...step, targets: removeAt(step.targets, i) })}>
+              x
+            </button>
+          </span>
+        ))}
+      </div>
+      <div className="oc-row">
+        <label className="oc-field oc-field--grow">
+          <span className="oc-label">Page</span>
+          <select
+            className="oc-input"
+            aria-label={`Add a target to step ${index + 1}`}
+            value=""
+            onChange={(e) => {
+              const [kind, ...rest] = e.target.value.split(':');
+              if (!kind) return;
+              const next: PolicyTarget = { kind: kind as PolicyTarget['kind'], id: rest.join(':') };
+              if (!has(next)) onChange({ ...step, targets: [...step.targets, next] });
+            }}
+          >
+            <option value="">Add a schedule or a person…</option>
+            <optgroup label="Schedules">
+              {schedules
+                .filter((s) => !has({ kind: 'schedule', id: s.id }))
+                .map((s) => (
+                  <option key={s.id} value={`schedule:${s.id}`}>
+                    {s.name}
+                  </option>
+                ))}
+            </optgroup>
+            <optgroup label="People">
+              {members
+                .filter((m) => !has({ kind: 'user', id: m.userId }))
+                .map((m) => (
+                  <option key={m.userId} value={`user:${m.userId}`}>
+                    {m.displayName}
+                  </option>
+                ))}
+            </optgroup>
+          </select>
+        </label>
+        <label className="oc-field">
+          <span className="oc-label">Wait before the next step (minutes)</span>
+          <input
+            className="oc-input oc-input--narrow"
+            type="number"
+            min={1}
+            max={60}
+            value={Number.isFinite(step.waitMinutes) ? step.waitMinutes : ''}
+            onChange={(e) => onChange({ ...step, waitMinutes: e.target.value === '' ? Number.NaN : Number(e.target.value) })}
+          />
+        </label>
+      </div>
+    </li>
+  );
+}
+
+export function PolicyEditor(props: PolicyEditorProps): React.ReactElement {
+  const { policy, schedules, members, onChange, onSave, onCancel, saving, notice, isDefault } = props;
+  const errors = policyErrors(policy);
+  return (
+    <div className="oc-policy-editor" data-testid="oc-policy-editor">
+      <label className="oc-field oc-field--grow">
+        <span className="oc-label">Policy name</span>
+        <input className="oc-input" value={policy.name} maxLength={100} onChange={(e) => onChange({ ...policy, name: e.target.value })} />
+      </label>
+      <ol className="oc-layers">
+        {policy.steps.map((s, i) => (
+          <StepEditor
+            key={i}
+            step={s}
+            index={i}
+            count={policy.steps.length}
+            schedules={schedules}
+            members={members}
+            onChange={(next) => onChange({ ...policy, steps: replaceAt(policy.steps, i, next) })}
+            onMove={(dir) => onChange({ ...policy, steps: moveItem(policy.steps, i, dir) })}
+            onRemove={() => onChange({ ...policy, steps: removeAt(policy.steps, i) })}
+          />
+        ))}
+      </ol>
+      <div className="oc-actions">
+        <Button small variant="outline" onClick={() => onChange({ ...policy, steps: [...policy.steps, blankStep()] })}>
+          Add a step
+        </Button>
+      </div>
+      <label className="oc-field">
+        <span className="oc-label">Repeat the whole policy (0 to 5 times)</span>
+        <input
+          className="oc-input oc-input--narrow"
+          type="number"
+          min={0}
+          max={5}
+          value={Number.isFinite(policy.repeat) ? policy.repeat : ''}
+          onChange={(e) => onChange({ ...policy, repeat: e.target.value === '' ? Number.NaN : Number(e.target.value) })}
+        />
+      </label>
+      {isDefault && <p className="oc-warn">{REAPPROVAL_NOTE}</p>}
+      {errors.length > 0 && (
+        <ul className="oc-errors" role="alert">
+          {errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      {notice && (
+        <p className="oc-error" role="alert">
+          {notice}
+        </p>
+      )}
+      <div className="oc-actions">
+        <Button small variant="primary" disabled={saving || errors.length > 0} onClick={onSave}>
+          {saving ? 'Saving…' : 'Save policy'}
+        </Button>
+        <Button small variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export interface PoliciesPanelProps {
+  policies: readonly PolicyView[];
+  schedules: readonly ScheduleSummary[];
+  members: readonly OrgMember[];
+  defaultPolicyId: string | null;
+  /** The policy being edited, `'new'` for a draft, or null. */
+  editing: PolicyInput | null;
+  editingId: string | 'new' | null;
+  onEdit: (id: string | 'new') => void;
+  onChangeDraft: (p: PolicyInput) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onArchive: (id: string) => void;
+  saving?: boolean;
+  notice?: string;
+}
+
+export function PoliciesPanel(props: PoliciesPanelProps): React.ReactElement {
+  const { policies, schedules, members, defaultPolicyId, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onArchive, saving, notice } = props;
+  return (
+    <section className="oc-section" aria-label="Escalation policies" data-testid="oc-policies">
+      <h3 className="oc-h3">Escalation policies</h3>
+      <p className="oc-intro">
+        A policy says who is paged first, how long to wait, and who is paged next. Each step can page schedules and people.
+      </p>
+      {policies.length === 0 && editingId !== 'new' && <p className="oc-hint">No policies yet.</p>}
+      <ul className="oc-policies">
+        {policies.map((p) => (
+          <li key={p.id} className="oc-policy" data-testid="oc-policy">
+            <div className="oc-policy-head">
+              <span className="oc-policy-name">{p.name}</span>
+              {p.id === defaultPolicyId && <span className="oc-tag">default</span>}
+              {editingId !== p.id && (
+                <>
+                  <Button small variant="ghost" onClick={() => onEdit(p.id)}>
+                    Edit
+                  </Button>
+                  <Button small variant="ghost" disabled={p.id === defaultPolicyId} title={p.id === defaultPolicyId ? 'Choose another default first.' : undefined} onClick={() => onArchive(p.id)}>
+                    Archive
+                  </Button>
+                </>
+              )}
+            </div>
+            {editingId === p.id && editing ? (
+              <PolicyEditor policy={editing} schedules={schedules} members={members} onChange={onChangeDraft} onSave={onSave} onCancel={onCancel} saving={saving} notice={notice} isDefault={p.id === defaultPolicyId} />
+            ) : (
+              <>
+                <ul className="oc-steps-summary">
+                  {p.steps.map((s, i) => (
+                    <li key={i}>{stepSummary(s, i, schedules, members)}</li>
+                  ))}
+                </ul>
+                <span className="oc-hint">{repeatSummary(p.repeat)}</span>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editingId === 'new' && editing ? (
+        <PolicyEditor policy={editing} schedules={schedules} members={members} onChange={onChangeDraft} onSave={onSave} onCancel={onCancel} saving={saving} notice={notice} />
+      ) : (
+        <div className="oc-actions">
+          <Button small variant="outline" onClick={() => onEdit('new')}>
+            New policy
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}

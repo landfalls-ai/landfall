@@ -24,10 +24,10 @@ function render(session: typeof member | { signedIn: false }, destination: Desti
 
 const pagesIn = (html: string): string[] => [...html.matchAll(/data-page="([a-z]+)"/g)].map((m) => m[1]!);
 
-describe('NavRail — seven destinations in web order, then Attach', () => {
-  it('lists Home, Incidents, Integrations, Grandbo, Architecture, Settings, Your settings, Attach', () => {
-    expect(RAIL_ITEMS.map((i) => i.page)).toEqual(['home', 'incidents', 'integrations', 'grandbo', 'architecture', 'settings', 'me', 'attach']);
-    expect(pagesIn(render(admin))).toEqual(['home', 'incidents', 'integrations', 'grandbo', 'architecture', 'settings', 'me', 'attach']);
+describe('NavRail — eight destinations in web order, then Attach', () => {
+  it('lists Home, Incidents, On-call, Integrations, Grandbo, Architecture, Settings, Your settings, Attach', () => {
+    expect(RAIL_ITEMS.map((i) => i.page)).toEqual(['home', 'incidents', 'oncall', 'integrations', 'grandbo', 'architecture', 'settings', 'me', 'attach']);
+    expect(pagesIn(render(admin))).toEqual(['home', 'incidents', 'oncall', 'integrations', 'grandbo', 'architecture', 'settings', 'me', 'attach']);
   });
 
   it('Settings is for owners and admins only; every member gets Your settings', () => {

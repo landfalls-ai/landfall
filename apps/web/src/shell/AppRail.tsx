@@ -43,7 +43,7 @@ import { navigate } from '../app/navigate';
 import { useOrgName } from '../features/org/useOrgName';
 import { OrgSwitcher } from './OrgSwitcher';
 import { isRailExpanded, setRailExpanded } from './railWidth';
-import { ArchitectureIcon, HomeIcon, IncidentsIcon, IntegrationsIcon, SecondBrainIcon, SettingsIcon } from './RailIcons';
+import { ArchitectureIcon, HomeIcon, IncidentsIcon, IntegrationsIcon, OnCallIcon, SecondBrainIcon, SettingsIcon } from './RailIcons';
 import './shell.css';
 
 /** Feature 20260904-091743: the "Your settings" glyph, stroked like its siblings. */
@@ -59,7 +59,7 @@ function PersonIcon(): React.ReactElement {
 /** Which rail destination is currently open. `App.tsx` derives it from the
  * route (`shell/railSection.ts`). Grandbo epic: `'grandbo'` added — a
  * dedicated, top-level destination (FR-001), not a Settings sub-tab. */
-export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'me' | null;
+export type RailSection = 'home' | 'incidents' | 'oncall' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'me' | null;
 
 interface AppRailProps {
   /** The organization this screen belongs to. */
@@ -178,6 +178,8 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
       <div className="rail-nav">
         <RailLink href={href.org(slug)} label="Home" icon={<HomeIcon />} active={section === 'home'} />
         <RailLink href={`${href.org(slug)}&tab=incidents`} label="Incidents" icon={<IncidentsIcon />} active={section === 'incidents'} />
+        {/* specs/20261017-130858-native-oncall: member-readable (schedules, self overrides). */}
+        <RailLink href={href.oncall(slug)} label="On-call" icon={<OnCallIcon />} active={section === 'oncall'} />
         <RailLink
           href={`${href.org(slug)}&tab=integrations`}
           label="Integrations"
