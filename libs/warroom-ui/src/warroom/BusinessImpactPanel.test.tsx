@@ -1,14 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BusinessImpactPanelBody, NONE_MAPPED_TEXT } from './BusinessImpactPanelBody';
+import { BusinessImpactPanelBody, NONE_MAPPED_TEXT, timingText } from './BusinessImpactPanelBody';
 import type { BusinessImpactEntry, IncidentBusinessImpact } from '../api/businessImpact';
 
 const entry = (over: Partial<BusinessImpactEntry> = {}): BusinessImpactEntry => ({
   processId: 'p1', title: 'Checkout', tier: null, rtoMinutes: null, owner: null, label: 'at-risk', established: false,
   path: ['Checkout', 'payments-api', 'orders-db'], evidence: [], ...over,
 });
-const data = (entries: BusinessImpactEntry[], over: Partial<IncidentBusinessImpact['impact']> = {}, myReports: string[] = []): IncidentBusinessImpact => ({
+const data = (entries: BusinessImpactEntry[], over: Partial<IncidentBusinessImpact['impact']> = {}, myReports: string[] = [], myLevels?: IncidentBusinessImpact['myLevels']): IncidentBusinessImpact => ({
   impact: { state: entries.length ? 'impacted' : 'none-mapped', entries, truncated: false, omittedCount: 0, affectedResourceCount: 1, ...over },
   myReports,
+  ...(myLevels ? { myLevels } : {}),
 });
 const render = (d: IncidentBusinessImpact | null | undefined, busy = false) => renderToStaticMarkup(<BusinessImpactPanelBody data={d} busy={busy} onReport={() => undefined} />);
 
@@ -30,7 +31,8 @@ describe('<BusinessImpactPanelBody>', () => {
     expect(html).toContain('Checkout');
     expect(html).toContain('At risk (working theory)');
     expect(html).toContain('Checkout &gt; payments-api &gt; orders-db');
-    expect(html).toContain('Report as affected');
+    expect(html).toContain('Report:');
+    expect(html).toContain('Partial outage');
   });
 
   it('shows an established observed process as Affected with who reported it', () => {
@@ -51,6 +53,20 @@ describe('<BusinessImpactPanelBody>', () => {
     expect(html).toContain('disabled');
   });
 
+  it('shows the level, marks the member\'s chosen level and offers Working again (v2)', () => {
+    const html = render(data([entry({ label: 'observed', established: true, level: 'full', evidence: [{ kind: 'member-report', by: 'Dana' }] })], {}, ['p1'], { p1: 'full' }));
+    expect(html).toContain('Full outage');
+    expect(html).toContain('Your report:');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('Working again');
+  });
+
+  it('labels a restored process as working again, not affected (v2)', () => {
+    const html = render(data([entry({ label: 'observed', established: true, level: 'restored', evidence: [{ kind: 'member-report', by: 'Dana' }] })]));
+    expect(html).toContain('Working again');
+    expect(html).not.toContain('>Affected<');
+  });
+
   it('shows tier, recovery target and owner when present, and how many were left out', () => {
     const html = render(data([entry({ tier: 1, rtoMinutes: 30, owner: 'Payments' })], { truncated: true, omittedCount: 4 }));
     expect(html).toContain('tier 1, target 30 min, owner Payments');
@@ -60,5 +76,25 @@ describe('<BusinessImpactPanelBody>', () => {
   it('never prints a raw id', () => {
     const html = render(data([entry({ processId: '00000000-0000-4000-8000-000000000001' })]));
     expect(html).not.toContain('00000000-0000-4000');
+  });
+});
+
+describe('timingText (v2)', () => {
+  const e = (over: Partial<BusinessImpactEntry>) => entry({ label: 'observed', ...over });
+  it('is absent without a window', () => {
+    expect(timingText(e({}))).toBeNull();
+  });
+  it('says since when, and the recovery target, while open', () => {
+    expect(timingText(e({ impactWindow: { startedAt: '2026-01-01T10:02:00.000Z', endedAt: null }, recovery: { targetAt: '2026-01-01T10:32:00.000Z', state: 'running' } }))).toBe(
+      'since 10:02 UTC, recovery target 10:32 UTC',
+    );
+  });
+  it('says plainly when the target has passed, and how a closed impact ended', () => {
+    expect(timingText(e({ impactWindow: { startedAt: '2026-01-01T10:02:00Z', endedAt: null }, recovery: { targetAt: '2026-01-01T10:32:00Z', state: 'breached' } }))).toBe(
+      'since 10:02 UTC, past the recovery target (10:32 UTC)',
+    );
+    expect(timingText(e({ impactWindow: { startedAt: '2026-01-01T10:02:00Z', endedAt: '2026-01-01T10:20:00Z' }, recovery: { targetAt: '2026-01-01T10:32:00Z', state: 'met' } }))).toBe(
+      '10:02 UTC to 10:20 UTC, recovered within the 10:32 UTC target',
+    );
   });
 });

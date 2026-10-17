@@ -815,6 +815,10 @@ export interface BusinessImpactInput {
     tier?: number | null;
     rtoMinutes?: number | null;
     owner?: string | null;
+    /** specs/20261017-business-impact-v2: the worst level the reports state; `restored` once all say so. */
+    level?: 'degraded' | 'partial' | 'full' | 'restored' | null;
+    impactWindow?: { startedAt: string; endedAt: string | null } | null;
+    recovery?: { targetAt: string; state: 'running' | 'met' | 'breached' } | null;
   }[];
   truncated: boolean;
   omittedCount: number;
@@ -831,6 +835,14 @@ export interface BusinessImpactView {
     tier?: number;
     rtoMinutes?: number;
     owner?: string;
+    /** Plain words: degraded, partial outage, full outage, restored. */
+    level?: string;
+    /** Absolute times only, so identical state still yields byte-identical output. */
+    impactStartedAt?: string;
+    impactEndedAt?: string;
+    recoveryTargetAt?: string;
+    /** `met`/`breached` once the impact ended. An open impact reports only its target time: the brief never reads a clock. */
+    recoveryOutcome?: 'met' | 'breached';
   }>;
   truncated?: { omitted: number };
   /** Fixed template. Says what is and is not known. */

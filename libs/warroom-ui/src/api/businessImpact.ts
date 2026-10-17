@@ -19,7 +19,13 @@ export interface BusinessImpactEntry {
   /** The process first, the incident's technical element last. */
   path: string[];
   evidence: Array<{ kind: 'member-report'; by: string } | { kind: 'claim'; seq: number }>;
+  /** specs/20261017-business-impact-v2: the worst stated level; `restored` once every reporter says so. */
+  level?: ImpactLevel | null;
+  impactWindow?: { startedAt: string; endedAt: string | null } | null;
+  recovery?: { targetAt: string; state: 'running' | 'met' | 'breached' } | null;
 }
+
+export type ImpactLevel = 'degraded' | 'partial' | 'full' | 'restored';
 
 export interface BusinessImpact {
   state: 'impacted' | 'none-mapped' | 'not-known';
@@ -33,6 +39,8 @@ export interface IncidentBusinessImpact {
   impact: BusinessImpact;
   /** Process ids the signed-in member has reported, so the panel can offer Withdraw. */
   myReports: string[];
+  /** The level of each of the member's own reports (`null`: no level stated). */
+  myLevels?: Record<string, ImpactLevel | null>;
 }
 
 export async function getBusinessImpact(slug: string, incident: string): Promise<IncidentBusinessImpact | null> {
@@ -42,6 +50,12 @@ export async function getBusinessImpact(slug: string, incident: string): Promise
   return (await res.json()) as IncidentBusinessImpact;
 }
 
-export async function reportProcessImpact(slug: string, incident: string, processId: string, withdrawn = false): Promise<void> {
-  await fetchVoid(`${incidentPath(slug, incident)}/process-impact`, { method: 'POST', body: { processId, ...(withdrawn ? { withdrawn: true } : {}) } });
+export async function reportProcessImpact(
+  slug: string,
+  incident: string,
+  processId: string,
+  change: { withdrawn?: boolean; level?: ImpactLevel } = {},
+): Promise<void> {
+  const body = { processId, ...(change.withdrawn ? { withdrawn: true } : change.level ? { level: change.level } : {}) };
+  await fetchVoid(`${incidentPath(slug, incident)}/process-impact`, { method: 'POST', body });
 }

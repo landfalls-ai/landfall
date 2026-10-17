@@ -18,6 +18,7 @@
 // An observed entry is `established` only if the process, every link on the
 // shown path and the evidence are all established. Inferred content therefore
 // never reaches the paragraph a manager forwards.
+import { rollUpLevel, type ImpactLevel, type ImpactWindow } from './impact-reports';
 import type { AffectedProcess, ArchitectureElement, ArchitectureRelationship, BusinessImpact, BusinessImpactEvidence, ProcessProfile } from './types';
 
 export const IMPACT_LIMITS = {
@@ -37,8 +38,14 @@ export interface ImpactInput {
   relationships: readonly ImpactRelationshipLike[];
   /** Map elements the incident involves, already resolved from the incident. */
   affectedElementIds: readonly string[];
-  /** Standing, non-withdrawn member reports for THIS incident. */
-  reports: readonly { processId: string; reportedBy: string }[];
+  /** Standing, non-withdrawn member reports for THIS incident. `level` is absent for reports made before
+   * levels existed, which keeps the result for those inputs exactly as it was. */
+  reports: readonly { processId: string; reportedBy: string; level?: ImpactLevel | null }[];
+  /** specs/20261017-business-impact-v2: per process, when the reported impact started and ended. */
+  windows?: ReadonlyMap<string, ImpactWindow>;
+  /** The current time, ISO 8601. Only used to say whether an OPEN impact has passed its recovery target;
+   * leave it out (as the manager brief does) and the result stays a pure function of the timeline. */
+  asOf?: string;
   /** Admitted, non-quarantined observation claims typed to a process. */
   claims: readonly { processId: string; seq: number; established: boolean }[];
   profiles: Readonly<Record<string, ProcessProfile | undefined>>;
@@ -97,7 +104,13 @@ export function computeBusinessImpact(input: ImpactInput): BusinessImpact {
   }
 
   const reportsBy = new Map<string, string[]>();
-  for (const r of input.reports) reportsBy.set(r.processId, [...(reportsBy.get(r.processId) ?? []), r.reportedBy]);
+  const levelsBy = new Map<string, (ImpactLevel | null)[]>();
+  let levelsStated = false;
+  for (const r of input.reports) {
+    reportsBy.set(r.processId, [...(reportsBy.get(r.processId) ?? []), r.reportedBy]);
+    levelsBy.set(r.processId, [...(levelsBy.get(r.processId) ?? []), r.level ?? null]);
+    if (r.level) levelsStated = true;
+  }
   const claimsBy = new Map<string, { seq: number; established: boolean }[]>();
   for (const c of input.claims) claimsBy.set(c.processId, [...(claimsBy.get(c.processId) ?? []), { seq: c.seq, established: c.established }]);
 
@@ -127,6 +140,10 @@ export function computeBusinessImpact(input: ImpactInput): BusinessImpact {
       observed && evidenceEstablished && node.status === 'active' && node.confidence === 'established' && links.every((l) => l.status === 'active' && l.confidence === 'established');
 
     const profile = input.profiles[nodeId];
+    const level = observed ? rollUpLevel(levelsBy.get(nodeId) ?? []) : null;
+    const impactWindow = input.windows?.get(nodeId) ?? null;
+    const rto = profile?.rtoMinutes ?? null;
+    const recovery = impactWindow && typeof rto === 'number' && rto > 0 ? recoveryClock(impactWindow, rto, input.asOf) : null;
     all.push({
       processId: nodeId,
       title: node.title,
@@ -137,11 +154,16 @@ export function computeBusinessImpact(input: ImpactInput): BusinessImpact {
       established,
       path,
       evidence,
+      // Only carried when this incident has any level or window, so the output for older inputs is unchanged.
+      ...(levelsStated || impactWindow ? { level, impactWindow, recovery } : {}),
     });
   }
 
+  // Currently affected first (worst level first), then restored, then at-risk; established before not.
+  const LEVEL_ORDER: Record<string, number> = { full: 0, partial: 1, degraded: 2, unstated: 3, restored: 4 };
   const rank = (p: AffectedProcess): number => (p.label === 'observed' ? 0 : 2) + (p.established ? 0 : 1);
-  all.sort((a, b) => rank(a) - rank(b) || byText(a.title, b.title) || byText(a.processId, b.processId));
+  const levelRank = (p: AffectedProcess): number => (p.label === 'observed' ? LEVEL_ORDER[p.level ?? 'unstated'] : 0);
+  all.sort((a, b) => rank(a) - rank(b) || levelRank(a) - levelRank(b) || byText(a.title, b.title) || byText(a.processId, b.processId));
 
   const entries = all.slice(0, IMPACT_LIMITS.maxEntries);
   const omittedCount = all.length - entries.length;
@@ -152,4 +174,25 @@ export function computeBusinessImpact(input: ImpactInput): BusinessImpact {
     omittedCount,
     affectedResourceCount: starts.length,
   };
+}
+
+const MINUTE_MS = 60_000;
+
+/**
+ * The recovery-time target as a clock. Pure: the only notion of "now" is the
+ * `asOf` the caller passes, and without one an open impact is simply `running`.
+ * Unparseable times give no clock rather than a wrong one.
+ */
+export function recoveryClock(window: ImpactWindow, rtoMinutes: number, asOf?: string): { targetAt: string; state: 'running' | 'met' | 'breached' } | null {
+  const start = Date.parse(window.startedAt);
+  if (Number.isNaN(start)) return null;
+  const target = start + rtoMinutes * MINUTE_MS;
+  const targetAt = new Date(target).toISOString();
+  if (window.endedAt) {
+    const end = Date.parse(window.endedAt);
+    if (Number.isNaN(end)) return null;
+    return { targetAt, state: end <= target ? 'met' : 'breached' };
+  }
+  const now = asOf ? Date.parse(asOf) : NaN;
+  return { targetAt, state: !Number.isNaN(now) && now > target ? 'breached' : 'running' };
 }

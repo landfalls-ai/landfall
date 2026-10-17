@@ -55,7 +55,7 @@ function makeStore(seed: { elements?: ArchitectureElement[]; relationships?: Arc
   };
 }
 
-function makeIncidents(initial: Array<{ type: string; seq: number; payload?: Record<string, unknown> }> = []) {
+function makeIncidents(initial: Array<{ type: string; seq: number; payload?: Record<string, unknown>; occurredAt?: string }> = []) {
   const timeline = [...initial];
   return {
     timeline,
@@ -150,6 +150,36 @@ describe('computeFromTimeline and forIncident', () => {
     expect(r.impact.entries[0]).toMatchObject({ label: 'observed', established: true, evidence: [{ kind: 'member-report', by: 'Dana Levi' }] });
     expect(r.myReports).toEqual([checkout.id]);
     expect((await svc.forIncident('acme', 'inc-1', 'user-eli')).myReports).toEqual([]);
+  });
+
+  it('records a level, treats a changed level as a new report and the same level as a no-op (v2)', async () => {
+    const store = makeStore({ elements: [db, api, checkout], relationships: [rel(api, db), rel(checkout, api)] });
+    const incidents = makeIncidents(widgetEvents.map((e) => e));
+    const { svc } = build(store, incidents);
+    await svc.reportImpact('acme', 'inc-1', { processId: checkout.id, level: 'partial' }, dana);
+    await svc.reportImpact('acme', 'inc-1', { processId: checkout.id, level: 'partial' }, dana);
+    expect(incidents.appendSystemEvent).toHaveBeenCalledTimes(1);
+    await svc.reportImpact('acme', 'inc-1', { processId: checkout.id, level: 'full' }, dana);
+    expect(incidents.appendSystemEvent).toHaveBeenCalledTimes(2);
+    expect(incidents.timeline.at(-1)?.payload).toMatchObject({ level: 'full', reportedBy: 'user-dana' });
+    const r = await svc.forIncident('acme', 'inc-1', 'user-dana');
+    expect(r.impact.entries[0]).toMatchObject({ label: 'observed', level: 'full' });
+  });
+
+  it('times the impact and judges the recovery target only where a current time is supplied (v2)', async () => {
+    const store = makeStore({ elements: [db, api, checkout], relationships: [rel(api, db), rel(checkout, api)] });
+    store.profiles[checkout.id] = { owner: null, criticalityTier: 1, rtoMinutes: 30, workaround: null, affectedWho: null };
+    const reported = { type: 'process.impact_reported', seq: 3, occurredAt: '2020-01-01T10:00:00.000Z', payload: { processId: checkout.id, reportedBy: 'user-dana', reportedByName: 'Dana Levi', level: 'partial' } };
+    const incidents = makeIncidents([...widgetEvents, reported]);
+    const { svc } = build(store, incidents);
+
+    const room = (await svc.forIncident('acme', 'inc-1', 'user-dana')).impact.entries[0];
+    expect(room.impactWindow).toEqual({ startedAt: '2020-01-01T10:00:00.000Z', endedAt: null });
+    expect(room.recovery).toEqual({ targetAt: '2020-01-01T10:30:00.000Z', state: 'breached' });
+
+    // The manager brief's path passes no current time: an open impact is only ever `running` there.
+    const brief = (await svc.computeFromTimeline('tenant-1', incidents.timeline)).entries[0];
+    expect(brief.recovery?.state).toBe('running');
   });
 
   it('is not-known with no processes and none-mapped when nothing reaches them', async () => {

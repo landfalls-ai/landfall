@@ -8,13 +8,47 @@
 // labelled as working theories; nothing here is phrased as fact unless the entry is established.
 import React from 'react';
 import { Badge, Button, Card, SectionLabel } from '../ds';
-import type { BusinessImpactEntry, IncidentBusinessImpact } from '../api/businessImpact';
+import type { BusinessImpactEntry, ImpactLevel, IncidentBusinessImpact } from '../api/businessImpact';
 
 export const NONE_MAPPED_TEXT = 'No mapped business process depends on what this incident touches. That does not mean none is affected.';
 
-function labelFor(e: BusinessImpactEntry): { text: string; tone: 'danger' | 'warning' | 'neutral' } {
-  if (e.label === 'observed') return e.established ? { text: 'Affected', tone: 'danger' } : { text: 'Affected (working theory)', tone: 'warning' };
+/** Words for each level, as a member chooses it and as the room shows it. */
+export const LEVEL_TEXT: Record<ImpactLevel, string> = { degraded: 'Degraded', partial: 'Partial outage', full: 'Full outage', restored: 'Working again' };
+const REPORTABLE: Exclude<ImpactLevel, 'restored'>[] = ['degraded', 'partial', 'full'];
+
+function labelFor(e: BusinessImpactEntry): { text: string; tone: 'danger' | 'warning' | 'neutral' | 'success' } {
+  if (e.label === 'observed') {
+    if (e.level === 'restored') return { text: e.established ? LEVEL_TEXT.restored : `${LEVEL_TEXT.restored} (working theory)`, tone: 'success' };
+    const base = e.level ? LEVEL_TEXT[e.level] : 'Affected';
+    return e.established ? { text: base, tone: 'danger' } : { text: `${base} (working theory)`, tone: 'warning' };
+  }
   return { text: 'At risk (working theory)', tone: 'warning' };
+}
+
+/** `HH:MM UTC` from an ISO time, fixed rather than locale-formatted so every viewer reads the same clock. */
+export function clockUtc(iso: string): string {
+  const hhmm = /T(\d{2}:\d{2})/.exec(iso)?.[1];
+  return hhmm ? `${hhmm} UTC` : iso;
+}
+
+/** When the impact started, and where it stands against the recovery-time target. */
+export function timingText(e: BusinessImpactEntry): string | null {
+  if (!e.impactWindow) return null;
+  const parts = [`since ${clockUtc(e.impactWindow.startedAt)}`];
+  if (e.impactWindow.endedAt) parts[0] = `${clockUtc(e.impactWindow.startedAt)} to ${clockUtc(e.impactWindow.endedAt)}`;
+  if (e.recovery) {
+    const target = clockUtc(e.recovery.targetAt);
+    parts.push(
+      e.recovery.state === 'breached'
+        ? e.impactWindow.endedAt
+          ? `recovered after the ${target} target`
+          : `past the recovery target (${target})`
+        : e.recovery.state === 'met'
+          ? `recovered within the ${target} target`
+          : `recovery target ${target}`,
+    );
+  }
+  return parts.join(', ');
 }
 
 function recoveryText(e: BusinessImpactEntry): string | null {
@@ -37,10 +71,11 @@ export function BusinessImpactPanelBody({
 }: {
   data: IncidentBusinessImpact | null | undefined;
   busy: boolean;
-  onReport: (processId: string, withdrawn: boolean) => void;
+  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel }) => void;
 }): React.ReactElement | null {
   if (!data || data.impact.state === 'not-known') return null;
   const { impact, myReports } = data;
+  const myLevels = data.myLevels ?? {};
 
   return (
     <Card className="wr-business-impact" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -55,6 +90,8 @@ export function BusinessImpactPanelBody({
             const label = labelFor(e);
             const mine = myReports.includes(e.processId);
             const recovery = recoveryText(e);
+            const timing = timingText(e);
+            const myLevel = mine ? (myLevels[e.processId] ?? null) : undefined;
             return (
               <li key={e.processId} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -71,15 +108,43 @@ export function BusinessImpactPanelBody({
                     {e.evidence.map(evidenceText).join('; ')}
                   </div>
                 )}
+                {timing && (
+                  <div style={{ fontSize: 12, fontWeight: e.recovery?.state === 'breached' ? 600 : undefined }} className={e.recovery?.state === 'breached' ? undefined : 'ds-muted'}>
+                    {timing}
+                  </div>
+                )}
                 {recovery && (
                   <div className="ds-muted" style={{ fontSize: 12 }}>
                     {recovery}
                   </div>
                 )}
-                <div>
-                  <Button small variant={mine ? 'ghost' : 'outline'} disabled={busy} onClick={() => onReport(e.processId, mine)}>
-                    {mine ? 'Withdraw my report' : 'Report as affected'}
-                  </Button>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }} role="group" aria-label={`Report how ${e.title} is affected`}>
+                  <span className="ds-muted" style={{ fontSize: 12 }}>
+                    {mine ? 'Your report:' : 'Report:'}
+                  </span>
+                  {REPORTABLE.map((lvl) => (
+                    <Button
+                      key={lvl}
+                      small
+                      variant={myLevel === lvl ? 'primary' : 'outline'}
+                      aria-pressed={myLevel === lvl}
+                      // The chosen level stays enabled so it reads as selected; choosing it again is a no-op on the server.
+                      disabled={busy}
+                      onClick={() => onReport(e.processId, { level: lvl })}
+                    >
+                      {LEVEL_TEXT[lvl]}
+                    </Button>
+                  ))}
+                  {mine && myLevel !== 'restored' && (
+                    <Button small variant="outline" disabled={busy} onClick={() => onReport(e.processId, { level: 'restored' })}>
+                      {LEVEL_TEXT.restored}
+                    </Button>
+                  )}
+                  {mine && (
+                    <Button small variant="ghost" disabled={busy} onClick={() => onReport(e.processId, { withdrawn: true })}>
+                      Withdraw my report
+                    </Button>
+                  )}
                 </div>
               </li>
             );

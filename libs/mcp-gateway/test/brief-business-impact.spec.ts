@@ -123,3 +123,52 @@ describe('the forwardable paragraph (US3, FR-013, SC-004)', () => {
     expect(JSON.stringify(rest)).not.toContain('Order tracking');
   });
 });
+
+describe('levels, impact windows and recovery (specs/20261017-business-impact-v2)', () => {
+  const observed = (over: Partial<Entry> = {}): Entry =>
+    entry({ label: 'observed', established: true, evidence: [{ kind: 'member-report', by: 'Dana' }], ...over });
+
+  it('names the level in the forwardable paragraph, and leaves a level-less entry exactly as before', () => {
+    const view = buildManagerBrief(briefInput({ businessImpact: impact([observed({ level: 'full' }), observed({ title: 'Invoicing' })]) }));
+    expect(view.stakeholderUpdate).toContain('Business areas affected: Checkout (full outage) and Invoicing.');
+  });
+
+  it('moves a restored process to its own sentence instead of calling it affected', () => {
+    const view = buildManagerBrief(briefInput({ businessImpact: impact([observed({ level: 'restored' }), observed({ title: 'Invoicing', level: 'degraded' })]) }));
+    expect(view.stakeholderUpdate).toContain('Business areas affected: Invoicing (degraded).');
+    expect(view.stakeholderUpdate).toContain('Working again: Checkout.');
+  });
+
+  it('never names an unestablished entry in the paragraph, whatever its level', () => {
+    const view = buildManagerBrief(briefInput({ businessImpact: impact([observed({ established: false, level: 'full' }), entry({ title: 'Invoicing', level: null })]) }));
+    expect(view.stakeholderUpdate).not.toContain('Business areas affected');
+    expect(view.stakeholderUpdate).not.toContain('Working again');
+  });
+
+  it('shows absolute times only, and an outcome only once the impact ended', () => {
+    const open = buildManagerBrief(
+      briefInput({
+        businessImpact: impact([
+          observed({ level: 'partial', impactWindow: { startedAt: '2026-01-01T10:00:00.000Z', endedAt: null }, recovery: { targetAt: '2026-01-01T10:30:00.000Z', state: 'running' } }),
+        ]),
+      }),
+    ).businessImpact!.entries[0];
+    expect(open).toMatchObject({ level: 'partial outage', impactStartedAt: '2026-01-01T10:00:00.000Z', recoveryTargetAt: '2026-01-01T10:30:00.000Z' });
+    expect(open).not.toHaveProperty('recoveryOutcome');
+    expect(open).not.toHaveProperty('impactEndedAt');
+
+    const closed = buildManagerBrief(
+      briefInput({
+        businessImpact: impact([
+          observed({ level: 'restored', impactWindow: { startedAt: '2026-01-01T10:00:00.000Z', endedAt: '2026-01-01T10:45:00.000Z' }, recovery: { targetAt: '2026-01-01T10:30:00.000Z', state: 'breached' } }),
+        ]),
+      }),
+    ).businessImpact!.entries[0];
+    expect(closed).toMatchObject({ level: 'restored', impactEndedAt: '2026-01-01T10:45:00.000Z', recoveryOutcome: 'breached' });
+  });
+
+  it('is byte-identical for identical input', () => {
+    const input = briefInput({ businessImpact: impact([observed({ level: 'full', impactWindow: { startedAt: '2026-01-01T10:00:00.000Z', endedAt: null } })]) });
+    expect(JSON.stringify(buildManagerBrief(input))).toBe(JSON.stringify(buildManagerBrief(input)));
+  });
+});

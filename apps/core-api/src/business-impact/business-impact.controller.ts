@@ -22,7 +22,7 @@ const LinkSchema = z.object({ processId: z.string(), dependsOnElementId: z.strin
 const QuestionnaireSchema = z.object({
   answers: z.array(z.object({ question: z.string().max(500).optional(), lines: z.array(z.string().max(500)).max(50) })).max(50),
 });
-const ReportSchema = z.object({ processId: z.string(), withdrawn: z.boolean().optional() });
+const ReportSchema = z.object({ processId: z.string(), withdrawn: z.boolean().optional(), level: z.enum(['degraded', 'partial', 'full', 'restored']).optional() });
 
 /** Catalog: members read, administrators write. The same gates as the architecture map's own routes. */
 @Controller('o/:slug/architecture-map')
@@ -105,7 +105,7 @@ export class BusinessImpactController {
     await this.service.reportImpact(
       slug,
       incidentId,
-      { processId: body.processId, withdrawn: body.withdrawn === true },
+      { processId: body.processId, withdrawn: body.withdrawn === true, ...(body.level ? { level: body.level } : {}) },
       { id: req.user!.sub, displayName: req.user!.displayName?.trim() || 'a member' },
     );
   }
