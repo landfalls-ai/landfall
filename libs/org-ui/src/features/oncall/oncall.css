@@ -453,10 +453,11 @@
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  padding: 0 4px;
+  padding: 0 2px;
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
+  letter-spacing: -0.01em;
   color: #fff;
   background: var(--oc-c, var(--viz-other));
   border: 1px solid transparent;
@@ -466,7 +467,8 @@
 }
 .oc-bar-text {
   overflow: hidden;
-  text-overflow: ellipsis;
+  /* Clip, not ellipsis: two initials in a short bar must not become "D..". */
+  text-overflow: clip;
   white-space: nowrap;
 }
 .oc-bar--past {
