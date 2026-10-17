@@ -2,16 +2,15 @@
 // short panels, each answering a question a person opens the home page with:
 // what is on fire now, what happened lately, what should we fix, and what has
 // Landfall learned about us. Each panel reads on its own and fails on its own,
-// so one slow or refused read never blanks the page. Every panel links to the
+// so one source failing never blanks the page: the server settles its four reads
+// on their own and names any it could not read (`api/overview.ts`). Every panel links to the
 // full surface it summarises; nothing here changes anything.
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Badge, severityTone } from '@landfall/warroom-ui';
-import { listIncidents, listImprovements, type Incident } from '../../api';
+import type { Incident } from '../../api';
 import { handleLinkClick, href } from '../../host';
-import { useGrandbo } from '../grandbo/useGrandbo';
 import { IMPROVEMENT_KIND_LABEL, MATURITY_LABEL, MATURITY_ORDER, PRIORITY_LABEL } from '../grandbo/belief';
-import { ORG_READ_STALE_MS, OPEN_INCIDENTS_STALE_MS } from '../../lib/staleness';
+import { useOrgOverview } from './useOrgOverview';
 import { SkeletonLines } from './apiErrors';
 import { ageLabel, leadingImprovements, openIncidents, recentlySettled, summarizeBrain } from './overviewModel';
 
@@ -58,23 +57,19 @@ function IncidentLine({ slug, incident }: { slug: string; incident: Incident }):
   );
 }
 
-/** Open incidents first, then the last few that settled. One read feeds both panels. */
+/** Open incidents first, then the last few that settled. Both draw from the one overview read. */
 function IncidentPanels({ slug }: { slug: string }): React.ReactElement {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['overview-incidents', slug],
-    queryFn: () => listIncidents(slug, { limit: 50 }),
-    staleTime: OPEN_INCIDENTS_STALE_MS,
-    retry: false,
-  });
-  const items = data?.items ?? [];
+  const { data, isLoading, isError } = useOrgOverview(slug);
+  const items = data?.incidents ?? [];
+  const failed = isError || (data !== undefined && data.incidents === null);
   const open = openIncidents(items, 4);
   const settled = recentlySettled(items, 5);
   return (
     <>
       <Panel title="Happening now" seeAll={{ label: 'All incidents', to: href.incidents(slug) }}>
         {isLoading && <SkeletonLines count={2} />}
-        {isError && <PanelNote>Could not load incidents.</PanelNote>}
-        {data && open.length === 0 && (
+        {failed && <PanelNote>Could not load incidents.</PanelNote>}
+        {data && !failed && open.length === 0 && (
           <PanelNote>
             Nothing open.{settled[0] ? ` The latest incident started ${ageLabel(settled[0].createdAt)}.` : ''}
           </PanelNote>
@@ -85,7 +80,7 @@ function IncidentPanels({ slug }: { slug: string }): React.ReactElement {
       </Panel>
       <Panel title="Recently settled" seeAll={{ label: 'History', to: href.incidents(slug) }}>
         {isLoading && <SkeletonLines count={2} />}
-        {data && settled.length === 0 && <PanelNote>No settled incidents yet. They appear here once resolved.</PanelNote>}
+        {data && !failed && settled.length === 0 && <PanelNote>No settled incidents yet. They appear here once resolved.</PanelNote>}
         {settled.map((i) => (
           <IncidentLine key={i.id} slug={slug} incident={i} />
         ))}
@@ -95,17 +90,14 @@ function IncidentPanels({ slug }: { slug: string }): React.ReactElement {
 }
 
 function ImprovementsPanel({ slug }: { slug: string }): React.ReactElement {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['overview-improvements', slug],
-    queryFn: () => listImprovements(slug, 'open'),
-    staleTime: ORG_READ_STALE_MS,
-    retry: false,
-  });
+  const { data: overview, isLoading, isError } = useOrgOverview(slug);
+  const data = overview?.improvements ?? undefined;
+  const failed = isError || (overview !== undefined && overview.improvements === null);
   const lead = leadingImprovements(data ?? [], 4);
   return (
     <Panel title="Suggested improvements" seeAll={{ label: 'All in the second brain', to: href.grandbo(slug) }}>
       {isLoading && <SkeletonLines count={2} />}
-      {isError && <PanelNote>Could not load improvements.</PanelNote>}
+      {failed && <PanelNote>Could not load improvements.</PanelNote>}
       {data && lead.length === 0 && (
         <PanelNote>No open improvements. One appears when a learning review recommends it after an incident.</PanelNote>
       )}
@@ -124,13 +116,14 @@ function ImprovementsPanel({ slug }: { slug: string }): React.ReactElement {
 }
 
 function LearnedPanel({ slug }: { slug: string }): React.ReactElement {
-  const { entries, isLoading, error } = useGrandbo(slug);
-  const summary = summarizeBrain(entries, 3);
+  const { data, isLoading, isError } = useOrgOverview(slug);
+  const failed = isError || (data !== undefined && data.memory === null);
+  const summary = summarizeBrain(data?.memory ?? [], 3);
   return (
     <Panel title="What Landfall has learned about you" seeAll={{ label: 'Company second brain', to: href.grandbo(slug) }}>
       {isLoading && <SkeletonLines count={2} />}
-      {Boolean(error) && <PanelNote>Could not load what has been learned.</PanelNote>}
-      {!isLoading && !error && summary.total === 0 && (
+      {failed && <PanelNote>Could not load what has been learned.</PanelNote>}
+      {!isLoading && !failed && summary.total === 0 && (
         <PanelNote>Nothing yet. The second brain learns on its own after each resolved incident.</PanelNote>
       )}
       {summary.total > 0 && (

@@ -211,6 +211,8 @@ async function stubApi(page: Page): Promise<Stub> {
     if (p.endsWith('/events')) return json([]);
     if (p.endsWith('/incidents')) return json({ items: [], nextCursor: null });
     if (p.endsWith('/metrics')) return json({});
+    // The Overview home reads its stats and panels from one request.
+    if (p.endsWith('/overview')) return json({ metrics: {}, incidents: [], improvements: [], memory: [], unavailable: [] });
     if (p.endsWith('/demo')) return none();
     if (p.endsWith('/claims')) return json(CLAIMS);
     if (p.endsWith('/admission-policy')) return json(ADMISSION_POLICY);

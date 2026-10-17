@@ -135,6 +135,8 @@ async function stubApi(page: Page): Promise<void> {
       ]);
     }
     if (p.endsWith('/metrics')) return json(METRICS);
+    // The Overview home reads its stats and panels from one request.
+    if (p.endsWith('/overview')) return json({ metrics: METRICS, incidents: [], improvements: [], memory: [], unavailable: [] });
     if (p.endsWith(`/incidents/${INCIDENT}/state`)) {
       return json({
         incidentId: INCIDENT,

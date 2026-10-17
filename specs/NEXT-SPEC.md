@@ -120,6 +120,20 @@ shared artifacts in feature 025), but the items below are still open unless note
    in Jira after offboarding (tickets created, with the owner's display name written into the description;
    Landfall cannot recall those).
 
+8. **Business-process impact: follow-ups** (`specs/20261017-business-process-impact/`, shipped default-OFF behind
+   `BUSINESS_IMPACT_ENABLED`). Built: the `business_process` element kind and process profile (migration `0078`),
+   the bounded deterministic traversal, the Business impact section in the manager brief and the room panel,
+   member reports (`process.impact_reported`), and catalog seeding from business documents and a fixed
+   questionnaire. Still open, in priority order:
+   - **Proposals from past incidents (spec FR-006).** Add an optional `processes[]` to the learning draft and let
+     `observeFromIncident` create them `unconfirmed`. Needs a live check of the learning prompt against a model.
+   - **Post-incident calibration (spec Phase 2).** Predicted but unharmed lowers a link's confidence; harmed but
+     never predicted becomes an "unmapped impact" insight; a business section in the postmortem.
+   - **Claim evidence for `observed`.** The traversal accepts it; nothing types a claim to a process yet.
+   - **Recovery-time clock, executive MCP tool, external signals, catalog import** (spec Phase 3).
+   - **Finding entities as incident inputs** (today only canvas-widget entities link an incident to the map).
+   - **The MCP brief end to end** with the OAuth handshake.
+
 ## What's built (001–031)
 Base platform; trigger/telemetry sim; dashboard engine; diagnosis agent; live canvas data; edge
 consolidation; remediation execution; scribe/postmortem; comms; EKS deploy scaffold; multi-source triggers;

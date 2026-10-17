@@ -23,7 +23,7 @@
   - `escalationPolicyVersionOf` includes the optional `nativePolicyFingerprint` (review #5), with the FR-016 comment amended.
   - Every existing oncall test stays green; new tests prove PagerDuty and fallback chains are byte-identical.
 - [x] T005 [P] `libs/integrations/src/oncall-types.ts`: `PdEscalationLevel.waitMinutes?`, `skipped?`, and the policy result's `stableLevels?`.
-- [x] T006 Migration `0078_native_oncall` plus the Prisma models per data-model.md: four tables with FORCE RLS, the policy and grants following 0077, `String[] @db.Uuid` for members, and the two `organizations` columns. Then `db:generate`.
+- [x] T006 Migration `0079_native_oncall` plus the Prisma models per data-model.md: four tables with FORCE RLS, the policy and grants following 0077, `String[] @db.Uuid` for members, and the two `organizations` columns. Then `db:generate`.
 - [x] T007 [P] `libs/contracts/src/dto/native-oncall.ts`: zod for every body in contracts/http.md, including time-zone validation and limits.
 
 ## Phase 2: US1 and US2, schedules and overrides

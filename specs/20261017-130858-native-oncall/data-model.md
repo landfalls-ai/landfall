@@ -1,4 +1,4 @@
-# Data Model: Native On-Call (migration 0078)
+# Data Model: Native On-Call (migration 0079)
 
 All tables have FORCE ROW LEVEL SECURITY and a `tenant_isolation` policy on `tenant_id`, with grants to `landfall_app` following migration 0070.
 

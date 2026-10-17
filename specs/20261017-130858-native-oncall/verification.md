@@ -15,7 +15,7 @@
 
 ## Defects found by verification and fixed in this PR
 
-- **The handoff sweep found no organizations in production.** Under the RLS-enforcing `landfall_app` role, the sweep's bare `organization.findMany()` returns `[]`, so no handoff (and therefore no handoff brief, PR #2368) was ever recorded there, for any organization. Fixed by `landfall_list_oncall_handoff_tenant_ids()` (SECURITY DEFINER, migration 0078) and covered by an integration test that runs `sweep()` under the app role. Four other background jobs still use the bare read; issue #2377.
+- **The handoff sweep found no organizations in production.** Under the RLS-enforcing `landfall_app` role, the sweep's bare `organization.findMany()` returns `[]`, so no handoff (and therefore no handoff brief, PR #2368) was ever recorded there, for any organization. Fixed by `landfall_list_oncall_handoff_tenant_ids()` (SECURITY DEFINER, migration 0079) and covered by an integration test that runs `sweep()` under the app role. Four other background jobs still use the bare read; issue #2377.
 - **Layout.** A flex-basis rule became a 240px height in column containers, leaving large gaps in the layer and policy editors. It is now scoped to rows.
 - **Rail test.** It counted seven destinations; there are now eight.
 

@@ -67,7 +67,7 @@ export class OnCallHandoffSweepService implements ScheduledJob {
     let orgs: Array<{ id: string; slug: string }>;
     try {
       // Tenant discovery through the SECURITY DEFINER enumerator (migration
-      // 0078, specs/20261017-130858-native-oncall review #15). This used to be
+      // 0079, specs/20261017-130858-native-oncall review #15). This used to be
       // a bare `organization.findMany()`, which under the app role with FORCE
       // RLS and no tenant set returns no rows, so the sweep found nobody. The
       // function names only tenants with an open incident that has a recorded

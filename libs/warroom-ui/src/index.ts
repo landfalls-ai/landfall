@@ -114,6 +114,7 @@ export {
 export { CanvasPanel } from './warroom/CanvasPanel';
 export { VettingPanel } from './warroom/VettingPanel';
 export { OnCallPanel } from './warroom/OnCallPanel';
+export { BusinessImpactPanel } from './warroom/BusinessImpactPanel';
 export { PagingActionsPanel } from './warroom/PagingActionsPanel';
 export { StageControl } from './warroom/StageControl';
 export { ResolveControl } from './warroom/ResolveControl';

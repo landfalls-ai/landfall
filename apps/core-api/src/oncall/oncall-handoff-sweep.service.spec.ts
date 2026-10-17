@@ -57,7 +57,7 @@ function makeSweep(oncallOverrides: Partial<OnCallService> = {}) {
   // `$transaction` runs the callback against a fake transaction client, so
   // `withTenant` (and the per-org discovery query) can run without a database.
   // Discovery goes through the SECURITY DEFINER enumerator (`$queryRaw`,
-  // migration 0078) and then reads each tenant's slug under RLS.
+  // migration 0079) and then reads each tenant's slug under RLS.
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
     timelineEvent: { findMany: jest.fn().mockResolvedValue([{ incidentId: INCIDENT }]) },

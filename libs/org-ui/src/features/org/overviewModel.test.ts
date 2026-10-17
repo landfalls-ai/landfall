@@ -14,7 +14,7 @@ describe('incidents', () => {
   it('treats resolved, closed, mitigated and recovered as settled; null status as open', () => {
     expect(isOpenIncident({ status: null })).toBe(true);
     expect(isOpenIncident({ status: 'investigating' })).toBe(true);
-    for (const s of ['resolved', 'Closed', 'mitigated', 'recovered']) expect(isOpenIncident({ status: s })).toBe(false);
+    for (const s of ['resolved', 'Closed', 'mitigated', 'recovered', 'archived']) expect(isOpenIncident({ status: s })).toBe(false);
   });
 
   it('lists open incidents by severity, then newest, and honours the limit', () => {
@@ -27,6 +27,12 @@ describe('incidents', () => {
     ];
     expect(openIncidents(items, 10).map((i) => i.id)).toEqual(['c', 'b', 'a', 'e']);
     expect(openIncidents(items, 2).map((i) => i.id)).toEqual(['c', 'b']);
+  });
+
+  it('does not list an archived incident as happening now, and shows it as settled', () => {
+    const items = [inc('live', 'open', 'SEV-2', '2026-10-05T00:00:00Z'), inc('old', 'archived', 'SEV-2', '2026-10-01T00:00:00Z')];
+    expect(openIncidents(items, 10).map((i) => i.id)).toEqual(['live']);
+    expect(recentlySettled(items, 10).map((i) => i.id)).toEqual(['old']);
   });
 
   it('lists settled incidents newest first', () => {

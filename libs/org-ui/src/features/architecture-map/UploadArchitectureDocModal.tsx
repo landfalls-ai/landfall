@@ -39,9 +39,13 @@ function readFileAsBase64(file: File): Promise<string> {
 export function UploadArchitectureDocModal({
   slug,
   sources,
+  allowBusiness = false,
   onClose,
 }: {
   slug: string;
+  /** specs/20261017-business-process-impact: offer the Business domain (a document about what the
+   * organization does, read into business processes). Off, the dialog is exactly as it was. */
+  allowBusiness?: boolean;
   /** Only an `origin: 'upload'` source can be named as `supersedesSourceId`
    * (`architecture-map.service.ts`'s own check) — a connected integration's
    * `derived` source is filtered out of the picker below. */
@@ -117,7 +121,7 @@ export function UploadArchitectureDocModal({
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span className="ds-label">Domain</span>
           <select value={domain} onChange={(e) => setDomain(e.target.value as ArchitectureDomain)} disabled={uploading}>
-            {DOMAIN_OPTIONS.map((o) => (
+            {[...DOMAIN_OPTIONS, ...(allowBusiness ? [{ value: 'business' as const, label: 'Business (processes)' }] : [])].map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

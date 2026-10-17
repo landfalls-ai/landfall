@@ -196,6 +196,11 @@ export const configSchema = z.object({
   // Audio reuses ARTIFACTS_BUCKET above under a distinct key prefix; there is
   // deliberately no separate bucket setting.
   VOICE_AUDIO_ENABLED: z.string().default('false'),
+  // Business-process impact (specs/20261017-business-process-impact). DEFAULT-OFF, the same posture as
+  // SELFMON_ENABLED and VOICE_AUDIO_ENABLED: when not 'true' the catalog, impact-report and business-impact
+  // routes are NOT REGISTERED, the manager brief carries no business section, and the learning pass does not
+  // ask for processes. Off is the documented emergency stop.
+  BUSINESS_IMPACT_ENABLED: z.string().default('false'),
   // Real voice adapters (2026-09-14). Both DEFAULT to the dev/test stand-ins:
   // a simulated media token and the mock STT. A real provider is chosen by
   // config only, never by the presence of a credential, so the autopilot and
