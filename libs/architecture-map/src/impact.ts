@@ -46,6 +46,9 @@ export interface ImpactInput {
   /** The current time, ISO 8601. Only used to say whether an OPEN impact has passed its recovery target;
    * leave it out (as the manager brief does) and the result stays a pure function of the timeline. */
   asOf?: string;
+  /** specs/20261017-business-impact-v2 slice 2: bound SLOs seen burning fast during this incident. Evidence of
+   * `observed`; it counts toward `established` only when the binding was authoritative. */
+  signals?: readonly { processId: string; sloName: string; burnMultiple: number; window: 'fast' | 'slow'; authoritative: boolean }[];
   /** Admitted, non-quarantined observation claims typed to a process. */
   claims: readonly { processId: string; seq: number; established: boolean }[];
   profiles: Readonly<Record<string, ProcessProfile | undefined>>;
@@ -111,6 +114,8 @@ export function computeBusinessImpact(input: ImpactInput): BusinessImpact {
     levelsBy.set(r.processId, [...(levelsBy.get(r.processId) ?? []), r.level ?? null]);
     if (r.level) levelsStated = true;
   }
+  const signalsBy = new Map<string, NonNullable<ImpactInput['signals']>[number][]>();
+  for (const sig of input.signals ?? []) signalsBy.set(sig.processId, [...(signalsBy.get(sig.processId) ?? []), sig]);
   const claimsBy = new Map<string, { seq: number; established: boolean }[]>();
   for (const c of input.claims) claimsBy.set(c.processId, [...(claimsBy.get(c.processId) ?? []), { seq: c.seq, established: c.established }]);
 
@@ -133,9 +138,13 @@ export function computeBusinessImpact(input: ImpactInput): BusinessImpact {
     const evidence: BusinessImpactEvidence[] = [
       ...[...new Set(reportsBy.get(nodeId) ?? [])].sort(byText).map((by) => ({ kind: 'member-report' as const, by })),
       ...(claimsBy.get(nodeId) ?? []).map((c) => ({ kind: 'claim' as const, seq: c.seq })).sort((a, b) => a.seq - b.seq),
+      ...(signalsBy.get(nodeId) ?? [])
+        .map((g) => ({ kind: 'slo-burn' as const, slo: g.sloName, burnMultiple: g.burnMultiple, window: g.window, authoritative: g.authoritative }))
+        .sort((a, b) => byText(a.slo, b.slo)),
     ];
     const observed = evidence.length > 0;
-    const evidenceEstablished = (reportsBy.get(nodeId)?.length ?? 0) > 0 || (claimsBy.get(nodeId) ?? []).some((c) => c.established);
+    const evidenceEstablished =
+      (reportsBy.get(nodeId)?.length ?? 0) > 0 || (claimsBy.get(nodeId) ?? []).some((c) => c.established) || (signalsBy.get(nodeId) ?? []).some((g) => g.authoritative);
     const established =
       observed && evidenceEstablished && node.status === 'active' && node.confidence === 'established' && links.every((l) => l.status === 'active' && l.confidence === 'established');
 

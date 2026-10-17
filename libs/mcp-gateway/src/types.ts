@@ -811,7 +811,12 @@ export interface BusinessImpactInput {
     established: boolean;
     /** Process title first, the incident's technical element last. */
     path: readonly string[];
-    evidence: readonly ({ kind: 'member-report'; by: string } | { kind: 'claim'; seq: number })[];
+    evidence: readonly (
+      | { kind: 'member-report'; by: string }
+      | { kind: 'claim'; seq: number }
+      /** specs/20261017-business-impact-v2 slice 2: a bound SLO burning fast during the incident. */
+      | { kind: 'slo-burn'; slo: string; burnMultiple: number; window: 'fast' | 'slow'; authoritative: boolean }
+    )[];
     tier?: number | null;
     rtoMinutes?: number | null;
     owner?: string | null;

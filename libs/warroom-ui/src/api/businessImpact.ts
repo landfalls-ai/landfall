@@ -18,7 +18,11 @@ export interface BusinessImpactEntry {
   established: boolean;
   /** The process first, the incident's technical element last. */
   path: string[];
-  evidence: Array<{ kind: 'member-report'; by: string } | { kind: 'claim'; seq: number }>;
+  evidence: Array<
+    | { kind: 'member-report'; by: string }
+    | { kind: 'claim'; seq: number }
+    | { kind: 'slo-burn'; slo: string; burnMultiple: number; window: 'fast' | 'slow'; authoritative: boolean }
+  >;
   /** specs/20261017-business-impact-v2: the worst stated level; `restored` once every reporter says so. */
   level?: ImpactLevel | null;
   impactWindow?: { startedAt: string; endedAt: string | null } | null;

@@ -59,8 +59,10 @@ function recoveryText(e: BusinessImpactEntry): string | null {
   return parts.length ? parts.join(', ') : null;
 }
 
-function evidenceText(e: BusinessImpactEntry['evidence'][number]): string {
-  return e.kind === 'member-report' ? `reported by ${e.by}` : 'noted in a finding in the room';
+export function evidenceText(e: BusinessImpactEntry['evidence'][number]): string {
+  if (e.kind === 'member-report') return `reported by ${e.by}`;
+  if (e.kind === 'slo-burn') return `${e.slo} error budget burning ${e.burnMultiple}x (${e.window === 'fast' ? 'last hour' : 'last six hours'})`;
+  return 'noted in a finding in the room';
 }
 
 /** `null` when the feature is off or the organization has no processes: the surface does not exist then. */

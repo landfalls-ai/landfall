@@ -6,8 +6,8 @@
 // The computation is the pure `computeBusinessImpact` in @landfall/architecture-map. This service only
 // gathers its inputs (two tenant-scoped reads plus the incident's own timeline) and holds no state, so any
 // replica gives the same answer.
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { redactText } from '@landfall/edge-redaction';
 import { projectWidgets } from '@landfall/widget-catalog';
 import {
@@ -19,6 +19,9 @@ import {
   normalizeProcessProfile,
   projectImpactReports,
   projectImpactWindows,
+  projectSloBurnEvidence,
+  sloBurnCrossing,
+  PROCESS_SLO_BURN_OBSERVED,
   type ImpactLevel,
   type ArchitectureElement,
   type ArchitectureMapStore,
@@ -27,6 +30,7 @@ import {
 } from '@landfall/architecture-map';
 import { isUuid } from '../common/is-uuid';
 import { IncidentsService } from '../incidents/incidents.service';
+import { ProcessSloBindingsRepository } from './process-slo-bindings.repository';
 
 export const QUESTIONNAIRE_LIMITS = { maxAnswers: 10, maxLinesPerAnswer: 20, maxLines: 50, maxTitle: 120, maxQuestion: 200 } as const;
 
@@ -38,6 +42,8 @@ export interface ProcessView {
   confidence: ArchitectureElement['confidence'];
   profile: ProcessProfile;
   links: Array<{ id: string; toElementId: string; toTitle: string; confidence: ArchitectureElement['confidence'] }>;
+  /** specs/20261017-business-impact-v2 slice 2: the SLOs that measure this process. */
+  slos: Array<{ sloId: string; name: string; authoritative: boolean }>;
 }
 
 export interface IncidentBusinessImpact {
@@ -57,6 +63,9 @@ interface TimelineRow {
 
 const redact = (s: string): string => redactText(s).value;
 
+/** How many of an organization's newest open incidents an SLO burn is checked against. */
+export const OPEN_INCIDENT_SCAN = 25;
+
 async function requireTenantId(prisma: PrismaService, slug: string): Promise<string> {
   const id = await resolveTenantIdBySlug(prisma, slug);
   if (!id) throw new NotFoundException(`Organization not found: ${slug}`);
@@ -65,10 +74,14 @@ async function requireTenantId(prisma: PrismaService, slug: string): Promise<str
 
 @Injectable()
 export class BusinessImpactService {
+  private readonly logger = new Logger(BusinessImpactService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     @Inject(ARCHITECTURE_MAP_STORE) private readonly store: ArchitectureMapStore,
+    // specs/20261017-business-impact-v2 slice 2. Optional so a test that does not exercise SLO bindings can omit it.
+    @Optional() private readonly sloBindings?: ProcessSloBindingsRepository,
   ) {}
 
   // ── the computation ──────────────────────────────────────────────────────
@@ -101,6 +114,8 @@ export class BusinessImpactService {
       // brief passes no `asOf`, so its output stays a pure function of the timeline; the room passes now.
       windows: projectImpactWindows(events),
       ...(opts.asOf ? { asOf: opts.asOf } : {}),
+      // slice 2: bound SLOs the server saw burning fast during this incident, recorded as timeline events.
+      signals: projectSloBurnEvidence(events),
       // v1: no claim carries a typed process entity yet, so claim evidence is not wired (research.md R4).
       claims: [],
       profiles,
@@ -165,10 +180,12 @@ export class BusinessImpactService {
 
   async listProcesses(slug: string): Promise<ProcessView[]> {
     const tenantId = await requireTenantId(this.prisma, slug);
-    const [elements, relationships, profiles] = await Promise.all([
+    const [elements, relationships, profiles, bindings, sloNames] = await Promise.all([
       this.store.listActiveElements(tenantId, { includeProcesses: true }),
       this.store.listActiveRelationships(tenantId, { includeProcesses: true }),
       this.store.listProcessProfiles(tenantId),
+      this.sloBindings ? this.sloBindings.list(tenantId) : Promise.resolve([]),
+      this.sloBindings ? this.sloNames(tenantId) : Promise.resolve(new Map<string, string>()),
     ]);
     const byId = new Map(elements.map((e) => [e.id, e] as const));
     return elements
@@ -184,7 +201,113 @@ export class BusinessImpactService {
           .filter((r) => r.fromElementId === p.id && byId.has(r.toElementId))
           .map((r) => ({ id: r.id, toElementId: r.toElementId, toTitle: byId.get(r.toElementId)!.title, confidence: r.confidence }))
           .sort((a, b) => (a.toTitle < b.toTitle ? -1 : a.toTitle > b.toTitle ? 1 : 0)),
+        slos: bindings
+          .filter((b) => b.elementId === p.id && sloNames.has(b.sloId))
+          .map((b) => ({ sloId: b.sloId, name: sloNames.get(b.sloId)!, authoritative: b.authoritative }))
+          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
       }));
+  }
+
+  // ── SLO evidence (specs/20261017-business-impact-v2 slice 2) ─────────────
+
+  private async sloNames(tenantId: string): Promise<Map<string, string>> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) => tx.sloDefinition.findMany({ where: { tenantId }, select: { id: true, name: true } }));
+    return new Map(rows.map((r) => [r.id, r.name] as const));
+  }
+
+  /** Administrators: bind a process to one of the organization's SLOs (or change whether the binding is authoritative). */
+  async bindSlo(slug: string, processId: string, sloId: string, authoritative: boolean): Promise<void> {
+    if (!this.sloBindings) throw new NotFoundException('not available');
+    const { tenantId, element } = await this.requireProcess(slug, processId);
+    if (!isUuid(sloId) || !(await this.sloNames(tenantId)).has(sloId)) throw new NotFoundException('SLO not found');
+    await this.sloBindings.upsert(tenantId, { elementId: element.id, sloId, authoritative });
+  }
+
+  async unbindSlo(slug: string, processId: string, sloId: string): Promise<void> {
+    const tenantId = await requireTenantId(this.prisma, slug);
+    if (!this.sloBindings || !isUuid(processId) || !isUuid(sloId)) throw new NotFoundException('binding not found');
+    if (!(await this.sloBindings.remove(tenantId, processId, sloId))) throw new NotFoundException('binding not found');
+  }
+
+  /**
+   * Called by the SLO evaluator after each evaluation. When a bound SLO crosses a fast-burn threshold, append one
+   * `process.slo_burn_observed` to every open incident (newest first, at most OPEN_INCIDENT_SCAN) that reaches a
+   * process bound to it, once per (process, SLO) per incident. From then on the burn is an ordinary fact in that
+   * incident's timeline, which is what keeps the brief a pure projection. Never throws into the evaluator.
+   */
+  async onSloEvaluated(tenantId: string, slo: { id: string; name: string }, windows: readonly { label: string; burnMultiple: number | null }[]): Promise<number> {
+    if (!this.sloBindings) return 0;
+    const crossing = sloBurnCrossing(windows);
+    if (!crossing) return 0;
+    const bindings = await this.sloBindings.listForSlo(tenantId, slo.id);
+    if (bindings.length === 0) return 0;
+
+    const org = await withTenant(this.prisma, tenantId, (tx) => tx.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }));
+    if (!org) return 0;
+    const open = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incident.findMany({
+        where: { tenantId, OR: [{ status: null }, { status: { notIn: ['resolved', 'closed', 'archived'] } }] },
+        orderBy: { createdAt: 'desc' },
+        take: OPEN_INCIDENT_SCAN,
+        select: { id: true },
+      }),
+    );
+
+    let appended = 0;
+    for (const incident of open) {
+      try {
+        appended += await this.recordBurn(org.slug, tenantId, incident.id, slo, crossing, bindings);
+      } catch (e) {
+        this.logger.warn(`SLO burn not recorded on an incident: ${(e as Error).message}`);
+      }
+    }
+    return appended;
+  }
+
+  private async recordBurn(
+    slug: string,
+    tenantId: string,
+    incidentId: string,
+    slo: { id: string; name: string },
+    crossing: { window: 'fast' | 'slow'; burnMultiple: number },
+    bindings: readonly { elementId: string; authoritative: boolean }[],
+  ): Promise<number> {
+    let appended = 0;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const timeline = (await this.incidents.getTimeline(slug, incidentId)) as unknown as TimelineRow[];
+      const impact = await this.computeFromTimeline(tenantId, timeline);
+      const reached = new Map(impact.entries.map((e) => [e.processId, e.title] as const));
+      const already = new Set(projectSloBurnEvidence(timeline).filter((g) => g.sloId === slo.id).map((g) => g.processId));
+      const due = bindings.filter((b) => reached.has(b.elementId) && !already.has(b.elementId));
+      if (due.length === 0) return appended;
+      const b = due[0];
+      const expectedSeq = timeline.length ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(
+          slug,
+          incidentId,
+          {
+            type: PROCESS_SLO_BURN_OBSERVED,
+            expectedSeq,
+            payload: {
+              processId: b.elementId,
+              processTitle: reached.get(b.elementId),
+              sloId: slo.id,
+              sloName: slo.name,
+              burnMultiple: crossing.burnMultiple,
+              window: crossing.window,
+              authoritative: b.authoritative,
+            },
+          },
+          'business-impact',
+        );
+        appended++;
+        attempt = -1; // one event per binding; re-read and look for the next due binding
+      } catch (e) {
+        if (!(e instanceof ConflictException)) throw e;
+      }
+    }
+    return appended;
   }
 
   async createProcess(slug: string, input: { title?: unknown; summary?: unknown; profile?: unknown }, userId: string): Promise<ProcessView> {

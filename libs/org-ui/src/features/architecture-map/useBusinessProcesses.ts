@@ -4,6 +4,8 @@
 // knows to hide the whole surface.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  bindProcessSlo,
+  unbindProcessSlo,
   confirmBusinessProcess,
   confirmProcessLink,
   createBusinessProcess,
@@ -29,6 +31,8 @@ export interface UseBusinessProcesses {
   confirmLink: (linkId: string) => Promise<unknown>;
   unlink: (linkId: string) => Promise<unknown>;
   importAnswers: (answers: QuestionnaireAnswer[]) => Promise<{ created: string[]; skipped: string[] }>;
+  bindSlo: (processId: string, sloId: string, authoritative: boolean) => Promise<unknown>;
+  unbindSlo: (processId: string, sloId: string) => Promise<unknown>;
 }
 
 export function useBusinessProcesses(slug: string): UseBusinessProcesses {
@@ -44,12 +48,14 @@ export function useBusinessProcesses(slug: string): UseBusinessProcesses {
   const confirmLinkM = useMutation({ mutationFn: (id: string) => confirmProcessLink(slug, id), onSuccess: invalidate });
   const unlinkM = useMutation({ mutationFn: (id: string) => deleteProcessLink(slug, id), onSuccess: invalidate });
   const importM = useMutation({ mutationFn: (a: QuestionnaireAnswer[]) => importProcessQuestionnaire(slug, a), onSuccess: invalidate });
+  const bindM = useMutation({ mutationFn: (v: { processId: string; sloId: string; authoritative: boolean }) => bindProcessSlo(slug, v.processId, v.sloId, v.authoritative), onSuccess: invalidate });
+  const unbindM = useMutation({ mutationFn: (v: { processId: string; sloId: string }) => unbindProcessSlo(slug, v.processId, v.sloId), onSuccess: invalidate });
 
   return {
     processes: data,
     isLoading,
     error,
-    saving: [createM, updateM, confirmM, linkM, confirmLinkM, unlinkM, importM].some((m) => m.isPending),
+    saving: [createM, updateM, confirmM, linkM, confirmLinkM, unlinkM, importM, bindM, unbindM].some((m) => m.isPending),
     create: (input) => createM.mutateAsync(input),
     update: (id, input) => updateM.mutateAsync({ id, input }),
     confirm: (id) => confirmM.mutateAsync(id),
@@ -57,5 +63,7 @@ export function useBusinessProcesses(slug: string): UseBusinessProcesses {
     confirmLink: (id) => confirmLinkM.mutateAsync(id),
     unlink: (id) => unlinkM.mutateAsync(id),
     importAnswers: (answers) => importM.mutateAsync(answers),
+    bindSlo: (processId, sloId, authoritative) => bindM.mutateAsync({ processId, sloId, authoritative }),
+    unbindSlo: (processId, sloId) => unbindM.mutateAsync({ processId, sloId }),
   };
 }

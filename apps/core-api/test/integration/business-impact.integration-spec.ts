@@ -14,6 +14,7 @@ import type { Server } from 'node:http';
 import { ARCHITECTURE_RELEVANCE_PORT, type ArchitectureRelevancePort } from '@landfall/architecture-map';
 import { Prisma, PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
+import { BusinessImpactService } from '../../src/business-impact/business-impact.service';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { readTokenFromEmail } from './mailhog';
@@ -48,6 +49,15 @@ describe('Business-process impact (flag on)', () => {
   async function appendRaw(type: string, payload: Record<string, unknown>): Promise<void> {
     await request(server).post(`${incidentBase()}/events`).set(bearer(adminToken)).send({ type, expectedSeq: await nextSeq(), payload }).expect(201);
   }
+
+  const insertSlo = async (orgSlug: string, name: string): Promise<string> => {
+    const prisma = stack.app.get(PrismaService);
+    const tenantId = (await resolveTenantIdBySlug(prisma, orgSlug))!;
+    const row = await prisma.sloDefinition.create({
+      data: { tenantId, name, source: 'aws', operation: 'cloudwatch.metrics', params: {}, totalCountPath: 'total', badCountPath: 'bad', objectiveBps: 9990, windowDays: 30 },
+    });
+    return row.id;
+  };
 
   beforeAll(async () => {
     localstack = await startLocalStack();
@@ -214,6 +224,46 @@ describe('Business-process impact (flag on)', () => {
     await request(server).post(`${incidentBase()}/process-impact`).set(bearer(adminToken)).send({ processId: checkoutId, withdrawn: true }).expect(204);
   });
 
+  it('v2 slice 2: an administrator binds an SLO; a fast burn is recorded once on the open incident as working-theory evidence', async () => {
+    // Created directly: the SLO route insists on a connected signal source, which this test organization has
+    // none of, and what is under test here is the binding and the evidence, not SLO creation.
+    const sloId = await insertSlo(slug, 'checkout-availability');
+
+    await request(server).put(`${map()}/processes/${checkoutId}/slos/${sloId}`).set(bearer(memberToken)).send({}).expect(403);
+    await request(server).put(`${map()}/processes/${checkoutId}/slos/00000000-0000-4000-8000-000000000000`).set(bearer(adminToken)).send({}).expect(404);
+    await request(server).put(`${map()}/processes/${dbId}/slos/${sloId}`).set(bearer(adminToken)).send({}).expect(404); // not a process
+    await request(server).put(`${map()}/processes/${checkoutId}/slos/${sloId}`).set(bearer(adminToken)).send({}).expect(204);
+    const listed = await request(server).get(`${map()}/processes`).set(bearer(memberToken)).expect(200);
+    expect((listed.body as Array<{ id: string; slos: unknown[] }>).find((p) => p.id === checkoutId)!.slos).toEqual([{ sloId, name: 'checkout-availability', authoritative: false }]);
+
+    const svc = stack.app.get(BusinessImpactService);
+    const tenantId = (await resolveTenantIdBySlug(stack.app.get(PrismaService), slug))!;
+    expect(await svc.onSloEvaluated(tenantId, { id: sloId, name: 'checkout-availability' }, [{ label: 'fast', burnMultiple: 3 }, { label: 'slow', burnMultiple: 2 }])).toBe(0);
+    expect(await svc.onSloEvaluated(tenantId, { id: sloId, name: 'checkout-availability' }, [{ label: 'fast', burnMultiple: 20 }])).toBe(1);
+    expect(await svc.onSloEvaluated(tenantId, { id: sloId, name: 'checkout-availability' }, [{ label: 'fast', burnMultiple: 30 }])).toBe(0); // once per process and SLO
+
+    const tl = await request(server).get(`${incidentBase()}/events`).set(bearer(adminToken)).expect(200);
+    const burns = (tl.body as Array<{ type: string; payload: Record<string, unknown> }>).filter((e) => e.type === 'process.slo_burn_observed');
+    expect(burns).toHaveLength(1);
+    expect(burns[0].payload).toMatchObject({ processId: checkoutId, sloId, burnMultiple: 20, window: 'fast', authoritative: false });
+
+    const res = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    const checkout = (res.body.impact.entries as Array<{ title: string; label: string; established: boolean; evidence: Array<Record<string, unknown>> }>).find((e) => e.title === 'Checkout')!;
+    expect(checkout).toMatchObject({ label: 'observed', established: false }); // not authoritative: a working theory
+    expect(checkout.evidence).toContainEqual({ kind: 'slo-burn', slo: 'checkout-availability', burnMultiple: 20, window: 'fast', authoritative: false });
+
+    // A client cannot forge the evidence.
+    const forged = await request(server)
+      .post(`${incidentBase()}/events`)
+      .set(bearer(adminToken))
+      .send({ type: 'process.slo_burn_observed', expectedSeq: await nextSeq(), payload: { processId: checkoutId, sloId, burnMultiple: 99, window: 'fast', authoritative: true } });
+    expect(forged.status).toBeGreaterThanOrEqual(400);
+
+    await request(server).put(`${map()}/processes/${checkoutId}/slos/${sloId}`).set(bearer(adminToken)).send({ authoritative: true }).expect(204);
+    await request(server).delete(`${map()}/processes/${checkoutId}/slos/${sloId}`).set(bearer(adminToken)).expect(204);
+    await request(server).delete(`${map()}/processes/${checkoutId}/slos/${sloId}`).set(bearer(adminToken)).expect(404);
+  });
+
   it('US3: a client cannot post the report event itself (the reporter is the server\'s word)', async () => {
     const res = await request(server)
       .post(`${incidentBase()}/events`)
@@ -260,6 +310,43 @@ describe('Business-process impact (flag on)', () => {
       // and no link that touches a process is offered either
       expect(found.entries.some((r) => r.entry.id.startsWith('arch:relationship:') && r.entry.summary.includes(checkoutId))).toBe(false);
     }
+  });
+
+  it('v2 slice 2: migration 0080 applies as committed; SLO bindings are isolated per tenant under landfall_app', async () => {
+    const prisma = stack.app.get(PrismaService);
+    const mine = (await resolveTenantIdBySlug(prisma, slug))!;
+    const theirs = (await resolveTenantIdBySlug(prisma, otherSlug))!;
+    const theirProcessId = ((await request(server).get(`${map(otherSlug)}/processes`).set(bearer(otherToken)).expect(200)).body as Array<{ id: string }>)[0].id;
+    const mySlo = await insertSlo(slug, 'rls-mine');
+    const theirSlo = await insertSlo(otherSlug, 'rls-theirs');
+
+    const sql = readFileSync(join(__dirname, '../../../../libs/persistence/prisma/migrations/0080_business_process_slo_bindings/migration.sql'), 'utf8');
+    const statements = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').split(/;\s*\n/).map((x) => x.trim()).filter(Boolean);
+    await prisma.$executeRawUnsafe(`DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'landfall_app') THEN CREATE ROLE landfall_app NOLOGIN; END IF; END $$`);
+    await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS business_process_slo_bindings CASCADE');
+    for (const st of statements) await prisma.$executeRawUnsafe(st);
+
+    await prisma.$executeRawUnsafe(`INSERT INTO business_process_slo_bindings (id, tenant_id, element_id, slo_id) VALUES (gen_random_uuid(), '${mine}', '${checkoutId}', '${mySlo}')`);
+    await prisma.$executeRawUnsafe(`INSERT INTO business_process_slo_bindings (id, tenant_id, element_id, slo_id) VALUES (gen_random_uuid(), '${theirs}', '${theirProcessId}', '${theirSlo}')`);
+    // The committed unique key: one binding per process and SLO.
+    await expect(prisma.$executeRawUnsafe(`INSERT INTO business_process_slo_bindings (id, tenant_id, element_id, slo_id) VALUES (gen_random_uuid(), '${mine}', '${checkoutId}', '${mySlo}')`)).rejects.toThrow();
+
+    const asApp = async <T>(tenant: string | null, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+      prisma.$transaction(async (tx) => {
+        if (tenant) await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenant}, true)`;
+        await tx.$executeRawUnsafe('SET LOCAL ROLE landfall_app');
+        return fn(tx);
+      });
+    const slos = (rows: Array<{ slo_id: string }>) => rows.map((r) => r.slo_id);
+    expect(slos(await asApp(mine, (tx) => tx.$queryRawUnsafe('SELECT slo_id FROM business_process_slo_bindings')))).toEqual([mySlo]);
+    expect(slos(await asApp(theirs, (tx) => tx.$queryRawUnsafe('SELECT slo_id FROM business_process_slo_bindings')))).toEqual([theirSlo]);
+    expect(await asApp(null, (tx) => tx.$queryRawUnsafe<Array<{ slo_id: string }>>('SELECT slo_id FROM business_process_slo_bindings')).catch(() => [])).toEqual([]);
+    await expect(asApp(mine, (tx) => tx.$executeRawUnsafe(`INSERT INTO business_process_slo_bindings (id, tenant_id, element_id, slo_id) VALUES (gen_random_uuid(), '${theirs}', '${theirProcessId}', '${mySlo}')`))).rejects.toThrow();
+
+    // Deleting the SLO removes its bindings.
+    await prisma.$executeRawUnsafe(`DELETE FROM slo_definitions WHERE id = '${theirSlo}'`);
+    const left = await prisma.$queryRawUnsafe<Array<{ n: bigint }>>('SELECT count(*) AS n FROM business_process_slo_bindings');
+    expect(Number(left[0].n)).toBe(1);
   });
 
   // Runs LAST: it drops and recreates business_process_profiles from the committed migration.

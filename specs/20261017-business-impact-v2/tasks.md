@@ -14,9 +14,9 @@ Legend: `[x]` done, `[ ]` not done. One PR per slice.
 
 ## Slice 2: SLO evidence (Story 2)
 
-- [ ] T010 Binding storage (process to SLO, authoritative flag), admin routes, catalog UI
-- [ ] T011 Evidence rule from `libs/slo` fast-burn during the incident window; evidence kind `slo-burn`
-- [ ] T012 Brief and panel show the SLO evidence; established only when authoritative
+- [x] T010 Binding storage (migration `0080_business_process_slo_bindings`, FORCE RLS), admin `PUT`/`DELETE .../processes/:id/slos/:sloId`, catalog UI "Measured by SLO", Edge allow-list rows
+- [x] T011 Evidence rule: the SLO evaluator tells `BusinessImpactService.onSloEvaluated` after each evaluation; a fast burn (14.4x fast / 6x slow) appends one server-only `process.slo_burn_observed` per (process, SLO) to each of the 25 newest open incidents that reach the process (`libs/architecture-map/src/slo-evidence.ts`)
+- [x] T012 Brief and panel show the SLO evidence; established only when the binding was authoritative at the time; integration spec proves binding, the once-only append, the forge refusal and 0080's RLS
 
 ## Slice 3: postmortem business section and calibration (Story 3)
 

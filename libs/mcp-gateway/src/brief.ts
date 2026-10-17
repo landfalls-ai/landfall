@@ -621,7 +621,9 @@ const LEVEL_WORDS: Record<'degraded' | 'partial' | 'full' | 'restored', string> 
 };
 
 function evidenceText(e: BusinessImpactInput['entries'][number]['evidence'][number]): string {
-  return e.kind === 'member-report' ? `reported by ${oneLine(e.by)}` : 'noted in a finding recorded in the room';
+  if (e.kind === 'member-report') return `reported by ${oneLine(e.by)}`;
+  if (e.kind === 'slo-burn') return `error budget of ${oneLine(e.slo)} burning ${e.burnMultiple}x faster than allowed (${e.window === 'fast' ? 'last hour' : 'last six hours'})`;
+  return 'noted in a finding recorded in the room';
 }
 
 function buildBusinessImpactView(b: BusinessImpactInput): BusinessImpactView {

@@ -78,6 +78,7 @@ describe('SERVER_ONLY_EVENT_TYPES', () => {
       // specs/20261017-business-process-impact: a member's "this process is affected" report; the reporter
       // is stamped by the server, so no client may post one
       'process.impact_reported',
+      'process.slo_burn_observed',
       'selfmon.marked',
       'severity.proposed',
     ]);
@@ -99,6 +100,7 @@ describe('SERVER_ONLY_EVENT_TYPES', () => {
   });
   it('keeps the business-process impact report out of every client hand', () => {
     expect(isServerOnlyEventType('process.impact_reported')).toBe(true);
+    expect(isServerOnlyEventType('process.slo_burn_observed')).toBe(true);
     expect(isHumanOnlyEventType('process.impact_reported')).toBe(false);
   });
   it('keeps every follow-up event out of every client hand', () => {
