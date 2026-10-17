@@ -17,13 +17,13 @@ This feature asks every member, when they join an organization, how to reach the
 
 ### User Story 1 - A new member is asked how to reach them (Priority: P1)
 
-Dana accepts an invitation to Acme. Before she reaches the dashboard, a short step asks: "How should we reach you when you're on call?" It asks for:
+Dana accepts an invitation to Acme. Before she reaches the dashboard, a short step on the invitation page asks: "How should we reach you when you're on call?" It asks for:
 - a mobile number with country code;
 - her time zone, pre-filled from her browser;
 - which way to try first: Slack, email or phone;
 - optionally, a second email address.
 
-She can save, or choose "Not now". If she skips, the app reminds her with a small banner until she fills it in. Members who arrive by single sign-on or directory provisioning, and who never see the invitation page, get the same prompt the first time they open the organization.
+She can save, or choose "Not now". If she skips, the app reminds her with a small banner until she fills it in. Members who arrive by single sign-on or directory provisioning, and existing members, never see the invitation page. They get a reminder banner in the app linking to Your settings, Contact.
 
 **Why this priority**: This is the request. Without it nobody can be reached by phone, and nobody's preference is known.
 
@@ -32,7 +32,7 @@ She can save, or choose "Not now". If she skips, the app reminds her with a smal
 **Acceptance Scenarios**:
 
 1. **Given** a person who just became a member by invitation, **When** they finish accepting, **Then** they see the contact step before entering the organization.
-2. **Given** a member who joined any other way (created the organization, single sign-on, directory provisioning) and has not given details, **When** they open the organization, **Then** they are prompted.
+2. **Given** a member who joined any other way (created the organization, single sign-on, directory provisioning), or an existing member, without details, **When** they open the organization, **Then** a reminder banner links them to the Contact settings.
 3. **Given** a member who chose "Not now", **Then** a dismissible reminder banner shows on later visits until details are saved.
 4. **Given** an invalid phone number, **Then** it is rejected with a clear message. Valid numbers are stored in a single international format.
 5. **Given** a member who already gave details, **Then** they are never prompted again in that organization.
@@ -83,7 +83,7 @@ When Landfall pages someone, it tries their chosen order:
 
 **Acceptance Scenarios**:
 
-1. **Given** a saved order, **When** the person is paged, **Then** the first usable method in their order is used.
+1. **Given** a saved order, **When** the person is paged, **Then** the first usable method in their order is used, and the page record notes which method was chosen (kinds only).
 2. **Given** no saved details, **Then** paging behaves exactly as today.
 3. **Given** phone first, **Then** the page goes to the next usable method, and the page record says phone is not yet supported.
 
@@ -102,14 +102,14 @@ When Landfall pages someone, it tries their chosen order:
 ### Functional Requirements
 
 - **FR-001**: Each member MUST be able to save, per organization: a mobile number (validated, stored in international E.164 format), a time zone (IANA), a contact order (any order of slack, email, phone; each at most once), and an optional second email.
-- **FR-002**: Every new member MUST be prompted once per organization, whatever the path that made them a member. "Not now" defers to a reminder banner. Saving ends the prompting.
+- **FR-002**: Every member without saved details MUST be prompted, whatever the path that made them a member. The invitation page shows the full step. Everywhere else a reminder banner shows (never a modal over a live room), and "Not now" hides it for the session. Saving ends the prompting. Guests and agent sessions are never prompted.
 - **FR-003**: The invitation acceptance flow MUST include the contact step after its existing steps.
 - **FR-004**: Your settings MUST have a Contact section, in the web app and the desktop app.
 - **FR-005**: A member's details MUST be readable only by that member and by the organization's admins. Every admin read MUST be audited. No list endpoint may expose phone or second email.
-- **FR-006**: Contact values MUST NOT appear in incident timeline events, agent context, analytics properties or logs. Audit records name the action, not the values.
-- **FR-007**: Details MUST be deleted when the membership ends (removed, suspended or deprovisioned). A returning member is prompted again.
+- **FR-006**: Phone, time zone and contact order MUST NOT appear in incident timeline events, agent context, analytics properties or logs. Audit records name the fields that changed, never their values. The second email is the same class of address as the account email: when it is used to deliver a page, it is recorded as the destination, exactly as the account email is today. The contact step says so.
+- **FR-007**: Details MUST be deleted in the same step that ends a membership. Today the only such step is directory deprovisioning; any future removal path must use the same erase. A returning member is prompted again.
 - **FR-008**: On-call editors and the schedule view MUST flag scheduled people whose details are missing, or whose first choice is phone with no number. The flag is computed server-side and exposes only a reason, never values.
-- **FR-009**: Paging MUST follow the person's saved order among the methods Landfall can deliver today (Slack DM, email, second email). People without saved details keep today's order.
+- **FR-009**: Paging MUST follow the person's saved order among the methods Landfall can deliver today (Slack DM, account email, second email), then MUST try any deliverable method missing from their list, in today's order, so nobody becomes unreachable. The order applies to people paged from Landfall's own schedules. People without saved details keep today's order exactly.
 - **FR-010**: Phone delivery is out of scope. Where phone is chosen, the page record states it was not yet supported and which method was used instead.
 
 ### Key Entities
