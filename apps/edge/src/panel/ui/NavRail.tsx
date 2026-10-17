@@ -47,6 +47,7 @@ export const ADMIN_ROLES: ReadonlySet<string> = new Set(['owner', 'admin']);
 export const RAIL_ITEMS: readonly RailItem[] = [
   { page: 'home', label: 'Home', glyph: '⌂' },
   { page: 'incidents', label: 'Incidents', glyph: '◉' },
+  { page: 'oncall', label: 'On-call', glyph: '◷' },
   { page: 'integrations', label: 'Integrations', glyph: '⇄' },
   { page: 'grandbo', label: 'Second brain', glyph: '✧' },
   { page: 'architecture', label: 'Architecture', glyph: '⌬' },

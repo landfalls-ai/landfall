@@ -9,6 +9,7 @@ import type { RailSection } from './AppRail';
 const TAB_SECTION: Record<string, RailSection> = {
   overview: 'home',
   incidents: 'incidents',
+  oncall: 'oncall',
   integrations: 'integrations',
   settings: 'settings',
   grandbo: 'grandbo',
