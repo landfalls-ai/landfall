@@ -32,6 +32,8 @@ import type {
   GovernanceLike,
   BriefCoverage,
   BriefOnCallSchedule,
+  BusinessImpactInput,
+  BusinessImpactView,
   ClaimLike,
   ClassifiedClaim,
   FlaggedOwnContextView,
@@ -97,6 +99,9 @@ export interface BriefInput {
    * deliberately: `libs/mcp-gateway` imports nothing from `@landfall/*` and this
    * must not be its first (senior design review finding F5). */
   onCallSchedule?: BriefOnCallSchedule | null;
+  /** Business processes the incident touches, from the architecture map. Absent
+   * renders a brief byte-identical to before this feature. */
+  businessImpact?: BusinessImpactInput | null;
 }
 
 
@@ -263,6 +268,7 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
       unknowns,
       resolution: input.resolution ?? null,
       elapsed,
+      businessAreas: input.businessImpact ? establishedBusinessAreas(input.businessImpact) : [],
     }),
     confidenceNote: confidenceNote(input.confidence.gateEnabled),
     ...(input.resolution
@@ -281,6 +287,7 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
     // brief with no `onCallSchedule` key at all — byte-identical to before this
     // feature, same idiom as `orgHistory` above.
     ...(input.onCallSchedule ? { onCallSchedule: recordedFact(input.onCallSchedule) } : {}),
+    ...(input.businessImpact ? { businessImpact: buildBusinessImpactView(input.businessImpact) } : {}),
   };
 
   return view;
@@ -498,14 +505,19 @@ function buildStakeholderUpdate(i: {
   unknowns: readonly string[];
   resolution: { at: string; how: string } | null;
   elapsed: string;
+  businessAreas: readonly string[];
 }): string {
   const severity = i.severity ? `currently rated ${i.severity}` : 'currently being assessed';
   const at = clockUtc(i.startedAt);
 
-  const opening =
+  const openingSentence =
     'unknown' in i.impact
       ? `We are investigating an issue reported at ${at}, ${severity}.`
       : `We are aware of an issue affecting ${trimTerminal(i.impact.value)}. It began at ${at} and is ${severity}.`;
+  // Only business areas that are established AND observed are ever named here.
+  const opening = i.businessAreas.length
+    ? `${openingSentence} Business areas affected: ${joinList(i.businessAreas)}.`
+    : openingSentence;
 
   if (i.lifecycle !== 'ongoing') {
     const how = i.resolution?.how ? ` ${trimTerminal(i.resolution.how)}.` : '';
@@ -571,3 +583,46 @@ export function pendingDecisionsNote(decisions: readonly PendingDecisionView[]):
 
 /** Re-exported for callers assembling the classified view themselves. */
 export type { ClassifiedClaim };
+
+
+// ---------------------------------------------------------------------------
+// Business impact (specs/20261017-business-process-impact)
+// ---------------------------------------------------------------------------
+
+export const BUSINESS_NOTE_IMPACTED =
+  'These business areas depend on what this incident touches. Entries marked working-theory are inferred from dependencies or unconfirmed records and are not established.';
+export const BUSINESS_NOTE_NONE_MAPPED =
+  'No mapped business process depends on what this incident touches. That does not mean none is affected.';
+export const BUSINESS_NOTE_NOT_KNOWN = 'Business impact has not been mapped for this organization.';
+
+/**
+ * The names the forwardable paragraph may carry: established AND observed,
+ * nothing else. `established` already requires observed (see the traversal),
+ * and the label check is repeated here so this stays safe if that ever changes.
+ */
+function establishedBusinessAreas(b: BusinessImpactInput): string[] {
+  return b.entries.filter((e) => e.label === 'observed' && e.established).map((e) => oneLine(e.title));
+}
+
+function evidenceText(e: BusinessImpactInput['entries'][number]['evidence'][number]): string {
+  return e.kind === 'member-report' ? `reported by ${oneLine(e.by)}` : 'noted in a finding recorded in the room';
+}
+
+function buildBusinessImpactView(b: BusinessImpactInput): BusinessImpactView {
+  const note = b.state === 'impacted' ? BUSINESS_NOTE_IMPACTED : b.state === 'none-mapped' ? BUSINESS_NOTE_NONE_MAPPED : BUSINESS_NOTE_NOT_KNOWN;
+  return {
+    state: b.state,
+    entries: b.entries.map((e) => ({
+      title: oneLine(e.title),
+      label: e.label,
+      confidence: e.label === 'observed' && e.established ? 'established' : 'working-theory',
+      path: e.path.map((step) => oneLine(step)),
+      ...(e.evidence.length ? { evidence: e.evidence.map(evidenceText) } : {}),
+      ...(typeof e.tier === 'number' ? { tier: e.tier } : {}),
+      ...(typeof e.rtoMinutes === 'number' ? { rtoMinutes: e.rtoMinutes } : {}),
+      ...(e.owner ? { owner: oneLine(e.owner) } : {}),
+    })),
+    ...(b.truncated ? { truncated: { omitted: b.omittedCount } } : {}),
+    note,
+  };
+}

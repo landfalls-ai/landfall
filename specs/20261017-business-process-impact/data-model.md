@@ -43,7 +43,7 @@ BusinessImpact {
 AffectedProcess {
   processId, title, tier?, rtoMinutes?, owner?
   label: 'observed' | 'at-risk'
-  established: boolean              // process + every path edge established, and evidence established when observed
+  established: boolean              // observed AND process + every path edge + evidence established; at-risk is never established
   path: string[]                    // process title, ..., resource title (shortest)
   evidence: { kind: 'member-report' | 'claim'; by?: string; seq?: number }[]   // observed only
 }

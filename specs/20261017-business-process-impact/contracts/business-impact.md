@@ -38,7 +38,7 @@ businessImpact: {
   note: string                       // fixed template; says what is not known
 }
 ```
-Mapping to the existing confidence vocabulary: an entry is `established` only when `AffectedProcess.established` is true; everything else is `working-theory` and appears only under that label.
+Mapping to the existing confidence vocabulary: an entry is `established` only when `AffectedProcess.established` is true, which requires label `observed`. Every `at-risk` entry, and every observed entry with an unconfirmed process, link or evidence, is `working-theory` and appears only under that label.
 
 Forwardable paragraph rule: `stakeholderUpdate` gains exactly one sentence, `Business areas affected: A, B.`, listing entries that are `established` and `observed`, in entry order. If there are none, no sentence is added. Nothing at-risk or working-theory is ever in `stakeholderUpdate`.
 

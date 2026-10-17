@@ -12,4 +12,5 @@ export * from './matching';
 export * from './policy';
 export * from './storage-key';
 export * from './relevance-adapter';
+export * from './impact';
 export * from './ports';

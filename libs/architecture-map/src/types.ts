@@ -9,7 +9,7 @@ import type { MemoryConfidence } from '@landfall/org-memory';
 export type { MemoryConfidence };
 
 /** spec.md Key Entities. */
-export type ArchitectureElementType = 'service' | 'component' | 'data_store' | 'external_dependency';
+export type ArchitectureElementType = 'service' | 'component' | 'data_store' | 'external_dependency' | 'business_process';
 
 /** Preserves the sibling auto-mapping feature's own 'external-managed'/'external-saas'
  * distinction without widening ArchitectureElementType (senior design review M8). Only
@@ -47,6 +47,10 @@ export type ArchitectureEventType =
   // An incident's learning pass saw this element again: evidence was added
   // and `lastObservedAt` moved, nothing else (FR-018).
   | 'element.observed'
+  // A business process's profile (owner, tier, recovery target, workaround, who is
+  // affected) changed. The full new values ride in the payload
+  // (specs/20261017-business-process-impact, research.md R6).
+  | 'element.profile_updated'
   | 'relationship.created'
   | 'relationship.revised'
   | 'relationship.corrected'
@@ -177,4 +181,54 @@ export interface ArchitectureEvidence {
   /** When the finding was stated. */
   at: string;
   createdAt: string;
+}
+
+
+// ---------------------------------------------------------------------------
+// Business-process impact (specs/20261017-business-process-impact, data-model.md)
+// ---------------------------------------------------------------------------
+
+/** The business attributes of one `business_process` element. All optional. */
+export interface ProcessProfile {
+  owner: string | null;
+  /** 1 (most critical) to 4. */
+  criticalityTier: number | null;
+  /** Recovery-time target in minutes. Stored, not acted on in v1. */
+  rtoMinutes: number | null;
+  workaround: string | null;
+  affectedWho: string | null;
+}
+
+/** `observed`: evidence the process itself is failing. `at-risk`: reachable only
+ * through a dependency of something the incident touches. */
+export type BusinessImpactLabel = 'observed' | 'at-risk';
+
+export type BusinessImpactEvidence =
+  | { kind: 'member-report'; by: string }
+  | { kind: 'claim'; seq: number };
+
+export interface AffectedProcess {
+  processId: string;
+  title: string;
+  tier: number | null;
+  rtoMinutes: number | null;
+  owner: string | null;
+  label: BusinessImpactLabel;
+  /** True only for an `observed` entry whose process, every link on `path` and
+   * evidence are established. An `at-risk` entry is never established. */
+  established: boolean;
+  /** Process title first, the incident's technical element last. */
+  path: string[];
+  /** Present (non-empty) only when `label` is `observed`. */
+  evidence: BusinessImpactEvidence[];
+}
+
+export interface BusinessImpact {
+  /** `not-known`: the organization has no processes. `none-mapped`: processes
+   * exist but none reaches what the incident touches. */
+  state: 'impacted' | 'none-mapped' | 'not-known';
+  entries: AffectedProcess[];
+  truncated: boolean;
+  omittedCount: number;
+  affectedResourceCount: number;
 }

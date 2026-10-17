@@ -24,7 +24,7 @@ export const ALLOWED_ARCHITECTURE_DOC_TYPES: ReadonlySet<string> = new Set([
   'image/webp',
 ]);
 
-export type ArchitectureDomain = 'code' | 'infrastructure' | 'security';
+export type ArchitectureDomain = 'code' | 'infrastructure' | 'security' | 'business';
 const VALID_DOMAINS: ReadonlySet<string> = new Set(['code', 'infrastructure', 'security']);
 
 export type PolicyRejectCode = 'too_large' | 'unsupported_type' | 'empty' | 'missing_domain' | 'unknown_supersedes_source_id';
