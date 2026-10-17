@@ -482,6 +482,8 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     );
   }
 
+  if (draft.businessImpact) lines.push(...section('Business impact', businessImpactLines(draft.businessImpact)));
+
   if (draft.voice) {
     lines.push(
       ...section('Voice summary', [
@@ -563,4 +565,34 @@ export function renderPostmortemMarkdown(draft: PostmortemDraft): RenderedRecord
     contentType: 'text/markdown',
     content: lines.join('\n'),
   };
+}
+
+const PEAK_WORDS: Record<'degraded' | 'partial' | 'full', string> = { degraded: 'degraded', partial: 'partial outage', full: 'full outage' };
+
+/** What the business went through, in plain words (specs/20261017-business-impact-v2 slice 3). Pure. */
+export function businessImpactLines(b: NonNullable<PostmortemDraft['businessImpact']>): string[] {
+  const lines: string[] = [];
+  for (const e of b.affected) {
+    const parts: string[] = [e.peakLevel ? `worst: ${PEAK_WORDS[e.peakLevel]}` : 'affected'];
+    if (typeof e.durationMinutes === 'number') parts.push(`affected for ${e.durationMinutes} min`);
+    else if (e.startedAt) parts.push('still affected when this record was built');
+    if (typeof e.rtoMinutes === 'number' && e.recovery) {
+      parts.push(e.recovery === 'met' ? `within its ${e.rtoMinutes} min recovery target` : e.recovery === 'breached' ? `past its ${e.rtoMinutes} min recovery target` : `recovery target ${e.rtoMinutes} min`);
+    }
+    if (typeof e.detectedAfterMinutes === 'number' && e.detectedAfterMinutes > 0) parts.push(`noticed ${e.detectedAfterMinutes} min after it began`);
+    if (!e.mapped) parts.push('not linked to the systems this incident touched');
+    const confidence = e.established ? '' : ' (working theory)';
+    lines.push(`- ${e.title}${confidence}: ${parts.join(', ')}.${e.evidence.length ? ` ${capitalize(e.evidence.join('; '))}.` : ''}`);
+  }
+  if (b.predictedNotHurt.length) {
+    lines.push('', `At risk but never reported affected: ${b.predictedNotHurt.join(', ')}.`);
+  }
+  if (b.unmapped.length) {
+    lines.push('', `Reported affected without a link to what the incident touched, so the map may be missing a dependency: ${b.unmapped.join(', ')}.`);
+  }
+  return lines;
+}
+
+function capitalize(s: string): string {
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
 }

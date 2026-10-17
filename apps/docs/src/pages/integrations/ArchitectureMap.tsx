@@ -209,6 +209,14 @@ export function ArchitectureMapDoc(): React.ReactElement {
           keeps a record that the process was hurt.
         </p>
         <p>
+          If the harm began before you reported it, use <strong>It started earlier</strong> to say
+          when (5 minutes up to 2 hours ago). The room moves the start, and with it the recovery
+          target, back to that time. A start in the future, or more than a day before the incident
+          was opened, is refused. The incident's alert counts too: when the alert names a system on
+          the map, the processes that depend on it appear as at risk even before anything is on the
+          canvas.
+        </p>
+        <p>
           The room times each reported process from the first report. If the process has a
           recovery target, it also shows when that target falls, for example{' '}
           <em>since 10:02 UTC, recovery target 10:32 UTC</em>, and says so plainly once the target
@@ -232,6 +240,33 @@ export function ArchitectureMapDoc(): React.ReactElement {
           named in the forwarded paragraph. Choose <strong>Mark authoritative</strong> only when the
           SLO really measures that process. Then a fast burn counts as confirmed evidence, the same
           as a member's report.
+        </p>
+
+        <h3 id="business-impact-after">After the incident</h3>
+        <p>
+          If a process is hurt but the room did not list it, choose it under{' '}
+          <strong>Something else affected?</strong> and report it. It is marked as not linked to
+          anything the incident touched, which is how Landfall learns the map is missing a
+          dependency.
+        </p>
+        <p>
+          The post-incident record has a <strong>Business impact</strong> section. It shows each
+          affected process, how bad it got at worst, how long it lasted and whether it recovered
+          within its target. It also lists what was at risk but never reported hurt, and what was
+          hurt without a link. On the Business tab, each process then says how its predictions held
+          up over the last closed incidents. A process that was often at risk but never hurt is
+          suggested for review, and one hurt without a link is suggested for linking. Nothing is
+          changed for you.
+        </p>
+
+        <h3 id="business-status">Right now, and keeping the list useful</h3>
+        <p>
+          The top of the Business tab, under <strong>Right now</strong>, lists every process that
+          an open incident shows as affected or at risk. The worst ones come first, each with links
+          to its rooms. Admins also see which processes need attention before they can be relied on
+          in an incident: no link to any system, no owner, no recovery target, links not yet
+          confirmed, or a recovery target longer than the tier usually allows (tier 1 up to 8
+          hours, tier 2 up to 72 hours, tier 3 up to two weeks, tier 4 up to a month).
         </p>
 
         <h2 id="result">What it looks like</h2>

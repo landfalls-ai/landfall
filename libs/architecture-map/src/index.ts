@@ -16,5 +16,7 @@ export * from './impact';
 export * from './profile';
 export * from './impact-reports';
 export * from './slo-evidence';
+export * from './catalog-checks';
+export * from './incident-inputs';
 export * from './business-extraction';
 export * from './ports';

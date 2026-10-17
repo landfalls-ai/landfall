@@ -457,7 +457,24 @@ export const ALIAS_TOOLS: readonly ToolDescriptor[] = [
 ] as const;
 
 /** Every capability that can ever be advertised, for O(1) membership checks. */
-const ALL_TOOLS: readonly ToolDescriptor[] = [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS];
+/**
+ * specs/20261017-business-impact-v2: kept OUT of READ_TOOLS, because it exists only while business impact is on
+ * (BUSINESS_IMPACT_ENABLED). `catalogFor` lists it, and `dispatchTool` answers it, only when told the feature is on.
+ */
+export const BUSINESS_STATUS_TOOL: ToolDescriptor = {
+  name: 'get_business_status',
+  title: 'Get business status',
+  description:
+    'Which parts of the business are affected right now: every business process that an open incident shows as ' +
+    'affected or at risk, worst first, with how badly (degraded, partial outage, full outage) and the incidents ' +
+    'involved by their human-readable id. Entries marked working-theory are NOT established; never present them ' +
+    'as fact. Organization-wide connections only.',
+  requiredScope: 'mcp:read',
+  readOnly: true,
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+};
+
+const ALL_TOOLS: readonly ToolDescriptor[] = [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS, BUSINESS_STATUS_TOOL];
 const BY_NAME = new Map<string, ToolDescriptor>(ALL_TOOLS.map((t) => [t.name, t]));
 const READ_ONLY_NAMES: ReadonlySet<string> = new Set(
   ALL_TOOLS.filter((t) => t.readOnly).map((t) => t.name),
@@ -522,10 +539,11 @@ export function toolByName(name: string): ToolDescriptor | undefined {
  */
 export function catalogFor(
   scopes: readonly McpScopeName[],
-  opts?: { chatgptCompat?: boolean },
+  opts?: { chatgptCompat?: boolean; businessImpact?: boolean },
 ): ToolDescriptor[] {
   const granted = new Set(scopes);
   const out: ToolDescriptor[] = READ_TOOLS.filter((t) => granted.has(t.requiredScope)).slice();
+  if (opts?.businessImpact && granted.has(BUSINESS_STATUS_TOOL.requiredScope)) out.push(BUSINESS_STATUS_TOOL);
   if (granted.has('mcp:ack')) out.push(ACK_TOOL);
   if (opts?.chatgptCompat) out.push(...ALIAS_TOOLS.filter((t) => granted.has(t.requiredScope)));
   return out;

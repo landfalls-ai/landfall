@@ -105,12 +105,19 @@ export function projectImpactWindows(events: readonly TimelineLike[]): Map<strin
     standing.set(processId, byMember);
 
     const at = readAt(e.occurredAt);
+    // A member may say the impact began earlier than their report (specs/20261017-business-impact-v2). Only an
+    // earlier, parseable time is taken; the server validated it against the incident when it was recorded.
+    const claimed = !f.withdrawn && f.report.level !== 'restored' ? readAt((e.payload ?? {})['startedAt'] as string | undefined) : null;
+    const startAt = at && claimed && Date.parse(claimed) < Date.parse(at) ? claimed : at;
     const reports = [...byMember.values()];
     const active = reports.some((r) => r.level !== 'restored');
     const current = windows.get(processId);
     if (active) {
-      if (!current && at) windows.set(processId, { startedAt: at, endedAt: null });
-      else if (current && current.endedAt) windows.set(processId, { startedAt: current.startedAt, endedAt: null });
+      if (!current && startAt) windows.set(processId, { startedAt: startAt, endedAt: null });
+      else if (current) {
+        const earlier = startAt && Date.parse(startAt) < Date.parse(current.startedAt) ? startAt : current.startedAt;
+        if (current.endedAt || earlier !== current.startedAt) windows.set(processId, { startedAt: earlier, endedAt: null });
+      }
     } else if (reports.length === 0) {
       windows.delete(processId);
     } else if (current && !current.endedAt && at) {
@@ -134,4 +141,38 @@ export function rollUpLevel(levels: readonly (ImpactLevel | null)[]): ImpactLeve
   const stated = active.filter((l): l is Exclude<ImpactLevel, 'restored'> => l !== null);
   if (stated.length === 0) return null;
   return stated.reduce((worst, l) => (SEVERITY[l] > SEVERITY[worst] ? l : worst));
+}
+
+/**
+ * Per process: the worst level any standing report held at any point in the incident (specs/20261017-business-impact-v2
+ * slice 3), for the post-incident record, where "how bad did it get" matters more than "how is it now". A withdrawn
+ * report never counts (it was a mistake); `restored` never counts as a peak. Processes reported only without a level
+ * are absent.
+ */
+export function projectPeakLevels(events: readonly TimelineLike[]): Map<string, Exclude<ImpactLevel, 'restored'>> {
+  // Replay with withdrawal: a report counts toward the peak only if its author never withdrew it afterwards.
+  const history = new Map<string, { levels: ImpactLevel[]; withdrawn: boolean }>(); // processId\0member
+  for (const e of events) {
+    const f = readReport(e);
+    if (!f) continue;
+    const k = key(f.report);
+    const h = history.get(k) ?? { levels: [], withdrawn: false };
+    if (f.withdrawn) h.withdrawn = true;
+    else {
+      h.withdrawn = false;
+      if (f.report.level) h.levels.push(f.report.level);
+    }
+    history.set(k, h);
+  }
+  const peak = new Map<string, Exclude<ImpactLevel, 'restored'>>();
+  for (const [k, h] of history) {
+    if (h.withdrawn) continue;
+    const processId = k.slice(0, k.indexOf('\u0000'));
+    for (const l of h.levels) {
+      if (l === 'restored') continue;
+      const cur = peak.get(processId);
+      if (!cur || SEVERITY[l] > SEVERITY[cur]) peak.set(processId, l);
+    }
+  }
+  return peak;
 }

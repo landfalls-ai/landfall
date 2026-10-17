@@ -231,6 +231,10 @@ export interface AffectedProcess {
   /** The recovery-time target as a clock: `targetAt` = start + RTO. `running` while open and within target
    * (or when no current time was supplied), `met`/`breached` once judged. Absent without both an RTO and a window. */
   recovery?: { targetAt: string; state: 'running' | 'met' | 'breached' } | null;
+  /** specs/20261017-business-impact-v2 slice 3: `false` for a process a member reported affected although no
+   * link reaches it from what the incident touches ("unmapped impact"). Its `path` is the process alone. Absent
+   * (meaning mapped) on every other entry, so v1 output is unchanged. */
+  mapped?: false;
 }
 
 export interface BusinessImpact {

@@ -168,6 +168,32 @@ export function computeBusinessImpact(input: ImpactInput): BusinessImpact {
     });
   }
 
+  // Unmapped impact (slice 3): a standing report on a live process that no link reaches. Kept, because it is the
+  // evidence that the map is missing a dependency; its path is the process alone and it is labelled as unmapped.
+  const unmappedIds = [...reportsBy.keys()].filter((id) => !depth.has(id) && live.get(id)?.elementType === 'business_process').sort(byText);
+  for (const id of unmappedIds) {
+    const node = live.get(id)!;
+    const profile = input.profiles[id];
+    const impactWindow = input.windows?.get(id) ?? null;
+    const rto = profile?.rtoMinutes ?? null;
+    all.push({
+      processId: id,
+      title: node.title,
+      tier: profile?.criticalityTier ?? null,
+      rtoMinutes: rto,
+      owner: profile?.owner ?? null,
+      label: 'observed',
+      // A member's report is established evidence; with no path there is no link left to doubt, only the process.
+      established: node.status === 'active' && node.confidence === 'established',
+      path: [node.title],
+      evidence: [...new Set(reportsBy.get(id) ?? [])].sort(byText).map((by) => ({ kind: 'member-report' as const, by })),
+      ...(levelsStated || impactWindow
+        ? { level: rollUpLevel(levelsBy.get(id) ?? []), impactWindow, recovery: impactWindow && typeof rto === 'number' && rto > 0 ? recoveryClock(impactWindow, rto, input.asOf) : null }
+        : {}),
+      mapped: false,
+    });
+  }
+
   // Currently affected first (worst level first), then restored, then at-risk; established before not.
   const LEVEL_ORDER: Record<string, number> = { full: 0, partial: 1, degraded: 2, unstated: 3, restored: 4 };
   const rank = (p: AffectedProcess): number => (p.label === 'observed' ? 0 : 2) + (p.established ? 0 : 1);

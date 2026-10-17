@@ -18,7 +18,7 @@ describe('structure', () => {
   });
 
   it('impact-reports.ts and business-extraction.ts do no I/O either', () => {
-    for (const f of ['src/impact-reports.ts', 'src/slo-evidence.ts', 'src/business-extraction.ts', 'src/profile.ts']) {
+    for (const f of ['src/impact-reports.ts', 'src/slo-evidence.ts', 'src/catalog-checks.ts', 'src/incident-inputs.ts', 'src/business-extraction.ts', 'src/profile.ts']) {
       expect(read(f)).not.toMatch(/Date\.now|new Date\(|Math\.random|process\.env|fetch\(|await |node:/);
     }
   });

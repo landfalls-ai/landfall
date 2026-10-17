@@ -188,3 +188,13 @@ describe('SLO evidence (specs/20261017-business-impact-v2 slice 2)', () => {
     expect(view.stakeholderUpdate).not.toContain('Business areas affected');
   });
 });
+
+describe('unmapped impact (specs/20261017-business-impact-v2 slice 3)', () => {
+  it('marks an entry no link reached, and still names it when established', () => {
+    const view = buildManagerBrief(
+      briefInput({ businessImpact: impact([entry({ title: 'Warehouse picking', label: 'observed', established: true, path: ['Warehouse picking'], mapped: false, evidence: [{ kind: 'member-report', by: 'Eli' }] })]) }),
+    );
+    expect(view.businessImpact!.entries[0]).toMatchObject({ unmapped: true, confidence: 'established' });
+    expect(view.stakeholderUpdate).toContain('Business areas affected: Warehouse picking.');
+  });
+});

@@ -19,6 +19,11 @@ import {
   normalizeProcessProfile,
   projectImpactReports,
   projectImpactWindows,
+  triggerEntityOf,
+  rollUpLevel,
+  catalogFindings,
+  type CatalogFinding,
+  projectPeakLevels,
   projectSloBurnEvidence,
   sloBurnCrossing,
   PROCESS_SLO_BURN_OBSERVED,
@@ -30,7 +35,9 @@ import {
 } from '@landfall/architecture-map';
 import { isUuid } from '../common/is-uuid';
 import { IncidentsService } from '../incidents/incidents.service';
+import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { ProcessSloBindingsRepository } from './process-slo-bindings.repository';
+import type { BusinessImpactRecordSection } from '@landfall/scribe';
 
 export const QUESTIONNAIRE_LIMITS = { maxAnswers: 10, maxLinesPerAnswer: 20, maxLines: 50, maxTitle: 120, maxQuestion: 200 } as const;
 
@@ -44,6 +51,8 @@ export interface ProcessView {
   links: Array<{ id: string; toElementId: string; toTitle: string; confidence: ArchitectureElement['confidence'] }>;
   /** specs/20261017-business-impact-v2 slice 2: the SLOs that measure this process. */
   slos: Array<{ sloId: string; name: string; authoritative: boolean }>;
+  /** slice 4: what would make this process less useful in an incident (suggestions; nothing is changed). */
+  findings: CatalogFinding[];
 }
 
 export interface IncidentBusinessImpact {
@@ -52,6 +61,47 @@ export interface IncidentBusinessImpact {
   myReports: string[];
   /** The level of each of the member's own reports (`null`: no level stated). specs/20261017-business-impact-v2. */
   myLevels: Record<string, ImpactLevel | null>;
+  /** slice 3: the organization's other processes, so a member can report one that no link reached. */
+  otherProcesses: Array<{ id: string; title: string }>;
+}
+
+/** slice 3: how a process's predictions held up across recent closed incidents. */
+export interface ProcessCalibration {
+  processId: string;
+  title: string;
+  /** Closed incidents in which it was shown at risk and never reported affected. */
+  predictedNotHurt: number;
+  /** Closed incidents in which it was shown affected through a link. */
+  hurtMapped: number;
+  /** Closed incidents in which it was reported affected although no link reached it. */
+  hurtUnmapped: number;
+  /** A suggestion for an administrator; nothing is changed automatically. */
+  review: 'soft-dependency' | 'missing-link' | null;
+}
+
+/** slice 5: one process across every open incident. */
+export interface BusinessStatusEntry {
+  processId: string;
+  title: string;
+  tier: number | null;
+  owner: string | null;
+  /** `affected` when shown affected in at least one open incident; otherwise `at-risk`. */
+  state: 'affected' | 'at-risk';
+  /** The worst current level across the incidents that show it affected (`null`: not stated). */
+  level: ImpactLevel | null;
+  /** True when at least one incident shows it affected AND established. */
+  established: boolean;
+  incidents: Array<{ incidentId: string; displayId: string; title: string | null; label: 'observed' | 'at-risk'; level: ImpactLevel | null }>;
+}
+
+export interface BusinessStatusView {
+  openIncidents: number;
+  processes: BusinessStatusEntry[];
+}
+
+export interface CalibrationView {
+  incidentsConsidered: number;
+  processes: ProcessCalibration[];
 }
 
 interface TimelineRow {
@@ -62,6 +112,38 @@ interface TimelineRow {
 }
 
 const redact = (s: string): string => redactText(s).value;
+
+/** How far before the incident was opened a member may say the impact began (harm often precedes detection). */
+export const MAX_BACKDATE_BEFORE_OPEN_MS = 24 * 60 * 60_000;
+
+/**
+ * A member's "it began at" time, checked against the incident: a real time, not in the future (a minute of clock
+ * skew allowed), and no more than MAX_BACKDATE_BEFORE_OPEN_MS before the incident was opened. Anything else is a 400,
+ * because a wrong start time silently moves the recovery clock that a manager reads.
+ */
+function validStartedAt(raw: string, timeline: readonly TimelineRow[]): string {
+  const t = Date.parse(raw);
+  if (Number.isNaN(t)) throw new BadRequestException('startedAt is not a time');
+  if (t > Date.now() + 60_000) throw new BadRequestException('startedAt is in the future');
+  const opened = timeline.reduce<number | null>((min, e) => {
+    const at = e.occurredAt ? Date.parse(e.occurredAt instanceof Date ? e.occurredAt.toISOString() : e.occurredAt) : NaN;
+    return Number.isNaN(at) ? min : min === null ? at : Math.min(min, at);
+  }, null);
+  if (opened !== null && t < opened - MAX_BACKDATE_BEFORE_OPEN_MS) throw new BadRequestException('startedAt is more than a day before the incident opened');
+  return new Date(t).toISOString();
+}
+
+/** How many of an organization's most recent closed incidents calibration reads. */
+export const CALIBRATION_INCIDENTS = 30;
+/** Predicted at risk this many times, never hurt: suggest reviewing the link as a possibly soft dependency. */
+export const SOFT_DEPENDENCY_THRESHOLD = 3;
+
+/** The record's words for one piece of evidence; the same wording family as the brief and the room. */
+function recordEvidenceText(e: BusinessImpact['entries'][number]['evidence'][number]): string {
+  if (e.kind === 'member-report') return `reported by ${e.by}`;
+  if (e.kind === 'slo-burn') return `${e.slo} error budget burned ${e.burnMultiple}x faster than allowed`;
+  return 'noted in a finding in the room';
+}
 
 /** How many of an organization's newest open incidents an SLO burn is checked against. */
 export const OPEN_INCIDENT_SCAN = 25;
@@ -103,6 +185,12 @@ export class BusinessImpactService {
       const hit = findObservedElement(technical, { key: w.entity.id, title: w.entity.label ?? w.entity.id });
       if (hit) affected.add(hit.id);
     }
+    // specs/20261017-business-impact-v2: and the resource the triggering alert named, resolved the same way.
+    const trigger = triggerEntityOf(events);
+    if (trigger) {
+      const hit = findObservedElement(technical, { key: trigger.id, title: trigger.label ?? trigger.id });
+      if (hit) affected.add(hit.id);
+    }
 
     return computeBusinessImpact({
       elements,
@@ -127,7 +215,155 @@ export class BusinessImpactService {
     const events = await this.incidents.getTimeline(slug, incidentId);
     const impact = await this.computeFromTimeline(tenantId, events as unknown as TimelineRow[], { asOf: new Date().toISOString() });
     const mine = projectImpactReports(events as unknown as TimelineRow[]).filter((r) => r.reportedBy === memberId);
-    return { impact, myReports: mine.map((r) => r.processId), myLevels: Object.fromEntries(mine.map((r) => [r.processId, r.level])) };
+    const shown = new Set(impact.entries.map((e) => e.processId));
+    const otherProcesses =
+      impact.state === 'not-known'
+        ? []
+        : (await this.store.listActiveElements(tenantId, { includeProcesses: true }))
+            .filter((e) => e.elementType === 'business_process' && !shown.has(e.id))
+            .map((e) => ({ id: e.id, title: e.title }))
+            .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
+    return { impact, myReports: mine.map((r) => r.processId), myLevels: Object.fromEntries(mine.map((r) => [r.processId, r.level])), otherProcesses };
+  }
+
+  // ── after the incident (specs/20261017-business-impact-v2 slice 3) ────────
+
+  /**
+   * The Business impact section of the post-incident record, from the same projections the room uses. No current
+   * time is passed, so it is a pure function of the timeline and the catalog; an impact still open when the record is
+   * built says so instead of being judged against a clock.
+   */
+  async recordSection(slug: string, events: readonly TimelineRow[]): Promise<BusinessImpactRecordSection | null> {
+    const tenantId = await requireTenantId(this.prisma, slug);
+    const impact = await this.computeFromTimeline(tenantId, events);
+    if (impact.state === 'not-known') return null;
+    const peaks = projectPeakLevels(events);
+    // When the incident was opened: the earliest event. An impact that began before it was noticed late.
+    const opened = events.reduce<number | null>((min, ev) => {
+      const at = ev.occurredAt ? Date.parse(ev.occurredAt instanceof Date ? ev.occurredAt.toISOString() : ev.occurredAt) : NaN;
+      return Number.isNaN(at) ? min : min === null ? at : Math.min(min, at);
+    }, null);
+    const affected = impact.entries
+      .filter((e) => e.label === 'observed')
+      .map((e) => {
+        const w = e.impactWindow ?? null;
+        const minutes = w?.endedAt ? Math.max(0, Math.round((Date.parse(w.endedAt) - Date.parse(w.startedAt)) / 60_000)) : undefined;
+        return {
+          title: e.title,
+          peakLevel: peaks.get(e.processId) ?? null,
+          restored: e.level === 'restored',
+          established: e.established,
+          ...(w ? { startedAt: w.startedAt } : {}),
+          ...(w?.endedAt ? { endedAt: w.endedAt } : {}),
+          ...(typeof minutes === 'number' && Number.isFinite(minutes) ? { durationMinutes: minutes } : {}),
+          ...(typeof e.rtoMinutes === 'number' ? { rtoMinutes: e.rtoMinutes } : {}),
+          ...(e.recovery ? { recovery: e.recovery.state === 'running' ? ('open' as const) : e.recovery.state } : {}),
+          ...(w && opened !== null && Date.parse(w.startedAt) < opened ? { detectedAfterMinutes: Math.round((opened - Date.parse(w.startedAt)) / 60_000) } : {}),
+          evidence: e.evidence.map(recordEvidenceText),
+          mapped: e.mapped !== false,
+        };
+      });
+    return {
+      affected,
+      predictedNotHurt: impact.entries.filter((e) => e.label === 'at-risk').map((e) => e.title),
+      unmapped: impact.entries.filter((e) => e.mapped === false).map((e) => e.title),
+    };
+  }
+
+  /**
+   * How each process's predictions held up across the organization's most recent closed incidents (at most
+   * CALIBRATION_INCIDENTS), computed against the CURRENT catalog. A process predicted at risk several times and never
+   * reported hurt is suggested for review as a possibly soft dependency; one reported hurt without a link is
+   * suggested for a missing link. Suggestions only: no link is changed or deleted by this.
+   */
+  async calibration(slug: string): Promise<CalibrationView> {
+    const tenantId = await requireTenantId(this.prisma, slug);
+    const closed = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incident.findMany({
+        where: { tenantId, status: { in: ['resolved', 'closed', 'archived'] } },
+        orderBy: { createdAt: 'desc' },
+        take: CALIBRATION_INCIDENTS,
+        select: { id: true },
+      }),
+    );
+    const counts = new Map<string, { title: string; predictedNotHurt: number; hurtMapped: number; hurtUnmapped: number }>();
+    const processes = (await this.store.listActiveElements(tenantId, { includeProcesses: true })).filter((e) => e.elementType === 'business_process');
+    for (const p of processes) counts.set(p.id, { title: p.title, predictedNotHurt: 0, hurtMapped: 0, hurtUnmapped: 0 });
+
+    let considered = 0;
+    for (const incident of closed) {
+      const events = (await this.incidents.getTimeline(slug, incident.id)) as unknown as TimelineRow[];
+      const impact = await this.computeFromTimeline(tenantId, events);
+      if (impact.state === 'not-known') continue;
+      considered++;
+      for (const e of impact.entries) {
+        const c = counts.get(e.processId);
+        if (!c) continue;
+        if (e.label === 'at-risk') c.predictedNotHurt++;
+        else if (e.mapped === false) c.hurtUnmapped++;
+        else c.hurtMapped++;
+      }
+    }
+    return {
+      incidentsConsidered: considered,
+      processes: [...counts.entries()]
+        .map(([processId, c]) => ({
+          processId,
+          ...c,
+          review:
+            c.hurtUnmapped > 0
+              ? ('missing-link' as const)
+              : c.predictedNotHurt >= SOFT_DEPENDENCY_THRESHOLD && c.hurtMapped === 0
+                ? ('soft-dependency' as const)
+                : null,
+        }))
+        .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.processId < b.processId ? -1 : 1)),
+    };
+  }
+
+  /**
+   * slice 5: the business status of the organization right now. Every process shown affected or at risk in any of
+   * the OPEN_INCIDENT_SCAN newest open incidents, with the worst current level across them and the rooms to open.
+   * Read-only, and the same projection the room uses, so the two can never disagree.
+   */
+  async businessStatus(slug: string): Promise<BusinessStatusView> {
+    const tenantId = await requireTenantId(this.prisma, slug);
+    const [org, open] = await Promise.all([
+      withTenant(this.prisma, tenantId, (tx) => tx.organization.findUnique({ where: { id: tenantId }, select: { name: true } })),
+      withTenant(this.prisma, tenantId, (tx) =>
+        tx.incident.findMany({
+          where: { tenantId, OR: [{ status: null }, { status: { notIn: ['resolved', 'closed', 'archived'] } }] },
+          orderBy: { createdAt: 'desc' },
+          take: OPEN_INCIDENT_SCAN,
+          select: { id: true, number: true, title: true },
+        }),
+      ),
+    ]);
+    const byProcess = new Map<string, BusinessStatusEntry>();
+    for (const incident of open) {
+      const events = (await this.incidents.getTimeline(slug, incident.id)) as unknown as TimelineRow[];
+      const impact = await this.computeFromTimeline(tenantId, events);
+      for (const e of impact.entries) {
+        const cur =
+          byProcess.get(e.processId) ??
+          ({ processId: e.processId, title: e.title, tier: e.tier, owner: e.owner, state: 'at-risk', level: null, established: false, incidents: [] } as BusinessStatusEntry);
+        const level = e.label === 'observed' ? (e.level ?? null) : null;
+        cur.incidents.push({ incidentId: incident.id, displayId: formatIncidentDisplayId(org?.name ?? '', incident.number), title: incident.title, label: e.label, level });
+        if (e.label === 'observed' && e.level !== 'restored') {
+          cur.state = 'affected';
+          cur.established = cur.established || e.established;
+          cur.level = rollUpLevel([cur.level, level].filter((l): l is ImpactLevel => l !== null));
+        }
+        byProcess.set(e.processId, cur);
+      }
+    }
+    const rank = (p: BusinessStatusEntry): number => (p.state === 'affected' ? 0 : 10) + (p.level === 'full' ? 0 : p.level === 'partial' ? 1 : p.level === 'degraded' ? 2 : 3);
+    return {
+      openIncidents: open.length,
+      processes: [...byProcess.values()].sort(
+        (a, b) => rank(a) - rank(b) || (a.tier ?? 9) - (b.tier ?? 9) || (a.title < b.title ? -1 : a.title > b.title ? 1 : a.processId < b.processId ? -1 : 1),
+      ),
+    };
   }
 
   // ── a member reports (or withdraws) impact ───────────────────────────────
@@ -135,7 +371,7 @@ export class BusinessImpactService {
   async reportImpact(
     slug: string,
     incidentId: string,
-    input: { processId: string; withdrawn?: boolean; level?: ImpactLevel },
+    input: { processId: string; withdrawn?: boolean; level?: ImpactLevel; startedAt?: string },
     member: { id: string; displayName: string },
   ): Promise<void> {
     if (!isUuid(input.processId)) throw new NotFoundException('process not found');
@@ -145,10 +381,11 @@ export class BusinessImpactService {
 
     for (let attempt = 0; attempt < 6; attempt++) {
       const timeline = await this.incidents.getTimeline(slug, incidentId);
+      const startedAt = input.startedAt && !input.withdrawn && input.level !== 'restored' ? validStartedAt(input.startedAt, timeline as unknown as TimelineRow[]) : undefined;
       const mine = projectImpactReports(timeline as unknown as TimelineRow[]).find((r) => r.processId === process.id && r.reportedBy === member.id);
       // At most once per state: the same report twice, or withdrawing nothing, is a no-op, not a second event.
-      // A report at a different level is a new state (specs/20261017-business-impact-v2).
-      if (input.withdrawn ? !mine : mine && mine.level === (input.level ?? null)) return;
+      // A report at a different level, or one that says when it began, is a new state (specs/20261017-business-impact-v2).
+      if (input.withdrawn ? !mine : mine && mine.level === (input.level ?? null) && !startedAt) return;
       const expectedSeq = timeline.length ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(
@@ -163,6 +400,7 @@ export class BusinessImpactService {
               reportedBy: member.id,
               reportedByName: member.displayName,
               ...(input.withdrawn ? { withdrawn: true } : input.level ? { level: input.level } : {}),
+              ...(startedAt ? { startedAt } : {}),
             },
           },
           'business-impact',
@@ -205,7 +443,8 @@ export class BusinessImpactService {
           .filter((b) => b.elementId === p.id && sloNames.has(b.sloId))
           .map((b) => ({ sloId: b.sloId, name: sloNames.get(b.sloId)!, authoritative: b.authoritative }))
           .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
-      }));
+      }))
+      .map((v) => ({ ...v, findings: catalogFindings({ profile: v.profile, links: v.links }) }));
   }
 
   // ── SLO evidence (specs/20261017-business-impact-v2 slice 2) ─────────────

@@ -20,18 +20,27 @@ Legend: `[x]` done, `[ ]` not done. One PR per slice.
 
 ## Slice 3: postmortem business section and calibration (Story 3)
 
-- [ ] T020 Postmortem Business impact section from the same projections
-- [ ] T021 Per-link outcome counters and the unmapped-impact insight
-- [ ] T022 Review proposals for links predicted but never hurt; never auto-delete
+- [x] T020 Postmortem Business impact section: `recordSection` from the same projections (peak level, duration, recovery outcome, evidence), handed to the pure scribe fold by `ScribeService`; markdown export and the postmortem page render it
+- [x] T021 Unmapped impact: a member can report a catalog process no link reaches ("Something else affected?"); the traversal keeps it as an entry with `mapped: false`; calibration counts predicted-not-hurt, hurt-mapped and hurt-unmapped per process over the 30 most recent closed incidents (`GET .../process-calibration`)
+- [x] T022 Review suggestions on the catalog row: `soft-dependency` (at risk 3+ times, never hurt) and `missing-link` (hurt without a link); nothing is changed automatically
+- Calibration is computed on demand against the CURRENT catalog (recorded decision): no new storage, at the cost of up to 30 timeline reads per catalog view, cached client-side for five minutes
 
 ## Slice 4: catalog checks (Story 4)
 
-- [ ] T030 RTO-shorter-than-dependency and tier-band warnings for administrators
+- [x] T030 Catalog findings per process (`libs/architecture-map/src/catalog-checks.ts`): no links, unconfirmed links, no owner, no recovery target, recovery target past its tier band (ServiceNow BCM's example bands, upper bound only); a health line and per-row notes for administrators
+- [ ] T031 RTO shorter than a dependency's own RTO: deferred, because technical elements carry no recovery target today (would need one on the map; recorded follow-up)
 
 ## Slice 5: business status view (Story 5)
 
-- [ ] T040 Read-only cross-incident aggregate route and page
+- [x] T040 `GET .../architecture-map/business-status` (member read, the 25 newest open incidents, same projection as the room) and the "Right now" card at the top of the Business tab, worst first, linking to each room by its human id
 
 ## Slice 6: subscriptions (Story 6)
 
 - [ ] T050 Blocked on the operator's answer: does an admin-approved rule count as human approval to send?
+
+## Accuracy follow-ups (delivered with slice 6 still blocked)
+
+- [x] T060 The triggering alert's resource (`incident.triggered` entity) reaches the map like a canvas entity (`libs/architecture-map/src/incident-inputs.ts`). Findings with a typed resource were considered and deferred: reading them needs the admission chokepoint (vetting), which would pull a dependency ring into the business-impact module.
+- [x] T061 Backdated start: optional `startedAt` on a report (not in the future, at most a day before the incident opened, else 400); the window and so the recovery clock move earlier, never later; "It started earlier" control in the room; the record gains "noticed N min after it began" (Datadog's time to detect)
+- [x] T062 The manager brief's Business impact section proven through the connector's real reader (`McpIncidentReader.managerBrief`) against real Postgres: established entry with level and start in the section and in the forwardable paragraph, at-risk entry only as a working theory. The OAuth handshake itself is still not exercised here (the connector spec covers it without the flag).
+- [x] T063 Manager connector tool `get_business_status` (read-only, organization-wide grants only, listed and dispatched only while business impact is on; kept out of `READ_TOOLS` so the always-on catalog and the connector spec's exact 17-tool list are unchanged). Pure `buildBusinessStatusView` in `libs/mcp-gateway/src/brief.ts`: fixed templates, confidence labels, human incident ids only.

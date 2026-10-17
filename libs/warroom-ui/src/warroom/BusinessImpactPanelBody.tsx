@@ -6,7 +6,7 @@
 // Words a non-technical reader sees, in the order that matters: which business area, whether it is
 // failing or only exposed, and why we think so. Inferred and merely-exposed entries are always
 // labelled as working theories; nothing here is phrased as fact unless the entry is established.
-import React from 'react';
+import React, { useState } from 'react';
 import { Badge, Button, Card, SectionLabel } from '../ds';
 import type { BusinessImpactEntry, ImpactLevel, IncidentBusinessImpact } from '../api/businessImpact';
 
@@ -31,13 +31,25 @@ export function clockUtc(iso: string): string {
   return hhmm ? `${hhmm} UTC` : iso;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** `HH:MM UTC`, or `Oct 18 HH:MM UTC` when the time falls on a different UTC day from `relativeTo`. */
+export function clockUtcFrom(iso: string, relativeTo: string): string {
+  const day = (x: string) => /^(\d{4}-\d{2}-\d{2})/.exec(x)?.[1];
+  const d = day(iso);
+  if (!d || d === day(relativeTo)) return clockUtc(iso);
+  const [, m, dd] = d.split('-');
+  return `${MONTHS[Number(m) - 1] ?? m} ${Number(dd)} ${clockUtc(iso)}`;
+}
+
 /** When the impact started, and where it stands against the recovery-time target. */
 export function timingText(e: BusinessImpactEntry): string | null {
   if (!e.impactWindow) return null;
-  const parts = [`since ${clockUtc(e.impactWindow.startedAt)}`];
-  if (e.impactWindow.endedAt) parts[0] = `${clockUtc(e.impactWindow.startedAt)} to ${clockUtc(e.impactWindow.endedAt)}`;
+  const start = e.impactWindow.startedAt;
+  const parts = [`since ${clockUtc(start)}`];
+  if (e.impactWindow.endedAt) parts[0] = `${clockUtc(start)} to ${clockUtcFrom(e.impactWindow.endedAt, start)}`;
   if (e.recovery) {
-    const target = clockUtc(e.recovery.targetAt);
+    const target = clockUtcFrom(e.recovery.targetAt, start);
     parts.push(
       e.recovery.state === 'breached'
         ? e.impactWindow.endedAt
@@ -65,6 +77,74 @@ export function evidenceText(e: BusinessImpactEntry['evidence'][number]): string
   return 'noted in a finding in the room';
 }
 
+/** How long ago a member may say an impact began, offered as plain choices rather than a time picker. */
+export const STARTED_EARLIER_MINUTES = [5, 15, 30, 60, 120] as const;
+
+/** "It started earlier": moves the impact window (and so the recovery clock) back to when it really began. */
+function StartedEarlier({ title, busy, onPick }: { title: string; busy: boolean; onPick: (minutesAgo: number) => void }): React.ReactElement {
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
+      <span className="ds-muted">It started earlier:</span>
+      <select
+        aria-label={`When ${title} started being affected`}
+        defaultValue=""
+        disabled={busy}
+        onChange={(ev) => {
+          const m = Number(ev.target.value);
+          if (m > 0) onPick(m);
+          ev.target.value = '';
+        }}
+      >
+        <option value="">choose...</option>
+        {STARTED_EARLIER_MINUTES.map((m) => (
+          <option key={m} value={m}>
+            {m < 60 ? `${m} min ago` : `${m / 60} hour${m === 60 ? '' : 's'} ago`}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+export const UNMAPPED_TEXT = 'Reported affected, but not linked to anything this incident touches. The map may be missing a dependency.';
+
+/** Report a process that no link reached: the evidence that the map is missing a dependency. */
+function ReportOther({
+  processes,
+  busy,
+  onReport,
+}: {
+  processes: Array<{ id: string; title: string }>;
+  busy: boolean;
+  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string }) => void;
+}): React.ReactElement {
+  const [target, setTarget] = useState('');
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
+      <span className="ds-muted">Something else affected?</span>
+      <select aria-label="Report another affected process" value={target} onChange={(e) => setTarget(e.target.value)}>
+        <option value="">Choose a process...</option>
+        {processes.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.title}
+          </option>
+        ))}
+      </select>
+      <Button
+        small
+        variant="outline"
+        disabled={busy || !target}
+        onClick={() => {
+          onReport(target, { level: 'partial' });
+          setTarget('');
+        }}
+      >
+        Report as affected
+      </Button>
+    </div>
+  );
+}
+
 /** `null` when the feature is off or the organization has no processes: the surface does not exist then. */
 export function BusinessImpactPanelBody({
   data,
@@ -73,7 +153,7 @@ export function BusinessImpactPanelBody({
 }: {
   data: IncidentBusinessImpact | null | undefined;
   busy: boolean;
-  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel }) => void;
+  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string }) => void;
 }): React.ReactElement | null {
   if (!data || data.impact.state === 'not-known') return null;
   const { impact, myReports } = data;
@@ -103,7 +183,7 @@ export function BusinessImpactPanelBody({
                   </Badge>
                 </div>
                 <div className="ds-muted" style={{ fontSize: 12 }} title="Why this is listed">
-                  {e.path.join(' > ')}
+                  {e.mapped === false ? UNMAPPED_TEXT : e.path.join(' > ')}
                 </div>
                 {e.evidence.length > 0 && (
                   <div className="ds-muted" style={{ fontSize: 12 }}>
@@ -148,11 +228,19 @@ export function BusinessImpactPanelBody({
                     </Button>
                   )}
                 </div>
+                {mine && myLevel !== 'restored' && (
+                  <StartedEarlier
+                    title={e.title}
+                    busy={busy}
+                    onPick={(minutesAgo) => onReport(e.processId, { level: (myLevel ?? 'partial') as ImpactLevel, startedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString() })}
+                  />
+                )}
               </li>
             );
           })}
         </ul>
       )}
+      {(data.otherProcesses?.length ?? 0) > 0 && <ReportOther processes={data.otherProcesses!} busy={busy} onReport={onReport} />}
       {impact.truncated && impact.omittedCount > 0 && (
         <div className="ds-muted" style={{ fontSize: 12 }}>
           {impact.omittedCount} more not shown.

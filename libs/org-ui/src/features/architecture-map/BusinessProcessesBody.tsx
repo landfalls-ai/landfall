@@ -7,7 +7,7 @@
 // phrased as fact unless it is established.
 import React, { useState } from 'react';
 import { Badge, Button, SectionLabel } from '@landfall/warroom-ui';
-import { PROCESS_QUESTIONS, type BusinessProcessInput, type BusinessProcessLinkView, type BusinessProcessView, type QuestionnaireAnswer } from '../../api';
+import { PROCESS_QUESTIONS, type CatalogFinding, type ProcessCalibrationView, type BusinessProcessInput, type BusinessProcessLinkView, type BusinessProcessView, type QuestionnaireAnswer } from '../../api';
 
 export interface TechnicalElementOption {
   id: string;
@@ -31,6 +31,44 @@ export interface BusinessProcessesHandlers {
 export interface SloOption {
   id: string;
   name: string;
+}
+
+/**
+ * What recent closed incidents say about a process's links, in plain words, or `null` when there is nothing to say.
+ * A suggestion for an administrator; nothing is changed automatically.
+ */
+export function calibrationText(c: ProcessCalibrationView | undefined, incidentsConsidered: number): string | null {
+  if (!c || incidentsConsidered === 0) return null;
+  const inN = (n: number): string =>
+    incidentsConsidered === 1 ? 'in the last closed incident' : `in ${n} of the last ${incidentsConsidered} closed incidents`;
+  if (c.review === 'missing-link') {
+    return `Reported affected ${inN(c.hurtUnmapped)} without a link to what was touched. Consider linking it to the systems involved.`;
+  }
+  if (c.review === 'soft-dependency') {
+    return `At risk ${inN(c.predictedNotHurt)} and never reported affected. Its links may be softer dependencies than they look; worth reviewing.`;
+  }
+  if (c.hurtMapped > 0) {
+    const atRisk = c.predictedNotHurt > 0 ? `; at risk without harm ${inN(c.predictedNotHurt)}` : '';
+    return `Affected ${inN(c.hurtMapped)}${atRisk}.`;
+  }
+  return null;
+}
+
+/** Plain words for each catalog finding (specs/20261017-business-impact-v2 slice 4). */
+export const FINDING_TEXT: Record<CatalogFinding, string> = {
+  'no-links': 'Not linked to any system, so no incident can show it.',
+  'unconfirmed-links': 'Some links are inferred and not yet confirmed.',
+  'no-owner': 'No owner, so nobody is named to decide or to tell.',
+  'no-recovery-target': 'No recovery target, so the room cannot say when it is overdue.',
+  'tier-target-mismatch': 'Its recovery target is longer than its tier usually allows (tier 1 up to 8 hours, tier 2 up to 72 hours, tier 3 up to two weeks, tier 4 up to a month).',
+};
+
+/** One line for the top of the tab, or `null` when every process is in good shape. */
+export function catalogHealthText(processes: readonly { findings?: CatalogFinding[] }[]): string | null {
+  const needing = processes.filter((p) => (p.findings?.length ?? 0) > 0).length;
+  if (processes.length === 0 || needing === 0) return null;
+  const one = needing === 1;
+  return `${needing} of ${processes.length} ${processes.length === 1 ? 'process' : 'processes'} ${one ? 'needs' : 'need'} attention before ${one ? 'it' : 'they'} can be relied on in an incident.`;
 }
 
 export const SLO_HELP =
@@ -247,6 +285,7 @@ function ProcessRow({
   process,
   technical,
   slos,
+  calibration,
   isAdmin,
   busy,
   handlers,
@@ -254,6 +293,7 @@ function ProcessRow({
   process: BusinessProcessView;
   technical: TechnicalElementOption[];
   slos: SloOption[];
+  calibration: string | null;
   isAdmin: boolean;
   busy: boolean;
   handlers: BusinessProcessesHandlers;
@@ -283,6 +323,21 @@ function ProcessRow({
       {process.summary && <div className="ds-muted">{process.summary}</div>}
       {summary && <div className="ds-muted">{summary}</div>}
       {process.profile.workaround && <div className="ds-muted">By hand meanwhile: {process.profile.workaround}</div>}
+      {calibration && (
+        <div className="ds-muted" role="note" style={{ fontStyle: 'italic' }}>
+          {calibration}
+        </div>
+      )}
+      {/* 'no-links' is left out here: the row already says it is not linked (below). It still counts in the summary. */}
+      {isAdmin && (process.findings ?? []).some((f) => f !== 'no-links') && (
+        <ul className="ds-muted" style={{ margin: 0, paddingLeft: 18, fontSize: 12 }} aria-label={`What ${process.title} is missing`}>
+          {process.findings!
+            .filter((f) => f !== 'no-links')
+            .map((f) => (
+              <li key={f}>{FINDING_TEXT[f]}</li>
+            ))}
+        </ul>
+      )}
 
       {editing && (
         <ProcessForm
@@ -385,6 +440,7 @@ export function BusinessProcessesBody({
   processes,
   technical,
   slos = [],
+  calibration,
   isAdmin,
   busy,
   handlers,
@@ -393,6 +449,8 @@ export function BusinessProcessesBody({
   technical: TechnicalElementOption[];
   /** The organization's SLOs, offered for binding (specs/20261017-business-impact-v2 slice 2). */
   slos?: SloOption[];
+  /** How predictions held up across recent closed incidents (slice 3). */
+  calibration?: { incidentsConsidered: number; processes: ProcessCalibrationView[] } | null;
   isAdmin: boolean;
   busy: boolean;
   handlers: BusinessProcessesHandlers;
@@ -420,6 +478,11 @@ export function BusinessProcessesBody({
         What your organization does, linked to the systems each part relies on. When an incident touches a system, the room and the manager brief name the business areas that depend on it.
         You can also upload a business document on the Sources tab and choose the Business domain.
       </p>
+      {isAdmin && catalogHealthText(processes) && (
+        <p className="ds-muted" role="status">
+          {catalogHealthText(processes)}
+        </p>
+      )}
       {inferred > 0 && (
         <p className="ds-muted">
           {inferred} {inferred === 1 ? 'process is' : 'processes are'} inferred and not yet confirmed. Inferred items always appear as working theories.
@@ -434,7 +497,16 @@ export function BusinessProcessesBody({
       ) : (
         <div className="am-rows">
           {processes.map((p) => (
-            <ProcessRow key={p.id} process={p} technical={technical} slos={slos} isAdmin={isAdmin} busy={busy} handlers={handlers} />
+            <ProcessRow
+              key={p.id}
+              process={p}
+              technical={technical}
+              slos={slos}
+              calibration={calibration ? calibrationText(calibration.processes.find((c) => c.processId === p.id), calibration.incidentsConsidered) : null}
+              isAdmin={isAdmin}
+              busy={busy}
+              handlers={handlers}
+            />
           ))}
         </div>
       )}

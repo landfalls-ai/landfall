@@ -15,6 +15,7 @@ import { ARCHITECTURE_RELEVANCE_PORT, type ArchitectureRelevancePort } from '@la
 import { Prisma, PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import { BusinessImpactService } from '../../src/business-impact/business-impact.service';
+import { McpIncidentReader } from '../../src/mcp-gateway/incident-reader';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { readTokenFromEmail } from './mailhog';
@@ -67,6 +68,9 @@ describe('Business-process impact (flag on)', () => {
     process.env.AWS_SECRET_ACCESS_KEY = localstack.credentials.secretAccessKey;
     process.env.ARTIFACTS_BUCKET = 'landfall-artifacts-test';
     process.env.BUSINESS_IMPACT_ENABLED = 'true';
+    // The manager connector's reader, so the brief's Business impact section is proven through the real reader.
+    process.env.MCP_GATEWAY_ENABLED = 'true';
+    process.env.MCP_TOKEN_SECRET = 'business-impact-spec-MCP-secret-distinct-from-session';
 
     stack = await startStack();
     server = stack.app.getHttpServer();
@@ -93,6 +97,8 @@ describe('Business-process impact (flag on)', () => {
 
   afterAll(async () => {
     delete process.env.BUSINESS_IMPACT_ENABLED;
+    delete process.env.MCP_GATEWAY_ENABLED;
+    delete process.env.MCP_TOKEN_SECRET;
     await stack?.stop();
     await localstack?.stop();
   }, 60_000);
@@ -347,6 +353,136 @@ describe('Business-process impact (flag on)', () => {
     await prisma.$executeRawUnsafe(`DELETE FROM slo_definitions WHERE id = '${theirSlo}'`);
     const left = await prisma.$queryRawUnsafe<Array<{ n: bigint }>>('SELECT count(*) AS n FROM business_process_slo_bindings');
     expect(Number(left[0].n)).toBe(1);
+  });
+
+  it('v2 slice 3: unmapped impact, the record\'s Business impact section, and calibration across closed incidents', async () => {
+    const warehouse = await request(server).post(`${map()}/processes`).set(bearer(adminToken)).send({ title: 'Warehouse picking', profile: { criticalityTier: 2, rtoMinutes: 240 } }).expect(201);
+    const warehouseId = warehouse.body.id as string;
+
+    // The room offers it as "something else", and a member reports it although no link reaches it.
+    const before = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    expect((before.body.otherProcesses as Array<{ id: string }>).map((p) => p.id)).toContain(warehouseId);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: warehouseId, level: 'full' }).expect(204);
+    const after = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    const p = (after.body.impact.entries as Array<{ title: string; mapped?: boolean; label: string; path: string[] }>).find((e) => e.title === 'Warehouse picking')!;
+    expect(p).toMatchObject({ label: 'observed', mapped: false, path: ['Warehouse picking'] });
+    expect((after.body.otherProcesses as Array<{ id: string }>).map((x) => x.id)).not.toContain(warehouseId);
+
+    // The post-incident record carries the section.
+    const record = await request(server).get(`${incidentBase()}/postmortem`).set(bearer(memberToken)).expect(200);
+    const section = record.body.businessImpact as { affected: Array<{ title: string; peakLevel: string | null; mapped: boolean }>; predictedNotHurt: string[]; unmapped: string[] };
+    expect(section.unmapped).toEqual(['Warehouse picking']);
+    expect(section.affected.find((a) => a.title === 'Warehouse picking')).toMatchObject({ peakLevel: 'full', mapped: false });
+    expect(section.predictedNotHurt).toContain('Order tracking');
+
+    // Close the incident, then calibration reads it.
+    await appendRaw('status.changed', { status: 'resolved' });
+    const cal = await request(server).get(`${map()}/process-calibration`).set(bearer(memberToken)).expect(200);
+    expect(cal.body.incidentsConsidered).toBeGreaterThanOrEqual(1);
+    const byTitle = new Map((cal.body.processes as Array<{ title: string; review: string | null; predictedNotHurt: number; hurtUnmapped: number }>).map((c) => [c.title, c]));
+    expect(byTitle.get('Warehouse picking')).toMatchObject({ hurtUnmapped: 1, review: 'missing-link' });
+    expect(byTitle.get('Order tracking')!.predictedNotHurt).toBe(1);
+    expect(byTitle.get('Order tracking')!.review).toBeNull(); // one miss is not yet a pattern
+    // Another organization's calibration is its own.
+    const theirs = await request(server).get(`${map(otherSlug)}/process-calibration`).set(bearer(otherToken)).expect(200);
+    expect((theirs.body.processes as Array<{ title: string }>).some((c) => c.title === 'Warehouse picking')).toBe(false);
+  });
+
+  it('v2 slice 4: every process carries its catalog findings, computed from its own profile and links', async () => {
+    const list = await request(server).get(`${map()}/processes`).set(bearer(memberToken)).expect(200);
+    const byTitle = new Map((list.body as Array<{ title: string; findings: string[] }>).map((p) => [p.title, p.findings]));
+    expect(byTitle.get('Payroll run')).toEqual(expect.arrayContaining(['no-links', 'no-owner', 'no-recovery-target']));
+    expect(byTitle.get('Checkout')).not.toContain('no-links');
+    expect(byTitle.get('Checkout')).not.toContain('tier-target-mismatch'); // tier 1, 30 minutes
+
+    // A tier-1 process whose recovery target is a day is out of step with its tier.
+    const checkout = (list.body as Array<{ id: string; title: string }>).find((p) => p.title === 'Checkout')!;
+    await request(server).patch(`${map()}/processes/${checkout.id}`).set(bearer(adminToken)).send({ profile: { criticalityTier: 1, rtoMinutes: 1440, owner: 'Payments' } }).expect(200);
+    const again = await request(server).get(`${map()}/processes`).set(bearer(memberToken)).expect(200);
+    expect((again.body as Array<{ title: string; findings: string[] }>).find((p) => p.title === 'Checkout')!.findings).toContain('tier-target-mismatch');
+  });
+
+  it('v2 slice 5: business status across the open incidents, worst first, with the room to open', async () => {
+    // The first incident was resolved above; open a second one that touches orders-db.
+    const inc2 = (await request(server).post(`/o/${slug}/incidents`).set(bearer(adminToken)).send({ title: 'Orders slow' }).expect(201)).body.id as string;
+    const base2 = `/o/${slug}/incidents/${inc2}`;
+    const seq2 = async (): Promise<number> => {
+      const tl = (await request(server).get(`${base2}/events`).set(bearer(adminToken)).expect(200)).body as Array<{ seq: number }>;
+      return tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+    };
+    const raw2 = async (type: string, payload: Record<string, unknown>) =>
+      request(server).post(`${base2}/events`).set(bearer(adminToken)).send({ type, expectedSeq: await seq2(), payload }).expect(201);
+    await raw2('agent.widget.requested', { widgetId: 'w2', title: 'orders-db', widgetType: 'chart', resource: 'rds/orders-db' });
+    await raw2('agent.widget.validated', { widgetId: 'w2', type: 'chart', entity: { kind: 'rds', id: 'orders-db', label: 'orders-db' } });
+
+    type Status = { openIncidents: number; processes: Array<{ title: string; state: string; level: string | null; incidents: Array<{ incidentId: string; displayId: string; label: string }> }> };
+    const at = (await request(server).get(`${map()}/business-status`).set(bearer(memberToken)).expect(200)).body as Status;
+    expect(at.openIncidents).toBe(1); // the resolved incident is not counted
+    const checkout = at.processes.find((p) => p.title === 'Checkout')!;
+    expect(checkout).toMatchObject({ state: 'at-risk', level: null });
+    expect(checkout.incidents).toEqual([expect.objectContaining({ incidentId: inc2, label: 'at-risk' })]);
+    expect(checkout.incidents[0].displayId).toMatch(/\d+$/); // a human id, never the uuid
+    expect(checkout.incidents[0].displayId).not.toContain(inc2);
+
+    await request(server).post(`${base2}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial' }).expect(204);
+    const now = (await request(server).get(`${map()}/business-status`).set(bearer(memberToken)).expect(200)).body as Status;
+    expect(now.processes[0]).toMatchObject({ title: 'Checkout', state: 'affected', level: 'partial' }); // affected sorts first
+
+    const theirs = (await request(server).get(`${map(otherSlug)}/business-status`).set(bearer(otherToken)).expect(200)).body as Status;
+    expect(theirs.processes.some((p) => p.title === 'Checkout')).toBe(false);
+  });
+
+  it('v2: a backdated start moves the recovery clock; a future or far-past start is refused; the manager brief carries it all', async () => {
+    const inc3 = (await request(server).post(`/o/${slug}/incidents`).set(bearer(adminToken)).send({ title: 'Payments degraded' }).expect(201)).body.id as string;
+    const base3 = `/o/${slug}/incidents/${inc3}`;
+    const seq3 = async (): Promise<number> => {
+      const tl = (await request(server).get(`${base3}/events`).set(bearer(adminToken)).expect(200)).body as Array<{ seq: number }>;
+      return tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+    };
+    const raw3 = async (type: string, payload: Record<string, unknown>) =>
+      request(server).post(`${base3}/events`).set(bearer(adminToken)).send({ type, expectedSeq: await seq3(), payload }).expect(201);
+    await raw3('agent.widget.requested', { widgetId: 'w3', title: 'orders-db', widgetType: 'chart', resource: 'rds/orders-db' });
+    await raw3('agent.widget.validated', { widgetId: 'w3', type: 'chart', entity: { kind: 'rds', id: 'orders-db', label: 'orders-db' } });
+
+    const tenMinAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    await request(server).post(`${base3}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial', startedAt: new Date(Date.now() + 3_600_000).toISOString() }).expect(400);
+    await request(server).post(`${base3}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial', startedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() }).expect(400);
+    await request(server).post(`${base3}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial', startedAt: 'yesterday' }).expect(400);
+    await request(server).post(`${base3}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial', startedAt: tenMinAgo }).expect(204);
+
+    const room = (await request(server).get(`${base3}/business-impact`).set(bearer(memberToken)).expect(200)).body;
+    const c = (room.impact.entries as Array<{ title: string; impactWindow: { startedAt: string }; recovery: { targetAt: string } }>).find((e) => e.title === 'Checkout')!;
+    expect(c.impactWindow.startedAt).toBe(tenMinAgo);
+    expect(Date.parse(c.recovery.targetAt) - Date.parse(tenMinAgo)).toBe(1440 * 60_000); // Checkout's target was edited to a day above
+
+    // The manager brief, through the connector's real reader (everything but the OAuth handshake).
+    const prisma = stack.app.get(PrismaService);
+    const tenantId = (await resolveTenantIdBySlug(prisma, slug))!;
+    const row = await prisma.incident.findUniqueOrThrow({ where: { id: inc3 }, select: { number: true } });
+    const reader = stack.app.get(McpIncidentReader);
+    const brief = await reader.managerBrief(
+      { sub: 'member', displayName: 'Member', kind: 'human', tenantId, slug, orgName: 'Org', scopes: ['mcp:read'], grantId: 'test-grant', incidentScope: 'organization' } as never,
+      { ref: { displayId: `Org ${row.number}`, number: row.number, title: 'Payments degraded' }, incidentId: inc3, lifecycle: 'ongoing' } as never,
+    );
+    const section = brief.businessImpact!;
+    expect(section.state).toBe('impacted');
+    expect(section.entries.find((e) => e.title === 'Checkout')).toMatchObject({ label: 'observed', confidence: 'established', level: 'partial outage', impactStartedAt: tenMinAgo });
+    expect(brief.stakeholderUpdate).toContain('Business areas affected: Checkout (partial outage).');
+    expect(section.entries.find((e) => e.title === 'Order tracking')).toMatchObject({ label: 'at-risk', confidence: 'working-theory' });
+    expect(brief.stakeholderUpdate).not.toContain('Order tracking');
+  });
+
+  it('v2: the connector tool get_business_status, through the real reader, carries human incident ids only', async () => {
+    const prisma = stack.app.get(PrismaService);
+    const tenantId = (await resolveTenantIdBySlug(prisma, slug))!;
+    const reader = stack.app.get(McpIncidentReader);
+    const view = await reader.businessStatus({ sub: 'member', displayName: 'Member', kind: 'human', tenantId, slug, orgName: 'Org', scopes: ['mcp:read'], grantId: 'g', incidentScope: 'organization' } as never);
+    expect(view.openIncidents).toBeGreaterThanOrEqual(1);
+    const checkout = view.processes.find((p) => p.title === 'Checkout')!;
+    expect(checkout).toMatchObject({ state: 'affected', confidence: 'established' });
+    expect(checkout.incidents.length).toBeGreaterThanOrEqual(1);
+    // No raw identifier anywhere in what a connector client receives.
+    expect(JSON.stringify(view)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   });
 
   // Runs LAST: it drops and recreates business_process_profiles from the committed migration.

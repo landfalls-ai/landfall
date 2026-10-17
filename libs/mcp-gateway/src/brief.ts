@@ -34,6 +34,8 @@ import type {
   BriefOnCallSchedule,
   BusinessImpactInput,
   BusinessImpactView,
+  BusinessStatusConnectorView,
+  BusinessStatusInput,
   ClaimLike,
   ClassifiedClaim,
   FlaggedOwnContextView,
@@ -644,8 +646,34 @@ function buildBusinessImpactView(b: BusinessImpactInput): BusinessImpactView {
       ...(e.impactWindow?.endedAt ? { impactEndedAt: e.impactWindow.endedAt } : {}),
       ...(e.recovery ? { recoveryTargetAt: e.recovery.targetAt } : {}),
       ...(e.recovery && e.recovery.state !== 'running' ? { recoveryOutcome: e.recovery.state } : {}),
+      ...(e.mapped === false ? { unmapped: true as const } : {}),
     })),
     ...(b.truncated ? { truncated: { omitted: b.omittedCount } } : {}),
     note,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Business status across the open incidents (specs/20261017-business-impact-v2)
+// ---------------------------------------------------------------------------
+
+export const BUSINESS_STATUS_NOTE =
+  'Processes marked working-theory depend on what an open incident touches, or were reported without confirmation; they are not established. Only the newest open incidents are included.';
+export const BUSINESS_STATUS_NOTE_NONE = 'No open incident reaches a mapped business process right now. That does not mean none is affected.';
+
+/** Pure, fixed templates, no model: the same input gives byte-identical output. */
+export function buildBusinessStatusView(input: BusinessStatusInput): BusinessStatusConnectorView {
+  return {
+    openIncidents: input.openIncidents,
+    processes: input.processes.map((p) => ({
+      title: oneLine(p.title),
+      state: p.state,
+      ...(p.state === 'affected' && p.level && p.level !== 'restored' ? { level: LEVEL_WORDS[p.level] } : {}),
+      confidence: p.state === 'affected' && p.established ? 'established' : 'working-theory',
+      ...(typeof p.tier === 'number' ? { tier: p.tier } : {}),
+      ...(p.owner ? { owner: oneLine(p.owner) } : {}),
+      incidents: p.incidents.map((i) => oneLine(i.displayId)),
+    })),
+    note: input.processes.length ? BUSINESS_STATUS_NOTE : BUSINESS_STATUS_NOTE_NONE,
   };
 }

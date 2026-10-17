@@ -24,6 +24,7 @@ export * from './types';
 export {
   READ_TOOLS,
   ACK_TOOL,
+  BUSINESS_STATUS_TOOL,
   ALIAS_TOOLS,
   LOCAL_BRIDGE_WRITE_TOOLS,
   BRAIN_PROMPTS,
@@ -95,6 +96,9 @@ export {
 
 export {
   buildManagerBrief,
+  buildBusinessStatusView,
+  BUSINESS_STATUS_NOTE,
+  BUSINESS_STATUS_NOTE_NONE,
   buildAwaitingCorroboration,
   formatElapsed,
   formatDurationMs,

@@ -269,6 +269,53 @@ export function WidgetsBuiltSection({ widgets }: { widgets: readonly WidgetRow[]
   );
 }
 
+const PEAK_TEXT: Record<'degraded' | 'partial' | 'full', string> = { degraded: 'Degraded', partial: 'Partial outage', full: 'Full outage' };
+
+/**
+ * What the business went through (specs/20261017-business-impact-v2 slice 3): each affected process with how bad it
+ * got, for how long and against its recovery target; what was at risk but never hurt; what was hurt without a link.
+ * Present only when business impact is on and the incident reached a process.
+ */
+export function BusinessImpactRecordView({ section }: { section: NonNullable<Postmortem['businessImpact']> }): React.ReactElement {
+  return (
+    <div>
+      <div className="doc-section-title">Business impact</div>
+      {section.affected.length > 0 && (
+        <div className="doc-rows">
+          {section.affected.map((e) => (
+            <div key={e.title} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <b style={{ minWidth: 160 }}>{e.title}</b>
+              <Badge small tone={e.established ? 'danger' : 'warning'}>
+                {(e.peakLevel ? PEAK_TEXT[e.peakLevel] : 'Affected') + (e.established ? '' : ' (working theory)')}
+              </Badge>
+              {typeof e.durationMinutes === 'number' && <span className="ds-muted">affected for {e.durationMinutes} min</span>}
+              {e.startedAt && typeof e.durationMinutes !== 'number' && <span className="ds-muted">still affected when this record was built</span>}
+              {typeof e.rtoMinutes === 'number' && e.recovery && e.recovery !== 'open' && (
+                <Badge small tone={e.recovery === 'met' ? 'success' : 'danger'}>
+                  {e.recovery === 'met' ? `within ${e.rtoMinutes} min target` : `past ${e.rtoMinutes} min target`}
+                </Badge>
+              )}
+              {typeof e.detectedAfterMinutes === 'number' && e.detectedAfterMinutes > 0 && <span className="ds-muted">noticed {e.detectedAfterMinutes} min after it began</span>}
+              {!e.mapped && <span className="ds-muted">not linked to the systems this incident touched</span>}
+              {e.evidence.length > 0 && (
+                <span className="ds-muted" style={{ flexBasis: '100%' }}>
+                  {e.evidence.join('; ')}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {section.predictedNotHurt.length > 0 && <div className="doc-prose ds-muted">At risk but never reported affected: {section.predictedNotHurt.join(', ')}.</div>}
+      {section.unmapped.length > 0 && (
+        <div className="doc-prose ds-muted">
+          Reported affected without a link to what the incident touched, so the map may be missing a dependency: {section.unmapped.join(', ')}.
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * The timeline as a reader reads it (2026-09-28 readable record): when, who,
  * and what happened in plain words. It printed `#seq`, the raw entry kind and,
@@ -712,6 +759,8 @@ export function PostmortemPage({
           </div>
         </div>
       )}
+
+      {post?.businessImpact && <BusinessImpactRecordView section={post.businessImpact} />}
 
       {post?.onCall && (
         <div>
