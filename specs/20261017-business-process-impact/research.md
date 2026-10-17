@@ -18,10 +18,11 @@ Grounded in `origin/dev` as of 2026-10-17. Each decision cites the code it rests
 ## R3. Which technical elements does an incident involve?
 - **Decision**: the union of (a) the entities on the incident canvas widgets (`CanvasWidgetView.entity {kind,id,label}`, `libs/mcp-gateway/src/types.ts:950`), and (b) the typed resource entities on admitted, non-quarantined findings (the same typed resource the learning pass already reads, `libs/org-memory/src/learning.ts`, `resourceKind`). Each is resolved to a map element with the existing `findObservedElement` (key, then title; `matching.ts:141`).
 - **Quarantine**: inputs come from the already-filtered claim set the brief uses, so quarantined content is unreachable (FR-015).
-- **Open detail**: exactly which reader exposes finding entities to `IncidentReader.managerBrief` is confirmed when the task is implemented; the fallback is canvas entities only, which still satisfies every acceptance scenario.
+- **Resolved at implementation (T006)**: no reader exposes typed finding entities to `IncidentReader.managerBrief`; canvas-widget entities are the only structured link from an incident to the map today. v1 therefore resolves canvas entities only, which satisfies every acceptance scenario. Adding finding entities is a follow-up.
 
 ## R4. `observed` versus `at-risk`
 - **Decision**: a process is `observed` iff at least one of: (a) a member-reported impact for that process on this incident (new, R5); (b) an admitted, non-quarantined `observation`-class claim whose typed entity is that process. Otherwise, reachable only through a dependency, it is `at-risk`.
+- **As built**: the traversal supports (b), but no claim carries a typed process entity today, so v1 feeds it no claim evidence (`claims: []`). Only member reports make a process `observed`. Claim evidence is a follow-up that needs a way to type a claim to a process.
 - **Rejected**: inferring `observed` from "a linked resource is failing". That is exactly the dependency-reachable case the spec labels `at-risk`, and promoting it would make every downstream process "down" the moment a data store alerts.
 - **Rejected**: matching process names inside free-text claims. A string heuristic is a false-positive source on a forwarded paragraph.
 - **Established**: an entry is established iff the process element is `established`, every relationship on its shown path is `established`, and (for `observed`) the evidence is a member report or a claim that classifies `established` under 034's gate. With the corroboration gate off (its shipped default) claim evidence is never established, so only member reports can feed the forwardable paragraph. This is the honest consequence of 042's rule.
@@ -44,7 +45,7 @@ Grounded in `origin/dev` as of 2026-10-17. Each decision cites the code it rests
 - **From incidents**: extend the learning draft (`validateLearningDraft`, `learning.ts`) with an optional `processes[]`, created through `observeFromIncident` as `unconfirmed` elements with an `incident` source. Optional and additive; absent means identical output to today.
 
 ## R8. Brief integration
-- **Decision**: `BriefInput.businessImpact?: BusinessImpactInput | null` and `ManagerBriefView.businessImpact?`, declared as local structural types (`libs/mcp-gateway` imports nothing from `@landfall/*`, see the `onCallSchedule` note in `brief.ts`). Absent input renders a brief byte-identical to today, the pattern 054 and 028 used.
+- **Decision**: `BriefInput.businessImpact?: BusinessImpactInput | null` and `ManagerBriefView.businessImpact?`, declared as local structural types (`brief.ts` imports nothing from `@landfall/*`, see the `onCallSchedule` note there; `types.ts` has one pre-existing type import, and this feature adds none). Absent input renders a brief byte-identical to today, the pattern 054 and 028 used.
 - **Wording**: fixed templates, no model. The forwardable paragraph gains one sentence listing only established, observed processes; if entries were withheld the brief says so in its own `unknowns`, not in the paragraph.
 - **Wiring**: `IncidentReader.managerBrief` (`apps/core-api/src/mcp-gateway/incident-reader.ts:649`) calls a new `ArchitectureMapService.computeBusinessImpact` and passes the result next to `orgHistory` (line 731).
 
@@ -59,3 +60,10 @@ Grounded in `origin/dev` as of 2026-10-17. Each decision cites the code it rests
 
 ## R12. Performance
 - **Decision**: two tenant-scoped queries (active elements, active relationships) per request, then in-memory traversal. For 200 processes and a few thousand edges this is a few milliseconds. No cache in v1 (stateless, N-up safe).
+
+## R13. As built: processes are opt-in on the store reads
+`listActiveElements` and `listActiveRelationships` omit `business_process` and any link touching one unless the caller passes `includeProcesses` (only `BusinessImpactService` does). This replaced the narrower relevance-only filter planned in R1, after finding seven consumers (the Architecture page and picture, topology graph, resources list, learning pass, vault export, agent relevance) that map `elementType` to a label or node kind. The existing architecture-map integration spec passes unmodified, and a new integration assertion covers `GET /architecture-map` and `/picture`.
+
+## R14. As built: what is not done
+- **Proposals from past incidents (FR-006, third source).** Not built. It means changing the live learning prompt and validator, which cannot be evaluated here without a model, and the risk is degrading the existing learning output. The document and questionnaire sources are built. Named follow-up in `specs/NEXT-SPEC.md`.
+- **MCP brief end to end.** The section and paragraph rules are unit tested and the reader hook is a single call to the service the integration spec drives, but the OAuth handshake that carries the brief was not exercised.

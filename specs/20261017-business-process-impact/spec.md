@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20261017-business-process-impact`
 **Created**: 2026-10-17
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update when the feature merges. -->
+**Status**: Implemented (PR pending) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update when the feature merges. -->
 **Input**: Operator request 2026-10-17: "map and conclude (second brain) and real time about business processes that may be affected because of an incident, and after incidents try to map and conclude business processes. It is hard for non-technical people to understand the implication on the business, in terms of business processes, of a technical incident." Research: artifact `https://claude.ai/artifact/71XVLd7ENawR1s3yMjWLHt`. The operator then asked to continue autonomously, so the three open decisions in that research were taken at their recommended values (see Clarifications).
 
 ## The problem
@@ -111,7 +111,7 @@ Two organizations each keep their own catalog. One never sees the other's proces
 - **FR-003**: Each process MUST be able to record an owner, a criticality tier, a recovery-time target, a manual workaround and who is affected, all optional.
 - **FR-004**: Administrators MUST be able to create, edit, confirm and delete processes and links; no other role may.
 - **FR-005**: The system MUST propose processes and links from uploaded documents through the existing document-extraction path, and treat what a document states explicitly as established with that document as the source.
-- **FR-006**: The system MUST offer a short guided conversation that yields candidate processes, and MUST propose candidates from customer-impact statements in past incidents.
+- **FR-006**: The system MUST offer a short guided conversation that yields candidate processes, and MUST propose candidates from customer-impact statements in past incidents. *(Built: the guided questions. Not built: proposals from past incidents; see research.md R14 and `specs/NEXT-SPEC.md`.)*
 - **FR-007**: Any process or link that came from inference rather than a document or a human MUST remain a working theory until an administrator confirms it.
 - **FR-008**: During an open incident the system MUST compute affected processes by following dependencies in reverse from the technical items the incident involves, through any depth, terminating on cycles.
 - **FR-009**: Each affected process MUST be labeled `observed` when there is evidence it is failing, or `at-risk` when it is only reachable through a dependency.
