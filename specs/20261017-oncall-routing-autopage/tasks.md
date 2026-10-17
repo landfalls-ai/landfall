@@ -5,14 +5,14 @@
 
 ## Backend
 
-- [x] T001 Constitution **v2.3.3**: a Platform Constraints accepted-deviation entry for `routing-auto-page`, worded per review #15, plus a Sync Impact Report and a version bump.
+- [x] T001 Constitution **v2.3.4** (renumbered from v2.3.3 at the dev merge): a Platform Constraints accepted-deviation entry for `routing-auto-page`, worded per review #15, plus a Sync Impact Report and a version bump.
 - [x] T002 libs/comms rule registry (#7): `SYSTEM_APPROVAL_RULES` used by `reduceMessage`, `canSend` and the `approveByRule` signature. The kind and human-only checks are enforced. Gate tests: the new rule is accepted for a page on Slack and on email; refused for other kinds, for paging and Jira channels, for an unknown rule and for a human approval with a forged rule. Catch-up behaviour is unchanged.
 - [x] T003 Routing facts (#4):
   - `NormalizedTrigger.tags`, bounded, filled by datadog, alertmanager, grafana, cloudwatch, opsgenie, cortex-xdr and remote `normalize` (with provider tests);
   - `routing` on the triggered payload in `ingest()`;
   - the optional `routing` field in `IncidentTriggeredPayloadSchema`;
   - the `dedup.spec` assertions updated.
-- [x] T004 Migration `0082` and the Prisma models per data-model.md (check that 0082 is free).
+- [x] T004 Migration `0083` and the Prisma models per data-model.md (renumbered from 0082 when merging dev, whose business-process subscriptions took 0082).
 - [x] T005 `libs/contracts`: zod for rules (conditions, action, hours), the test-rules request and response, and the approval views. `oncall.routing.decided` goes in `SERVER_ONLY_EVENT_TYPES` (#16), and the human-only events test is updated.
 - [x] T006 `libs/oncall/src/routing.ts`, a pure `evaluateRouting(rules, facts, atIso)` covering:
   - conditions (AND across fields, OR within one);

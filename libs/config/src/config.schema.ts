@@ -394,7 +394,7 @@ export const configSchema = z.object({
   CATCH_UP_AUTO_SEND: z.string().default('true'),
 
   // Routing rules and automatic paging (specs/20261017-oncall-routing-autopage,
-  // constitution v2.3.3). An organization's approved routing rules page the
+  // constitution v2.3.4). An organization's approved routing rules page the
   // routed policy's first step without a per-message approval. 'false' is the
   // platform off switch: no automatic page, no held release, and no escalation
   // of a routed chain, whatever the approvals say. The cap is per organization:

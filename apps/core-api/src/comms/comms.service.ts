@@ -491,9 +491,10 @@ export class CommsService {
 
   /**
    * A SYSTEM approval under a named rule (`SYSTEM_APPROVAL_RULES`): the
-   * automatic catch-up brief (specs/20261017-103618-handoff-brief, research R3)
-   * and the routed automatic page (specs/20261017-oncall-routing-autopage,
-   * review 7). It is recorded honestly as `actorType: 'system'` by
+   * automatic catch-up brief (specs/20261017-103618-handoff-brief, research R3),
+   * the business-impact subscriber update (specs/20261017-business-impact-v2
+   * slice 6) and the routed automatic page
+   * (specs/20261017-oncall-routing-autopage, review 7). It is recorded honestly as `actorType: 'system'` by
    * `oncall-service` with `rule` in the payload, never stamped as a human, and
    * `canSend` accepts it only for a kind the rule lists on a channel that is
    * not human-only. A message the rule cannot open is refused here BEFORE

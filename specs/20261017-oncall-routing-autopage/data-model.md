@@ -1,4 +1,4 @@
-# Data Model: Routing Rules and Automatic Paging (migration 0082)
+# Data Model: Routing Rules and Automatic Paging (migration 0083)
 
 All tables use the RLS block copied from 0081: ENABLE and FORCE, a `tenant_isolation` policy USING/WITH CHECK, and GRANT to `landfall_app`.
 

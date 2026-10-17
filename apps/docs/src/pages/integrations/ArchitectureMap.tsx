@@ -269,6 +269,23 @@ export function ArchitectureMapDoc(): React.ReactElement {
           hours, tier 2 up to 72 hours, tier 3 up to two weeks, tier 4 up to a month).
         </p>
 
+        <h3 id="business-impact-updates">Keeping people informed automatically</h3>
+        <p>
+          On the Business tab, an admin can name channels that should hear about a process, under{' '}
+          <strong>Send updates</strong>: a chat channel such as <span className="mono">#exec-updates</span>,
+          or an email address. When the process is confirmed affected, changes level, or works
+          again, Landfall sends one short update to each of them, with no one having to approve it:
+          how bad, since when, the recovery target, the owner and a link to the room. Each change is
+          sent once. Only confirmed facts are sent. A process that is only at risk, or a report not
+          yet confirmed, sends nothing.
+        </p>
+        <p>
+          Updates go through the same delivery rules as the rest of the incident's messages. In a
+          practice room, or when your organization has not switched on real delivery, they are only
+          recorded in the room. A paging or ticket channel cannot be subscribed, because those always
+          need a person to approve each message.
+        </p>
+
         <h2 id="result">What it looks like</h2>
         <p>
           When Beacon looks up a mapped service in the organization's memory, each architecture

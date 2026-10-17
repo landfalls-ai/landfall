@@ -8,6 +8,8 @@ import {
   buildStatusUpdate,
   canSend,
   CATCH_UP_BRIEF_RULE,
+  BUSINESS_IMPACT_UPDATE_RULE,
+  SYSTEM_SEND_RULES,
   draftedEvent,
   isPersonChannel,
   ROUTING_AUTO_PAGE_RULE,
@@ -115,6 +117,24 @@ describe('comms egress gate: the catch-up-brief rule', () => {
     expect(canSend(m, hasAdapter(CHANNEL)).ok).toBe(true);
   });
 
+  it('accepts a system approval carrying the business-impact-update rule (constitution v2.3.3)', () => {
+    const bi = ev(draftedEvent(ID, CHANNEL, BODY, 'business-impact-update', iso(0)));
+    const m = reduceMessage(ID, [bi, ruleApproval(BUSINESS_IMPACT_UPDATE_RULE)]);
+    expect(m?.approvedByRule).toBe(BUSINESS_IMPACT_UPDATE_RULE);
+    expect(canSend(m, hasAdapter(CHANNEL)).ok).toBe(true);
+  });
+
+  it('names exactly three system send rules (constitution v2.3.4)', () => {
+    expect([...SYSTEM_SEND_RULES].sort()).toEqual(['business-impact-update', 'catch-up-brief', 'routing-auto-page']);
+  });
+
+  it('refuses the business-impact rule on a paging or work-tracker channel', () => {
+    for (const ch of ['pagerduty:note:PD123', 'opsgenie:note:AL-1', 'jira:create:OPS:fu-1']) {
+      const m = reduceMessage(ID, [ev(draftedEvent(ID, ch, BODY, 'business-impact-update', iso(0))), ruleApproval(BUSINESS_IMPACT_UPDATE_RULE, ch)]);
+      expect(canSend(m, true).ok).toBe(false);
+    }
+  });
+
   it('refuses an unknown rule', () => {
     const m = reduceMessage(ID, [drafted(), ruleApproval('anything-else')]);
     expect(canSend(m, hasAdapter(CHANNEL)).reason).toBe('approver-not-human');
@@ -166,9 +186,18 @@ describe('comms egress gate: the system approval rule registry', () => {
   const gate = (channel: string, kind: string, rule: string | undefined, actor: 'human' | 'system' = 'system') =>
     canSend(reduceMessage(ID, [draftOf(channel, kind), approval(channel, rule, actor)]), true);
 
-  it('lists exactly the two named rules', () => {
-    expect(Object.keys(SYSTEM_APPROVAL_RULES).sort()).toEqual([CATCH_UP_BRIEF_RULE, ROUTING_AUTO_PAGE_RULE].sort());
+  it('lists exactly the three named rules', () => {
+    expect(Object.keys(SYSTEM_APPROVAL_RULES).sort()).toEqual([CATCH_UP_BRIEF_RULE, BUSINESS_IMPACT_UPDATE_RULE, ROUTING_AUTO_PAGE_RULE].sort());
     expect(SYSTEM_APPROVAL_RULES[ROUTING_AUTO_PAGE_RULE].kinds).toEqual(['page']);
+    expect(SYSTEM_APPROVAL_RULES[BUSINESS_IMPACT_UPDATE_RULE].kinds).toEqual(['business-impact-update']);
+  });
+
+  it('business-impact-update opens its own kind on any non-human-only channel, and nothing else', () => {
+    expect(gate('#exec-updates', 'business-impact-update', BUSINESS_IMPACT_UPDATE_RULE).ok).toBe(true);
+    expect(gate('email:ceo@acme.example', 'business-impact-update', BUSINESS_IMPACT_UPDATE_RULE).ok).toBe(true);
+    expect(gate('#exec-updates', 'status-update', BUSINESS_IMPACT_UPDATE_RULE).ok).toBe(false);
+    expect(gate('email:ravi@acme.example', 'page', BUSINESS_IMPACT_UPDATE_RULE).ok).toBe(false);
+    expect(gate('#exec-updates', 'business-impact-update', ROUTING_AUTO_PAGE_RULE).ok).toBe(false);
   });
 
   it('routing-auto-page opens a page to a Slack handle and to an email address', () => {

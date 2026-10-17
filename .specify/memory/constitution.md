@@ -1,15 +1,34 @@
 <!--
-SYNC IMPACT REPORT (v2.3.3, 2026-10-17)
-Version change: 2.3.2 to 2.3.3
+SYNC IMPACT REPORT (v2.3.4, 2026-10-17)
+Version change: 2.3.3 to 2.3.4
 Bump rationale: PATCH. Records an accepted deviation; no principle added, removed or redefined.
 Raised by specs/20261017-oncall-routing-autopage (operator direction 2026-10-17: "add routing rules
 and auto-paging"; senior design review finding 15).
 
 1. Platform Constraints gains "ACCEPTED DEVIATION from Principle V: a routed first page goes to a
-   person without a per-message human approval". One named rule, `routing-auto-page`, kind `page`
-   only, Slack DM or email only, under a versioned admin opt-in that also covers the routed chain's
-   later steps, with the `AUTO_PAGE_ENABLED` off switch. It reconciles v2.3.1's "paging channel"
-   as a write to a paging provider, not a page to a person.
+   person without a per-message human approval". A third named rule, `routing-auto-page`, kind
+   `page` only, Slack DM or email only, under a versioned admin opt-in that also covers the routed
+   chain's later steps, with the `AUTO_PAGE_ENABLED` off switch. It reconciles v2.3.1's "paging
+   channel" as a write to a paging provider, not a page to a person.
+2. The comms gate now accepts exactly three named rules (`catch-up-brief`, `business-impact-update`,
+   `routing-auto-page`), each limited to the message kinds it was accepted for. v2.3.3's "exactly
+   these two" was true when written and is superseded by this entry.
+
+Templates checked: plan-template.md, spec-template.md, tasks-template.md: no change needed.
+-->
+
+<!--
+SYNC IMPACT REPORT (v2.3.3, 2026-10-17)
+Version change: 2.3.2 to 2.3.3
+Bump rationale: PATCH. Extends an accepted deviation with a second named rule; no principle added,
+removed or redefined.
+Raised by specs/20261017-business-impact-v2 slice 6 (operator decision 2026-10-17, answering "does an
+administrator-approved rule count as human approval to send?": "Send automatically").
+
+1. Platform Constraints gains "ACCEPTED DEVIATION from Principle V: business-impact updates to
+   subscribers send under an administrator's subscription". A second named rule,
+   `business-impact-update`, beside `catch-up-brief`; the comms gate accepts exactly these two.
+   Paging and work-tracker channels stay human-only.
 
 Templates checked: plan-template.md, spec-template.md, tasks-template.md: no change needed.
 -->
@@ -582,6 +601,17 @@ specs, authoritative contracts, and continuous evals.
   organization's own real-egress opt-in, and `CATCH_UP_AUTO_SEND=false` stops every automatic
   external send without a deploy. A plan MUST NOT cite this entry for any agent-drafted message
   or add another rule name without its own entry here.
+- **ACCEPTED DEVIATION from Principle V: business-impact updates to subscribers send under an
+  administrator's subscription** (v2.3.3, `specs/20261017-business-impact-v2/`, operator decision
+  2026-10-17: "Send automatically"). An organization administrator subscribes a channel to a business
+  process; that subscription is the approved rule. When the process becomes established and observed,
+  changes level, or works again, the server drafts ONE fixed-template message from established facts
+  only (no model call, no working theory), appends an honest system approval carrying
+  `rule: 'business-impact-update'`, and sends it through the same comms gate, at most once per state
+  change per channel. `canSend` accepts it only on a channel that is not human-only (never PagerDuty,
+  Opsgenie or Jira), real delivery still requires the organization's real-egress opt-in, a practice
+  room stays simulated, and the whole path is off unless `BUSINESS_IMPACT_ENABLED` is on. A plan MUST
+  NOT cite this entry for any agent-drafted message.
 - **Outbound writes to a paging provider or a work tracker are comms messages** (v2.3.2,
   `specs/195-paging-sync/`, `specs/20261017-120818-jira-follow-ups/`). Principle V keeps external
   access read-only except through the comms gate. A PagerDuty or Opsgenie update and a Jira issue
@@ -590,7 +620,7 @@ specs, authoritative contracts, and continuous evals.
   provider is a human-only channel in `libs/comms` (`isHumanOnlyChannel`). This covers creating a
   record in a team's own tool; it never covers changing infrastructure.
 - **ACCEPTED DEVIATION from Principle V: a routed first page goes to a person without a
-  per-message human approval** (v2.3.3, `specs/20261017-oncall-routing-autopage/`, operator
+  per-message human approval** (v2.3.4, `specs/20261017-oncall-routing-autopage/`, operator
   direction 2026-10-17). When an organization's own routing rules send a newly opened incident to
   an escalation policy at high urgency, Landfall pages that policy's first non-empty step by
   itself. The page passes through the one comms gate: the approval is appended as an honest system
@@ -603,8 +633,10 @@ specs, authoritative contracts, and continuous evals.
   requires the organization's own real-egress opt-in. Practice, demo and self-monitoring incidents
   never page automatically, and `AUTO_PAGE_ENABLED=false` stops every automatic page, held release
   and routed-chain escalation without a deploy. This reconciles v2.3.1: "paging channel" there means
-  a write to a paging provider, not a page to a person. A plan MUST NOT cite this entry for any
-  other message kind or add a rule name without its own entry here.
+  a write to a paging provider, not a page to a person. With it the comms gate accepts exactly
+  three named rules: `catch-up-brief`, `business-impact-update` and `routing-auto-page`, each only
+  for the message kinds it was accepted for. A plan MUST NOT cite this entry for any other message
+  kind or add a rule name without its own entry here.
 - **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
   authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
   stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
@@ -711,4 +743,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.3.3 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17
+**Version**: 2.3.4 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17

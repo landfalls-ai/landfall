@@ -277,6 +277,8 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `/o/${SLUG}/architecture-map/process-questionnaire`, '401', 'businessProcesses.ts'),
   row('PUT', `/o/${SLUG}/architecture-map/processes/${ID}/slos/${ID}`, '401', 'businessProcesses.ts'),
   row('DELETE', `/o/${SLUG}/architecture-map/processes/${ID}/slos/${ID}`, '401', 'businessProcesses.ts'),
+  row('POST', `/o/${SLUG}/architecture-map/processes/${ID}/subscriptions`, '401', 'businessProcesses.ts'),
+  row('DELETE', `/o/${SLUG}/architecture-map/processes/${ID}/subscriptions/${ID}`, '401', 'businessProcesses.ts'),
   row('GET', `/o/${SLUG}/improvements`, '401', 'learning.ts'),
   row('PATCH', `/o/${SLUG}/improvements/${ID}`, '401', 'learning.ts'),
   // The learning review of one incident, read from its postmortem. It quotes

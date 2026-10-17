@@ -25,6 +25,9 @@ export interface BusinessProcessesHandlers {
   /** specs/20261017-business-impact-v2 slice 2. Optional so a caller without SLO support can omit them. */
   bindSlo?: (processId: string, sloId: string, authoritative: boolean) => Promise<unknown>;
   unbindSlo?: (processId: string, sloId: string) => Promise<unknown>;
+  /** slice 6. Optional so a caller without subscriptions can omit them. */
+  subscribe?: (processId: string, channel: string) => Promise<unknown>;
+  unsubscribe?: (processId: string, channel: string) => Promise<unknown>;
 }
 
 /** One of the organization's SLOs, offered for binding. */
@@ -222,6 +225,70 @@ function ProcessForm({
   );
 }
 
+export const SUBSCRIPTION_HELP =
+  'When this process is confirmed affected, changes level or works again, Landfall sends one short update here automatically: how bad, since when, the recovery target and the owner. Inferred items are never sent.';
+
+/** Channels that get automatic updates for a process (slice 6). Shown to everyone; edited by administrators. */
+function Subscriptions({ process, isAdmin, busy, handlers }: { process: BusinessProcessView; isAdmin: boolean; busy: boolean; handlers: BusinessProcessesHandlers }): React.ReactElement | null {
+  const [channel, setChannel] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const subs = process.subscriptions ?? [];
+  const canEdit = isAdmin && handlers.subscribe && handlers.unsubscribe;
+  if (subs.length === 0 && !canEdit) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      {subs.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span>Updates go to</span>
+          {subs.map((c) => (
+            <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Badge small tone="accent">
+                {c}
+              </Badge>
+              {canEdit && (
+                <Button small variant="ghost" disabled={busy} aria-label={`Stop updates to ${c}`} onClick={() => void handlers.unsubscribe!(process.id, c)}>
+                  Remove
+                </Button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
+      {canEdit && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            aria-label={`Send ${process.title} updates to a channel`}
+            placeholder="#exec-updates or email:cfo@example.com"
+            value={channel}
+            onChange={(e) => setChannel(e.target.value)}
+            style={{ minWidth: 0, width: 260 }}
+          />
+          <Button
+            small
+            variant="outline"
+            disabled={busy || !channel.trim()}
+            title={SUBSCRIPTION_HELP}
+            onClick={() => {
+              setError(null);
+              handlers.subscribe!(process.id, channel.trim()).then(
+                () => setChannel(''),
+                (e: unknown) => setError((e as Error).message || 'Could not add that channel.'),
+              );
+            }}
+          >
+            Send updates
+          </Button>
+          {error && (
+            <span role="alert" className="ds-muted">
+              {error}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SloBindings({ process, slos, isAdmin, busy, handlers }: { process: BusinessProcessView; slos: SloOption[]; isAdmin: boolean; busy: boolean; handlers: BusinessProcessesHandlers }): React.ReactElement | null {
   const [target, setTarget] = useState('');
   const bound = process.slos ?? [];
@@ -386,6 +453,7 @@ function ProcessRow({
       )}
 
       <SloBindings process={process} slos={slos} isAdmin={isAdmin} busy={busy} handlers={handlers} />
+      <Subscriptions process={process} isAdmin={isAdmin} busy={busy} handlers={handlers} />
     </div>
   );
 }

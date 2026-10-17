@@ -54,9 +54,9 @@ Administrators see a warning on a process whose RTO is shorter than a resource i
 
 A read-only page lists every process with its standing level across all open incidents (worst wins), linking to the rooms. At-risk processes are listed separately and labelled.
 
-### Story 6 - Stakeholder subscriptions (Priority: P3) — slice 6, gated on an operator decision
+### Story 6 - Stakeholder subscriptions (Priority: P3) — slice 6
 
-People subscribe to a process. When it becomes established and observed, Landfall drafts an update from the same established set as the forwardable paragraph; a human approves every send. Open question for the operator: does an administrator-approved rule count as that approval (the 2026-10-17 on-call roadmap note says rule-based notifications auto-send)? Until answered, draft-only.
+An administrator subscribes channels to a process. When it becomes established and observed, changes level, or works again, Landfall sends one update per change per channel from the same established facts as the forwardable paragraph. Operator decision 2026-10-17: "Send automatically": the administrator's subscription counts as the approval (constitution v2.3.3). Paging and work-tracker channels can never be subscribed.
 
 ## Out of scope
 

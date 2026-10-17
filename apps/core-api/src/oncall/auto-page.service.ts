@@ -1,6 +1,6 @@
 // auto-page.service.ts — routing rules and automatic paging
 // (specs/20261017-oncall-routing-autopage; the plan's senior design review is
-// binding, and the numbers below refer to it; constitution v2.3.3).
+// binding, and the numbers below refer to it; constitution v2.3.4).
 //
 // One decision per incident, for every outcome. The flow:
 //
