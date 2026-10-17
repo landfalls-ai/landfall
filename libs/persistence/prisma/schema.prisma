@@ -2744,3 +2744,23 @@ model PracticeRun {
   @@index([tenantId, incidentId])
   @@map("practice_runs")
 }
+
+/// specs/20261017-business-process-impact — the business attributes of one
+/// `business_process` ArchitectureElement. No Prisma relations are declared: the
+/// foreign keys to architecture_elements and organizations live in the migration
+/// (0078), and a relation here would force back-relation fields onto two models
+/// this feature otherwise leaves untouched. A rebuildable projection of the
+/// `element.profile_updated` events.
+model BusinessProcessProfile {
+  elementId       String   @id @map("element_id") @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  owner           String?
+  criticalityTier Int?     @map("criticality_tier") @db.SmallInt
+  rtoMinutes      Int?     @map("rto_minutes")
+  workaround      String?
+  affectedWho     String?  @map("affected_who")
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId])
+  @@map("business_process_profiles")
+}

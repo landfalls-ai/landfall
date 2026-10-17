@@ -61,7 +61,7 @@ import { ContextView } from '@landfall/warroom-ui';
 import { IncidentSubTabs, type IncidentTab } from '@landfall/warroom-ui';
 import { VettingPanel } from '@landfall/warroom-ui';
 
-import { OnCallPanel, PagingActionsPanel } from '@landfall/warroom-ui';
+import { BusinessImpactPanel, OnCallPanel, PagingActionsPanel } from '@landfall/warroom-ui';
 import { useAdmission } from '@landfall/warroom-ui';
 import { AgentShareDialog } from '@landfall/warroom-ui';
 import { ShareIncidentDialog } from '@landfall/warroom-ui';
@@ -711,6 +711,9 @@ export function WarRoomPage({
                       this feature's demos, so an ordinary room asks nothing. */}
                   {practiceRoom && <PracticeGuideCard slug={slug} incidentId={incident} />}
                   <OnCallPanel slug={slug} incident={incident} />
+                  {/* specs/20261017-business-process-impact: which business processes this room touches.
+                      Renders nothing unless the feature is on and the organization has mapped processes. */}
+                  <BusinessImpactPanel slug={slug} incident={incident} />
                   {/* 195-paging-sync (S3): its OWN panel, not bolted onto
                       OnCallPanel — that component is schedule/escalation-
                       policy-scoped and returns null under conditions

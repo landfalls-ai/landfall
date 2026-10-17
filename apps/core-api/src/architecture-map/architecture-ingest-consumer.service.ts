@@ -21,7 +21,8 @@ import { loadDiagnosisEngine } from '../diagnosis/esm-loader';
 import { resolveModelProviderConfig } from '../diagnosis/resolve-model-provider';
 import { EdgeRedactionViolation, checkNoResidualSecrets, redactText } from '@landfall/edge-redaction';
 import { PostgresArchitectureMapStore } from './postgres-architecture-map-store';
-import { normalizeElementKey, type ArchitectureElementType } from '@landfall/architecture-map';
+import { normalizeElementKey, planBusinessExtraction, type ArchitectureElementType } from '@landfall/architecture-map';
+import { isBusinessImpactEnabled } from '../business-impact/business-impact-flag';
 import { errorMessage } from '../common/error-message';
 
 export const ARCHITECTURE_INGEST_REQUESTED = 'architecture.source.ingest-requested';
@@ -85,7 +86,12 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
     }
   }
 
-  private async ingest(tenantId: string, source: { id: string; objectKey: string | null; contentType: string | null; supersedesSourceId: string | null }): Promise<void> {
+  private async ingest(tenantId: string, source: { id: string; objectKey: string | null; contentType: string | null; supersedesSourceId: string | null; domain?: string }): Promise<void> {
+    // specs/20261017-business-process-impact: a business document is read only while the feature is on.
+    if (source.domain === 'business' && !isBusinessImpactEnabled()) {
+      await this.store.markFailed(tenantId, source.id, 'business documents are not enabled for this deployment');
+      return;
+    }
     if (!source.objectKey) {
       await this.store.markFailed(tenantId, source.id, 'no stored bytes to extract from');
       return;
@@ -122,6 +128,11 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
       throw e;
     }
     const model = engine.buildModel(modelConfig);
+
+    if (source.domain === 'business') {
+      await this.ingestBusiness(tenantId, source, { engine, model, reservation, rawText, isImage, bytes: stored.bytes });
+      return;
+    }
 
     let extraction: { elements: Array<{ elementType: string; elementKey: string; title: string; summary: string; externalKind?: string }>; relationships: Array<{ fromElementKey: string; toElementKey: string }> };
     try {
@@ -194,6 +205,102 @@ export class ArchitectureIngestConsumerService implements OnModuleInit {
       await this.store.applyDeletionPass(tenantId, source.supersedesSourceId, source.id, survivingElementKeys, survivingRelationshipKeys);
     }
 
+    await this.store.markProcessed(tenantId, source.id, redaction.value, redaction.redactionCount);
+  }
+
+  /**
+   * specs/20261017-business-process-impact (research.md R7): a business document yields business
+   * processes and what they rely on. The model's output is a claim about the document, so the pure
+   * planner checks every name against the document text before anything is stored. A dependency that
+   * resolves to nothing already in the map is dropped, never created. A process or profile a person
+   * has corrected is left alone.
+   */
+  private async ingestBusiness(
+    tenantId: string,
+    source: { id: string; supersedesSourceId: string | null; contentType: string | null },
+    ctx: {
+      engine: Awaited<ReturnType<typeof loadDiagnosisEngine>>;
+      model: unknown;
+      reservation: Reservation | undefined;
+      rawText: string;
+      isImage: boolean;
+      bytes: Buffer;
+    },
+  ): Promise<void> {
+    const { engine, model, reservation, rawText, isImage, bytes } = ctx;
+    const isPdf = source.contentType === 'application/pdf';
+
+    let extraction: Awaited<ReturnType<typeof engine.extractBusinessProcesses>>;
+    try {
+      extraction = await engine.extractBusinessProcesses(model, {
+        text: rawText,
+        imageBytes: isImage || isPdf ? new Uint8Array(bytes) : undefined,
+        imageFormat: isImage ? (source.contentType ?? '').split('/')[1] : undefined,
+        ...(reservation && this.guardrails ? { budget: this.guardrails.buildBudget(reservation, tenantId) } : {}),
+      });
+    } catch (e) {
+      if (isAgentBudgetStopped(e)) {
+        await this.store.markFailed(tenantId, source.id, `not read: ${e.stopped.message}`);
+        return;
+      }
+      await reservation?.markFailed();
+      await this.store.markFailed(tenantId, source.id, `extraction failed: ${errorMessage(e)}`);
+      return;
+    }
+
+    const redaction = redactText(rawText || JSON.stringify(extraction));
+    const residualCheck = checkNoResidualSecrets(redaction.value);
+    if (!residualCheck.ok) {
+      await this.store.markFailed(tenantId, source.id, new EdgeRedactionViolation(residualCheck.kind).message);
+      return;
+    }
+
+    const plan = planBusinessExtraction(extraction, {
+      documentText: rawText,
+      existing: await this.store.listActiveElements(tenantId),
+      redact: (text) => redactText(text).value,
+    });
+    if (plan.dropped.processes.length || plan.dropped.links.length) {
+      this.logger.warn(
+        `business document ${source.id}: dropped ${plan.dropped.processes.length} process(es) and ${plan.dropped.links.length} link(s) not supported by the document text`,
+      );
+    }
+    if (plan.processes.length === 0) {
+      await this.store.markProcessedEmpty(tenantId, source.id, 'no business processes could be extracted from this document');
+      return;
+    }
+
+    const actor = `system:extraction:${source.id}`;
+    const idByKey = new Map<string, string>();
+    for (const p of plan.processes) {
+      const { element } = await this.store.upsertElement(
+        tenantId,
+        { elementType: 'business_process', elementKey: p.key, title: p.title, summary: p.summary, confidence: 'established' },
+        actor,
+        source.id,
+      );
+      idByKey.set(p.key, element.id);
+      const hasProfile = Object.values(p.profile).some((v) => v !== null);
+      if (hasProfile && !element.humanCorrected) await this.store.setProcessProfile(tenantId, element.id, p.profile, actor);
+    }
+
+    const survivingRelationshipKeys: string[] = [];
+    for (const link of plan.links) {
+      const fromId = idByKey.get(link.processKey);
+      const toId = link.target.kind === 'element' ? link.target.elementId : idByKey.get(link.target.processKey);
+      if (!fromId || !toId || fromId === toId) continue;
+      const { relationship } = await this.store.upsertRelationship(
+        tenantId,
+        { fromElementId: fromId, toElementId: toId, relationshipType: 'depends_on', confidence: 'established' },
+        actor,
+        source.id,
+      );
+      survivingRelationshipKeys.push(relationship.relationshipKey);
+    }
+
+    if (source.supersedesSourceId) {
+      await this.store.applyDeletionPass(tenantId, source.supersedesSourceId, source.id, [...idByKey.keys()], survivingRelationshipKeys);
+    }
     await this.store.markProcessed(tenantId, source.id, redaction.value, redaction.redactionCount);
   }
 }

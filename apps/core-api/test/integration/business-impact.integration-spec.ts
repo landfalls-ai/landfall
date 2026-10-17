@@ -1,0 +1,282 @@
+// business-impact.integration-spec.ts — specs/20261017-business-process-impact.
+// Real Postgres (FORCE RLS under the least-privilege role) + the full app with BUSINESS_IMPACT_ENABLED=true.
+// What a mock would report as passing and the real thing would not: the migration, tenant isolation of the new
+// table, the admin gate, the server-only report event, and "the diagnosis agent's architecture context does not
+// change when a process catalog exists".
+//
+// Not covered here (covered by unit specs instead): the MCP OAuth handshake that carries the manager brief. The
+// brief's section and paragraph rules are in libs/mcp-gateway/test/brief-business-impact.spec.ts, and the
+// IncidentReader hook is a single call to the same service this spec drives over HTTP.
+import request from 'supertest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Server } from 'node:http';
+import { ARCHITECTURE_RELEVANCE_PORT, type ArchitectureRelevancePort } from '@landfall/architecture-map';
+import { Prisma, PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
+import { startStack, type IntegrationStack } from './bootstrap';
+import { onboardUser } from './flows';
+import { readTokenFromEmail } from './mailhog';
+
+describe('Business-process impact (flag on)', () => {
+  jest.setTimeout(300_000);
+
+  let localstack: StartedLocalStack;
+  let stack: IntegrationStack;
+  let server: Server;
+  let adminToken: string;
+  let memberToken: string;
+  let otherToken: string;
+  let incidentId: string;
+  const slug = 'bp-impact-org';
+  const otherSlug = 'bp-impact-other';
+
+  const bearer = (t: string): { Authorization: string } => ({ Authorization: `Bearer ${t}` });
+  const map = (s = slug): string => `/o/${s}/architecture-map`;
+  const incidentBase = (): string => `/o/${slug}/incidents/${incidentId}`;
+
+  let dbId: string;
+  let apiId: string;
+  let checkoutId: string;
+  let trackingId: string;
+
+  async function nextSeq(): Promise<number> {
+    const tl = await request(server).get(`${incidentBase()}/events`).set(bearer(adminToken)).expect(200);
+    const events = (tl.body as Array<{ seq?: number }>) ?? [];
+    return events.length ? Math.max(...events.map((e) => e.seq ?? 0)) + 1 : 0;
+  }
+  async function appendRaw(type: string, payload: Record<string, unknown>): Promise<void> {
+    await request(server).post(`${incidentBase()}/events`).set(bearer(adminToken)).send({ type, expectedSeq: await nextSeq(), payload }).expect(201);
+  }
+
+  beforeAll(async () => {
+    localstack = await startLocalStack();
+    process.env.AWS_ENDPOINT_URL = localstack.endpoint;
+    process.env.AWS_REGION = localstack.region;
+    process.env.AWS_ACCESS_KEY_ID = localstack.credentials.accessKeyId;
+    process.env.AWS_SECRET_ACCESS_KEY = localstack.credentials.secretAccessKey;
+    process.env.ARTIFACTS_BUCKET = 'landfall-artifacts-test';
+    process.env.BUSINESS_IMPACT_ENABLED = 'true';
+
+    stack = await startStack();
+    server = stack.app.getHttpServer();
+
+    adminToken = await onboardUser(stack.app, 'bp-admin@example.com');
+    await request(server).post('/onboarding/organizations').set(bearer(adminToken)).send({ name: 'BP Impact Org', slug }).expect(201);
+    await request(server).post(`/o/${slug}/invitations`).set(bearer(adminToken)).send({ email: 'bp-member@example.com', role: 'responder' }).expect(201);
+    const inviteToken = await readTokenFromEmail(stack.mailhogApiUrl, 'bp-member@example.com');
+    memberToken = (await request(server).post('/invitations/accept').send({ token: inviteToken }).expect(200)).body.accessToken as string;
+
+    otherToken = await onboardUser(stack.app, 'bp-other@example.com');
+    await request(server).post('/onboarding/organizations').set(bearer(otherToken)).send({ name: 'BP Other Org', slug: otherSlug }).expect(201);
+
+    // The technical map: orders-db <- payments-api.
+    const db = await request(server).post(`${map()}/elements`).set(bearer(adminToken)).send({ elementType: 'data_store', elementKey: 'orders-db', title: 'orders-db', summary: '' }).expect(201);
+    const api = await request(server).post(`${map()}/elements`).set(bearer(adminToken)).send({ elementType: 'service', elementKey: 'payments-api', title: 'payments-api', summary: '' }).expect(201);
+    dbId = db.body.id as string;
+    apiId = api.body.id as string;
+    await request(server).post(`${map()}/relationships`).set(bearer(adminToken)).send({ fromElementId: apiId, toElementId: dbId }).expect(201);
+
+    const inc = await request(server).post(`/o/${slug}/incidents`).set(bearer(adminToken)).expect(201);
+    incidentId = (inc.body as { id: string }).id;
+  }, 300_000);
+
+  afterAll(async () => {
+    delete process.env.BUSINESS_IMPACT_ENABLED;
+    await stack?.stop();
+    await localstack?.stop();
+  }, 60_000);
+
+  it('US2: an administrator builds the catalog; links and profile persist', async () => {
+    const created = await request(server)
+      .post(`${map()}/processes`)
+      .set(bearer(adminToken))
+      .send({ title: 'Checkout', summary: 'Customers pay', profile: { criticalityTier: 1, rtoMinutes: 30, owner: 'Payments', workaround: 'Take orders by phone' } })
+      .expect(201);
+    checkoutId = created.body.id as string;
+    expect(created.body).toMatchObject({ title: 'Checkout', confidence: 'established', profile: { criticalityTier: 1, rtoMinutes: 30, owner: 'Payments' } });
+
+    const second = await request(server).post(`${map()}/processes`).set(bearer(adminToken)).send({ title: 'Order tracking' }).expect(201);
+    trackingId = second.body.id as string;
+
+    await request(server).post(`${map()}/process-links`).set(bearer(adminToken)).send({ processId: checkoutId, dependsOnElementId: apiId }).expect(201);
+    await request(server).post(`${map()}/process-links`).set(bearer(adminToken)).send({ processId: trackingId, dependsOnElementId: apiId }).expect(201);
+
+    const list = await request(server).get(`${map()}/processes`).set(bearer(memberToken)).expect(200);
+    expect((list.body as Array<{ title: string }>).map((p) => p.title)).toEqual(['Checkout', 'Order tracking']);
+    expect((list.body as Array<{ links: unknown[] }>)[0].links).toHaveLength(1);
+  });
+
+  it('US2: validation and duplicates are refused', async () => {
+    await request(server).post(`${map()}/processes`).set(bearer(adminToken)).send({ title: '' }).expect(400);
+    await request(server).post(`${map()}/processes`).set(bearer(adminToken)).send({ title: 'Bad', profile: { criticalityTier: 9 } }).expect(400);
+    await request(server).post(`${map()}/processes`).set(bearer(adminToken)).send({ title: 'checkout' }).expect(409);
+  });
+
+  it('US2: the questionnaire creates only unconfirmed candidates and an administrator can confirm one', async () => {
+    const res = await request(server)
+      .post(`${map()}/process-questionnaire`)
+      .set(bearer(adminToken))
+      .send({ answers: [{ question: 'What must run every day?', lines: ['Payroll run', 'Checkout'] }] })
+      .expect(201);
+    expect(res.body).toEqual({ created: ['Payroll run'], skipped: ['Checkout'] });
+    const list = await request(server).get(`${map()}/processes`).set(bearer(adminToken)).expect(200);
+    const payroll = (list.body as Array<{ id: string; title: string; confidence: string }>).find((p) => p.title === 'Payroll run')!;
+    expect(payroll.confidence).toBe('unconfirmed');
+    const confirmed = await request(server).post(`${map()}/processes/${payroll.id}/confirm`).set(bearer(adminToken)).expect(200);
+    expect(confirmed.body.confidence).toBe('established');
+  });
+
+  it('US4: the admin gate, and a stranger organization gets 403 on every route', async () => {
+    await request(server).post(`${map()}/processes`).set(bearer(memberToken)).send({ title: 'Nope' }).expect(403);
+    await request(server).post(`${map()}/process-links`).set(bearer(memberToken)).send({ processId: checkoutId, dependsOnElementId: apiId }).expect(403);
+    await request(server).post(`${map()}/process-questionnaire`).set(bearer(memberToken)).send({ answers: [] }).expect(403);
+    await request(server).get(`${map()}/processes`).set(bearer(otherToken)).expect(403);
+    await request(server).get(`${incidentBase()}/business-impact`).set(bearer(otherToken)).expect(403);
+  });
+
+  it('US4: another organization has its own catalog; ids do not cross', async () => {
+    const mine = await request(server).get(`${map(otherSlug)}/processes`).set(bearer(otherToken)).expect(200);
+    expect(mine.body).toEqual([]);
+    await request(server).post(`${map(otherSlug)}/processes/${checkoutId}/confirm`).set(bearer(otherToken)).expect(404);
+    await request(server).patch(`${map(otherSlug)}/processes/${checkoutId}`).set(bearer(otherToken)).send({ title: 'Hijack' }).expect(404);
+    const same = await request(server).post(`${map(otherSlug)}/processes`).set(bearer(otherToken)).send({ title: 'Checkout' }).expect(201);
+    expect(same.body.id).not.toBe(checkoutId);
+  });
+
+  it('US1: with nothing on the canvas, no mapped process is affected', async () => {
+    const res = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    expect(res.body.impact.state).toBe('none-mapped');
+  });
+
+  it('US1: an incident that touches orders-db lists Checkout and Order tracking as at-risk working theories, with paths', async () => {
+    await appendRaw('agent.widget.requested', { widgetId: 'w-db', title: 'orders-db health', widgetType: 'chart', resource: 'rds/orders-db' });
+    await appendRaw('agent.widget.validated', { widgetId: 'w-db', type: 'chart', entity: { kind: 'rds', id: 'orders-db', label: 'orders-db' } });
+    const res = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    expect(res.body.impact.state).toBe('impacted');
+    const entries = res.body.impact.entries as Array<{ title: string; label: string; established: boolean; path: string[] }>;
+    expect(entries.map((e) => e.title)).toEqual(['Checkout', 'Order tracking']);
+    expect(entries.every((e) => e.label === 'at-risk' && e.established === false)).toBe(true);
+    expect(entries[0].path).toEqual(['Checkout', 'payments-api', 'orders-db']);
+    expect(entries[0]).toMatchObject({ tier: 1, rtoMinutes: 30 });
+  });
+
+  it('US1/US3: a member report makes Checkout observed and established; withdrawing returns it to at-risk', async () => {
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId }).expect(204);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId }).expect(204); // idempotent
+
+    const res = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    const checkout = (res.body.impact.entries as Array<{ title: string; label: string; established: boolean; evidence: Array<{ kind: string }> }>).find((e) => e.title === 'Checkout')!;
+    expect(checkout).toMatchObject({ label: 'observed', established: true });
+    expect(checkout.evidence).toEqual([expect.objectContaining({ kind: 'member-report' })]);
+    expect(res.body.myReports).toEqual([checkoutId]);
+
+    const tl = await request(server).get(`${incidentBase()}/events`).set(bearer(adminToken)).expect(200);
+    expect((tl.body as Array<{ type: string }>).filter((e) => e.type === 'process.impact_reported')).toHaveLength(1); // not two
+
+    // Someone else cannot withdraw the member's report; the member can.
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(adminToken)).send({ processId: checkoutId, withdrawn: true }).expect(204);
+    expect((await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200)).body.myReports).toEqual([checkoutId]);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, withdrawn: true }).expect(204);
+    const after = await request(server).get(`${incidentBase()}/business-impact`).set(bearer(memberToken)).expect(200);
+    expect((after.body.impact.entries as Array<{ title: string; label: string }>).find((e) => e.title === 'Checkout')!.label).toBe('at-risk');
+  });
+
+  it('US3: a client cannot post the report event itself (the reporter is the server\'s word)', async () => {
+    const res = await request(server)
+      .post(`${incidentBase()}/events`)
+      .set(bearer(memberToken))
+      .send({ type: 'process.impact_reported', expectedSeq: await nextSeq(), payload: { processId: checkoutId, reportedBy: 'someone-else', reportedByName: 'Forged' } });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+  });
+
+  it('a report for an unknown, another tenant\'s, or non-process element is the same 404', async () => {
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: '00000000-0000-4000-8000-000000000000' }).expect(404);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: dbId }).expect(404);
+    const theirs = await request(server).get(`${map(otherSlug)}/processes`).set(bearer(otherToken)).expect(200);
+    await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: (theirs.body as Array<{ id: string }>)[0].id }).expect(404);
+  });
+
+  it('FR-018: the existing Architecture map and picture endpoints never return a process or a link that touches one', async () => {
+    const res = await request(server).get(map()).set(bearer(memberToken)).expect(200);
+    const types = (res.body.elements as Array<{ elementType: string }>).map((e) => e.elementType);
+    expect(types.length).toBeGreaterThan(0); // the technical map is there
+    expect(types).not.toContain('business_process');
+    const ids = new Set((res.body.elements as Array<{ id: string }>).map((e) => e.id));
+    expect((res.body.relationships as Array<{ fromElementId: string; toElementId: string }>).every((r) => ids.has(r.fromElementId) && ids.has(r.toElementId))).toBe(true);
+    expect(ids.has(checkoutId)).toBe(false);
+
+    const picture = await request(server).get(`${map()}/picture`).set(bearer(memberToken)).expect(200);
+    expect((picture.body.nodes as Array<{ type: string }>).some((n) => n.type === 'business_process')).toBe(false);
+  });
+
+  it('FR-018: the diagnosis agent\'s architecture context is unchanged by the process catalog', async () => {
+    const prisma = stack.app.get(PrismaService);
+    const tenantId = (await resolveTenantIdBySlug(prisma, slug))!;
+    const port = stack.app.get<ArchitectureRelevancePort>(ARCHITECTURE_RELEVANCE_PORT);
+    // Positive control: this query reaches the technical map, so an empty answer below means "filtered", not "broken".
+    const technical = await port.findRelevant(tenantId, 'payments-api', 50);
+    expect(technical.entries.map((r) => r.entry.title)).toContain('payments-api');
+    // The processes exist and are named in the query, and still do not appear.
+    for (const topic of ['Checkout', 'Order tracking', 'Checkout payments-api orders-db']) {
+      const found = await port.findRelevant(tenantId, topic, 50);
+      const titles = found.entries.map((r) => r.entry.title);
+      expect(titles).not.toContain('Checkout');
+      expect(titles).not.toContain('Order tracking');
+      expect(found.entries.some((r) => r.entry.id.includes(checkoutId) || r.entry.id.includes(trackingId))).toBe(false);
+      // and no link that touches a process is offered either
+      expect(found.entries.some((r) => r.entry.id.startsWith('arch:relationship:') && r.entry.summary.includes(checkoutId))).toBe(false);
+    }
+  });
+
+  // Runs LAST: it drops and recreates business_process_profiles from the committed migration.
+  it('US4: migration 0078 applies as committed; row level security isolates tenants under landfall_app; the checks hold', async () => {
+    const prisma = stack.app.get(PrismaService);
+    const mine = (await resolveTenantIdBySlug(prisma, slug))!;
+    const theirs = (await resolveTenantIdBySlug(prisma, otherSlug))!;
+    const theirList = await request(server).get(`${map(otherSlug)}/processes`).set(bearer(otherToken)).expect(200);
+    const theirProcessId = (theirList.body as Array<{ id: string }>)[0].id;
+
+    // The harness builds its schema with `prisma db push`, which never runs migration SQL, so no policy exists
+    // here and the harness connects as a superuser. Replace the table with the COMMITTED migration, verbatim.
+    const sql = readFileSync(join(__dirname, '../../../../libs/persistence/prisma/migrations/0078_business_process_profiles/migration.sql'), 'utf8');
+    const statements = sql
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('--'))
+      .join('\n')
+      .split(/;\s*\n/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    await prisma.$executeRawUnsafe(`DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'landfall_app') THEN CREATE ROLE landfall_app NOLOGIN; END IF; END $$`);
+    await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS business_process_profiles CASCADE');
+    for (const st of statements) await prisma.$executeRawUnsafe(st);
+
+    await prisma.$executeRawUnsafe(`INSERT INTO business_process_profiles (element_id, tenant_id, owner) VALUES ('${checkoutId}', '${mine}', 'mine')`);
+    await prisma.$executeRawUnsafe(`INSERT INTO business_process_profiles (element_id, tenant_id, owner) VALUES ('${theirProcessId}', '${theirs}', 'theirs')`);
+
+    const asApp = async <T>(tenant: string | null, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+      prisma.$transaction(async (tx) => {
+        if (tenant) await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenant}, true)`;
+        await tx.$executeRawUnsafe('SET LOCAL ROLE landfall_app');
+        return fn(tx);
+      });
+
+    const owners = (rows: Array<{ owner: string | null }>) => rows.map((r) => r.owner);
+    expect(owners(await asApp(mine, (tx) => tx.$queryRawUnsafe('SELECT owner FROM business_process_profiles')))).toEqual(['mine']);
+    expect(owners(await asApp(theirs, (tx) => tx.$queryRawUnsafe('SELECT owner FROM business_process_profiles')))).toEqual(['theirs']);
+    // No tenant in scope: it fails closed, either by returning nothing or by refusing the query. Never everything.
+    const unscoped = await asApp(null, (tx) => tx.$queryRawUnsafe<Array<{ owner: string | null }>>('SELECT owner FROM business_process_profiles')).catch(() => []);
+    expect(unscoped).toEqual([]);
+    // A write for another tenant is refused by WITH CHECK.
+    await expect(asApp(mine, (tx) => tx.$executeRawUnsafe(`INSERT INTO business_process_profiles (element_id, tenant_id) VALUES ('${theirProcessId}', '${theirs}') ON CONFLICT DO NOTHING`))).rejects.toThrow();
+
+    // The committed checks.
+    await expect(prisma.$executeRawUnsafe(`UPDATE business_process_profiles SET criticality_tier = 9 WHERE element_id = '${checkoutId}'`)).rejects.toThrow();
+    await expect(prisma.$executeRawUnsafe(`UPDATE business_process_profiles SET rto_minutes = 0 WHERE element_id = '${checkoutId}'`)).rejects.toThrow();
+    // Deleting the element removes its profile.
+    await prisma.$executeRawUnsafe(`DELETE FROM architecture_elements WHERE id = '${theirProcessId}'`);
+    const left = await prisma.$queryRawUnsafe<Array<{ n: bigint }>>('SELECT count(*) AS n FROM business_process_profiles');
+    expect(Number(left[0].n)).toBe(1);
+  });
+});

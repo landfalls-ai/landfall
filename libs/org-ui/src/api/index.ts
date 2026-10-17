@@ -26,6 +26,7 @@ export * from '@landfall/warroom-ui/src/api/me';
 export * from './agentDefinition';
 export * from './apiKeys';
 export * from './architectureMap';
+export * from './businessProcesses';
 export * from './audit';
 export * from './aws';
 export * from './billing';

@@ -185,6 +185,12 @@ export const SERVER_ONLY_EVENT_TYPES = [
   // channel. It is the at-most-once evidence for the automatic sends and the
   // body of the room's "Resolved" card, so only Landfall may write one.
   'catchup.sent',
+  // specs/20261017-business-process-impact: a member's report that one business process is
+  // affected in this incident. It is the evidence behind the `observed` label and the only
+  // thing that can put a process name into the forwardable stakeholder paragraph, so the
+  // reporter is stamped by the server from the session, never taken from a client payload.
+  // Only the validated report endpoint appends it.
+  'process.impact_reported',
   // specs/20261017-120818-jira-follow-ups: follow-ups. Written only by
   // FollowUpsService, behind its own validated routes (the human ones with the
   // member's display name the service resolved, the status read-back by the

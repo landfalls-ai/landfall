@@ -157,6 +157,49 @@ export function ArchitectureMapDoc(): React.ReactElement {
           the previous content stays on the record either way.
         </p>
 
+        <h2 id="business-processes">Business processes</h2>
+        <p>
+          When your deployment has business impact switched on, the Architecture page gains a{' '}
+          <strong>Business</strong> tab. It holds what your organization does, such as Checkout or
+          Payroll run, and the systems each one relies on. During an incident the room and the
+          manager brief then name the business areas that depend on whatever the incident touches,
+          so someone who cannot read a technical finding can still see what is at stake.
+        </p>
+        <ol>
+          <li>
+            <strong>Build the list.</strong> An admin can add a process by hand, answer three short
+            questions (one process per line), or upload a business document on the Sources tab and
+            choose the <strong>Business</strong> domain. A process the document names is read in
+            only if the document actually contains its name, and a dependency is linked only to a
+            system already on the map.
+          </li>
+          <li>
+            <strong>Link each process to the systems it relies on.</strong> Pick them from the
+            list on the process. A process with no links never appears in an incident.
+          </li>
+          <li>
+            <strong>Confirm what was guessed.</strong> Anything that came from a short question or
+            an incident is marked <em>inferred (working theory)</em> until an admin confirms it.
+          </li>
+        </ol>
+        <div className="callout">
+          <span className="callout-label">How it is labelled</span>
+          <ul style={{ margin: 0 }}>
+            <li>
+              <strong>Affected</strong>: a member of the room reported that this process is
+              failing. The report records who said so, and its author can withdraw it.
+            </li>
+            <li>
+              <strong>At risk (working theory)</strong>: the process depends on a system the
+              incident touches, and nothing says it is failing yet. It is always shown as a theory.
+            </li>
+            <li>
+              Only an <em>Affected</em> process whose record and links are all confirmed is named in
+              the paragraph a manager forwards. Everything else stays inside the room.
+            </li>
+          </ul>
+        </div>
+
         <h2 id="result">What it looks like</h2>
         <p>
           When Beacon looks up a mapped service in the organization's memory, each architecture

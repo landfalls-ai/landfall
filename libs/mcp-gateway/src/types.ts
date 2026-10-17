@@ -796,6 +796,47 @@ export interface BriefCoverage {
 }
 
 /** `get_manager_brief` result — the hero shape (data-model §7). */
+/**
+ * Business impact as the brief sees it (specs/20261017-business-process-impact).
+ * Structural on purpose, exactly like {@link ClaimLike}: `libs/architecture-map`
+ * owns the traversal and this library never imports it. Absent means "not
+ * computed" (flag off), and the brief is then byte-identical to before the feature.
+ */
+export interface BusinessImpactInput {
+  state: 'impacted' | 'none-mapped' | 'not-known';
+  entries: readonly {
+    title: string;
+    label: 'observed' | 'at-risk';
+    /** True only for an observed entry whose process, links and evidence are all established. */
+    established: boolean;
+    /** Process title first, the incident's technical element last. */
+    path: readonly string[];
+    evidence: readonly ({ kind: 'member-report'; by: string } | { kind: 'claim'; seq: number })[];
+    tier?: number | null;
+    rtoMinutes?: number | null;
+    owner?: string | null;
+  }[];
+  truncated: boolean;
+  omittedCount: number;
+}
+
+export interface BusinessImpactView {
+  state: BusinessImpactInput['state'];
+  entries: Array<{
+    title: string;
+    label: 'observed' | 'at-risk';
+    confidence: Confidence;
+    path: string[];
+    evidence?: string[];
+    tier?: number;
+    rtoMinutes?: number;
+    owner?: string;
+  }>;
+  truncated?: { omitted: number };
+  /** Fixed template. Says what is and is not known. */
+  note: string;
+}
+
 export interface ManagerBriefView {
   /** Feature 081 (FR-006): emitted FIRST, and only when the incident is no
    * longer ongoing — the manager's lead question ("how did it end?") answered
@@ -847,6 +888,8 @@ export interface ManagerBriefView {
    * resolution + live handoff warning, as a recorded fact (never model prose).
    * Absent when no PagerDuty schedule data exists for this incident (FR-010). */
   onCallSchedule?: Classified<BriefOnCallSchedule>;
+  /** Which business processes the incident touches. Absent when not computed. */
+  businessImpact?: BusinessImpactView;
 }
 
 /** `acknowledge_incident` result — the one write (FR-036/FR-037). */

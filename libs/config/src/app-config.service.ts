@@ -563,6 +563,13 @@ export class AppConfigService {
     };
   }
 
+  /** specs/20261017-business-process-impact. The module-level route registration reads
+   *  `process.env.BUSINESS_IMPACT_ENABLED` directly (module metadata is computed before DI exists);
+   *  this getter is for injectable services that run after the container is built. */
+  get businessImpactEnabled(): boolean {
+    return this.get('BUSINESS_IMPACT_ENABLED') === 'true';
+  }
+
   get voiceAudio(): {
     enabled: boolean;
     retentionDaysDefault: number;
