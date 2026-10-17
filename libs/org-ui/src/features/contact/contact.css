@@ -111,14 +111,15 @@
 
 /* Layer editor people: one grid so Up, Down, Remove and Show details line up
  * across rows; a revealed card sits below its row. */
-.oc-people--grid {
+.oc-people.oc-people--grid {
+  /* Doubled class: oncall.css's `.oc-people` flex column loads later and would otherwise win. */
   display: grid;
   grid-template-columns: minmax(160px, 1fr) repeat(4, auto);
   align-items: center;
   column-gap: 6px;
   row-gap: 4px;
 }
-.oc-people--grid > .oc-person {
+.oc-people.oc-people--grid > .oc-person {
   display: contents;
 }
 .oc-people--grid .ct-reveal-card,

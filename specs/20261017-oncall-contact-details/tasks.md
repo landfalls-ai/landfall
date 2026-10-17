@@ -51,6 +51,6 @@
 
 ## Ship
 
-- [ ] T016 `nx affected` lint, typecheck and test (with submodules), the integration spec run alone, and the core-api build lists `libphonenumber-js`.
-- [ ] T017 Screenshots: the invitation step, the Contact settings tab, the reminder banner, and the warnings in the layer editor. `verification.md`.
-- [ ] T018 PR, merge when green, confirm the deploy.
+- [x] T016 `nx affected` lint, typecheck and test (with submodules), the integration spec run alone, and the core-api build lists `libphonenumber-js`.
+- [x] T017 Screenshots: the invitation step, the Contact settings tab, the reminder banner, and the warnings in the layer editor. `verification.md`.
+- [x] T018 PR, merge when green, confirm the deploy.
