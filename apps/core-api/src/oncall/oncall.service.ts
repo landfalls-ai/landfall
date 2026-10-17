@@ -60,6 +60,7 @@ import {
   type ChatBridgeBinding,
 } from '../triggers/chat-bridge-binding.service';
 import { presenceFromTimeline } from './oncall-presence';
+import { NATIVE_ONCALL_PROVIDER_ID } from '../native-oncall/native-oncall-provider';
 
 /** Handoff-warning window when the org hasn't set one (spec.md Clarification —
  * no admin settings UI in this feature; `onCallHandoffWarningMinutes` was added
@@ -136,10 +137,32 @@ export class OnCallService {
    */
   async resolveOnCall(slug: string, incidentId: string, args: ResolveArgs): Promise<OnCallResolution> {
     const at = new Date().toISOString();
+    let resolution: Omit<OnCallResolution, 'lookupSeq'>;
+
+    // specs/20261017-130858-native-oncall (review #4): an org whose on-call
+    // source is Landfall resolves a bare request against its default policy,
+    // so step 1's people are the round. Only then; any other org keeps the
+    // honest lookup-failed below, byte for byte.
+    if (!args.escalationPolicyIds?.length && !args.serviceIds?.length) {
+      const native = await this.nativeDefaultQuery(slug);
+      if (native === 'not-configured') {
+        resolution = {
+          outcome: 'lookup-failed',
+          responders: [],
+          serviceRef: args.serviceRef ?? '',
+          query: '',
+          at,
+          detail: 'not-configured: on-call source is Landfall but no default escalation policy is set',
+        };
+        const lookupSeq = await this.appendResolvedEvent(slug, incidentId, resolution);
+        return { ...resolution, lookupSeq };
+      }
+      if (native) args = { ...args, escalationPolicyIds: native };
+    }
+
     const serviceRef = args.serviceRef ?? args.serviceIds?.[0] ?? args.escalationPolicyIds?.[0] ?? '';
     const hasQuery = Boolean(args.escalationPolicyIds?.length || args.serviceIds?.length);
 
-    let resolution: Omit<OnCallResolution, 'lookupSeq'>;
     if (!hasQuery) {
       resolution = { outcome: 'lookup-failed', responders: [], serviceRef, query: '', at, detail: 'no service→escalation-policy mapping for the affected service' };
     } else {
@@ -161,6 +184,23 @@ export class OnCallService {
     // roster projection + paging idempotency key are stable and auditable).
     const lookupSeq = await this.appendResolvedEvent(slug, incidentId, resolution);
     return { ...resolution, lookupSeq };
+  }
+
+  /**
+   * For an org on native on-call, its default policy ids (or 'not-configured'
+   * when it has none); `undefined` for every other org, including one whose
+   * provider cannot even be resolved, which then keeps today's behaviour.
+   */
+  private async nativeDefaultQuery(slug: string): Promise<string[] | 'not-configured' | undefined> {
+    let port: Awaited<ReturnType<IntegrationsService['onCallReadPort']>> | undefined;
+    try {
+      port = await this.integrations.onCallReadPort(slug);
+    } catch {
+      return undefined;
+    }
+    if (port?.providerId !== NATIVE_ONCALL_PROVIDER_ID) return undefined;
+    const ids = await port.defaultEscalationPolicyIds().catch(() => undefined);
+    return ids?.length ? ids : 'not-configured';
   }
 
   /** OCC append of `oncall.resolved`; lookupSeq is set to the landing seq. */
@@ -457,6 +497,53 @@ export class OnCallService {
       rawLevels.map(async (l) => ({ level: l.level, responders: await this.mapResponders(slug, l.responders, query) })),
     );
     return { policyRef: policyId, providerId: port.providerId, levels };
+  }
+
+  // ---- specs/20261017-130858-native-oncall (review #1, #12) ----
+
+  /**
+   * The org's default NATIVE escalation policy as an escalation chain's levels,
+   * or `undefined` when the org is not on native on-call or has no default.
+   * Only native: a PagerDuty org's sweep never calls through here, so its
+   * chains are unchanged (SC-004).
+   *
+   * Levels keep the provider's stable numbers, each step's wait, and skipped
+   * steps (review #3). Responders are widened WITHOUT a Slack lookup: the sweep
+   * builds this chain once per tenant per tick, before it knows whether
+   * anything will be paged, so the reachability lookup is left to
+   * `withReachability` for the one level actually paged (review #12's budget:
+   * database reads only per tick).
+   */
+  async resolveDefaultEscalationPolicy(
+    slug: string,
+    nowMs?: number,
+  ): Promise<{ policyRef: string; providerId: string; levels: EscalationLevel[]; stableLevels: true } | undefined> {
+    const port = await this.integrations.onCallReadPort(slug, nowMs);
+    if (port.providerId !== NATIVE_ONCALL_PROVIDER_ID) return undefined;
+    const ids = await port.defaultEscalationPolicyIds();
+    const policyId = ids?.[0];
+    if (!policyId) return undefined;
+    const [result] = await port.readEscalationPolicy({ policyIds: [policyId] });
+    if (!result || result.levels.length === 0) return undefined;
+    const query = `native:escalation_policies/${policyId}`;
+    const levels: EscalationLevel[] = result.levels.map((l) => ({
+      level: l.level,
+      responders: l.responders.map((r) => nativeResponder(r, query)),
+      ...(l.waitMinutes !== undefined ? { waitMinutes: l.waitMinutes } : {}),
+      ...(l.skipped ? { skipped: l.skipped } : {}),
+    }));
+    return { policyRef: policyId, providerId: port.providerId, levels, stableLevels: true };
+  }
+
+  /** Resolve Slack reachability for responders about to be paged, the same way
+   * every PagerDuty-sourced responder is (`mapResponders`). */
+  async withReachability(slug: string, responders: OnCallResponder[]): Promise<OnCallResponder[]> {
+    const mapped = await this.mapResponders(
+      slug,
+      responders.map((r) => ({ id: r.responderId, name: r.displayName, email: r.email, role: r.role, escalationPolicyRef: r.escalationPolicyRef })),
+      responders[0]?.provenance.query ?? '',
+    );
+    return mapped.map((m, i) => ({ ...m, provenance: responders[i].provenance }));
   }
 
   /** `Organization.onCallHandoffWarningMinutes ?? 30` (research.md R7) — never a
@@ -1067,6 +1154,21 @@ export class OnCallService {
     }
     throw new ConflictException('could not append oncall event after retries');
   }
+}
+
+/** A native responder before any Slack lookup: honest `unmatched`, email kept,
+ * the same widening a fallback-list entry gets. */
+function nativeResponder(r: { id: string; name: string; email?: string; role: OnCallResponder['role']; escalationPolicyRef: string }, query: string): OnCallResponder {
+  return {
+    responderId: r.id,
+    displayName: r.name,
+    email: r.email,
+    slackHandle: undefined,
+    slackReachable: 'unmatched',
+    role: r.role,
+    escalationPolicyRef: r.escalationPolicyRef,
+    provenance: { lookupSeq: -1, query },
+  };
 }
 
 /** Whether two schedule resolutions say the same thing: outcome, schedule,

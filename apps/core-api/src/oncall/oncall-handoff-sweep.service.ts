@@ -19,7 +19,7 @@ import { AppConfigService } from '@landfall/config';
 import { Injectable, Logger } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
 import { ONCALL_EVENT_TYPES, handoffIdempotencyKey } from '@landfall/oncall';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { OnCallService } from './oncall.service';
@@ -66,10 +66,20 @@ export class OnCallHandoffSweepService implements ScheduledJob {
     // so an operator can fire it through the registry or a test can call it.
     let orgs: Array<{ id: string; slug: string }>;
     try {
-      // Org-first discovery, same reasoning as `provisional-sweep.service.ts`:
-      // `timeline_events` is tenant-scoped and RLS-protected, so there is no
-      // correct way to scan it across tenants from application code.
-      orgs = await this.prisma.organization.findMany({ select: { id: true, slug: true } });
+      // Tenant discovery through the SECURITY DEFINER enumerator (migration
+      // 0078, specs/20261017-130858-native-oncall review #15). This used to be
+      // a bare `organization.findMany()`, which under the app role with FORCE
+      // RLS and no tenant set returns no rows, so the sweep found nobody. The
+      // function names only tenants with an open incident that has a recorded
+      // schedule resolution; each read after it re-enters RLS per tenant.
+      const tenantIds = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
+        SELECT * FROM landfall_list_oncall_handoff_tenant_ids()
+      `;
+      orgs = [];
+      for (const { tenant_id: id } of tenantIds) {
+        const org = await orgByTenantId(this.prisma, id, { slug: true });
+        if (org?.slug) orgs.push({ id, slug: org.slug });
+      }
     } catch (err) {
       this.logger.warn(`oncall handoff sweep discovery failed: ${(err as Error).message}`);
       return;

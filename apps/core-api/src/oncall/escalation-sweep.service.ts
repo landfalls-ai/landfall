@@ -23,14 +23,18 @@ import {
   chainIdentity,
   escalationExhaustedEvent,
   escalationRefusedEvent,
+  escalationSkippedEvent,
   isOutstandingPastTimeout,
   resolveNextEscalation,
+  type EscalationChain,
   type EscalationConfig,
+  type EscalationStep,
   type FallbackResponder,
   type OnCallEvent,
   type OnCallResponder,
   type StandingApprovalStatus,
 } from '@landfall/oncall';
+import { nativeOrgSettings } from '../native-oncall/native-oncall-data';
 import { IncidentsService } from '../incidents/incidents.service';
 import { OnCallService } from './oncall.service';
 import { EscalationConfigService } from './escalation-config.service';
@@ -135,8 +139,29 @@ export class EscalationSweepService implements ScheduledJob {
     const config = await this.config.getByTenantId(tenantId);
     const approvalStatus = await this.approvals.getStatusByTenantId(tenantId);
 
+    // specs/20261017-130858-native-oncall (review #1, #12): an org on native
+    // on-call escalates along its default policy. Its chain is built ONCE per
+    // tenant per tick, at one instant, from database reads only. Every other
+    // org skips this entirely and is swept exactly as before.
+    let native: NativeSweepContext | undefined;
+    if ((await nativeOrgSettings(this.prisma, tenantId)).source === 'landfall') {
+      const nowMs = Date.now();
+      const policy = await this.oncall.resolveDefaultEscalationPolicy(slug, nowMs);
+      native = {
+        nowMs,
+        chain: buildEscalationChain({
+          ...(policy ? { policyRef: policy.policyRef, providerId: policy.providerId, policyLevels: policy.levels, stableLevels: true } : {}),
+          orgFallback: config.fallbackResponders.map(widenFallbackResponder),
+        }),
+      };
+    }
+
     for (const { id: incidentId, category, categoryConfirmed } of incidentRows) {
       try {
+        if (native) {
+          await this.sweepNativeIncident(slug, incidentId, category, categoryConfirmed, config, approvalStatus, native);
+          continue;
+        }
         await this.sweepIncident(slug, incidentId, category, categoryConfirmed, config, approvalStatus);
       } catch (e) {
         this.logger.error(`escalation sweep failed for incident ${incidentId} (tenant ${tenantId}): ${(e as Error).message}`);
@@ -299,6 +324,193 @@ export class EscalationSweepService implements ScheduledJob {
     }
   }
 
+  /**
+   * The native-on-call sweep of one incident (specs/20261017-130858-native-oncall,
+   * FR-013a, review #1, #2, #3). Same shape as `sweepIncident`, with four
+   * differences, each only here:
+   *
+   *   1. The chain is the default native policy (built once per tick by
+   *      `sweepTenant`); a confirmed category's policy still wins, and the org
+   *      fallback list applies only when the policy has nobody to page at all.
+   *   2. Level 1 IS the round's initial page when the round was resolved from
+   *      this policy and was sent, so the timer never pages those people again
+   *      (review #2). Its wait is step 1's own wait.
+   *   3. Each level waits its own `waitMinutes`, not the org timeout.
+   *   4. A step with nobody on call is recorded as `oncall.escalation.skipped`
+   *      and the chain moves past it in the same tick (review #3).
+   *
+   * And an acknowledgement or a join by anyone on the round stops it.
+   */
+  private async sweepNativeIncident(
+    slug: string,
+    incidentId: string,
+    category: string | null,
+    categoryConfirmed: boolean,
+    config: EscalationConfig,
+    approvalStatus: StandingApprovalStatus,
+    native: NativeSweepContext,
+  ): Promise<void> {
+    if (!(await this.oncall.isOpen(slug, incidentId))) return;
+
+    const { resolution, joinStates, sentAtByResponder } = await this.oncall.assembleJoinState(slug, incidentId);
+    if (resolution.outcome !== 'resolved' || resolution.responders.length === 0) return;
+    // Someone on the round answered: the page is answered (US3 scenario 6).
+    if (joinStates.some((js) => js.join !== 'not-joined')) return;
+
+    const timeline = await this.oncall.timeline(slug, incidentId);
+    let events = timeline as OnCallEvent[];
+    const seq = resolution.lookupSeq;
+    const now = new Date(native.nowMs);
+
+    const base = native.chain;
+    const basePre = this.initialRoundLevels(base, resolution.responders, sentAtByResponder);
+    const baseId = chainIdentity(base);
+    const waitOf = (chain: EscalationChain, level: number) =>
+      chain.levels.find((l) => l.level === level)?.waitMinutes ?? config.timeoutMinutes;
+
+    // The outstanding gate, on the level currently being waited on.
+    const attempted = [...new Set([...attemptedEscalationLevels(events, seq, baseId), ...basePre])];
+    const rosterOutstanding = (waitMinutes: number) =>
+      joinStates.some((js) => {
+        const sentAt = sentAtByResponder.get(js.responderId);
+        return sentAt ? isOutstandingPastTimeout(js.join, sentAt, waitMinutes, now) : false;
+      });
+    let outstanding: boolean;
+    if (attempted.length === 0) {
+      outstanding = rosterOutstanding(base.stableLevels ? waitOf(base, 1) : config.timeoutMinutes);
+    } else {
+      const currentLevel = Math.max(...attempted);
+      const last = [...events].reverse().find((e) => {
+        if (e.type !== ONCALL_EVENT_TYPES.escalationPaged && e.type !== ONCALL_EVENT_TYPES.escalationSkipped) return false;
+        const p = e.payload ?? {};
+        const id = chainIdentity({
+          source: p.chainSource as EscalationChain['source'] | undefined,
+          providerId: p.providerId as string | undefined,
+          policyRef: p.policyRef as string | undefined,
+        });
+        return Number(p.resolutionSeq) === seq && Number(p.level) === currentLevel && id === baseId;
+      });
+      if (!last) outstanding = basePre.includes(currentLevel) ? rosterOutstanding(waitOf(base, currentLevel)) : false;
+      else if (last.type === ONCALL_EVENT_TYPES.escalationSkipped) outstanding = true;
+      else {
+        const pagedAt = String(last.payload?.at ?? '');
+        outstanding = pagedAt ? isOutstandingPastTimeout('not-joined', pagedAt, waitOf(base, currentLevel), now) : false;
+      }
+    }
+    if (!outstanding) return;
+
+    // Category routing keeps its precedence (FR-013a), resolved only past the gate.
+    let categoryPolicy: Awaited<ReturnType<OnCallService['resolveCategoryEscalationPolicy']>>;
+    if (categoryConfirmed && category) {
+      categoryPolicy = await this.oncall.resolveCategoryEscalationPolicy(slug, category).catch(() => undefined);
+    }
+    const routed = categoryPolicy
+      ? buildEscalationChain({
+          policyLevels: categoryPolicy.levels,
+          policyRef: categoryPolicy.policyRef,
+          providerId: categoryPolicy.providerId,
+          orgFallback: config.fallbackResponders.map(widenFallbackResponder),
+        })
+      : base;
+    const routedId = chainIdentity(routed);
+    const pre = routed === base ? basePre : [];
+
+    // Bounded: at most one skip per level, then a page, exhaustion or a refusal.
+    for (let guard = 0; guard <= routed.levels.length; guard++) {
+      const step = resolveNextEscalation(routed, events, seq, routedId, pre);
+      const at = new Date().toISOString();
+      if (step.outcome === 'no-chain') return;
+      if (step.outcome === 'chain-exhausted') {
+        await this.recordExhaustedOnce(slug, incidentId, seq, step, events, at);
+        return;
+      }
+      if (step.skipped) {
+        const ev = escalationSkippedEvent(
+          seq,
+          step.level!,
+          step.chainSource,
+          step.policyRef,
+          routedId,
+          step.skipped.scheduleIds,
+          at,
+          step.providerId,
+          step.skipped.scheduleNames,
+        );
+        const already = events.some(
+          (e) =>
+            e.type === ONCALL_EVENT_TYPES.escalationSkipped &&
+            Number(e.payload?.resolutionSeq) === seq &&
+            Number(e.payload?.level) === step.level &&
+            e.payload?.chainId === routedId,
+        );
+        if (!already) await this.appendSystem(slug, incidentId, ev.type, ev.payload);
+        events = [...events, { type: ev.type, payload: ev.payload }];
+        continue;
+      }
+      if (!approvalStatus.valid) {
+        await this.recordRefusalOnce(slug, incidentId, seq, approvalStatus.reason, events, at);
+        return;
+      }
+      const responders = routed.stableLevels ? await this.oncall.withReachability(slug, step.responders) : step.responders;
+      for (const responder of responders) {
+        await this.oncall.sendEscalationPage(slug, incidentId, {
+          responder,
+          level: step.level!,
+          resolutionSeq: seq,
+          chainSource: step.chainSource,
+          policyRef: step.policyRef,
+          providerId: step.providerId,
+          approvedByUserId: approvalStatus.approvedByUserId,
+          standingApprovalVersion: approvalStatus.version,
+        });
+      }
+      return;
+    }
+  }
+
+  /** Review #2: a native chain's level 1 was already paged by the round itself
+   * when the round was resolved from this policy and its pages were sent. */
+  private initialRoundLevels(chain: EscalationChain, roster: OnCallResponder[], sentAtByResponder: Map<string, string>): number[] {
+    if (!chain.stableLevels) return [];
+    const fromPolicy = roster.some((r) => r.escalationPolicyRef === chain.policyRef);
+    const sent = roster.some((r) => sentAtByResponder.has(r.responderId));
+    return fromPolicy && sent ? [1] : [];
+  }
+
+  private async recordExhaustedOnce(
+    slug: string,
+    incidentId: string,
+    seq: number,
+    step: EscalationStep,
+    events: OnCallEvent[],
+    at: string,
+  ): Promise<void> {
+    const already = events.some((e) => {
+      if (e.type !== ONCALL_EVENT_TYPES.escalationExhausted) return false;
+      const p = e.payload ?? {};
+      return Number(p.resolutionSeq) === seq && p.chainSource === step.chainSource && (p.policyRef || undefined) === (step.policyRef || undefined);
+    });
+    if (already) return;
+    const ev = escalationExhaustedEvent(seq, step.attemptedLevels, step.chainSource, step.policyRef || undefined, at, step.providerId);
+    await this.appendSystem(slug, incidentId, ev.type, ev.payload);
+  }
+
+  private async recordRefusalOnce(
+    slug: string,
+    incidentId: string,
+    seq: number,
+    reason: Extract<StandingApprovalStatus, { valid: false }>['reason'],
+    events: OnCallEvent[],
+    at: string,
+  ): Promise<void> {
+    const already = events.some(
+      (e) => e.type === ONCALL_EVENT_TYPES.escalationRefused && Number(e.payload?.resolutionSeq) === seq && e.payload?.reason === reason,
+    );
+    if (already) return;
+    const ev = escalationRefusedEvent(seq, reason, at);
+    await this.appendSystem(slug, incidentId, ev.type, ev.payload);
+  }
+
   private async appendSystem(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
@@ -313,6 +525,14 @@ export class EscalationSweepService implements ScheduledJob {
     }
     throw new ConflictException('could not append escalation event after retries');
   }
+}
+
+/** What `sweepTenant` builds once per tick for a native org (review #12). */
+interface NativeSweepContext {
+  nowMs: number;
+  /** The default native policy as a chain, or the org fallback when it has
+   * nobody to page (or `none`). */
+  chain: EscalationChain;
 }
 
 /**

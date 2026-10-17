@@ -340,3 +340,53 @@ describe('OnCallService.getScheduleResolution', () => {
     expect(handoffWarning).toBeNull(); // no resolution either way — asserts no throw on a null org value
   });
 });
+
+// specs/20261017-130858-native-oncall (review #1, #4): native only, PagerDuty unchanged.
+describe('OnCallService native on-call', () => {
+  const NATIVE_LEVELS = [
+    { level: 1, responders: [{ id: 'u1', name: 'Alice', email: 'a@x.example', role: 'other' as const, escalationPolicyRef: 'POL' }], scheduleIds: ['S1'], waitMinutes: 5 },
+    { level: 2, responders: [], waitMinutes: 10, skipped: { reason: 'nobody-on-call' as const, scheduleIds: ['S2'], scheduleNames: ['Secondary'] } },
+  ];
+
+  it('resolveOnCall with no body falls back to the default native policy: step 1 is the round', async () => {
+    const fake = fakeIncidents();
+    const readOnCall = jest.fn().mockResolvedValue({ outcome: 'resolved', responders: [{ id: 'u1', name: 'Alice', email: 'a@x.example', role: 'primary', escalationPolicyRef: 'POL' }] });
+    const svc = makeService(fake, { providerId: 'native', readOnCall, defaultEscalationPolicyIds: jest.fn().mockResolvedValue(['POL']) });
+    const res = await svc.resolveOnCall(SLUG, INCIDENT, {});
+    expect(readOnCall).toHaveBeenCalledWith({ escalationPolicyIds: ['POL'], serviceIds: undefined });
+    expect(res).toMatchObject({ outcome: 'resolved', serviceRef: 'POL', responders: [{ responderId: 'u1', escalationPolicyRef: 'POL' }] });
+  });
+
+  it('a native org with no default policy records an honest not-configured lookup-failed', async () => {
+    const fake = fakeIncidents();
+    const svc = makeService(fake, { providerId: 'native', defaultEscalationPolicyIds: jest.fn().mockResolvedValue(undefined) });
+    const res = await svc.resolveOnCall(SLUG, INCIDENT, {});
+    expect(res).toMatchObject({ outcome: 'lookup-failed', responders: [] });
+    expect(res.detail).toMatch(/not-configured/);
+  });
+
+  it('a PagerDuty org with no body keeps its exact lookup-failed (SC-004)', async () => {
+    const fake = fakeIncidents();
+    const readOnCall = jest.fn();
+    const svc = makeService(fake, { readOnCall, defaultEscalationPolicyIds: jest.fn().mockResolvedValue(['PD1']) });
+    const res = await svc.resolveOnCall(SLUG, INCIDENT, {});
+    expect(readOnCall).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ outcome: 'lookup-failed', query: '', serviceRef: '', detail: 'no service→escalation-policy mapping for the affected service' });
+  });
+
+  it('resolveDefaultEscalationPolicy is undefined for a PagerDuty org and stable levels for a native one', async () => {
+    const pd = makeService(fakeIncidents(), { defaultEscalationPolicyIds: jest.fn().mockResolvedValue(['PD1']) });
+    await expect(pd.resolveDefaultEscalationPolicy(SLUG)).resolves.toBeUndefined();
+
+    const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POL', levels: NATIVE_LEVELS, stableLevels: true }]);
+    const native = makeService(fakeIncidents(), { providerId: 'native', readEscalationPolicy, defaultEscalationPolicyIds: jest.fn().mockResolvedValue(['POL']) });
+    const res = await native.resolveDefaultEscalationPolicy(SLUG, 123);
+    expect(res).toMatchObject({ policyRef: 'POL', providerId: 'native', stableLevels: true });
+    expect(res!.levels.map((l) => [l.level, l.waitMinutes, l.responders.map((r) => r.responderId), Boolean(l.skipped)])).toEqual([
+      [1, 5, ['u1'], false],
+      [2, 10, [], true],
+    ]);
+    // Widened without a Slack lookup: reachability is resolved only for the level paged.
+    expect(res!.levels[0].responders[0]).toMatchObject({ slackReachable: 'unmatched', email: 'a@x.example' });
+  });
+});
