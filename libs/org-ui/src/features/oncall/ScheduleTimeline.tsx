@@ -195,7 +195,7 @@ export function ScheduleTimeline(props: ScheduleTimelineProps): React.ReactEleme
                       data-testid="oc-bar"
                       onClick={() => setSelected(selected === id ? null : id)}
                     >
-                      <span className="oc-bar-text">{barLabel(gap ? 'Nobody' : seg.displayName, g.widthPct)}</span>
+                      <span className="oc-bar-text">{barLabel(gap ? 'Nobody' : seg.displayName, g.widthPct, gap)}</span>
                     </button>
                   );
                 })}

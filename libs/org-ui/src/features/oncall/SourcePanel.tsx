@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { Button } from '@landfall/warroom-ui';
 import type { AutoPageApprovalView, OnCallSourceKind, OnCallSourceView, PolicyView, StandingApprovalView } from '../../api/nativeOnCall';
-import { REAPPROVAL_NOTE, approvalSentence, sourceSentence } from './model';
+import { REAPPROVAL_NOTE, approvalSentence, providerDisplayName, sourceSentence } from './model';
 import { AUTOPAGE_COPY, approvalLine } from './routingModel';
 
 export const INCOMPLETE_WARNING =
@@ -38,7 +38,7 @@ export function SourcePanel({ source, policies, approval, onSave, onGrant, onRev
         <label className="oc-field">
           <span className="oc-label">Source</span>
           <select className="oc-input" value={choice} onChange={(e) => setChoice(e.target.value as OnCallSourceKind)}>
-            <option value="derived">{source.derivedProvider ? `Connected provider (${source.derivedProvider})` : 'Connected provider'}</option>
+            <option value="derived">{source.derivedProvider ? `Connected provider (${providerDisplayName(source.derivedProvider)})` : 'Connected provider'}</option>
             <option value="landfall">Landfall schedules</option>
           </select>
         </label>

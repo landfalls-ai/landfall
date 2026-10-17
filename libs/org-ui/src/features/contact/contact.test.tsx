@@ -34,6 +34,7 @@ import {
   toInput,
 } from './model';
 import {
+  contactReminderAllowedOnRoute,
   dismissContactReminder,
   isContactReminderDismissed,
   resetContactReminderDismissals,
@@ -288,5 +289,55 @@ describe('layout hooks', () => {
     const form = renderToStaticMarkup(<ContactForm draft={draftFrom(null, 'UTC')} zones={ZONES} onChange={noop} />);
     expect(form).toContain('ds-btn--outline');
     expect(form).not.toMatch(/ct-order-item[^]*ds-btn--ghost/);
+  });
+});
+
+describe('reminder dismissal storage and route gating', () => {
+  const fake = (): { store: Map<string, string> } & Parameters<typeof dismissContactReminder>[1] => {
+    const store = new Map<string, string>();
+    return {
+      store,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+  };
+  afterEach(() => resetContactReminderDismissals(null));
+
+  it('persists the dismissal in storage per organization', () => {
+    const st = fake();
+    dismissContactReminder('acme', st);
+    expect(st.store.size).toBe(1);
+    // a reload empties memory but not the session storage
+    resetContactReminderDismissals(null);
+    expect(isContactReminderDismissed('acme', st)).toBe(true);
+    expect(isContactReminderDismissed('other', st)).toBe(false);
+  });
+
+  it('a new session (empty storage) shows the reminder again', () => {
+    expect(isContactReminderDismissed('acme', fake())).toBe(false);
+  });
+
+  it('falls back to memory when storage throws', () => {
+    const bad = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+      removeItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(isContactReminderDismissed('acme', bad)).toBe(false);
+    dismissContactReminder('acme', bad);
+    expect(isContactReminderDismissed('acme', bad)).toBe(true);
+    resetContactReminderDismissals(bad);
+  });
+
+  it('never shows over a live room', () => {
+    for (const k of ['warroom', 'context', 'postmortem', 'comms', 'status', 'incident']) expect(contactReminderAllowedOnRoute(k)).toBe(false);
+    for (const k of ['org', 'integrations', 'security', 'me', 'home']) expect(contactReminderAllowedOnRoute(k)).toBe(true);
   });
 });

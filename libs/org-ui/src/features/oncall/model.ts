@@ -164,7 +164,20 @@ export function approvalSentence(a: StandingApprovalView): string {
 export const REAPPROVAL_NOTE =
   'Editing the default escalation policy, or switching where on-call comes from, ends the current approval. Automatic escalation stays paused until an admin approves the new setup.';
 
+/** Raw provider id to the name a person knows. */
+export function providerDisplayName(id: string): string {
+  const key = id.trim().toLowerCase();
+  if (key === 'pagerduty') return 'PagerDuty';
+  if (key === 'opsgenie') return 'Opsgenie';
+  if (key === 'memory') return 'In-memory (test)';
+  return key
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
 export function sourceSentence(s: OnCallSourceView): string {
   if (s.source === 'landfall') return 'On-call comes from the schedules and policies you build here.';
-  return s.derivedProvider ? `On-call comes from ${s.derivedProvider}.` : 'On-call comes from the connected on-call provider, when there is one.';
+  return s.derivedProvider ? `On-call comes from ${providerDisplayName(s.derivedProvider)}.` : 'On-call comes from the connected on-call provider, when there is one.';
 }
