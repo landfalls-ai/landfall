@@ -11,6 +11,7 @@ import { listIncidents, listImprovements, type Incident } from '../../api';
 import { handleLinkClick, href } from '../../host';
 import { useGrandbo } from '../grandbo/useGrandbo';
 import { IMPROVEMENT_KIND_LABEL, MATURITY_LABEL, MATURITY_ORDER, PRIORITY_LABEL } from '../grandbo/belief';
+import { ORG_READ_STALE_MS, OPEN_INCIDENTS_STALE_MS } from '../../lib/staleness';
 import { SkeletonLines } from './apiErrors';
 import { ageLabel, leadingImprovements, openIncidents, recentlySettled, summarizeBrain } from './overviewModel';
 
@@ -62,6 +63,7 @@ function IncidentPanels({ slug }: { slug: string }): React.ReactElement {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['overview-incidents', slug],
     queryFn: () => listIncidents(slug, { limit: 50 }),
+    staleTime: OPEN_INCIDENTS_STALE_MS,
     retry: false,
   });
   const items = data?.items ?? [];
@@ -96,6 +98,7 @@ function ImprovementsPanel({ slug }: { slug: string }): React.ReactElement {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['overview-improvements', slug],
     queryFn: () => listImprovements(slug, 'open'),
+    staleTime: ORG_READ_STALE_MS,
     retry: false,
   });
   const lead = leadingImprovements(data ?? [], 4);

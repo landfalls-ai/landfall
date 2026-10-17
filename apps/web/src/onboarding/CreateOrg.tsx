@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { createOrganization, type Organization } from '../api';
+import { queryClient } from '../app/queryClient';
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
@@ -53,6 +54,8 @@ export function CreateOrg({ onCreated }: CreateOrgProps): React.ReactElement {
       const created = await createOrganization(name.trim(), slug);
       // `org.created` is emitted by the server (feature 102), so an
       // organization created through any other route is counted too.
+      // A new membership: the cached organization list is no longer true.
+      void queryClient.invalidateQueries({ queryKey: ['my-organizations'] });
       onCreated(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create organization');

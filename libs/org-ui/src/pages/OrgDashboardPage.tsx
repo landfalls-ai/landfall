@@ -82,6 +82,7 @@ import { MaintenanceWindowsConfig } from '../admin/MaintenanceWindowsConfig';
 import { BeaconSettings } from '../admin/BeaconSettings';
 import { WorkflowSettings } from '../features/workflows/WorkflowSettings';
 import { handleLinkClick, navigate } from '../host';
+import { ORG_READ_STALE_MS } from '../lib/staleness';
 import { PageHeader } from '../features/shared/PageHeader';
 import '../features/org/org.css';
 
@@ -491,6 +492,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
   const metricsQuery = useQuery({
     queryKey: ['org-metrics', slug],
     queryFn: () => getOrgMetrics(slug),
+    staleTime: ORG_READ_STALE_MS,
   });
   // Keyset-paginated (scale hardening, #122): the listing no longer returns the
   // whole tenant in one response, so reaching every page is part of the feature

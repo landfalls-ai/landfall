@@ -9,6 +9,7 @@
 import React, { useRef } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Badge } from '@landfall/warroom-ui';
+import { ORG_READ_STALE_MS } from '../../lib/staleness';
 import { getBurnRate, listSloDefinitions, type BurnRateResult, type SloDefinition } from '../../api';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -81,6 +82,7 @@ export function SloPanel({ slug }: { slug: string }): React.ReactElement | null 
   const defsQuery = useQuery({
     queryKey: ['slo-definitions', slug],
     queryFn: () => listSloDefinitions(slug),
+    staleTime: ORG_READ_STALE_MS,
   });
   const defs = defsQuery.data ?? [];
 

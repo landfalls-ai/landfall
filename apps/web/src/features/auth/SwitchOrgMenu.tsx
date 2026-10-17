@@ -44,6 +44,7 @@ export function SwitchOrgMenu({ currentSlug }: SwitchOrgMenuProps): React.ReactE
     queryKey: ['my-organizations'],
     queryFn: getMyOrganizations,
     enabled: open,
+    staleTime: 60_000,
   });
 
   async function choose(slug: string): Promise<void> {
