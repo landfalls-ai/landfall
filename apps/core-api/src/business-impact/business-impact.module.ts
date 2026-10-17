@@ -10,6 +10,7 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { BusinessCatalogController, BusinessImpactController } from './business-impact.controller';
 import { BusinessImpactService } from './business-impact.service';
 import { ProcessSloBindingsRepository } from './process-slo-bindings.repository';
+import { ProcessSubscriptionsRepository } from './process-subscriptions.repository';
 import { isBusinessImpactEnabled } from './business-impact-flag';
 
 const controllers: Type<unknown>[] = isBusinessImpactEnabled() ? [BusinessCatalogController, BusinessImpactController] : [];
@@ -17,7 +18,7 @@ const controllers: Type<unknown>[] = isBusinessImpactEnabled() ? [BusinessCatalo
 @Module({
   imports: [IncidentsModule, ArchitectureMapModule],
   controllers,
-  providers: [BusinessImpactService, ProcessSloBindingsRepository, SessionAuthGuard],
+  providers: [BusinessImpactService, ProcessSloBindingsRepository, ProcessSubscriptionsRepository, SessionAuthGuard],
   exports: [BusinessImpactService],
 })
 export class BusinessImpactModule {}

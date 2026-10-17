@@ -485,6 +485,89 @@ describe('Business-process impact (flag on)', () => {
     expect(JSON.stringify(view)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   });
 
+  it('v2 slice 6: an administrator subscribes a channel; each confirmed state change sends ONE update under the named rule', async () => {
+    await request(server).post(`${map()}/processes/${checkoutId}/subscriptions`).set(bearer(memberToken)).send({ channel: '#exec-updates' }).expect(403);
+    await request(server).post(`${map()}/processes/${checkoutId}/subscriptions`).set(bearer(adminToken)).send({ channel: 'pagerduty:note:PD1' }).expect(400);
+    await request(server).post(`${map()}/processes/${checkoutId}/subscriptions`).set(bearer(adminToken)).send({ channel: 'has space' }).expect(400);
+    expect((await request(server).post(`${map()}/processes/${checkoutId}/subscriptions`).set(bearer(adminToken)).send({ channel: '#exec-updates' }).expect(200)).body).toEqual({ added: true });
+    expect((await request(server).post(`${map()}/processes/${checkoutId}/subscriptions`).set(bearer(adminToken)).send({ channel: '#exec-updates' }).expect(200)).body).toEqual({ added: false });
+    const listed = await request(server).get(`${map()}/processes`).set(bearer(memberToken)).expect(200);
+    expect((listed.body as Array<{ id: string; subscriptions: string[] }>).find((p) => p.id === checkoutId)!.subscriptions).toEqual(['#exec-updates']);
+
+    const inc = (await request(server).post(`/o/${slug}/incidents`).set(bearer(adminToken)).send({ title: 'Checkout errors' }).expect(201)).body.id as string;
+    const b = `/o/${slug}/incidents/${inc}`;
+    const next = async (): Promise<number> => {
+      const tl = (await request(server).get(`${b}/events`).set(bearer(adminToken)).expect(200)).body as Array<{ seq: number }>;
+      return tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+    };
+    const raw = async (type: string, payload: Record<string, unknown>) => request(server).post(`${b}/events`).set(bearer(adminToken)).send({ type, expectedSeq: await next(), payload }).expect(201);
+    await raw('agent.widget.requested', { widgetId: 'w6', title: 'orders-db', widgetType: 'chart', resource: 'rds/orders-db' });
+    await raw('agent.widget.validated', { widgetId: 'w6', type: 'chart', entity: { kind: 'rds', id: 'orders-db', label: 'orders-db' } });
+
+    type Ev = { type: string; actorType: string; payload: Record<string, unknown> };
+    const comms = async () => ((await request(server).get(`${b}/events`).set(bearer(adminToken)).expect(200)).body as Ev[]).filter((e) => e.type.startsWith('comms.message.'));
+
+    // At risk only: nothing is announced.
+    expect(await comms()).toEqual([]);
+
+    await request(server).post(`${b}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial' }).expect(204);
+    let c = await comms();
+    const drafted = c.filter((e) => e.type === 'comms.message.drafted');
+    expect(drafted).toHaveLength(1);
+    expect(drafted[0].payload).toMatchObject({ channel: '#exec-updates', kind: 'business-impact-update' });
+    expect(String(drafted[0].payload.body)).toMatch(/^.+ \d+: Checkout is partly down since \d\d:\d\d UTC\./); // the human id, never a uuid
+    // The words name the incident by its human id; only the plain room link (as the catch-up brief sends) carries the id.
+    expect(String(drafted[0].payload.body).split('Follow the incident:')[0]).not.toContain(inc);
+    const approved = c.filter((e) => e.type === 'comms.message.approved');
+    expect(approved).toEqual([expect.objectContaining({ actorType: 'system', payload: expect.objectContaining({ rule: 'business-impact-update' }) })]);
+    expect(c.filter((e) => e.type === 'comms.message.sent')).toHaveLength(1);
+
+    // The same state again sends nothing new; a different level and then working again each send one more.
+    await request(server).post(`${b}/process-impact`).set(bearer(adminToken)).send({ processId: checkoutId, level: 'partial' }).expect(204);
+    expect((await comms()).filter((e) => e.type === 'comms.message.drafted')).toHaveLength(1);
+    await request(server).post(`${b}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'full' }).expect(204);
+    await request(server).post(`${b}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'restored' }).expect(204);
+    await request(server).post(`${b}/process-impact`).set(bearer(adminToken)).send({ processId: checkoutId, level: 'restored' }).expect(204);
+    c = await comms();
+    const bodies = c.filter((e) => e.type === 'comms.message.drafted').map((e) => String(e.payload.body));
+    expect(bodies).toHaveLength(3);
+    expect(bodies[1]).toContain('Checkout is down');
+    expect(bodies[2]).toContain('Checkout is working again');
+    expect(c.filter((e) => e.type === 'comms.message.sent')).toHaveLength(3);
+    // Order tracking was only at risk the whole time and has no subscription: never announced.
+    expect(bodies.some((x) => x.includes('Order tracking'))).toBe(false);
+
+    await request(server).delete(`${map()}/processes/${checkoutId}/subscriptions/${encodeURIComponent('#exec-updates')}`).set(bearer(adminToken)).expect(204);
+    await request(server).delete(`${map()}/processes/${checkoutId}/subscriptions/${encodeURIComponent('#exec-updates')}`).set(bearer(adminToken)).expect(404);
+  });
+
+  it('v2 slice 6: migration 0082 applies as committed; subscriptions are isolated per tenant under landfall_app', async () => {
+    const prisma = stack.app.get(PrismaService);
+    const mine = (await resolveTenantIdBySlug(prisma, slug))!;
+    const theirs = (await resolveTenantIdBySlug(prisma, otherSlug))!;
+    const theirProcessId = ((await request(server).get(`${map(otherSlug)}/processes`).set(bearer(otherToken)).expect(200)).body as Array<{ id: string }>)[0].id;
+    const sql = readFileSync(join(__dirname, '../../../../libs/persistence/prisma/migrations/0082_business_process_subscriptions/migration.sql'), 'utf8');
+    const statements = sql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n').split(/;\s*\n/).map((x) => x.trim()).filter(Boolean);
+    await prisma.$executeRawUnsafe(`DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'landfall_app') THEN CREATE ROLE landfall_app NOLOGIN; END IF; END $$`);
+    await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS business_process_subscriptions CASCADE');
+    for (const st of statements) await prisma.$executeRawUnsafe(st);
+    await prisma.$executeRawUnsafe(`INSERT INTO business_process_subscriptions (id, tenant_id, element_id, channel) VALUES (gen_random_uuid(), '${mine}', '${checkoutId}', '#mine')`);
+    await prisma.$executeRawUnsafe(`INSERT INTO business_process_subscriptions (id, tenant_id, element_id, channel) VALUES (gen_random_uuid(), '${theirs}', '${theirProcessId}', '#theirs')`);
+    await expect(prisma.$executeRawUnsafe(`INSERT INTO business_process_subscriptions (id, tenant_id, element_id, channel) VALUES (gen_random_uuid(), '${mine}', '${checkoutId}', '#mine')`)).rejects.toThrow(); // unique
+    await expect(prisma.$executeRawUnsafe(`INSERT INTO business_process_subscriptions (id, tenant_id, element_id, channel) VALUES (gen_random_uuid(), '${mine}', '${checkoutId}', '')`)).rejects.toThrow(); // length check
+    const asApp = async <T>(tenant: string | null, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+      prisma.$transaction(async (tx) => {
+        if (tenant) await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenant}, true)`;
+        await tx.$executeRawUnsafe('SET LOCAL ROLE landfall_app');
+        return fn(tx);
+      });
+    const ch = (rows: Array<{ channel: string }>) => rows.map((r) => r.channel);
+    expect(ch(await asApp(mine, (tx) => tx.$queryRawUnsafe('SELECT channel FROM business_process_subscriptions')))).toEqual(['#mine']);
+    expect(ch(await asApp(theirs, (tx) => tx.$queryRawUnsafe('SELECT channel FROM business_process_subscriptions')))).toEqual(['#theirs']);
+    expect(await asApp(null, (tx) => tx.$queryRawUnsafe<Array<{ channel: string }>>('SELECT channel FROM business_process_subscriptions')).catch(() => [])).toEqual([]);
+    await expect(asApp(mine, (tx) => tx.$executeRawUnsafe(`INSERT INTO business_process_subscriptions (id, tenant_id, element_id, channel) VALUES (gen_random_uuid(), '${theirs}', '${theirProcessId}', '#x')`))).rejects.toThrow();
+  });
+
   // Runs LAST: it drops and recreates business_process_profiles from the committed migration.
   it('US4: migration 0078 applies as committed; row level security isolates tenants under landfall_app; the checks hold', async () => {
     const prisma = stack.app.get(PrismaService);

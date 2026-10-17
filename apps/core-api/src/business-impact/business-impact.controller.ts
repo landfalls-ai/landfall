@@ -23,6 +23,7 @@ const QuestionnaireSchema = z.object({
   answers: z.array(z.object({ question: z.string().max(500).optional(), lines: z.array(z.string().max(500)).max(50) })).max(50),
 });
 const SloBindingSchema = z.object({ authoritative: z.boolean().optional() });
+const SubscriptionSchema = z.object({ channel: z.string().max(200) });
 const ReportSchema = z.object({
   processId: z.string(),
   withdrawn: z.boolean().optional(),
@@ -111,6 +112,26 @@ export class BusinessCatalogController {
   @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
   async unbindSlo(@Param('slug') slug: string, @Param('processId') processId: string, @Param('sloId') sloId: string) {
     await this.service.unbindSlo(slug, processId, sloId);
+  }
+
+  // specs/20261017-business-impact-v2 slice 6: channels that get automatic updates (the approved rule).
+  @Post('processes/:processId/subscriptions')
+  @HttpCode(200)
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
+  subscribe(
+    @Param('slug') slug: string,
+    @Param('processId') processId: string,
+    @Body(new ZodValidationPipe(SubscriptionSchema)) body: z.infer<typeof SubscriptionSchema>,
+    @Req() req: SessionRequest,
+  ) {
+    return this.service.subscribe(slug, processId, body.channel, req.user!.sub);
+  }
+
+  @Delete('processes/:processId/subscriptions/:channel')
+  @HttpCode(204)
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
+  async unsubscribe(@Param('slug') slug: string, @Param('processId') processId: string, @Param('channel') channel: string) {
+    await this.service.unsubscribe(slug, processId, channel);
   }
 
   @Post('process-questionnaire')

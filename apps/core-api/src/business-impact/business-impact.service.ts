@@ -7,6 +7,9 @@
 // gathers its inputs (two tenant-scoped reads plus the incident's own timeline) and holds no state, so any
 // replica gives the same answer.
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { AppConfigService } from '@landfall/config';
+import { BUSINESS_IMPACT_UPDATE_RULE, isHumanOnlyChannel } from '@landfall/comms';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { redactText } from '@landfall/edge-redaction';
 import { projectWidgets } from '@landfall/widget-catalog';
@@ -19,6 +22,8 @@ import {
   normalizeProcessProfile,
   projectImpactReports,
   projectImpactWindows,
+  businessUpdateMessage,
+  businessUpdateState,
   triggerEntityOf,
   rollUpLevel,
   catalogFindings,
@@ -37,6 +42,8 @@ import { isUuid } from '../common/is-uuid';
 import { IncidentsService } from '../incidents/incidents.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { ProcessSloBindingsRepository } from './process-slo-bindings.repository';
+import { ProcessSubscriptionsRepository } from './process-subscriptions.repository';
+import { CommsService } from '../comms/comms.service';
 import type { BusinessImpactRecordSection } from '@landfall/scribe';
 
 export const QUESTIONNAIRE_LIMITS = { maxAnswers: 10, maxLinesPerAnswer: 20, maxLines: 50, maxTitle: 120, maxQuestion: 200 } as const;
@@ -53,6 +60,8 @@ export interface ProcessView {
   slos: Array<{ sloId: string; name: string; authoritative: boolean }>;
   /** slice 4: what would make this process less useful in an incident (suggestions; nothing is changed). */
   findings: CatalogFinding[];
+  /** slice 6: channels that get an automatic update when this process is confirmed affected or works again. */
+  subscriptions: string[];
 }
 
 export interface IncidentBusinessImpact {
@@ -113,6 +122,21 @@ interface TimelineRow {
 
 const redact = (s: string): string => redactText(s).value;
 
+/** The system actor automatic business-impact updates are drafted and sent under. */
+export const BUSINESS_IMPACT_ACTOR = 'business-impact';
+
+/**
+ * A subscribed channel, checked before any row is written: trimmed, 1 to 200 characters, no whitespace or control
+ * characters inside, and never a channel only a person's own approval may open (constitution v2.3.2 and v2.3.3).
+ */
+function cleanChannel(raw: string): string {
+  const channel = typeof raw === 'string' ? raw.trim() : '';
+  if (!channel || channel.length > 200) throw new BadRequestException('channel must be 1 to 200 characters');
+  if (/[\s\u0000-\u001f\u007f]/.test(channel)) throw new BadRequestException('channel must not contain spaces or control characters');
+  if (isHumanOnlyChannel(channel)) throw new BadRequestException('a paging or work-tracker channel needs a person to approve every message, so it cannot be subscribed');
+  return channel;
+}
+
 /** How far before the incident was opened a member may say the impact began (harm often precedes detection). */
 export const MAX_BACKDATE_BEFORE_OPEN_MS = 24 * 60 * 60_000;
 
@@ -164,6 +188,11 @@ export class BusinessImpactService {
     @Inject(ARCHITECTURE_MAP_STORE) private readonly store: ArchitectureMapStore,
     // specs/20261017-business-impact-v2 slice 2. Optional so a test that does not exercise SLO bindings can omit it.
     @Optional() private readonly sloBindings?: ProcessSloBindingsRepository,
+    // slice 6: subscriptions and the comms gate. CommsService is resolved lazily through ModuleRef (the repo's idiom
+    // for an optional feature) so this module takes no constructor edge to comms. All optional for focused tests.
+    @Optional() private readonly subscriptions?: ProcessSubscriptionsRepository,
+    @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly config?: AppConfigService,
   ) {}
 
   // ── the computation ──────────────────────────────────────────────────────
@@ -405,6 +434,7 @@ export class BusinessImpactService {
           },
           'business-impact',
         );
+        await this.notifySubscribers(slug, incidentId);
         return;
       } catch (e) {
         if (e instanceof ConflictException) continue;
@@ -418,12 +448,13 @@ export class BusinessImpactService {
 
   async listProcesses(slug: string): Promise<ProcessView[]> {
     const tenantId = await requireTenantId(this.prisma, slug);
-    const [elements, relationships, profiles, bindings, sloNames] = await Promise.all([
+    const [elements, relationships, profiles, bindings, sloNames, subs] = await Promise.all([
       this.store.listActiveElements(tenantId, { includeProcesses: true }),
       this.store.listActiveRelationships(tenantId, { includeProcesses: true }),
       this.store.listProcessProfiles(tenantId),
       this.sloBindings ? this.sloBindings.list(tenantId) : Promise.resolve([]),
       this.sloBindings ? this.sloNames(tenantId) : Promise.resolve(new Map<string, string>()),
+      this.subscriptions ? this.subscriptions.list(tenantId) : Promise.resolve([]),
     ]);
     const byId = new Map(elements.map((e) => [e.id, e] as const));
     return elements
@@ -444,7 +475,84 @@ export class BusinessImpactService {
           .map((b) => ({ sloId: b.sloId, name: sloNames.get(b.sloId)!, authoritative: b.authoritative }))
           .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
       }))
-      .map((v) => ({ ...v, findings: catalogFindings({ profile: v.profile, links: v.links }) }));
+      .map((v) => ({
+        ...v,
+        findings: catalogFindings({ profile: v.profile, links: v.links }),
+        subscriptions: subs.filter((x) => x.elementId === v.id).map((x) => x.channel),
+      }));
+  }
+
+  // ── subscriptions (specs/20261017-business-impact-v2 slice 6) ────────────
+
+  /**
+   * Administrators: subscribe a channel to a process. The subscription is the approved rule (constitution v2.3.3),
+   * so a channel that only a person's own approval may open (PagerDuty, Opsgenie, Jira) is refused here, before any
+   * row exists.
+   */
+  async subscribe(slug: string, processId: string, rawChannel: string, userId: string): Promise<{ added: boolean }> {
+    if (!this.subscriptions) throw new NotFoundException('not available');
+    const channel = cleanChannel(rawChannel);
+    const { tenantId, element } = await this.requireProcess(slug, processId);
+    return { added: await this.subscriptions.add(tenantId, element.id, channel, isUuid(userId) ? userId : null) };
+  }
+
+  async unsubscribe(slug: string, processId: string, rawChannel: string): Promise<void> {
+    if (!this.subscriptions) throw new NotFoundException('subscription not found');
+    const { tenantId, element } = await this.requireProcess(slug, processId);
+    if (!(await this.subscriptions.remove(tenantId, element.id, rawChannel.trim()))) throw new NotFoundException('subscription not found');
+  }
+
+  /**
+   * After anything that can change what a process's subscribers should hear (a member report, an SLO burn), send
+   * each subscribed channel ONE update per state change of each established, observed process: confirmed affected
+   * at a level, a different level, or working again. The draft is at most once per (incident, process, channel,
+   * state), so a retry or a second replica never sends twice; it is approved under the named rule and sent through
+   * the one comms gate (which keeps a practice room and an organization without real egress simulated). Never
+   * throws: a failed update is logged, and the report that triggered it still stands.
+   */
+  async notifySubscribers(slug: string, incidentId: string): Promise<number> {
+    if (!this.subscriptions || !this.moduleRef) return 0;
+    try {
+      const tenantId = await requireTenantId(this.prisma, slug);
+      const subs = await this.subscriptions.list(tenantId);
+      if (subs.length === 0) return 0;
+      const events = (await this.incidents.getTimeline(slug, incidentId)) as unknown as TimelineRow[];
+      const impact = await this.computeFromTimeline(tenantId, events);
+      const due = impact.entries.filter((e) => businessUpdateState(e) !== null && subs.some((x) => x.elementId === e.processId));
+      if (due.length === 0) return 0;
+      const comms = this.moduleRef.get(CommsService, { strict: false });
+      const displayId = await this.incidents.getDisplayId(slug, incidentId);
+      const base = this.config?.webBaseUrl?.replace(/\/$/, '');
+      const roomUrl = base ? `${base}/o/${slug}/incidents/${incidentId}` : undefined;
+      let sent = 0;
+      for (const e of due) {
+        const state = businessUpdateState(e)!;
+        const body = businessUpdateMessage({ incidentDisplayId: displayId, entry: e, ...(roomUrl ? { roomUrl } : {}) });
+        if (!body) continue;
+        for (const sub of subs.filter((x) => x.elementId === e.processId)) {
+          try {
+            const drafted = await comms.draftOnce(slug, incidentId, {
+              idempotencyKey: `business-impact:${e.processId}:${sub.channel}:${state}`,
+              channel: sub.channel,
+              body,
+              kind: 'business-impact-update',
+              extra: { processId: e.processId, state },
+              actor: { type: 'system', id: BUSINESS_IMPACT_ACTOR },
+            });
+            if (drafted.status !== 'drafted') continue; // already announced (or in flight on another replica)
+            await comms.approveByRule(slug, incidentId, drafted.messageId, drafted.version, BUSINESS_IMPACT_UPDATE_RULE);
+            const r = await comms.send(slug, incidentId, BUSINESS_IMPACT_ACTOR, drafted.messageId);
+            if (r.status === 'sent') sent++;
+          } catch (err) {
+            this.logger.warn(`business impact update not sent to a subscriber: ${(err as Error).message}`);
+          }
+        }
+      }
+      return sent;
+    } catch (err) {
+      this.logger.warn(`business impact updates not evaluated: ${(err as Error).message}`);
+      return 0;
+    }
   }
 
   // ── SLO evidence (specs/20261017-business-impact-v2 slice 2) ─────────────
@@ -495,7 +603,9 @@ export class BusinessImpactService {
     let appended = 0;
     for (const incident of open) {
       try {
-        appended += await this.recordBurn(org.slug, tenantId, incident.id, slo, crossing, bindings);
+        const added = await this.recordBurn(org.slug, tenantId, incident.id, slo, crossing, bindings);
+        appended += added;
+        if (added > 0) await this.notifySubscribers(org.slug, incident.id);
       } catch (e) {
         this.logger.warn(`SLO burn not recorded on an incident: ${(e as Error).message}`);
       }

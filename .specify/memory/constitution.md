@@ -1,4 +1,20 @@
 <!--
+SYNC IMPACT REPORT (v2.3.3, 2026-10-17)
+Version change: 2.3.2 to 2.3.3
+Bump rationale: PATCH. Extends an accepted deviation with a second named rule; no principle added,
+removed or redefined.
+Raised by specs/20261017-business-impact-v2 slice 6 (operator decision 2026-10-17, answering "does an
+administrator-approved rule count as human approval to send?": "Send automatically").
+
+1. Platform Constraints gains "ACCEPTED DEVIATION from Principle V: business-impact updates to
+   subscribers send under an administrator's subscription". A second named rule,
+   `business-impact-update`, beside `catch-up-brief`; the comms gate accepts exactly these two.
+   Paging and work-tracker channels stay human-only.
+
+Templates checked: plan-template.md, spec-template.md, tasks-template.md: no change needed.
+-->
+
+<!--
 SYNC IMPACT REPORT (v2.3.2, 2026-10-17)
 Version change: 2.3.1 to 2.3.2
 Bump rationale: PATCH. Records a standing clarification of Principle V; nothing redefined.
@@ -566,6 +582,17 @@ specs, authoritative contracts, and continuous evals.
   organization's own real-egress opt-in, and `CATCH_UP_AUTO_SEND=false` stops every automatic
   external send without a deploy. A plan MUST NOT cite this entry for any agent-drafted message
   or add another rule name without its own entry here.
+- **ACCEPTED DEVIATION from Principle V: business-impact updates to subscribers send under an
+  administrator's subscription** (v2.3.3, `specs/20261017-business-impact-v2/`, operator decision
+  2026-10-17: "Send automatically"). An organization administrator subscribes a channel to a business
+  process; that subscription is the approved rule. When the process becomes established and observed,
+  changes level, or works again, the server drafts ONE fixed-template message from established facts
+  only (no model call, no working theory), appends an honest system approval carrying
+  `rule: 'business-impact-update'`, and sends it through the same comms gate, at most once per state
+  change per channel. `canSend` accepts it only on a channel that is not human-only (never PagerDuty,
+  Opsgenie or Jira), real delivery still requires the organization's real-egress opt-in, a practice
+  room stays simulated, and the whole path is off unless `BUSINESS_IMPACT_ENABLED` is on. A plan MUST
+  NOT cite this entry for any agent-drafted message.
 - **Outbound writes to a paging provider or a work tracker are comms messages** (v2.3.2,
   `specs/195-paging-sync/`, `specs/20261017-120818-jira-follow-ups/`). Principle V keeps external
   access read-only except through the comms gate. A PagerDuty or Opsgenie update and a Jira issue
@@ -679,4 +706,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.3.2 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17
+**Version**: 2.3.3 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17

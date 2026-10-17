@@ -10,7 +10,7 @@ import {
   buildMilestoneMessage,
   buildStatusUpdate,
   canSend,
-  CATCH_UP_BRIEF_RULE,
+  type SystemSendRule,
   draftedEvent,
   EmailCommsAdapter,
   failedEvent,
@@ -496,7 +496,7 @@ export class CommsService {
    * non-paging channel. A paging channel is refused here BEFORE anything is
    * written, so the timeline never holds an approval that could not be honoured.
    */
-  async approveByRule(slug: string, incidentId: string, messageId: string, version: string, rule: typeof CATCH_UP_BRIEF_RULE) {
+  async approveByRule(slug: string, incidentId: string, messageId: string, version: string, rule: SystemSendRule) {
     const m = reduceMessage(messageId, await this.events(slug, incidentId));
     if (!m) throw new NotFoundException(`message ${messageId} not found`);
     if (isHumanOnlyChannel(m.channel)) {

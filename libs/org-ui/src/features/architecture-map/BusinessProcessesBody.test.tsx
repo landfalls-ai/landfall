@@ -143,3 +143,21 @@ describe('catalog checks (v2 slice 4)', () => {
     expect(catalogHealthText([])).toBeNull();
   });
 });
+
+describe('subscriptions (v2 slice 6)', () => {
+  const withSubs: BusinessProcessesHandlers = { ...handlers, subscribe: noop, unsubscribe: noop };
+  it('shows where updates go to everyone, and lets administrators add and remove channels', () => {
+    const p = process({ subscriptions: ['#exec-updates'] });
+    const member = renderToStaticMarkup(<BusinessProcessesBody processes={[p]} technical={[]} isAdmin={false} busy={false} handlers={withSubs} />);
+    expect(member).toContain('Updates go to');
+    expect(member).toContain('#exec-updates');
+    expect(member).not.toContain('Send updates');
+    const admin = renderToStaticMarkup(<BusinessProcessesBody processes={[p]} technical={[]} isAdmin busy={false} handlers={withSubs} />);
+    expect(admin).toContain('Send updates');
+    expect(admin).toContain('Stop updates to #exec-updates');
+  });
+  it('shows nothing about updates to a member when none are set', () => {
+    const html = renderToStaticMarkup(<BusinessProcessesBody processes={[process({ subscriptions: [] })]} technical={[]} isAdmin={false} busy={false} handlers={withSubs} />);
+    expect(html).not.toContain('Updates go to');
+  });
+});

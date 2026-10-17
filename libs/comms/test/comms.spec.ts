@@ -8,6 +8,8 @@ import {
   buildStatusUpdate,
   canSend,
   CATCH_UP_BRIEF_RULE,
+  BUSINESS_IMPACT_UPDATE_RULE,
+  SYSTEM_SEND_RULES,
   draftedEvent,
   reduceMessage,
   selectAdapter,
@@ -109,6 +111,23 @@ describe('comms egress gate: the catch-up-brief rule', () => {
     expect(m?.approvedByRule).toBe(CATCH_UP_BRIEF_RULE);
     expect(m?.approvedByHuman).toBe(false);
     expect(canSend(m, hasAdapter(CHANNEL)).ok).toBe(true);
+  });
+
+  it('accepts a system approval carrying the business-impact-update rule (constitution v2.3.3)', () => {
+    const m = reduceMessage(ID, [drafted(), ruleApproval(BUSINESS_IMPACT_UPDATE_RULE)]);
+    expect(m?.approvedByRule).toBe(BUSINESS_IMPACT_UPDATE_RULE);
+    expect(canSend(m, hasAdapter(CHANNEL)).ok).toBe(true);
+  });
+
+  it('names exactly two system send rules', () => {
+    expect([...SYSTEM_SEND_RULES].sort()).toEqual(['business-impact-update', 'catch-up-brief']);
+  });
+
+  it('refuses the business-impact rule on a paging or work-tracker channel', () => {
+    for (const ch of ['pagerduty:note:PD123', 'opsgenie:note:AL-1']) {
+      const m = reduceMessage(ID, [drafted(ch), ruleApproval(BUSINESS_IMPACT_UPDATE_RULE, ch)]);
+      expect(canSend(m, true).ok).toBe(false);
+    }
   });
 
   it('refuses an unknown rule', () => {
