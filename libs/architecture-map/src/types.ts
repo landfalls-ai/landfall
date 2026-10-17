@@ -205,7 +205,9 @@ export type BusinessImpactLabel = 'observed' | 'at-risk';
 
 export type BusinessImpactEvidence =
   | { kind: 'member-report'; by: string }
-  | { kind: 'claim'; seq: number };
+  | { kind: 'claim'; seq: number }
+  /** specs/20261017-business-impact-v2 slice 2: a bound SLO crossed a fast-burn threshold during the incident. */
+  | { kind: 'slo-burn'; slo: string; burnMultiple: number; window: 'fast' | 'slow'; authoritative: boolean };
 
 export interface AffectedProcess {
   processId: string;

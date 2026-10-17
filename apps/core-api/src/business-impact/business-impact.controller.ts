@@ -1,6 +1,6 @@
 // business-impact.controller.ts — specs/20261017-business-process-impact, contracts/business-impact.md.
 // Only registered when BUSINESS_IMPACT_ENABLED=true (business-impact.module.ts): when off these routes do not exist.
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
@@ -22,6 +22,7 @@ const LinkSchema = z.object({ processId: z.string(), dependsOnElementId: z.strin
 const QuestionnaireSchema = z.object({
   answers: z.array(z.object({ question: z.string().max(500).optional(), lines: z.array(z.string().max(500)).max(50) })).max(50),
 });
+const SloBindingSchema = z.object({ authoritative: z.boolean().optional() });
 const ReportSchema = z.object({ processId: z.string(), withdrawn: z.boolean().optional(), level: z.enum(['degraded', 'partial', 'full', 'restored']).optional() });
 
 /** Catalog: members read, administrators write. The same gates as the architecture map's own routes. */
@@ -73,6 +74,26 @@ export class BusinessCatalogController {
   @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
   async deleteLink(@Param('slug') slug: string, @Param('linkId') linkId: string, @Req() req: SessionRequest) {
     await this.service.deleteLink(slug, linkId, req.user!.sub);
+  }
+
+  // specs/20261017-business-impact-v2 slice 2: which SLOs measure a process.
+  @Put('processes/:processId/slos/:sloId')
+  @HttpCode(204)
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
+  async bindSlo(
+    @Param('slug') slug: string,
+    @Param('processId') processId: string,
+    @Param('sloId') sloId: string,
+    @Body(new ZodValidationPipe(SloBindingSchema)) body: z.infer<typeof SloBindingSchema>,
+  ) {
+    await this.service.bindSlo(slug, processId, sloId, body.authoritative === true);
+  }
+
+  @Delete('processes/:processId/slos/:sloId')
+  @HttpCode(204)
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
+  async unbindSlo(@Param('slug') slug: string, @Param('processId') processId: string, @Param('sloId') sloId: string) {
+    await this.service.unbindSlo(slug, processId, sloId);
   }
 
   @Post('process-questionnaire')

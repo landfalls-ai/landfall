@@ -191,6 +191,9 @@ export const SERVER_ONLY_EVENT_TYPES = [
   // reporter is stamped by the server from the session, never taken from a client payload.
   // Only the validated report endpoint appends it.
   'process.impact_reported',
+  // specs/20261017-business-impact-v2 slice 2: a bound SLO was seen burning fast during this incident. Appended
+  // only by BusinessImpactService from the SLO evaluator; a client could otherwise fake evidence of business harm.
+  'process.slo_burn_observed',
   // specs/20261017-120818-jira-follow-ups: follow-ups. Written only by
   // FollowUpsService, behind its own validated routes (the human ones with the
   // member's display name the service resolved, the status read-back by the

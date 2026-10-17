@@ -2866,3 +2866,19 @@ model BusinessProcessProfile {
   @@index([tenantId])
   @@map("business_process_profiles")
 }
+
+/// specs/20261017-business-impact-v2 (migration 0080): which SLOs measure a business process. No Prisma
+/// relations are declared, for the same reason as BusinessProcessProfile: the foreign keys live in the
+/// migration and this feature leaves the related models untouched.
+model BusinessProcessSloBinding {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  elementId     String   @map("element_id") @db.Uuid
+  sloId         String   @map("slo_id") @db.Uuid
+  authoritative Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([elementId, sloId], map: "business_process_slo_bindings_element_slo_key")
+  @@index([tenantId, sloId], map: "business_process_slo_bindings_tenant_slo_idx")
+  @@map("business_process_slo_bindings")
+}

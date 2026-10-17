@@ -28,6 +28,15 @@ export interface BusinessProcessView {
   confidence: BusinessProcessConfidence;
   profile: BusinessProcessProfileView;
   links: BusinessProcessLinkView[];
+  /** specs/20261017-business-impact-v2 slice 2: the SLOs that measure this process. Absent from older servers. */
+  slos?: BusinessProcessSloView[];
+}
+
+export interface BusinessProcessSloView {
+  sloId: string;
+  name: string;
+  /** An authoritative binding's fast burn can establish the process as affected; otherwise it is a working theory. */
+  authoritative: boolean;
 }
 
 export interface BusinessProcessInput {
@@ -84,3 +93,12 @@ export const PROCESS_QUESTIONS: ReadonlyArray<{ id: string; question: string; hi
   { id: 'daily', question: 'What must run every day or every week?', hint: 'For example: Payroll run, Nightly billing, Report delivery' },
   { id: 'staff', question: 'What do your staff depend on to do their work?', hint: 'For example: Support tickets, Order fulfilment, Refunds' },
 ];
+
+/** specs/20261017-business-impact-v2 slice 2: bind a process to an SLO, or change whether the binding is authoritative. */
+export async function bindProcessSlo(slug: string, processId: string, sloId: string, authoritative: boolean): Promise<void> {
+  await fetchVoid(`${base(slug)}/processes/${encodeURIComponent(processId)}/slos/${encodeURIComponent(sloId)}`, { method: 'PUT', body: { authoritative } });
+}
+
+export async function unbindProcessSlo(slug: string, processId: string, sloId: string): Promise<void> {
+  await fetchVoid(`${base(slug)}/processes/${encodeURIComponent(processId)}/slos/${encodeURIComponent(sloId)}`, { method: 'DELETE' });
+}

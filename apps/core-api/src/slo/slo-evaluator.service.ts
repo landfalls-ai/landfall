@@ -7,7 +7,8 @@
 // independently and safely (FR-006/SC-004) — a duplicate concurrent tick just
 // recomputes the same answer.
 import { AppConfigService } from '@landfall/config';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { CronExpression } from '@nestjs/schedule';
 import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { PluginRegistry } from '@landfall/signals';
@@ -26,6 +27,8 @@ import {
 import { SloDefinitionsService } from './slo-definitions.service';
 import { SloBurnRateCache } from './slo-burn-rate.cache';
 import { errorMessage } from '../common/error-message';
+import { isBusinessImpactEnabled } from '../business-impact/business-impact-flag';
+import { BusinessImpactService } from '../business-impact/business-impact.service';
 
 @ScheduledJobProvider()
 @Injectable()
@@ -51,6 +54,9 @@ export class SloEvaluatorService implements ScheduledJob {
     private readonly definitions: SloDefinitionsService,
     private readonly registry: PluginRegistry,
     private readonly cache: SloBurnRateCache,
+    // specs/20261017-business-impact-v2 slice 2: resolves BusinessImpactService lazily (the incident-reader idiom),
+    // so this module takes no constructor edge to an optional feature. Optional so positional test fakes still work.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   /** The most recently computed result for one SLO, or `undefined` if it has not
@@ -99,6 +105,7 @@ export class SloEvaluatorService implements ScheduledJob {
   async evaluateOne(def: {
     id: string;
     tenantId: string;
+    name?: string;
     source: string;
     operation: string;
     params: Record<string, unknown>;
@@ -168,6 +175,25 @@ export class SloEvaluatorService implements ScheduledJob {
     });
 
     await this.cache.set(def.tenantId, def.id, result);
+    await this.notifyBusinessImpact(def, result);
     return result;
+  }
+
+  /**
+   * specs/20261017-business-impact-v2 slice 2: let business impact record a fast burn on the open incidents that
+   * reach a process this SLO measures. Off by default; any failure is logged and never fails the evaluation.
+   */
+  private async notifyBusinessImpact(def: { id: string; tenantId: string; name?: string }, result: BurnRateResult): Promise<void> {
+    if (!this.moduleRef || !isBusinessImpactEnabled()) return;
+    try {
+      const svc = this.moduleRef.get(BusinessImpactService, { strict: false });
+      await svc.onSloEvaluated(
+        def.tenantId,
+        { id: def.id, name: def.name ?? 'an SLO' },
+        result.windows.map((w) => ({ label: w.window.label, burnMultiple: w.burnMultiple })),
+      );
+    } catch (error) {
+      this.logger.warn(`business impact not told about SLO ${def.id}: ${errorMessage(error)}`);
+    }
   }
 }

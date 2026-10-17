@@ -22,7 +22,19 @@ export interface BusinessProcessesHandlers {
   confirmLink: (linkId: string) => Promise<unknown>;
   unlink: (linkId: string) => Promise<unknown>;
   importAnswers: (answers: QuestionnaireAnswer[]) => Promise<{ created: string[]; skipped: string[] }>;
+  /** specs/20261017-business-impact-v2 slice 2. Optional so a caller without SLO support can omit them. */
+  bindSlo?: (processId: string, sloId: string, authoritative: boolean) => Promise<unknown>;
+  unbindSlo?: (processId: string, sloId: string) => Promise<unknown>;
 }
+
+/** One of the organization's SLOs, offered for binding. */
+export interface SloOption {
+  id: string;
+  name: string;
+}
+
+export const SLO_HELP =
+  'When a linked SLO burns its error budget fast during an incident, this process is shown as affected. Mark a link authoritative only if that SLO really measures the process; otherwise it stays a working theory.';
 
 export function profileSummary(p: BusinessProcessView['profile']): string | null {
   const parts: string[] = [];
@@ -172,15 +184,76 @@ function ProcessForm({
   );
 }
 
+function SloBindings({ process, slos, isAdmin, busy, handlers }: { process: BusinessProcessView; slos: SloOption[]; isAdmin: boolean; busy: boolean; handlers: BusinessProcessesHandlers }): React.ReactElement | null {
+  const [target, setTarget] = useState('');
+  const bound = process.slos ?? [];
+  const boundIds = new Set(bound.map((b) => b.sloId));
+  const options = slos.filter((o) => !boundIds.has(o.id));
+  const canEdit = isAdmin && handlers.bindSlo && handlers.unbindSlo;
+  if (bound.length === 0 && (!canEdit || options.length === 0)) return null;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      {bound.length > 0 && (
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {bound.map((b) => (
+            <li key={b.sloId} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>measured by SLO {b.name}</span>
+              <Badge small tone={b.authoritative ? 'success' : 'neutral'}>
+                {b.authoritative ? 'authoritative' : 'working theory'}
+              </Badge>
+              {canEdit && (
+                <>
+                  <Button small variant="ghost" disabled={busy} onClick={() => void handlers.bindSlo!(process.id, b.sloId, !b.authoritative)}>
+                    {b.authoritative ? 'Not authoritative' : 'Mark authoritative'}
+                  </Button>
+                  <Button small variant="ghost" disabled={busy} onClick={() => void handlers.unbindSlo!(process.id, b.sloId)}>
+                    Remove
+                  </Button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canEdit && options.length > 0 && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <select aria-label={`Measure ${process.title} by an SLO`} value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Measured by SLO...</option>
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+          <Button
+            small
+            variant="outline"
+            disabled={busy || !target}
+            title={SLO_HELP}
+            onClick={() => {
+              void handlers.bindSlo!(process.id, target, false).then(() => setTarget(''));
+            }}
+          >
+            Add SLO
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProcessRow({
   process,
   technical,
+  slos,
   isAdmin,
   busy,
   handlers,
 }: {
   process: BusinessProcessView;
   technical: TechnicalElementOption[];
+  slos: SloOption[];
   isAdmin: boolean;
   busy: boolean;
   handlers: BusinessProcessesHandlers;
@@ -256,6 +329,8 @@ function ProcessRow({
           </Button>
         </div>
       )}
+
+      <SloBindings process={process} slos={slos} isAdmin={isAdmin} busy={busy} handlers={handlers} />
     </div>
   );
 }
@@ -309,12 +384,15 @@ function Questionnaire({ busy, onImport }: { busy: boolean; onImport: BusinessPr
 export function BusinessProcessesBody({
   processes,
   technical,
+  slos = [],
   isAdmin,
   busy,
   handlers,
 }: {
   processes: BusinessProcessView[];
   technical: TechnicalElementOption[];
+  /** The organization's SLOs, offered for binding (specs/20261017-business-impact-v2 slice 2). */
+  slos?: SloOption[];
   isAdmin: boolean;
   busy: boolean;
   handlers: BusinessProcessesHandlers;
@@ -356,7 +434,7 @@ export function BusinessProcessesBody({
       ) : (
         <div className="am-rows">
           {processes.map((p) => (
-            <ProcessRow key={p.id} process={p} technical={technical} isAdmin={isAdmin} busy={busy} handlers={handlers} />
+            <ProcessRow key={p.id} process={p} technical={technical} slos={slos} isAdmin={isAdmin} busy={busy} handlers={handlers} />
           ))}
         </div>
       )}

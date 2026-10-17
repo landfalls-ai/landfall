@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BusinessImpactPanelBody, NONE_MAPPED_TEXT, timingText } from './BusinessImpactPanelBody';
+import { BusinessImpactPanelBody, NONE_MAPPED_TEXT, evidenceText, timingText } from './BusinessImpactPanelBody';
 import type { BusinessImpactEntry, IncidentBusinessImpact } from '../api/businessImpact';
 
 const entry = (over: Partial<BusinessImpactEntry> = {}): BusinessImpactEntry => ({
@@ -96,5 +96,12 @@ describe('timingText (v2)', () => {
     expect(timingText(e({ impactWindow: { startedAt: '2026-01-01T10:02:00Z', endedAt: '2026-01-01T10:20:00Z' }, recovery: { targetAt: '2026-01-01T10:32:00Z', state: 'met' } }))).toBe(
       '10:02 UTC to 10:20 UTC, recovered within the 10:32 UTC target',
     );
+  });
+});
+
+describe('evidenceText (v2 slice 2)', () => {
+  it('names a burning SLO and its window', () => {
+    expect(evidenceText({ kind: 'slo-burn', slo: 'checkout-availability', burnMultiple: 20, window: 'fast', authoritative: false })).toBe('checkout-availability error budget burning 20x (last hour)');
+    expect(evidenceText({ kind: 'member-report', by: 'Dana' })).toBe('reported by Dana');
   });
 });

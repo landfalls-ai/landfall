@@ -60,3 +60,33 @@ describe('profileSummary', () => {
     expect(profileSummary({ owner: 'Ops', criticalityTier: null, rtoMinutes: 15, workaround: null, affectedWho: null })).toBe('recovery target 15 min, owner Ops');
   });
 });
+
+describe('<BusinessProcessesBody> SLO bindings (specs/20261017-business-impact-v2 slice 2)', () => {
+  const withSlo: BusinessProcessesHandlers = { ...handlers, bindSlo: noop, unbindSlo: noop };
+  const renderSlo = (p: BusinessProcessView, isAdmin: boolean, h = withSlo) =>
+    renderToStaticMarkup(
+      <BusinessProcessesBody processes={[p]} technical={[]} slos={[{ id: 's1', name: 'checkout-availability' }, { id: 's2', name: 'orders-latency' }]} isAdmin={isAdmin} busy={false} handlers={h} />,
+    );
+
+  it('shows a binding and whether it is authoritative, to everyone', () => {
+    const html = renderSlo(process({ slos: [{ sloId: 's1', name: 'checkout-availability', authoritative: false }] }), false);
+    expect(html).toContain('measured by SLO checkout-availability');
+    expect(html).toContain('working theory');
+    expect(html).not.toContain('Mark authoritative');
+    expect(html).not.toContain('Add SLO');
+  });
+
+  it('lets an administrator add an unbound SLO, toggle authoritative and remove', () => {
+    const html = renderSlo(process({ slos: [{ sloId: 's1', name: 'checkout-availability', authoritative: true }] }), true);
+    expect(html).toContain('authoritative');
+    expect(html).toContain('Not authoritative');
+    expect(html).toContain('Add SLO');
+    expect(html).toContain('orders-latency');
+    expect(html).not.toContain('<option value="s1">');
+  });
+
+  it('shows nothing about SLOs when none are bound and the caller cannot bind', () => {
+    const html = renderSlo(process({ slos: [] }), true, handlers);
+    expect(html).not.toContain('Measured by SLO');
+  });
+});

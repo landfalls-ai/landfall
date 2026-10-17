@@ -218,6 +218,22 @@ export function ArchitectureMapDoc(): React.ReactElement {
           forwarded paragraph as working again, not as affected.
         </p>
 
+        <h3 id="business-impact-slos">Measuring a process with an SLO</h3>
+        <p>
+          On the Business tab, an admin can say which of your SLOs measures a process, under{' '}
+          <strong>Measured by SLO</strong>. When that SLO starts burning its error budget fast
+          during an incident (14.4 times the allowed rate over the last hour, or 6 times over the
+          last six hours), the incident's room records it once and shows the process as affected,
+          citing the SLO. The burn is written into the incident's timeline at that moment, so the
+          brief never depends on a reading that has since changed.
+        </p>
+        <p>
+          A new link is a <em>working theory</em>: the process shows as affected, but it is not
+          named in the forwarded paragraph. Choose <strong>Mark authoritative</strong> only when the
+          SLO really measures that process. Then a fast burn counts as confirmed evidence, the same
+          as a member's report.
+        </p>
+
         <h2 id="result">What it looks like</h2>
         <p>
           When Beacon looks up a mapped service in the organization's memory, each architecture

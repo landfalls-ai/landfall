@@ -172,3 +172,19 @@ describe('levels, impact windows and recovery (specs/20261017-business-impact-v2
     expect(JSON.stringify(buildManagerBrief(input))).toBe(JSON.stringify(buildManagerBrief(input)));
   });
 });
+
+describe('SLO evidence (specs/20261017-business-impact-v2 slice 2)', () => {
+  it('describes a burning SLO in plain words and keeps a non-authoritative one a working theory', () => {
+    const view = buildManagerBrief(
+      briefInput({
+        businessImpact: impact([
+          entry({ label: 'observed', established: false, evidence: [{ kind: 'slo-burn', slo: 'checkout-availability', burnMultiple: 20, window: 'fast', authoritative: false }] }),
+        ]),
+      }),
+    );
+    const e = view.businessImpact!.entries[0];
+    expect(e.confidence).toBe('working-theory');
+    expect(e.evidence).toEqual(['error budget of checkout-availability burning 20x faster than allowed (last hour)']);
+    expect(view.stakeholderUpdate).not.toContain('Business areas affected');
+  });
+});
