@@ -195,8 +195,8 @@ export function RuleEditor(props: RuleEditorProps): React.ReactElement {
         <p className="oc-hint">Landfall pages by Slack or email and never writes anything to PagerDuty. The id only names which policy's people to page.</p>
       )}
 
-      <div className="oc-restrictions">
-        <span className="oc-label">Support hours</span>
+      <fieldset className="oc-rule-conditions oc-rule-hours">
+        <legend className="oc-label">Support hours</legend>
         {!hours && <span className="oc-hint">Not set: this rule can page at any time.</span>}
         {hours && (
           <>
@@ -249,7 +249,7 @@ export function RuleEditor(props: RuleEditorProps): React.ReactElement {
             </Button>
           </div>
         )}
-      </div>
+      </fieldset>
 
       {errors.length > 0 && (
         <ul className="oc-errors" role="alert">
@@ -303,7 +303,7 @@ export function RuleTester({ policies, result, onTest, testing, notice }: RuleTe
       ...(tagKey.trim() ? { tags: { [tagKey.trim()]: tagValue.trim() } } : {}),
     });
   return (
-    <div className="oc-approval" data-testid="oc-rule-tester">
+    <div className="oc-approval oc-card" data-testid="oc-rule-tester">
       <h4 className="oc-h4">Test rules</h4>
       <p className="oc-hint">Describe a sample alert to see which rule it would reach. Nothing is paged.</p>
       <div className="oc-row">
@@ -369,7 +369,7 @@ export function RuleTester({ policies, result, onTest, testing, notice }: RuleTe
         </p>
       )}
       {result && (
-        <p className="oc-intro" role="status" data-testid="oc-test-result">
+        <p className="oc-test-result" role="status" data-testid="oc-test-result">
           {testResultSentence(result, policies)}
         </p>
       )}

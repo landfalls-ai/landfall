@@ -1306,6 +1306,7 @@ describe('renderMessage — oncall.routing.decided (routing and auto-paging)', (
 
   it('paged names the rule, policy and urgency', () => {
     const html = r({ outcome: 'paged', ruleName: 'Checkout critical', policyName: 'Platform', urgency: 'high' });
+    expect(html).toContain('wr-sysline--warning');
     expect(html).toContain("Paged automatically by rule &#x27;Checkout critical&#x27; (Platform, high urgency)");
   });
   it('paged without a policy name shows no raw id', () => {

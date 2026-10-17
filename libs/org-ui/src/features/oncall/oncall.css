@@ -596,3 +596,44 @@
   padding: 10px 12px;
   margin: 0;
 }
+
+.oc-policy-head .oc-rank {
+  margin-right: 0;
+}
+.oc-policy-head .oc-policy-name {
+  flex: 1 1 auto;
+  text-align: left;
+  min-width: 0;
+}
+.oc-card {
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-top: 12px;
+}
+.oc-card .oc-hint,
+.oc-rule-conditions .oc-hint {
+  color: var(--t2);
+}
+.oc-card .oc-label,
+.oc-rule-conditions .oc-label,
+.oc-rule-conditions legend {
+  color: var(--t2);
+}
+.oc-input::placeholder {
+  color: var(--t3);
+  opacity: 0.7;
+}
+.oc-test-result {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  background: var(--bg2, transparent);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--t1);
+}
+.oc-rule-hours {
+  margin-top: 4px;
+}

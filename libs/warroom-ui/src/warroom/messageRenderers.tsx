@@ -2107,7 +2107,7 @@ export function routingDecisionLine(p: Record<string, unknown>): { tone?: 'warni
   const detail = [policyName, urgency ? `${urgency} urgency` : ''].filter(Boolean).join(', ');
   switch (outcome) {
     case 'paged':
-      return { text: `Paged automatically${rule}${detail ? ` (${detail})` : ''}` };
+      return { tone: 'warning', text: `↗ Paged automatically${rule}${detail ? ` (${detail})` : ''}` };
     case 'held': {
       const at = str(p.releaseAt);
       return { tone: 'warning', text: `Held until ${at ? heldUntil(at) : 'the next support hours'}${rule}` };

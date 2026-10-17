@@ -109,7 +109,7 @@ describe('routing model', () => {
     expect(out.conditions).toEqual({ entityIds: ['x'] });
   });
   it('summaries are plain words with no ids', () => {
-    expect(conditionSummary(RULE_A.conditions)).toBe('Alerts from Datadog, sev 1, tagged team=checkout');
+    expect(conditionSummary(RULE_A.conditions)).toBe('Alerts from Datadog, severity SEV1, tagged team=checkout');
     expect(hoursSummary(RULE_B.supportHours)).toContain('Mon, Tue 08:00 to 18:00 (Europe/London)');
     expect(hoursSummary(null)).toBe('Any time');
   });
@@ -120,6 +120,11 @@ describe('routing model', () => {
     expect(testResultSentence({ ...base, hours: 'skip' }, POLICIES)).toContain('next one is tried');
     expect(testResultSentence({ ...base, effectiveUrgency: 'low', outcome: 'low-urgency' }, POLICIES)).toContain('low urgency');
     expect(testResultSentence({ ruleId: null, hours: 'none', outcome: 'no-match' }, POLICIES)).toBe('No rule matches.');
+    expect(testResultSentence({ ...base, outcome: 'not-approved' }, POLICIES)).toBe("Matches 'Checkout critical': would page Platform, but automatic paging is not approved, so nobody is paged.");
+    expect(testResultSentence({ ...base, outcome: 'rate-limited' }, POLICIES)).toContain('limit has been reached');
+    expect(testResultSentence({ ...base, outcome: 'disabled' }, POLICIES)).toContain('switched off');
+    expect(testResultSentence({ ...base, outcome: 'excluded' }, POLICIES)).toContain('never paged automatically');
+    expect(testResultSentence({ ...base, outcome: 'held', hours: 'hold' }, POLICIES)).toContain('held until');
   });
   it('approval lines', () => {
     const a = (o: Partial<AutoPageApprovalView>): AutoPageApprovalView => ({ valid: false, status: 'none', needsReapproval: false, ...o });
@@ -196,6 +201,11 @@ describe('auto-page approval card', () => {
     expect(html(<SourcePanel {...p} />)).toContain('Rules changed, approve again');
     click(<SourcePanel {...p} />, 'Revoke auto-paging');
     expect(p.onRevokeAutoPage).toHaveBeenCalled();
+  });
+  it('the escalation re-approval note shows only when that approval is not valid', () => {
+    const esc = (valid: boolean): SourcePanelProps => props({ approval: valid ? { valid: true, version: 'v', approvedByUserId: 'u', approvedByName: 'Ann', approvedAt: '2026-10-17T00:00:00Z' } : { valid: false, reason: 'no-approval' } });
+    expect(html(<SourcePanel {...esc(true)} />)).not.toContain('stays paused');
+    expect(html(<SourcePanel {...esc(false)} />)).toContain('stays paused');
   });
   it('valid approval disables approve', () => {
     const p = props({ autoPageApproval: { valid: true, status: 'granted', needsReapproval: false } });

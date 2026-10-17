@@ -31,10 +31,10 @@ export const ROUTING_SOURCES: readonly string[] = [
   'heartbeat',
 ];
 export const ROUTING_SEVERITIES: ReadonlyArray<{ id: RoutingSeverity; label: string }> = [
-  { id: 'sev1', label: 'Sev 1' },
-  { id: 'sev2', label: 'Sev 2' },
-  { id: 'sev3', label: 'Sev 3' },
-  { id: 'sev4', label: 'Sev 4' },
+  { id: 'sev1', label: 'SEV1' },
+  { id: 'sev2', label: 'SEV2' },
+  { id: 'sev3', label: 'SEV3' },
+  { id: 'sev4', label: 'SEV4' },
 ];
 export const ROUTING_CATEGORIES: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'security', label: 'Security' },
@@ -145,7 +145,7 @@ export function policyName(rule: Pick<RoutingRuleInput, 'action'>, policies: rea
 export function conditionSummary(c: RoutingConditions): string {
   const parts: string[] = [];
   if (c.sources?.length) parts.push(`from ${c.sources.map(sourceName).join(' or ')}`);
-  if (c.severities?.length) parts.push(c.severities.map((s) => s.replace('sev', 'sev ')).join(' or '));
+  if (c.severities?.length) parts.push(`severity ${c.severities.map((s) => s.toUpperCase()).join(' or ')}`);
   if (c.categories?.length) parts.push(`category ${c.categories.join(' or ')}`);
   if (c.entityIds?.length) parts.push(`about ${c.entityIds.join(' or ')}`);
   if (c.states?.length) parts.push(`state ${c.states.join(' or ')}`);
@@ -164,14 +164,27 @@ export function actionSummary(rule: Pick<RoutingRuleInput, 'action'>, policies: 
   return `Pages ${policyName(rule, policies)}, ${urgencyWord(rule.action.urgency)}`;
 }
 
-/** The dry run's answer in plain words. */
+/** The dry run's answer in plain words. It follows the outcome the server decided, not just the match. */
 export function testResultSentence(r: RoutingTestResult, policies: readonly PolicyView[]): string {
   if (r.outcome === 'no-match' || !r.ruleId) return 'No rule matches.';
+  if (r.outcome === 'excluded') return 'This kind of alert is never paged automatically.';
   const pol = r.policy
     ? (r.policy.name ?? (r.policy.provider === 'pagerduty' ? 'a PagerDuty policy' : (policies.find((p) => p.id === r.policy?.id)?.name ?? 'a policy that was removed')))
     : 'a policy';
   const lead = `Matches '${r.ruleName ?? 'a rule'}'`;
-  if (r.hours === 'hold') {
+  switch (r.outcome) {
+    case 'disabled':
+      return `${lead}, but automatic paging is switched off, so nobody is paged.`;
+    case 'not-approved':
+      return `${lead}: would page ${pol}, but automatic paging is not approved, so nobody is paged.`;
+    case 'rate-limited':
+      return `${lead}: would page ${pol}, but the automatic paging limit has been reached, so nobody is paged.`;
+    case 'low-urgency':
+      return `${lead}: low urgency, so no one is paged (${pol}).`;
+    default:
+      break;
+  }
+  if (r.hours === 'hold' || r.outcome === 'held') {
     let when = 'support hours open';
     if (r.releaseAt) {
       try {
@@ -184,7 +197,7 @@ export function testResultSentence(r: RoutingTestResult, policies: readonly Poli
     return `${lead}, but it is outside support hours: held until ${when}.`;
   }
   if (r.hours === 'skip') return `${lead}, but it is outside support hours: this rule is skipped and the next one is tried.`;
-  if (r.effectiveUrgency === 'low' || r.outcome === 'low-urgency') return `${lead}: low urgency, so no one is paged (${pol}).`;
+  if (r.effectiveUrgency === 'low') return `${lead}: low urgency, so no one is paged (${pol}).`;
   return `${lead}: pages ${pol} now.`;
 }
 

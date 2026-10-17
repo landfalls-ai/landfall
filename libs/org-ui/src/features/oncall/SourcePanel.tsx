@@ -68,7 +68,7 @@ export function SourcePanel({ source, policies, approval, onSave, onGrant, onRev
           {notice}
         </p>
       )}
-      <div className="oc-approval" data-testid="oc-approval">
+      <div className="oc-approval oc-card" data-testid="oc-approval">
         <h4 className="oc-h4">Automatic escalation</h4>
         {approval ? (
           <>
@@ -85,10 +85,10 @@ export function SourcePanel({ source, policies, approval, onSave, onGrant, onRev
         ) : (
           <p className="oc-hint">Checking the approval…</p>
         )}
-        <p className="oc-hint">{REAPPROVAL_NOTE}</p>
+        {approval && !approval.valid && <p className="oc-hint">{REAPPROVAL_NOTE}</p>}
       </div>
       {onGrantAutoPage && onRevokeAutoPage && (
-        <div className="oc-approval" data-testid="oc-autopage-approval">
+        <div className="oc-approval oc-card" data-testid="oc-autopage-approval">
           <h4 className="oc-h4">Automatic paging by routing rules</h4>
           {autoPageApproval ? (
             <>
