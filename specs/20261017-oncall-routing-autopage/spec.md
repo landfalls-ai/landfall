@@ -98,7 +98,7 @@ Low-urgency alerts should not wake anyone. A rule can say urgency low (no automa
 - **Alert storms.** Each organization has a cap on automatic paging rounds per 10 minutes, 10 by default. Past the cap, alerts are routed but not paged, and the room records "rate limit reached". Each incident gets at most one automatic round.
 - **Duplicates.** A repeated or recovered alert on an open incident never pages again.
 - **Practice, demo and self-monitoring incidents** never page automatically.
-- **Human-declared incidents** (manual, investigation) are not routed. A person declared them and can page by hand.
+- **Human-declared incidents** (manual, investigation, vendor-status, heartbeat and Buzz reactions) are not routed. A person declared them and can page by hand.
 - **PagerDuty and Opsgenie alerts.** For alerts arriving from PagerDuty or Opsgenie, the vendor already pages its own people, so Landfall does not page them again automatically. Landfall never writes to PagerDuty or Opsgenie automatically.
 - **Missed events.** If the instant reaction is missed, a periodic check catches any new incident that was never routed, within two minutes.
 - **Unreachable responder.** When a responder has no reachable channel, it is recorded as today.
@@ -123,7 +123,7 @@ Low-urgency alerts should not wake anyone. A rule can say urgency low (no automa
 **Automatic paging (US1, US3)**
 
 - **FR-005**: When the routing decision is high urgency and automatic paging is approved, the system MUST page the chosen policy's first step without human approval of each message. It uses the existing delivery path (Slack DM, otherwise email) and the existing outbound gate, under a named system rule.
-- **FR-006**: The chosen policy MUST then be followed by the existing escalation timer, using the same step waits, skips and repeat as native on-call.
+- **FR-006**: The chosen policy MUST then be followed step by step: an empty first step is skipped and recorded, and later steps escalate after each step's wait, using the same skips and repeat as native on-call. The auto-paging approval is the authority for every step of a routed policy.
 - **FR-007**: Every routing decision MUST be recorded on the incident timeline with the rule, policy, urgency and outcome: paged, held, low urgency, not approved, rate-limited, no match, excluded or failed.
 - **FR-008**: Automatic paging MUST require a current admin approval covering the exact rules and routed policies. Any change withdraws it. The On-call tab shows its status, with approve and revoke for admins.
 - **FR-009**: A platform off switch MUST stop all automatic paging without a deploy.
@@ -151,7 +151,7 @@ Low-urgency alerts should not wake anyone. A rule can say urgency low (no automa
 
 ### Measurable Outcomes
 
-- **SC-001**: For an approved, high-urgency match, the first responder is paged within 60 seconds of the alert, with no human action.
+- **SC-001**: For an approved, high-urgency match in an organization with real messaging enabled, the first responder is paged within 60 seconds of the alert, with no human action. Without real messaging, the room shows the simulated page.
 - **SC-002**: Across tested repeats, recoveries, concurrent processing and missed instant reactions, no incident ever gets more than one automatic round.
 - **SC-003**: An admin can write a rule, test it against a sample alert and approve auto-paging in under 5 minutes.
 - **SC-004**: No automatic page is ever sent for an unapproved rule set, a practice, demo or self-monitoring incident, or while the off switch is set, in testing.
@@ -161,6 +161,9 @@ Low-urgency alerts should not wake anyone. A rule can say urgency low (no automa
 
 - Routing applies to native-on-call organizations and to PagerDuty-sourced organizations for non-PagerDuty alerts. In both, the pages are Landfall's own Slack and email pages, never a PagerDuty write.
 - Alert tags are captured from the alert at ingest (a small, capped set of key/value pairs), never the raw payload.
+- Urgency is decided once, when the incident opens. A warning that becomes critical on a repeat does not page.
+- Sources that cannot be deduplicated (Opsgenie, Sentry, Coralogix) open one incident per delivery, so the per-organization cap is their brake.
+- If a monitor notifies PagerDuty directly as well as Landfall, a PagerDuty-sourced organization can page the same person twice. Route only one of them.
 - The default org cap is 10 automatic rounds per 10 minutes.
 - "Within one minute" relies on the instant reaction. The periodic check is the safety net.
 
