@@ -30,7 +30,7 @@ export type Destination = (
   /** specs/20261017-130858-native-oncall: the On-call tab. */
   | { page: 'oncall' }
   | { page: 'settings'; section?: OrgSettingsSection }
-  | { page: 'me'; tab?: 'profile' | 'assistants' | 'api-keys' }
+  | { page: 'me'; tab?: 'profile' | 'contact' | 'assistants' | 'api-keys' }
   | { page: 'attach' }
   /** Landfall Edge's own settings — this machine, the account (Settings… ⌘,). */
   | { page: 'app-settings' }

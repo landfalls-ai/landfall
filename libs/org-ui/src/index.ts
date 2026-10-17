@@ -19,6 +19,8 @@ export { ResourcePage, type ResourcePageProps } from './features/resources/Resou
 export * from './api/resources';
 export { IntegrationsPage } from './pages/IntegrationsPage';
 export { YourSettingsPage } from './pages/YourSettingsPage';
+export { ContactPrompt } from './features/contact/ContactPrompt';
+export { ContactStep } from './features/contact/ContactStep';
 export { SecuritySettingsPage } from './pages/SecuritySettingsPage';
 export { PostmortemPage } from './pages/PostmortemPage';
 export { CommsPage } from './pages/CommsPage';

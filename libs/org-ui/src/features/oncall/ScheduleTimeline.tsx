@@ -8,6 +8,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@landfall/warroom-ui';
 import { getTimeline, type TimelineSeg, type TimelineView } from '../../api/nativeOnCall';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
+import type { ContactStatusItem } from '../../api/contact';
+import { ContactBadge } from '../contact/ContactBadge';
 import { ShiftsList } from './ShiftsAndOverrides';
 import {
   barGeometry,
@@ -82,10 +84,12 @@ export interface ScheduleTimelineProps {
   onToday: () => void;
   /** Test seam: the bar that starts selected, as `rowId:index`. */
   initialSelected?: string | null;
+  /** Admin only: who has not given contact details (reasons, no values). */
+  contactStatus?: ReadonlyMap<string, ContactStatusItem>;
 }
 
 export function ScheduleTimeline(props: ScheduleTimelineProps): React.ReactElement {
-  const { data, win, nowMs, viewerZone, canOverride, onOverride, rangeDays, onRange, onPrev, onNext, onToday, initialSelected } = props;
+  const { data, win, nowMs, viewerZone, canOverride, onOverride, rangeDays, onRange, onPrev, onNext, onToday, initialSelected, contactStatus } = props;
   const zone = data.timeZone;
   const [selected, setSelected] = useState<string | null>(initialSelected ?? null);
   const rows = rowsOf(data);
@@ -212,6 +216,7 @@ export function ScheduleTimeline(props: ScheduleTimelineProps): React.ReactEleme
           <div className="oc-pop-who">
             {picked.seg.source !== 'gap' && <span className="oc-pop-dot" style={{ background: colorOf(picked.seg) }} aria-hidden="true" />}
             <strong>{info.who}</strong>
+            {contactStatus && picked.seg.userId && <ContactBadge item={contactStatus.get(picked.seg.userId)} />}
           </div>
           <dl className="oc-pop-times">
             <dt>From</dt>
@@ -248,11 +253,12 @@ export interface ScheduleTimelineSectionProps {
   viewerZone: string;
   canOverride: boolean;
   onOverride: (prefill: OverridePrefill) => void;
+  contactStatus?: ReadonlyMap<string, ContactStatusItem>;
 }
 
 /** The section: owns the range, the query, the clock and the List view fallback. */
 export function ScheduleTimelineSection(props: ScheduleTimelineSectionProps): React.ReactElement {
-  const { slug, scheduleId, scheduleZone, viewerZone, canOverride, onOverride } = props;
+  const { slug, scheduleId, scheduleZone, viewerZone, canOverride, onOverride, contactStatus } = props;
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 60_000);
@@ -312,6 +318,7 @@ export function ScheduleTimelineSection(props: ScheduleTimelineSectionProps): Re
             onPrev={() => step(-1)}
             onNext={() => step(1)}
             onToday={() => setStartKey(null)}
+            {...(contactStatus ? { contactStatus } : {})}
           />
         )
       ) : q.isError ? (

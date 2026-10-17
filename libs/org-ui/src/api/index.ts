@@ -32,6 +32,7 @@ export * from './aws';
 export * from './billing';
 export * from './buzz';
 export * from './comms';
+export * from './contact';
 export * from './demo';
 export * from './governanceSettings';
 export * from './followUps';

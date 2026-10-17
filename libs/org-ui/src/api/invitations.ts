@@ -27,6 +27,9 @@ export interface AcceptInvitationResponse {
    * proxy is wrong), and the funnel needs it so an existing person joining a
    * second organization is not counted as a new registration. */
   created?: boolean;
+  /** specs/20261017-oncall-contact-details (S1): the organization just joined,
+   * so the contact step can call its self routes. */
+  organizationSlug?: string;
 }
 
 export async function listInvitations(slug: string): Promise<Invitation[]> {

@@ -39,15 +39,15 @@
 
 ## Frontend
 
-- [ ] T009 `libs/org-ui/src/api/contact.ts`, with Edge proxy allow-list rows (S2).
-- [ ] T010 `ContactSettings` in `libs/org-ui/src/features/settings/` and a `contact` tab in YourSettingsPage, with the tab unions in `host.ts` and `apps/edge/src/panel/ui/navigation.ts`. Copy:
+- [x] T009 `libs/org-ui/src/api/contact.ts`, with Edge proxy allow-list rows (S2).
+- [x] T010 `ContactSettings` in `libs/org-ui/src/features/settings/` and a `contact` tab in YourSettingsPage, with the tab unions in `host.ts` and `apps/edge/src/panel/ui/navigation.ts`. Copy:
   - who sees what: "Only you and your organization's admins can see your phone number";
   - that a second email is used like the account email.
-- [ ] T011 `ContactPrompt` banner (M7): mounted in the web shell and in the Edge org-pages branch; never shown to guests or agent sessions; one request per organization per session; session-local dismissal.
-- [ ] T012 The AcceptInvite contact step (S1), between the password step and the welcome card. Save or "Not now" (skip).
-- [ ] T013 On-call warnings (M5): a `useContactStatus` hook (admin only) with per-name badges in LayersEditor, PoliciesPanel targets and the timeline, plus an admin click-to-reveal (S5).
-- [ ] T014 The war-room page-draft renderer shows the `contactChoice` note (M4).
-- [ ] T015 Docs: `Administration.tsx` (Your settings tabs) and the `NativeOnCall.tsx` text (N6).
+- [x] T011 `ContactPrompt` banner (M7): mounted in the web shell and in the Edge org-pages branch; never shown to guests or agent sessions; one request per organization per session; session-local dismissal.
+- [x] T012 The AcceptInvite contact step (S1), between the password step and the welcome card. Save or "Not now" (skip).
+- [x] T013 On-call warnings (M5): a `useContactStatus` hook (admin only) with per-name badges in LayersEditor, PoliciesPanel targets and the timeline, plus an admin click-to-reveal (S5).
+- [x] T014 The war-room page-draft renderer shows the `contactChoice` note (M4).
+- [x] T015 Docs: `Administration.tsx` (Your settings tabs) and the `NativeOnCall.tsx` text (N6).
 
 ## Ship
 

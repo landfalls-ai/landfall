@@ -43,7 +43,7 @@ export function AdministrationDoc(): React.ReactElement {
                   General, Members, Security &amp; SSO, Maintenance windows, Governance,
                   Workflows, Beacon, Investigation, Audit log
                 </td>
-                <td>Profile, Connected assistants, API keys</td>
+                <td>Profile, Contact, Connected assistants, API keys</td>
               </tr>
               <tr>
                 <td>Billing admin, responder, viewer</td>
@@ -52,7 +52,7 @@ export function AdministrationDoc(): React.ReactElement {
                   A page saying the settings are managed by your admins, with their names. No form.
                   They can read the Investigation instructions.
                 </td>
-                <td>Profile, Connected assistants, API keys</td>
+                <td>Profile, Contact, Connected assistants, API keys</td>
               </tr>
               <tr>
                 <td>Guest or coding-agent session</td>
@@ -71,13 +71,28 @@ export function AdministrationDoc(): React.ReactElement {
 
         <h2 id="your-settings">1. Manage your own settings</h2>
         <p>
-          Open <strong>Your settings</strong> from the left menu. It has three tabs. These are
+          Open <strong>Your settings</strong> from the left menu. It has four tabs. These are
           yours: a coding assistant or a key you create acts as you, in the organization you are
           in, and an admin does not see or manage them from the organization area.
         </p>
         <h3 id="profile">Profile</h3>
         <p>
           Your display name, your email, and a switch between the light and dark theme.
+        </p>
+        <h3 id="contact">Contact</h3>
+        <p>
+          How Landfall should reach you when you are on call: a mobile number (start it with{' '}
+          <span className="mono">+</span> and your country code), your time zone, an optional
+          second email, and the order to try Slack, email and phone. Only you and your
+          organization&apos;s admins can see your phone number. It never appears in an incident,
+          to an agent, or in a log, and it is deleted if you leave the organization.
+        </p>
+        <p>
+          A second email is used like your account email: when a page goes to it, the address is
+          recorded as the destination. Calls and texts are not sent yet, so a page follows the next
+          method in your list. If you have not set anything, pages behave as they always did. New
+          members are asked once, on the invitation page, and see a reminder until they either save
+          or choose <strong>Not now</strong>.
         </p>
         <h3 id="connected-assistants">Connected assistants</h3>
         <p>

@@ -7,6 +7,8 @@ import {
 } from '../api';
 import { track } from '../analytics/client';
 import { queryClient } from '../app/queryClient';
+import { ContactStep } from '@landfall/org-ui';
+import { showContactStep } from './contactStep';
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -32,6 +34,8 @@ export function AcceptInvite(): React.ReactElement {
   // 'done' — a password was set (or one already existed) or the step was
   // skipped, show the welcome card.
   const [passwordStep, setPasswordStep] = useState<'offer' | 'saving' | 'done'>('done');
+  // specs/20261017-oncall-contact-details (S1): the step after the password step.
+  const [contactDone, setContactDone] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
   // Captured on mount: the accept effect below strips the query string.
@@ -162,6 +166,25 @@ export function AcceptInvite(): React.ReactElement {
         <button type="button" className="link" onClick={() => setPasswordStep('done')}>
           Skip for now
         </button>
+      </div>
+    );
+  }
+
+  if (showContactStep({ organizationSlug: result?.organizationSlug, passwordStepDone: true, contactStepDone: contactDone })) {
+    return (
+      <div className="card">
+        <h1>One more thing</h1>
+        <p className="muted">
+          This is only used if you are put on call. You can change it any time in Your settings.
+        </p>
+        <ContactStep
+          slug={result!.organizationSlug!}
+          onDone={() => {
+            setContactDone(true);
+            // The reminder banner reads this answer; it is stale now.
+            void queryClient.invalidateQueries({ queryKey: ['contact'] });
+          }}
+        />
       </div>
     );
   }

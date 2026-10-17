@@ -141,10 +141,12 @@ describe('the organization pages inside Edge (US5)', () => {
   it('every in-app route the host builds parses back to a destination', () => {
     const { orgHost } = jest.requireActual<typeof import('@landfall/org-ui')>('@landfall/org-ui');
     const h = orgHost().href;
-    for (const route of [h.org(SLUG), h.incidents(SLUG), h.integrations(SLUG, 'marketplace'), h.grandbo(SLUG), h.architecture(SLUG), h.settings(SLUG, 'audit'), h.me(SLUG, 'api-keys')]) {
+    for (const route of [h.org(SLUG), h.incidents(SLUG), h.integrations(SLUG, 'marketplace'), h.grandbo(SLUG), h.architecture(SLUG), h.settings(SLUG, 'audit'), h.me(SLUG, 'api-keys'), h.me(SLUG, 'contact')]) {
       expect(destinationFromRoute(route)).toBeDefined();
     }
     expect(destinationFromRoute(h.settings(SLUG, 'audit'))).toEqual({ page: 'settings', query: { section: 'audit' } });
     expect(destinationFromRoute(h.me(SLUG, 'api-keys'))).toEqual({ page: 'me', query: { tab: 'api-keys' } });
+    // specs/20261017-oncall-contact-details (S2): the Contact tab.
+    expect(destinationFromRoute(h.me(SLUG, 'contact'))).toEqual({ page: 'me', query: { tab: 'contact' } });
   });
 });

@@ -1,0 +1,44 @@
+// ContactPrompt — the reminder banner (specs/20261017-oncall-contact-details,
+// FR-002, M7). Banner only, never a modal over a live room. Mounted in the web
+// shell and in the desktop app's organization pages; the caller passes
+// `enabled={false}` for guest and edge-scoped sessions. "Not now" hides it for
+// the session; saving the details removes it for good.
+import React, { useState } from 'react';
+import { Button } from '@landfall/warroom-ui';
+import { handleLinkClick, href } from '../../host';
+import { dismissContactReminder, isContactReminderDismissed, shouldRemind, useContactPrompt } from './useContactPrompt';
+import './contact.css';
+
+export const REMINDER_TEXT = "Tell us how to reach you when you're on call.";
+
+export function ContactBanner({ slug, onDismiss }: { slug: string; onDismiss: () => void }): React.ReactElement {
+  const target = href.me(slug, 'contact');
+  return (
+    <div className="ct-banner" role="status" data-testid="contact-banner">
+      <span className="ct-banner-text">{REMINDER_TEXT}</span>
+      <span className="ct-banner-actions">
+        <a className="button" href={target} onClick={(e) => handleLinkClick(e, target)}>
+          Add contact details
+        </a>
+        <Button small variant="ghost" onClick={onDismiss}>
+          Not now
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+export function ContactPrompt({ slug, enabled = true }: { slug: string; enabled?: boolean }): React.ReactElement | null {
+  const data = useContactPrompt(slug, enabled);
+  const [, bump] = useState(0);
+  if (!shouldRemind(data, isContactReminderDismissed(slug))) return null;
+  return (
+    <ContactBanner
+      slug={slug}
+      onDismiss={() => {
+        dismissContactReminder(slug);
+        bump((n) => n + 1);
+      }}
+    />
+  );
+}

@@ -25,6 +25,7 @@ import {
 import { Badge, Button, Card, SectionLabel, severityTone, type Tone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
+import { contactChoiceNote } from '../features/contact/model';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../hooks/useOrgName';
 
@@ -174,6 +175,11 @@ export function CommsLedger({ messages }: { messages: OutboundMessage[] | undefi
                   {m.channel}
                 </span>
                 {m.approvedByName && <span className="ds-muted">approved by {m.approvedByName}</span>}
+                {contactChoiceNote(m.contactChoice) && (
+                  <span className="ds-muted" data-testid="contact-choice-note" style={{ flexBasis: '100%' }}>
+                    {contactChoiceNote(m.contactChoice)}
+                  </span>
+                )}
               </div>
             );
           })}

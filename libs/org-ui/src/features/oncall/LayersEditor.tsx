@@ -6,6 +6,8 @@ import React from 'react';
 import { Button } from '@landfall/warroom-ui';
 import type { LayerInput, RestrictionWindow, ShiftKind } from '../../api/nativeOnCall';
 import type { OrgMember } from '../../api';
+import type { ContactStatusItem } from '../../api/contact';
+import { ContactBadge, RevealContact } from '../contact/ContactBadge';
 import {
   SAVE_WARNING,
   WEEK_DAYS,
@@ -35,6 +37,10 @@ export interface LayersEditorProps {
   hasMemberIssues?: boolean;
   /** For the name of a new layer. */
   nowMs?: number;
+  /** Admin only: who has not given contact details (reasons, no values). */
+  contactStatus?: ReadonlyMap<string, ContactStatusItem>;
+  /** Set for admins: shows the audited click-to-reveal next to a flagged name. */
+  revealSlug?: string;
 }
 
 export function memberName(members: readonly OrgMember[], id: string): string {
@@ -47,10 +53,14 @@ function MemberPicker({
   layer,
   members,
   onChange,
+  contactStatus,
+  revealSlug,
 }: {
   layer: LayerInput;
   members: readonly OrgMember[];
   onChange: (ids: string[]) => void;
+  contactStatus?: ReadonlyMap<string, ContactStatusItem>;
+  revealSlug?: string;
 }): React.ReactElement {
   const available = members.filter((m) => !layer.memberUserIds.includes(m.userId));
   return (
@@ -62,7 +72,11 @@ function MemberPicker({
         <ol className="oc-people">
           {layer.memberUserIds.map((id, i) => (
             <li key={id} className="oc-person">
-              <span className="oc-person-name">{memberName(members, id)}</span>
+              <span className="oc-person-name">
+                {memberName(members, id)}
+                {contactStatus && <ContactBadge item={contactStatus.get(id)} />}
+                {revealSlug && contactStatus && <RevealContact slug={revealSlug} userId={id} displayName={memberName(members, id)} />}
+              </span>
               <Button small variant="ghost" aria-label={`Move ${memberName(members, id)} earlier`} disabled={i === 0} onClick={() => onChange(moveItem(layer.memberUserIds, i, -1))}>
                 Up
               </Button>
@@ -141,6 +155,8 @@ function LayerCard({
   onChange,
   onMove,
   onRemove,
+  contactStatus,
+  revealSlug,
 }: {
   layer: LayerInput;
   index: number;
@@ -150,6 +166,8 @@ function LayerCard({
   onChange: (l: LayerInput) => void;
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
+  contactStatus?: ReadonlyMap<string, ContactStatusItem>;
+  revealSlug?: string;
 }): React.ReactElement {
   return (
     <li className="oc-layer" data-testid="oc-layer">
@@ -215,7 +233,7 @@ function LayerCard({
           <input className="oc-input" type="datetime-local" value={layer.endsAtLocal ?? ''} onChange={(e) => onChange({ ...layer, endsAtLocal: e.target.value || null })} />
         </label>
       </div>
-      <MemberPicker layer={layer} members={members} onChange={(ids) => onChange({ ...layer, memberUserIds: ids })} />
+      <MemberPicker layer={layer} members={members} onChange={(ids) => onChange({ ...layer, memberUserIds: ids })} {...(contactStatus ? { contactStatus } : {})} {...(revealSlug ? { revealSlug } : {})} />
       <div className="oc-restrictions">
         <span className="oc-label">Only cover these times</span>
         {layer.restrictions.length === 0 && <span className="oc-hint">No restrictions: this layer covers every shift in full.</span>}
@@ -238,7 +256,7 @@ function LayerCard({
   );
 }
 
-export function LayersEditor({ layers, zone, members, onChange, onSave, saving, notice, hasMemberIssues, nowMs }: LayersEditorProps): React.ReactElement {
+export function LayersEditor({ layers, zone, members, onChange, onSave, saving, notice, hasMemberIssues, nowMs, contactStatus, revealSlug }: LayersEditorProps): React.ReactElement {
   const errors = allLayerErrors(layers);
   return (
     <section className="oc-section" aria-label="Layers" data-testid="oc-layers">
@@ -262,6 +280,8 @@ export function LayersEditor({ layers, zone, members, onChange, onSave, saving, 
             onChange={(next) => onChange(replaceAt(layers, i, next))}
             onMove={(dir) => onChange(moveItem(layers, i, dir))}
             onRemove={() => onChange(removeAt(layers, i))}
+            {...(contactStatus ? { contactStatus } : {})}
+            {...(revealSlug ? { revealSlug } : {})}
           />
         ))}
       </ol>
