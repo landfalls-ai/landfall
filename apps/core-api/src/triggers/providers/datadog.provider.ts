@@ -3,7 +3,7 @@
 // moved verbatim out of `../normalize.ts`; the severity arm is the `datadog`
 // branch of `../resolve.ts`'s `resolveSeverity`.
 
-import type { NormalizedTrigger, Severity, TriggerProvider } from '@landfall/triggers';
+import { normalizeTriggerTags, tagEntriesFromStrings, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
 import { asRecord, contentHash, resolveEntityFromHints, str } from './shared';
 
 /** A Datadog webhook is recognized by its `alert_type` or `tags` array. */
@@ -42,6 +42,8 @@ export function normalizeDatadog(body: Record<string, unknown>): NormalizedTrigg
   const deliveryId = eventId ?? contentHash([alertType ?? '', transition, title, bodyText, [...tags].sort()]);
   const kind = datadogKind(transition, alertType);
   const link = str(body, 'link');
+  // specs/20261017-oncall-routing-autopage (review 4): `key:value` tags for routing.
+  const routingTags = normalizeTriggerTags(tagEntriesFromStrings(tags));
 
   return {
     source: 'datadog',
@@ -54,6 +56,7 @@ export function normalizeDatadog(body: Record<string, unknown>): NormalizedTrigg
     externalRef: { system: 'datadog', id, deliveryId, ...(link ? { url: link } : {}) },
     deliveryIdSource: eventId ? 'provider' : 'derived',
     kind,
+    ...(routingTags ? { tags: routingTags } : {}),
   };
 }
 

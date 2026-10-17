@@ -13,6 +13,7 @@ import {
   type SeverityProposedPayload,
   type TriggerResult,
   type CategorySuggestedPayload,
+  type IncidentRoutingFacts,
   suggestCategoryForSource,
   entityKey,
 } from '@landfall/contracts';
@@ -1150,6 +1151,9 @@ export class TriggersService {
       // runbook/dashboard/alert links, already http(s)-only and capped by
       // `normalizeTriggerLinks`; omitted (not `[]`) when the source found none.
       ...(normalized.links?.length ? { links: normalized.links } : {}),
+      // specs/20261017-oncall-routing-autopage (review 4): the facts routing
+      // rules read, capped, never the raw payload.
+      routing: routingFactsOf(normalized, proposedSeverity),
     };
     await this.incidents.appendSystemEvent(
       org.slug,
@@ -1286,3 +1290,20 @@ export class TriggersService {
   }
 }
 
+/**
+ * The routing facts stamped on `incident.triggered` (specs/20261017-oncall-routing-autopage,
+ * review 4): the proposed severity, the alert's own state and priority strings, and its
+ * bounded tags. Each string is cut to 64 characters; the tags were already bounded by
+ * `normalizeTriggerTags`. Nothing else from the delivery is carried.
+ */
+export function routingFactsOf(normalized: NormalizedTrigger, proposedSeverity: string): IncidentRoutingFacts {
+  const cut = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 64) : undefined);
+  const state = cut(normalized.severityHints?.state);
+  const priority = cut(normalized.severityHints?.priority);
+  return {
+    severity: String(proposedSeverity).slice(0, 16),
+    ...(state ? { state } : {}),
+    ...(priority ? { priority } : {}),
+    ...(normalized.tags && Object.keys(normalized.tags).length ? { tags: { ...normalized.tags } } : {}),
+  };
+}

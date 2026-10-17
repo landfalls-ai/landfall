@@ -65,6 +65,49 @@ export function normalizeTriggerLinks(
   return out;
 }
 
+/** The most alert tags one trigger carries for routing (specs/20261017-oncall-routing-autopage, review 4). */
+export const TRIGGER_TAGS_MAX = 20;
+
+/** The longest tag key or value kept. */
+export const TRIGGER_TAG_MAX_LENGTH = 64;
+
+/**
+ * specs/20261017-oncall-routing-autopage (senior design review 4): the one
+ * filter every provider's alert tags pass through before they ride on
+ * {@link NormalizedTrigger.tags}. Keys are trimmed and lower-cased, values
+ * trimmed, both cut to {@link TRIGGER_TAG_MAX_LENGTH}; a non-string or empty
+ * key is skipped, the first value for a key wins, and the map is capped at
+ * {@link TRIGGER_TAGS_MAX} keys. Total: never throws. Returns `undefined` when
+ * nothing usable is left, so a source with no tags keeps its shape unchanged.
+ */
+export function normalizeTriggerTags(entries: Iterable<readonly [unknown, unknown]>): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [k, v] of entries) {
+    if (count >= TRIGGER_TAGS_MAX) break;
+    if (typeof k !== 'string') continue;
+    const key = k.trim().toLowerCase().slice(0, TRIGGER_TAG_MAX_LENGTH);
+    if (!key || key === '__proto__' || Object.prototype.hasOwnProperty.call(out, key)) continue;
+    const value = typeof v === 'string' ? v.trim().slice(0, TRIGGER_TAG_MAX_LENGTH) : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+    out[key] = value;
+    count++;
+  }
+  return count ? out : undefined;
+}
+
+/** `key:value` strings (Datadog, Opsgenie and Cortex XDR tags) as tag entries;
+ * a string with no colon is a key with an empty value. */
+export function tagEntriesFromStrings(raw: unknown): Array<[string, string]> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<[string, string]> = [];
+  for (const t of raw) {
+    if (typeof t !== 'string') continue;
+    const i = t.indexOf(':');
+    out.push(i < 0 ? [t, ''] : [t.slice(0, i), t.slice(i + 1)]);
+  }
+  return out;
+}
+
 /**
  * The three authentication shapes the public trigger surface has ever needed —
  * exactly the ones the pre-existing guards implemented, no more:
@@ -181,6 +224,13 @@ export interface NormalizedTrigger {
    * states none, which keeps its behavior unchanged.
    */
   links?: IncidentLink[];
+  /**
+   * specs/20261017-oncall-routing-autopage (review 4): the alert's own tags or
+   * labels, already passed through {@link normalizeTriggerTags} (at most 20
+   * keys, 64 characters each). Read by routing rules; never the raw payload.
+   * Absent for a source that states none.
+   */
+  tags?: Record<string, string>;
 }
 
 /**

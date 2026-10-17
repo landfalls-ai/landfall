@@ -19,6 +19,17 @@ import {
   NativeSchedulePatchSchema,
   NativeShiftsQuerySchema,
   NativeTimelineQuerySchema,
+  RoutingRuleCreateSchema,
+  RoutingRulePatchSchema,
+  RoutingRulesOrderSchema,
+  RoutingTestRequestSchema,
+  type AutoPageApprovalView,
+  type RoutingRuleCreate,
+  type RoutingRulePatch,
+  type RoutingRuleView,
+  type RoutingRulesOrder,
+  type RoutingTestRequest,
+  type RoutingTestResult,
   type NativeLayersPut,
   type NativeOnCallSourcePut,
   type NativeOverrideCreate,
@@ -42,6 +53,7 @@ import {
   type TimelineView,
   type SourceView,
 } from './native-oncall.service';
+import { RoutingRulesService } from './routing-rules.service';
 
 const MEMBER = { objectType: 'organization', param: 'slug' } as const;
 
@@ -52,6 +64,7 @@ export class NativeOnCallController {
   constructor(
     private readonly oncall: NativeOnCallService,
     private readonly me: MeService,
+    private readonly routing: RoutingRulesService,
   ) {}
 
   /** The caller's `User.id`: for a Keycloak session `sub` is not it
@@ -208,5 +221,77 @@ export class NativeOnCallController {
     @Req() req: SessionRequest,
   ): Promise<SourceView> {
     return this.oncall.putSource(slug, await this.oncall.requireTenantId(slug), await this.actor(req), body);
+  }
+
+  // ---- routing rules and automatic paging (specs/20261017-oncall-routing-autopage) ----
+
+  @Get('routing/rules')
+  @RequirePermission('member', MEMBER)
+  async listRoutingRules(@Param('slug') slug: string): Promise<{ items: RoutingRuleView[] }> {
+    return this.routing.list(await this.oncall.requireTenantId(slug));
+  }
+
+  @Post('routing/rules')
+  @HttpCode(201)
+  async createRoutingRule(
+    @Param('slug') slug: string,
+    @Body(new ZodValidationPipe(RoutingRuleCreateSchema)) body: RoutingRuleCreate,
+    @Req() req: SessionRequest,
+  ): Promise<RoutingRuleView> {
+    return this.routing.create(await this.oncall.requireTenantId(slug), await this.actor(req), body);
+  }
+
+  @Put('routing/rules/order')
+  @HttpCode(200)
+  async reorderRoutingRules(
+    @Param('slug') slug: string,
+    @Body(new ZodValidationPipe(RoutingRulesOrderSchema)) body: RoutingRulesOrder,
+    @Req() req: SessionRequest,
+  ): Promise<{ items: RoutingRuleView[] }> {
+    return this.routing.reorder(await this.oncall.requireTenantId(slug), await this.actor(req), body.ids);
+  }
+
+  @Patch('routing/rules/:id')
+  async patchRoutingRule(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(RoutingRulePatchSchema)) body: RoutingRulePatch,
+    @Req() req: SessionRequest,
+  ): Promise<RoutingRuleView> {
+    return this.routing.patch(await this.oncall.requireTenantId(slug), id, await this.actor(req), body);
+  }
+
+  @Delete('routing/rules/:id')
+  @HttpCode(204)
+  async deleteRoutingRule(@Param('slug') slug: string, @Param('id') id: string, @Req() req: SessionRequest): Promise<void> {
+    await this.routing.remove(await this.oncall.requireTenantId(slug), id, await this.actor(req));
+  }
+
+  /** Admin only: the dry run reads the approval and the cap, and pages nobody. */
+  @Post('routing/test')
+  @HttpCode(200)
+  async testRouting(
+    @Param('slug') slug: string,
+    @Body(new ZodValidationPipe(RoutingTestRequestSchema)) body: RoutingTestRequest,
+  ): Promise<RoutingTestResult> {
+    return this.routing.test(await this.oncall.requireTenantId(slug), body.alert);
+  }
+
+  @Get('routing/approval')
+  @RequirePermission('member', MEMBER)
+  async getAutoPageApproval(@Param('slug') slug: string): Promise<AutoPageApprovalView> {
+    return this.routing.approval(await this.oncall.requireTenantId(slug));
+  }
+
+  @Post('routing/approval')
+  @HttpCode(200)
+  async grantAutoPageApproval(@Param('slug') slug: string, @Req() req: SessionRequest): Promise<AutoPageApprovalView> {
+    return this.routing.grant(await this.oncall.requireTenantId(slug), await this.actor(req));
+  }
+
+  @Delete('routing/approval')
+  @HttpCode(200)
+  async revokeAutoPageApproval(@Param('slug') slug: string, @Req() req: SessionRequest): Promise<AutoPageApprovalView> {
+    return this.routing.revoke(await this.oncall.requireTenantId(slug), await this.actor(req));
   }
 }

@@ -1976,6 +1976,19 @@ export function renderMessage(
       );
     }
 
+    // specs/20261017-oncall-routing-autopage: what routing decided for this incident.
+    // The payload carries names and an outcome, never a contact value or a raw id.
+    case 'oncall.routing.decided': {
+      const line = routingDecisionLine(p);
+      if (!line) return null;
+      return (
+        <SystemLine key={key} tone={line.tone}>
+          {line.text}
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
     default:
       break;
   }
@@ -2072,4 +2085,48 @@ export function renderMessage(
   }
 
   return null;
+}
+
+function str(v: unknown): string {
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+function heldUntil(releaseAt: string): string {
+  const d = new Date(releaseAt);
+  if (Number.isNaN(d.getTime())) return 'the next support hours';
+  return d.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+}
+
+/** The room line for `oncall.routing.decided`, one sentence per outcome. Exported for tests. */
+export function routingDecisionLine(p: Record<string, unknown>): { tone?: 'warning' | 'danger'; text: string } | null {
+  const outcome = str(p.outcome);
+  const ruleName = str(p.ruleName);
+  const rule = ruleName ? ` by rule '${ruleName}'` : '';
+  const policyName = str(p.policyName);
+  const urgency = str(p.urgency);
+  const detail = [policyName, urgency ? `${urgency} urgency` : ''].filter(Boolean).join(', ');
+  switch (outcome) {
+    case 'paged':
+      return { tone: 'warning', text: `↗ Paged automatically${rule}${detail ? ` (${detail})` : ''}` };
+    case 'held': {
+      const at = str(p.releaseAt);
+      return { tone: 'warning', text: `Held until ${at ? heldUntil(at) : 'the next support hours'}${rule}` };
+    }
+    case 'low-urgency':
+      return { text: `Low urgency${rule}: no one paged` };
+    case 'not-approved':
+      return { tone: 'warning', text: `Not paged automatically: auto-paging is not approved${ruleName ? ` (rule '${ruleName}' matched)` : ''}. An admin can approve it in on-call settings.` };
+    case 'rate-limited':
+      return { tone: 'warning', text: 'Rate limit reached: not paged automatically' };
+    case 'no-match':
+      return { text: 'No routing rule matched' };
+    case 'excluded':
+    case 'disabled':
+    case 'failed': {
+      const reason = str(p.reason);
+      return { tone: outcome === 'failed' ? 'danger' : undefined, text: `Not routed${reason ? `: ${reason}` : ''}` };
+    }
+    default:
+      return null;
+  }
 }

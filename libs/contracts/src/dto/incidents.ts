@@ -205,6 +205,11 @@ export const SERVER_ONLY_EVENT_TYPES = [
   'followup.linked',
   'followup.external_status',
   'followup.external_unavailable',
+  // specs/20261017-oncall-routing-autopage (review 16): one routing decision per
+  // incident, appended only by the AutoPageService. It is what the room's
+  // "Paged automatically by rule ..." line and the routed escalation chain read,
+  // so a client that could post one could steer who is paged next.
+  'oncall.routing.decided',
 ] as const;
 export type ServerOnlyEventType = (typeof SERVER_ONLY_EVENT_TYPES)[number];
 export function isServerOnlyEventType(type: string): type is ServerOnlyEventType {

@@ -14,12 +14,13 @@ import { OnboardingModule } from '../onboarding/onboarding.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { NativeOnCallController } from './native-oncall.controller';
 import { NativeOnCallService } from './native-oncall.service';
+import { RoutingRulesService } from './routing-rules.service';
 
 @Module({
   imports: [AuditModule, IntegrationsModule, OnboardingModule],
   controllers: [NativeOnCallController],
-  providers: [NativeOnCallService, SessionAuthGuard],
-  exports: [NativeOnCallService],
+  providers: [NativeOnCallService, RoutingRulesService, SessionAuthGuard],
+  exports: [NativeOnCallService, RoutingRulesService],
 })
 export class NativeOnCallModule {
   constructor() {

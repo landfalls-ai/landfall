@@ -46,7 +46,7 @@ import {
   type ScheduleResolution,
 } from '@landfall/oncall';
 import { ProviderNotConfiguredError, type PdScheduleResult, type PdScheduleShift } from '@landfall/integrations';
-import { COMMS_EVENT_TYPES } from '@landfall/comms';
+import { COMMS_EVENT_TYPES, ROUTING_AUTO_PAGE_RULE } from '@landfall/comms';
 import { draftMessageOnce } from '../comms/draft-once';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -70,6 +70,10 @@ import { MemberContactService } from '../member-contact/member-contact.service';
 const DEFAULT_HANDOFF_WARNING_MINUTES = 30;
 
 const ONCALL_ACTOR = 'oncall-service';
+
+/** A routed page's in-flight grace: an unsettled draft older than this was
+ * interrupted and is recorded as failed, never sent late. */
+const ROUTED_PAGE_GRACE_MS = 2 * 60 * 1000;
 
 export interface ResolveArgs {
   escalationPolicyIds?: string[];
@@ -553,6 +557,86 @@ export class OnCallService {
     return { policyRef: policyId, providerId: port.providerId, levels, stableLevels: true };
   }
 
+  // ---- specs/20261017-oncall-routing-autopage (review 2, 9) ----
+
+  /**
+   * A routed policy as an escalation chain's levels, or `undefined` when the
+   * organization's on-call source cannot read it (a native policy in an org
+   * that is not on native on-call, a PagerDuty policy in one that is not on
+   * PagerDuty, or a policy with no levels). A native policy keeps stable level
+   * numbers, waits and skipped steps, widened without a Slack lookup (the
+   * native-default shape); a PagerDuty policy keeps its usable levels, widened
+   * through `mapResponders`, the category-policy shape. Read-only: nothing is
+   * ever written to PagerDuty.
+   */
+  async resolveRoutedEscalationPolicy(
+    slug: string,
+    policy: { provider: 'native' | 'pagerduty'; id: string },
+    nowMs?: number,
+  ): Promise<{ policyRef: string; providerId: string; levels: EscalationLevel[]; stableLevels: boolean } | undefined> {
+    const port = await this.integrations.onCallReadPort(slug, nowMs);
+    const native = policy.provider === 'native';
+    if (native !== (port.providerId === NATIVE_ONCALL_PROVIDER_ID)) return undefined;
+    const [result] = await port.readEscalationPolicy({ policyIds: [policy.id] });
+    if (!result || result.levels.length === 0) return undefined;
+    if (native) {
+      const query = `native:escalation_policies/${policy.id}`;
+      const levels: EscalationLevel[] = result.levels.map((l) => ({
+        level: l.level,
+        responders: l.responders.map((r) => nativeResponder(r, query)),
+        ...(l.waitMinutes !== undefined ? { waitMinutes: l.waitMinutes } : {}),
+        ...(l.skipped ? { skipped: l.skipped } : {}),
+      }));
+      return { policyRef: policy.id, providerId: port.providerId, levels, stableLevels: true };
+    }
+    const rawLevels = result.levels.filter((l) => l.responders.length > 0);
+    if (rawLevels.length === 0) return undefined;
+    const query = `GET /escalation_policies/${policy.id}`;
+    const levels: EscalationLevel[] = await Promise.all(
+      rawLevels.map(async (l) => ({ level: l.level, responders: await this.mapResponders(slug, l.responders, query) })),
+    );
+    return { policyRef: policy.id, providerId: port.providerId, levels, stableLevels: false };
+  }
+
+  /**
+   * Append the routed round's `oncall.resolved` once (review 2): the people the
+   * automatic page goes to, so the roster, join states and in-room ack work.
+   * `query` names the routing decision and is what makes it at-most-once: the
+   * check is re-run inside the conflict loop, so a reactor and a backstop racing
+   * append exactly one and both read back its seq.
+   */
+  async appendRoutedRoundOnce(
+    slug: string,
+    incidentId: string,
+    round: { query: string; serviceRef: string; responders: OnCallResponder[] },
+  ): Promise<number> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const existing = tl.find(
+        (e) => e.type === ONCALL_EVENT_TYPES.resolved && ((e.payload ?? {}) as Record<string, unknown>)['query'] === round.query,
+      );
+      if (existing) return Number(((existing.payload ?? {}) as Record<string, unknown>)['lookupSeq'] ?? existing.seq);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      const full: OnCallResolution = {
+        outcome: 'resolved',
+        serviceRef: round.serviceRef,
+        query: round.query,
+        at: new Date().toISOString(),
+        lookupSeq: expectedSeq,
+        responders: round.responders.map((r) => ({ ...r, provenance: { ...r.provenance, lookupSeq: expectedSeq } })),
+      };
+      const ev = resolvedEvent(full);
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, ONCALL_ACTOR);
+        return expectedSeq;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append the routed oncall.resolved after retries');
+  }
+
   /** Resolve Slack reachability for responders about to be paged, the same way
    * every PagerDuty-sourced responder is (`mapResponders`). */
   async withReachability(slug: string, responders: OnCallResponder[]): Promise<OnCallResponder[]> {
@@ -897,6 +981,17 @@ export class OnCallService {
       providerId?: string;
       approvedByUserId: string;
       standingApprovalVersion: string;
+      /**
+       * specs/20261017-oncall-routing-autopage (review 3, 7, 8): set for a page
+       * of a ROUTED chain. The authority is then the auto-page approval, not the
+       * 056 standing approval: the draft is written by the system actor
+       * `routing-auto-page`, approved under that named rule (kind `page`, one
+       * person, never a human-only channel), and carries the approval's
+       * `rulesVersion` and approver. `approvedByUserId` is that approver, whose
+       * id mints the share link (the 056 precedent). The unreachable sentinel is
+       * refused before anything is drafted.
+       */
+      routing?: { rulesVersion: string };
     },
   ): Promise<{ status: 'drafted-only' | 'sent' | 'rejected' | 'failed'; messageId: string; reason?: string }> {
     // Epic #640, senior design review M1: the idempotency key gains a chain
@@ -969,6 +1064,12 @@ export class OnCallService {
     // version that authorized the automated send. Same convention feature
     // 028's paging already uses (extra fields merged onto the drafted
     // event's payload, never a parallel event family).
+    // A routed page to nobody reachable is refused before it is drafted (review
+    // 7): the rule never approves the `slack:unmatched:` sentinel, and a draft
+    // that could never be sent would only sit on the timeline.
+    if (args.routing && page.channel.startsWith('slack:unmatched:')) {
+      return { status: 'rejected', messageId: '', reason: 'unreachable' };
+    }
     const drafted = await draftMessageOnce(this.incidents, slug, incidentId, {
       idempotencyKey,
       channel: page.channel,
@@ -981,20 +1082,31 @@ export class OnCallService {
         slackReachable: args.responder.slackReachable,
         escalationLevel: args.level,
         chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined, ...(args.providerId ? { providerId: args.providerId } : {}) },
-        standingApprovalVersion: args.standingApprovalVersion,
+        ...(args.routing
+          ? { rulesVersion: args.routing.rulesVersion, approvedByUserId: args.approvedByUserId, rule: ROUTING_AUTO_PAGE_RULE }
+          : { standingApprovalVersion: args.standingApprovalVersion }),
         // specs/20261017-oncall-contact-details (M4): kinds only.
         ...(page.contactChoice ? { contactChoice: page.contactChoice } : {}),
       },
-      actor: { type: 'human', id: args.approvedByUserId },
+      actor: args.routing ? { type: 'system', id: ROUTING_AUTO_PAGE_RULE } : { type: 'human', id: args.approvedByUserId },
+      ...(args.routing ? { inFlightGraceMs: ROUTED_PAGE_GRACE_MS } : {}),
     });
     if (drafted.status === 'existing') return { status: 'drafted-only', messageId: drafted.messageId };
     const { messageId, version } = drafted;
 
-    const approveResult = await this.comms.approve(slug, incidentId, args.approvedByUserId, messageId, version);
-    if (approveResult.status !== 'approved') {
-      return { status: 'rejected', messageId, reason: 'approve-failed' };
+    const sender = args.routing ? ROUTING_AUTO_PAGE_RULE : args.approvedByUserId;
+    try {
+      const approveResult = args.routing
+        ? await this.comms.approveByRule(slug, incidentId, messageId, version, ROUTING_AUTO_PAGE_RULE)
+        : await this.comms.approve(slug, incidentId, args.approvedByUserId, messageId, version);
+      if (approveResult.status !== 'approved') {
+        return { status: 'rejected', messageId, reason: 'approve-failed' };
+      }
+    } catch (e) {
+      if (!args.routing) throw e;
+      return { status: 'rejected', messageId, reason: (e as Error).message || 'approve-failed' };
     }
-    const sendResult = await this.comms.send(slug, incidentId, args.approvedByUserId, messageId);
+    const sendResult = await this.comms.send(slug, incidentId, sender, messageId);
     if (sendResult.status !== 'sent') {
       // A canSend refusal (or adapter failure) is recorded on the timeline by
       // CommsService.send() itself (a `comms.message.failed` event, or the

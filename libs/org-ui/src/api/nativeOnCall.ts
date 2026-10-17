@@ -217,3 +217,109 @@ export async function grantEscalationApproval(slug: string): Promise<StandingApp
 export async function revokeEscalationApproval(slug: string): Promise<StandingApprovalView> {
   return fetchJson(approvalPath(slug), { method: 'DELETE' });
 }
+
+// ---- Routing rules and automatic paging (specs/20261017-oncall-routing-autopage) ----
+// Routes under `/o/:slug/oncall/native/routing/*`. An admin writes; a member reads.
+export type RoutingSeverity = 'sev1' | 'sev2' | 'sev3' | 'sev4';
+export type RoutingUrgency = 'high' | 'low' | 'dynamic';
+export type RoutingProvider = 'native' | 'pagerduty';
+export type OutsideHours = 'hold' | 'skip';
+
+export interface RoutingConditions {
+  sources?: string[];
+  severities?: RoutingSeverity[];
+  categories?: string[];
+  entityIds?: string[];
+  states?: string[];
+  tags?: Array<{ key: string; value: string }>;
+}
+export interface RoutingAction {
+  policy: { provider: RoutingProvider; id: string };
+  urgency: RoutingUrgency;
+}
+export interface RoutingSupportHours {
+  zone: string;
+  windows: RestrictionWindow[];
+  outside: OutsideHours;
+}
+export interface RoutingRuleInput {
+  /** Create only: the one rule that matches everything, always last. */
+  isCatchAll?: boolean;
+  name: string;
+  enabled: boolean;
+  conditions: RoutingConditions;
+  action: RoutingAction;
+  supportHours: RoutingSupportHours | null;
+}
+export interface RoutingRuleView extends RoutingRuleInput {
+  id: string;
+  position: number;
+  isCatchAll: boolean;
+}
+
+export interface RoutingTestAlert {
+  source: string;
+  severity?: RoutingSeverity;
+  category?: string;
+  entityId?: string;
+  state?: string;
+  tags?: Record<string, string>;
+  /** ISO instant to evaluate support hours at; now when absent. */
+  at?: string;
+}
+export type RoutingTestOutcome = 'paged' | 'held' | 'low-urgency' | 'not-approved' | 'rate-limited' | 'no-match' | 'excluded' | 'failed' | 'disabled';
+export interface RoutingTestResult {
+  ruleId: string | null;
+  ruleName?: string;
+  policy?: { provider: RoutingProvider; id: string; name?: string };
+  urgency?: RoutingUrgency;
+  effectiveUrgency?: 'high' | 'low';
+  hours: 'open' | 'hold' | 'skip' | 'none';
+  /** When hours is `hold`: the instant the page would go out, and the zone it is read in. */
+  releaseAt?: string;
+  zone?: string;
+  outcome: RoutingTestOutcome;
+}
+
+export interface AutoPageApprovalView {
+  valid: boolean;
+  status: 'granted' | 'revoked' | 'none';
+  needsReapproval: boolean;
+  /** The approving admin's display name, never an id. */
+  decidedByName?: string;
+  decidedAt?: string;
+}
+
+const routing = (slug: string): string => `${base(slug)}/routing`;
+
+export async function listRoutingRules(slug: string): Promise<RoutingRuleView[]> {
+  const res = await fetchJson<{ items: RoutingRuleView[] }>(`${routing(slug)}/rules`);
+  return res.items;
+}
+export async function createRoutingRule(slug: string, input: RoutingRuleInput): Promise<RoutingRuleView> {
+  return fetchJson(`${routing(slug)}/rules`, { method: 'POST', body: input });
+}
+export async function updateRoutingRule(slug: string, ruleId: string, patch: Partial<RoutingRuleInput>): Promise<RoutingRuleView> {
+  return fetchJson(`${routing(slug)}/rules/${seg(ruleId)}`, { method: 'PATCH', body: patch });
+}
+export async function deleteRoutingRule(slug: string, ruleId: string): Promise<void> {
+  return fetchVoid(`${routing(slug)}/rules/${seg(ruleId)}`, { method: 'DELETE' });
+}
+/** The whole order of the non-catch-all rules; the catch-all stays last. */
+export async function reorderRoutingRules(slug: string, ids: string[]): Promise<RoutingRuleView[]> {
+  const res = await fetchJson<{ items: RoutingRuleView[] }>(`${routing(slug)}/rules/order`, { method: 'PUT', body: { ids } });
+  return res.items;
+}
+/** A dry run: which rule a sample alert would match. Changes nothing and pages no one. */
+export async function testRouting(slug: string, alert: RoutingTestAlert): Promise<RoutingTestResult> {
+  return fetchJson(`${routing(slug)}/test`, { method: 'POST', body: { alert } });
+}
+export async function getAutoPageApproval(slug: string): Promise<AutoPageApprovalView> {
+  return fetchJson(`${routing(slug)}/approval`);
+}
+export async function grantAutoPageApproval(slug: string): Promise<AutoPageApprovalView> {
+  return fetchJson(`${routing(slug)}/approval`, { method: 'POST' });
+}
+export async function revokeAutoPageApproval(slug: string): Promise<AutoPageApprovalView> {
+  return fetchJson(`${routing(slug)}/approval`, { method: 'DELETE' });
+}

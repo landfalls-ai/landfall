@@ -204,6 +204,23 @@ export class AppConfigService {
     return !['false', '0', 'off', 'no'].includes(String(this.get('CATCH_UP_AUTO_SEND') ?? '').trim().toLowerCase());
   }
 
+  /** Routing and automatic paging: the platform off switch (default on; off only for an explicit negative). */
+  get autoPageEnabled(): boolean {
+    return !['false', '0', 'off', 'no'].includes(String(this.get('AUTO_PAGE_ENABLED') ?? '').trim().toLowerCase());
+  }
+
+  /** Automatic paging rounds allowed per organization per window. */
+  get autoPageMaxRounds(): number {
+    const n = Number(this.get('AUTO_PAGE_MAX_ROUNDS'));
+    return Number.isFinite(n) && n >= 0 ? n : 10;
+  }
+
+  /** The cap's window, in minutes. */
+  get autoPageWindowMinutes(): number {
+    const n = Number(this.get('AUTO_PAGE_WINDOW_MINUTES'));
+    return Number.isFinite(n) && n >= 1 ? n : 10;
+  }
+
   /** Feature 028: max channel-mirror refreshes per incident per minute. */
   get oncallMirrorMaxPerMin(): number {
     return this.get('ONCALL_MIRROR_MAX_PER_MIN');

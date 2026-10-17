@@ -6,7 +6,7 @@
 // `resolveSeverity`; the auth shape and cap are `../opsgenie-webhook.guard.ts`'s
 // and `../opsgenie-body-limit.ts`'s.
 
-import type { NormalizedTrigger, Severity, TriggerProvider } from '@landfall/triggers';
+import { normalizeTriggerTags, tagEntriesFromStrings, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
 import type { NormalizedOpsgenieAction } from '../triggers.types';
 import { asRecord, resolveEntityFromHints, str, toIsoInstant } from './shared';
 
@@ -169,6 +169,8 @@ function opsgenieSeverity(priority: string | undefined): string {
 export function toOpsgenieTrigger(
   normalized: NormalizedOpsgenieAction,
 ): NormalizedTrigger {
+  // specs/20261017-oncall-routing-autopage (review 4): `alert.tags` as routing tags.
+  const tags = normalizeTriggerTags(tagEntriesFromStrings(asRecord(normalized.raw?.['alert'])['tags']));
   return {
     source: 'opsgenie',
     title: normalized.title,
@@ -180,6 +182,7 @@ export function toOpsgenieTrigger(
     severityHints: { priority: normalized.severity },
     rawSummary: `Opsgenie alert (${normalized.signal}): ${normalized.title}`,
     rawPayload: normalized.raw,
+    ...(tags ? { tags } : {}),
   };
 }
 

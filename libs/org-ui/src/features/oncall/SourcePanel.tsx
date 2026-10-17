@@ -3,8 +3,9 @@
 // finding 5). Admin only. Pure apart from the draft choice held in the panel.
 import React, { useState } from 'react';
 import { Button } from '@landfall/warroom-ui';
-import type { OnCallSourceKind, OnCallSourceView, PolicyView, StandingApprovalView } from '../../api/nativeOnCall';
+import type { AutoPageApprovalView, OnCallSourceKind, OnCallSourceView, PolicyView, StandingApprovalView } from '../../api/nativeOnCall';
 import { REAPPROVAL_NOTE, approvalSentence, sourceSentence } from './model';
+import { AUTOPAGE_COPY, approvalLine } from './routingModel';
 
 export const INCOMPLETE_WARNING =
   'Landfall is not ready to be the source yet. Create a schedule and a default policy first, or no one will be paged.';
@@ -16,11 +17,15 @@ export interface SourcePanelProps {
   onSave: (input: { source: OnCallSourceKind; defaultPolicyId: string | null }) => void;
   onGrant: () => void;
   onRevoke: () => void;
+  /** Routing rules and automatic paging (specs/20261017-oncall-routing-autopage). */
+  autoPageApproval?: AutoPageApprovalView;
+  onGrantAutoPage?: () => void;
+  onRevokeAutoPage?: () => void;
   busy?: boolean;
   notice?: string;
 }
 
-export function SourcePanel({ source, policies, approval, onSave, onGrant, onRevoke, busy, notice }: SourcePanelProps): React.ReactElement {
+export function SourcePanel({ source, policies, approval, onSave, onGrant, onRevoke, autoPageApproval, onGrantAutoPage, onRevokeAutoPage, busy, notice }: SourcePanelProps): React.ReactElement {
   const [choice, setChoice] = useState<OnCallSourceKind>(source.source);
   const [policyId, setPolicyId] = useState<string>(source.defaultPolicyId ?? '');
   const changed = choice !== source.source || (policyId || null) !== source.defaultPolicyId;
@@ -63,7 +68,7 @@ export function SourcePanel({ source, policies, approval, onSave, onGrant, onRev
           {notice}
         </p>
       )}
-      <div className="oc-approval" data-testid="oc-approval">
+      <div className="oc-approval oc-card" data-testid="oc-approval">
         <h4 className="oc-h4">Automatic escalation</h4>
         {approval ? (
           <>
@@ -80,8 +85,29 @@ export function SourcePanel({ source, policies, approval, onSave, onGrant, onRev
         ) : (
           <p className="oc-hint">Checking the approval…</p>
         )}
-        <p className="oc-hint">{REAPPROVAL_NOTE}</p>
+        {approval && !approval.valid && <p className="oc-hint">{REAPPROVAL_NOTE}</p>}
       </div>
+      {onGrantAutoPage && onRevokeAutoPage && (
+        <div className="oc-approval oc-card" data-testid="oc-autopage-approval">
+          <h4 className="oc-h4">Automatic paging by routing rules</h4>
+          {autoPageApproval ? (
+            <>
+              <p className={autoPageApproval.valid ? 'oc-intro' : autoPageApproval.needsReapproval ? 'oc-warn' : 'oc-intro'}>{approvalLine(autoPageApproval)}</p>
+              <div className="oc-actions">
+                <Button small variant="primary" disabled={busy || autoPageApproval.valid} onClick={onGrantAutoPage}>
+                  Approve auto-paging
+                </Button>
+                <Button small variant="outline" disabled={busy || autoPageApproval.status !== 'granted'} onClick={onRevokeAutoPage}>
+                  Revoke auto-paging
+                </Button>
+              </div>
+            </>
+          ) : (
+            <p className="oc-hint">Checking the approval…</p>
+          )}
+          <p className="oc-hint">{AUTOPAGE_COPY}</p>
+        </div>
+      )}
     </section>
   );
 }

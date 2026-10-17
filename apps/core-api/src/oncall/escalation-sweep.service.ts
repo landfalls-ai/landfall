@@ -12,7 +12,7 @@
 // tick, so a restart or a different replica recomputes the identical answer
 // (Principle III, research.md R1).
 import { AppConfigService } from '@landfall/config';
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import { ScheduledJobProvider, type ScheduledJob } from '@landfall/observability';
 import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
@@ -39,6 +39,8 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { OnCallService } from './oncall.service';
 import { EscalationConfigService } from './escalation-config.service';
 import { EscalationApprovalService } from './escalation-approval.service';
+import { AutoPageService } from './auto-page.service';
+import type { AutoPageAuthority } from '../native-oncall/routing-data';
 
 const SWEEP_ACTOR = 'escalation-sweep';
 
@@ -68,6 +70,10 @@ export class EscalationSweepService implements ScheduledJob {
     private readonly oncall: OnCallService,
     private readonly config: EscalationConfigService,
     private readonly approvals: EscalationApprovalService,
+    // specs/20261017-oncall-routing-autopage: the routing backstop and the
+    // routed chain tier. Optional (last) so every spec's positional fake keeps
+    // compiling; absent means no routing at all, exactly as before.
+    @Optional() private readonly autoPage?: AutoPageService,
   ) {}
 
   /**
@@ -118,6 +124,18 @@ export class EscalationSweepService implements ScheduledJob {
     if (!org?.slug) return;
     const slug = org.slug;
 
+    // specs/20261017-oncall-routing-autopage (FR-012, review 6): route what the
+    // reactor missed and release held pages, BEFORE escalating, so a round the
+    // backstop just paged is the one the timer then follows. A failure here
+    // never stops the escalation sweep.
+    if (this.autoPage) {
+      try {
+        await this.autoPage.backstop(tenantId, slug);
+      } catch (e) {
+        this.logger.error(`routing backstop failed for tenant ${tenantId}: ${(e as Error).message}`);
+      }
+    }
+
     // Re-enter RLS (withTenant) for the real per-incident read, per
     // research.md R1/R2 — the SECURITY DEFINER discovery function above only
     // narrowed which tenants to look at, it never returned row data.
@@ -156,13 +174,33 @@ export class EscalationSweepService implements ScheduledJob {
       };
     }
 
+    // specs/20261017-oncall-routing-autopage (review 3, 9): an incident whose
+    // routing decision paged follows the ROUTED policy, a tier above category,
+    // default and fallback, under the auto-page approval. Every other incident
+    // is swept exactly as before.
+    const routedPolicies = this.autoPage ? await this.autoPage.routedPolicies(tenantId, incidentRows.map((r) => r.id)) : new Map();
+    const routedChains = new Map<string, Promise<RoutedChain | undefined>>();
+    let routedAuthority: Promise<AutoPageAuthority & { enabled: boolean }> | undefined;
+    const routedFor = async (incidentId: string): Promise<RoutedSweep | undefined> => {
+      const policy = routedPolicies.get(incidentId);
+      if (!policy || !this.autoPage) return undefined;
+      const key = `${policy.provider}:${policy.id}`;
+      if (!routedChains.has(key)) routedChains.set(key, this.routedChain(slug, policy, native?.nowMs));
+      const chain = await routedChains.get(key)!;
+      if (!chain) return undefined;
+      routedAuthority ??= this.autoPage.routedAuthority(tenantId);
+      return { ...chain, authority: await routedAuthority };
+    };
+
     for (const { id: incidentId, category, categoryConfirmed } of incidentRows) {
       try {
+        const routed = routedPolicies.has(incidentId) ? await routedFor(incidentId) : undefined;
+        if (routedPolicies.has(incidentId) && !routed) continue; // a routed chain that cannot be read this tick waits
         if (native) {
-          await this.sweepNativeIncident(slug, incidentId, category, categoryConfirmed, config, approvalStatus, native);
+          await this.sweepNativeIncident(slug, incidentId, category, categoryConfirmed, config, approvalStatus, native, routed);
           continue;
         }
-        await this.sweepIncident(slug, incidentId, category, categoryConfirmed, config, approvalStatus);
+        await this.sweepIncident(slug, incidentId, category, categoryConfirmed, config, approvalStatus, routed);
       } catch (e) {
         this.logger.error(`escalation sweep failed for incident ${incidentId} (tenant ${tenantId}): ${(e as Error).message}`);
       }
@@ -176,7 +214,10 @@ export class EscalationSweepService implements ScheduledJob {
     categoryConfirmed: boolean,
     config: EscalationConfig,
     approvalStatus: StandingApprovalStatus,
+    routed?: RoutedSweep,
   ): Promise<void> {
+    // The off switch stops a routed chain (review 10); a 056 chain is unaffected.
+    if (routed && !routed.authority.enabled) return;
     // FR-012: never evaluate/escalate an incident that is not OPEN. This is
     // the AUTHORITATIVE check — the SECURITY DEFINER function's narrowing by
     // `Incident.status` (a read-model projection column) is only a cheap
@@ -247,7 +288,7 @@ export class EscalationSweepService implements ScheduledJob {
     // pay a live PagerDuty call + Slack lookups on every minute tick
     // regardless of whether anything could be paged.
     let categoryPolicy: Awaited<ReturnType<OnCallService['resolveCategoryEscalationPolicy']>>;
-    if (categoryConfirmed && category) {
+    if (!routed && categoryConfirmed && category) {
       categoryPolicy = await this.oncall
         .resolveCategoryEscalationPolicy(slug, category)
         .catch(() => undefined); // research.md R5: a lookup failure degrades to "no mapping" for this tick
@@ -255,7 +296,9 @@ export class EscalationSweepService implements ScheduledJob {
     // Byte-identical to the pre-this-feature call (`chain`) when there is no
     // category policy this tick — FR-002/FR-007 by construction, not a new
     // special-cased branch.
-    const routedChain = categoryPolicy
+    const routedChain = routed
+      ? routed.chain
+      : categoryPolicy
       ? buildEscalationChain({
           policyLevels: categoryPolicy.levels,
           policyRef: categoryPolicy.policyRef,
@@ -297,6 +340,17 @@ export class EscalationSweepService implements ScheduledJob {
     }
 
     // step.outcome === 'next-level'
+    if (routed) {
+      // Review 3: the auto-page approval authorizes a routed chain's later steps.
+      if (!routed.authority.valid) {
+        await this.recordRefusalOnce(slug, incidentId, resolution.lookupSeq, routed.authority.reason, timeline as OnCallEvent[], at);
+        return;
+      }
+      for (const responder of step.responders) {
+        await this.oncall.sendEscalationPage(slug, incidentId, this.routedPageArgs(responder, step, resolution.lookupSeq, routed.authority));
+      }
+      return;
+    }
     if (!approvalStatus.valid) {
       const already = timeline.some(
         (e) =>
@@ -349,7 +403,9 @@ export class EscalationSweepService implements ScheduledJob {
     config: EscalationConfig,
     approvalStatus: StandingApprovalStatus,
     native: NativeSweepContext,
+    routed?: RoutedSweep,
   ): Promise<void> {
+    if (routed && !routed.authority.enabled) return; // review 10
     if (!(await this.oncall.isOpen(slug, incidentId))) return;
 
     const { resolution, joinStates, sentAtByResponder } = await this.oncall.assembleJoinState(slug, incidentId);
@@ -362,7 +418,8 @@ export class EscalationSweepService implements ScheduledJob {
     const seq = resolution.lookupSeq;
     const now = new Date(native.nowMs);
 
-    const base = native.chain;
+    // A routed incident's chain is its routed policy (review 9).
+    const base = routed?.chain ?? native.chain;
     const basePre = this.initialRoundLevels(base, resolution.responders, sentAtByResponder);
     const baseId = chainIdentity(base);
     const waitOf = (chain: EscalationChain, level: number) =>
@@ -401,10 +458,10 @@ export class EscalationSweepService implements ScheduledJob {
 
     // Category routing keeps its precedence (FR-013a), resolved only past the gate.
     let categoryPolicy: Awaited<ReturnType<OnCallService['resolveCategoryEscalationPolicy']>>;
-    if (categoryConfirmed && category) {
+    if (!routed && categoryConfirmed && category) {
       categoryPolicy = await this.oncall.resolveCategoryEscalationPolicy(slug, category).catch(() => undefined);
     }
-    const routed = categoryPolicy
+    const chainOf = categoryPolicy
       ? buildEscalationChain({
           policyLevels: categoryPolicy.levels,
           policyRef: categoryPolicy.policyRef,
@@ -412,12 +469,12 @@ export class EscalationSweepService implements ScheduledJob {
           orgFallback: config.fallbackResponders.map(widenFallbackResponder),
         })
       : base;
-    const routedId = chainIdentity(routed);
-    const pre = routed === base ? basePre : [];
+    const routedId = chainIdentity(chainOf);
+    const pre = chainOf === base ? basePre : [];
 
     // Bounded: at most one skip per level, then a page, exhaustion or a refusal.
-    for (let guard = 0; guard <= routed.levels.length; guard++) {
-      const step = resolveNextEscalation(routed, events, seq, routedId, pre);
+    for (let guard = 0; guard <= chainOf.levels.length; guard++) {
+      const step = resolveNextEscalation(chainOf, events, seq, routedId, pre);
       const at = new Date().toISOString();
       if (step.outcome === 'no-chain') return;
       if (step.outcome === 'chain-exhausted') {
@@ -447,11 +504,23 @@ export class EscalationSweepService implements ScheduledJob {
         events = [...events, { type: ev.type, payload: ev.payload }];
         continue;
       }
+      if (routed) {
+        // Review 3: the auto-page approval authorizes a routed chain's later steps.
+        if (!routed.authority.valid) {
+          await this.recordRefusalOnce(slug, incidentId, seq, routed.authority.reason, events, at);
+          return;
+        }
+        const routedResponders = chainOf.stableLevels ? await this.oncall.withReachability(slug, step.responders) : step.responders;
+        for (const responder of routedResponders) {
+          await this.oncall.sendEscalationPage(slug, incidentId, this.routedPageArgs(responder, step, seq, routed.authority));
+        }
+        return;
+      }
       if (!approvalStatus.valid) {
         await this.recordRefusalOnce(slug, incidentId, seq, approvalStatus.reason, events, at);
         return;
       }
-      const responders = routed.stableLevels ? await this.oncall.withReachability(slug, step.responders) : step.responders;
+      const responders = chainOf.stableLevels ? await this.oncall.withReachability(slug, step.responders) : step.responders;
       for (const responder of responders) {
         await this.oncall.sendEscalationPage(slug, incidentId, {
           responder,
@@ -466,6 +535,40 @@ export class EscalationSweepService implements ScheduledJob {
       }
       return;
     }
+  }
+
+  /** A routed policy as a chain (review 2, 9): the policy alone, no org
+   * fallback, built the way the automatic page built it. */
+  private async routedChain(slug: string, policy: { provider: 'native' | 'pagerduty'; id: string }, nowMs?: number): Promise<RoutedChain | undefined> {
+    const resolved = await this.oncall.resolveRoutedEscalationPolicy(slug, policy, nowMs).catch(() => undefined);
+    if (!resolved) return undefined;
+    const chain = buildEscalationChain({
+      policyRef: resolved.policyRef,
+      providerId: resolved.providerId,
+      policyLevels: resolved.levels,
+      ...(resolved.stableLevels ? { stableLevels: true } : {}),
+    });
+    return chain.source === 'provider-policy' ? { chain } : undefined;
+  }
+
+  /** A routed chain's later step, paged under the auto-page approval (review 3, 7, 8). */
+  private routedPageArgs(
+    responder: OnCallResponder,
+    step: EscalationStep,
+    resolutionSeq: number,
+    authority: Extract<AutoPageAuthority, { valid: true }>,
+  ): Parameters<OnCallService['sendEscalationPage']>[2] {
+    return {
+      responder,
+      level: step.level!,
+      resolutionSeq,
+      chainSource: step.chainSource,
+      policyRef: step.policyRef,
+      providerId: step.providerId,
+      approvedByUserId: authority.approvedByUserId,
+      standingApprovalVersion: '',
+      routing: { rulesVersion: authority.rulesVersion },
+    };
   }
 
   /** Review #2: a native chain's level 1 was already paged by the round itself
@@ -525,6 +628,16 @@ export class EscalationSweepService implements ScheduledJob {
     }
     throw new ConflictException('could not append escalation event after retries');
   }
+}
+
+/** A routed policy's chain (specs/20261017-oncall-routing-autopage). */
+interface RoutedChain {
+  chain: EscalationChain;
+}
+
+/** A routed incident's chain and the authority its later steps are paged under. */
+interface RoutedSweep extends RoutedChain {
+  authority: AutoPageAuthority & { enabled: boolean };
 }
 
 /** What `sweepTenant` builds once per tick for a native org (review #12). */

@@ -110,7 +110,7 @@ function MemberPicker({
   );
 }
 
-function RestrictionRow({
+export function RestrictionRow({
   restriction,
   index,
   onChange,

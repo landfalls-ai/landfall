@@ -27,7 +27,7 @@
 // hidden, and it is what gives Grafana a real ingest path today.
 
 import type { IncidentLink } from '@landfall/contracts';
-import { normalizeTriggerLinks, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
+import { normalizeTriggerLinks, normalizeTriggerTags, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
 import { asRecord, contentHash, resolveEntityFromHints, str, toIsoInstant } from './shared';
 
 /** The header a Grafana webhook contact point is configured to present. */
@@ -95,6 +95,9 @@ export function normalizeGrafana(body: Record<string, unknown>): NormalizedTrigg
   // explicitly NOT a provider id — Grafana's payload carries no delivery id.
   const id = groupKey ? `grafana:group:${groupKey}` : `grafana:rule:${contentHash([alertname, service ?? ''])}`;
   const links = grafanaLinks(body);
+  // specs/20261017-oncall-routing-autopage (review 4): the labels as routing
+  // tags, batch-level first, then the first alert's own.
+  const routingTags = normalizeTriggerTags([...Object.entries(commonLabels), ...Object.entries(groupLabels), ...Object.entries(firstAlertLabels)]);
 
   return {
     source: 'grafana',
@@ -105,6 +108,7 @@ export function normalizeGrafana(body: Record<string, unknown>): NormalizedTrigg
     rawSummary: summary ?? title,
     rawPayload: body,
     ...(links.length ? { links } : {}),
+    ...(routingTags ? { tags: routingTags } : {}),
     externalRef: {
       system: 'grafana',
       id,

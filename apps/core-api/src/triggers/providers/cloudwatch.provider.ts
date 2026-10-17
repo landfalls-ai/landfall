@@ -6,7 +6,7 @@
 // bug that file's comments record catching seven separate times, and that a
 // per-provider `severity()` makes structurally impossible).
 
-import type { NormalizedTrigger, Severity, TriggerProvider } from '@landfall/triggers';
+import { normalizeTriggerTags, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
 import { asRecord, contentHash, resolveEntityFromHints, str } from './shared';
 
 /** A CloudWatch alarm (SNS) is recognized by its `AlarmName`/`NewStateValue`. */
@@ -41,6 +41,14 @@ export function normalizeCloudWatch(body: Record<string, unknown>): NormalizedTr
       entityHints.push(`${name}:${value}`);
     }
   }
+
+  // specs/20261017-oncall-routing-autopage (review 4): the dimensions as routing tags.
+  const routingTags = normalizeTriggerTags(
+    dimensions.map((dim) => {
+      const d = asRecord(dim);
+      return [str(d, 'name') ?? str(d, 'Name'), str(d, 'value') ?? str(d, 'Value')] as const;
+    }),
+  );
 
   const thresholdRaw = trigger['Threshold'];
   const threshold =
@@ -77,6 +85,7 @@ export function normalizeCloudWatch(body: Record<string, unknown>): NormalizedTr
     externalRef: { system: 'cloudwatch', id, deliveryId },
     deliveryIdSource: providerDelivery ? 'provider' : 'derived',
     kind,
+    ...(routingTags ? { tags: routingTags } : {}),
   };
 }
 

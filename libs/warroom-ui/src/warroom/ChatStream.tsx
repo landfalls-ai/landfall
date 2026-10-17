@@ -65,6 +65,8 @@ const CARD_TYPES: ReadonlySet<string> = new Set([
   ...FOLLOW_UP_EVENT_TYPES,
   // specs/20261017-130858-native-oncall: an escalation step passed over because nobody was on call.
   'oncall.escalation.skipped',
+  // specs/20261017-oncall-routing-autopage: what routing decided for the incident.
+  'oncall.routing.decided',
 ]);
 
 /**

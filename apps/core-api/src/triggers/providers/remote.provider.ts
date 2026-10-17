@@ -13,7 +13,7 @@
 // `TriggerProvider` port's own rule) and has no tenant to check a connection against.
 
 import { UnprocessableEntityException } from '@nestjs/common';
-import type { NormalizedTrigger, Severity, TriggerProvider } from '@landfall/triggers';
+import { normalizeTriggerTags, tagEntriesFromStrings, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
 import { SourceTriggerPayloadSchema, type SourceTriggerPayload } from '@landfall/signals';
 import { asRecord, contentHash, resolveEntityFromHints, str } from './shared';
 
@@ -53,6 +53,8 @@ export function normalizeRemoteSource(body: Record<string, unknown>): Normalized
   const rawPayload: Record<string, unknown> = { ...body };
   const summary = payload.summary ?? '';
   const hash = contentHash(rawPayload);
+  // specs/20261017-oncall-routing-autopage (review 4): the `key:value` hints as routing tags.
+  const tags = normalizeTriggerTags(tagEntriesFromStrings(payload.entityHints ?? []));
 
   return {
     source: 'remote',
@@ -70,6 +72,7 @@ export function normalizeRemoteSource(body: Record<string, unknown>): Normalized
     },
     deliveryIdSource: payload.dedupKey ? 'provider' : 'derived',
     kind,
+    ...(tags ? { tags } : {}),
   };
 }
 
