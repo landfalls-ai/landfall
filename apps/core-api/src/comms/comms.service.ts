@@ -10,7 +10,6 @@ import {
   buildMilestoneMessage,
   buildStatusUpdate,
   canSend,
-  CATCH_UP_BRIEF_RULE,
   draftedEvent,
   EmailCommsAdapter,
   failedEvent,
@@ -39,6 +38,8 @@ import {
   type EstablishedFindingInput,
   type IncidentStateInput,
   type OutboundAction,
+  type SystemApprovalRule,
+  systemRuleAllows,
 } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
 import { sanitizeDisplayName } from '@landfall/edge-consolidation';
@@ -359,7 +360,7 @@ export class CommsService {
    * An at-most-once draft keyed by `args.idempotencyKey` (review finding 12; see
    * `draft-once.ts`), after the same draft-time channel checks `draft()` runs.
    * Approval and send stay the caller's: `approve` for a person's own approval,
-   * `approveByRule` for the one named rule, then `send`.
+   * `approveByRule` for a named system rule, then `send`.
    */
   async draftOnce(slug: string, incidentId: string, args: DraftOnceArgs): Promise<DraftOnceResult> {
     await this.assertDraftAllowed(slug, incidentId, { channel: args.channel, kind: args.kind }, args.extra);
@@ -489,18 +490,24 @@ export class CommsService {
   }
 
   /**
-   * A SYSTEM approval under one named rule (specs/20261017-103618-handoff-brief,
-   * research R3): the automatic catch-up brief. It is recorded honestly as
-   * `actorType: 'system'` by `oncall-service` with `rule` in the payload, never
-   * stamped as a human, and `canSend` accepts it only for that rule on a
-   * non-paging channel. A paging channel is refused here BEFORE anything is
-   * written, so the timeline never holds an approval that could not be honoured.
+   * A SYSTEM approval under a named rule (`SYSTEM_APPROVAL_RULES`): the
+   * automatic catch-up brief (specs/20261017-103618-handoff-brief, research R3)
+   * and the routed automatic page (specs/20261017-oncall-routing-autopage,
+   * review 7). It is recorded honestly as `actorType: 'system'` by
+   * `oncall-service` with `rule` in the payload, never stamped as a human, and
+   * `canSend` accepts it only for a kind the rule lists on a channel that is
+   * not human-only. A message the rule cannot open is refused here BEFORE
+   * anything is written, so the timeline never holds an approval that could
+   * not be honoured.
    */
-  async approveByRule(slug: string, incidentId: string, messageId: string, version: string, rule: typeof CATCH_UP_BRIEF_RULE) {
+  async approveByRule(slug: string, incidentId: string, messageId: string, version: string, rule: SystemApprovalRule) {
     const m = reduceMessage(messageId, await this.events(slug, incidentId));
     if (!m) throw new NotFoundException(`message ${messageId} not found`);
     if (isHumanOnlyChannel(m.channel)) {
       throw new ForbiddenException('a rule-based approval cannot authorize a PagerDuty/Opsgenie/Jira write; a human must approve this message directly');
+    }
+    if (!systemRuleAllows(rule, m.kind, m.channel)) {
+      throw new ForbiddenException(`the rule "${rule}" cannot approve a ${m.kind} message to this channel`);
     }
     const ev = approvedEvent(messageId, version || m.version, RULE_APPROVER, new Date().toISOString(), undefined, rule);
     for (let attempt = 0; attempt < 6; attempt++) {

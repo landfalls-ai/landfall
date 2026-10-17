@@ -66,4 +66,25 @@ describe('CommsService.approveByRule', () => {
     const { service } = harness([]);
     await expect(service.approveByRule(SLUG, INCIDENT, 'msg-x', 'v1', 'catch-up-brief')).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  // specs/20261017-oncall-routing-autopage (review 7).
+  it('approves a page to a person under routing-auto-page', async () => {
+    const { service, timeline } = harness([drafted('msg-1', 'email:a@b.co', 'page')]);
+    await expect(service.approveByRule(SLUG, INCIDENT, 'msg-1', 'v1', 'routing-auto-page')).resolves.toEqual({ messageId: 'msg-1', status: 'approved' });
+    expect(reduceMessage('msg-1', timeline)?.approvedByRule).toBe('routing-auto-page');
+  });
+
+  it('refuses a kind the rule does not list, before writing anything', async () => {
+    const cases: Array<[string, string, 'catch-up-brief' | 'routing-auto-page']> = [
+      ['email:a@b.co', 'status-update', 'routing-auto-page'],
+      ['email:a@b.co', 'page', 'catch-up-brief'],
+      ['slack:unmatched:u-1', 'page', 'routing-auto-page'],
+      ['#incidents', 'page', 'routing-auto-page'],
+    ];
+    for (const [channel, kind, rule] of cases) {
+      const { service, appendSystemEvent } = harness([drafted('msg-1', channel, kind)]);
+      await expect(service.approveByRule(SLUG, INCIDENT, 'msg-1', 'v1', rule)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(appendSystemEvent).not.toHaveBeenCalled();
+    }
+  });
 });

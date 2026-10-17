@@ -9,6 +9,10 @@ import {
   canSend,
   CATCH_UP_BRIEF_RULE,
   draftedEvent,
+  isPersonChannel,
+  ROUTING_AUTO_PAGE_RULE,
+  SYSTEM_APPROVAL_RULES,
+  systemRuleAllows,
   reduceMessage,
   selectAdapter,
   sentEvent,
@@ -149,5 +153,69 @@ describe('comms egress gate: the catch-up-brief rule', () => {
 
   it('leaves the human path unchanged: omitting the rule param adds no payload field', () => {
     expect(approvedEvent(ID, v, 'user-a', iso(0)).payload).not.toHaveProperty('rule');
+  });
+});
+
+// specs/20261017-oncall-routing-autopage (senior design review 7): the rule
+// registry. Each rule opens the gate only for the kinds it lists, never on a
+// human-only channel, and the routed page only to one person.
+describe('comms egress gate: the system approval rule registry', () => {
+  const draftOf = (channel: string, kind: string) => ev(draftedEvent(ID, channel, BODY, kind, iso(0)));
+  const approval = (channel: string, rule: string | undefined, actor: 'human' | 'system' = 'system') =>
+    ev(approvedEvent(ID, versionOf(channel, BODY), 'oncall-service', iso(1000), undefined, rule), actor);
+  const gate = (channel: string, kind: string, rule: string | undefined, actor: 'human' | 'system' = 'system') =>
+    canSend(reduceMessage(ID, [draftOf(channel, kind), approval(channel, rule, actor)]), true);
+
+  it('lists exactly the two named rules', () => {
+    expect(Object.keys(SYSTEM_APPROVAL_RULES).sort()).toEqual([CATCH_UP_BRIEF_RULE, ROUTING_AUTO_PAGE_RULE].sort());
+    expect(SYSTEM_APPROVAL_RULES[ROUTING_AUTO_PAGE_RULE].kinds).toEqual(['page']);
+  });
+
+  it('routing-auto-page opens a page to a Slack handle and to an email address', () => {
+    expect(gate('U0123ABC', 'page', ROUTING_AUTO_PAGE_RULE).ok).toBe(true);
+    expect(gate('email:ravi@acme.example', 'page', ROUTING_AUTO_PAGE_RULE).ok).toBe(true);
+  });
+
+  it('routing-auto-page refuses every other kind', () => {
+    for (const kind of ['status-update', 'milestone', 'catch-up-handoff', 'catch-up-resolve', 'channel-mirror', 'bridge-entry']) {
+      expect(gate('email:ravi@acme.example', kind, ROUTING_AUTO_PAGE_RULE)).toEqual({ ok: false, reason: 'approver-not-human' });
+    }
+  });
+
+  it('routing-auto-page refuses paging and Jira channels', () => {
+    for (const channel of ['pagerduty:note:PD1', 'opsgenie:note:AL-1', 'jira:create:OPS:fu-1']) {
+      expect(gate(channel, 'page', ROUTING_AUTO_PAGE_RULE).ok).toBe(false);
+    }
+  });
+
+  it('routing-auto-page refuses shared channels and the unmatched sentinel', () => {
+    for (const channel of ['#incidents', 'slack:unmatched:u-1', 'teams:19:abc', 'buzz:chan', 'telegram:-100']) {
+      expect(gate(channel, 'page', ROUTING_AUTO_PAGE_RULE).ok).toBe(false);
+    }
+  });
+
+  it('refuses an unknown rule on a page', () => {
+    expect(gate('email:ravi@acme.example', 'page', 'auto-page')).toEqual({ ok: false, reason: 'approver-not-human' });
+    expect(gate('email:ravi@acme.example', 'page', '__proto__').ok).toBe(false);
+  });
+
+  it('a forged rule on a human approval stays a human approval (no rule recorded)', () => {
+    const m = reduceMessage(ID, [draftOf('email:ravi@acme.example', 'page'), approval('email:ravi@acme.example', ROUTING_AUTO_PAGE_RULE, 'human')]);
+    expect(m?.approvedByRule).toBeUndefined();
+    expect(m?.approvedByHuman).toBe(true);
+  });
+
+  it('the catch-up rule no longer opens a page, and still opens its own kinds', () => {
+    expect(gate('email:ravi@acme.example', 'page', CATCH_UP_BRIEF_RULE).ok).toBe(false);
+    expect(gate('email:ravi@acme.example', 'catch-up-handoff', CATCH_UP_BRIEF_RULE).ok).toBe(true);
+    expect(gate('#inc-checkout', 'catch-up-resolve', CATCH_UP_BRIEF_RULE).ok).toBe(true);
+    expect(gate('#incidents', 'status-update', CATCH_UP_BRIEF_RULE).ok).toBe(false);
+  });
+
+  it('systemRuleAllows and isPersonChannel agree with the gate', () => {
+    expect(systemRuleAllows(undefined, 'page', 'email:a@b.co')).toBe(false);
+    expect(isPersonChannel('email:')).toBe(false);
+    expect(isPersonChannel('ravi@acme.example')).toBe(true);
+    expect(isPersonChannel('#ops')).toBe(false);
   });
 });
