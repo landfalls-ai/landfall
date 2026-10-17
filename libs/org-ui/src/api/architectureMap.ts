@@ -14,7 +14,7 @@ export type ArchitectureSourceOrigin = 'upload' | 'derived';
 export type ArchitectureSourceStatus = 'pending' | 'processing' | 'processed' | 'processed_empty' | 'duplicate' | 'failed';
 export type ArchitectureNodeStatus = 'active' | 'conflicted' | 'deleted';
 export type ArchitectureConflictStatus = 'open' | 'resolved' | 'dismissed';
-export type ArchitectureDomain = 'code' | 'infrastructure' | 'security';
+export type ArchitectureDomain = 'code' | 'infrastructure' | 'security' | 'business';
 
 export interface ArchitectureSourceView {
   id: string;

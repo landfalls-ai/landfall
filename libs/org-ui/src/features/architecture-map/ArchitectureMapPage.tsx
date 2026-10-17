@@ -17,6 +17,8 @@ import { Badge, Button, SectionLabel, type Tone } from '@landfall/warroom-ui';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { useArchitectureMap, useArchitectureSources } from './useArchitectureMap';
 import { UploadArchitectureDocModal } from './UploadArchitectureDocModal';
+import { BusinessProcessesSection } from './BusinessProcessesSection';
+import { useBusinessProcesses } from './useBusinessProcesses';
 import {
   architectureAgeDays,
   downloadArchitectureSource,
@@ -644,7 +646,7 @@ function MapSection({ slug, isAdmin, sources }: { slug: string; isAdmin: boolean
   );
 }
 
-function SourcesSection({ slug, isAdmin }: { slug: string; isAdmin: boolean }): React.ReactElement {
+function SourcesSection({ slug, isAdmin, businessEnabled }: { slug: string; isAdmin: boolean; businessEnabled: boolean }): React.ReactElement {
   const { sources, isLoading, error, remove, removing } = useArchitectureSources(slug);
   const [uploadOpen, setUploadOpen] = useState(false);
 
@@ -670,12 +672,12 @@ function SourcesSection({ slug, isAdmin }: { slug: string; isAdmin: boolean }): 
           <SourceRow key={s.id} slug={slug} source={s} isAdmin={isAdmin} busy={removing} onDelete={() => remove(s.id)} />
         ))}
       </div>
-      {uploadOpen && <UploadArchitectureDocModal slug={slug} sources={sources} onClose={() => setUploadOpen(false)} />}
+      {uploadOpen && <UploadArchitectureDocModal slug={slug} sources={sources} allowBusiness={businessEnabled} onClose={() => setUploadOpen(false)} />}
     </div>
   );
 }
 
-type Section = 'map' | 'sources';
+type Section = 'map' | 'sources' | 'business';
 
 export function ArchitectureMapPage({ slug, isAdmin }: { slug: string; isAdmin: boolean }): React.ReactElement {
   const [section, setSection] = useState<Section>('map');
@@ -683,6 +685,10 @@ export function ArchitectureMapPage({ slug, isAdmin }: { slug: string; isAdmin: 
   // attribution, so it's fetched once here and threaded down rather than
   // each row hitting the API for a title it could look up locally.
   const { sources } = useArchitectureSources(slug);
+  // specs/20261017-business-process-impact: the Business tab exists only while the feature is on (the
+  // catalog route answers 404 when it is off), so an organization without it sees exactly the old page.
+  const { processes } = useBusinessProcesses(slug);
+  const businessEnabled = Array.isArray(processes);
 
   return (
     <div className="card" style={{ maxWidth: 'none' }}>
@@ -707,10 +713,16 @@ export function ArchitectureMapPage({ slug, isAdmin }: { slug: string; isAdmin: 
         <button type="button" className={`od-tab${section === 'sources' ? ' od-tab--active' : ''}`} onClick={() => setSection('sources')}>
           Sources
         </button>
+        {businessEnabled && (
+          <button type="button" className={`od-tab${section === 'business' ? ' od-tab--active' : ''}`} onClick={() => setSection('business')}>
+            Business
+          </button>
+        )}
       </nav>
 
       {section === 'map' && <MapSection slug={slug} isAdmin={isAdmin} sources={sources} />}
-      {section === 'sources' && <SourcesSection slug={slug} isAdmin={isAdmin} />}
+      {section === 'sources' && <SourcesSection slug={slug} isAdmin={isAdmin} businessEnabled={businessEnabled} />}
+      {section === 'business' && businessEnabled && <BusinessProcessesSection slug={slug} isAdmin={isAdmin} />}
     </div>
   );
 }
