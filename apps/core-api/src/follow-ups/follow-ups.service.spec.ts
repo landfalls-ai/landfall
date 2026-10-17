@@ -62,6 +62,9 @@ function harness(opts: Opts = {}) {
   const memberships: Record<string, string> = { [DANA]: 'active', [RAVI]: 'active', [STRANGER]: 'deprovisioned' };
   const tx = {
     $executeRaw: jest.fn(async () => 1),
+    incident: {
+      findFirst: jest.fn(async ({ where }: { where: { id: string; tenantId: string } }) => (where.id === INCIDENT && where.tenantId === TENANT ? { id: INCIDENT } : null)),
+    },
     membership: {
       findUnique: jest.fn(async ({ where }: { where: { tenantId_userId: { userId: string } } }) =>
         memberships[where.tenantId_userId.userId] ? { status: memberships[where.tenantId_userId.userId] } : null,
@@ -340,6 +343,21 @@ describe('FollowUpsService.pushToJira (US2)', () => {
   it('404s an unknown follow-up', async () => {
     const h = harness();
     await expect(h.service.pushToJira(SLUG, INCIDENT, '0192a1b2-0000-7000-8000-000000000bad', DANA)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('tenant isolation (FR-017)', () => {
+  it("404s an incident that is not this organization's, on every entry point, with an explicit tenant filter", async () => {
+    const h = harness();
+    const foreign = '0192a1b2-0000-7000-8000-00000000f0f0';
+    await expect(h.service.list(SLUG, foreign)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(h.service.create(SLUG, foreign, DANA, { description: 'x' })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(h.service.update(SLUG, foreign, DANA, foreign, { status: 'done' })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(h.service.dismissCandidate(SLUG, foreign, DANA, 'suggestion:1')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(h.service.pushToJira(SLUG, foreign, foreign, DANA)).rejects.toBeInstanceOf(NotFoundException);
+    expect(h.tx.incident.findFirst).toHaveBeenCalledWith({ where: { id: foreign, tenantId: TENANT }, select: { id: true } });
+    expect(h.incidents.getTimeline).not.toHaveBeenCalled();
+    expect(h.createIssue).not.toHaveBeenCalled();
   });
 });
 

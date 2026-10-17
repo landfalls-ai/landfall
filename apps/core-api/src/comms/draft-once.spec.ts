@@ -3,12 +3,12 @@
 import { ConflictException } from '@nestjs/common';
 import { draftMessageOnce, IN_FLIGHT_GRACE_MS } from './draft-once';
 
-interface Ev { seq: number; type: string; actorType?: string; actorId?: string; occurredAt?: string; payload: Record<string, unknown> }
+interface Ev { seq: number; type: string; actorType?: 'human' | 'system'; actorId?: string; occurredAt?: string; payload: Record<string, unknown> }
 
 function harness(initial: Ev[] = [], opts: { conflictOnce?: Ev } = {}) {
   const timeline = [...initial];
   let raced = false;
-  const push = (dto: { type: string; expectedSeq: number; payload: Record<string, unknown> }, actorType: string, actorId: string) => {
+  const push = (dto: { type: string; expectedSeq: number; payload: Record<string, unknown> }, actorType: 'human' | 'system', actorId: string) => {
     // Simulate a concurrent writer that lands its own draft first.
     if (opts.conflictOnce && !raced) {
       raced = true;

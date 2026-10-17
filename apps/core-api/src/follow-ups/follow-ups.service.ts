@@ -165,7 +165,7 @@ export class FollowUpsService {
 
   /** The postmortem section's read. Writes nothing (review finding 11). */
   async list(slug: string, incidentId: string): Promise<FollowUpList> {
-    const tenantId = await this.incidents.resolveTenantId(slug);
+    const tenantId = await this.tenantOf(slug, incidentId);
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const events = toFollowUpEvents(tl);
     const views = projectFollowUps(events);
@@ -219,7 +219,7 @@ export class FollowUpsService {
   async create(slug: string, incidentId: string, userId: string, body: CreateFollowUp): Promise<FollowUpViewDto> {
     const description = sanitizeDescription(body.description);
     if (!description) throw new BadRequestException('description must be 1 to 2000 characters');
-    const tenantId = await this.incidents.resolveTenantId(slug);
+    const tenantId = await this.tenantOf(slug, incidentId);
     const owner = body.ownerUserId ? await this.resolveOwner(tenantId, body.ownerUserId) : undefined;
     const source = body.source ?? { kind: 'manual' as const };
     if (source.kind !== 'manual') {
@@ -245,7 +245,7 @@ export class FollowUpsService {
   }
 
   async update(slug: string, incidentId: string, userId: string, followUpId: string, body: UpdateFollowUp): Promise<FollowUpViewDto> {
-    const tenantId = await this.incidents.resolveTenantId(slug);
+    const tenantId = await this.tenantOf(slug, incidentId);
     const tl = await this.incidents.getTimeline(slug, incidentId);
     if (!projectFollowUps(toFollowUpEvents(tl)).some((f) => f.followUpId === followUpId)) throw new NotFoundException('follow-up not found');
     let description: string | undefined;
@@ -268,7 +268,7 @@ export class FollowUpsService {
 
   async dismissCandidate(slug: string, incidentId: string, userId: string, candidateKey: string): Promise<void> {
     if (!isCandidateKey(candidateKey)) throw new NotFoundException('candidate not found');
-    const tenantId = await this.incidents.resolveTenantId(slug);
+    const tenantId = await this.tenantOf(slug, incidentId);
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const offered = deriveCandidates(toFollowUpEvents(tl), await this.improvementsFor(tenantId, incidentId));
     if (!offered.some((c) => c.candidateKey === candidateKey)) throw new NotFoundException('candidate not found');
@@ -279,7 +279,7 @@ export class FollowUpsService {
   // ---- the Jira push ----
 
   async pushToJira(slug: string, incidentId: string, followUpId: string, userId: string): Promise<FollowUpPushResult> {
-    const tenantId = await this.incidents.resolveTenantId(slug);
+    const tenantId = await this.tenantOf(slug, incidentId);
     const now = new Date();
     let searched = false;
     for (let round = 0; round < 4; round++) {
@@ -369,7 +369,7 @@ export class FollowUpsService {
    * interrupted. Runs as the sweep's system actor; it never creates anything.
    */
   async reconcilePendingPush(slug: string, incidentId: string, followUpId: string, now: Date = new Date()): Promise<void> {
-    const tenantId = await this.incidents.resolveTenantId(slug);
+    const tenantId = await this.tenantOf(slug, incidentId);
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const fu = projectFollowUps(toFollowUpEvents(tl)).find((f) => f.followUpId === followUpId);
     if (fu && !fu.link) {
@@ -484,7 +484,7 @@ export class FollowUpsService {
     changed: (fu: FollowUpView) => boolean,
     build: () => BuiltFollowUpEvent,
   ): Promise<boolean> {
-    const tenantId = await this.incidents.resolveTenantId(slug);
+    const tenantId = await this.tenantOf(slug, incidentId);
     for (let i = 0; i < MAX_APPEND_ATTEMPTS; i++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const fu = projectFollowUps(toFollowUpEvents(tl)).find((f) => f.followUpId === followUpId);
@@ -518,7 +518,7 @@ export class FollowUpsService {
   /** Recompute an incident's rows from its timeline, deleting any the fold no
    * longer has (review finding 6). */
   async rebuildFollowUpProjection(slug: string, incidentId: string): Promise<void> {
-    const tenantId = await this.incidents.resolveTenantId(slug);
+    const tenantId = await this.tenantOf(slug, incidentId);
     const ids = await this.syncProjection(slug, incidentId, tenantId);
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.incidentFollowUp.deleteMany({ where: { tenantId, incidentId, ...(ids.length ? { followUpId: { notIn: ids } } : {}) } }),
@@ -578,6 +578,19 @@ export class FollowUpsService {
   }
 
   // ---- helpers ----
+
+  /**
+   * The organization's tenant id, after checking THIS incident is one of its
+   * own with an explicit tenant filter (FR-017). RLS already says so on the
+   * application role; this holds on any connection, so another organization's
+   * incident is a 404 here whatever binds the session.
+   */
+  private async tenantOf(slug: string, incidentId: string): Promise<string> {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const incident = await withTenant(this.prisma, tenantId, (tx) => tx.incident.findFirst({ where: { id: incidentId, tenantId }, select: { id: true } }));
+    if (!incident) throw new NotFoundException(`Incident not found: ${incidentId}`);
+    return tenantId;
+  }
 
   private async viewAfterWrite(slug: string, incidentId: string, tenantId: string, followUpId: string): Promise<FollowUpViewDto> {
     await this.syncProjection(slug, incidentId, tenantId);
