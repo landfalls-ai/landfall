@@ -30,6 +30,7 @@ import {
 } from './scim.types';
 import { recordUserIdentity, scimIssuer } from '../tenant-idp/identity-dual-write';
 import { ADMIN_ROLE_KEYS } from '../organizations/org-admin';
+import { MemberContactService } from '../member-contact/member-contact.service';
 
 
 /** Role granted to a SCIM member whose group(s) map to nothing known. */
@@ -61,6 +62,10 @@ export class ScimService {
     @Inject(AUTHORIZER) private readonly authz: Authorizer,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
+    // specs/20261017-oncall-contact-details (plan.md M1): deprovision is the
+    // one path that ends a membership, so it erases the member's contact
+    // details in the same transaction.
+    private readonly memberContact: MemberContactService,
   ) {}
 
   // --------------------------------------------------------------------------
@@ -398,6 +403,11 @@ export class ScimService {
       if (!membership) {
         return false;
       }
+      // FR-007: the member's on-call contact details end with the membership,
+      // in this transaction and before the status changes, so there is no
+      // moment where a deprovisioned membership still has them. A rollback
+      // keeps both.
+      await this.memberContact.eraseForMembership(tx, org.id, id);
       await tx.membership.update({
         where: { id: membership.id },
         data: { status: 'deprovisioned' },
