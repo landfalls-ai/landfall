@@ -121,7 +121,7 @@ shared artifacts in feature 025), but the items below are still open unless note
    - **Claim evidence for `observed`.** The traversal accepts it; nothing types a claim to a process yet.
    - **Recovery-time clock, executive MCP tool, external signals, catalog import** (spec Phase 3).
    - **Finding entities as incident inputs** (today only canvas-widget entities link an incident to the map).
-   - **The MCP brief end to end** with the OAuth handshake, and docs-site text for the catalog tab.
+   - **The MCP brief end to end** with the OAuth handshake.
 
 ## What's built (001–031)
 Base platform; trigger/telemetry sim; dashboard engine; diagnosis agent; live canvas data; edge

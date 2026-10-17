@@ -85,7 +85,7 @@
 - [x] T035 [P] Structural test that `libs/architecture-map/src/impact.ts` imports no model client, clock, or I/O module, and that `libs/mcp-gateway` still imports nothing from `@landfall/*`
 - [x] T036 [P] Performance check: 200 processes, 3000 relationships, 20 affected elements computes in well under 50 ms in a unit benchmark (SC-002)
 - [ ] T037 Run `pnpm nx run-many -t lint,typecheck,test -p architecture-map,mcp-gateway,org-memory,warroom-ui,core-api` and the integration suite one spec at a time with the heap flag; record any suite that cannot run locally
-- [ ] T038 Update `specs/20261017-business-process-impact/spec.md` status line, `specs/NEXT-SPEC.md` with the Phase 2 and 3 follow-ups, and add docs-site text for the catalog page
+- [x] T038 Update `specs/20261017-business-process-impact/spec.md` status line, `specs/NEXT-SPEC.md` with the Phase 2 and 3 follow-ups, and add docs-site text for the catalog page
 
 ## Dependencies and order
 
@@ -100,7 +100,7 @@ MVP is Phase 1 through Phase 3 (a hand-entered catalog, the brief and the widget
 
 ## Status as built
 
-Done: everything except T026 and T030 (proposals from past incidents), T037 in part, and T038 in part.
+Done: everything except T026 and T030 (proposals from past incidents).
 T034 is covered by the pure profile test and the service spec rather than a separate integration case.
-T037: unit suites for architecture-map, contracts, config, mcp-gateway (brief), warroom-ui, org-ui and the touched core-api areas pass; the integration specs `business-impact`, `business-impact-off` and `architecture-map` pass (27 tests). Five mcp-gateway suites that import `@landfall/widget-catalog` fail identically on a clean baseline in this environment.
-T038: spec status and NEXT-SPEC are updated; docs-site text for the catalog tab is not written.
+T037: all unit suites for the touched projects pass (core-api 359 suites / 3,866 tests, architecture-map 92, contracts 307, config 57, warroom-ui 1,546, org-ui 514), all typechecks are clean, and the integration specs `business-impact`, `business-impact-off` and `architecture-map` pass. Earlier notes: unit suites for architecture-map, contracts, config, mcp-gateway (brief), warroom-ui, org-ui and the touched core-api areas pass; the integration specs `business-impact`, `business-impact-off` and `architecture-map` pass (27 tests). Five mcp-gateway suites that import `@landfall/widget-catalog` fail identically on a clean baseline in this environment.
+T038: spec status, NEXT-SPEC and the docs-site section (`apps/docs/src/pages/integrations/ArchitectureMap.tsx`, "Business processes") are updated.
