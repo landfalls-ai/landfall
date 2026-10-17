@@ -19,6 +19,7 @@ import {
   normalizeProcessProfile,
   projectImpactReports,
   projectImpactWindows,
+  triggerEntityOf,
   rollUpLevel,
   catalogFindings,
   type CatalogFinding,
@@ -112,6 +113,26 @@ interface TimelineRow {
 
 const redact = (s: string): string => redactText(s).value;
 
+/** How far before the incident was opened a member may say the impact began (harm often precedes detection). */
+export const MAX_BACKDATE_BEFORE_OPEN_MS = 24 * 60 * 60_000;
+
+/**
+ * A member's "it began at" time, checked against the incident: a real time, not in the future (a minute of clock
+ * skew allowed), and no more than MAX_BACKDATE_BEFORE_OPEN_MS before the incident was opened. Anything else is a 400,
+ * because a wrong start time silently moves the recovery clock that a manager reads.
+ */
+function validStartedAt(raw: string, timeline: readonly TimelineRow[]): string {
+  const t = Date.parse(raw);
+  if (Number.isNaN(t)) throw new BadRequestException('startedAt is not a time');
+  if (t > Date.now() + 60_000) throw new BadRequestException('startedAt is in the future');
+  const opened = timeline.reduce<number | null>((min, e) => {
+    const at = e.occurredAt ? Date.parse(e.occurredAt instanceof Date ? e.occurredAt.toISOString() : e.occurredAt) : NaN;
+    return Number.isNaN(at) ? min : min === null ? at : Math.min(min, at);
+  }, null);
+  if (opened !== null && t < opened - MAX_BACKDATE_BEFORE_OPEN_MS) throw new BadRequestException('startedAt is more than a day before the incident opened');
+  return new Date(t).toISOString();
+}
+
 /** How many of an organization's most recent closed incidents calibration reads. */
 export const CALIBRATION_INCIDENTS = 30;
 /** Predicted at risk this many times, never hurt: suggest reviewing the link as a possibly soft dependency. */
@@ -164,6 +185,12 @@ export class BusinessImpactService {
       const hit = findObservedElement(technical, { key: w.entity.id, title: w.entity.label ?? w.entity.id });
       if (hit) affected.add(hit.id);
     }
+    // specs/20261017-business-impact-v2: and the resource the triggering alert named, resolved the same way.
+    const trigger = triggerEntityOf(events);
+    if (trigger) {
+      const hit = findObservedElement(technical, { key: trigger.id, title: trigger.label ?? trigger.id });
+      if (hit) affected.add(hit.id);
+    }
 
     return computeBusinessImpact({
       elements,
@@ -211,6 +238,11 @@ export class BusinessImpactService {
     const impact = await this.computeFromTimeline(tenantId, events);
     if (impact.state === 'not-known') return null;
     const peaks = projectPeakLevels(events);
+    // When the incident was opened: the earliest event. An impact that began before it was noticed late.
+    const opened = events.reduce<number | null>((min, ev) => {
+      const at = ev.occurredAt ? Date.parse(ev.occurredAt instanceof Date ? ev.occurredAt.toISOString() : ev.occurredAt) : NaN;
+      return Number.isNaN(at) ? min : min === null ? at : Math.min(min, at);
+    }, null);
     const affected = impact.entries
       .filter((e) => e.label === 'observed')
       .map((e) => {
@@ -226,6 +258,7 @@ export class BusinessImpactService {
           ...(typeof minutes === 'number' && Number.isFinite(minutes) ? { durationMinutes: minutes } : {}),
           ...(typeof e.rtoMinutes === 'number' ? { rtoMinutes: e.rtoMinutes } : {}),
           ...(e.recovery ? { recovery: e.recovery.state === 'running' ? ('open' as const) : e.recovery.state } : {}),
+          ...(w && opened !== null && Date.parse(w.startedAt) < opened ? { detectedAfterMinutes: Math.round((opened - Date.parse(w.startedAt)) / 60_000) } : {}),
           evidence: e.evidence.map(recordEvidenceText),
           mapped: e.mapped !== false,
         };
@@ -338,7 +371,7 @@ export class BusinessImpactService {
   async reportImpact(
     slug: string,
     incidentId: string,
-    input: { processId: string; withdrawn?: boolean; level?: ImpactLevel },
+    input: { processId: string; withdrawn?: boolean; level?: ImpactLevel; startedAt?: string },
     member: { id: string; displayName: string },
   ): Promise<void> {
     if (!isUuid(input.processId)) throw new NotFoundException('process not found');
@@ -348,10 +381,11 @@ export class BusinessImpactService {
 
     for (let attempt = 0; attempt < 6; attempt++) {
       const timeline = await this.incidents.getTimeline(slug, incidentId);
+      const startedAt = input.startedAt && !input.withdrawn && input.level !== 'restored' ? validStartedAt(input.startedAt, timeline as unknown as TimelineRow[]) : undefined;
       const mine = projectImpactReports(timeline as unknown as TimelineRow[]).find((r) => r.processId === process.id && r.reportedBy === member.id);
       // At most once per state: the same report twice, or withdrawing nothing, is a no-op, not a second event.
-      // A report at a different level is a new state (specs/20261017-business-impact-v2).
-      if (input.withdrawn ? !mine : mine && mine.level === (input.level ?? null)) return;
+      // A report at a different level, or one that says when it began, is a new state (specs/20261017-business-impact-v2).
+      if (input.withdrawn ? !mine : mine && mine.level === (input.level ?? null) && !startedAt) return;
       const expectedSeq = timeline.length ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(
@@ -366,6 +400,7 @@ export class BusinessImpactService {
               reportedBy: member.id,
               reportedByName: member.displayName,
               ...(input.withdrawn ? { withdrawn: true } : input.level ? { level: input.level } : {}),
+              ...(startedAt ? { startedAt } : {}),
             },
           },
           'business-impact',

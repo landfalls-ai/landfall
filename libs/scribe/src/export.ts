@@ -579,6 +579,7 @@ export function businessImpactLines(b: NonNullable<PostmortemDraft['businessImpa
     if (typeof e.rtoMinutes === 'number' && e.recovery) {
       parts.push(e.recovery === 'met' ? `within its ${e.rtoMinutes} min recovery target` : e.recovery === 'breached' ? `past its ${e.rtoMinutes} min recovery target` : `recovery target ${e.rtoMinutes} min`);
     }
+    if (typeof e.detectedAfterMinutes === 'number' && e.detectedAfterMinutes > 0) parts.push(`noticed ${e.detectedAfterMinutes} min after it began`);
     if (!e.mapped) parts.push('not linked to the systems this incident touched');
     const confidence = e.established ? '' : ' (working theory)';
     lines.push(`- ${e.title}${confidence}: ${parts.join(', ')}.${e.evidence.length ? ` ${capitalize(e.evidence.join('; '))}.` : ''}`);

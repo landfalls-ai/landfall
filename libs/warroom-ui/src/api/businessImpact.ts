@@ -62,8 +62,12 @@ export async function reportProcessImpact(
   slug: string,
   incident: string,
   processId: string,
-  change: { withdrawn?: boolean; level?: ImpactLevel } = {},
+  change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string } = {},
 ): Promise<void> {
-  const body = { processId, ...(change.withdrawn ? { withdrawn: true } : change.level ? { level: change.level } : {}) };
+  const body = {
+    processId,
+    ...(change.withdrawn ? { withdrawn: true } : change.level ? { level: change.level } : {}),
+    ...(change.startedAt && !change.withdrawn ? { startedAt: change.startedAt } : {}),
+  };
   await fetchVoid(`${incidentPath(slug, incident)}/process-impact`, { method: 'POST', body });
 }

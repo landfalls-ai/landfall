@@ -24,7 +24,7 @@ export interface UseBusinessImpact {
   data: IncidentBusinessImpact | null | undefined;
   isLoading: boolean;
   /** Report one process at a level, or withdraw the member's report of it. */
-  report: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel }) => void;
+  report: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string }) => void;
   busy: boolean;
 }
 
@@ -33,7 +33,7 @@ export function useBusinessImpact(slug: string, incident: string): UseBusinessIm
   const key = businessImpactKey(slug, incident);
   const { data, isLoading } = useQuery(businessImpactQueryOptions(slug, incident));
   const m = useMutation({
-    mutationFn: (v: { processId: string; change: { withdrawn?: boolean; level?: ImpactLevel } }) => reportProcessImpact(slug, incident, v.processId, v.change),
+    mutationFn: (v: { processId: string; change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string } }) => reportProcessImpact(slug, incident, v.processId, v.change),
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
   });
   return { data, isLoading, report: (processId, change) => m.mutate({ processId, change }), busy: m.isPending };

@@ -148,3 +148,20 @@ describe('computeBusinessImpact with levels and windows', () => {
     expect(JSON.stringify(run(input))).toBe(JSON.stringify(run(input)));
   });
 });
+
+describe('a backdated start (startedAt on a report)', () => {
+  const t = (m: number) => new Date(Date.parse(T) + m * 60_000).toISOString();
+  it('opens the window at the earlier time the member gave', () => {
+    const w = projectImpactWindows([ev(t(30), 'a', { level: 'partial', startedAt: t(10) })]);
+    expect(w.get('p')).toEqual({ startedAt: t(10), endedAt: null });
+  });
+  it('moves an open window earlier, never later', () => {
+    const w = projectImpactWindows([ev(t(30), 'a', { level: 'partial' }), ev(t(40), 'b', { level: 'full', startedAt: t(5) }), ev(t(50), 'c', { level: 'full', startedAt: t(45) })]);
+    expect(w.get('p')?.startedAt).toBe(t(5));
+  });
+  it('ignores a startedAt later than the report, a garbage value, and one on a restored report', () => {
+    expect(projectImpactWindows([ev(t(30), 'a', { level: 'partial', startedAt: t(40) })]).get('p')?.startedAt).toBe(t(30));
+    expect(projectImpactWindows([ev(t(30), 'a', { level: 'partial', startedAt: 'yesterday' })]).get('p')?.startedAt).toBe(t(30));
+    expect(projectImpactWindows([ev(t(30), 'a', { level: 'partial' }), ev(t(40), 'a', { level: 'restored', startedAt: t(1) })]).get('p')).toEqual({ startedAt: t(30), endedAt: t(40) });
+  });
+});

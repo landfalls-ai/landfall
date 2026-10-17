@@ -379,6 +379,8 @@ export interface BusinessImpactRecordEntry {
   rtoMinutes?: number;
   /** `open`: the impact was still open when the record was built. */
   recovery?: 'met' | 'breached' | 'open';
+  /** Minutes between when the impact began and when the incident was opened, when it began first. */
+  detectedAfterMinutes?: number;
   evidence: string[];
   mapped: boolean;
 }

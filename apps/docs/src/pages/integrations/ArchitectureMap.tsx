@@ -209,6 +209,14 @@ export function ArchitectureMapDoc(): React.ReactElement {
           keeps a record that the process was hurt.
         </p>
         <p>
+          If the harm began before you reported it, use <strong>It started earlier</strong> to say
+          when (5 minutes up to 2 hours ago). The room moves the start, and with it the recovery
+          target, back to that time. A start in the future, or more than a day before the incident
+          was opened, is refused. The incident's alert counts too: when the alert names a system on
+          the map, the processes that depend on it appear as at risk even before anything is on the
+          canvas.
+        </p>
+        <p>
           The room times each reported process from the first report. If the process has a
           recovery target, it also shows when that target falls, for example{' '}
           <em>since 10:02 UTC, recovery target 10:32 UTC</em>, and says so plainly once the target

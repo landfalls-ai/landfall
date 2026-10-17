@@ -105,12 +105,19 @@ export function projectImpactWindows(events: readonly TimelineLike[]): Map<strin
     standing.set(processId, byMember);
 
     const at = readAt(e.occurredAt);
+    // A member may say the impact began earlier than their report (specs/20261017-business-impact-v2). Only an
+    // earlier, parseable time is taken; the server validated it against the incident when it was recorded.
+    const claimed = !f.withdrawn && f.report.level !== 'restored' ? readAt((e.payload ?? {})['startedAt'] as string | undefined) : null;
+    const startAt = at && claimed && Date.parse(claimed) < Date.parse(at) ? claimed : at;
     const reports = [...byMember.values()];
     const active = reports.some((r) => r.level !== 'restored');
     const current = windows.get(processId);
     if (active) {
-      if (!current && at) windows.set(processId, { startedAt: at, endedAt: null });
-      else if (current && current.endedAt) windows.set(processId, { startedAt: current.startedAt, endedAt: null });
+      if (!current && startAt) windows.set(processId, { startedAt: startAt, endedAt: null });
+      else if (current) {
+        const earlier = startAt && Date.parse(startAt) < Date.parse(current.startedAt) ? startAt : current.startedAt;
+        if (current.endedAt || earlier !== current.startedAt) windows.set(processId, { startedAt: earlier, endedAt: null });
+      }
     } else if (reports.length === 0) {
       windows.delete(processId);
     } else if (current && !current.endedAt && at) {

@@ -42,3 +42,10 @@ describe('businessImpactLines', () => {
     expect(md).toContain('- Checkout: worst: full outage');
   });
 });
+
+describe('time to notice (v2)', () => {
+  it('says how long after it began the incident was opened', () => {
+    const lines = businessImpactLines({ affected: [{ title: 'Checkout', peakLevel: 'partial', restored: false, established: true, startedAt: '2026-01-01T09:40:00Z', detectedAfterMinutes: 20, evidence: [], mapped: true }], predictedNotHurt: [], unmapped: [] });
+    expect(lines[0]).toContain('noticed 20 min after it began');
+  });
+});

@@ -77,6 +77,35 @@ export function evidenceText(e: BusinessImpactEntry['evidence'][number]): string
   return 'noted in a finding in the room';
 }
 
+/** How long ago a member may say an impact began, offered as plain choices rather than a time picker. */
+export const STARTED_EARLIER_MINUTES = [5, 15, 30, 60, 120] as const;
+
+/** "It started earlier": moves the impact window (and so the recovery clock) back to when it really began. */
+function StartedEarlier({ title, busy, onPick }: { title: string; busy: boolean; onPick: (minutesAgo: number) => void }): React.ReactElement {
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
+      <span className="ds-muted">It started earlier:</span>
+      <select
+        aria-label={`When ${title} started being affected`}
+        defaultValue=""
+        disabled={busy}
+        onChange={(ev) => {
+          const m = Number(ev.target.value);
+          if (m > 0) onPick(m);
+          ev.target.value = '';
+        }}
+      >
+        <option value="">choose...</option>
+        {STARTED_EARLIER_MINUTES.map((m) => (
+          <option key={m} value={m}>
+            {m < 60 ? `${m} min ago` : `${m / 60} hour${m === 60 ? '' : 's'} ago`}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export const UNMAPPED_TEXT = 'Reported affected, but not linked to anything this incident touches. The map may be missing a dependency.';
 
 /** Report a process that no link reached: the evidence that the map is missing a dependency. */
@@ -87,7 +116,7 @@ function ReportOther({
 }: {
   processes: Array<{ id: string; title: string }>;
   busy: boolean;
-  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel }) => void;
+  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string }) => void;
 }): React.ReactElement {
   const [target, setTarget] = useState('');
   return (
@@ -124,7 +153,7 @@ export function BusinessImpactPanelBody({
 }: {
   data: IncidentBusinessImpact | null | undefined;
   busy: boolean;
-  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel }) => void;
+  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string }) => void;
 }): React.ReactElement | null {
   if (!data || data.impact.state === 'not-known') return null;
   const { impact, myReports } = data;
@@ -199,6 +228,13 @@ export function BusinessImpactPanelBody({
                     </Button>
                   )}
                 </div>
+                {mine && myLevel !== 'restored' && (
+                  <StartedEarlier
+                    title={e.title}
+                    busy={busy}
+                    onPick={(minutesAgo) => onReport(e.processId, { level: (myLevel ?? 'partial') as ImpactLevel, startedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString() })}
+                  />
+                )}
               </li>
             );
           })}
