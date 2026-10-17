@@ -28,4 +28,4 @@ It also caught a real defect that unit tests could not see: the bus event's `seq
 ## Known limitations (recorded, not fixed)
 
 - A resolve that lands while no `reactors` process is subscribed posts no summary. Bus delivery is at-most-once per consumer, the same as the channel mirror and org memory.
-- `comms.message.approved` can still be posted by an edge principal through the generic route (pre-existing, research R6). A follow-up issue was filed.
+- `comms.message.approved` can still be posted by an edge principal through the generic route (pre-existing, research R6). Follow-up: issue #2367.
