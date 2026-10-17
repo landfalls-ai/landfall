@@ -124,6 +124,7 @@ describe('routing model', () => {
   it('approval lines', () => {
     const a = (o: Partial<AutoPageApprovalView>): AutoPageApprovalView => ({ valid: false, status: 'none', needsReapproval: false, ...o });
     expect(approvalLine(a({ valid: true, status: 'granted' }))).toContain('approved');
+    expect(approvalLine(a({ valid: true, status: 'granted', decidedByName: 'Maya Cohen' }))).toContain('by Maya Cohen');
     expect(approvalLine(a({ status: 'granted', needsReapproval: true }))).toBe(AUTOPAGE_REAPPROVAL);
     expect(approvalLine(a({ status: 'revoked' }))).toContain('revoked');
     expect(approvalLine(a({}))).toContain('not been approved');

@@ -189,7 +189,7 @@ export function testResultSentence(r: RoutingTestResult, policies: readonly Poli
 }
 
 export function approvalLine(a: AutoPageApprovalView): string {
-  if (a.valid) return 'Automatic paging is approved for these rules.';
+  if (a.valid) return a.decidedByName ? `Automatic paging is approved for these rules (by ${a.decidedByName}).` : 'Automatic paging is approved for these rules.';
   if (a.needsReapproval) return AUTOPAGE_REAPPROVAL;
   if (a.status === 'revoked') return 'The approval was revoked, so rules never page anyone automatically.';
   return 'Automatic paging has not been approved, so rules never page anyone automatically.';

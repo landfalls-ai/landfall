@@ -285,7 +285,8 @@ export interface AutoPageApprovalView {
   valid: boolean;
   status: 'granted' | 'revoked' | 'none';
   needsReapproval: boolean;
-  decidedBy?: string;
+  /** The approving admin's display name, never an id. */
+  decidedByName?: string;
   decidedAt?: string;
 }
 
