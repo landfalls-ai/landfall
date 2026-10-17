@@ -28,6 +28,8 @@ import { ChatBridgeModule } from '../triggers/chat-bridge.module';
 import { ChatBridgeController } from './chat-bridge.controller';
 import { CatchUpService } from './catch-up.service';
 import { CatchUpResolveListener } from './catch-up-resolve.listener';
+import { AutoPageService } from './auto-page.service';
+import { AutoPageListener } from './auto-page.listener';
 import { MemberContactCoreModule } from '../member-contact/member-contact-core.module';
 
 @Module({
@@ -81,6 +83,11 @@ import { MemberContactCoreModule } from '../member-contact/member-contact-core.m
     // summary. The handoff sweep above calls CatchUpService on every tick.
     CatchUpService,
     CatchUpResolveListener,
+    // specs/20261017-oncall-routing-autopage: routing rules and automatic
+    // paging. The listener is the instant path (reactors role); the escalation
+    // sweep runs the backstop and follows a routed chain.
+    AutoPageService,
+    AutoPageListener,
     // pluggable-core US4 (research.md R18): the PROCESS-LEVEL default
     // `OnCallProvider` (`ONCALL_PROVIDER` selector: `pagerduty` | `memory`).
     // Per-tenant callers do not inject this — they go through
@@ -93,6 +100,6 @@ import { MemberContactCoreModule } from '../member-contact/member-contact-core.m
       inject: [IntegrationsService],
     },
   ],
-  exports: [OnCallService, EscalationConfigService, EscalationApprovalService, ONCALL_PROVIDER],
+  exports: [OnCallService, EscalationConfigService, EscalationApprovalService, AutoPageService, ONCALL_PROVIDER],
 })
 export class OnCallModule {}
