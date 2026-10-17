@@ -276,7 +276,7 @@ describe('native on-call (specs/20261017-130858-native-oncall)', () => {
     // Sent 30 seconds ago: step 1's 1-minute wait has not passed.
     await seedSentPage(id, stepOne, lookupSeq, 0.5);
     await stack.app.get(EscalationSweepService).sweepTenant(tenantId);
-    expect((await timeline(id)).filter((e) => e.type.startsWith('oncall.escalation.'))).toEqual([]);
+    expect((await timeline(id)).filter((e) => (e.type ?? '').startsWith('oncall.escalation.'))).toEqual([]);
 
     // Sent 2 minutes ago now: past step 1's wait.
     const id2 = await openIncident();
@@ -285,7 +285,7 @@ describe('native on-call (specs/20261017-130858-native-oncall)', () => {
     await stack.app.get(EscalationSweepService).sweepTenant(tenantId);
 
     const tl = await timeline(id2);
-    const escalation = tl.filter((e) => e.type.startsWith('oncall.escalation.'));
+    const escalation = tl.filter((e) => (e.type ?? '').startsWith('oncall.escalation.'));
     expect(escalation.map((e) => [e.type, (e.payload as Record<string, unknown>).level])).toEqual([
       ['oncall.escalation.skipped', 2],
       ['oncall.escalation.paged', 3],
@@ -297,7 +297,7 @@ describe('native on-call (specs/20261017-130858-native-oncall)', () => {
 
     // The next tick inside step 3's wait does nothing new.
     await stack.app.get(EscalationSweepService).sweepTenant(tenantId);
-    expect((await timeline(id2)).filter((e) => e.type.startsWith('oncall.escalation.'))).toHaveLength(2);
+    expect((await timeline(id2)).filter((e) => (e.type ?? '').startsWith('oncall.escalation.'))).toHaveLength(2);
   });
 
   it('editing the default policy invalidates the standing approval; escalation is refused until re-granted', async () => {

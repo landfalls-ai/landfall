@@ -118,11 +118,11 @@ export class NativeOnCallProvider implements OnCallProvider {
   }
 
   /** Category routing stays PagerDuty-only in this slice (research.md R4). */
-  async categoryEscalationPolicyId(_category: string, _ctx: OnCallProviderContext): Promise<string | undefined> {
+  async categoryEscalationPolicyId(): Promise<string | undefined> {
     return undefined;
   }
 
-  async page(draft: OnCallPageDraft, _ctx: OnCallProviderContext): Promise<OnCallPageDraft> {
+  async page(draft: OnCallPageDraft): Promise<OnCallPageDraft> {
     return draft;
   }
 

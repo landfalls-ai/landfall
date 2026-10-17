@@ -14,10 +14,8 @@ jest.mock('./native-oncall-data', () => ({
   activeMembers: jest.fn(),
   nativeOrgSettings: jest.fn(),
 }));
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const orgAdmin = require('../organizations/org-admin');
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const data = require('./native-oncall-data');
+const orgAdmin = jest.requireMock('../organizations/org-admin');
+const data = jest.requireMock('./native-oncall-data');
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
 const ME = '0199a0f0-0000-7000-8000-0000000000c1';

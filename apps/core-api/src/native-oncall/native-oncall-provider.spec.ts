@@ -4,6 +4,7 @@
 // cannot see (stable levels with waits and skips, unmerged current/next,
 // leavers as gaps, and another tenant's ids answering nothing).
 import { runOnCallProviderConformance } from '@landfall/integrations/conformance';
+import type { OnCallProvider } from '@landfall/integrations';
 import { NativeOnCallProvider } from './native-oncall-provider';
 import { emptyState, fakePrisma, type FakeState } from './native-oncall.fake-prisma';
 
@@ -145,6 +146,7 @@ describe('NativeOnCallProvider beyond the battery', () => {
   });
 
   it('never routes by category in this slice', async () => {
-    await expect(new NativeOnCallProvider(fakePrisma(state())).categoryEscalationPolicyId('security', { tenantId: T1 })).resolves.toBeUndefined();
+    const port: OnCallProvider = new NativeOnCallProvider(fakePrisma(state()));
+    await expect(port.categoryEscalationPolicyId('security', { tenantId: T1 })).resolves.toBeUndefined();
   });
 });
