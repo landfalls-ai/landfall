@@ -232,6 +232,14 @@ model Organization {
   /// 20 000) — deliberately NOT backfilled, same reasoning as
   /// onCallHandoffWarningMinutes above. Exposed through governance settings.
   chatQuestionGraceMs           Int?      @map("chat_question_grace_ms")
+  /// specs/20261017-130858-native-oncall (migration 0078): where on-call is read
+  /// from. NULL or 'derived' means today's behaviour (the connected provider,
+  /// PagerDuty); 'landfall' selects Landfall's own schedules and policies.
+  /// Not backfilled, same convention as the settings above.
+  oncallSource                  String?   @map("oncall_source")
+  /// The default native escalation policy (an `oncall_escalation_policies` id).
+  /// Deliberately no foreign key (review #14); the service validates it.
+  oncallDefaultPolicyId         String?   @map("oncall_default_policy_id") @db.Uuid
   createdAt                     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt                    DateTime? @map("archived_at") @db.Timestamptz(6)
 
@@ -325,6 +333,11 @@ model Organization {
   architectureEvidence      ArchitectureEvidence[]
   /// specs/20261017-120818-jira-follow-ups (migration 0077).
   incidentFollowUps         IncidentFollowUp[]
+  /// specs/20261017-130858-native-oncall (migration 0078).
+  oncallSchedules           OnCallSchedule[]
+  oncallLayers              OnCallLayer[]
+  oncallOverrides           OnCallOverride[]
+  oncallEscalationPolicies  OnCallEscalationPolicy[]
 
   @@map("organizations")
 }
@@ -1967,6 +1980,95 @@ model OnCallEscalationApproval {
 
   @@index([tenantId, createdAt])
   @@map("oncall_escalation_approvals")
+}
+
+/// specs/20261017-130858-native-oncall (data-model.md, migration 0078):
+/// Landfall's own on-call. Tenant CONFIGURATION like `escalation_fallback_responders`,
+/// not incident truth; every write is audited. Schedules and policies are archived,
+/// never deleted, so handoff provenance on old timelines still resolves.
+model OnCallSchedule {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  name       String
+  /// IANA zone; shift boundaries, handoffs and restrictions are local to it.
+  timeZone   String    @map("time_zone")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdBy  String    @map("created_by") @db.Uuid
+  updatedBy  String    @map("updated_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  layers       OnCallLayer[]
+  overrides    OnCallOverride[]
+
+  @@index([tenantId])
+  @@map("oncall_schedules")
+}
+
+model OnCallLayer {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  scheduleId    String   @map("schedule_id") @db.Uuid
+  name          String
+  /// Higher wins; set from the order of the PUT (first = highest).
+  precedence    Int
+  /// `YYYY-MM-DDTHH:mm` in the schedule zone.
+  startsAtLocal String   @map("starts_at_local")
+  endsAtLocal   String?  @map("ends_at_local")
+  /// 'daily' | 'weekly' | 'hours'.
+  shiftKind     String   @map("shift_kind")
+  shiftHours    Int?     @map("shift_hours")
+  /// `HH:mm`.
+  handoffTime   String   @map("handoff_time")
+  memberUserIds String[] @map("member_user_ids") @db.Uuid
+  /// `[{days, from, to}]`, at most 14.
+  restrictions  Json     @default("[]")
+
+  organization Organization   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  schedule     OnCallSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, scheduleId])
+  @@map("oncall_layers")
+}
+
+model OnCallOverride {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  scheduleId String   @map("schedule_id") @db.Uuid
+  /// Who covers.
+  userId     String   @map("user_id") @db.Uuid
+  startsAt   DateTime @map("starts_at") @db.Timestamptz(6)
+  endsAt     DateTime @map("ends_at") @db.Timestamptz(6)
+  createdBy  String   @map("created_by") @db.Uuid
+  /// The newest wins on overlap.
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  schedule     OnCallSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, scheduleId, endsAt])
+  @@map("oncall_overrides")
+}
+
+model OnCallEscalationPolicy {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  name       String
+  /// `[{targets: [{kind: 'schedule' | 'user', id}], waitMinutes}]`, 1 to 10 steps.
+  steps      Json
+  /// Extra passes through every step, 0 to 5.
+  repeat     Int       @default(0)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdBy  String    @map("created_by") @db.Uuid
+  updatedBy  String    @map("updated_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("oncall_escalation_policies")
 }
 
 // ---------------------------------------------------------------------------
