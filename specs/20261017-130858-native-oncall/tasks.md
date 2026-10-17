@@ -57,12 +57,12 @@
   - `waitMinutes` per current level;
   - append `oncall.escalation.skipped` and advance in the same tick.
   - Tests: step 2 after step 1's wait; skip recorded and advanced; repeat runs and then exhausted; ack stops it; PagerDuty orgs byte-identical.
-- [ ] T014 [P] warroom-ui: a room line for `oncall.escalation.skipped` ("Step 2 skipped: nobody on call on Platform secondary"), and the type added to `ChatStream`'s allowlist. Tests.
+- [x] T014 [P] warroom-ui: a room line for `oncall.escalation.skipped` ("Step 2 skipped: nobody on call on Platform secondary"), and the type added to `ChatStream`'s allowlist. Tests.
 
 ## Phase 4: UI and docs
 
-- [ ] T015 `libs/org-ui/src/api/nativeOnCall.ts` (all routes, plus the existing escalation-approval status/grant/revoke routes if not already in org-ui), with Edge proxy allow-list rows. Run the allow-list spec.
-- [ ] T016 The `oncall` tab in `OrgDashboardPage`, under `libs/org-ui/src/features/oncall/*`:
+- [x] T015 `libs/org-ui/src/api/nativeOnCall.ts` (all routes, plus the existing escalation-approval status/grant/revoke routes if not already in org-ui), with Edge proxy allow-list rows. Run the allow-list spec.
+- [x] T016 The `oncall` tab in `OrgDashboardPage`, under `libs/org-ui/src/features/oncall/*`:
   - schedules list with now/next/gap;
   - a schedule editor: name, zone (`Intl.supportedValuesOf`), and layers with a member picker, shift, handoff, restrictions, start/end and up/down order, with a warning that saving can change who is on call now;
   - a 14-day shifts list in the schedule zone with the viewer's zone alongside, and visible gaps;
@@ -70,7 +70,7 @@
   - a policies editor (steps, targets, waits, repeat);
   - a source panel (select Landfall and the default policy, an incomplete warning, and standing-approval status with Grant and Revoke for admins).
   - Admin-only sections are hidden for members. No em dashes, no raw ids. RTL tests.
-- [ ] T017 [P] Docs: `apps/docs` page "Native on-call" (schedules, layers, precedence, restrictions, overrides, policies, repeat, switching the source, re-approving automatic escalation after edits, what is not in this slice). Route, nav, and no screenshot frames. Mark PRODUCT_PLAN.md §12 decided for on-call scheduling.
+- [x] T017 [P] Docs: `apps/docs` page "Native on-call" (schedules, layers, precedence, restrictions, overrides, policies, repeat, switching the source, re-approving automatic escalation after edits, what is not in this slice). Route, nav, and no screenshot frames. Mark PRODUCT_PLAN.md §12 decided for on-call scheduling.
 
 ## Phase 5: Integration and ship
 

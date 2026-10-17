@@ -63,6 +63,8 @@ const CARD_TYPES: ReadonlySet<string> = new Set([
   'catchup.sent',
   // specs/20261017-120818-jira-follow-ups: the six follow-up events, each a system line.
   ...FOLLOW_UP_EVENT_TYPES,
+  // specs/20261017-130858-native-oncall: an escalation step passed over because nobody was on call.
+  'oncall.escalation.skipped',
 ]);
 
 /**

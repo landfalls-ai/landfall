@@ -182,6 +182,12 @@ describe('ChatStream — the four card kinds (feature 20260921-101054)', () => {
     expect(filterChatEvents([learned], 'user-sam')).toHaveLength(0);
   });
 
+  it('oncall.escalation.skipped reaches the main feed only', () => {
+    const skipped = ev(12, 'oncall.escalation.skipped', { level: 2, chainId: 'c', reason: 'nobody-on-call', scheduleIds: ['s1'] });
+    expect(filterChatEvents([skipped], 'all')).toHaveLength(1);
+    expect(filterChatEvents([skipped], 'user-sam')).toHaveLength(0);
+  });
+
   it('catchup.sent reaches the main feed (resolve card and handoff lines)', () => {
     const resolveCard = ev(12, 'catchup.sent', { moment: 'resolve', triggerKey: 'resolve:10', destination: { kind: 'room' } });
     const handoffLine = ev(13, 'catchup.sent', { moment: 'handoff', triggerKey: 'handoff:k', destination: { kind: 'responder', displayName: 'Dana' }, outcome: 'simulated' });

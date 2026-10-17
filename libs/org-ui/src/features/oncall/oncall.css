@@ -1,0 +1,290 @@
+/* On-call tab (specs/20261017-130858-native-oncall). Design tokens only, so it
+ * follows the theme. Every flex row sets flex-direction explicitly: the web app's
+ * global form rule sets column, and the fields here are not always inside a form. */
+
+.oc-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: var(--form-max, 880px);
+}
+.oc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.oc-h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--t1);
+}
+.oc-h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t1);
+}
+.oc-intro,
+.oc-hint {
+  margin: 0;
+  max-width: var(--prose-max, 70ch);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--t2);
+}
+.oc-hint {
+  font-size: 12.5px;
+  color: var(--t3);
+}
+.oc-warn {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--am, var(--t2));
+}
+.oc-error,
+.oc-errors {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--rd);
+}
+.oc-errors {
+  padding-left: 18px;
+}
+
+.oc-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: flex-end;
+}
+.oc-add {
+  margin-top: 4px;
+}
+.oc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.oc-field--grow {
+  flex: 1 1 240px;
+}
+.oc-label {
+  margin: 0;
+  font-size: 12px;
+  color: var(--t3);
+}
+.oc-input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--t1);
+  background: var(--bg);
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  padding: 5px 8px;
+  min-width: 0;
+}
+.oc-input--narrow {
+  width: 84px;
+}
+.oc-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* schedules */
+.oc-schedules,
+.oc-shifts,
+.oc-overrides,
+.oc-policies,
+.oc-steps-summary,
+.oc-layers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.oc-schedule {
+  width: 100%;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: var(--t1);
+  background: transparent;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+.oc-schedule--on {
+  border-color: var(--accent, var(--ac));
+}
+.oc-schedule-name {
+  font-weight: 600;
+}
+.oc-schedule-zone,
+.oc-schedule-next {
+  color: var(--t3);
+  font-size: 12.5px;
+}
+.oc-schedule-gap {
+  color: var(--am, var(--rd));
+  font-size: 12.5px;
+}
+
+/* shifts and overrides */
+.oc-shift,
+.oc-override {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  align-items: baseline;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+.oc-shift--gap {
+  border-style: dashed;
+  border-color: var(--am, var(--rd));
+}
+.oc-shift-who {
+  font-weight: 600;
+  min-width: 140px;
+}
+.oc-shift-when {
+  color: var(--t2);
+}
+.oc-shift-mine {
+  color: var(--t3);
+  font-size: 12px;
+}
+.oc-tag {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--t3);
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+/* layers and steps */
+.oc-layer,
+.oc-step,
+.oc-policy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.oc-layer-head,
+.oc-policy-head {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.oc-rank,
+.oc-policy-name {
+  margin-right: auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--t2);
+}
+.oc-policy-name {
+  color: var(--t1);
+  font-size: 13.5px;
+}
+.oc-people {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.oc-person {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.oc-person-name {
+  min-width: 160px;
+}
+.oc-restrictions,
+.oc-policy-editor,
+.oc-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.oc-restriction {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: flex-end;
+}
+.oc-days {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.oc-day {
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+  align-items: center;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--t2);
+}
+.oc-chips {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.oc-chip {
+  display: inline-flex;
+  flex-direction: row;
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  padding: 2px 4px 2px 10px;
+}
+.oc-chip-x {
+  font: inherit;
+  font-size: 12px;
+  color: var(--t3);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0 6px;
+}
+.oc-steps-summary {
+  gap: 2px;
+  font-size: 13px;
+  color: var(--t2);
+}

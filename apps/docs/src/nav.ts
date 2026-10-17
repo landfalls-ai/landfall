@@ -189,6 +189,15 @@ export const PAGES: DocPage[] = [
       'Connect PagerDuty with a read-only REST API token so the war room knows who is on call and, once you name an escalation policy, who comes next.',
   },
   {
+    // specs/20261017-130858-native-oncall: schedules and escalation policies built in Landfall.
+    path: '/integrations/native-oncall',
+    label: 'Native on-call',
+    section: 'Integrations',
+    title: 'Native on-call: schedules and escalation policies · Landfall Docs',
+    description:
+      'Build on-call schedules with layers, restrictions and overrides, and escalation policies with steps and repeats, inside Landfall, then switch your organization to answer from them.',
+  },
+  {
     // specs/20261017-120818-jira-follow-ups (constitution v1.2.0 DoD item 1): follow-ups to Jira tickets.
     path: '/integrations/jira',
     label: 'Jira',

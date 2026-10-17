@@ -1,0 +1,170 @@
+// model.ts — pure helpers behind the On-call tab (specs/20261017-130858-native-oncall).
+// No React and no network, so the rules the editors enforce are testable as plain data.
+import type {
+  LayerInput,
+  OnCallSourceView,
+  PolicyInput,
+  PolicyStep,
+  RestrictionWindow,
+  StandingApprovalView,
+  WeekDay,
+} from '../../api/nativeOnCall';
+import { utcIsoToZonedLocal, zonedLocalToUtcIso } from './zones';
+
+export const WEEK_DAYS: ReadonlyArray<{ id: WeekDay; label: string }> = [
+  { id: 'mon', label: 'Mon' },
+  { id: 'tue', label: 'Tue' },
+  { id: 'wed', label: 'Wed' },
+  { id: 'thu', label: 'Thu' },
+  { id: 'fri', label: 'Fri' },
+  { id: 'sat', label: 'Sat' },
+  { id: 'sun', label: 'Sun' },
+];
+
+export const MAX_LAYER_MEMBERS = 50;
+export const MAX_RESTRICTIONS = 14;
+export const MAX_OVERRIDE_DAYS = 31;
+export const MAX_POLICY_STEPS = 10;
+export const MAX_STEP_TARGETS = 10;
+
+export const SAVE_WARNING = 'Saving can change who is on call right now, because the rotation is re-worked from the start date.';
+
+/** Move one item up or down; out-of-range moves return the list unchanged. */
+export function moveItem<T>(items: readonly T[], index: number, direction: -1 | 1): T[] {
+  const to = index + direction;
+  if (index < 0 || index >= items.length || to < 0 || to >= items.length) return [...items];
+  const next = [...items];
+  [next[index], next[to]] = [next[to], next[index]];
+  return next;
+}
+
+export function removeAt<T>(items: readonly T[], index: number): T[] {
+  return items.filter((_, i) => i !== index);
+}
+
+export function replaceAt<T>(items: readonly T[], index: number, value: T): T[] {
+  return items.map((it, i) => (i === index ? value : it));
+}
+
+/** A new layer: weekly shifts handing off at 09:00, starting today in the schedule zone. */
+export function blankLayer(zone: string, nowMs: number, number: number): LayerInput {
+  const today = utcIsoToZonedLocal(new Date(nowMs).toISOString(), zone)?.slice(0, 10) ?? '2026-01-01';
+  return {
+    name: `Layer ${number}`,
+    startsAtLocal: `${today}T00:00`,
+    endsAtLocal: null,
+    shift: { kind: 'weekly' },
+    handoffTime: '09:00',
+    memberUserIds: [],
+    restrictions: [],
+  };
+}
+
+export function blankRestriction(): RestrictionWindow {
+  return { days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '09:00', to: '17:00' };
+}
+
+export function toggleDay(days: readonly WeekDay[], day: WeekDay): WeekDay[] {
+  const has = days.includes(day);
+  const next = has ? days.filter((d) => d !== day) : [...days, day];
+  return WEEK_DAYS.map((d) => d.id).filter((d) => next.includes(d));
+}
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const LOCAL_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+/** What stops a layer from being saved, in words. Empty when it can be. */
+export function layerErrors(layer: LayerInput): string[] {
+  const out: string[] = [];
+  if (layer.name.trim().length === 0) out.push('Give the layer a name.');
+  if (!LOCAL_RE.test(layer.startsAtLocal)) out.push('Choose when the layer starts.');
+  if (layer.endsAtLocal && !LOCAL_RE.test(layer.endsAtLocal)) out.push('The end is not a valid date and time.');
+  if (layer.endsAtLocal && LOCAL_RE.test(layer.endsAtLocal) && LOCAL_RE.test(layer.startsAtLocal) && layer.endsAtLocal <= layer.startsAtLocal) {
+    out.push('The end must be after the start.');
+  }
+  if (layer.shift.kind === 'hours') {
+    const h = layer.shift.hours;
+    if (!Number.isInteger(h) || (h as number) < 1 || (h as number) > 336) out.push('Shift length must be a whole number of hours from 1 to 336.');
+  }
+  if (!TIME_RE.test(layer.handoffTime)) out.push('Choose a handoff time.');
+  if (layer.memberUserIds.length === 0) out.push('Add at least one person to the rotation.');
+  if (layer.memberUserIds.length > MAX_LAYER_MEMBERS) out.push(`A layer holds at most ${MAX_LAYER_MEMBERS} people.`);
+  if (layer.restrictions.length > MAX_RESTRICTIONS) out.push(`A layer holds at most ${MAX_RESTRICTIONS} restrictions.`);
+  layer.restrictions.forEach((r, i) => {
+    if (r.days.length === 0) out.push(`Restriction ${i + 1}: choose at least one day.`);
+    if (!TIME_RE.test(r.from) || !TIME_RE.test(r.to)) out.push(`Restriction ${i + 1}: choose a start and end time.`);
+    else if (r.from === r.to) out.push(`Restriction ${i + 1}: the start and end time must differ.`);
+  });
+  return out;
+}
+
+/** Every reason the whole set cannot be saved, prefixed with the layer it came from. */
+export function allLayerErrors(layers: readonly LayerInput[]): string[] {
+  return layers.flatMap((l, i) => layerErrors(l).map((e) => `${l.name.trim() || `Layer ${i + 1}`}: ${e}`));
+}
+
+/** Drops fields the server does not take: an empty end, hours on a non-hours shift. */
+export function cleanLayer(layer: LayerInput): LayerInput {
+  const { endsAtLocal, shift, ...rest } = layer;
+  return {
+    ...rest,
+    ...(endsAtLocal ? { endsAtLocal } : {}),
+    shift: shift.kind === 'hours' ? { kind: 'hours', hours: shift.hours } : { kind: shift.kind },
+  };
+}
+
+export type OverrideWindow = { ok: true; startsAt: string; endsAt: string } | { ok: false; error: string };
+
+/** Times typed on the schedule's wall clock become UTC instants for the server. */
+export function buildOverrideWindow(startLocal: string, endLocal: string, zone: string): OverrideWindow {
+  const startsAt = zonedLocalToUtcIso(startLocal, zone);
+  const endsAt = zonedLocalToUtcIso(endLocal, zone);
+  if (!startsAt || !endsAt) return { ok: false, error: 'Choose a start and an end.' };
+  const ms = Date.parse(endsAt) - Date.parse(startsAt);
+  if (ms <= 0) return { ok: false, error: 'The end must be after the start.' };
+  if (ms > MAX_OVERRIDE_DAYS * 86400000) return { ok: false, error: `An override can cover at most ${MAX_OVERRIDE_DAYS} days.` };
+  return { ok: true, startsAt, endsAt };
+}
+
+export function blankStep(): PolicyStep {
+  return { targets: [], waitMinutes: 5 };
+}
+
+export function blankPolicy(): PolicyInput {
+  return { name: '', steps: [blankStep()], repeat: 0 };
+}
+
+export function policyErrors(policy: PolicyInput): string[] {
+  const out: string[] = [];
+  if (policy.name.trim().length === 0) out.push('Give the policy a name.');
+  if (policy.steps.length === 0) out.push('Add at least one step.');
+  if (policy.steps.length > MAX_POLICY_STEPS) out.push(`A policy holds at most ${MAX_POLICY_STEPS} steps.`);
+  policy.steps.forEach((s, i) => {
+    if (s.targets.length === 0) out.push(`Step ${i + 1}: choose who to page.`);
+    if (s.targets.length > MAX_STEP_TARGETS) out.push(`Step ${i + 1}: at most ${MAX_STEP_TARGETS} targets.`);
+    if (!Number.isInteger(s.waitMinutes) || s.waitMinutes < 1 || s.waitMinutes > 60) out.push(`Step ${i + 1}: wait from 1 to 60 minutes.`);
+  });
+  if (!Number.isInteger(policy.repeat) || policy.repeat < 0 || policy.repeat > 5) out.push('Repeat from 0 to 5 times.');
+  return out;
+}
+
+/** The standing approval, in a sentence a person can act on. */
+export function approvalSentence(a: StandingApprovalView): string {
+  if (a.valid) return `Automatic escalation is approved for this setup (by ${a.approvedByName}).`;
+  switch (a.reason) {
+    case 'approval-version-mismatch':
+      return 'The escalation setup changed since it was approved, so automatic escalation is paused until an admin approves it again.';
+    case 'approval-revoked':
+      return 'The approval was revoked, so automatic escalation is off.';
+    default:
+      return 'Automatic escalation has not been approved, so it is off.';
+  }
+}
+
+export const REAPPROVAL_NOTE =
+  'Editing the default escalation policy, or switching where on-call comes from, ends the current approval. Automatic escalation stays paused until an admin approves the new setup.';
+
+export function sourceSentence(s: OnCallSourceView): string {
+  if (s.source === 'landfall') return 'On-call comes from the schedules and policies you build here.';
+  return s.derivedProvider ? `On-call comes from ${s.derivedProvider}.` : 'On-call comes from the connected on-call provider, when there is one.';
+}

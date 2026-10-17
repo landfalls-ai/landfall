@@ -275,6 +275,28 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `${I}/follow-ups/candidates/${ID}/dismiss`, '401', 'followUps.ts'),
   row('POST', `${I}/follow-ups/${ID}/jira`, '401', 'followUps.ts'),
   row('GET', `/o/${SLUG}/members`, '401', 'followUps.ts'),
+  // specs/20261017-130858-native-oncall (contracts/http.md): native schedules,
+  // layers, overrides, escalation policies and the source switch, plus the
+  // standing approval of automatic escalation. Organization session only; the
+  // server checks the role (admin writes, member reads and self overrides).
+  row('GET', `/o/${SLUG}/oncall/native/schedules`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/native/schedules`, '401', 'nativeOnCall.ts'),
+  row('GET', `/o/${SLUG}/oncall/native/schedules/${ID}`, '401', 'nativeOnCall.ts'),
+  row('PATCH', `/o/${SLUG}/oncall/native/schedules/${ID}`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/native/schedules/${ID}/archive`, '401', 'nativeOnCall.ts'),
+  row('PUT', `/o/${SLUG}/oncall/native/schedules/${ID}/layers`, '401', 'nativeOnCall.ts'),
+  row('GET', `/o/${SLUG}/oncall/native/schedules/${ID}/shifts`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/native/schedules/${ID}/overrides`, '401', 'nativeOnCall.ts'),
+  row('DELETE', `/o/${SLUG}/oncall/native/schedules/${ID}/overrides/${ID}`, '401', 'nativeOnCall.ts'),
+  row('GET', `/o/${SLUG}/oncall/native/policies`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/native/policies`, '401', 'nativeOnCall.ts'),
+  row('PATCH', `/o/${SLUG}/oncall/native/policies/${ID}`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/native/policies/${ID}/archive`, '401', 'nativeOnCall.ts'),
+  row('GET', `/o/${SLUG}/oncall/native/source`, '401', 'nativeOnCall.ts'),
+  row('PUT', `/o/${SLUG}/oncall/native/source`, '401', 'nativeOnCall.ts'),
+  row('GET', `/o/${SLUG}/oncall/escalation-approval`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/escalation-approval`, '401', 'nativeOnCall.ts'),
+  row('DELETE', `/o/${SLUG}/oncall/escalation-approval`, '401', 'nativeOnCall.ts'),
   // Feature 20261002-second-brain-vault (contracts/vault.md section 3): the
   // second brain as a vault. Three reads and no write. The page's path travels
   // as a query parameter (it holds slashes), so the row is the fixed route.

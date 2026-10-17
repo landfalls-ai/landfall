@@ -298,6 +298,17 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
                 </td>
               </tr>
               <tr>
+                <td>Native on-call (Landfall)</td>
+                <td>
+                  <a href="/integrations/native-oncall">Native on-call</a>
+                </td>
+                <td>Not readable by agents</td>
+                <td>
+                  Not applicable: it answers who is on call and who is paged next for an incident
+                  opened another way
+                </td>
+              </tr>
+              <tr>
                 <td>Jira (ticketing)</td>
                 <td>
                   <a href="/integrations/jira">Jira</a>
