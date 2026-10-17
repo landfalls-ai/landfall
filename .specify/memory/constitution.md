@@ -1,4 +1,17 @@
 <!--
+SYNC IMPACT REPORT (v2.3.2, 2026-10-17)
+Version change: 2.3.1 to 2.3.2
+Bump rationale: PATCH. Records a standing clarification of Principle V; nothing redefined.
+Raised by specs/20261017-120818-jira-follow-ups (senior design review finding 17).
+
+1. Platform Constraints gains "Outbound writes to a paging provider or a work tracker are comms
+   messages". Paging sync (195) already wrote to PagerDuty through the comms gate without this
+   being recorded; the Jira follow-up push is the second case, so it is written down once.
+
+Templates checked: plan-template.md, spec-template.md, tasks-template.md: no change needed.
+-->
+
+<!--
 SYNC IMPACT REPORT (v2.3.1, 2026-10-17)
 Version change: 2.3.0 to 2.3.1
 Bump rationale: PATCH. Records an accepted deviation; no principle added, removed or redefined.
@@ -553,6 +566,13 @@ specs, authoritative contracts, and continuous evals.
   organization's own real-egress opt-in, and `CATCH_UP_AUTO_SEND=false` stops every automatic
   external send without a deploy. A plan MUST NOT cite this entry for any agent-drafted message
   or add another rule name without its own entry here.
+- **Outbound writes to a paging provider or a work tracker are comms messages** (v2.3.2,
+  `specs/195-paging-sync/`, `specs/20261017-120818-jira-follow-ups/`). Principle V keeps external
+  access read-only except through the comms gate. A PagerDuty or Opsgenie update and a Jira issue
+  created for a follow-up are outbound messages on that gate: drafted per item, approved per message
+  by the human who asked for it, and never approved by a rule or a standing approval. Each such
+  provider is a human-only channel in `libs/comms` (`isHumanOnlyChannel`). This covers creating a
+  record in a team's own tool; it never covers changing infrastructure.
 - **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
   authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
   stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
@@ -659,4 +679,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.3.1 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17
+**Version**: 2.3.2 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17

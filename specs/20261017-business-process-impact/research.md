@@ -34,7 +34,7 @@ Grounded in `origin/dev` as of 2026-10-17. Each decision cites the code it rests
 - **Additive**: the field is read only by the new projection. No existing consumer changes.
 
 ## R6. Process profile storage
-- **Decision**: new table `business_process_profiles` (migration `0077`), one row per process element: `owner`, `criticality_tier`, `rto_minutes`, `workaround`, `affected_who`. Tenant-scoped, `ENABLE` and `FORCE ROW LEVEL SECURITY`, policy `tenant_isolation`, `GRANT ... TO landfall_app`, copying `0059`'s block exactly.
+- **Decision**: new table `business_process_profiles` (migration `0078`), one row per process element: `owner`, `criticality_tier`, `rto_minutes`, `workaround`, `affected_who`. Tenant-scoped, `ENABLE` and `FORCE ROW LEVEL SECURITY`, policy `tenant_isolation`, `GRANT ... TO landfall_app`, copying `0059`'s block exactly.
 - **Event-sourced**: every change appends `element.profile_updated` (new member of `ArchitectureEventType`) with the full new values in the payload; the table is a rebuildable projection, like the element tables.
 - **Redaction**: free-text fields pass through the existing architecture redactor on write (`test/redaction.spec.ts` covers it). No revenue or customer-count field exists in v1, so there is nothing numeric to leak; `rto_minutes` and the tier are non-sensitive.
 - **Alternative**: columns on `architecture_elements`. Rejected: puts business fields on a technical row and makes every existing read carry them.

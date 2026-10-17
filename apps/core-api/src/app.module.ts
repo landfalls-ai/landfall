@@ -51,6 +51,8 @@ import { BusinessImpactModule } from './business-impact/business-impact.module';
 import { ArchitectureModule } from './architecture/architecture.module';
 import { CommsModule } from './comms/comms.module';
 import { OnCallModule } from './oncall/oncall.module';
+// specs/20261017-120818-jira-follow-ups: follow-ups and the Jira ticket trace.
+import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { WatcherModule } from './incidents/watcher/watcher.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
@@ -184,6 +186,7 @@ import { ClusterAgentsModule } from './cluster-agents/cluster-agents.module';
     RemediationModule,
     ScribeModule,
     CommsModule,
+    FollowUpsModule,
     // Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence.
     OnCallModule,
     IntegrationsModule,

@@ -15,7 +15,11 @@ import {
   EmailCommsAdapter,
   failedEvent,
   inboundEvent,
+  isHumanOnlyChannel,
+  isJiraChannel,
   isPagingChannel,
+  JiraCommsAdapter,
+  parseJiraTarget,
   parsePagingTarget,
   reduceAll,
   reduceMessage,
@@ -38,6 +42,7 @@ import {
 } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
 import { sanitizeDisplayName } from '@landfall/edge-consolidation';
+import { projectFollowUps } from '@landfall/follow-ups';
 import { classifyClaims } from '@landfall/mcp-gateway';
 import { projectClaims, projectVetting, type VettingEvent } from '@landfall/vetting';
 import type { TimelineEvent } from '@landfall/contracts';
@@ -47,6 +52,7 @@ import { MailTransport } from '../mail/mail-transport.port';
 import { IncidentsService } from '../incidents/incidents.service';
 import { isSyntheticTimeline } from '../incidents/incident-events';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { draftMessageOnce, type DraftOnceArgs, type DraftOnceResult } from './draft-once';
 
 /**
  * Where the Comms tab's status update goes when the page names no channel. The
@@ -183,7 +189,10 @@ export class CommsService {
     // otherwise fall through to `SimulationCommsAdapter`'s silent "simulated").
     const pagerduty = new PagerDutyCommsAdapter((tenantId) => this.integrations.pagerDutyWriteAccessFor(tenantId));
     const opsgenie = new OpsgenieCommsAdapter((tenantId) => this.integrations.opsgenieWriteAccessFor(tenantId));
-    return [...chatAdapters, pagerduty, opsgenie, ...this.baseAdapters];
+    // specs/20261017-120818-jira-follow-ups: Jira, registered unconditionally for
+    // the same reason (its own write flag, an explicit failure when off).
+    const jira = new JiraCommsAdapter((tenantId) => this.integrations.jiraWriteAccessFor(tenantId));
+    return [...chatAdapters, pagerduty, opsgenie, jira, ...this.baseAdapters];
   }
 
   /**
@@ -312,6 +321,13 @@ export class CommsService {
       // A demo room delivers nowhere, and the page says so before anyone approves.
       if (incidentId && (await this.isDemoRoom(slug, incidentId))) return { channel, connected: false };
       const adapter = selectAdapter(await this.adaptersFor(slug), channel);
+      // A human-only channel (paging or Jira; review finding 3) is answered by
+      // its own provider's write readiness and nothing else: never by the
+      // simulation adapter, so the page never promises a delivery the send
+      // would refuse.
+      if (isHumanOnlyChannel(channel)) {
+        return { channel, connected: Boolean(adapter && adapter.channelKinds().length) && (await this.integrations.commsProviderReady(slug, adapter!.id)) };
+      }
       if (!adapter || adapter.id === 'simulation' || adapter.id === 'mock-http') return { channel, connected: false };
       if (adapter.id === 'email') return { channel, connected: this.mailTransport.name === 'smtp' };
       return { channel, connected: await this.integrations.commsProviderReady(slug, adapter.id) };
@@ -321,9 +337,7 @@ export class CommsService {
   }
 
   async draft(slug: string, incidentId: string, author: string, b: DraftBody, extra?: Record<string, unknown>) {
-    if (isPagingChannel(b.channel)) {
-      await this.assertPagingDraftAllowed(slug, incidentId, b);
-    }
+    await this.assertDraftAllowed(slug, incidentId, b, extra);
     const body = b.body ?? (b.milestone ? buildMilestoneMessage(b.milestone, b.detail ?? '') : (await this.buildStatusUpdateDraft(slug, incidentId, { impact: b.impact, nextUpdateMins: b.nextUpdateMins })).text);
     const messageId = `msg-${randomUUID()}`;
     const ev = draftedEvent(messageId, b.channel, body, b.kind ?? (b.milestone ? 'milestone' : 'status-update'), new Date().toISOString(), b.actions ?? []);
@@ -333,6 +347,60 @@ export class CommsService {
     const payload = extra ? { ...ev.payload, ...extra } : ev.payload;
     await this.append(slug, incidentId, ev.type, payload, author);
     return { messageId, version: String(ev.payload.version), status: 'drafted' as const, body };
+  }
+
+  /** The draft-time channel checks every draft path runs, before anything is appended. */
+  private async assertDraftAllowed(slug: string, incidentId: string, b: { channel: string; kind?: string }, extra?: Record<string, unknown>): Promise<void> {
+    if (isPagingChannel(b.channel)) await this.assertPagingDraftAllowed(slug, incidentId, b);
+    if (isJiraChannel(b.channel)) await this.assertJiraDraftAllowed(slug, incidentId, b, extra);
+  }
+
+  /**
+   * An at-most-once draft keyed by `args.idempotencyKey` (review finding 12; see
+   * `draft-once.ts`), after the same draft-time channel checks `draft()` runs.
+   * Approval and send stay the caller's: `approve` for a person's own approval,
+   * `approveByRule` for the one named rule, then `send`.
+   */
+  async draftOnce(slug: string, incidentId: string, args: DraftOnceArgs): Promise<DraftOnceResult> {
+    await this.assertDraftAllowed(slug, incidentId, { channel: args.channel, kind: args.kind }, args.extra);
+    return draftMessageOnce(this.incidents, slug, incidentId, args);
+  }
+
+  /**
+   * Draft-time rejection for a Jira channel (specs/20261017-120818-jira-follow-ups,
+   * senior design review finding 1). The generic comms route could otherwise
+   * draft `jira:create:<ANY PROJECT>:<anything>` and have a member approve a
+   * ticket nobody asked for in a project nobody configured. Refused BEFORE any
+   * event is appended, each an explicit `ForbiddenException`:
+   *   1. the channel parses (`create` is the only verb);
+   *   2. not a demo room (nothing in one leaves the product);
+   *   3. Jira write access resolves for this tenant (configured, its write flag
+   *      on, the platform switch on);
+   *   4. the kind is `jira-create`;
+   *   5. the project is the one the organization configured;
+   *   6. `extra.followUpId` names the channel's follow-up, and that follow-up
+   *      exists on THIS incident and is not linked yet.
+   * The FollowUpsService push supplies all of these; the generic route
+   * (`CommsController.draft`) passes no `extra`, so it can never pass check 6.
+   */
+  private async assertJiraDraftAllowed(slug: string, incidentId: string, b: { channel: string; kind?: string }, extra?: Record<string, unknown>): Promise<void> {
+    let target;
+    try {
+      target = parseJiraTarget(b.channel);
+    } catch {
+      throw new ForbiddenException({ error: 'invalid-jira-channel' });
+    }
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    if (isSyntheticTimeline(tl)) throw new ForbiddenException({ error: 'jira-not-available-in-practice-room' });
+    const access = await this.integrations.jiraWriteAccessFor(await this.resolveTenantId(slug));
+    if (!access.ok) throw new ForbiddenException({ error: 'jira-writes-not-enabled', reason: access.reason });
+    if ((b.kind ?? '') !== 'jira-create') throw new ForbiddenException({ error: 'kind-not-eligible-for-jira-channel', kind: b.kind ?? '' });
+    if (target.projectKey !== access.projectKey) throw new ForbiddenException({ error: 'jira-project-not-configured' });
+    if (extra?.['followUpId'] !== target.followUpId) throw new ForbiddenException({ error: 'jira-follow-up-mismatch' });
+    const followUp = projectFollowUps(
+      tl.map((e) => ({ seq: e.seq, type: e.type ?? '', actorType: e.actorType ?? undefined, occurredAt: e.occurredAt ?? undefined, payload: (e.payload ?? {}) as Record<string, unknown> })),
+    ).find((f) => f.followUpId === target.followUpId);
+    if (!followUp || followUp.link) throw new ForbiddenException({ error: 'no-unlinked-follow-up' });
   }
 
   /**
@@ -355,7 +423,7 @@ export class CommsService {
    *      incident / OG alert — there is no "create" flow in v1 (M2/M3), so
    *      every paging draft addresses an EXISTING, already-linked external id.
    */
-  private async assertPagingDraftAllowed(slug: string, incidentId: string, b: DraftBody): Promise<void> {
+  private async assertPagingDraftAllowed(slug: string, incidentId: string, b: { channel: string; kind?: string }): Promise<void> {
     const target = parsePagingTarget(b.channel);
     const status = await this.integrations.getPagingWriteStatus(slug);
     const writeEnabled = target.provider === 'pagerduty' ? status.pagerDuty.writeEnabled : status.opsgenie.writeEnabled;
@@ -411,8 +479,9 @@ export class CommsService {
   async approve(slug: string, incidentId: string, author: string, messageId: string, version: string, opts?: { viaStandingApproval?: boolean }) {
     const m = reduceMessage(messageId, await this.events(slug, incidentId));
     if (!m) throw new NotFoundException(`message ${messageId} not found`);
-    if (opts?.viaStandingApproval && isPagingChannel(m.channel)) {
-      throw new ForbiddenException('a standing/auto approval cannot authorize a PagerDuty/Opsgenie write; a human must approve this message directly');
+    // Review finding 3: every human-only channel (paging AND Jira), one predicate.
+    if (opts?.viaStandingApproval && isHumanOnlyChannel(m.channel)) {
+      throw new ForbiddenException('a standing/auto approval cannot authorize a PagerDuty/Opsgenie/Jira write; a human must approve this message directly');
     }
     const ev = approvedEvent(messageId, version || m.version, author, new Date().toISOString(), await this.approverName(author));
     await this.append(slug, incidentId, ev.type, ev.payload, author);
@@ -430,8 +499,8 @@ export class CommsService {
   async approveByRule(slug: string, incidentId: string, messageId: string, version: string, rule: typeof CATCH_UP_BRIEF_RULE) {
     const m = reduceMessage(messageId, await this.events(slug, incidentId));
     if (!m) throw new NotFoundException(`message ${messageId} not found`);
-    if (isPagingChannel(m.channel)) {
-      throw new ForbiddenException('a rule-based approval cannot authorize a PagerDuty/Opsgenie write; a human must approve this message directly');
+    if (isHumanOnlyChannel(m.channel)) {
+      throw new ForbiddenException('a rule-based approval cannot authorize a PagerDuty/Opsgenie/Jira write; a human must approve this message directly');
     }
     const ev = approvedEvent(messageId, version || m.version, RULE_APPROVER, new Date().toISOString(), undefined, rule);
     for (let attempt = 0; attempt < 6; attempt++) {

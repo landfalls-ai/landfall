@@ -10,6 +10,8 @@ export * from './mock-adapter';
 export * from './slack-adapter';
 export * from './pagerduty-adapter';
 export * from './opsgenie-adapter';
+// specs/20261017-120818-jira-follow-ups: Jira Cloud, a work tracker (capability 'ticketing').
+export * from './jira-adapter';
 export * from './telegram-adapter';
 export * from './teams-adapter';
 export * from './datadog-adapter';

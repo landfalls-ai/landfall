@@ -11,7 +11,7 @@ Add business processes to the existing architecture map as a new element kind, l
 
 **Language/Version**: TypeScript (Node, NestJS), per repo
 **Primary Dependencies**: none new. Reuses `@landfall/architecture-map`, `@landfall/org-memory`, `@landfall/mcp-gateway`, `@landfall/auth`, Prisma
-**Storage**: PostgreSQL. One new table (`business_process_profiles`, migration `0077`); processes and links live in the existing architecture tables
+**Storage**: PostgreSQL. One new table (`business_process_profiles`, migration `0078`); processes and links live in the existing architecture tables
 **Testing**: Jest unit tests for the pure traversal and brief projection (no infrastructure); Testcontainers integration spec for tenancy, RLS, extraction and the brief; web tests with the existing warroom-ui harness
 **Target Platform**: core-api service, warroom-ui React widget
 **Project Type**: monorepo (libs + apps)
@@ -74,7 +74,7 @@ apps/core-api/src/architecture-map/
 └── postgres-architecture-relevance.ts   # filter business_process out of agent context
 apps/core-api/src/mcp-gateway/incident-reader.ts   # pass businessImpact into the brief
 apps/core-api/src/incidents/…                       # process.impact_reported append + projection
-libs/persistence/prisma/migrations/0077_business_process_profiles/migration.sql
+libs/persistence/prisma/migrations/0078_business_process_profiles/migration.sql
 libs/persistence/prisma/schema.prisma               # + BusinessProcessProfile
 libs/warroom-ui/src/…                               # w-business-impact widget + Report as affected
 apps/core-api/test/integration/business-impact.integration-spec.ts   # NEW

@@ -189,6 +189,15 @@ export const PAGES: DocPage[] = [
       'Connect PagerDuty with a read-only REST API token so the war room knows who is on call and, once you name an escalation policy, who comes next.',
   },
   {
+    // specs/20261017-120818-jira-follow-ups (constitution v1.2.0 DoD item 1): follow-ups to Jira tickets.
+    path: '/integrations/jira',
+    label: 'Jira',
+    section: 'Integrations',
+    title: 'Connecting Jira to Landfall · Landfall Docs',
+    description:
+      'Connect Jira with an API token so a person can turn an incident follow-up into a Jira ticket with one click, and the room can see how that ticket is going. Status flows from Jira to Landfall only.',
+  },
+  {
     path: '/integrations/opsgenie',
     label: 'Opsgenie',
     section: 'Integrations',

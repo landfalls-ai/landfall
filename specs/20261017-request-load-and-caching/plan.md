@@ -1,6 +1,6 @@
 # Plan: fewer requests, fewer 429s
 
-Status: Phase 1 implemented (PR below); Phases 2-5 proposed. Date: 2026-10-17.
+Status: Phases 1, 2, 3 and 4 implemented; Phase 5 proposed. Date: 2026-10-17.
 
 ## Problem
 
@@ -86,6 +86,16 @@ Each phase ships on its own and is reversible. Phases 1-2 are client-only.
 
 ### Phase 2: do not retry what will not recover
 
+> **Implemented (decisions made without the owner, recorded here).** The open question was whether
+> the client should retry 503s. Decision: yes, for GETs only, 502/503/504 together with 429, all
+> sharing the page's existing retry budget (8 per 10 s), so a sustained outage costs a bounded
+> number of extra requests. With the react-query layer already off (Phase 1) there is no longer a
+> second multiplier. 500 is not retried (the app failed on this request). Writes are never
+> retried. A bare `Request failed (429)` or `(502/503/504)` now reads "Landfall is busy right now"
+> / "Landfall is briefly unavailable" instead of the raw status, in `humanizeApiError`. A global
+> "several reads failed together" banner was not built: the per-panel notices already say it, and
+> a banner would need a new cross-feature channel for little gain.
+
 - In `withGetRetry`, treat 503 and network errors with the same shared budget but add a longer
   first delay, and stop immediately on 401/403/404. Today only 429 and thrown errors are retried,
   so a 503 outage is *not* retried by the client; confirm that is the intended behaviour before
@@ -95,6 +105,17 @@ Each phase ships on its own and is reversible. Phases 1-2 are client-only.
   reads fail together.
 
 ### Phase 3: HTTP cache hints (apps/core-api)
+
+> **Implemented, narrower than written.** `Cache-Control: private, max-age=30,
+> stale-while-revalidate=60` plus `Vary: Authorization` (a `privateCache` decorator,
+> `apps/core-api/src/common/private-cache.ts`) on only the reads that nothing in the app changes
+> and then re-reads: org metrics, the SLO definitions list, and `/me/organizations`. `/me`
+> (a profile edit refetches it) and `/improvements` (marking one done refetches the list) were
+> left out on purpose: a browser max-age would show the old value for up to 30 s after the edit,
+> which is a visible bug, while react-query's own cache (Phase 1) already removes the duplicate
+> calls. The SLO burn-rate read is polled every 30 s and is left uncached. Express already adds
+> weak ETags to JSON bodies, so revalidation is a 304. A test pins which reads are cacheable and
+> which are not.
 
 - `Cache-Control: private, max-age=30, stale-while-revalidate=60` on cheap, slowly changing GETs:
   `/me`, `/me/organizations`, `/o/:slug/metrics`, `/o/:slug/slo`, `/o/:slug/improvements`.
@@ -110,6 +131,24 @@ Each phase ships on its own and is reversible. Phases 1-2 are client-only.
   confirm `fetchJson` sends no `cache: 'no-store'`.
 
 ### Phase 4: edge rate limit keyed by identity (deploy/aws)
+
+> **Implemented and applied to production 2026-10-17.** Three zones in the Caddyfile instead of the
+> one per-IP zone: `anonymous_ip` (no `Authorization` header, per IP, 60 / 10 s, as before),
+> `per_session` (per bearer token, 120 / 10 s) and `ip_backstop` (per IP, 600 / 10 s, so forged
+> tokens cannot mint unlimited buckets). The per-zone `match` is required: caddy-ratelimit does not
+> skip an empty key, so a header zone without a matcher would put every anonymous request in one
+> shared bucket. A `handle_errors` route puts CORS headers (our own origins only, never a
+> wildcard) and `Access-Control-Expose-Headers: Retry-After` on the 429, so a browser reports a
+> rate limit instead of "Failed to fetch". The per-session key is the whole Authorization header,
+> so no JWT parsing is needed; it also means a client that refreshes its token starts a fresh bucket.
+>
+> Verified live from one address: 200 anonymous requests in parallel gave 60 x 401 and 140 x 429; a
+> signed-in request passed while the anonymous bucket was exhausted; one token got 120 then 429 while
+> a second token was unaffected; the 429 carried `retry-after` and, for an allowed origin only,
+> the CORS headers. Applied with a targeted plan of the one SSM parameter, validated with the
+> production caddy image, then a restart of the caddy container only (backup
+> `/opt/landfall/Caddyfile.bak-20261017T094117Z`). Rollback: copy that backup over `Caddyfile` and
+> `docker compose restart caddy`, then revert the template.
 
 - Keep the per-IP zone as a coarse flood guard but raise it (for example 240 per 10 s), and add a
   second zone keyed per caller. Whether Caddy can key on the JWT `sub` needs a spike: the

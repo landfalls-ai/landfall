@@ -298,6 +298,17 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
                 </td>
               </tr>
               <tr>
+                <td>Jira (ticketing)</td>
+                <td>
+                  <a href="/integrations/jira">Jira</a>
+                </td>
+                <td>Not readable by agents</td>
+                <td>
+                  Not applicable: follow-ups go out to Jira, and ticket status comes back; nothing
+                  opens an incident
+                </td>
+              </tr>
+              <tr>
                 <td>Buzz</td>
                 <td>
                   <a href="/integrations/buzz">Buzz</a>
@@ -1056,6 +1067,15 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
           <a href="/integrations/pagerduty#enabling-writes">PagerDuty</a> and{' '}
           <a href="/integrations/opsgenie#enabling-writes">Opsgenie</a> setup guides for the
           toggle.
+        </p>
+        <p>
+          {/* 20261017-120818-jira-follow-ups: the ticketing write follows the same rule. */}
+          <strong>Jira is the same kind of exception for one write.</strong> An org admin can turn on
+          creating tickets, and then a room member&apos;s click on <em>Create in Jira</em> creates
+          one issue for one follow-up. It rides the same draft, approve and send gate, a person
+          approves each one, and neither a rule nor a standing approval can create a ticket. Landfall
+          never edits, transitions or deletes a Jira issue afterwards; ticket status only flows from
+          Jira to Landfall. See the <a href="/integrations/jira#enabling-writes">Jira</a> guide.
         </p>
 
         <h2 id="investigator-access">Who can actually reach a connection during an incident</h2>

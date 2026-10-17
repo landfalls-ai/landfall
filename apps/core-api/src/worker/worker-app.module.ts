@@ -46,6 +46,7 @@ import { ClusterAgentsModule } from '../cluster-agents/cluster-agents.module';
 import { PracticeModule } from '../practice/practice.module';
 import { BuzzModule } from '../buzz/buzz.module';
 import { PostmortemsModule } from '../postmortems/postmortems.module';
+import { FollowUpsModule } from '../follow-ups/follow-ups.module';
 // specs/20260825-vendor-status-watch: @Global, but a global module still needs to be loaded
 // SOMEWHERE in this process's own module graph to be visible here — app.module.ts's own
 // inclusion does not reach background-worker's separate root module.
@@ -145,6 +146,9 @@ import { MappingPassConsumerService } from './mapping-pass.consumer';
     // missing from this graph.
     BuzzModule,
     PostmortemsModule,
+    // specs/20261017-120818-jira-follow-ups: `FollowUpJiraSyncJob` (`ownedBy: 'sweeps'`)
+    // needs to exist here for the `sweeps` role to run it, the VendorStatusModule pattern.
+    FollowUpsModule,
     FlagsModule,
   ],
   providers: [

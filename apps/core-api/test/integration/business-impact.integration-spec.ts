@@ -231,7 +231,7 @@ describe('Business-process impact (flag on)', () => {
   });
 
   // Runs LAST: it drops and recreates business_process_profiles from the committed migration.
-  it('US4: migration 0077 applies as committed; row level security isolates tenants under landfall_app; the checks hold', async () => {
+  it('US4: migration 0078 applies as committed; row level security isolates tenants under landfall_app; the checks hold', async () => {
     const prisma = stack.app.get(PrismaService);
     const mine = (await resolveTenantIdBySlug(prisma, slug))!;
     const theirs = (await resolveTenantIdBySlug(prisma, otherSlug))!;
@@ -240,7 +240,7 @@ describe('Business-process impact (flag on)', () => {
 
     // The harness builds its schema with `prisma db push`, which never runs migration SQL, so no policy exists
     // here and the harness connects as a superuser. Replace the table with the COMMITTED migration, verbatim.
-    const sql = readFileSync(join(__dirname, '../../../../libs/persistence/prisma/migrations/0077_business_process_profiles/migration.sql'), 'utf8');
+    const sql = readFileSync(join(__dirname, '../../../../libs/persistence/prisma/migrations/0078_business_process_profiles/migration.sql'), 'utf8');
     const statements = sql
       .split('\n')
       .filter((l) => !l.trim().startsWith('--'))

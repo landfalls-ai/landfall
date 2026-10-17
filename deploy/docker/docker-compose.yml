@@ -224,6 +224,26 @@ services:
       - ./mock-buzz-relay:/config:ro
     restart: unless-stopped
 
+  # mock-jira — MockServer stub of the Jira Cloud REST v3 calls Landfall makes
+  # (verify, project check, create issue, find by label, read status) for the
+  # Jira follow-up tickets (specs/20261017-120818-jira-follow-ups,
+  # contracts/jira-mock.md). Seeded from ./mock-jira. The stub is static: a
+  # created issue is always MOCK-1 and every issue reads "In Progress"; the
+  # unknown project is MISSING and the unknown issue is MISSING-<n>. The
+  # integration tests use an in-process fake with mutable state instead.
+  # Connect it in the Jira integration with site URL http://localhost:8085
+  # (needs INTEGRATIONS_ALLOW_INSECURE_URL=true on a local core-api).
+  mock-jira:
+    image: mockserver/mockserver:latest
+    environment:
+      MOCKSERVER_INITIALIZATION_JSON_PATH: /config/initializerJson.json
+      MOCKSERVER_SERVER_PORT: '1080'
+    ports:
+      - '8085:1080'
+    volumes:
+      - ./mock-jira:/config:ro
+    restart: unless-stopped
+
   # ---------------------------------------------------------------------------
   # Observability stack (US9 / T083-T084). OPT-IN — these are heavy, so they sit
   # behind the `observability` compose profile and are NOT started by the default

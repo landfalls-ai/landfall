@@ -6,7 +6,7 @@
 - `architecture_relationships`: a process link is `from_element_id = process`, `to_element_id = resource or process`, `relationship_type = 'depends_on'`.
 - `architecture_events`, `architecture_sources` (+ new domain `business`), `architecture_evidence`, `architecture_conflicts`: unchanged tables; one new event type value `element.profile_updated`.
 
-## New table: `business_process_profiles` (migration `0077`)
+## New table: `business_process_profiles` (migration `0078`)
 
 | Column | Type | Notes |
 |---|---|---|

@@ -37,7 +37,7 @@ import { ConflictException, Inject, Injectable, Logger, OnModuleInit } from '@ne
 import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { EVENT_BUS, type DomainEvent, type EventBus } from '@landfall/events';
-import type { RelatedBelief, RelatedCandidate } from '@landfall/contracts';
+import type { RelatedBelief, RelatedCandidate, RelatedOpenFollowUp } from '@landfall/contracts';
 import { MEMORY_STORE, isSyntheticRoom, type MemoryEntry, type MemoryStore } from '@landfall/org-memory';
 import { isArchitectureEntryId } from '@landfall/architecture-map';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -54,6 +54,9 @@ const MAX_CANDIDATES = 3;
  * offered beside the related incidents. */
 const MAX_BELIEFS = 3;
 const BELIEF_SUMMARY_CHARS = 400;
+/** specs/20261017-120818-jira-follow-ups (research R7): at most five open
+ * follow-ups per related incident on the card. */
+const MAX_OPEN_FOLLOW_UPS = 5;
 /** Wildcard subject for every tenant's incident events (streamKey `incident:{id}`). */
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
 
@@ -225,21 +228,62 @@ export class RelatedIncidentsService implements OnModuleInit {
     );
     const byId = new Map(rows.map((r) => [r.id, r]));
 
-    return ids
+    const picked = ids
       .filter((id) => byId.has(id)) // a stale/deleted incident id is silently dropped, never surfaced broken
       .map((id) => ({ id, ...byIncident.get(id)! }))
       .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
-      .slice(0, MAX_CANDIDATES)
-      .map((c) => {
-        const row = byId.get(c.id)!;
-        return {
-          incidentId: c.id,
-          displayId: formatIncidentDisplayId(orgName, row.number),
-          title: row.title ?? '',
-          score: c.score,
-          entryIds: c.entryIds,
-        };
+      .slice(0, MAX_CANDIDATES);
+    const openFollowUps = await this.openFollowUpsFor(tenantId, picked.map((c) => c.id)).catch((err: Error) => {
+      // Best-effort: a failed read costs the follow-ups, never the card.
+      this.logger.warn(`related-incidents open follow-ups read failed for ${incidentId}: ${err.message}`);
+      return new Map<string, RelatedOpenFollowUp[]>();
+    });
+    return picked.map((c) => {
+      const row = byId.get(c.id)!;
+      const open = openFollowUps.get(c.id);
+      return {
+        incidentId: c.id,
+        displayId: formatIncidentDisplayId(orgName, row.number),
+        title: row.title ?? '',
+        score: c.score,
+        entryIds: c.entryIds,
+        ...(open?.length ? { openFollowUps: open } : {}),
+      };
+    });
+  }
+
+  /**
+   * specs/20261017-120818-jira-follow-ups (research R7, FR-016/FR-017): each
+   * related incident's follow-ups still open or in progress, from the
+   * `incident_follow_ups` projection, at most five each, newest change first.
+   * A snapshot at suggestion time, as the card itself is. Read inside
+   * `withTenant` AND with an explicit tenant filter, so another organization's
+   * follow-ups can never appear, even on a connection RLS does not bind.
+   */
+  async openFollowUpsFor(tenantId: string, incidentIds: readonly string[]): Promise<Map<string, RelatedOpenFollowUp[]>> {
+    const out = new Map<string, RelatedOpenFollowUp[]>();
+    if (!incidentIds.length) return out;
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incidentFollowUp.findMany({
+        where: { tenantId, incidentId: { in: [...incidentIds] }, status: { in: ['open', 'in-progress'] } },
+        select: { tenantId: true, incidentId: true, description: true, ownerName: true, status: true, issueKey: true, issueUrl: true },
+        orderBy: { updatedAt: 'desc' },
+      }),
+    );
+    for (const r of rows) {
+      if (r.tenantId !== tenantId) continue; // belt and braces beside the filter
+      const list = out.get(r.incidentId) ?? [];
+      if (list.length >= MAX_OPEN_FOLLOW_UPS) continue;
+      list.push({
+        description: r.description,
+        ...(r.ownerName ? { ownerName: r.ownerName } : {}),
+        status: r.status === 'in-progress' ? 'in-progress' : 'open',
+        ...(r.issueKey ? { issueKey: r.issueKey } : {}),
+        ...(r.issueUrl ? { issueUrl: r.issueUrl } : {}),
       });
+      out.set(r.incidentId, list);
+    }
+    return out;
   }
 
   /**

@@ -1,6 +1,6 @@
 # Quickstart: verifying business-process impact
 
-Prerequisites: `pnpm install`, `pnpm dev:up`, `BUSINESS_IMPACT_ENABLED=true` in the core-api environment, migration `0077` applied.
+Prerequisites: `pnpm install`, `pnpm dev:up`, `BUSINESS_IMPACT_ENABLED=true` in the core-api environment, migration `0078` applied.
 
 ## 1. Pure logic (no infrastructure)
 

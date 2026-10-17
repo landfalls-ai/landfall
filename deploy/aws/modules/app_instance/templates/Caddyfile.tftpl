@@ -64,12 +64,68 @@ ${api_domains} {
 		not path /agents/*
 		not method OPTIONS
 	}
+	#
+	# THREE ZONES, BECAUSE ONE PER-IP ZONE WAS THE WRONG SHAPE (2026-10-17). Everyone behind
+	# one address shares that address's allowance: an office, a VPN, a person's browser plus
+	# their terminal agents. One looping client (a CLI daemon polling every 1.5 s per room)
+	# held a single address over the limit for three days, 3.5 million refusals, and starved
+	# the web app of the same person and their teammates. The limit protects the box from a
+	# single abusive caller, so it should meter the caller, not the address:
+	#
+	#   anonymous_ip   no Authorization header: per IP, 60 / 10 s, exactly as before. Nothing
+	#                  about unauthenticated traffic got more generous.
+	#   per_session    an Authorization header: per bearer token, 120 / 10 s. A person's
+	#                  browser and each of their agents hold different tokens, so they no
+	#                  longer spend one shared budget, and one looping client throttles
+	#                  itself instead of its neighbours.
+	#   ip_backstop    every metered request: per IP, 600 / 10 s. A header can be forged, so
+	#                  a flood of made-up tokens would otherwise mint a fresh bucket each; this
+	#                  keeps an address's total bounded.
+	#
+	# The per-zone `match` is load-bearing. The module does not skip an empty key: a zone
+	# keyed on a header that is absent puts EVERY such request in one shared bucket.
 	rate_limit @rate_limited {
-		zone dynamic_api {
+		zone anonymous_ip {
+			match {
+				not header Authorization *
+			}
 			key {remote_host}
 			events 60
 			window 10s
 		}
+		zone per_session {
+			match {
+				header Authorization *
+			}
+			key {http.request.header.Authorization}
+			events 120
+			window 10s
+		}
+		zone ip_backstop {
+			key {remote_host}
+			events 600
+			window 10s
+		}
+	}
+
+	# A 429 from the rate limiter is generated inside Caddy, so core-api's CORS headers are
+	# never on it. The SPA is cross-origin, so the browser hid the status and reported "CORS
+	# error" / "Failed to fetch", and no client could tell a rate limit from an outage or see
+	# Retry-After. Answer the refusal with CORS headers for our own origins only (never a
+	# wildcard) so a client can read the status and back off. Retry-After is set by the
+	# limiter before the error route runs; it is exposed here so a browser can read it.
+	handle_errors {
+		@rate_limited_response {
+			expression {http.error.status_code} == 429
+			header_regexp origin Origin ^https://([a-z0-9-]+\.)?landfalls\.ai$
+		}
+		header @rate_limited_response {
+			Access-Control-Allow-Origin "{http.request.header.Origin}"
+			Access-Control-Expose-Headers "Retry-After"
+			Vary "Origin"
+		}
+		@rate_limited_any expression {http.error.status_code} == 429
+		respond @rate_limited_any "" 429
 	}
 
 	# Feature 042 — the hosted MANAGER CONNECTOR. A public, self-registration-

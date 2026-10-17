@@ -34,6 +34,7 @@
       "@landfall/edge-redaction": ["libs/edge-redaction/src/index.ts"],
       "@landfall/email-templates": ["libs/email-templates/src/index.ts"],
       "@landfall/entitlements": ["libs/entitlements/src/index.ts"],
+      "@landfall/follow-ups": ["libs/follow-ups/src/index.ts"],
       "@landfall/events": ["libs/events/src/index.ts"],
       "@landfall/heartbeat-sweep": ["libs/heartbeat-sweep/src/index.ts"],
       "@landfall/incident-sim": ["libs/incident-sim/src/index.ts"],

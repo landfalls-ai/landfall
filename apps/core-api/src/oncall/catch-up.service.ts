@@ -23,10 +23,9 @@
 // a service, and it goes through the same `CommsService.send` gate, so a demo
 // room and an organization without real egress stay simulated.
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 import { AppConfigService } from '@landfall/config';
 import { buildCatchUp, type CatchUpView } from '@landfall/context-frame';
-import { CATCH_UP_BRIEF_RULE, COMMS_EVENT_TYPES, draftedEvent, reduceMessage, type CommsEvent } from '@landfall/comms';
+import { CATCH_UP_BRIEF_RULE, COMMS_EVENT_TYPES, reduceMessage, type CommsEvent } from '@landfall/comms';
 import {
   ONCALL_EVENT_TYPES,
   projectChannelMirror,
@@ -43,6 +42,7 @@ import type { TimelineEvent } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { isSyntheticTimeline } from '../incidents/incident-events';
 import { CommsService } from '../comms/comms.service';
+import { draftMessageOnce, IN_FLIGHT_GRACE_MS } from '../comms/draft-once';
 import { EdgeService } from '../edge/edge.service';
 import { OnCallService } from './oncall.service';
 
@@ -55,8 +55,9 @@ export const HANDOFF_BACKLOG_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** A draft younger than this with no send or failure on it is taken to be in
  * flight on another writer (a second reactor replica received the same
- * resolve), so nothing is recorded yet. Older, it was interrupted. */
-export const IN_FLIGHT_GRACE_MS = 5 * 60 * 1000;
+ * resolve), so nothing is recorded yet. Older, it was interrupted. Defined
+ * beside the extracted draft loop since the follow-ups push uses it too. */
+export { IN_FLIGHT_GRACE_MS };
 
 const RESOLVED = new Set(DEFAULT_RESOLVED_STATUSES);
 
@@ -348,37 +349,32 @@ export class CatchUpService {
 
   /**
    * Draft (first write, at most once per key), approve under the catch-up rule,
-   * and send ONCE. The draft loop is `OnCallService.sendEscalationPage`'s: the
-   * timeline is re-read and the key re-checked on every attempt, so two writers
-   * racing on one key cannot both draft; the loser finds the winner's draft and
-   * reconciles instead of sending.
+   * and send ONCE. The draft is `draftMessageOnce` (comms/draft-once.ts, the
+   * loop extracted from here): the timeline is re-read and the key re-checked
+   * on every attempt, so two writers racing on one key cannot both draft; the
+   * loser finds the winner's draft and reconciles instead of sending.
    */
   private async draftApproveSend(
     slug: string,
     incidentId: string,
     args: { idempotencyKey: string; channel: string; body: string; kind: string; extra: Record<string, unknown>; now: Date },
   ): Promise<SendResult> {
-    let messageId: string | undefined;
-    let version = '';
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const tl = await this.incidents.getTimeline(slug, incidentId);
-      const existing = findDraft(tl, args.idempotencyKey);
-      if (existing) return reconcile(tl, existing, args.now);
-      const candidateId = `msg-${randomUUID()}`;
-      const ev = draftedEvent(candidateId, args.channel, args.body, args.kind, new Date().toISOString());
-      const payload = { ...ev.payload, idempotencyKey: args.idempotencyKey, ...args.extra };
-      const expectedSeq = nextSeq(tl);
-      try {
-        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload }, ONCALL_ACTOR);
-        messageId = candidateId;
-        version = String(ev.payload.version);
-        break;
-      } catch (e) {
-        if (e instanceof ConflictException) continue; // concurrent writer: re-read + re-check
-        throw e;
-      }
+    const drafted = await draftMessageOnce(this.incidents, slug, incidentId, {
+      idempotencyKey: args.idempotencyKey,
+      channel: args.channel,
+      body: args.body,
+      kind: args.kind,
+      extra: args.extra,
+      actor: { type: 'system', id: ONCALL_ACTOR },
+      now: args.now,
+      inFlightGraceMs: IN_FLIGHT_GRACE_MS,
+    });
+    if (drafted.status === 'existing') {
+      if (drafted.state === 'sent') return { outcome: drafted.simulated ? 'simulated' : 'delivered', messageId: drafted.messageId };
+      if (drafted.state === 'failed') return { outcome: 'failed', messageId: drafted.messageId, reason: drafted.reason };
+      return { inFlight: true };
     }
-    if (!messageId) throw new ConflictException('could not draft catch-up brief after retries');
+    const { messageId, version } = drafted;
 
     try {
       await this.comms.approveByRule(slug, incidentId, messageId, version, CATCH_UP_BRIEF_RULE);

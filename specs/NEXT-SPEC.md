@@ -109,8 +109,19 @@ shared artifacts in feature 025), but the items below are still open unless note
    open: (a) the append-side full refold is still O(n) per incident (every append reloads and refolds the
    whole timeline); (b) SQL-side aggregation of the projection, if any org exceeds 50,000 incidents.
 
-7. **Business-process impact: follow-ups** (`specs/20261017-business-process-impact/`, shipped default-OFF behind
-   `BUSINESS_IMPACT_ENABLED`). Built: the `business_process` element kind and process profile (migration `0077`),
+7. **Tenant offboarding purge (surfaced by `specs/20261017-120818-jira-follow-ups/`, design review
+   finding 20).** The follow-ups feature adds `incident_follow_ups` (migration 0077), a projection of
+   `followup.*` timeline events that carries owner display names and 500-character descriptions, and the
+   Jira connection holds an API token. There is still no tenant-offboarding purge that removes a tenant's
+   rows across tables, secrets and integration connections, so these two additions are covered by nothing.
+   The purge needs its own spec: it must enumerate every tenant-keyed table (the new projection included),
+   delete the integration secrets from the secret store, revoke or at least list the outbound credentials
+   (Jira token, PagerDuty and Opsgenie keys) for the customer to revoke on their side, and state what stays
+   in Jira after offboarding (tickets created, with the owner's display name written into the description;
+   Landfall cannot recall those).
+
+8. **Business-process impact: follow-ups** (`specs/20261017-business-process-impact/`, shipped default-OFF behind
+   `BUSINESS_IMPACT_ENABLED`). Built: the `business_process` element kind and process profile (migration `0078`),
    the bounded deterministic traversal, the Business impact section in the manager brief and the room panel,
    member reports (`process.impact_reported`), and catalog seeding from business documents and a fixed
    questionnaire. Still open, in priority order:

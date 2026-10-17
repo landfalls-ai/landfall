@@ -17,6 +17,7 @@ import { mainContextStateLabel } from '../lib/plainLabels';
 import { useOrgName } from '../hooks/useOrgName';
 import { useViewOnce } from '../hooks/useViewOnce';
 import { LearningReviewSection } from '../features/grandbo/LearningReviewSection';
+import { FollowUpsSection } from '../features/follow-ups/FollowUpsSection';
 
 // ── 2026-09-28 readable record ────────────────────────────────────────────
 //
@@ -462,6 +463,11 @@ export function PostmortemPage({
         and a failure there leaves the record standing.
       */}
       <LearningReviewSection slug={slug} incident={incident} />
+
+      {/* Feature 20261017-120818-jira-follow-ups: what somebody does next, and
+          the Jira ticket for each. Mounted whether or not the incident is
+          resolved: follow-ups are worth capturing while it is still open. */}
+      <FollowUpsSection slug={slug} incident={incident} />
 
       {post && post.participants.length > 0 && (
         <div>

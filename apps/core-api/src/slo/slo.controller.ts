@@ -16,6 +16,7 @@ import {
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { CreateSloDefinitionSchema, type CreateSloDefinition } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { privateCache } from '../common/private-cache';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SloDefinitionsService } from './slo-definitions.service';
 import { SloEvaluatorService } from './slo-evaluator.service';
@@ -39,6 +40,7 @@ export class SloController {
 
   @Get()
   @RequirePermission('member', { objectType: 'organization', param: 'slug' })
+  @privateCache(30, 60)
   list(@Param('slug') slug: string) {
     return this.definitions.list(slug);
   }

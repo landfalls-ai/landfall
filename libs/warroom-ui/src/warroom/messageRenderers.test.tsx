@@ -4,7 +4,7 @@
 // (exercised indirectly via ChatStream) — these are narrowly scoped to the
 // two new cases this feature adds, not a full-file test pass.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { renderMessage } from './messageRenderers';
+import { renderMessage, followUpLine, type RenderContext } from './messageRenderers';
 import type { IncidentEvent } from '../api/incidents';
 
 const CTX = {
@@ -1235,5 +1235,53 @@ describe('renderMessage — declare, severity and pin lines', () => {
 
   it('a severity change with no value is not a row', () => {
     expect(render({ seq: 5, type: 'severity.changed', payload: {} })).toBe('');
+  });
+});
+
+describe('renderMessage: follow-up lines (jira-follow-ups)', () => {
+  const withRoom = (e: IncidentEvent, extra: Partial<RenderContext> = {}): string => {
+    const el = renderMessage(e, 0, { ...CTX, orgSlug: 'acme', incidentId: 'inc-1', ...extra });
+    return el ? renderToStaticMarkup(el) : '';
+  };
+
+  it('a created follow-up names who added it, its owner, and links to the postmortem', () => {
+    const html = withRoom({
+      seq: 9,
+      type: 'followup.created',
+      payload: { followUpId: 'f1', description: 'Add a pool alert', ownerName: 'Sam', displayName: 'Dana', source: { kind: 'manual' } },
+    });
+    expect(html).toContain('Dana added a follow-up: Add a pool alert (owner: Sam)');
+    expect(html).toContain('Manage follow-ups');
+    expect(html).toContain('href=');
+    expect(html).not.toContain('f1');
+  });
+
+  it('without a room link context there is no link', () => {
+    expect(render({ seq: 9, type: 'followup.created', payload: { followUpId: 'f1', description: 'x', displayName: 'Dana' } })).not.toContain('Manage follow-ups');
+  });
+
+  it('an update names the follow-up it is about and what changed', () => {
+    const html = withRoom(
+      { seq: 10, type: 'followup.updated', payload: { followUpId: 'f1', status: 'in-progress', displayName: 'Dana' } },
+      { followUpTexts: new Map([['f1', 'Add a pool alert']]) },
+    );
+    expect(html).toContain('Dana updated a follow-up &quot;Add a pool alert&quot;: marked it in progress');
+  });
+
+  it('linked, external status, done and unavailable read as plain lines', () => {
+    expect(withRoom({ seq: 1, type: 'followup.linked', payload: { followUpId: 'f1', issueKey: 'OPS-12', issueUrl: 'https://x/browse/OPS-12' } })).toContain('Created in Jira: OPS-12');
+    expect(render({ seq: 2, type: 'followup.external_status', payload: { issueKey: 'OPS-12', statusName: 'In Progress', statusCategory: 'indeterminate' } })).toContain('OPS-12 is now In Progress in Jira');
+    expect(render({ seq: 3, type: 'followup.external_status', payload: { issueKey: 'OPS-12', statusName: 'Done', statusCategory: 'done' } })).toContain('Closed in Jira (OPS-12)');
+    const bad = render({ seq: 4, type: 'followup.external_unavailable', payload: { issueKey: 'OPS-12', reason: 'not-found' } });
+    expect(bad).toContain('Ticket OPS-12 is unavailable in Jira: Jira no longer has it');
+    expect(bad).toContain('wr-sysline--warning');
+    expect(render({ seq: 5, type: 'followup.candidate.dismissed', payload: { candidateKey: 'suggestion:4', displayName: 'Dana' } })).toContain('Dana dismissed a suggested follow-up');
+  });
+
+  it('a payload that cannot support a line is not a row, and markup in text stays text', () => {
+    expect(followUpLine('followup.linked', {})).toBeNull();
+    expect(render({ seq: 6, type: 'followup.created', payload: {} })).toBe('');
+    const html = render({ seq: 7, type: 'followup.created', payload: { followUpId: 'f', description: '<img src=x onerror=alert(1)>', displayName: 'Dana' } });
+    expect(html).not.toContain('<img');
   });
 });

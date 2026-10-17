@@ -13,7 +13,6 @@
 // egress; the PagerDuty read is read-only and skipped (honest lookup-failed) when
 // no creds are configured.
 import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
 import {
   ONCALL_EVENT_TYPES,
   acknowledgedEvent,
@@ -46,7 +45,8 @@ import {
   type ScheduleResolution,
 } from '@landfall/oncall';
 import { ProviderNotConfiguredError, type PdScheduleResult, type PdScheduleShift } from '@landfall/integrations';
-import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
+import { COMMS_EVENT_TYPES } from '@landfall/comms';
+import { draftMessageOnce } from '../comms/draft-once';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import { isSyntheticTimeline } from '../incidents/incident-events';
@@ -851,26 +851,20 @@ export class OnCallService {
     // concurrent callers that both passed an OUTER, one-time pre-check would
     // otherwise both succeed in drafting a duplicate (found by
     // oncall-escalation.integration-spec.ts's overlapping-tick test).
-    let messageId: string | undefined;
-    let version = '';
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const tl = await this.timeline(slug, incidentId);
-      const existingDraft = tl.find(
-        (e) => e.type === COMMS_EVENT_TYPES.drafted && (e.payload as Record<string, unknown>)?.idempotencyKey === idempotencyKey,
-      );
-      if (existingDraft) {
-        return { status: 'drafted-only', messageId: String((existingDraft.payload as Record<string, unknown>).messageId ?? '') };
-      }
-      const candidateId = `msg-${randomUUID()}`;
-      const ev = draftedEvent(candidateId, page.channel, page.body, 'page', new Date().toISOString());
-      // FR-009: the extra payload fields an escalation page carries beyond a
-      // regular page — level, chain provenance, and the standing-approval
-      // version that authorized the automated send. Same convention feature
-      // 028's paging already uses (extra fields merged onto the drafted
-      // event's payload, never a parallel event family).
-      const payload = {
-        ...ev.payload,
-        idempotencyKey,
+    // `draftMessageOnce` (comms/draft-once.ts) is this loop, extracted: it
+    // re-reads and re-checks the key on every attempt. No in-flight grace here:
+    // an existing draft is `drafted-only`, whatever it came to, as before.
+    // FR-009: the extra payload fields an escalation page carries beyond a
+    // regular page — level, chain provenance, and the standing-approval
+    // version that authorized the automated send. Same convention feature
+    // 028's paging already uses (extra fields merged onto the drafted
+    // event's payload, never a parallel event family).
+    const drafted = await draftMessageOnce(this.incidents, slug, incidentId, {
+      idempotencyKey,
+      channel: page.channel,
+      body: page.body,
+      kind: 'page',
+      extra: {
         responderId: page.responderId,
         dashboardUrl: page.dashboardUrl,
         onboardingSnippet: page.onboardingSnippet,
@@ -878,19 +872,11 @@ export class OnCallService {
         escalationLevel: args.level,
         chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined, ...(args.providerId ? { providerId: args.providerId } : {}) },
         standingApprovalVersion: args.standingApprovalVersion,
-      };
-      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
-      try {
-        await this.incidents.appendEvent(slug, incidentId, { type: ev.type, expectedSeq, payload }, args.approvedByUserId);
-        messageId = candidateId;
-        version = String(ev.payload.version);
-        break;
-      } catch (e) {
-        if (e instanceof ConflictException) continue; // concurrent writer — re-read + re-check
-        throw e;
-      }
-    }
-    if (!messageId) throw new ConflictException('could not draft escalation page after retries');
+      },
+      actor: { type: 'human', id: args.approvedByUserId },
+    });
+    if (drafted.status === 'existing') return { status: 'drafted-only', messageId: drafted.messageId };
+    const { messageId, version } = drafted;
 
     const approveResult = await this.comms.approve(slug, incidentId, args.approvedByUserId, messageId, version);
     if (approveResult.status !== 'approved') {

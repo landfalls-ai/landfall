@@ -39,6 +39,8 @@ export * from './dto/marketplace';
 // War-room chat and context (20260921-101054-war-room-chat-context, T001): the
 // twelve new timeline payloads + the additive fields on existing ones.
 export * from './dto/room-events';
+// Follow-ups and Jira ticket trace (specs/20261017-120818-jira-follow-ups).
+export * from './dto/follow-ups';
 export * from './dto/canvas-layout-event';
 // Suggest-only remediation: the record that a person applied a suggestion
 // outside Landfall, for Beacon's suggestions and any agent's alike.
