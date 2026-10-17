@@ -130,7 +130,7 @@ describe('createJiraClient', () => {
     }));
     const r = await createJiraClient(base, f).searchByLabel('landfall-fu-abc');
     expect(r).toEqual({ ok: true, issues: [{ key: 'OPS-9', statusName: 'To Do', statusCategory: 'new' }] });
-    expect(calls[0].url).toBe('https://acme.atlassian.net/rest/api/3/search?jql=labels%3D%22landfall-fu-abc%22&fields=status');
+    expect(calls[0].url).toBe('https://acme.atlassian.net/rest/api/3/search/jql?jql=labels%3D%22landfall-fu-abc%22&fields=status');
   });
 
   it('getIssueStatus reads the name and category; reports 404, 401 and 429 with Retry-After', async () => {

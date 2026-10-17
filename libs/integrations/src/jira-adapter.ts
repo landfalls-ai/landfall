@@ -142,7 +142,7 @@ export function createJiraClient(config: Pick<JiraConnectionConfig, 'siteUrl' | 
     async searchByLabel(label) {
       try {
         const jql = `labels="${label.replace(/"/g, '')}"`;
-        const r = await fetchImpl(url(`/rest/api/3/search?jql=${encodeURIComponent(jql)}&fields=status`), { headers });
+        const r = await fetchImpl(url(`/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=status`), { headers });
         if (!r.ok) return { ok: false, httpStatus: r.status, error: `Jira HTTP ${r.status}` };
         const data = (await r.json().catch(() => ({}))) as { issues?: Array<{ key?: unknown; fields?: unknown }> };
         const issues = (data.issues ?? [])

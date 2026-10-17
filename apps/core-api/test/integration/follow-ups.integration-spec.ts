@@ -63,7 +63,7 @@ function fakeJira() {
         setTimeout(() => send(res, 201, { id: String(10000 + next), key, self: `http://fake/rest/api/3/issue/${key}` }), 300);
         return;
       }
-      if (req.method === 'GET' && url.pathname === '/rest/api/3/search') {
+      if (req.method === 'GET' && url.pathname === '/rest/api/3/search/jql') {
         const label = /labels="([^"]+)"/.exec(url.searchParams.get('jql') ?? '')?.[1];
         const found = [...issues.values()].filter((i) => label && i.labels.includes(label));
         return send(res, 200, { issues: found.map((i) => ({ key: i.key, fields: { status: { name: i.statusName, statusCategory: { key: i.statusCategory } } } })) });

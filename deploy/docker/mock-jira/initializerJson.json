@@ -32,7 +32,7 @@
     }
   },
   {
-    "httpRequest": { "method": "GET", "path": "/rest/api/3/search" },
+    "httpRequest": { "method": "GET", "path": "/rest/api/3/search/jql" },
     "httpResponse": {
       "statusCode": 200,
       "headers": { "Content-Type": ["application/json"] },
