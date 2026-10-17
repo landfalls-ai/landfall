@@ -44,6 +44,9 @@ export * from './dto/follow-ups';
 // Native on-call (specs/20261017-130858-native-oncall): schedules, layers,
 // overrides, escalation policies and the on-call source.
 export * from './dto/native-oncall';
+// On-call contact details (specs/20261017-oncall-contact-details): phone,
+// time zone, contact order and a second email, per member per organization.
+export * from './dto/member-contact';
 export * from './dto/canvas-layout-event';
 // Suggest-only remediation: the record that a person applied a suggestion
 // outside Landfall, for Beacon's suggestions and any agent's alike.
