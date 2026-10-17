@@ -103,6 +103,21 @@ describe('<ArchitecturePictureGraph> selection and filters', () => {
     expect(html).toContain('>Component<');
   });
 
+  it('a selected resource fades the rest of the picture and lists what it connects to', () => {
+    const html = render(<ArchitecturePictureGraph slug="acme" picture={PICTURE} initialSelection={{ kind: 'element', id: 'el-db' }} />);
+    // payments-db and its neighbours stay; everything else fades back.
+    expect(html).not.toMatch(/sb-arch-dim[^"]*"[^>]*data-node="el-db"/);
+    expect(html).toMatch(/sb-arch-dim"[^>]*data-node="/);
+    expect(html).toContain('Used by</h3>');
+    expect(html).toMatch(/class="sb-arch-conn-chip[^"]*"[^>]*>.*checkout-api<\/button>/);
+    expect(html).toContain('aria-label="Close the details"');
+  });
+
+  it('with nothing selected nothing fades', () => {
+    const html = render(<ArchitecturePictureGraph slug="acme" picture={PICTURE} />);
+    expect(html).not.toContain('sb-arch-dim');
+  });
+
   it('assumed only narrows the picture and says it is filtered', () => {
     const html = render(<ArchitecturePictureGraph slug="acme" picture={PICTURE} initialFilters={{ assumedOnly: true }} />);
     expect((html.match(/data-node="/g) ?? []).length).toBe(6);

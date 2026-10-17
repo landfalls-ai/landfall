@@ -10,13 +10,14 @@
 // This file is the SVG and the interaction: filters, selection, keyboard.
 // `ArchitecturePictureGraph` takes the picture as a prop, for the tests;
 // `ArchitecturePicture` loads it.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@landfall/warroom-ui';
 import { handleLinkClick, href } from '../../host';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { getArchitecturePicture, type ArchitecturePictureView, type PictureEdge, type PictureNode, type PictureNodeType } from '../../api';
-import { ArchitectureWhyPanel, type PictureSelectionTarget, type WhyPreview } from './ArchitectureWhyPanel';
+import { ArchitectureWhyPanel, type PictureSelectionTarget, type WhyConnection, type WhyPreview } from './ArchitectureWhyPanel';
+import { LegendGlyph, TypeGlyph } from './ArchitectureGlyph';
 import { PICTURE, PICTURE_TYPES, PICTURE_TYPE_LABEL, layoutPicture, pictureType, selectPicture, type PictureFilters } from './architectureLayout';
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -33,27 +34,7 @@ export function edgeSentence(edge: PictureEdge, titles: ReadonlyMap<string, stri
   return `${titles.get(edge.from) ?? 'A resource'} depends on ${titles.get(edge.to) ?? 'a resource'}. ${edge.assumed ? 'Assumed from incidents.' : 'Known.'}${support}`;
 }
 
-/** The small shape that tells the four types apart. Centred on (x, y), about 12 units across. */
-export function TypeGlyph({ type, x, y }: { type: PictureNodeType; x: number; y: number }): React.ReactElement {
-  switch (type) {
-    case 'service':
-      return <circle className="sb-arch-glyph" cx={x} cy={y} r={5} />;
-    case 'data_store':
-      return <path className="sb-arch-glyph" d={`M${x - 5} ${y - 3.5} a5 2 0 0 0 10 0 a5 2 0 0 0 -10 0 v7 a5 2 0 0 0 10 0 v-7`} />;
-    case 'external_dependency':
-      return <path className="sb-arch-glyph" d={`M${x} ${y - 6} L${x + 6} ${y} L${x} ${y + 6} L${x - 6} ${y} Z`} />;
-    default:
-      return <rect className="sb-arch-glyph" x={x - 5} y={y - 5} width={10} height={10} rx={1.5} />;
-  }
-}
-
-function LegendGlyph({ type }: { type: PictureNodeType }): React.ReactElement {
-  return (
-    <svg className="sb-arch-legend-glyph" width={14} height={14} viewBox="-7 -7 14 14" aria-hidden="true">
-      <TypeGlyph type={type} x={0} y={0} />
-    </svg>
-  );
-}
+export { TypeGlyph } from './ArchitectureGlyph';
 
 function PictureLegend(): React.ReactElement {
   return (
@@ -113,7 +94,68 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
     return edge ? { title: `${titles.get(edge.from) ?? 'A resource'} depends on ${titles.get(edge.to) ?? 'a resource'}`, assumed: edge.assumed } : undefined;
   }, [selection, picture, titles]);
 
+  /**
+   * What the selection touches: a resource with every dependency in or out of
+   * it and the resources at their other ends, or a dependency with its two
+   * ends. The rest of the picture fades back so the neighbourhood reads first.
+   */
+  const focus = useMemo(() => {
+    if (!selection) return null;
+    const nodes = new Set<string>();
+    const edges = new Set<string>();
+    if (selection.kind === 'element') {
+      nodes.add(selection.id);
+      for (const e of picture.edges) {
+        if (e.from !== selection.id && e.to !== selection.id) continue;
+        edges.add(e.id);
+        nodes.add(e.from);
+        nodes.add(e.to);
+      }
+    } else {
+      const edge = picture.edges.find((e) => e.id === selection.id);
+      if (!edge) return null;
+      edges.add(edge.id);
+      nodes.add(edge.from);
+      nodes.add(edge.to);
+    }
+    return { nodes, edges };
+  }, [selection, picture]);
+
+  /** The selected resource's dependencies both ways, or a dependency's two ends, for the details card. */
+  const connections = useMemo(() => {
+    if (!selection) return undefined;
+    const byId = new Map(picture.nodes.map((n) => [n.id, n]));
+    const asConnection = (id: string): WhyConnection | null => {
+      const n = byId.get(id);
+      return n ? { id: n.id, title: n.title, type: pictureType(n.type), assumed: n.assumed } : null;
+    };
+    const pick = (ids: string[]): WhyConnection[] =>
+      [...new Set(ids)]
+        .map(asConnection)
+        .filter((c): c is WhyConnection => c !== null)
+        .sort((a, b) => a.title.localeCompare(b.title));
+    if (selection.kind === 'element') {
+      return {
+        dependsOn: pick(picture.edges.filter((e) => e.from === selection.id).map((e) => e.to)),
+        usedBy: pick(picture.edges.filter((e) => e.to === selection.id).map((e) => e.from)),
+      };
+    }
+    const edge = picture.edges.find((e) => e.id === selection.id);
+    return edge ? { dependsOn: pick([edge.to]), usedBy: pick([edge.from]) } : undefined;
+  }, [selection, picture]);
+
+  // Bring the details card into view when something new is selected; the picture stays where it was.
+  const detailsRef = useRef<HTMLElement>(null);
+  const selectionKey = selection ? `${selection.kind}:${selection.id}` : null;
+  const firstSelection = useRef(selectionKey);
+  useEffect(() => {
+    if (!selectionKey || selectionKey === firstSelection.current) return;
+    firstSelection.current = null;
+    detailsRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [selectionKey]);
+
   const isSelected = (kind: PictureSelectionTarget['kind'], id: string): boolean => selection?.kind === kind && selection.id === id;
+  const dimmed = (kind: 'node' | 'edge', id: string): boolean => focus !== null && !(kind === 'node' ? focus.nodes : focus.edges).has(id);
   const onKey = (e: React.KeyboardEvent, target: PictureSelectionTarget): void => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -157,7 +199,7 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
   }
 
   return (
-    <div className="sb-layout sb-layout--arch">
+    <div className="sb-arch-view">
       <div className="sb-map-wrap">
         <div className="sb-arch-filters" role="group" aria-label="Filter the picture">
           {PICTURE_TYPES.map((t) => (
@@ -201,6 +243,10 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
               viewBox={`0 0 ${layout.width} ${layout.height}`}
               role="group"
               aria-label={`Architecture picture: ${plural(layout.nodes.length, 'resource', 'resources')} and ${plural(layout.edges.length, 'dependency', 'dependencies')}${filtering ? ', filtered' : ''}.`}
+              // A click on empty space puts the whole picture back.
+              onClick={(ev) => {
+                if (ev.target === ev.currentTarget) setSelection(null);
+              }}
             >
               <defs>
                 <marker id={arrowId} viewBox="0 0 10 10" refX={9} refY={5} markerWidth={8} markerHeight={8} markerUnits="userSpaceOnUse" orient="auto">
@@ -223,7 +269,7 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
                   return (
                     <g
                       key={e.edge.id}
-                      className={`sb-arch-edge${e.edge.assumed ? ' sb-arch-edge--assumed' : ''}${on ? ' sb-arch-edge--selected' : ''}`}
+                      className={`sb-arch-edge${e.edge.assumed ? ' sb-arch-edge--assumed' : ''}${dimmed('edge', e.edge.id) ? ' sb-arch-dim' : ''}${on ? ' sb-arch-edge--selected' : ''}`}
                       role="button"
                       tabIndex={0}
                       aria-pressed={on}
@@ -253,7 +299,7 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
                   return (
                     <g
                       key={p.node.id}
-                      className={`sb-arch-node sb-arch-node--${type}${p.node.assumed ? ' sb-arch-node--assumed' : ''}${on ? ' sb-arch-node--selected' : ''}`}
+                      className={`sb-arch-node sb-arch-node--${type}${p.node.assumed ? ' sb-arch-node--assumed' : ''}${dimmed('node', p.node.id) ? ' sb-arch-dim' : ''}${on ? ' sb-arch-node--selected' : ''}`}
                       transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`}
                       role="button"
                       tabIndex={0}
@@ -291,21 +337,30 @@ export function ArchitecturePictureGraph({ slug, picture, initialSelection = nul
         <PictureLegend />
       </div>
 
-      <aside className="sb-panel" aria-label={selection ? 'Why the brain believes this' : 'How to use the picture'}>
+      {/* Below the picture, full width: a resource's details need room to read. */}
+      <section
+        ref={detailsRef}
+        className={`sb-arch-details${selection ? '' : ' sb-arch-details--hint'}`}
+        aria-label={selection ? 'Why the brain believes this' : 'How to use the picture'}
+      >
         {selection ? (
-          <ArchitectureWhyPanel key={`${selection.kind}:${selection.id}`} slug={slug} selection={selection} preview={preview} />
+          <ArchitectureWhyPanel
+            key={`${selection.kind}:${selection.id}`}
+            slug={slug}
+            selection={selection}
+            preview={preview}
+            dependsOn={connections?.dependsOn}
+            usedBy={connections?.usedBy}
+            onSelectResource={(id) => setSelection({ kind: 'element', id })}
+            onClose={() => setSelection(null)}
+          />
         ) : (
-          <>
-            <h2>Why is this here?</h2>
-            <p className="sb-guide-text">
-              Select a resource or a dependency to see why the brain believes it: the incidents it came from, the findings quoted, and the reasoning.
-            </p>
-            <p className="sb-guide-text">
-              The brain adds to this picture by itself after every resolved incident. What it only assumed is dashed until a cloud account or a document confirms it.
-            </p>
-          </>
+          <p className="sb-guide-text">
+            Select a resource or a dependency to see why the brain believes it: the incidents it came from, the findings quoted, and the reasoning. The brain adds to this
+            picture by itself after every resolved incident; what it only assumed stays dashed until a cloud account or a document confirms it.
+          </p>
         )}
-      </aside>
+      </section>
     </div>
   );
 }

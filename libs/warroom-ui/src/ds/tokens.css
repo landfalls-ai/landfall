@@ -21,6 +21,7 @@
      left a third of a wide monitor blank. Long-form prose keeps a readable
      measure through `--prose-max`, not through the page. */
   --page-header-h: 52px; /* top bar height, dashboard and war room alike */
+  --page-strip-h: 42px; /* the row under a top bar: the incident tab strip and the chat's room bar beside it */
   --page-pad-x: 24px; /* horizontal gutter: bars, tab strips, body */
   --page-pad-y: 20px; /* body top padding under a bar */
   --prose-max: 80ch; /* measure for running text inside a fluid page */

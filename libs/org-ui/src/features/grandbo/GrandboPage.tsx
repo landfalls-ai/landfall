@@ -2,11 +2,8 @@
 // relocated + extended for the Grandbo Context Lake Explorer epic
 // (specs/20260818-180433-grandbo-context-lake-explorer).
 //
-// Brand pass (2026-08-19): the page named after the character finally shows
-// her. `grandbo.svg` is copied verbatim from
-// apps/marketing/src/assets/figures-catalogue/ — apps/web cannot import across
-// another Vite app's `src/` boundary, so a byte-identical copy is the
-// established route (see AuthBrandHeader.tsx:1-21 / feature 103 research R5).
+// Brand pass (2026-08-19) put the Grandbo figure in the page header; the
+// operator took it out again on 2026-10-17, so the header is text only.
 //
 // Second brain pass (operator, 2026-10-02): the destination is called the
 // company second brain, and it opens as a MIND MAP a person drills into
@@ -29,7 +26,6 @@
 // links back to its why panel.
 import React, { useMemo, useState } from 'react';
 import { Badge, Button, SectionLabel } from '@landfall/warroom-ui';
-import grandboFigure from '../../assets/figures-catalogue/grandbo.svg';
 import { href, orgHost } from '../../host';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { useGrandbo } from './useGrandbo';
@@ -290,15 +286,6 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
             incident, from findings the room admitted, and every thought can show why it is held.
           </p>
         </div>
-        <img
-          src={grandboFigure}
-          alt="Grandbo, Landfall's pixel-art institutional-memory mascot: a grandmother in a tactical vest and headband, a knitting needle through her bun, arms folded."
-          className="ds-figurehead-figure"
-          width={44}
-          height={78}
-          loading="lazy"
-          decoding="async"
-        />
       </div>
 
       <div className="sb-toolbar">
