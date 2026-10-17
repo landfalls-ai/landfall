@@ -82,6 +82,6 @@
   - end to end: page, wait, step 2 paged, a skip recorded;
   - the handoff `sweep()` end to end under the app role recording a native handoff (review #15; if it finds no orgs under RLS, fix the discovery with a SECURITY DEFINER enumerator);
   - PagerDuty-path regressions untouched.
-- [ ] T019 `pnpm nx affected -t lint typecheck test --base=origin/dev` with submodules. Run the integration spec alone. Run `nx build core-api` and confirm luxon is in `dist/apps/core-api/package.json`.
-- [ ] T020 Screenshots (the On-call tab: schedule, shifts, overrides, policies, source and approval) to `screenshots/`. Write `verification.md`.
-- [ ] T021 Tick the tasks, set the status, open the PR with screenshots, merge when green, confirm the deploy.
+- [x] T019 `pnpm nx affected -t lint typecheck test --base=origin/dev` with submodules. Run the integration spec alone. Run `nx build core-api` and confirm luxon is in `dist/apps/core-api/package.json`.
+- [x] T020 Screenshots (the On-call tab: schedule, shifts, overrides, policies, source and approval) to `screenshots/`. Write `verification.md`.
+- [x] T021 Tick the tasks, set the status, open the PR with screenshots, merge when green, confirm the deploy.

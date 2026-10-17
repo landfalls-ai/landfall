@@ -67,7 +67,9 @@
   flex-direction: column;
   gap: 3px;
 }
-.oc-field--grow {
+/* Only a row grows a field sideways. In a column container the same basis
+ * became a 240px height and left large blank gaps. */
+.oc-row > .oc-field--grow {
   flex: 1 1 240px;
 }
 .oc-label {
