@@ -98,7 +98,7 @@ export interface ArchitectureMapStore {
   /** The business profile of every process of the tenant that has one, keyed by element id. */
   listProcessProfiles(tenantId: string): Promise<Record<string, ProcessProfile>>;
   /** Replace one process's profile (the full profile is the unit) and append `element.profile_updated`. */
-  setProcessProfile(tenantId: string, elementId: string, profile: ProcessProfile, actorUserId: string): Promise<ProcessProfile>;
+  setProcessProfile(tenantId: string, elementId: string, profile: ProcessProfile, actor: string): Promise<ProcessProfile>;
   getElement(tenantId: string, elementId: string): Promise<ArchitectureElement | null>;
   getRelationship(tenantId: string, relationshipId: string): Promise<ArchitectureRelationship | null>;
   findElementByKey(tenantId: string, elementType: ArchitectureElementType, elementKey: string): Promise<ArchitectureElement | null>;

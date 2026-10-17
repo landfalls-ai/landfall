@@ -182,7 +182,7 @@ export class BusinessImpactService {
     const { element, conflict } = await this.store.upsertElement(tenantId, { elementType: 'business_process', elementKey: key, title, summary, confidence: 'established' }, `user:${userId}`, null);
     if (conflict) throw new ConflictException('a conflicting process already exists');
     await this.store.correctElement(tenantId, element.id, { createdByUserId: userId }, userId);
-    await this.store.setProcessProfile(tenantId, element.id, profile.profile, userId);
+    await this.store.setProcessProfile(tenantId, element.id, profile.profile, `user:${userId}`);
     return this.oneProcess(slug, element.id);
   }
 
@@ -198,7 +198,7 @@ export class BusinessImpactService {
     if (input.profile !== undefined) {
       const profile = normalizeProcessProfile(input.profile, redact);
       if (!profile.ok) throw new BadRequestException(profile.reason);
-      await this.store.setProcessProfile(tenantId, processId, profile.profile, userId);
+      await this.store.setProcessProfile(tenantId, processId, profile.profile, `user:${userId}`);
     }
     return this.oneProcess(slug, processId);
   }

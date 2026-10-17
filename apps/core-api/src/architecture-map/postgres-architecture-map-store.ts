@@ -287,11 +287,11 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
     return out;
   }
 
-  async setProcessProfile(tenantId: string, elementId: string, profile: ProcessProfile, actorUserId: string): Promise<ProcessProfile> {
+  async setProcessProfile(tenantId: string, elementId: string, profile: ProcessProfile, actor: string): Promise<ProcessProfile> {
     const element = await this.getElement(tenantId, elementId);
     if (!element || element.elementType !== 'business_process') throw new NotFoundException('process not found');
     // Event first, projection second: the log is the truth, the row is rebuildable from it.
-    await this.appendEventWithRetry(tenantId, 'element', elementId, 'element.profile_updated', `user:${actorUserId}`, null, { ...profile });
+    await this.appendEventWithRetry(tenantId, 'element', elementId, 'element.profile_updated', actor, null, { ...profile });
     const data = {
       owner: profile.owner,
       criticalityTier: profile.criticalityTier,

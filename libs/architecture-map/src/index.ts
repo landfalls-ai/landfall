@@ -15,4 +15,5 @@ export * from './relevance-adapter';
 export * from './impact';
 export * from './profile';
 export * from './impact-reports';
+export * from './business-extraction';
 export * from './ports';

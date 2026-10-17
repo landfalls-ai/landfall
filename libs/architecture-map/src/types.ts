@@ -69,7 +69,7 @@ export interface ArchitectureSource {
   id: string;
   tenantId: string;
   origin: ArchitectureSourceOrigin;
-  domain: 'code' | 'infrastructure' | 'security';
+  domain: 'code' | 'infrastructure' | 'security' | 'business';
   filename: string | null;
   contentType: string | null;
   objectKey: string | null;

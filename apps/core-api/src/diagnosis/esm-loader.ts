@@ -123,6 +123,23 @@ export interface DiagnosisEngine {
     elements: Array<{ elementType: string; elementKey: string; title: string; summary: string; externalKind?: string }>;
     relationships: Array<{ fromElementKey: string; toElementKey: string }>;
   }>;
+  // specs/20261017-business-process-impact: the same bounded, single-turn, no-tools call for a business
+  // document. Its output is a CLAIM about the document; the host checks every name against the text.
+  extractBusinessProcesses: (
+    model: unknown,
+    opts: { text: string; imageBytes?: Uint8Array; imageFormat?: string; budget?: AgentBudget },
+  ) => Promise<{
+    processes: Array<{
+      title: string;
+      summary?: string;
+      owner?: string | null;
+      criticalityTier?: number | null;
+      rtoMinutes?: number | null;
+      workaround?: string | null;
+      affectedWho?: string | null;
+      dependsOn?: string[];
+    }>;
+  }>;
   // specs/20261002-second-brain-learning-cycle: the learning pass's one model
   // call (single turn, no tools, structured output). `input` is the record
   // the host built and is passed to the model as one untrusted-data block.

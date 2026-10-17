@@ -16,6 +16,7 @@ export { answerDirectedMessage, DIRECTED_ANSWER_SYSTEM_PROMPT } from './answer.m
 // distinct from both runInvestigation and answerDirectedMessage. See
 // extraction.mjs.
 export { extractArchitecture, ArchitectureExtractionSchema } from './extraction.mjs';
+export { extractBusinessProcesses, BusinessProcessExtractionSchema } from './extraction-business.mjs';
 // specs/20261002-second-brain-learning-cycle: the learning pass's one model
 // call. Single turn, no tools, structured output; the host validates the
 // draft afterwards. See learning.mjs.

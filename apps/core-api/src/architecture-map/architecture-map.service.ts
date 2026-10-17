@@ -23,6 +23,7 @@ import {
   type ArchitectureSource,
 } from '@landfall/architecture-map';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
+import { isBusinessImpactEnabled } from '../business-impact/business-impact-flag';
 import { isUuid } from '../common/is-uuid';
 import { Inject } from '@nestjs/common';
 import { ObjectStore } from '../object-store/object-store.port';
@@ -32,7 +33,7 @@ export interface UploadArchitectureDocInput {
   filename: string;
   contentType: string;
   dataBase64: string;
-  domain: 'code' | 'infrastructure' | 'security';
+  domain: 'code' | 'infrastructure' | 'security' | 'business';
   supersedesSourceId?: string | null;
 }
 
@@ -169,7 +170,7 @@ export class ArchitectureMapService {
       supersedesSourceIdExists = prior !== null && prior.origin === 'upload';
     }
 
-    const policy = checkArchitectureUploadPolicy({ contentType: body.contentType, size: bytes.length, domain: body.domain, supersedesSourceIdExists });
+    const policy = checkArchitectureUploadPolicy({ contentType: body.contentType, size: bytes.length, domain: body.domain, supersedesSourceIdExists, allowBusinessDomain: isBusinessImpactEnabled() });
     if (!policy.ok) throw new BadRequestException({ code: policy.code, reason: policy.reason });
 
     const sha256 = contentAddress(bytes);

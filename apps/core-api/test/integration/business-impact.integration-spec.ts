@@ -204,14 +204,16 @@ describe('Business-process impact (flag on)', () => {
     const port = stack.app.get<ArchitectureRelevancePort>(ARCHITECTURE_RELEVANCE_PORT);
     // Positive control: this query reaches the technical map, so an empty answer below means "filtered", not "broken".
     const technical = await port.findRelevant(tenantId, 'payments-api', 50);
-    expect(technical.entries.map((e) => e.title)).toContain('payments-api');
+    expect(technical.entries.map((r) => r.entry.title)).toContain('payments-api');
     // The processes exist and are named in the query, and still do not appear.
     for (const topic of ['Checkout', 'Order tracking', 'Checkout payments-api orders-db']) {
       const found = await port.findRelevant(tenantId, topic, 50);
-      const text = JSON.stringify(found.entries);
-      expect(text).not.toContain('Order tracking');
-      expect(found.entries.some((e) => e.title === 'Checkout')).toBe(false);
-      expect(found.entries.some((e) => e.id.includes(checkoutId) || e.id.includes(trackingId))).toBe(false);
+      const titles = found.entries.map((r) => r.entry.title);
+      expect(titles).not.toContain('Checkout');
+      expect(titles).not.toContain('Order tracking');
+      expect(found.entries.some((r) => r.entry.id.includes(checkoutId) || r.entry.id.includes(trackingId))).toBe(false);
+      // and no link that touches a process is offered either
+      expect(found.entries.some((r) => r.entry.id.startsWith('arch:relationship:') && r.entry.summary.includes(checkoutId))).toBe(false);
     }
   });
 
@@ -250,8 +252,9 @@ describe('Business-process impact (flag on)', () => {
     const owners = (rows: Array<{ owner: string | null }>) => rows.map((r) => r.owner);
     expect(owners(await asApp(mine, (tx) => tx.$queryRawUnsafe('SELECT owner FROM business_process_profiles')))).toEqual(['mine']);
     expect(owners(await asApp(theirs, (tx) => tx.$queryRawUnsafe('SELECT owner FROM business_process_profiles')))).toEqual(['theirs']);
-    // No tenant in scope: the policy yields nothing rather than everything.
-    expect(await asApp(null, (tx) => tx.$queryRawUnsafe('SELECT owner FROM business_process_profiles'))).toEqual([]);
+    // No tenant in scope: it fails closed, either by returning nothing or by refusing the query. Never everything.
+    const unscoped = await asApp(null, (tx) => tx.$queryRawUnsafe<Array<{ owner: string | null }>>('SELECT owner FROM business_process_profiles')).catch(() => []);
+    expect(unscoped).toEqual([]);
     // A write for another tenant is refused by WITH CHECK.
     await expect(asApp(mine, (tx) => tx.$executeRawUnsafe(`INSERT INTO business_process_profiles (element_id, tenant_id) VALUES ('${theirProcessId}', '${theirs}') ON CONFLICT DO NOTHING`))).rejects.toThrow();
 

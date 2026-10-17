@@ -51,6 +51,9 @@ export function checkArchitectureUploadPolicy(input: {
   size: number;
   domain: unknown;
   supersedesSourceIdExists: boolean;
+  /** specs/20261017-business-process-impact: `business` is a valid domain only while the feature is on,
+   * so an organization with it off sees exactly the three domains it always saw (FR-018). */
+  allowBusinessDomain?: boolean;
 }): PolicyResult {
   const size = Number(input.size);
   if (!Number.isFinite(size) || size <= 0) {
@@ -69,8 +72,13 @@ export function checkArchitectureUploadPolicy(input: {
     };
   }
   const domain = String(input.domain ?? '');
-  if (!VALID_DOMAINS.has(domain)) {
-    return { ok: false, code: 'missing_domain', reason: 'domain must be one of code, infrastructure, security' };
+  const businessAllowed = input.allowBusinessDomain === true && domain === 'business';
+  if (!VALID_DOMAINS.has(domain) && !businessAllowed) {
+    return {
+      ok: false,
+      code: 'missing_domain',
+      reason: input.allowBusinessDomain === true ? 'domain must be one of code, infrastructure, security, business' : 'domain must be one of code, infrastructure, security',
+    };
   }
   if (!input.supersedesSourceIdExists) {
     return { ok: false, code: 'unknown_supersedes_source_id', reason: 'supersedesSourceId does not reference an existing source in this organization' };
