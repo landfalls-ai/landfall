@@ -54,6 +54,7 @@ import { alertSourceLabel } from '../lib/alertSourceLabel';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
 import { ExclusionNote } from '../features/org/ExclusionNote';
+import { OverviewPanels } from '../features/org/OverviewPanels';
 import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
 import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 // Integrations catalog + the data source Marketplace as two tabs
@@ -584,6 +585,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                     </div>
                   </>
                 )}
+                <OverviewPanels slug={slug} />
                 {/* Feature 032 US3: SLOs & error budgets — renders nothing if none defined. */}
                 <SloPanel slug={slug} />
               </>

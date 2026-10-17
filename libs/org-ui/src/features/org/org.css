@@ -290,3 +290,69 @@ a.od-row:hover {
   gap: 8px;
   margin-top: 4px;
 }
+
+/* Overview panels: short summaries that each link to the surface they came from. */
+.od-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.od-panel {
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  padding: 14px 18px;
+  min-width: 0;
+}
+.od-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.od-panel-link {
+  font-size: 12px;
+  color: var(--t3);
+}
+.od-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--hair);
+  color: var(--t1);
+  text-decoration: none;
+  font-size: 14px;
+}
+a.od-panel-row:hover .od-panel-row-title {
+  text-decoration: underline;
+}
+.od-panel-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.od-panel-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+  color: var(--t3);
+  margin-bottom: 8px;
+}
+.od-panel-figures b {
+  color: var(--t1);
+  font-variant-numeric: tabular-nums;
+}
+.od-panel-lesson {
+  padding: 8px 0;
+  border-top: 1px solid var(--hair);
+}
+.od-panel-lesson-title {
+  font-weight: 600;
+  font-size: 14px;
+}
