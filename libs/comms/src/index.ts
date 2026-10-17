@@ -24,3 +24,7 @@ export * from './opsgenie-comms-adapter';
 // epic #197 (notification channel breadth): Email — no per-tenant credential,
 // bound once, process-wide, to MailTransport (see email-comms-adapter.ts).
 export * from './email-comms-adapter';
+// specs/20261017-120818-jira-follow-ups: Jira issue creation, the same gate, a
+// channel-encoded verb, project and follow-up; human approval only.
+export * from './jira-target';
+export * from './jira-comms-adapter';

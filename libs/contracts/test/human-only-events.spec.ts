@@ -3,6 +3,7 @@
 // (the controller's 403 and the service's displayName stamping) read this
 // helper, so the list cannot drift between them.
 import {
+  FOLLOW_UP_EVENT_TYPE_NAMES,
   HUMAN_ONLY_EVENT_TYPES,
   isHumanOnlyEventType,
   isServerOnlyEventType,
@@ -65,6 +66,13 @@ describe('SERVER_ONLY_EVENT_TYPES', () => {
       // specs/20261003-020000-k8s-cluster-agent: only Landfall says a cluster is part of a room
       'cluster.involved',
       'demo.marked',
+      // specs/20261017-120818-jira-follow-ups: follow-ups are written only by FollowUpsService
+      'followup.candidate.dismissed',
+      'followup.created',
+      'followup.external_status',
+      'followup.external_unavailable',
+      'followup.linked',
+      'followup.updated',
       'incident.triggered',
       'memory.learned',
       'selfmon.marked',
@@ -85,6 +93,12 @@ describe('SERVER_ONLY_EVENT_TYPES', () => {
   it('keeps the catch-up record out of every client hand', () => {
     expect(isServerOnlyEventType('catchup.sent')).toBe(true);
     expect(isHumanOnlyEventType('catchup.sent')).toBe(false);
+  });
+  it('keeps every follow-up event out of every client hand', () => {
+    for (const t of FOLLOW_UP_EVENT_TYPE_NAMES) {
+      expect(isServerOnlyEventType(t)).toBe(true);
+      expect(isHumanOnlyEventType(t)).toBe(false);
+    }
   });
   it('leaves the declaration and the decision to people', () => {
     expect(isServerOnlyEventType('incident.opened')).toBe(false);
