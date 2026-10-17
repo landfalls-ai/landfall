@@ -1,0 +1,132 @@
+/* On-call contact details (specs/20261017-oncall-contact-details). Reuses the
+ * on-call tokens (oncall.css). Every flex row sets flex-direction explicitly:
+ * the web app's global `form` rule sets column. */
+.ct-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 560px;
+}
+.ct-q {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--t1);
+}
+.ct-order {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ct-order-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.ct-order-rank {
+  width: 18px;
+  color: var(--t3);
+  text-align: right;
+}
+.ct-order-name {
+  min-width: 120px;
+  color: var(--t1);
+}
+.ct-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--am, var(--t2));
+  border: 1px solid var(--am, var(--bd));
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ct-reveal {
+  display: inline-flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: baseline;
+  margin-left: 8px;
+  font-size: 12px;
+}
+.ct-reveal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  color: var(--t2);
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.ct-banner {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(720px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--t1);
+  background: var(--bg);
+  border: 1px solid var(--ac, var(--accent, var(--bd)));
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+/* Room at the bottom of the page while the banner shows. */
+.ct-has-banner body,
+.ct-has-banner .shell-main,
+.ct-has-banner .edge-shell__content {
+  padding-bottom: 80px;
+}
+.ct-banner-text {
+  flex: 1 1 320px;
+}
+.ct-banner-actions {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+}
+.ct-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Layer editor people: one grid so Up, Down, Remove and Show details line up
+ * across rows; a revealed card sits below its row. */
+.oc-people.oc-people--grid {
+  /* Doubled class: oncall.css's `.oc-people` flex column loads later and would otherwise win. */
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) repeat(4, auto);
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 4px;
+}
+.oc-people.oc-people--grid > .oc-person {
+  display: contents;
+}
+.oc-people--grid .ct-reveal-card,
+.oc-people--grid .ct-reveal-error {
+  grid-column: 1 / -1;
+  margin: 0 0 4px;
+}
+.oc-people--grid .oc-person-name {
+  min-width: 0;
+}

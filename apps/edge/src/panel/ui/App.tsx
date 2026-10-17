@@ -29,7 +29,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 
 import type { IncidentTab } from '@landfall/warroom-ui';
-import { CommsPage, OrgDashboardPage, PostmortemPage, StatusPage, YourSettingsPage, type DocFrameProps } from '@landfall/org-ui';
+import { CommsPage, OrgDashboardPage, PostmortemPage, StatusPage, ContactPrompt, YourSettingsPage, type DocFrameProps } from '@landfall/org-ui';
 
 import type { Aged, ComponentStatus } from '../../daemon/ipc/protocol';
 import type { TierId } from '../../daemon/harness/discover';
@@ -576,9 +576,15 @@ export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element
                  (`org-host.ts`): every read and write goes through
                  `api.request`, every link is an in-app destination. */
               page === 'me' ? (
-                <YourSettingsPage slug={orgSession.orgSlug} tab={destination.query?.tab ?? null} />
+                <>
+                  <YourSettingsPage slug={orgSession.orgSlug} tab={destination.query?.tab ?? null} />
+                  <ContactPrompt slug={orgSession.orgSlug} hidden={destination.query?.tab === 'contact'} />
+                </>
               ) : (
                 <>
+                  {/* specs/20261017-oncall-contact-details (S2): the same
+                      reminder banner as the web shell; banner only. */}
+                  <ContactPrompt slug={orgSession.orgSlug} />
                   <OrgDashboardPage slug={orgSession.orgSlug} tab={ORG_TAB[page] ?? 'overview'} />
                   {page === 'home' ? <JoinFlow onJoin={onJoin} /> : null}
                 </>

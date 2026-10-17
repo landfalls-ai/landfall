@@ -35,6 +35,11 @@ export const VerifyResultSchema = z.object({
    * would trade an undercount for an overcount. Only the server knows which
    * branch of the upsert ran, so only the server can answer this. */
   created: z.boolean().optional(),
+  /** specs/20261017-oncall-contact-details (plan.md S1): the organization an
+   * invitation accept just joined, so the accept page can ask for on-call
+   * contact details in it before sending the person on. Set by invitation
+   * accept only. */
+  organizationSlug: z.string().optional(),
 });
 export type VerifyResult = z.infer<typeof VerifyResultSchema>;
 

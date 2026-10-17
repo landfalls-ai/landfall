@@ -2882,3 +2882,26 @@ model BusinessProcessSloBinding {
   @@index([tenantId, sloId], map: "business_process_slo_bindings_tenant_slo_idx")
   @@map("business_process_slo_bindings")
 }
+
+/// How a member wants to be reached when on call (specs/20261017-oncall-contact-details,
+/// migration 0081). One row per membership, tenant-scoped, FORCE RLS. Erased in the
+/// transaction that ends the membership; read only through an active membership.
+/// Phone, time zone and order never leave the server except to the member and,
+/// audited, an organization admin (FR-005/FR-006).
+model MemberContactDetails {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  membershipId String    @unique(map: "member_contact_details_membership_id_key") @map("membership_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  phoneE164    String?   @map("phone_e164")
+  timeZone     String?   @map("time_zone")
+  contactOrder String[]  @default([]) @map("contact_order")
+  secondEmail  String?   @map("second_email") @db.Citext
+  configuredAt DateTime? @map("configured_at") @db.Timestamptz(6)
+  skippedAt    DateTime? @map("skipped_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([tenantId, userId], map: "member_contact_details_tenant_user_idx")
+  @@map("member_contact_details")
+}

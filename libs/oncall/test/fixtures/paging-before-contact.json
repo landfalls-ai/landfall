@@ -1,0 +1,42 @@
+{
+  "reachable": {
+    "kind": "page",
+    "channel": "U0SLACK1",
+    "body": "You are on-call (primary) and have been paged.\n[SEV-2] Incident on service:web-edge — checkout failing.\nAcknowledge you are on it: https://app.example/ack/T\nDashboard: https://app.example/o/acme/incidents/inc123\n\nOnboard your own coding agent to this investigation:\nJoin this Landfall war room and investigate the incident:\nhttps://app.example/o/acme/incidents/inc123/agent?ticket=XYZ",
+    "responderId": "PUSER1",
+    "idempotencyKey": "inc123:PUSER1:12",
+    "dashboardUrl": "https://app.example/o/acme/incidents/inc123",
+    "onboardingSnippet": "Join this Landfall war room and investigate the incident:\nhttps://app.example/o/acme/incidents/inc123/agent?ticket=XYZ"
+  },
+  "emailFallback": {
+    "kind": "page",
+    "channel": "email:dana@acme.example",
+    "body": "You are on-call (primary) and have been paged.\n[SEV-2] Incident on service:web-edge — checkout failing.\nDashboard: https://app.example/o/acme/incidents/inc123\n\nOnboard your own coding agent to this investigation:\nJoin this Landfall war room and investigate the incident:\nhttps://app.example/o/acme/incidents/inc123/agent?ticket=XYZ",
+    "responderId": "PUSER1",
+    "idempotencyKey": "inc123:PUSER1:12",
+    "dashboardUrl": "https://app.example/o/acme/incidents/inc123",
+    "onboardingSnippet": "Join this Landfall war room and investigate the incident:\nhttps://app.example/o/acme/incidents/inc123/agent?ticket=XYZ"
+  },
+  "nobody": {
+    "kind": "page",
+    "channel": "slack:unmatched:PUSER1",
+    "body": "You are on-call (primary) and have been paged.\n[SEV-2] Incident on service:web-edge — checkout failing.\nDashboard: https://app.example/o/acme/incidents/inc123\n\nOnboard your own coding agent to this investigation:\nJoin this Landfall war room and investigate the incident:\nhttps://app.example/o/acme/incidents/inc123/agent?ticket=XYZ",
+    "responderId": "PUSER1",
+    "idempotencyKey": "inc123:PUSER1:12",
+    "dashboardUrl": "https://app.example/o/acme/incidents/inc123",
+    "onboardingSnippet": "Join this Landfall war room and investigate the incident:\nhttps://app.example/o/acme/incidents/inc123/agent?ticket=XYZ"
+  },
+  "ch": [
+    {
+      "channel": "U0SLACK1",
+      "kind": "slack"
+    },
+    {
+      "channel": "email:dana@acme.example",
+      "kind": "email"
+    },
+    {
+      "unreachable": true
+    }
+  ]
+}

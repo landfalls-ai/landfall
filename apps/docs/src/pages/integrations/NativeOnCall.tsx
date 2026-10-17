@@ -141,6 +141,28 @@ export function NativeOnCallDoc(): React.ReactElement {
           archived until you choose another.
         </p>
 
+        <h2 id="contact-details">How people are reached</h2>
+        <p>
+          Each member gives contact details in <strong>Your settings, Contact</strong>: a mobile
+          number, a time zone, an optional second email and the order to try Slack, email and phone.
+          A page to someone on a Landfall schedule follows that order among the methods that can be
+          delivered today (a Slack message, their account email, their second email). Any
+          deliverable method missing from their list is tried after it, so nobody becomes
+          unreachable. People who have set nothing are paged exactly as before.
+        </p>
+        <p>
+          Phone is accepted but not sent yet. If it is someone&apos;s first choice, the page goes by
+          the next method and the page record says phone is not supported yet and which method was
+          used. Their number, time zone and order never appear in the incident, only the kind of
+          method used.
+        </p>
+        <p>
+          Admins see a badge next to a name in the layer editor, the policy steps and the schedule
+          details: <em>No contact details</em>, or <em>Prefers phone, no number</em>. The badge
+          gives a reason only. <strong>Show details</strong> next to a name in the layer editor
+          opens one person&apos;s details, and each look is recorded in the audit log.
+        </p>
+
         <h2 id="switching">Switching the source</h2>
         <p>
           The source panel decides where on-call comes from. <strong>Connected provider</strong>

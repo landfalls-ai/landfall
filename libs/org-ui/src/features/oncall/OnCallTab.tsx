@@ -29,6 +29,7 @@ import {
 import { listMembers } from '../../api';
 import { useCurrentUser } from '../../hooks/useCurrentUser';
 import { useMyRole } from '../../hooks/useMyRole';
+import { useContactStatus } from '../contact/useContactStatus';
 import { ApiErrorNotice, SkeletonLines, humanizeApiError } from '../org/apiErrors';
 import { LayersEditor } from './LayersEditor';
 import { cleanLayer, blankPolicy, sourceSentence } from './model';
@@ -54,6 +55,8 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
   const policiesQ = useQuery({ queryKey: key(slug, 'policies'), queryFn: () => listPolicies(slug), enabled: role.isAdmin });
   const approvalQ = useQuery({ queryKey: key(slug, 'approval'), queryFn: () => getEscalationApproval(slug), enabled: role.isAdmin });
 
+  // Admin only: reasons (no values) that flag people without contact details.
+  const contactStatus = useContactStatus(slug, role.isAdmin);
   const schedules = schedulesQ.data ?? [];
   const members = membersQ.data ?? [];
   const activeId = selectedId && schedules.some((s) => s.id === selectedId) ? selectedId : (schedules[0]?.id ?? null);
@@ -191,6 +194,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
             scheduleZone={detailQ.data.timeZone}
             viewerZone={viewerZone()}
             canOverride={role.isAdmin || Boolean(selfUserId)}
+            {...(role.isAdmin ? { contactStatus } : {})}
             onOverride={(p) => {
               setPrefill({ ...p, n: Date.now() });
               setTimeout(() => document.querySelector('[data-testid="oc-overrides"]')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50);
@@ -253,6 +257,8 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
               saving={saveLayersM.isPending}
               notice={err(saveLayersM, 'Could not save the layers.')}
               hasMemberIssues={hasMemberIssues}
+              contactStatus={contactStatus}
+              revealSlug={slug}
             />
           )}
         </>
@@ -264,6 +270,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
             policies={policiesQ.data ?? []}
             schedules={schedules}
             members={members}
+            contactStatus={contactStatus}
             defaultPolicyId={sourceQ.data?.defaultPolicyId ?? null}
             editing={draft}
             editingId={editingId}

@@ -90,6 +90,18 @@ export interface OutboundMessage {
   sentBy?: string;
   simulated?: boolean;
   result?: CommsAdapterResult;
+  /** On a page that followed the person's saved contact order: which kind they
+   * preferred, which kind was used, and whether phone was skipped as not yet
+   * supported (specs/20261017-oncall-contact-details, M4). Kinds only. */
+  contactChoice?: ContactChoiceRecord;
+}
+
+/** Mirrors `ContactChoice` in `@landfall/oncall`, restated so this lib takes no
+ * dependency on it. */
+export interface ContactChoiceRecord {
+  preferred: 'slack' | 'email' | 'phone';
+  used: 'slack' | 'email' | 'none';
+  note?: 'phone-unsupported';
 }
 
 export interface CommsAdapterResult {

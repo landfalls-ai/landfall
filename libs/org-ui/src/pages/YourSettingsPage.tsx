@@ -1,5 +1,5 @@
 // YourSettingsPage — the member's own settings (feature 20260904-091743):
-// Profile, Connected assistants, API keys. Reachable by every member from the
+// Profile, Contact, Connected assistants, API keys. Reachable by every member from the
 // rail; nothing here is an organization setting. The organization's Settings
 // area is the admins' and lives on the dashboard.
 import React from 'react';
@@ -11,12 +11,14 @@ import { useOrgName } from '../hooks/useOrgName';
 import { ProfilePanel } from '../features/settings/ProfileSettings';
 import { ConnectedAssistants } from '../features/settings/ConnectedAssistants';
 import { ApiKeys } from '../features/settings/ApiKeys';
+import { ContactSettings } from '../features/settings/ContactSettings';
 import { PageHeader } from '../features/shared/PageHeader';
 import '../features/org/org.css';
 
-export type YourSettingsTab = 'profile' | 'assistants' | 'api-keys';
+export type YourSettingsTab = 'profile' | 'contact' | 'assistants' | 'api-keys';
 const TABS: Array<{ id: YourSettingsTab; label: string }> = [
   { id: 'profile', label: 'Profile' },
+  { id: 'contact', label: 'Contact' },
   { id: 'assistants', label: 'Connected assistants' },
   { id: 'api-keys', label: 'API keys' },
 ];
@@ -49,6 +51,7 @@ export function YourSettingsPage({ slug, tab }: { slug: string; tab?: string | n
           ))}
         </nav>
         {active === 'profile' && <ProfilePanel />}
+        {active === 'contact' && <ContactSettings slug={slug} />}
         {active === 'assistants' && <ConnectedAssistants slug={slug} />}
         {active === 'api-keys' && <ApiKeys slug={slug} />}
         </div>

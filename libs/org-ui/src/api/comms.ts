@@ -84,6 +84,12 @@ export async function sendCommsMessage(
   );
 }
 
+export interface ContactChoice {
+  preferred: 'slack' | 'email' | 'phone';
+  used: 'slack' | 'email';
+  note?: 'phone-unsupported';
+}
+
 /** An outbound message folded from the comms event timeline. */
 export interface OutboundMessage {
   messageId: string;
@@ -100,6 +106,8 @@ export interface OutboundMessage {
   sent: boolean;
   sentBy?: string;
   simulated?: boolean;
+  /** Page drafts to a native responder (oncall-contact-details M4): kinds only. */
+  contactChoice?: ContactChoice;
   result?: { ok: boolean; simulated: boolean; output?: string };
 }
 

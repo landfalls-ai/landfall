@@ -297,6 +297,14 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   // layers, overrides, escalation policies and the source switch, plus the
   // standing approval of automatic escalation. Organization session only; the
   // server checks the role (admin writes, member reads and self overrides).
+  // specs/20261017-oncall-contact-details: a member's own contact details
+  // (self routes, no user id) and the admin's states-only status list and
+  // audited one-person reveal. Organization session only.
+  row('GET', `/o/${SLUG}/me/contact`, '401', 'contact.ts'),
+  row('PUT', `/o/${SLUG}/me/contact`, '401', 'contact.ts'),
+  row('POST', `/o/${SLUG}/me/contact/skip`, '401', 'contact.ts'),
+  row('GET', `/o/${SLUG}/members/contact-status`, '401', 'contact.ts'),
+  row('GET', `/o/${SLUG}/members/${ID}/contact`, '401', 'contact.ts'),
   row('GET', `/o/${SLUG}/oncall/native/schedules`, '401', 'nativeOnCall.ts'),
   row('POST', `/o/${SLUG}/oncall/native/schedules`, '401', 'nativeOnCall.ts'),
   row('GET', `/o/${SLUG}/oncall/native/schedules/${ID}`, '401', 'nativeOnCall.ts'),

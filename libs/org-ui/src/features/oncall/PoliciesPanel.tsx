@@ -6,6 +6,8 @@ import React from 'react';
 import { Button } from '@landfall/warroom-ui';
 import type { PolicyInput, PolicyStep, PolicyTarget, PolicyView, ScheduleSummary } from '../../api/nativeOnCall';
 import type { OrgMember } from '../../api';
+import type { ContactStatusItem } from '../../api/contact';
+import { ContactBadge } from '../contact/ContactBadge';
 import { REAPPROVAL_NOTE, blankStep, moveItem, policyErrors, removeAt, replaceAt } from './model';
 
 export function targetLabel(
@@ -47,6 +49,8 @@ export interface PolicyEditorProps {
   notice?: string;
   /** Saving changes the default policy, so it ends the standing approval. */
   isDefault?: boolean;
+  /** Admin only: who has not given contact details. */
+  contactStatus?: ReadonlyMap<string, ContactStatusItem>;
 }
 
 function StepEditor({
@@ -58,6 +62,7 @@ function StepEditor({
   onChange,
   onMove,
   onRemove,
+  contactStatus,
 }: {
   step: PolicyStep;
   index: number;
@@ -67,6 +72,7 @@ function StepEditor({
   onChange: (s: PolicyStep) => void;
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
+  contactStatus?: ReadonlyMap<string, ContactStatusItem>;
 }): React.ReactElement {
   const has = (t: PolicyTarget): boolean => step.targets.some((x) => x.kind === t.kind && x.id === t.id);
   return (
@@ -88,6 +94,7 @@ function StepEditor({
         {step.targets.map((t, i) => (
           <span key={`${t.kind}:${t.id}`} className="oc-chip">
             {targetLabel(t, schedules, members)}
+            {contactStatus && t.kind === 'user' && <ContactBadge item={contactStatus.get(t.id)} />}
             <button type="button" className="oc-chip-x" aria-label={`Remove ${targetLabel(t, schedules, members)}`} onClick={() => onChange({ ...step, targets: removeAt(step.targets, i) })}>
               x
             </button>
@@ -146,7 +153,7 @@ function StepEditor({
 }
 
 export function PolicyEditor(props: PolicyEditorProps): React.ReactElement {
-  const { policy, schedules, members, onChange, onSave, onCancel, saving, notice, isDefault } = props;
+  const { policy, schedules, members, onChange, onSave, onCancel, saving, notice, isDefault, contactStatus } = props;
   const errors = policyErrors(policy);
   return (
     <div className="oc-policy-editor" data-testid="oc-policy-editor">
@@ -166,6 +173,7 @@ export function PolicyEditor(props: PolicyEditorProps): React.ReactElement {
             onChange={(next) => onChange({ ...policy, steps: replaceAt(policy.steps, i, next) })}
             onMove={(dir) => onChange({ ...policy, steps: moveItem(policy.steps, i, dir) })}
             onRemove={() => onChange({ ...policy, steps: removeAt(policy.steps, i) })}
+            {...(contactStatus ? { contactStatus } : {})}
           />
         ))}
       </ol>
@@ -225,10 +233,11 @@ export interface PoliciesPanelProps {
   onArchive: (id: string) => void;
   saving?: boolean;
   notice?: string;
+  contactStatus?: ReadonlyMap<string, ContactStatusItem>;
 }
 
 export function PoliciesPanel(props: PoliciesPanelProps): React.ReactElement {
-  const { policies, schedules, members, defaultPolicyId, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onArchive, saving, notice } = props;
+  const { policies, schedules, members, defaultPolicyId, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onArchive, saving, notice, contactStatus } = props;
   return (
     <section className="oc-section" aria-label="Escalation policies" data-testid="oc-policies">
       <h3 className="oc-h3">Escalation policies</h3>
@@ -254,7 +263,7 @@ export function PoliciesPanel(props: PoliciesPanelProps): React.ReactElement {
               )}
             </div>
             {editingId === p.id && editing ? (
-              <PolicyEditor policy={editing} schedules={schedules} members={members} onChange={onChangeDraft} onSave={onSave} onCancel={onCancel} saving={saving} notice={notice} isDefault={p.id === defaultPolicyId} />
+              <PolicyEditor policy={editing} schedules={schedules} members={members} onChange={onChangeDraft} onSave={onSave} onCancel={onCancel} saving={saving} notice={notice} isDefault={p.id === defaultPolicyId} {...(contactStatus ? { contactStatus } : {})} />
             ) : (
               <>
                 <ul className="oc-steps-summary">
@@ -269,7 +278,7 @@ export function PoliciesPanel(props: PoliciesPanelProps): React.ReactElement {
         ))}
       </ul>
       {editingId === 'new' && editing ? (
-        <PolicyEditor policy={editing} schedules={schedules} members={members} onChange={onChangeDraft} onSave={onSave} onCancel={onCancel} saving={saving} notice={notice} />
+        <PolicyEditor policy={editing} schedules={schedules} members={members} onChange={onChangeDraft} onSave={onSave} onCancel={onCancel} saving={saving} notice={notice} {...(contactStatus ? { contactStatus } : {})} />
       ) : (
         <div className="oc-actions">
           <Button small variant="outline" onClick={() => onEdit('new')}>

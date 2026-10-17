@@ -15,6 +15,7 @@ import { OnboardingFlow } from './pages/OnboardingFlow';
 import { AcceptInvite } from './invitations/AcceptInvite';
 import { RedeemSharePage } from './pages/RedeemSharePage';
 import { decodeEdgeScope } from './lib/edgeSession';
+import { ContactPrompt } from '@landfall/org-ui';
 import { WarRoomPage } from './pages/WarRoomPage';
 import { PostmortemPage } from './pages/PostmortemPage';
 import { CommsPage } from './pages/CommsPage';
@@ -131,6 +132,18 @@ function RequireSession({
 }
 
 /**
+ * The contact-details reminder (specs/20261017-oncall-contact-details, M7):
+ * a banner inside the shell, never a modal. Not for guest or agent-scoped
+ * sessions: an edge-scoped token has no membership to remind.
+ */
+function ShellContactPrompt({ slug }: { slug: string }): React.ReactElement {
+  const edgeScope = React.useMemo(() => decodeEdgeScope(getAccessToken()), []);
+  const route = parseRoute();
+  const onContactTab = route.kind === 'me' && route.tab === 'contact';
+  return <ContactPrompt slug={slug} enabled={!edgeScope} hidden={onContactTab} />;
+}
+
+/**
  * The org-scoped page for a shell route — everything that renders INSIDE the
  * persistent `.shell` + `AppRail` chrome — plus what the shell needs to know
  * about it. `null` for every other kind.
@@ -227,6 +240,7 @@ export function App(): React.ReactElement {
         <div className="shell">
           <AppRail slug={shell.slug} section={railSectionFor(route)} />
           <React.Fragment key={shell.key ?? url}>{shell.page}</React.Fragment>
+          <ShellContactPrompt slug={shell.slug} />
         </div>
       </RequireSession>
     );

@@ -53,6 +53,7 @@ import { ArchitectureModule } from './architecture/architecture.module';
 import { CommsModule } from './comms/comms.module';
 import { OnCallModule } from './oncall/oncall.module';
 import { NativeOnCallModule } from './native-oncall/native-oncall.module';
+import { MemberContactModule } from './member-contact/member-contact.module';
 // specs/20261017-120818-jira-follow-ups: follow-ups and the Jira ticket trace.
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { WatcherModule } from './incidents/watcher/watcher.module';
@@ -193,6 +194,8 @@ import { ClusterAgentsModule } from './cluster-agents/cluster-agents.module';
     OnCallModule,
     // specs/20261017-130858-native-oncall: Landfall's own schedules and policies.
     NativeOnCallModule,
+    // specs/20261017-oncall-contact-details: how each member wants to be reached on call.
+    MemberContactModule,
     IntegrationsModule,
     // feature 091: @Global(), so this could be imported anywhere — placed here,
     // next to IntegrationsModule, since that's where its one consumer

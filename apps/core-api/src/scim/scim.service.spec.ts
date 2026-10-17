@@ -22,11 +22,13 @@ import type { AuditService } from '@landfall/observability';
 import type { AppConfigService } from '@landfall/config';
 import type { Authorizer } from '@landfall/auth';
 import { ScimService } from './scim.service';
+import type { MemberContactService } from '../member-contact/member-contact.service';
 import type { ScimOrg } from './scim-token.guard';
 
 const TENANT = '00000000-0000-7000-8000-000000000001';
 const SLUG = 'acme';
 const ORG: ScimOrg = { id: TENANT, slug: SLUG };
+const MEMBER = '00000000-0000-7000-8000-0000000000aa';
 
 interface MappingRow {
   id: string;
@@ -49,6 +51,8 @@ const ROLES: Record<string, { id: string; key: string }> = {
 let mappingRows: MappingRow[] = [];
 let mappingSeq = 0;
 const membershipUpserts: Array<Record<string, unknown>> = [];
+/** The order deprovision's writes happened in, inside the one transaction. */
+const deprovisionSteps: string[] = [];
 
 function findMapping(tenantId: string, groupName: string): MappingRow | undefined {
   return mappingRows.find((r) => r.tenantId === tenantId && r.groupName === groupName);
@@ -65,6 +69,16 @@ const tx = {
       membershipUpserts.push(args);
       return {};
     }),
+    findUnique: jest.fn(async ({ where }: { where: { tenantId_userId: { userId: string } } }) =>
+      where.tenantId_userId.userId === MEMBER ? { id: 'membership-1' } : null,
+    ),
+    update: jest.fn(async () => {
+      deprovisionSteps.push('membership.update');
+      return {};
+    }),
+  },
+  session: {
+    updateMany: jest.fn(async () => ({ count: 0 })),
   },
   scimGroupRoleMapping: {
     findMany: jest.fn(
@@ -125,11 +139,17 @@ jest.mock('@landfall/persistence', () => ({
 function makeService(overrides?: {
   userFindMany?: jest.Mock;
   scimGroupRoleMappingFindMany?: jest.Mock;
-}): { service: ScimService; audit: { record: jest.Mock }; authz: { writeTuples: jest.Mock } } {
+}): {
+  service: ScimService;
+  audit: { record: jest.Mock };
+  authz: { writeTuples: jest.Mock };
+  memberContact: { eraseForMembership: jest.Mock };
+} {
   const audit = { record: jest.fn(async () => undefined) };
   const authz = { writeTuples: jest.fn(async () => undefined), deleteTuples: jest.fn(async () => undefined) };
   const config = { publicBaseUrl: 'https://app.test' };
   const prisma = {
+    userIdentity: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     user: {
       upsert: jest.fn(async () => ({ id: 'user-1', email: 'new.hire@acme.test' })),
       findMany:
@@ -142,19 +162,27 @@ function makeService(overrides?: {
   if (overrides?.scimGroupRoleMappingFindMany) {
     tx.scimGroupRoleMapping.findMany = overrides.scimGroupRoleMappingFindMany;
   }
+  const memberContact = {
+    eraseForMembership: jest.fn(async (receivedTx: unknown) => {
+      deprovisionSteps.push(receivedTx === tx ? 'erase(in tx)' : 'erase(outside tx)');
+      return 1;
+    }),
+  };
   const service = new ScimService(
     prisma as unknown as PrismaService,
     authz as unknown as Authorizer,
     audit as unknown as AuditService,
     config as unknown as AppConfigService,
+    memberContact as unknown as MemberContactService,
   );
-  return { service, audit, authz };
+  return { service, audit, authz, memberContact };
 }
 
 beforeEach(() => {
   mappingRows = [];
   mappingSeq = 0;
   membershipUpserts.length = 0;
+  deprovisionSteps.length = 0;
   jest.clearAllMocks();
   // Restore the default (non-overridden) findMany implementation between tests.
   tx.scimGroupRoleMapping.findMany = jest.fn(
@@ -311,5 +339,26 @@ describe('ScimService — fail-closed on a mapping-lookup error (S1)', () => {
     await expect(
       service.provisionUser(ORG, { userName: 'x@acme.test', groups: [{ display: 'engineering' }] }),
     ).rejects.toBeInstanceOf(HttpException);
+  });
+});
+
+describe('ScimService — deprovision erases contact details (specs/20261017-oncall-contact-details, M1)', () => {
+  it('erases inside the deprovision transaction, before the membership status changes', async () => {
+    const { service, memberContact } = makeService();
+    await service.deprovision(ORG, MEMBER);
+    expect(memberContact.eraseForMembership).toHaveBeenCalledWith(tx, TENANT, MEMBER);
+    expect(deprovisionSteps).toEqual(['erase(in tx)', 'membership.update']);
+  });
+
+  it('DELETE /Users funnels into the same erase (PATCH active:false calls deprovision too)', async () => {
+    const { service, memberContact } = makeService();
+    await service.deleteUser(ORG, MEMBER);
+    expect(memberContact.eraseForMembership).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unknown user erases nothing', async () => {
+    const { service, memberContact } = makeService();
+    await expect(service.deprovision(ORG, '00000000-0000-7000-8000-0000000000bb')).rejects.toMatchObject({ status: 404 });
+    expect(memberContact.eraseForMembership).not.toHaveBeenCalled();
   });
 });

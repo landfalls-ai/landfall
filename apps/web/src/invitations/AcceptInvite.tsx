@@ -7,6 +7,8 @@ import {
 } from '../api';
 import { track } from '../analytics/client';
 import { queryClient } from '../app/queryClient';
+import { ContactStep } from '@landfall/org-ui';
+import { showContactStep } from './contactStep';
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -32,6 +34,8 @@ export function AcceptInvite(): React.ReactElement {
   // 'done' — a password was set (or one already existed) or the step was
   // skipped, show the welcome card.
   const [passwordStep, setPasswordStep] = useState<'offer' | 'saving' | 'done'>('done');
+  // specs/20261017-oncall-contact-details (S1): the step after the password step.
+  const [contactDone, setContactDone] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
   // Captured on mount: the accept effect below strips the query string.
@@ -131,7 +135,7 @@ export function AcceptInvite(): React.ReactElement {
   if (passwordStep !== 'done') {
     return (
       <div className="card">
-        <h1>Welcome — set your password</h1>
+        <h1>Welcome, set your password</h1>
         <p className="muted">
           You&apos;ve joined the organization. Create a password so you can sign
           in again later with {result?.user.email}.
@@ -166,13 +170,32 @@ export function AcceptInvite(): React.ReactElement {
     );
   }
 
+  if (showContactStep({ organizationSlug: result?.organizationSlug, passwordStepDone: true, contactStepDone: contactDone })) {
+    return (
+      <div className="card">
+        <h1>One more thing</h1>
+        <p className="muted">
+          This is only used if you are put on call. You can change it any time in Your settings.
+        </p>
+        <ContactStep
+          slug={result!.organizationSlug!}
+          onDone={() => {
+            setContactDone(true);
+            // The reminder banner reads this answer; it is stale now.
+            void queryClient.invalidateQueries({ queryKey: ['contact'] });
+          }}
+        />
+      </div>
+    );
+  }
+
   const orgCount = result?.memberships.length ?? 0;
   return (
     <div className="card">
       <h1>You&apos;re in!</h1>
       <p className="muted">
         {orgCount > 1
-          ? `You've joined the organization — you now belong to ${orgCount}. Welcome aboard.`
+          ? `You've joined the organization, and you now belong to ${orgCount}. Welcome aboard.`
           : "You've joined the organization. Welcome aboard."}
       </p>
       <a className="button" href={landing}>

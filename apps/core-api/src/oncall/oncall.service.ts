@@ -42,6 +42,7 @@ import {
   type JoinState,
   type OnCallResolution,
   type OnCallResponder,
+  type PagingContact,
   type ScheduleResolution,
 } from '@landfall/oncall';
 import { ProviderNotConfiguredError, type PdScheduleResult, type PdScheduleShift } from '@landfall/integrations';
@@ -61,6 +62,7 @@ import {
 } from '../triggers/chat-bridge-binding.service';
 import { presenceFromTimeline } from './oncall-presence';
 import { NATIVE_ONCALL_PROVIDER_ID } from '../native-oncall/native-oncall-provider';
+import { MemberContactService } from '../member-contact/member-contact.service';
 
 /** Handoff-warning window when the org hasn't set one (spec.md Clarification —
  * no admin settings UI in this feature; `onCallHandoffWarningMinutes` was added
@@ -105,7 +107,23 @@ export class OnCallService {
     // because the bind path DEFAULTS its channel from `oncall.channel.bound`,
     // which is this service's own timeline fold.
     private readonly chatBridge: ChatBridgeBindingService,
+    // specs/20261017-oncall-contact-details (plan.md M3): a responder's saved
+    // contact order, resolved at send time and never written to the timeline.
+    private readonly memberContact: MemberContactService,
   ) {}
+
+  /**
+   * The saved contact order for one responder, or `undefined` (today's order).
+   * Only an active member of this organization matched by user id has one
+   * (native and schedule-resolved responders); a PagerDuty or typed fallback
+   * responder never does, and nobody is matched by email (plan.md M3). Public
+   * so the catch-up handoff brief picks its channel the same way.
+   */
+  async contactFor(slug: string, responder: OnCallResponder): Promise<PagingContact | undefined> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug).catch(() => null);
+    if (!tenantId) return undefined;
+    return this.memberContact.resolveContactForResponder(tenantId, responder);
+  }
 
   /** Timeline as the projection input shape used by the libs/oncall folds.
    * PUBLIC (widened 2026-08-19, research.md R11) so `EscalationSweepService`
@@ -832,13 +850,16 @@ export class OnCallService {
       const ackUrl = await this.ackTickets
         .mintAckLink(slug, incidentId, responder.responderId, resolution.lookupSeq)
         .catch(() => undefined);
-      const page = buildPagingNotification({ incidentId, responder, resolutionSeq: resolution.lookupSeq, notice, dashboardUrl, onboardingSnippet, ackUrl });
+      const contact = await this.contactFor(slug, responder);
+      const page = buildPagingNotification({ incidentId, responder, resolutionSeq: resolution.lookupSeq, notice, dashboardUrl, onboardingSnippet, ackUrl, contact });
       const res = await this.comms.draft(slug, incidentId, caller.sub, { channel: page.channel, body: page.body, kind: 'page' }, {
         idempotencyKey: page.idempotencyKey,
         responderId: page.responderId,
         dashboardUrl: page.dashboardUrl,
         onboardingSnippet: page.onboardingSnippet,
         slackReachable: responder.slackReachable,
+        // specs/20261017-oncall-contact-details (M4): kinds only.
+        ...(page.contactChoice ? { contactChoice: page.contactChoice } : {}),
       });
       existingKeys.add(key);
       drafted.push({ messageId: res.messageId, responderId: responder.responderId, idempotencyKey: key });
@@ -915,6 +936,7 @@ export class OnCallService {
         ? { chainSource: args.chainSource, policyRef: args.policyRef, category: state.state.category }
         : undefined;
 
+    const contact = await this.contactFor(slug, args.responder);
     const page = buildPagingNotification({
       incidentId,
       responder: args.responder,
@@ -924,6 +946,7 @@ export class OnCallService {
       dashboardUrl,
       onboardingSnippet,
       ackUrl,
+      contact,
     });
 
     // At-most-once (FR-008/SC-002), SAFE under true concurrency — unlike
@@ -959,6 +982,8 @@ export class OnCallService {
         escalationLevel: args.level,
         chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined, ...(args.providerId ? { providerId: args.providerId } : {}) },
         standingApprovalVersion: args.standingApprovalVersion,
+        // specs/20261017-oncall-contact-details (M4): kinds only.
+        ...(page.contactChoice ? { contactChoice: page.contactChoice } : {}),
       },
       actor: { type: 'human', id: args.approvedByUserId },
     });

@@ -41,7 +41,7 @@ export type OrgSettingsSection =
   /** Feature 20260921-101054 (FR-025): the instructions document. */
   | 'instructions'
   | 'audit';
-export type YourSettingsTab = 'profile' | 'assistants' | 'api-keys';
+export type YourSettingsTab = 'profile' | 'contact' | 'assistants' | 'api-keys';
 
 export interface OrgRoutes extends WarRoomRoutes {
   incidents(slug: string): string;

@@ -28,6 +28,7 @@ import { ChatBridgeModule } from '../triggers/chat-bridge.module';
 import { ChatBridgeController } from './chat-bridge.controller';
 import { CatchUpService } from './catch-up.service';
 import { CatchUpResolveListener } from './catch-up-resolve.listener';
+import { MemberContactCoreModule } from '../member-contact/member-contact-core.module';
 
 @Module({
   // ScheduleModule.forRoot() — needed by both story #213's (epic #193 P0-3)
@@ -41,7 +42,9 @@ import { CatchUpResolveListener } from './catch-up-resolve.listener';
   // this module and the inbound `SlackBridgeModule` resolve the SAME instance —
   // see that module's own header for why a second one is a second place a stale
   // approval can survive a re-point.
-  imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule, ChatBridgeModule],
+  // MemberContactCoreModule (specs/20261017-oncall-contact-details): the saved
+  // contact order each page follows, resolved at send time.
+  imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule, ChatBridgeModule, MemberContactCoreModule],
   // AckRedeemController is the ONE unguarded route in this module (feature 055):
   // the acknowledgement link in a paging DM, whose signed ticket is its own
   // credential. It is listed separately from the session-guarded controllers so
