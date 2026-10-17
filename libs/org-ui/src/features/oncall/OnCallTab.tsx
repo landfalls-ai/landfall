@@ -7,6 +7,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@landfall/warroom-ui';
 import {
   archivePolicy,
+  createRoutingRule,
+  deleteRoutingRule,
+  getAutoPageApproval,
+  grantAutoPageApproval,
+  listRoutingRules,
+  reorderRoutingRules,
+  revokeAutoPageApproval,
+  testRouting,
+  updateRoutingRule,
   archiveSchedule,
   createOverride,
   createPolicy,
@@ -25,6 +34,9 @@ import {
   updateSchedule,
   type LayerInput,
   type PolicyInput,
+  type RoutingRuleInput,
+  type RoutingTestAlert,
+  type RoutingTestResult,
 } from '../../api/nativeOnCall';
 import { listMembers } from '../../api';
 import { useCurrentUser } from '../../hooks/useCurrentUser';
@@ -32,7 +44,9 @@ import { useMyRole } from '../../hooks/useMyRole';
 import { useContactStatus } from '../contact/useContactStatus';
 import { ApiErrorNotice, SkeletonLines, humanizeApiError } from '../org/apiErrors';
 import { LayersEditor } from './LayersEditor';
-import { cleanLayer, blankPolicy, sourceSentence } from './model';
+import { cleanLayer, blankPolicy, moveItem, sourceSentence } from './model';
+import { blankRule, cleanRule, ruleToInput } from './routingModel';
+import { RoutingRulesPanel, type RuleEditingId } from './RoutingRulesPanel';
 import { PoliciesPanel } from './PoliciesPanel';
 import { ScheduleList } from './ScheduleList';
 import { OverridesPanel } from './ShiftsAndOverrides';
@@ -54,6 +68,9 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
   const sourceQ = useQuery({ queryKey: key(slug, 'source'), queryFn: () => getOnCallSource(slug) });
   const policiesQ = useQuery({ queryKey: key(slug, 'policies'), queryFn: () => listPolicies(slug), enabled: role.isAdmin });
   const approvalQ = useQuery({ queryKey: key(slug, 'approval'), queryFn: () => getEscalationApproval(slug), enabled: role.isAdmin });
+
+  const rulesQ = useQuery({ queryKey: key(slug, 'routing-rules'), queryFn: () => listRoutingRules(slug) });
+  const autoApprovalQ = useQuery({ queryKey: key(slug, 'autopage-approval'), queryFn: () => getAutoPageApproval(slug), enabled: role.isAdmin });
 
   // Admin only: reasons (no values) that flag people without contact details.
   const contactStatus = useContactStatus(slug, role.isAdmin);
@@ -146,6 +163,46 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
   const sourceM = useMutation({ mutationFn: (v: Parameters<typeof setOnCallSource>[1]) => setOnCallSource(slug, v), onSuccess: refresh });
   const grantM = useMutation({ mutationFn: () => grantEscalationApproval(slug), onSuccess: refresh });
   const revokeM = useMutation({ mutationFn: () => revokeEscalationApproval(slug), onSuccess: refresh });
+
+  // ---- routing rules and automatic paging ---------------------------------
+  const [ruleEditingId, setRuleEditingId] = useState<RuleEditingId | null>(null);
+  const [ruleDraft, setRuleDraft] = useState<RoutingRuleInput | null>(null);
+  const [testResult, setTestResult] = useState<RoutingTestResult | null>(null);
+  const startRuleEdit = (id: RuleEditingId): void => {
+    setRuleEditingId(id);
+    if (id === 'new') setRuleDraft(blankRule());
+    else if (id === 'new-catchall') setRuleDraft(blankRule(true));
+    else {
+      const r = (rulesQ.data ?? []).find((x) => x.id === id);
+      setRuleDraft(r ? ruleToInput(r) : blankRule());
+    }
+  };
+  const saveRuleM = useMutation({
+    mutationFn: () => {
+      const input = cleanRule(ruleDraft as RoutingRuleInput);
+      return ruleEditingId === 'new' || ruleEditingId === 'new-catchall'
+        ? createRoutingRule(slug, input)
+        : updateRoutingRule(slug, ruleEditingId as string, input);
+    },
+    onSuccess: async () => {
+      setRuleEditingId(null);
+      setRuleDraft(null);
+      setTestResult(null);
+      await refresh();
+    },
+  });
+  const deleteRuleM = useMutation({ mutationFn: (id: string) => deleteRoutingRule(slug, id), onSuccess: refresh });
+  const toggleRuleM = useMutation({ mutationFn: (v: { id: string; enabled: boolean }) => updateRoutingRule(slug, v.id, { enabled: v.enabled }), onSuccess: refresh });
+  const moveRuleM = useMutation({
+    mutationFn: (v: { id: string; dir: -1 | 1 }) => {
+      const ids = (rulesQ.data ?? []).filter((r) => !r.isCatchAll).sort((a, b) => a.position - b.position).map((r) => r.id);
+      return reorderRoutingRules(slug, moveItem(ids, ids.indexOf(v.id), v.dir));
+    },
+    onSuccess: refresh,
+  });
+  const testRulesM = useMutation({ mutationFn: (alert: RoutingTestAlert) => testRouting(slug, alert), onSuccess: (r) => setTestResult(r) });
+  const grantAutoM = useMutation({ mutationFn: () => grantAutoPageApproval(slug), onSuccess: refresh });
+  const revokeAutoM = useMutation({ mutationFn: () => revokeAutoPageApproval(slug), onSuccess: refresh });
 
   if (schedulesQ.isLoading || !role.ready) return <SkeletonLines count={3} />;
   if (schedulesQ.isError) return <ApiErrorNotice error={schedulesQ.error} fallback="Could not load the on-call schedules." what="the on-call schedules" />;
@@ -285,6 +342,32 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
             saving={savePolicyM.isPending}
             notice={err(savePolicyM, 'Could not save the policy.') ?? err(archivePolicyM, 'Could not archive the policy. It may be the default.')}
           />
+          <RoutingRulesPanel
+            rules={rulesQ.data ?? []}
+            policies={policiesQ.data ?? []}
+            isAdmin
+            pagerDutySource={sourceQ.data?.derivedProvider?.toLowerCase().includes('pagerduty') ?? false}
+            zones={zones}
+            defaultZone={viewerZone()}
+            editing={ruleDraft}
+            editingId={ruleEditingId}
+            onEdit={startRuleEdit}
+            onChangeDraft={setRuleDraft}
+            onSave={() => saveRuleM.mutate()}
+            onCancel={() => {
+              setRuleEditingId(null);
+              setRuleDraft(null);
+            }}
+            onDelete={(id) => deleteRuleM.mutate(id)}
+            onToggle={(id, enabled) => toggleRuleM.mutate({ id, enabled })}
+            onMove={(id, dir) => moveRuleM.mutate({ id, dir })}
+            saving={saveRuleM.isPending}
+            notice={err(saveRuleM, 'Could not save the rule.') ?? err(deleteRuleM, 'Could not delete the rule.') ?? err(toggleRuleM, 'Could not change the rule.') ?? err(moveRuleM, 'Could not reorder the rules.')}
+            testResult={testResult}
+            onTest={(alert) => testRulesM.mutate(alert)}
+            testing={testRulesM.isPending}
+            testNotice={err(testRulesM, 'Could not test the rules.')}
+          />
           {sourceQ.data && (
             <SourcePanel
               key={`${sourceQ.data.source}:${sourceQ.data.defaultPolicyId ?? ''}`}
@@ -294,11 +377,34 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
               onSave={(v) => sourceM.mutate(v)}
               onGrant={() => grantM.mutate()}
               onRevoke={() => revokeM.mutate()}
-              busy={sourceM.isPending || grantM.isPending || revokeM.isPending}
-              notice={err(sourceM, 'Could not change the source.') ?? err(grantM, 'Could not approve.') ?? err(revokeM, 'Could not revoke.')}
+              autoPageApproval={autoApprovalQ.data}
+              onGrantAutoPage={() => grantAutoM.mutate()}
+              onRevokeAutoPage={() => revokeAutoM.mutate()}
+              busy={sourceM.isPending || grantM.isPending || revokeM.isPending || grantAutoM.isPending || revokeAutoM.isPending}
+              notice={err(sourceM, 'Could not change the source.') ?? err(grantM, 'Could not approve.') ?? err(revokeM, 'Could not revoke.') ?? err(grantAutoM, 'Could not approve auto-paging.') ?? err(revokeAutoM, 'Could not revoke auto-paging.')}
             />
           )}
         </>
+      )}
+      {!role.isAdmin && (rulesQ.data?.length ?? 0) > 0 && (
+        <RoutingRulesPanel
+          rules={rulesQ.data ?? []}
+          policies={[]}
+          isAdmin={false}
+          pagerDutySource={false}
+          zones={zones}
+          defaultZone={viewerZone()}
+          editing={null}
+          editingId={null}
+          onEdit={() => undefined}
+          onChangeDraft={() => undefined}
+          onSave={() => undefined}
+          onCancel={() => undefined}
+          onDelete={() => undefined}
+          onToggle={() => undefined}
+          onMove={() => undefined}
+          onTest={() => undefined}
+        />
       )}
     </div>
   );

@@ -53,16 +53,16 @@
 
 ## Frontend
 
-- [ ] T013 org-ui api (`nativeOnCall.ts`) plus Edge proxy allow-list rows.
-- [ ] T014 `RoutingRulesPanel` in OnCallTab:
+- [x] T013 org-ui api (`nativeOnCall.ts`) plus Edge proxy allow-list rows.
+- [x] T014 `RoutingRulesPanel` in OnCallTab:
   - a list with order (up/down), enable, edit and delete;
   - an editor for conditions, policy, urgency and support hours (reuse zones.ts);
   - a catch-all;
   - a "Test rules" dry run (paste a sample alert or pick fields).
   - Member read-only view. RTL tests.
-- [ ] T015 An auto-page approval card next to the escalation approval card: status, grant, revoke, "needs re-approval", and copy that names the effect (pages people automatically, step by step).
-- [ ] T016 Room lines for `oncall.routing.decided` (each outcome), added to the ChatStream allowlist.
-- [ ] T017 Docs: a routing and auto-paging section on the native on-call page (rules, testing, urgency, hours, approval, off switch, what is never paged).
+- [x] T015 An auto-page approval card next to the escalation approval card: status, grant, revoke, "needs re-approval", and copy that names the effect (pages people automatically, step by step).
+- [x] T016 Room lines for `oncall.routing.decided` (each outcome), added to the ChatStream allowlist.
+- [x] T017 Docs: a routing and auto-paging section on the native on-call page (rules, testing, urgency, hours, approval, off switch, what is never paged).
 
 ## Ship
 

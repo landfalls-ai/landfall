@@ -202,6 +202,77 @@ export function NativeOnCallDoc(): React.ReactElement {
           any time.
         </p>
 
+        <h2 id="routing">Routing rules and automatic paging</h2>
+        <p>
+          Routing rules decide which escalation policy an alert pages, so the right team is paged
+          the moment the incident opens. Rules live in the On-call tab, in{' '}
+          <strong>Routing rules</strong>, between the escalation policies and the source panel.
+        </p>
+        <h3 id="routing-rules">Rules, order and the catch-all</h3>
+        <p>
+          A rule matches an alert by source, severity (sev 1 to sev 4), category (security,
+          infrastructure or application), resource, alert state and tags. An alert must match every
+          condition you set. Rules are tried from the top and the first match wins, so move the
+          most specific rules up with the Up and Down buttons. The optional{' '}
+          <strong>catch-all</strong> has no conditions and is always last, so nothing falls
+          through. A rule can be switched off without deleting it.
+        </p>
+        <h3 id="routing-urgency">Urgency</h3>
+        <p>
+          <strong>High</strong> pages the policy now. <strong>Low</strong> records the decision and
+          pages no one. <strong>Follow the alert severity</strong> pages when the alert is sev 1 or
+          sev 2, or its state is alarm or critical, and stays quiet otherwise.
+        </p>
+        <h3 id="routing-hours">Support hours</h3>
+        <p>
+          A rule can have support hours: days and times in a time zone you choose. Outside them you
+          pick <strong>hold</strong>, where the page waits until the hours open and goes out then
+          if the incident is still open, or <strong>skip</strong>, where the rule is passed over and the next rule is tried. The room
+          says which happened and until when.
+        </p>
+        <h3 id="routing-test">Testing the rules</h3>
+        <p>
+          <strong>Test rules</strong> takes a sample alert (source, severity, category, resource,
+          state and a tag) and tells you in words which rule it reaches, for example{' '}
+          &quot;Matches &apos;Checkout critical&apos;: pages Platform now&quot;, or that it would
+          be held until Monday 08:00, or that no rule matches. A test pages no one and changes
+          nothing.
+        </p>
+        <h3 id="routing-approval">The approval</h3>
+        <p>
+          Rules never page anyone until an admin approves them. In the source panel, under{' '}
+          <strong>Automatic paging by routing rules</strong>, choose <strong>Approve auto-paging</strong>.
+          Approving lets Landfall page the people in the routed policy automatically, step by step,
+          without anyone clicking. That one approval also covers the later steps of the routed
+          policy, so a page that nobody answers moves on to the next step by itself. Messages go
+          out only when real messaging is on for your organization; otherwise the room shows the
+          page as simulated.
+        </p>
+        <div className="callout warn">
+          <span className="callout-label">Rules changed, approve again</span>
+          <p>
+            Editing a rule, its order, its hours, or a policy a rule routes to ends the approval
+            until an admin approves the new rules. The room shows &quot;Not paged automatically:
+            auto-paging is not approved&quot; in the meantime.
+          </p>
+        </div>
+        <h3 id="routing-off">The off switch</h3>
+        <p>
+          <strong>Revoke auto-paging</strong> turns it off at once, for every rule, without deleting
+          any. Switching a single rule off stops just that rule.
+        </p>
+        <h3 id="routing-never">What is never paged automatically</h3>
+        <ul>
+          <li>Practice and demo incidents, and Landfall&apos;s own self-monitoring alerts.</li>
+          <li>Incidents someone declares by hand, and incidents opened from an investigation.</li>
+          <li>Alerts that came from PagerDuty or Opsgenie, which already page their own people.</li>
+        </ul>
+        <p>
+          If your on-call source is PagerDuty, a rule can name a PagerDuty escalation policy by its
+          id. Landfall uses it only to know whose people to page, and pages them by Slack or email.
+          It never writes anything to PagerDuty.
+        </p>
+
         <h2 id="agents">What agents can read</h2>
         <p>
           Not through the signal catalog. Native on-call is Landfall&apos;s own data, not an
@@ -219,7 +290,6 @@ export function NativeOnCallDoc(): React.ReactElement {
 
         <h2 id="not-yet">What is not in this first version</h2>
         <ul>
-          <li>Opening an incident and paging someone automatically from an alert.</li>
           <li>Text message, phone call and push notifications. Pages use the channels Landfall already has.</li>
           <li>Teams of schedules, and round-robin or follow-the-sun rotations.</li>
           <li>Exporting a schedule to a calendar.</li>

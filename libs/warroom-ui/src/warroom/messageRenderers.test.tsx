@@ -1300,3 +1300,31 @@ describe('renderMessage: follow-up lines (jira-follow-ups)', () => {
     expect(html).not.toContain('<img');
   });
 });
+
+describe('renderMessage — oncall.routing.decided (routing and auto-paging)', () => {
+  const r = (payload: Record<string, unknown>): string => render({ type: 'oncall.routing.decided', payload });
+
+  it('paged names the rule, policy and urgency', () => {
+    const html = r({ outcome: 'paged', ruleName: 'Checkout critical', policyName: 'Platform', urgency: 'high' });
+    expect(html).toContain("Paged automatically by rule &#x27;Checkout critical&#x27; (Platform, high urgency)");
+  });
+  it('paged without a policy name shows no raw id', () => {
+    const html = r({ outcome: 'paged', ruleName: 'A', policyRef: 'pol-123', urgency: 'low' });
+    expect(html).not.toContain('pol-123');
+    expect(html).toContain('low urgency');
+  });
+  it('held says until when', () => {
+    expect(r({ outcome: 'held', ruleName: 'Night', releaseAt: '2026-10-19T08:00:00Z' })).toContain('Held until');
+  });
+  it('each remaining outcome has its own sentence', () => {
+    expect(r({ outcome: 'low-urgency', ruleName: 'Noise' })).toContain('no one paged');
+    expect(r({ outcome: 'not-approved' })).toContain('auto-paging is not approved');
+    expect(r({ outcome: 'rate-limited' })).toContain('Rate limit reached');
+    expect(r({ outcome: 'no-match' })).toContain('No routing rule matched');
+    expect(r({ outcome: 'excluded', reason: 'practice room' })).toContain('Not routed: practice room');
+    expect(r({ outcome: 'failed', reason: 'could not read the rules' })).toContain('Not routed: could not read the rules');
+  });
+  it('an unknown outcome renders nothing', () => {
+    expect(r({ outcome: 'weird' })).toBe('');
+  });
+});

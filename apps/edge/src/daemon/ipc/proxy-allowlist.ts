@@ -324,6 +324,17 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('GET', `/o/${SLUG}/oncall/escalation-approval`, '401', 'nativeOnCall.ts'),
   row('POST', `/o/${SLUG}/oncall/escalation-approval`, '401', 'nativeOnCall.ts'),
   row('DELETE', `/o/${SLUG}/oncall/escalation-approval`, '401', 'nativeOnCall.ts'),
+  // specs/20261017-oncall-routing-autopage: routing rules, the dry run and the
+  // auto-page approval. Organization session only; admin writes, member reads.
+  row('GET', `/o/${SLUG}/oncall/native/routing/rules`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/native/routing/rules`, '401', 'nativeOnCall.ts'),
+  row('PATCH', `/o/${SLUG}/oncall/native/routing/rules/${ID}`, '401', 'nativeOnCall.ts'),
+  row('DELETE', `/o/${SLUG}/oncall/native/routing/rules/${ID}`, '401', 'nativeOnCall.ts'),
+  row('PUT', `/o/${SLUG}/oncall/native/routing/rules/order`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/native/routing/test`, '401', 'nativeOnCall.ts'),
+  row('GET', `/o/${SLUG}/oncall/native/routing/approval`, '401', 'nativeOnCall.ts'),
+  row('POST', `/o/${SLUG}/oncall/native/routing/approval`, '401', 'nativeOnCall.ts'),
+  row('DELETE', `/o/${SLUG}/oncall/native/routing/approval`, '401', 'nativeOnCall.ts'),
   // Feature 20261002-second-brain-vault (contracts/vault.md section 3): the
   // second brain as a vault. Three reads and no write. The page's path travels
   // as a query parameter (it holds slashes), so the row is the fixed route.
