@@ -124,6 +124,8 @@ async function stubApi(page: Page): Promise<void> {
       return json({ widgetId: id, type, title: id, executor: { kind: 'inprocess' }, seqs: {}, query: { source: 'cloudwatch', operation: 'lookupEvents', resource: id } });
     }
     if (p.endsWith('/metrics')) return json({ totalIncidents: 2, openIncidents: 1, resolvedIncidents: 1, mttaMs: 1000, mttrMs: 2000, bySeverity: {}, byStatus: {} });
+    // The Overview home reads its stats and panels from one request.
+    if (p.endsWith('/overview')) return json({ metrics: { totalIncidents: 2, openIncidents: 1, resolvedIncidents: 1, mttaMs: 1000, mttrMs: 2000, bySeverity: {}, byStatus: {} }, incidents: [], improvements: [], memory: [], unavailable: [] });
     if (p.endsWith('/incidents')) return json({ items: [], nextCursor: null });
     if (p.endsWith('/integrations')) return json({ providers: [] });
     if (p.endsWith('/slo')) return json([]);

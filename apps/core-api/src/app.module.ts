@@ -46,6 +46,7 @@ import { AwsResourceAccessModule } from './integrations/aws-resource-access.modu
 // install state over the same provider registry IntegrationsModule holds.
 import { MarketplaceModule } from './marketplace/marketplace.module';
 import { MetricsModule } from './metrics/metrics.module';
+import { OverviewModule } from './overview/overview.module';
 import { VoiceModule } from './voice/voice.module';
 import { ArchitectureModule } from './architecture/architecture.module';
 import { CommsModule } from './comms/comms.module';
@@ -196,6 +197,8 @@ import { ClusterAgentsModule } from './cluster-agents/cluster-agents.module';
     AwsResourceAccessModule,
     MarketplaceModule,
     MetricsModule,
+    // The org home page's single read (specs/20261017-request-load-and-caching, phase 5).
+    OverviewModule,
     VoiceModule,
     // 20260825-architecture-auto-mapping: dual-imported here AND in worker-app.module.ts
     // (VoiceModule/OrgMemoryModule's own precedent) — the controller/read/trigger surface

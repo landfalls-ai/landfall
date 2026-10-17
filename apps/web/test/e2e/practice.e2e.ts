@@ -202,6 +202,8 @@ async function stubApi(page: Page, opts: { enabled?: boolean; initial?: Stub['st
 
     // ---- the org dashboard ----
     if (p.endsWith('/metrics')) return json({ openIncidents: 0, resolvedIncidents: 0, totalIncidents: 0, bySeverity: {}, byStatus: {} });
+    // The Overview home reads its stats and panels from one request.
+    if (p.endsWith('/overview')) return json({ metrics: { openIncidents: 0, resolvedIncidents: 0, totalIncidents: 0, bySeverity: {}, byStatus: {} }, incidents: [], improvements: [], memory: [], unavailable: [] });
     if (p.endsWith('/self-monitoring/coverage')) return json({ ingestEnabled: false, reconcileEnabled: false, topicArnConfigured: false, lastSweepAt: null, sweepStale: false, lastGapDetectedAt: null, gapsLast24h: 0, allowlistedAlarms: [] });
     if (p.endsWith('/maintenance-windows/active')) return json({ windows: [] });
     if (p.endsWith('/incidents')) {

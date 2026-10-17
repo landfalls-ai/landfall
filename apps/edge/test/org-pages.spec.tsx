@@ -39,15 +39,23 @@ function seeded(role: string, incidents = 0): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(['me'], { displayName: 'Ada', email: 'ada@example.test', sessionOrganization: { slug: SLUG, name: 'Acme' } });
   client.setQueryData(['my-organizations'], [{ slug: SLUG, name: 'Acme', role }]);
-  client.setQueryData(['org-metrics', SLUG], {
-    mttrMs: 1000,
-    mttaMs: 500,
-    openIncidents: 1,
-    resolvedIncidents: 3,
-    totalIncidents: 4,
-    excludedIncidentCount: 0,
-    bySeverity: { sev2: 1 },
-    byStatus: { open: 1 },
+  // The Overview home draws its stats and panels from one read (phase 5 of
+  // specs/20261017-request-load-and-caching).
+  client.setQueryData(['org-overview', SLUG], {
+    metrics: {
+      mttrMs: 1000,
+      mttaMs: 500,
+      openIncidents: 1,
+      resolvedIncidents: 3,
+      totalIncidents: 4,
+      excludedIncidentCount: 0,
+      bySeverity: { sev2: 1 },
+      byStatus: { open: 1 },
+    },
+    incidents: [],
+    improvements: [],
+    memory: [],
+    unavailable: [],
   });
   client.setQueryData(['org-incidents', SLUG], {
     pages: [

@@ -243,6 +243,7 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('GET', `/o/${SLUG}/marketplace`, '401', 'marketplace.ts'),
   row('POST', `/o/${SLUG}/marketplace/${ID}/(?:install|uninstall)`, '401', 'marketplace.ts'),
   row('GET', `/o/${SLUG}/metrics`, '401', 'metrics.ts'),
+  row('GET', `/o/${SLUG}/overview`, '401', 'overview.ts'),
   row('GET', `/o/${SLUG}/memory`, '401', 'org-memory.ts'),
   row('POST', `/o/${SLUG}/memory`, '401', 'org-memory.ts'),
   row('GET', `/o/${SLUG}/memory/entries`, '401', 'org-memory.ts'),

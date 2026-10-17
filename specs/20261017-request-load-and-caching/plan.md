@@ -163,6 +163,19 @@ Each phase ships on its own and is reversible. Phases 1-2 are client-only.
 
 ### Phase 5: remove the remaining waterfalls
 
+> **Implemented.** `GET /o/:slug/overview` (`apps/core-api/src/overview/`) composes the four reads
+> the Overview made on its own (org metrics, the latest 50 incidents, open improvements, the
+> second-brain entries trimmed to the fields the panel reads, summaries cut to 240 characters).
+> They run together and **settle independently**: a source that fails comes back `null` and named
+> in `unavailable`, so one broken source blanks one panel, not the page. The web app draws the
+> stats and all four panels from this one query (`useOrgOverview`, key `['org-overview', slug]`,
+> 15 s fresh), and only on the Overview tab (the metrics read used to run on every tab). Marking an
+> improvement done or editing the second brain invalidates the key. The Edge app's proxy
+> allow-list has a row for the route. Overview first load: 13 calls before this plan, now
+> `/me`, `/me/organizations`, `/demo`, `/overview`, `/slo` (5), down from 13; with a warm cache a
+> reload inside the freshness windows makes fewer. The endpoint is deliberately not browser-cached
+> (`Cache-Control`), because it carries the live open-incidents list.
+
 - The Overview home now reads incidents (`limit=50`), improvements and memory entries on top of
   metrics and SLOs. Give it one summary read, `GET /o/:slug/overview`, returning the counts, the
   open and recently settled incidents, the top improvements and the strongest lessons. One request
