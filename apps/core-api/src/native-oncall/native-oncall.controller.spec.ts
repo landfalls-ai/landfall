@@ -20,7 +20,7 @@ describe('NativeOnCallController authorization metadata', () => {
     });
   });
 
-  it.each(['listSchedules', 'getSchedule', 'shifts', 'listPolicies', 'getSource', 'createOverride', 'deleteOverride'] as const)(
+  it.each(['listSchedules', 'getSchedule', 'shifts', 'timeline', 'listPolicies', 'getSource', 'createOverride', 'deleteOverride'] as const)(
     '%s narrows to member',
     (method) => {
       expect(relationOf(method)).toBe('member');

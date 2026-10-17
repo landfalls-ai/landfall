@@ -80,6 +80,25 @@ export interface ShiftsView {
   segments: ShiftSegment[];
 }
 
+export interface TimelineSeg {
+  start: string;
+  end: string;
+  userId: string | null;
+  displayName: string | null;
+  source: 'layer' | 'override' | 'gap';
+}
+
+export interface TimelineView {
+  timeZone: string;
+  from: string;
+  to: string;
+  /** What actually rings: merged, gaps included. */
+  final: TimelineSeg[];
+  /** Each layer's own rotation, highest precedence first. */
+  layers: Array<{ id: string; name: string; segments: TimelineSeg[] }>;
+  overrides: TimelineSeg[];
+}
+
 export interface PolicyTarget {
   kind: 'schedule' | 'user';
   id: string;
@@ -143,6 +162,11 @@ export async function saveLayers(slug: string, scheduleId: string, layers: Layer
 export async function getShifts(slug: string, scheduleId: string, from: string, to: string): Promise<ShiftsView> {
   const q = `from=${seg(from)}&to=${seg(to)}`;
   return fetchJson(`${base(slug)}/schedules/${seg(scheduleId)}/shifts?${q}`);
+}
+/** The schedule as a calendar: final answer, each layer, overrides. At most 31 days. */
+export async function getTimeline(slug: string, scheduleId: string, from: string, to: string): Promise<TimelineView> {
+  const q = `from=${seg(from)}&to=${seg(to)}`;
+  return fetchJson(`${base(slug)}/schedules/${seg(scheduleId)}/timeline?${q}`);
 }
 export async function createOverride(
   slug: string,

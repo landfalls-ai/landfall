@@ -302,6 +302,7 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `/o/${SLUG}/oncall/native/schedules/${ID}/archive`, '401', 'nativeOnCall.ts'),
   row('PUT', `/o/${SLUG}/oncall/native/schedules/${ID}/layers`, '401', 'nativeOnCall.ts'),
   row('GET', `/o/${SLUG}/oncall/native/schedules/${ID}/shifts`, '401', 'nativeOnCall.ts'),
+  row('GET', `/o/${SLUG}/oncall/native/schedules/${ID}/timeline`, '401', 'nativeOnCall.ts'),
   row('POST', `/o/${SLUG}/oncall/native/schedules/${ID}/overrides`, '401', 'nativeOnCall.ts'),
   row('DELETE', `/o/${SLUG}/oncall/native/schedules/${ID}/overrides/${ID}`, '401', 'nativeOnCall.ts'),
   row('GET', `/o/${SLUG}/oncall/native/policies`, '401', 'nativeOnCall.ts'),

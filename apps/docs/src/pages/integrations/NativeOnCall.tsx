@@ -16,7 +16,7 @@ export function NativeOnCallDoc(): React.ReactElement {
         <ul>
           <li>
             <strong>Schedules</strong>: a named rota in one time zone, built from layers. See who is
-            on call now, who is next, and the next 14 days, with any gap shown.
+            on call now, who is next, and a calendar of the week, with any gap shown.
           </li>
           <li>
             <strong>Escalation policies</strong>: ordered steps, each paging schedules and people,
@@ -42,7 +42,7 @@ export function NativeOnCallDoc(): React.ReactElement {
         <h2 id="open-the-tab">Open the On-call tab</h2>
         <p>
           In Landfall, open the organization page and choose the <strong>On-call</strong> tab.
-          Everyone in the organization can see the schedules and the next 14 days, and can cover
+          Everyone in the organization can see the schedules and their calendar, and can cover
           for themselves with an override. Building schedules, policies and the source switch is for
           admins, so members do not see those sections.
         </p>
@@ -51,12 +51,22 @@ export function NativeOnCallDoc(): React.ReactElement {
         <p>
           A schedule has a name and one time zone, for example Europe/London. Every shift boundary,
           handoff time and restriction on the schedule is read in that zone, so a handoff at 09:00
-          stays at 09:00 on the days the clocks change. The shifts list shows times in the
-          schedule&apos;s zone and, when your own zone is different, yours beside them.
+          stays at 09:00 on the days the clocks change. Times are shown in the schedule&apos;s
+          zone and, when your own zone is different, yours beside them in the shift details.
+        </p>
+        <p>
+          Below the schedule list is its calendar. One column is one day, and each shift is a bar
+          placed by its start and end time, so a 09:00 to 17:00 shift fills a third of a day. The
+          top row, <strong>Final schedule</strong>, is who is actually on call, with overrides applied.
+          Under it is one row per layer, then a row for overrides. Each person keeps one colour in
+          every row, past shifts are faded, and a red line marks now. Use Prev, Today and Next to
+          move, and the toggle to show one week or two. Click a shift to see who it is and when it
+          starts and ends; the Override button there fills in the override form for that window,
+          and you can switch to a plain list view if you prefer text.
         </p>
         <p>
           The schedules list shows, for each one, who is on call now and until when, and who is
-          next. When nobody is on call, the list says so, and the shifts list marks the gap.
+          next. When nobody is on call, the list says so, and the calendar marks the gap.
         </p>
 
         <h2 id="layers">Layers and precedence</h2>

@@ -15,7 +15,6 @@ import {
   getEscalationApproval,
   getOnCallSource,
   getSchedule,
-  getShifts,
   grantEscalationApproval,
   listPolicies,
   listSchedules,
@@ -35,12 +34,12 @@ import { LayersEditor } from './LayersEditor';
 import { cleanLayer, blankPolicy, sourceSentence } from './model';
 import { PoliciesPanel } from './PoliciesPanel';
 import { ScheduleList } from './ScheduleList';
-import { OverridesPanel, ShiftsList } from './ShiftsAndOverrides';
+import { OverridesPanel } from './ShiftsAndOverrides';
+import { ScheduleTimelineSection, type OverridePrefill } from './ScheduleTimeline';
 import { SourcePanel } from './SourcePanel';
 import { supportedZones, viewerZone } from './zones';
 import './oncall.css';
 
-const DAY_MS = 86400000;
 const key = (slug: string, ...rest: string[]): string[] => ['oncall-native', slug, ...rest];
 
 export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
@@ -72,14 +71,8 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
     queryFn: () => getSchedule(slug, activeId as string),
     enabled: Boolean(activeId),
   });
-  const shiftsQ = useQuery({
-    queryKey: key(slug, 'shifts', activeId ?? ''),
-    queryFn: () => {
-      const now = Date.now();
-      return getShifts(slug, activeId as string, new Date(now).toISOString(), new Date(now + 14 * DAY_MS).toISOString());
-    },
-    enabled: Boolean(activeId),
-  });
+  // A window picked on the timeline; a fresh object each time so the form refills.
+  const [prefill, setPrefill] = useState<(OverridePrefill & { n: number }) | null>(null);
 
   const refresh = (): Promise<void> => qc.invalidateQueries({ queryKey: ['oncall-native', slug] });
 
@@ -192,6 +185,18 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
 
       {summary && detailQ.data && (
         <>
+          <ScheduleTimelineSection
+            slug={slug}
+            scheduleId={summary.id}
+            scheduleZone={detailQ.data.timeZone}
+            viewerZone={viewerZone()}
+            canOverride={role.isAdmin || Boolean(selfUserId)}
+            onOverride={(p) => {
+              setPrefill({ ...p, n: Date.now() });
+              setTimeout(() => document.querySelector('[data-testid="oc-overrides"]')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50);
+            }}
+          />
+
           {role.isAdmin && (
             <section className="oc-section" aria-label="Schedule settings">
               <h3 className="oc-h3">{detailQ.data.name}</h3>
@@ -224,15 +229,8 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
             </section>
           )}
 
-          {shiftsQ.data ? (
-            <ShiftsList segments={shiftsQ.data.segments} scheduleZone={shiftsQ.data.timeZone} viewerZone={viewerZone()} />
-          ) : shiftsQ.isError ? (
-            <ApiErrorNotice error={shiftsQ.error} fallback="Could not load the shifts." what="the shifts" />
-          ) : (
-            <SkeletonLines count={3} />
-          )}
-
           <OverridesPanel
+            key={prefill?.n ?? 0}
             overrides={detailQ.data.overrides}
             scheduleZone={detailQ.data.timeZone}
             members={members}
@@ -240,6 +238,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
             selfUserId={selfUserId}
             onAdd={(input) => addOverrideM.mutate(input)}
             onRemove={(id) => removeOverrideM.mutate(id)}
+            prefill={prefill}
             busy={addOverrideM.isPending || removeOverrideM.isPending}
             notice={err(addOverrideM, 'Could not add the override.') ?? err(removeOverrideM, 'Could not remove the override.')}
           />

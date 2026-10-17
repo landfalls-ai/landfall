@@ -18,6 +18,7 @@ import {
   NativeScheduleCreateSchema,
   NativeSchedulePatchSchema,
   NativeShiftsQuerySchema,
+  NativeTimelineQuerySchema,
   type NativeLayersPut,
   type NativeOnCallSourcePut,
   type NativeOverrideCreate,
@@ -26,6 +27,7 @@ import {
   type NativeScheduleCreate,
   type NativeSchedulePatch,
   type NativeShiftsQuery,
+  type NativeTimelineQuery,
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
@@ -37,6 +39,7 @@ import {
   type ScheduleDetailView,
   type ScheduleSummaryView,
   type ShiftsView,
+  type TimelineView,
   type SourceView,
 } from './native-oncall.service';
 
@@ -117,6 +120,16 @@ export class NativeOnCallController {
     @Query(new ZodValidationPipe(NativeShiftsQuerySchema)) query: NativeShiftsQuery,
   ): Promise<ShiftsView> {
     return this.oncall.shifts(await this.oncall.requireTenantId(slug), id, query.from, query.to);
+  }
+
+  @Get('schedules/:id/timeline')
+  @RequirePermission('member', MEMBER)
+  async timeline(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Query(new ZodValidationPipe(NativeTimelineQuerySchema)) query: NativeTimelineQuery,
+  ): Promise<TimelineView> {
+    return this.oncall.timeline(await this.oncall.requireTenantId(slug), id, query.from, query.to);
   }
 
   // ---- overrides: members for themselves, admins for anyone ----

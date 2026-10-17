@@ -11,6 +11,7 @@ Prefix `/o/:slug/oncall/native`. Guards: `SessionAuthGuard` and `PoliciesGuard`.
 | POST | `/schedules/:id/archive` | | 204, or 409 `{reason: 'in-use', policyIds}` |
 | PUT | `/schedules/:id/layers` | `{layers: LayerInput[]}` (the whole ordered set; precedence comes from order, first = highest) | schedule |
 | GET | `/schedules/:id/shifts?from&to` | | `{timeZone, segments: [{start, end, userId, displayName, source}]}` (at most 90 days) |
+| GET | `/schedules/:id/timeline?from&to` | | member-readable; at most 31 days, default the current week (Monday start) in the schedule zone. `{timeZone, from, to, final: Seg[], layers: [{id, name, segments: Seg[]}], overrides: Seg[]}` with `Seg = {start, end, userId, displayName, source}`; `final` is merged with gaps, each layer is its own rotation (unmerged, no overrides, no gaps), `overrides` are the rows touching the window |
 | POST | `/schedules/:id/overrides` | `{userId, startsAt, endsAt}` | override (201) |
 | DELETE | `/schedules/:id/overrides/:overrideId` | | 204 |
 | GET | `/policies` | | `{items: Policy[]}` |

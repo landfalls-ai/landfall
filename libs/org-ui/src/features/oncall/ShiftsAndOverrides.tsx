@@ -15,16 +15,18 @@ export function ShiftsList({
   segments,
   scheduleZone,
   viewerZone,
+  title = 'Next 14 days',
 }: {
   segments: readonly ShiftSegment[];
   scheduleZone: string;
   viewerZone: string;
+  title?: string;
 }): React.ReactElement {
   const both = viewerZone !== scheduleZone;
   const gaps = segments.filter((s) => s.source === 'gap').length;
   return (
-    <section className="oc-section" aria-label="Next 14 days" data-testid="oc-shifts">
-      <h3 className="oc-h3">Next 14 days</h3>
+    <section className="oc-section" aria-label={title} data-testid="oc-shifts">
+      <h3 className="oc-h3">{title}</h3>
       <p className="oc-intro">
         Times are in {scheduleZone}
         {both ? `, with your time (${viewerZone}) beside them` : ''}.
@@ -71,13 +73,15 @@ export interface OverridesPanelProps {
   onRemove: (overrideId: string) => void;
   busy?: boolean;
   notice?: string;
+  /** A window chosen on the timeline. It fills the form when the panel mounts, so the caller gives the panel a new `key` per pick. */
+  prefill?: { start: string; end: string } | null;
 }
 
 export function OverridesPanel(props: OverridesPanelProps): React.ReactElement {
-  const { overrides, scheduleZone, members, isAdmin, selfUserId, onAdd, onRemove, busy, notice } = props;
+  const { overrides, scheduleZone, members, isAdmin, selfUserId, onAdd, onRemove, busy, notice, prefill } = props;
   const [who, setWho] = useState(selfUserId ?? '');
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
+  const [start, setStart] = useState(prefill?.start ?? '');
+  const [end, setEnd] = useState(prefill?.end ?? '');
   const [error, setError] = useState<string | undefined>();
   const candidates = isAdmin ? members : members.filter((m) => m.userId === selfUserId);
   const person = who || (!isAdmin ? (selfUserId ?? '') : '');

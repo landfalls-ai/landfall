@@ -124,3 +124,8 @@ export type NativeOnCallSourcePut = z.infer<typeof NativeOnCallSourcePutSchema>;
 /** Both optional: the default window is now to 14 days ahead. */
 export const NativeShiftsQuerySchema = z.object({ from: instant.optional(), to: instant.optional() });
 export type NativeShiftsQuery = z.infer<typeof NativeShiftsQuerySchema>;
+
+/** The timeline: both optional (default is the current week in the schedule's
+ * zone); the service refuses a window over 31 days. */
+export const NativeTimelineQuerySchema = z.object({ from: instant.optional(), to: instant.optional() });
+export type NativeTimelineQuery = z.infer<typeof NativeTimelineQuerySchema>;
