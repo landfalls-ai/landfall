@@ -27,11 +27,12 @@ Legend: `[x]` done, `[ ]` not done. One PR per slice.
 
 ## Slice 4: catalog checks (Story 4)
 
-- [ ] T030 RTO-shorter-than-dependency and tier-band warnings for administrators
+- [x] T030 Catalog findings per process (`libs/architecture-map/src/catalog-checks.ts`): no links, unconfirmed links, no owner, no recovery target, recovery target past its tier band (ServiceNow BCM's example bands, upper bound only); a health line and per-row notes for administrators
+- [ ] T031 RTO shorter than a dependency's own RTO: deferred, because technical elements carry no recovery target today (would need one on the map; recorded follow-up)
 
 ## Slice 5: business status view (Story 5)
 
-- [ ] T040 Read-only cross-incident aggregate route and page
+- [x] T040 `GET .../architecture-map/business-status` (member read, the 25 newest open incidents, same projection as the room) and the "Right now" card at the top of the Business tab, worst first, linking to each room by its human id
 
 ## Slice 6: subscriptions (Story 6)
 

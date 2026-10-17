@@ -382,6 +382,50 @@ describe('Business-process impact (flag on)', () => {
     expect((theirs.body.processes as Array<{ title: string }>).some((c) => c.title === 'Warehouse picking')).toBe(false);
   });
 
+  it('v2 slice 4: every process carries its catalog findings, computed from its own profile and links', async () => {
+    const list = await request(server).get(`${map()}/processes`).set(bearer(memberToken)).expect(200);
+    const byTitle = new Map((list.body as Array<{ title: string; findings: string[] }>).map((p) => [p.title, p.findings]));
+    expect(byTitle.get('Payroll run')).toEqual(expect.arrayContaining(['no-links', 'no-owner', 'no-recovery-target']));
+    expect(byTitle.get('Checkout')).not.toContain('no-links');
+    expect(byTitle.get('Checkout')).not.toContain('tier-target-mismatch'); // tier 1, 30 minutes
+
+    // A tier-1 process whose recovery target is a day is out of step with its tier.
+    const checkout = (list.body as Array<{ id: string; title: string }>).find((p) => p.title === 'Checkout')!;
+    await request(server).patch(`${map()}/processes/${checkout.id}`).set(bearer(adminToken)).send({ profile: { criticalityTier: 1, rtoMinutes: 1440, owner: 'Payments' } }).expect(200);
+    const again = await request(server).get(`${map()}/processes`).set(bearer(memberToken)).expect(200);
+    expect((again.body as Array<{ title: string; findings: string[] }>).find((p) => p.title === 'Checkout')!.findings).toContain('tier-target-mismatch');
+  });
+
+  it('v2 slice 5: business status across the open incidents, worst first, with the room to open', async () => {
+    // The first incident was resolved above; open a second one that touches orders-db.
+    const inc2 = (await request(server).post(`/o/${slug}/incidents`).set(bearer(adminToken)).send({ title: 'Orders slow' }).expect(201)).body.id as string;
+    const base2 = `/o/${slug}/incidents/${inc2}`;
+    const seq2 = async (): Promise<number> => {
+      const tl = (await request(server).get(`${base2}/events`).set(bearer(adminToken)).expect(200)).body as Array<{ seq: number }>;
+      return tl.length ? Math.max(...tl.map((e) => e.seq)) + 1 : 0;
+    };
+    const raw2 = async (type: string, payload: Record<string, unknown>) =>
+      request(server).post(`${base2}/events`).set(bearer(adminToken)).send({ type, expectedSeq: await seq2(), payload }).expect(201);
+    await raw2('agent.widget.requested', { widgetId: 'w2', title: 'orders-db', widgetType: 'chart', resource: 'rds/orders-db' });
+    await raw2('agent.widget.validated', { widgetId: 'w2', type: 'chart', entity: { kind: 'rds', id: 'orders-db', label: 'orders-db' } });
+
+    type Status = { openIncidents: number; processes: Array<{ title: string; state: string; level: string | null; incidents: Array<{ incidentId: string; displayId: string; label: string }> }> };
+    const at = (await request(server).get(`${map()}/business-status`).set(bearer(memberToken)).expect(200)).body as Status;
+    expect(at.openIncidents).toBe(1); // the resolved incident is not counted
+    const checkout = at.processes.find((p) => p.title === 'Checkout')!;
+    expect(checkout).toMatchObject({ state: 'at-risk', level: null });
+    expect(checkout.incidents).toEqual([expect.objectContaining({ incidentId: inc2, label: 'at-risk' })]);
+    expect(checkout.incidents[0].displayId).toMatch(/\d+$/); // a human id, never the uuid
+    expect(checkout.incidents[0].displayId).not.toContain(inc2);
+
+    await request(server).post(`${base2}/process-impact`).set(bearer(memberToken)).send({ processId: checkoutId, level: 'partial' }).expect(204);
+    const now = (await request(server).get(`${map()}/business-status`).set(bearer(memberToken)).expect(200)).body as Status;
+    expect(now.processes[0]).toMatchObject({ title: 'Checkout', state: 'affected', level: 'partial' }); // affected sorts first
+
+    const theirs = (await request(server).get(`${map(otherSlug)}/business-status`).set(bearer(otherToken)).expect(200)).body as Status;
+    expect(theirs.processes.some((p) => p.title === 'Checkout')).toBe(false);
+  });
+
   // Runs LAST: it drops and recreates business_process_profiles from the committed migration.
   it('US4: migration 0078 applies as committed; row level security isolates tenants under landfall_app; the checks hold', async () => {
     const prisma = stack.app.get(PrismaService);

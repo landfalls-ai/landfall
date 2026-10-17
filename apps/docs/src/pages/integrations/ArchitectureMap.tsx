@@ -251,6 +251,16 @@ export function ArchitectureMapDoc(): React.ReactElement {
           changed for you.
         </p>
 
+        <h3 id="business-status">Right now, and keeping the list useful</h3>
+        <p>
+          The top of the Business tab, under <strong>Right now</strong>, lists every process that
+          an open incident shows as affected or at risk. The worst ones come first, each with links
+          to its rooms. Admins also see which processes need attention before they can be relied on
+          in an incident: no link to any system, no owner, no recovery target, links not yet
+          confirmed, or a recovery target longer than the tier usually allows (tier 1 up to 8
+          hours, tier 2 up to 72 hours, tier 3 up to two weeks, tier 4 up to a month).
+        </p>
+
         <h2 id="result">What it looks like</h2>
         <p>
           When Beacon looks up a mapped service in the organization's memory, each architecture

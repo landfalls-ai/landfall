@@ -30,7 +30,11 @@ export interface BusinessProcessView {
   links: BusinessProcessLinkView[];
   /** specs/20261017-business-impact-v2 slice 2: the SLOs that measure this process. Absent from older servers. */
   slos?: BusinessProcessSloView[];
+  /** slice 4: what would make this process less useful in an incident. Absent from older servers. */
+  findings?: CatalogFinding[];
 }
+
+export type CatalogFinding = 'no-links' | 'no-owner' | 'no-recovery-target' | 'unconfirmed-links' | 'tier-target-mismatch';
 
 export interface BusinessProcessSloView {
   sloId: string;
@@ -123,4 +127,28 @@ export async function getProcessCalibration(slug: string): Promise<CalibrationVi
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`calibration unavailable (${res.status})`);
   return (await res.json()) as CalibrationView;
+}
+
+/** specs/20261017-business-impact-v2 slice 5: every process affected or at risk across the open incidents. */
+export interface BusinessStatusEntryView {
+  processId: string;
+  title: string;
+  tier: number | null;
+  owner: string | null;
+  state: 'affected' | 'at-risk';
+  level: 'degraded' | 'partial' | 'full' | 'restored' | null;
+  established: boolean;
+  incidents: Array<{ incidentId: string; displayId: string; title: string | null; label: 'observed' | 'at-risk'; level: 'degraded' | 'partial' | 'full' | 'restored' | null }>;
+}
+
+export interface BusinessStatusView {
+  openIncidents: number;
+  processes: BusinessStatusEntryView[];
+}
+
+export async function getBusinessStatus(slug: string): Promise<BusinessStatusView | null> {
+  const res = await fetchResponse(`${base(slug)}/business-status`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`business status unavailable (${res.status})`);
+  return (await res.json()) as BusinessStatusView;
 }

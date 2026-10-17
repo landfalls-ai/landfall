@@ -19,6 +19,9 @@ import {
   normalizeProcessProfile,
   projectImpactReports,
   projectImpactWindows,
+  rollUpLevel,
+  catalogFindings,
+  type CatalogFinding,
   projectPeakLevels,
   projectSloBurnEvidence,
   sloBurnCrossing,
@@ -31,6 +34,7 @@ import {
 } from '@landfall/architecture-map';
 import { isUuid } from '../common/is-uuid';
 import { IncidentsService } from '../incidents/incidents.service';
+import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { ProcessSloBindingsRepository } from './process-slo-bindings.repository';
 import type { BusinessImpactRecordSection } from '@landfall/scribe';
 
@@ -46,6 +50,8 @@ export interface ProcessView {
   links: Array<{ id: string; toElementId: string; toTitle: string; confidence: ArchitectureElement['confidence'] }>;
   /** specs/20261017-business-impact-v2 slice 2: the SLOs that measure this process. */
   slos: Array<{ sloId: string; name: string; authoritative: boolean }>;
+  /** slice 4: what would make this process less useful in an incident (suggestions; nothing is changed). */
+  findings: CatalogFinding[];
 }
 
 export interface IncidentBusinessImpact {
@@ -70,6 +76,26 @@ export interface ProcessCalibration {
   hurtUnmapped: number;
   /** A suggestion for an administrator; nothing is changed automatically. */
   review: 'soft-dependency' | 'missing-link' | null;
+}
+
+/** slice 5: one process across every open incident. */
+export interface BusinessStatusEntry {
+  processId: string;
+  title: string;
+  tier: number | null;
+  owner: string | null;
+  /** `affected` when shown affected in at least one open incident; otherwise `at-risk`. */
+  state: 'affected' | 'at-risk';
+  /** The worst current level across the incidents that show it affected (`null`: not stated). */
+  level: ImpactLevel | null;
+  /** True when at least one incident shows it affected AND established. */
+  established: boolean;
+  incidents: Array<{ incidentId: string; displayId: string; title: string | null; label: 'observed' | 'at-risk'; level: ImpactLevel | null }>;
+}
+
+export interface BusinessStatusView {
+  openIncidents: number;
+  processes: BusinessStatusEntry[];
 }
 
 export interface CalibrationView {
@@ -262,6 +288,51 @@ export class BusinessImpactService {
     };
   }
 
+  /**
+   * slice 5: the business status of the organization right now. Every process shown affected or at risk in any of
+   * the OPEN_INCIDENT_SCAN newest open incidents, with the worst current level across them and the rooms to open.
+   * Read-only, and the same projection the room uses, so the two can never disagree.
+   */
+  async businessStatus(slug: string): Promise<BusinessStatusView> {
+    const tenantId = await requireTenantId(this.prisma, slug);
+    const [org, open] = await Promise.all([
+      withTenant(this.prisma, tenantId, (tx) => tx.organization.findUnique({ where: { id: tenantId }, select: { name: true } })),
+      withTenant(this.prisma, tenantId, (tx) =>
+        tx.incident.findMany({
+          where: { tenantId, OR: [{ status: null }, { status: { notIn: ['resolved', 'closed', 'archived'] } }] },
+          orderBy: { createdAt: 'desc' },
+          take: OPEN_INCIDENT_SCAN,
+          select: { id: true, number: true, title: true },
+        }),
+      ),
+    ]);
+    const byProcess = new Map<string, BusinessStatusEntry>();
+    for (const incident of open) {
+      const events = (await this.incidents.getTimeline(slug, incident.id)) as unknown as TimelineRow[];
+      const impact = await this.computeFromTimeline(tenantId, events);
+      for (const e of impact.entries) {
+        const cur =
+          byProcess.get(e.processId) ??
+          ({ processId: e.processId, title: e.title, tier: e.tier, owner: e.owner, state: 'at-risk', level: null, established: false, incidents: [] } as BusinessStatusEntry);
+        const level = e.label === 'observed' ? (e.level ?? null) : null;
+        cur.incidents.push({ incidentId: incident.id, displayId: formatIncidentDisplayId(org?.name ?? '', incident.number), title: incident.title, label: e.label, level });
+        if (e.label === 'observed' && e.level !== 'restored') {
+          cur.state = 'affected';
+          cur.established = cur.established || e.established;
+          cur.level = rollUpLevel([cur.level, level].filter((l): l is ImpactLevel => l !== null));
+        }
+        byProcess.set(e.processId, cur);
+      }
+    }
+    const rank = (p: BusinessStatusEntry): number => (p.state === 'affected' ? 0 : 10) + (p.level === 'full' ? 0 : p.level === 'partial' ? 1 : p.level === 'degraded' ? 2 : 3);
+    return {
+      openIncidents: open.length,
+      processes: [...byProcess.values()].sort(
+        (a, b) => rank(a) - rank(b) || (a.tier ?? 9) - (b.tier ?? 9) || (a.title < b.title ? -1 : a.title > b.title ? 1 : a.processId < b.processId ? -1 : 1),
+      ),
+    };
+  }
+
   // ── a member reports (or withdraws) impact ───────────────────────────────
 
   async reportImpact(
@@ -337,7 +408,8 @@ export class BusinessImpactService {
           .filter((b) => b.elementId === p.id && sloNames.has(b.sloId))
           .map((b) => ({ sloId: b.sloId, name: sloNames.get(b.sloId)!, authoritative: b.authoritative }))
           .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
-      }));
+      }))
+      .map((v) => ({ ...v, findings: catalogFindings({ profile: v.profile, links: v.links }) }));
   }
 
   // ── SLO evidence (specs/20261017-business-impact-v2 slice 2) ─────────────

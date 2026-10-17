@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BusinessProcessesBody, calibrationText, profileSummary, type BusinessProcessesHandlers } from './BusinessProcessesBody';
+import { BusinessProcessesBody, calibrationText, catalogHealthText, profileSummary, type BusinessProcessesHandlers } from './BusinessProcessesBody';
 import type { BusinessProcessView } from '../../api';
 
 const noop = async (): Promise<never> => undefined as never;
@@ -121,5 +121,25 @@ describe('calibrationText (v2 slice 3)', () => {
       />,
     );
     expect(html).toContain('At risk in 3 of the last 5 closed incidents');
+  });
+});
+
+describe('catalog checks (v2 slice 4)', () => {
+  it('summarises how many processes need attention and lists each finding to administrators', () => {
+    const procs = [process({ findings: ['no-owner', 'tier-target-mismatch'] }), process({ id: 'p2', title: 'Invoicing', findings: [] })];
+    const admin = renderToStaticMarkup(<BusinessProcessesBody processes={procs} technical={[]} isAdmin busy={false} handlers={handlers} />);
+    expect(admin).toContain('1 of 2 processes needs attention before it can be relied on in an incident.');
+    expect(admin).toContain('No owner, so nobody is named to decide or to tell.');
+    expect(admin).toContain('longer than its tier usually allows');
+    const member = renderToStaticMarkup(<BusinessProcessesBody processes={procs} technical={[]} isAdmin={false} busy={false} handlers={handlers} />);
+    expect(member).not.toContain('need attention');
+    expect(member).not.toContain('No owner');
+  });
+  it('agrees in number', () => {
+    expect(catalogHealthText([{ findings: ['no-owner'] }, { findings: ['no-links'] }, {}])).toBe('2 of 3 processes need attention before they can be relied on in an incident.');
+  });
+  it('says nothing when the catalog is in good shape', () => {
+    expect(catalogHealthText([{ findings: [] }, {}])).toBeNull();
+    expect(catalogHealthText([])).toBeNull();
   });
 });
