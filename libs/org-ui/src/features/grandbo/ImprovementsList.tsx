@@ -289,7 +289,12 @@ export function ImprovementsList({ slug, onOpenThought }: { slug: string; onOpen
   const { data, isLoading, error } = useQuery({ queryKey: ['improvements', slug, status], queryFn: () => listImprovements(slug, status) });
   const update = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: ImprovementPatch }) => updateImprovement(slug, id, patch),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['improvements', slug] }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['improvements', slug] }),
+        // The home page's "Suggested improvements" reads the same data through the overview.
+        queryClient.invalidateQueries({ queryKey: ['org-overview', slug] }),
+      ]),
   });
   return (
     <ImprovementsListView

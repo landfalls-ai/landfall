@@ -2,7 +2,7 @@
 // open incident, which improvements lead, and how the second brain's thoughts
 // roll up into a few numbers and a short "what we learned" list. No React and
 // no I/O, so the rules are tested without a render.
-import type { GrandboEntry, Improvement, Incident, Maturity, Priority } from '../../api';
+import type { Improvement, Incident, Maturity, OverviewMemoryEntry, Priority } from '../../api';
 
 /** The same words the incident list already uses to colour a status green. */
 const SETTLED_STATUS = /resolv|closed|mitigat|recover/i;
@@ -50,10 +50,10 @@ export interface BrainSummary {
   /** Learned from incidents, as opposed to typed in by a person. */
   fromIncidents: number;
   /** The strongest few: most supporting incidents first, then most recently confirmed. */
-  top: GrandboEntry[];
+  top: OverviewMemoryEntry[];
 }
 
-export function summarizeBrain(entries: readonly GrandboEntry[], topLimit: number): BrainSummary {
+export function summarizeBrain(entries: readonly OverviewMemoryEntry[], topLimit: number): BrainSummary {
   const live = entries.filter((e) => e.status !== 'deleted' && e.maturity !== 'retired');
   const byMaturity: Record<Maturity, number> = { seedling: 0, growing: 0, established: 0, retired: 0 };
   for (const e of live) byMaturity[e.maturity ?? 'seedling'] += 1;

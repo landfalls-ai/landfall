@@ -42,7 +42,12 @@ export function useGrandbo(slug: string): {
   // A change to a thought changes its history too, so the open why panel
   // (`useGrandboEntryDetail`) is refreshed along with the list.
   const refresh = (): Promise<unknown> =>
-    Promise.all([queryClient.invalidateQueries({ queryKey }), queryClient.invalidateQueries({ queryKey: ['grandbo-entry', slug] })]);
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey }),
+      queryClient.invalidateQueries({ queryKey: ['grandbo-entry', slug] }),
+      // The home page's "learned" panel is drawn from the overview read.
+      queryClient.invalidateQueries({ queryKey: ['org-overview', slug] }),
+    ]);
   const { data, isLoading, error } = useQuery({
     queryKey,
     queryFn: () => listVisibleMemoryEntries(slug),

@@ -30,6 +30,8 @@ async function stubApi(page: Page, role: 'owner' | 'responder'): Promise<{ expor
     if (p.endsWith('/organization')) return json({ id: 't-1', slug: SLUG, name: 'Acme' });
     if (p.endsWith('/admins')) return json([{ displayName: 'Dana Ops' }, { displayName: 'Ravi IC' }]);
     if (p.endsWith('/metrics')) return json({ openIncidents: 0, resolvedIncidents: 0, totalIncidents: 0, bySeverity: {}, byStatus: {} });
+    // The Overview home reads its stats and panels from one request.
+    if (p.endsWith('/overview')) return json({ metrics: { openIncidents: 0, resolvedIncidents: 0, totalIncidents: 0, bySeverity: {}, byStatus: {} }, incidents: [], improvements: [], memory: [], unavailable: [] });
     if (p.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
     if (p.endsWith('/slo')) return json([]);
     if (p.endsWith('/self-monitoring/coverage')) return json({ ingestEnabled: false, reconcileEnabled: false, topicArnConfigured: false, lastSweepAt: null, sweepStale: false, lastGapDetectedAt: null, gapsLast24h: 0, allowlistedAlarms: [] });

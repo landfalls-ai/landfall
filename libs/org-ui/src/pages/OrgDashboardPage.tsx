@@ -38,7 +38,6 @@
 import React, { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  getOrgMetrics,
   getSelfMonitoringCoverage,
   getActiveMaintenanceWindows,
   listIncidents,
@@ -82,7 +81,7 @@ import { MaintenanceWindowsConfig } from '../admin/MaintenanceWindowsConfig';
 import { BeaconSettings } from '../admin/BeaconSettings';
 import { WorkflowSettings } from '../features/workflows/WorkflowSettings';
 import { handleLinkClick, navigate } from '../host';
-import { ORG_READ_STALE_MS } from '../lib/staleness';
+import { useOrgOverview } from '../features/org/useOrgOverview';
 import { PageHeader } from '../features/shared/PageHeader';
 import '../features/org/org.css';
 
@@ -489,11 +488,18 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
   const role = useMyRole(slug);
   const orgName = useOrgName(slug);
 
-  const metricsQuery = useQuery({
-    queryKey: ['org-metrics', slug],
-    queryFn: () => getOrgMetrics(slug),
-    staleTime: ORG_READ_STALE_MS,
-  });
+  // The stats are the `metrics` part of the one overview read that also feeds
+  // the four panels (specs/20261017-request-load-and-caching, phase 5): one
+  // request, one cache entry, and only on the Overview tab (this used to be
+  // fetched on every tab). The adapter keeps the render below unchanged.
+  const overviewQuery = useOrgOverview(slug, { enabled: tab === 'overview' });
+  const metricsMissing = overviewQuery.data !== undefined && overviewQuery.data.metrics === null;
+  const metricsQuery = {
+    isLoading: overviewQuery.isLoading,
+    isError: overviewQuery.isError || metricsMissing,
+    error: overviewQuery.error ?? (metricsMissing ? new Error('Could not load your metrics.') : null),
+    data: overviewQuery.data?.metrics ?? undefined,
+  };
   // Keyset-paginated (scale hardening, #122): the listing no longer returns the
   // whole tenant in one response, so reaching every page is part of the feature
   // (FR-023/SC-009), not a follow-up.

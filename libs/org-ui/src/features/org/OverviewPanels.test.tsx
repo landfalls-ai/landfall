@@ -19,19 +19,17 @@ function render(seed: (c: QueryClient) => void): string {
 describe('OverviewPanels', () => {
   it('shows open and settled incidents, leading improvements and what was learned', () => {
     const html = render((c) => {
-      c.setQueryData(['overview-incidents', SLUG], {
-        nextCursor: null,
-        items: [
+      c.setQueryData(['org-overview', SLUG], {
+        metrics: null,
+        unavailable: [],
+        incidents: [
           { id: 'i1', title: 'Checkout errors', status: 'investigating', severity: 'SEV-1', createdAt: new Date().toISOString() },
           { id: 'i2', title: 'Old cache stampede', status: 'resolved', severity: 'SEV-2', createdAt: '2026-09-01T00:00:00Z' },
         ],
-      });
-      c.setQueryData(['overview-improvements', SLUG], [
-        { id: 'm1', title: 'Add a connection-limit alarm', kind: 'detect', priority: 'p1', status: 'open', createdAt: '2026-10-01T00:00:00Z' },
-      ]);
-      c.setQueryData(['grandbo', SLUG], {
-        canAdminister: false,
-        entries: [
+        improvements: [
+          { id: 'm1', title: 'Add a connection-limit alarm', kind: 'detect', priority: 'p1', status: 'open', createdAt: '2026-10-01T00:00:00Z' },
+        ],
+        memory: [
           { id: 'e1', title: 'shop-db saturates at 150 connections', summary: 'Seen in three incidents.', status: 'active', maturity: 'established', corroborations: 3, kind: 'lesson', updatedAt: '2026-10-02T00:00:00Z' },
         ],
       });
@@ -48,13 +46,26 @@ describe('OverviewPanels', () => {
 
   it('says so plainly when there is nothing yet', () => {
     const html = render((c) => {
-      c.setQueryData(['overview-incidents', SLUG], { items: [], nextCursor: null });
-      c.setQueryData(['overview-improvements', SLUG], []);
-      c.setQueryData(['grandbo', SLUG], { entries: [], canAdminister: false });
+      c.setQueryData(['org-overview', SLUG], { metrics: null, unavailable: [], incidents: [], improvements: [], memory: [] });
     });
     expect(html).toContain('Nothing open.');
     expect(html).toContain('No settled incidents yet');
     expect(html).toContain('No open improvements');
     expect(html).toContain('Nothing yet. The second brain learns');
+  });
+
+  it('says so for the one panel whose source failed, and still draws the others', () => {
+    const html = render((c) => {
+      c.setQueryData(['org-overview', SLUG], {
+        metrics: null,
+        unavailable: ['improvements'],
+        incidents: [{ id: 'i1', title: 'Checkout errors', status: 'investigating', severity: 'SEV-1', createdAt: new Date().toISOString() }],
+        improvements: null,
+        memory: [],
+      });
+    });
+    expect(html).toContain('Could not load improvements.');
+    expect(html).toContain('Checkout errors');
+    expect(html).not.toContain('Could not load incidents.');
   });
 });

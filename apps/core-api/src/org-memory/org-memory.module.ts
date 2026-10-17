@@ -142,6 +142,6 @@ import { ZepMemoryStore } from './zep/zep-memory-store';
   // that still resolve it (deprecated, see its header).
   // MemoryVaultService is exported for the MCP gateway's IncidentReader, which
   // serves the same rendered vault to connected clients.
-  exports: [OrgMemoryReadService, MEMORY_STORE, MEMORY_RETRIEVER, OrgMemoryRepository, MemoryVaultService],
+  exports: [OrgMemoryReadService, MEMORY_STORE, MEMORY_RETRIEVER, OrgMemoryRepository, MemoryVaultService, MemoryEntryPresenter],
 })
 export class OrgMemoryModule {}
