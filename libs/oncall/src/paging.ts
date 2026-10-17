@@ -12,7 +12,7 @@
 //  • The onboarding snippet is passed through VERBATIM from EdgeShareService's fixed
 //    template — no user text is interpolated into it here (FR-007).
 
-import type { OutboundDraftInput, PagingInput } from './types';
+import type { OnCallResponder, OutboundDraftInput, PagingInput } from './types';
 
 /** Deterministic, unique per {incident, responder, resolutionSeq}. A rotation change
  * yields a new resolutionSeq → genuinely newly-on-call responders can be paged
@@ -87,6 +87,29 @@ function renderNotice(n: PagingInput['notice']): string {
   return `${sev}Incident on ${entity}${impact}.`;
 }
 
+/** The Slack/email target a page to this responder is addressed to. A responder
+ * with neither a reachable Slack handle nor an email gets the `slack:unmatched:`
+ * sentinel so the page is surfaced as undeliverable, never silently dropped. */
+function pagingChannelOf(responder: OnCallResponder): string {
+  return responder.slackReachable === 'reachable' && responder.slackHandle
+    ? responder.slackHandle
+    : responder.email
+      ? `email:${responder.email}`
+      : `slack:unmatched:${responder.responderId}`;
+}
+
+/**
+ * Where a message to this responder can actually be delivered, or that it
+ * cannot be (specs/20261017-103618-handoff-brief). The same choice the paging
+ * notification makes, with the `slack:unmatched:` sentinel read as unreachable
+ * rather than as a channel, so a caller can decide BEFORE drafting anything.
+ */
+export function responderChannel(responder: OnCallResponder): { channel: string; kind: 'slack' | 'email' } | { unreachable: true } {
+  const channel = pagingChannelOf(responder);
+  if (channel.startsWith('slack:unmatched:')) return { unreachable: true };
+  return { channel, kind: channel.startsWith('email:') ? 'email' : 'slack' };
+}
+
 /**
  * Build the paging notification for one responder. The body contains ALL THREE
  * required elements (SC-003): a human-readable incident notice, the dedicated
@@ -103,12 +126,7 @@ export function buildPagingNotification(input: PagingInput): OutboundDraftInput 
   // feature closes; a responder with NEITHER still gets the slack: sentinel
   // carrying the display name, so an unreachable responder is surfaced, never
   // silently dropped (FR-007).
-  const channel =
-    responder.slackReachable === 'reachable' && responder.slackHandle
-      ? responder.slackHandle
-      : responder.email
-        ? `email:${responder.email}`
-        : `slack:unmatched:${responder.responderId}`;
+  const channel = pagingChannelOf(responder);
 
   // The acknowledgement link comes FIRST among the actions when present: this
   // message exists to stop a page going unanswered, and answering it is one tap

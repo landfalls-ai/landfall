@@ -50,3 +50,5 @@ export * from './escalation-approval';
 //     (Landfall Edge US8). A second OUTPUT SHAPE over the mirror's mechanism,
 //     never a second path to a real workspace; see chat-bridge.ts's header.
 export * from './chat-bridge';
+// specs/20261017-103618-handoff-brief: the plain-text render of a CatchUpView.
+export * from './catch-up-text';

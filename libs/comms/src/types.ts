@@ -79,6 +79,9 @@ export interface OutboundMessage {
   actions?: OutboundAction[];
   status: MessageStatus;
   approvedByHuman: boolean;
+  /** The named rule a SYSTEM approval was recorded under (never set for a human
+   * approval). `canSend` accepts only the rules it names. */
+  approvedByRule?: string;
   approvedVersion?: string;
   approvedBy?: string;
   /** The approver's display name, when the approval recorded one. */

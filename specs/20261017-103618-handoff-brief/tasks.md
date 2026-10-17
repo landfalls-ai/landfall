@@ -7,25 +7,25 @@ Format: `[ID] [P?] [Story] Description`. `[P]` means it can run in parallel with
 
 ## Phase 1: Foundation (blocks every story)
 
-- [ ] T001 [P] `libs/context-frame/src/types.ts`: add `CatchUpItem`, `CatchUpSection`, `CatchUpView` (data-model.md; `incidentLabel` optional), and `FrameBrief.catchUp?: CatchUpView`. Export them from `libs/context-frame/src/index.ts`.
-- [ ] T002 `libs/context-frame/src/catch-up.ts`: pure `buildCatchUp(brief, opts)` per contracts/catch-up-view.md rules 1–6.
+- [x] T001 [P] `libs/context-frame/src/types.ts`: add `CatchUpItem`, `CatchUpSection`, `CatchUpView` (data-model.md; `incidentLabel` optional), and `FrameBrief.catchUp?: CatchUpView`. Export them from `libs/context-frame/src/index.ts`.
+- [x] T002 `libs/context-frame/src/catch-up.ts`: pure `buildCatchUp(brief, opts)` per contracts/catch-up-view.md rules 1–6.
   - Section mapping per research R2: the applied basis values are `remediation-applied-externally` and `remediation-executed`.
   - Ordering: seq desc, then `seq: -1` items, then pages.
   - Limit 5, with a `more` count, and 240-character one-line text.
   - The `external` audience drops `workingTheory`. The `room` audience adds it to Pending as `unconfirmed`.
   - `pagesIncluded = opts.pages !== undefined`, and `empty` when all three sections are empty.
   - Agent mode (`opts.compact: true`): items carry only `seq`, `kind` and `text`.
-- [ ] T003 [P] `libs/context-frame/test/catch-up.spec.ts`: determinism (deep-equal twice), working theory never in Known, external has none at all, a quarantined claim (frame built with a quarantine vote) appears nowhere, truncation and `more`, seq -1 ordering, empty view, pages included or omitted.
-- [ ] T004 [P] `libs/oncall/src/paging.ts`: extract `responderChannel(responder): {channel: string; kind: 'slack'|'email'} | {unreachable: true}`, mapping the `slack:unmatched:` case to unreachable. `buildPagingNotification` uses it, with no behaviour change. The existing `libs/oncall/test/paging.spec.ts` must still pass; add cases for the new function.
-- [ ] T005 [P] `libs/oncall/src/catch-up-text.ts`: pure `renderCatchUpText(view, roomLink, {heading: 'handoff'|'resolve', resolution?})` per the contract rule 7, using `escapeUntrusted`. Export it. Add `libs/oncall/test/catch-up-text.spec.ts` covering identical output, no UUID, headings, "Nothing recorded yet.", "and N more in the room", and "Still open at resolution".
-- [ ] T006 [P] `libs/contracts/src/dto/incidents.ts`: add `'catchup.sent'` to `SERVER_ONLY_EVENT_TYPES`, and update `libs/contracts/test/human-only-events.spec.ts`.
-- [ ] T007 `libs/comms`, the gate widening (research R3):
+- [x] T003 [P] `libs/context-frame/test/catch-up.spec.ts`: determinism (deep-equal twice), working theory never in Known, external has none at all, a quarantined claim (frame built with a quarantine vote) appears nowhere, truncation and `more`, seq -1 ordering, empty view, pages included or omitted.
+- [x] T004 [P] `libs/oncall/src/paging.ts`: extract `responderChannel(responder): {channel: string; kind: 'slack'|'email'} | {unreachable: true}`, mapping the `slack:unmatched:` case to unreachable. `buildPagingNotification` uses it, with no behaviour change. The existing `libs/oncall/test/paging.spec.ts` must still pass; add cases for the new function.
+- [x] T005 [P] `libs/oncall/src/catch-up-text.ts`: pure `renderCatchUpText(view, roomLink, {heading: 'handoff'|'resolve', resolution?})` per the contract rule 7, using `escapeUntrusted`. Export it. Add `libs/oncall/test/catch-up-text.spec.ts` covering identical output, no UUID, headings, "Nothing recorded yet.", "and N more in the room", and "Still open at resolution".
+- [x] T006 [P] `libs/contracts/src/dto/incidents.ts`: add `'catchup.sent'` to `SERVER_ONLY_EVENT_TYPES`, and update `libs/contracts/test/human-only-events.spec.ts`.
+- [x] T007 `libs/comms`, the gate widening (research R3):
   - `approvedEvent(..., rule?)` adds `rule` to the payload.
   - `reduceMessage` sets `approvedByRule` from a `comms.message.approved` whose `actorType === 'system'` and whose payload `rule` is set.
   - `canSend` accepts the current-version approval if `approvedByHuman`, OR `approvedByRule === 'catch-up-brief'` with a non-paging channel. The paging-channel check uses the same predicate as `isPagingChannel`.
   - Tests in `libs/comms/test/comms.spec.ts`: rule accepted; unknown rule refused; system approval without a rule refused (`approver-not-human` kept); paging channel with the rule refused; the human path unchanged.
-- [ ] T008 `apps/core-api/src/comms/comms.service.ts`: add `approveByRule(slug, incidentId, messageId, version, rule: 'catch-up-brief')`. It throws `ForbiddenException` for a paging channel before writing, and otherwise appends the approved event via `IncidentsService.appendSystemEvent(..., 'oncall-service')`. Check how `CommsService.append` and `appendSystemEvent` are reached and mirror them, re-reading the timeline seq as `appendSystemEvent` requires. Unit-test it in the existing comms service spec.
-- [ ] T009 [P] Config: `CATCH_UP_AUTO_SEND` (boolean, default `true`) in core-api's `AppConfigService` and env schema, following an existing boolean flag such as `SELFMON_ENABLED`. Document it in the env example file, if the repo has one.
+- [x] T008 `apps/core-api/src/comms/comms.service.ts`: add `approveByRule(slug, incidentId, messageId, version, rule: 'catch-up-brief')`. It throws `ForbiddenException` for a paging channel before writing, and otherwise appends the approved event via `IncidentsService.appendSystemEvent(..., 'oncall-service')`. Check how `CommsService.append` and `appendSystemEvent` are reached and mirror them, re-reading the timeline seq as `appendSystemEvent` requires. Unit-test it in the existing comms service spec.
+- [x] T009 [P] Config: `CATCH_UP_AUTO_SEND` (boolean, default `true`) in core-api's `AppConfigService` and env schema, following an existing boolean flag such as `SELFMON_ENABLED`. Document it in the env example file, if the repo has one.
 
 ## Phase 2: US1, shift-handoff brief (P1)
 

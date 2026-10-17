@@ -5,6 +5,8 @@
 export * from './types';
 export * from './brief';
 export * from './delta';
+// specs/20261017-103618-handoff-brief: the pure catch-up projection.
+export * from './catch-up';
 // Feature 20260921-101054: the room-scope projections (attachments,
 // listening, steering) the brief and the server's RunScope both fold from.
 export * from './attachments';

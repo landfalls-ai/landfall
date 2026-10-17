@@ -195,3 +195,11 @@ describe('AppConfigService Demo sandbox switch (PRACTICE_ENABLED)', () => {
     expect(makeConfig({ PRACTICE_MAX_CONCURRENT: 3 }).practiceMaxConcurrent).toBe(3);
   });
 });
+
+// specs/20261017-103618-handoff-brief: the automatic catch-up send kill switch.
+describe('AppConfigService catch-up auto-send (CATCH_UP_AUTO_SEND)', () => {
+  it('is on by default and off only for the literal false', () => {
+    expect(makeConfig({}).catchUpAutoSend).toBe(true);
+    expect(makeConfig({ CATCH_UP_AUTO_SEND: 'false' }).catchUpAutoSend).toBe(false);
+  });
+});
