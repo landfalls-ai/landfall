@@ -50,6 +50,11 @@ import {
   // specs/20260825-vendor-status-watch (senior design review S2): no credential (status feeds
   // are public) — registered unconditionally, unlike the dev-gated fake source above.
   VendorStatusIntegrationAdapter,
+  // specs/20261017-120818-jira-follow-ups: Jira Cloud, a work tracker (capability 'ticketing').
+  JiraIntegrationAdapter,
+  createJiraClient,
+  readJiraConfig,
+  type JiraClient,
   findUrlFields,
   allowsPlainHttpToPrivate,
   privateHttpEnabledFor,
@@ -90,7 +95,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { EVENT_BUS, subjectForEvent, type DomainEvent, type EventBus } from '@landfall/events';
 import { FetchRelayClient, isAuthTag, type RelayClient } from '@landfall/buzz-bridge';
-import type { BuzzResolvedConfig, PagerDutyWriteAccess, OpsgenieWriteAccess } from '@landfall/comms';
+import type { BuzzResolvedConfig, PagerDutyWriteAccess, OpsgenieWriteAccess, JiraWriteAccess } from '@landfall/comms';
 import { InMemoryOnCallProvider } from '../oncall/in-memory-oncall-provider';
 import { PagerDutyOnCallProvider } from '../oncall/pagerduty-oncall-provider';
 import { resolveOnCallProvider, tenantOnCallProviderId } from '../oncall/resolve-oncall-provider';
@@ -173,7 +178,32 @@ const VERIFY_BEFORE_SAVE = new Set([
   // direct-source-read found beyond the senior review's own list): required so FR-002's
   // verify-before-save behavior actually fires on configure().
   'cortex-xdr',
+  // specs/20261017-120818-jira-follow-ups (senior design review finding 14): the
+  // credential and the project are checked before anything is stored (FR-006).
+  'jira',
 ]);
+
+/** The `platform_settings` row that switches every Jira push off platform-wide
+ * (senior design review finding 20). A missing row, or any value but 'false',
+ * leaves pushes to each organization's own write flag. */
+const JIRA_PUSH_SETTING_KEY = 'jira_push_enabled';
+
+/** Byte/time budget for one Jira REST call (an issue, a status, a label search). */
+const JIRA_READ_MAX_BYTES = 1024 * 1024;
+const JIRA_TIMEOUT_MS = 15_000;
+
+/** The tenant's Jira connection for READS (the status sweep), independent of the
+ * write flag: a connected, write-disabled Jira is still read for status (FR-007). */
+export type JiraConnectionAccess =
+  | { ok: true; client: JiraClient; projectKey: string; siteUrl: string; writeEnabled: boolean }
+  | { ok: false; reason: 'not-configured' };
+
+/** What the follow-ups list says about Jira, read without a secret. */
+export interface JiraStatusView {
+  connected: boolean;
+  writeEnabled: boolean;
+  projectKey?: string;
+}
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -297,7 +327,9 @@ export class IntegrationsService {
     .register(new McpServerIntegrationAdapter())
     // specs/20260825-vendor-status-watch (S2): no DI dependency needed — vendor-status has no
     // platform-level credential to share with another call site, same as Prometheus/Loki above.
-    .register(new VendorStatusIntegrationAdapter());
+    .register(new VendorStatusIntegrationAdapter())
+    // specs/20261017-120818-jira-follow-ups: strict 'public-only' address tier (the default).
+    .register(new JiraIntegrationAdapter());
 
   constructor(
     private readonly prisma: PrismaService,
@@ -473,6 +505,9 @@ export class IntegrationsService {
     config: IntegrationConfigValues,
     tenantId: string,
   ): { fetchImpl?: typeof fetch } {
+    // specs/20261017-120818-jira-follow-ups (review finding 10): Jira's verify and
+    // project check go through the same guarded fetch its client uses.
+    if (id === 'jira') return { fetchImpl: this.jiraFetch() };
     if (addressPolicyForProvider(id) !== 'allow-private') return {};
     const allowInsecureHttp = this.config.integrations?.allowInsecureUrls ?? false;
     const { allowPlainHttpToPrivate, allowedPrivateCidrs } = this.plainHttpPrivateFor(id, config, tenantId);
@@ -725,7 +760,7 @@ export class IntegrationsService {
     // check (e.g. PagerDuty's categoryEscalationPolicies) runs AFTER the SSRF
     // boundary above, before anything is persisted. Generic — every other
     // adapter (no `validateReferences` member) is unaffected.
-    const referencesRefusal = await adapter.validateReferences?.(config ?? {}, { tenantId });
+    const referencesRefusal = await adapter.validateReferences?.(config ?? {}, { tenantId, ...(id === 'jira' ? this.verifyFetchFor(id, config ?? {}, tenantId) : {}) });
     if (referencesRefusal) throw new BadRequestException(referencesRefusal);
 
     const connectionId = options.connectionId ?? DEFAULT_CONNECTION_ID;
@@ -945,7 +980,7 @@ export class IntegrationsService {
     const adapter = this.registry.get(id);
     const referencesRefusal = await adapter?.validateReferences?.(
       { ...existing.secrets, ...merged },
-      { tenantId },
+      { tenantId, ...(id === 'jira' ? this.verifyFetchFor(id, merged, tenantId) : {}) },
     );
     if (referencesRefusal) throw new BadRequestException(referencesRefusal);
     await this.store.save(tenantId, {
@@ -1224,6 +1259,12 @@ export class IntegrationsService {
       case 'pagerduty':
       case 'opsgenie':
         return Boolean(marker(this.pagingFlagId(providerId))['writeEnabled']);
+      // specs/20261017-120818-jira-follow-ups: Jira's own write flag, a field of its
+      // connection (review finding 14), and the platform switch.
+      case 'jira':
+        return entry?.nonSecrets?.['writeEnabled'] === true || entry?.nonSecrets?.['writeEnabled'] === 'true'
+          ? await this.jiraPushPlatformEnabled()
+          : false;
       default:
         return false;
     }
@@ -1380,6 +1421,82 @@ export class IntegrationsService {
         addNote: (id, body) => adapter.addNote(config, id, body),
       },
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // specs/20261017-120818-jira-follow-ups: Jira access. Mirrors the paging write
+  // access above (review finding 10): the comms adapter and the status sweep get
+  // a CLIENT bound to the credential and built on the SSRF-guarded fetch, never
+  // the token.
+  // ---------------------------------------------------------------------------
+
+  /** The guarded fetch every Jira call uses: the strict public-only tier, with
+   * the local-dev exemption (INTEGRATIONS_ALLOW_INSECURE_URL) only outside
+   * production, exactly as `checkUrlFields` judges the site URL. */
+  private jiraFetch(): typeof fetch {
+    const allowInsecureHttp = this.config.integrations?.allowInsecureUrls ?? false;
+    return guardedFetch({
+      allowInsecureHttp,
+      addressPolicy: 'public-only',
+      maxBytes: JIRA_READ_MAX_BYTES,
+      timeoutMs: JIRA_TIMEOUT_MS,
+      classifyAddressOverride: allowInsecureHttp ? devExemptAddressPolicy(classifyAddress) : undefined,
+      classifyHostnameOverride: allowInsecureHttp ? devExemptHostnamePolicy(classifyHostname) : undefined,
+    });
+  }
+
+  /** The platform kill switch (review finding 20). Read on every push, so an
+   * operator's SQL takes effect at once. A failed read leaves pushes on: the
+   * switch is an emergency stop, never what keeps a push safe (that is the
+   * per-message human approval). */
+  private async jiraPushPlatformEnabled(): Promise<boolean> {
+    try {
+      const row = await this.prisma.platformSetting.findUnique({ where: { key: JIRA_PUSH_SETTING_KEY } });
+      return row?.value?.trim().toLowerCase() !== 'false';
+    } catch {
+      return true;
+    }
+  }
+
+  /** The tenant's Jira connection for reads (the status sweep). */
+  async jiraConnectionFor(tenantId: string): Promise<JiraConnectionAccess> {
+    const stored = await this.configWithSecrets(tenantId, 'jira');
+    if (!stored) return { ok: false, reason: 'not-configured' };
+    const read = readJiraConfig(stored);
+    if (!read.ok) return { ok: false, reason: 'not-configured' };
+    const c = read.config;
+    return {
+      ok: true,
+      client: createJiraClient(c, this.jiraFetch()),
+      projectKey: c.projectKey,
+      siteUrl: c.siteUrl,
+      writeEnabled: c.writeEnabled,
+    };
+  }
+
+  /** The tenant's Jira WRITE access, or an honest reason it is unavailable:
+   * bound into `JiraCommsAdapter` by `CommsService.adaptersFor`, and checked at
+   * draft time by `CommsService.assertJiraDraftAllowed`. */
+  async jiraWriteAccessFor(tenantId: string): Promise<JiraWriteAccess> {
+    const conn = await this.jiraConnectionFor(tenantId);
+    if (!conn.ok) return { ok: false, reason: 'not-configured' };
+    if (!conn.writeEnabled) return { ok: false, reason: 'writes-disabled' };
+    if (!(await this.jiraPushPlatformEnabled())) return { ok: false, reason: 'push-disabled' };
+    return { ok: true, client: conn.client, projectKey: conn.projectKey, siteUrl: conn.siteUrl };
+  }
+
+  /** Whether Jira is connected and writable, read WITHOUT a secret (the follow-ups
+   * list polls it; FR-017 posture: `store.list` only). */
+  async jiraStatus(tenantId: string): Promise<JiraStatusView> {
+    const list = await this.store.list(tenantId);
+    const resolution = resolveConnection('jira', list);
+    if (resolution.status !== 'ok') return { connected: false, writeEnabled: false };
+    const entry = list.find((c) => c.integrationId === 'jira' && c.connectionId === resolution.connectionId);
+    if (!entry?.configured) return { connected: false, writeEnabled: false };
+    const ns = entry.nonSecrets ?? {};
+    const flag = ns['writeEnabled'] === true || ns['writeEnabled'] === 'true';
+    const projectKey = typeof ns['projectKey'] === 'string' && ns['projectKey'] ? ns['projectKey'] : undefined;
+    return { connected: true, writeEnabled: flag && (await this.jiraPushPlatformEnabled()), ...(projectKey ? { projectKey } : {}) };
   }
 
   private async getPagingWriteStatusByTenantId(tenantId: string, provider: PagingProviderId): Promise<{ writeEnabled: boolean; writeAsEmail?: string }> {
