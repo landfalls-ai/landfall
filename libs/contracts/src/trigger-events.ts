@@ -109,6 +109,22 @@ export const ExternalTriggerRefSchema = z.object({
 });
 export type ExternalTriggerRef = z.infer<typeof ExternalTriggerRefSchema>;
 
+/**
+ * specs/20261017-oncall-routing-autopage (senior design review 4): the alert
+ * facts routing rules read, stamped once at ingest. Small and capped by
+ * construction (at most 20 tags of 64 characters), and never the raw payload.
+ */
+export const IncidentRoutingFactsSchema = z.object({
+  /** The proposed severity, `sev1`..`sev4`. */
+  severity: z.string().max(16),
+  /** The alert's own state (Datadog `alert_type`, CloudWatch `NewStateValue`, ...), when it states one. */
+  state: z.string().max(64).optional(),
+  /** The alert's own priority string, when it states one. */
+  priority: z.string().max(64).optional(),
+  tags: z.record(z.string().max(64), z.string().max(64)).optional(),
+});
+export type IncidentRoutingFacts = z.infer<typeof IncidentRoutingFactsSchema>;
+
 /** `incident.triggered` payload. */
 export const IncidentTriggeredPayloadSchema = z.object({
   source: TriggerSourceSchema,
@@ -173,6 +189,11 @@ export const IncidentTriggeredPayloadSchema = z.object({
    * renders the rest.
    */
   links: IncidentTriggeredLinksSchema.optional(),
+  /**
+   * specs/20261017-oncall-routing-autopage (review 4): what routing rules read.
+   * Additive and optional, so every pre-existing payload stays valid.
+   */
+  routing: IncidentRoutingFactsSchema.optional(),
 });
 export type IncidentTriggeredPayload = z.infer<
   typeof IncidentTriggeredPayloadSchema

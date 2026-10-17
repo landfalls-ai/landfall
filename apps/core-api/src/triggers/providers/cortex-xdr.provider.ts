@@ -14,6 +14,8 @@
 
 import {
   cortexXdrSeverity,
+  normalizeTriggerTags,
+  tagEntriesFromStrings,
   type NormalizedTrigger,
   type Severity,
   type TriggerProvider,
@@ -98,6 +100,8 @@ export function normalizeCortexXdr(body: Record<string, unknown>): NormalizedTri
   // entirely by `externalRef.id` below, which is stable across every
   // delivery for the same `incident_id`.
   const deliveryId = contentHash([status ?? '', severity ?? '', modificationTime ?? '', alertCount ?? '']);
+  // specs/20261017-oncall-routing-autopage (review 4): `tags`, then `original_tags`, as routing tags.
+  const tags = normalizeTriggerTags([...tagEntriesFromStrings(body['tags']), ...tagEntriesFromStrings(body['original_tags'])]);
 
   return {
     source: 'cortex-xdr',
@@ -122,6 +126,7 @@ export function normalizeCortexXdr(body: Record<string, unknown>): NormalizedTri
     },
     deliveryIdSource: 'derived',
     kind: isResolvedStatus(status) ? 'recovery' : 'trigger',
+    ...(tags ? { tags } : {}),
   };
 }
 

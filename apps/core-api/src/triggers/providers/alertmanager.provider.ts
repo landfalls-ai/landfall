@@ -8,7 +8,7 @@
 // `../alertmanager-body-limit.ts`'s.
 
 import type { ExternalTriggerRef, IncidentLink } from '@landfall/contracts';
-import { alertmanagerSeverity, normalizeTriggerLinks, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
+import { alertmanagerSeverity, normalizeTriggerLinks, normalizeTriggerTags, type NormalizedTrigger, type Severity, type TriggerProvider } from '@landfall/triggers';
 import { asRecord, resolveEntityFromHints, str, toIsoInstant, toTimelineSeverity } from './shared';
 
 /** The header Alertmanager's `http_config` is configured to present on every delivery. */
@@ -78,6 +78,9 @@ export function normalizeAlertmanager(body: Record<string, unknown>): Normalized
   // unparseable, matching `normalizeDatadog`'s posture.
   const startsAt = toIsoInstant(firstAlert['startsAt']);
   const links = alertmanagerLinks(body);
+  // specs/20261017-oncall-routing-autopage (review 4): the labels as routing
+  // tags, batch-level first, then the first alert's own.
+  const routingTags = normalizeTriggerTags([...Object.entries(commonLabels), ...Object.entries(groupLabels), ...Object.entries(firstAlertLabels)]);
 
   return {
     source: 'alertmanager',
@@ -88,6 +91,7 @@ export function normalizeAlertmanager(body: Record<string, unknown>): Normalized
     rawSummary: summary ?? alertname,
     rawPayload: body,
     ...(links.length ? { links } : {}),
+    ...(routingTags ? { tags: routingTags } : {}),
   };
 }
 
