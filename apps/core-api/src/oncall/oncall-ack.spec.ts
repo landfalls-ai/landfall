@@ -19,6 +19,7 @@ import type { IntegrationsService } from '../integrations/integrations.service';
 import type { ChatBridgeBindingService } from '../triggers/chat-bridge-binding.service';
 import { AckTicketService } from './ack-ticket.service';
 import { OnCallService } from './oncall.service';
+import type { MemberContactService } from '../member-contact/member-contact.service';
 
 const SLUG = 'acme';
 const INCIDENT = '0199a0f0-0000-7000-8000-0000000000c1';
@@ -120,6 +121,8 @@ function serviceOver(fake: ReturnType<typeof fakeIncidents>): OnCallService {
     // Landfall Edge US8: the chat-bridge index. Unused on the ack path, so an
     // undefined here is honest — a stub would suggest this path touches it.
     undefined as unknown as ChatBridgeBindingService,
+    // Contact details: unused on the ack path.
+    undefined as unknown as MemberContactService,
   );
 }
 

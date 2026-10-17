@@ -251,7 +251,9 @@ export class CatchUpService {
     }
     // Decided BEFORE any draft (review finding 10): an unreachable responder
     // leaves no undeliverable message on the timeline.
-    const target = responderChannel(responder);
+    // specs/20261017-oncall-contact-details (M3): the incoming responder's
+    // saved contact order picks the channel, exactly as a page would.
+    const target = responderChannel(responder, await this.oncall.contactFor(slug, responder));
     if ('unreachable' in target) {
       await record({ outcome: 'unreachable', reason: 'no-channel' });
       return;
@@ -264,7 +266,7 @@ export class CatchUpService {
       channel: target.channel,
       body,
       kind: 'catch-up-handoff',
-      extra: { responderId: responder.responderId },
+      extra: { responderId: responder.responderId, ...(target.contactChoice ? { contactChoice: target.contactChoice } : {}) },
       now,
     });
     if ('inFlight' in result) return;

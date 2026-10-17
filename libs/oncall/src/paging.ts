@@ -12,7 +12,7 @@
 //  • The onboarding snippet is passed through VERBATIM from EdgeShareService's fixed
 //    template — no user text is interpolated into it here (FR-007).
 
-import type { OnCallResponder, OutboundDraftInput, PagingInput } from './types';
+import type { ContactChoice, ContactMethod, OnCallResponder, OutboundDraftInput, PagingContact, PagingInput } from './types';
 
 /** Deterministic, unique per {incident, responder, resolutionSeq}. A rotation change
  * yields a new resolutionSeq → genuinely newly-on-call responders can be paged
@@ -98,16 +98,65 @@ function pagingChannelOf(responder: OnCallResponder): string {
       : `slack:unmatched:${responder.responderId}`;
 }
 
+/** Today's order among the methods Landfall can deliver. Appended after a saved
+ * order so a method the person left out is still tried (plan.md S4). */
+const DELIVERABLE_DEFAULT_ORDER: ContactMethod[] = ['slack', 'email'];
+
+/**
+ * The channel a contact-ordered page goes to (specs/20261017-oncall-contact-details,
+ * FR-009/FR-010, plan.md R5/S4). Walks the saved order, then any deliverable
+ * method missing from it in today's order:
+ *  - slack: the matched handle, when the responder is reachable in Slack;
+ *  - email: the account email, then the second email;
+ *  - phone: never delivered yet, skipped and noted.
+ * Nobody usable falls back to the same `slack:unmatched:` sentinel as before.
+ */
+function contactOrderedChannel(responder: OnCallResponder, contact: PagingContact): { channel: string; choice: ContactChoice } {
+  const walk: ContactMethod[] = [...contact.order];
+  for (const m of DELIVERABLE_DEFAULT_ORDER) if (!walk.includes(m)) walk.push(m);
+  const preferred: ContactMethod = contact.order[0] ?? walk[0];
+  let skippedPhone = false;
+  const choice = (used: ContactChoice['used']): ContactChoice => ({ preferred, used, ...(skippedPhone ? { note: 'phone-unsupported' as const } : {}) });
+  for (const method of walk) {
+    if (method === 'phone') {
+      skippedPhone = true;
+      continue;
+    }
+    if (method === 'slack' && responder.slackReachable === 'reachable' && responder.slackHandle) {
+      return { channel: responder.slackHandle, choice: choice('slack') };
+    }
+    if (method === 'email') {
+      const address = responder.email || contact.secondEmail;
+      if (address) return { channel: `email:${address}`, choice: choice('email') };
+    }
+  }
+  return { channel: `slack:unmatched:${responder.responderId}`, choice: choice('none') };
+}
+
 /**
  * Where a message to this responder can actually be delivered, or that it
  * cannot be (specs/20261017-103618-handoff-brief). The same choice the paging
  * notification makes, with the `slack:unmatched:` sentinel read as unreachable
  * rather than as a channel, so a caller can decide BEFORE drafting anything.
+ *
+ * `contact` (specs/20261017-oncall-contact-details, plan.md M3): the person's
+ * saved order. Without it the result is exactly what it always was; with it
+ * the result also carries `contactChoice` (kinds only) for the drafted record.
  */
-export function responderChannel(responder: OnCallResponder): { channel: string; kind: 'slack' | 'email' } | { unreachable: true } {
-  const channel = pagingChannelOf(responder);
-  if (channel.startsWith('slack:unmatched:')) return { unreachable: true };
-  return { channel, kind: channel.startsWith('email:') ? 'email' : 'slack' };
+export function responderChannel(
+  responder: OnCallResponder,
+  contact?: PagingContact,
+):
+  | { channel: string; kind: 'slack' | 'email'; contactChoice?: ContactChoice }
+  | { unreachable: true; contactChoice?: ContactChoice } {
+  if (!contact) {
+    const channel = pagingChannelOf(responder);
+    if (channel.startsWith('slack:unmatched:')) return { unreachable: true };
+    return { channel, kind: channel.startsWith('email:') ? 'email' : 'slack' };
+  }
+  const { channel, choice } = contactOrderedChannel(responder, contact);
+  if (choice.used === 'none') return { unreachable: true, contactChoice: choice };
+  return { channel, kind: choice.used, contactChoice: choice };
 }
 
 /**
@@ -118,7 +167,7 @@ export function responderChannel(responder: OnCallResponder): { channel: string;
  * responder and this round (feature 055, FR-002).
  */
 export function buildPagingNotification(input: PagingInput): OutboundDraftInput {
-  const { incidentId, responder, resolutionSeq, notice, dashboardUrl, onboardingSnippet, ackUrl, routedPolicy } = input;
+  const { incidentId, responder, resolutionSeq, notice, dashboardUrl, onboardingSnippet, ackUrl, routedPolicy, contact } = input;
   const idempotencyKey = pagingIdempotencyKey(incidentId, responder.responderId, resolutionSeq);
   // Slack DM target = resolved handle when reachable; a Slack-unreachable
   // responder with a known email pages by real email instead (epic #197,
@@ -126,7 +175,12 @@ export function buildPagingNotification(input: PagingInput): OutboundDraftInput 
   // feature closes; a responder with NEITHER still gets the slack: sentinel
   // carrying the display name, so an unreachable responder is surfaced, never
   // silently dropped (FR-007).
-  const channel = pagingChannelOf(responder);
+  //
+  // A saved contact order (specs/20261017-oncall-contact-details) picks the
+  // channel instead, and the choice is returned as `contactChoice` (kinds only).
+  // Without one, this is the same call it always was.
+  const ordered = contact ? contactOrderedChannel(responder, contact) : undefined;
+  const channel = ordered ? ordered.channel : pagingChannelOf(responder);
 
   // The acknowledgement link comes FIRST among the actions when present: this
   // message exists to stop a page going unanswered, and answering it is one tap
@@ -164,5 +218,6 @@ export function buildPagingNotification(input: PagingInput): OutboundDraftInput 
     idempotencyKey,
     dashboardUrl,
     onboardingSnippet,
+    ...(ordered ? { contactChoice: ordered.choice } : {}),
   };
 }

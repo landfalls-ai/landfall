@@ -37,7 +37,7 @@ function oncall(timeline: Ev[]) {
     isRealEgress: jest.fn(async () => true),
     chatPort: jest.fn(async () => ({ ensureChannel })),
   };
-  const service = new OnCallService(incidents as never, integrations as never, undefined as never, undefined as never, undefined as never, undefined as never, undefined as never);
+  const service = new OnCallService(incidents as never, integrations as never, undefined as never, undefined as never, undefined as never, undefined as never, undefined as never, undefined as never);
   return { service, integrations, ensureChannel, events };
 }
 

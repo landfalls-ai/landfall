@@ -182,6 +182,40 @@ export interface PagingInput {
     policyRef: string;
     category: string;
   };
+  /** The responder's saved contact order (specs/20261017-oncall-contact-details).
+   * Absent for everyone without saved details and for every responder who is not
+   * an active member by user id: the page is then byte-identical to before. */
+  contact?: PagingContact;
+}
+
+/** A way a member asked to be reached (specs/20261017-oncall-contact-details).
+ * Mirrors `ContactMethod` in `@landfall/contracts`; this lib takes no dependency
+ * on contracts, so the union is restated here. */
+export type ContactMethod = 'slack' | 'email' | 'phone';
+
+/**
+ * The paging-relevant part of a member's saved contact details, resolved
+ * server-side at send time (plan.md M2/M3). It is an INPUT to the pure paging
+ * functions only; it is never part of `OnCallResponder` and never written to
+ * the timeline. Phone and time zone are deliberately absent: only whether a
+ * phone exists matters here, and phone delivery is not supported yet (FR-010).
+ */
+export interface PagingContact {
+  order: ContactMethod[];
+  secondEmail?: string;
+  hasPhone: boolean;
+}
+
+/**
+ * What a contact-ordered page chose, recorded on the drafted page as
+ * `contactChoice` (plan.md M4). Kinds only: no address, number or zone.
+ * `note: 'phone-unsupported'` when phone was the turn the walk skipped on its
+ * way to the method it used.
+ */
+export interface ContactChoice {
+  preferred: ContactMethod;
+  used: 'slack' | 'email' | 'none';
+  note?: 'phone-unsupported';
 }
 
 /** The value returned by buildPagingNotification — maps 1:1 onto the feature-009
@@ -197,6 +231,8 @@ export interface OutboundDraftInput {
   idempotencyKey: string;
   dashboardUrl: string;
   onboardingSnippet: string;
+  /** Present only when `PagingInput.contact` was given. Kinds only. */
+  contactChoice?: ContactChoice;
 }
 
 /** Where an escalation chain came from. `none` is honest, never an empty policy.

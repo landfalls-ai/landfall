@@ -94,6 +94,8 @@ interface Opts {
   autoSend?: boolean;
   open?: boolean;
   send?: { status: 'sent'; simulated: boolean } | { status: 'failed'; reason: string } | { status: 'rejected'; reason: string };
+  /** The incoming responder's saved contact order (specs/20261017-oncall-contact-details). */
+  contact?: { order: Array<'slack' | 'email' | 'phone'>; hasPhone: boolean; secondEmail?: string };
 }
 
 function harness(seed: Array<Omit<Ev, 'seq'>>, opts: Opts = {}) {
@@ -131,6 +133,7 @@ function harness(seed: Array<Omit<Ev, 'seq'>>, opts: Opts = {}) {
   };
   const oncall = {
     isOpen: jest.fn(async () => opts.open ?? true),
+    contactFor: jest.fn(async () => opts.contact),
     assembleJoinState: jest.fn(async () => ({
       resolution: {},
       joinStates: [
@@ -193,6 +196,20 @@ describe('CatchUpService.deliverPendingHandoffBriefs (T014)', () => {
         messageId: draft['messageId'],
       }),
     ]);
+  });
+
+  it('the incoming responder\'s saved order picks the channel; the choice is recorded by kind only (contact details M3/M4)', async () => {
+    const h = harness([scheduleResolved([responder('r2', 'Ravi')]), handoff()], { contact: { order: ['phone', 'email'], hasPhone: true, secondEmail: 'ravi.home@example.org' } });
+    await h.service.deliverPendingHandoffBriefs(SLUG, INCIDENT, NOW);
+    const draft = h.drafts()[0].payload;
+    expect(draft).toMatchObject({ channel: 'email:ravi.home@example.org', contactChoice: { preferred: 'phone', used: 'email', note: 'phone-unsupported' } });
+    expect(h.oncall.contactFor).toHaveBeenCalledWith(SLUG, expect.objectContaining({ responderId: 'r2' }));
+  });
+
+  it('no saved order: the draft is today\'s, with no contactChoice', async () => {
+    const h = harness([scheduleResolved(REACHABLE), handoff()]);
+    await h.service.deliverPendingHandoffBriefs(SLUG, INCIDENT, NOW);
+    expect(h.drafts()[0].payload).not.toHaveProperty('contactChoice');
   });
 
   it('the body is the external copy: known and tried, no working theory, the plain room link', async () => {
