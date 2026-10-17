@@ -91,8 +91,15 @@ export interface ArchitectureMapStore {
   listStalledProcessing(tenantId: string, olderThan: Date): Promise<ArchitectureSource[]>;
   deleteSource(tenantId: string, sourceId: string): Promise<void>;
 
-  listActiveElements(tenantId: string): Promise<ArchitectureElement[]>;
-  listActiveRelationships(tenantId: string): Promise<ArchitectureRelationship[]>;
+  /**
+   * Business processes (specs/20261017-business-process-impact) are EXCLUDED unless a caller asks for them, and
+   * so are links that touch one. Every existing consumer (the Architecture page, the topology graph, the
+   * resources list, the learning pass, the vault export, the agent's relevance read) was written for technical
+   * elements and maps `elementType` to a label or a node kind, so none of them should meet a process by surprise.
+   * Only the business-impact service passes `includeProcesses`.
+   */
+  listActiveElements(tenantId: string, opts?: { includeProcesses?: boolean }): Promise<ArchitectureElement[]>;
+  listActiveRelationships(tenantId: string, opts?: { includeProcesses?: boolean }): Promise<ArchitectureRelationship[]>;
 
   // -- specs/20261017-business-process-impact --------------------------------
   /** The business profile of every process of the tenant that has one, keyed by element id. */

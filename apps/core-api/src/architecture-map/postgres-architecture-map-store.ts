@@ -266,13 +266,23 @@ export class PostgresArchitectureMapStore implements ArchitectureMapStore {
 
   // -- reads ----------------------------------------------------------------
 
-  async listActiveElements(tenantId: string): Promise<ArchitectureElement[]> {
-    const rows = await withTenant(this.prisma, tenantId, (tx) => tx.architectureElement.findMany({ where: { tenantId, status: 'active' } }));
+  async listActiveElements(tenantId: string, opts: { includeProcesses?: boolean } = {}): Promise<ArchitectureElement[]> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureElement.findMany({ where: { tenantId, status: 'active', ...(opts.includeProcesses ? {} : { elementType: { not: 'business_process' } }) } }),
+    );
     return rows.map(toElement);
   }
 
-  async listActiveRelationships(tenantId: string): Promise<ArchitectureRelationship[]> {
-    const rows = await withTenant(this.prisma, tenantId, (tx) => tx.architectureRelationship.findMany({ where: { tenantId, status: 'active' } }));
+  async listActiveRelationships(tenantId: string, opts: { includeProcesses?: boolean } = {}): Promise<ArchitectureRelationship[]> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.architectureRelationship.findMany({
+        where: {
+          tenantId,
+          status: 'active',
+          ...(opts.includeProcesses ? {} : { fromElement: { elementType: { not: 'business_process' } }, toElement: { elementType: { not: 'business_process' } } }),
+        },
+      }),
+    );
     return rows.map(toRelationship);
   }
 

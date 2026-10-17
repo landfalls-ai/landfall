@@ -85,7 +85,7 @@ describe('ArchitectureIngestConsumerService: business documents', () => {
     mockExtractBusinessProcesses.mockResolvedValue({ processes: [{ title: 'Checkout' }, { title: 'Wire transfer approval' }] });
     const store = makeStore();
     await run(store);
-    expect(store.upsertElement.mock.calls.map((c) => (c[1] as { title: string }).title)).toEqual(['Checkout']);
+    expect(store.upsertElement.mock.calls.map((c) => (c[1] as unknown as { title: string }).title)).toEqual(['Checkout']);
   });
 
   it('reports processed_empty when no process survives', async () => {

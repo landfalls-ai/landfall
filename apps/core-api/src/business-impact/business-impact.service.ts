@@ -71,8 +71,8 @@ export class BusinessImpactService {
   /** Pure given the timeline: used by the manager brief (which already read the timeline) and the widget route. */
   async computeFromTimeline(tenantId: string, events: readonly TimelineRow[]): Promise<BusinessImpact> {
     const [elements, relationships, profiles] = await Promise.all([
-      this.store.listActiveElements(tenantId),
-      this.store.listActiveRelationships(tenantId),
+      this.store.listActiveElements(tenantId, { includeProcesses: true }),
+      this.store.listActiveRelationships(tenantId, { includeProcesses: true }),
       this.store.listProcessProfiles(tenantId),
     ]);
 
@@ -147,8 +147,8 @@ export class BusinessImpactService {
   async listProcesses(slug: string): Promise<ProcessView[]> {
     const tenantId = await requireTenantId(this.prisma, slug);
     const [elements, relationships, profiles] = await Promise.all([
-      this.store.listActiveElements(tenantId),
-      this.store.listActiveRelationships(tenantId),
+      this.store.listActiveElements(tenantId, { includeProcesses: true }),
+      this.store.listActiveRelationships(tenantId, { includeProcesses: true }),
       this.store.listProcessProfiles(tenantId),
     ]);
     const byId = new Map(elements.map((e) => [e.id, e] as const));

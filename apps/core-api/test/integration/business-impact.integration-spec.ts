@@ -198,6 +198,19 @@ describe('Business-process impact (flag on)', () => {
     await request(server).post(`${incidentBase()}/process-impact`).set(bearer(memberToken)).send({ processId: (theirs.body as Array<{ id: string }>)[0].id }).expect(404);
   });
 
+  it('FR-018: the existing Architecture map and picture endpoints never return a process or a link that touches one', async () => {
+    const res = await request(server).get(map()).set(bearer(memberToken)).expect(200);
+    const types = (res.body.elements as Array<{ elementType: string }>).map((e) => e.elementType);
+    expect(types.length).toBeGreaterThan(0); // the technical map is there
+    expect(types).not.toContain('business_process');
+    const ids = new Set((res.body.elements as Array<{ id: string }>).map((e) => e.id));
+    expect((res.body.relationships as Array<{ fromElementId: string; toElementId: string }>).every((r) => ids.has(r.fromElementId) && ids.has(r.toElementId))).toBe(true);
+    expect(ids.has(checkoutId)).toBe(false);
+
+    const picture = await request(server).get(`${map()}/picture`).set(bearer(memberToken)).expect(200);
+    expect((picture.body.nodes as Array<{ type: string }>).some((n) => n.type === 'business_process')).toBe(false);
+  });
+
   it('FR-018: the diagnosis agent\'s architecture context is unchanged by the process catalog', async () => {
     const prisma = stack.app.get(PrismaService);
     const tenantId = (await resolveTenantIdBySlug(prisma, slug))!;
