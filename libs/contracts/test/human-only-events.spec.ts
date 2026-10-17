@@ -75,6 +75,8 @@ describe('SERVER_ONLY_EVENT_TYPES', () => {
       'followup.updated',
       'incident.triggered',
       'memory.learned',
+      // specs/20261017-oncall-routing-autopage: only the AutoPageService records a routing decision
+      'oncall.routing.decided',
       // specs/20261017-business-process-impact: a member's "this process is affected" report; the reporter
       // is stamped by the server, so no client may post one
       'process.impact_reported',
