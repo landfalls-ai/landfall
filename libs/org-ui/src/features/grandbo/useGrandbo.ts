@@ -5,6 +5,7 @@
 // the older bespoke useState/useEffect pattern still present elsewhere in
 // this app.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ORG_READ_STALE_MS } from '../../lib/staleness';
 import {
   correctMemoryEntry,
   createMemoryEntry,
@@ -45,6 +46,7 @@ export function useGrandbo(slug: string): {
   const { data, isLoading, error } = useQuery({
     queryKey,
     queryFn: () => listVisibleMemoryEntries(slug),
+    staleTime: ORG_READ_STALE_MS,
   });
 
   const correctMutation = useMutation({

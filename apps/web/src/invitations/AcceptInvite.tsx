@@ -6,6 +6,7 @@ import {
   type AcceptInvitationResponse,
 } from '../api';
 import { track } from '../analytics/client';
+import { queryClient } from '../app/queryClient';
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -51,6 +52,8 @@ export function AcceptInvite(): React.ReactElement {
           return;
         }
         setSession(res);
+        // A new membership: the cached organization list is no longer true.
+        void queryClient.invalidateQueries({ queryKey: ['my-organizations'] });
         setResult(res);
         // Feature 099 added `signup.started`/`signup.completed` here, because
         // accepting an invitation IS a registration and this path recorded

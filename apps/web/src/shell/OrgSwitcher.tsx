@@ -33,7 +33,7 @@ interface OrgSwitcherProps {
 export function OrgSwitcher({ currentSlug, onClose }: OrgSwitcherProps): React.ReactElement {
   const [error, setError] = React.useState<string | null>(null);
 
-  const orgsQuery = useQuery({ queryKey: ['my-organizations'], queryFn: getMyOrganizations });
+  const orgsQuery = useQuery({ queryKey: ['my-organizations'], queryFn: getMyOrganizations, staleTime: 60_000 });
 
   async function choose(slug: string): Promise<void> {
     setError(null);
