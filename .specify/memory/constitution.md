@@ -1,4 +1,19 @@
 <!--
+SYNC IMPACT REPORT (v2.3.1, 2026-10-17)
+Version change: 2.3.0 to 2.3.1
+Bump rationale: PATCH. Records an accepted deviation; no principle added, removed or redefined.
+Raised by specs/20261017-103618-handoff-brief (operator decision 2026-10-17: notifications a rule
+triggers may send automatically).
+
+1. Platform Constraints gains "ACCEPTED DEVIATION from Principle V: rule-triggered catch-up briefs
+   send without a per-message human approval". Two system callers (the shift-handoff brief and the
+   resolve summary) record an honest system approval tagged with a named rule, and the comms gate
+   accepts exactly that rule. Paging channels stay human-only.
+
+Templates checked: plan-template.md, spec-template.md, tasks-template.md: no change needed.
+-->
+
+<!--
 SYNC IMPACT REPORT (v2.3.0, 2026-10-03)
 Version change: 2.2.1 to 2.3.0
 Bump rationale: MINOR. Materially expanded guidance under Platform Constraints (a third permitted Go
@@ -528,6 +543,16 @@ specs, authoritative contracts, and continuous evals.
   redefinition of it — a plan MUST NOT cite this entry to justify skipping authorization checks
   anywhere else, and any UI that later surfaces or exports a recording/transcript to a party
   outside the incident's own members still needs its own authorization check.
+- **ACCEPTED DEVIATION from Principle V: rule-triggered catch-up briefs send without a
+  per-message human approval** (v2.3.1, `specs/20261017-103618-handoff-brief/`, operator decision
+  2026-10-17). The shift-handoff brief and the resolve summary are fixed-template projections of
+  recorded facts with no model call, so they are not "a stakeholder update drafted by an agent".
+  They still pass through the one comms gate: the approval is appended as an honest system event
+  carrying `rule: 'catch-up-brief'`, and `canSend` accepts a system approval only for that named
+  rule and never for a paging channel (PagerDuty, Opsgenie). Real delivery still requires the
+  organization's own real-egress opt-in, and `CATCH_UP_AUTO_SEND=false` stops every automatic
+  external send without a deploy. A plan MUST NOT cite this entry for any agent-drafted message
+  or add another rule name without its own entry here.
 - **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
   authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
   stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
@@ -634,4 +659,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 2.3.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-03
+**Version**: 2.3.1 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-10-17

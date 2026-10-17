@@ -1,11 +1,13 @@
 # Contract: Catch-up view, renderer, and route
 
-## Pure functions (`@landfall/context-frame`)
+## Pure functions
+
+`buildCatchUp` lives in `@landfall/context-frame`. `renderCatchUpText` lives in `@landfall/oncall`, next to `escapeUntrusted`.
 
 ```ts
 buildCatchUp(brief: FrameBrief, opts: {
   audience: 'room' | 'external';
-  incidentLabel: string;
+  incidentLabel?: string; // omitted in the agent copy
   title: string | null;
   asOf: string;
   asOfSeq: number;
@@ -21,7 +23,7 @@ renderCatchUpText(view: CatchUpView, roomLink: string, opts?: { heading?: 'hando
 1. **Known** contains only `brief.established`. A `workingTheory` item never appears under Known.
 2. **Audience.** With `audience: 'external'`, no `workingTheory` item appears anywhere. With `'room'`, working theories appear under Pending with kind `unconfirmed`.
 3. **Quarantine.** Quarantined content is already absent from `FrameBrief`. `buildCatchUp` adds no other source of items.
-4. **Bounds.** At most `limit` items per section, newest first by `seq`, with page items last. `more` counts the rest.
+4. **Bounds.** At most `limit` items per section, newest first by `seq`. Items with `seq: -1` (remediation) come after seq-bearing items, and page items come last. `more` counts the rest.
 5. **Text.** Each item's `text` is one line of at most 240 characters.
 6. **Determinism.** Calling twice on the same input returns deep-equal output, and `renderCatchUpText` returns identical strings.
 7. **Rendered text.**
@@ -41,4 +43,4 @@ renderCatchUpText(view: CatchUpView, roomLink: string, opts?: { heading?: 'hando
 
 ## Agent copy
 
-`ContextFrame.brief.catchUp?: CatchUpView`. It has `audience: 'room'` and `pagesIncluded: false`, and is reached through `get_brief`'s verbatim `brief` field.
+`ContextFrame.brief.catchUp?: CatchUpView`. It has `audience: 'room'`, `pagesIncluded: false` and no `incidentLabel`, and its items carry only `seq`, `kind` and `text`. It reaches agents through `get_brief`'s verbatim `brief` field.

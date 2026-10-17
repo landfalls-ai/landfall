@@ -84,10 +84,10 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 - **Working theories.** Hypotheses not yet established never appear under Known. In the room card they may appear under Pending, labelled as unconfirmed. In any message that leaves Landfall (the handoff direct message, the mirrored channel), working theories are left out entirely, because a forwarded message loses its labels.
 - **Quarantined content.** Anything the room voted out as wrong (feature 029) appears in no section, on any surface.
 - **Long incidents.** Each section shows at most a fixed number of the newest items, and states how many more there are with a link to the room. A handoff message stays readable on a phone.
-- **Handoff to the same person.** If the incoming and outgoing responder are the same person, no message is sent.
+- **Handoff to the same person.** If the incoming and outgoing responder are the same person, no message is sent, and the timeline records it as skipped.
 - **Several handoffs in quick succession.** Each recorded handoff produces at most one brief per incoming responder. If the incident resolves before delivery, the brief is not sent.
 - **Handoff during a closed incident.** No brief is sent. The existing handoff feature records handoffs only for open incidents, and this feature adds no other trigger.
-- **Delivery failure.** If the outbound channel errors, the send is retried a small fixed number of times. A final failure is recorded on the timeline and shown in the room, and is never reported as delivered.
+- **Delivery failure.** If the outbound channel errors, the failure is recorded on the timeline and shown in the room, and is never reported as delivered. A handoff brief interrupted by a crash is picked up on the next sweep, so it is either delivered or reported, never lost.
 - **Security incidents.** The content rules are identical. The handoff message carries only the incident's human-readable identifier, never internal identifiers.
 - **Message sent but never read.** The timeline records that the brief was sent, not that it was read. Read tracking is out of scope.
 
@@ -113,8 +113,9 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 - **FR-008**: When a shift handoff is recorded for an open incident, the system MUST automatically send the brief and a room link to the incoming responder, with no per-send human approval. The basis is the operator decision of 2026-10-17. This is a recorded exception to the comms approval gate (feature 009), and applies only to this rule-triggered brief.
 - **FR-009**: Delivery MUST respect the organization's existing outbound-messaging switch. When real messaging is not enabled, the brief goes through the simulated channel and is recorded as simulated.
 - **FR-010**: Delivery MUST use the incoming responder's existing reachable channel, as already resolved by the on-call features. If no channel is reachable, nothing is sent and the outcome is recorded and shown in the room.
-- **FR-011**: Practice, demo and other synthetic incidents MUST NOT trigger any message outside Landfall.
-- **FR-012**: No brief is sent when the incoming responder is the same person as the outgoing one, or when the incident has resolved before delivery.
+- **FR-011**: Practice, demo and other synthetic incidents MUST NOT trigger any message outside Landfall. In-room surfaces (the late-join card and the resolve card) still work there, so people rehearsing see the feature.
+- **FR-012**: No brief is sent when the incoming responder is the same person as the outgoing one, or when the incident has resolved before delivery. Both cases are recorded as skipped, with the reason.
+- **FR-012a**: An operator MUST be able to stop every automatic external send (handoff message and channel summary) without a deploy. In-room surfaces keep working when it is stopped.
 
 **Late join (US2)**
 
@@ -148,7 +149,7 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 - **SC-002**: In a tested battery of duplicate and concurrent triggers, no recipient ever receives more than one brief for the same occurrence.
 - **SC-003**: Given identical recorded incident state, two renderings of the brief are identical.
 - **SC-004**: In a tested battery including quarantined items and unconfirmed hypotheses, no quarantined item appears on any surface. No unconfirmed hypothesis appears under Known, or in any message sent outside Landfall.
-- **SC-005**: A responder who receives the handoff brief can state the current established cause (or that none is established), what has been ruled out, and what is awaiting a decision, without asking anyone in the room.
+- **SC-005**: The handoff brief a responder receives contains the established cause (or states that none is established), every ruled-out line, and every item awaiting a decision, up to the section bound, with a count of the rest. A responder needs nothing else to know where the investigation stands.
 - **SC-006**: A member joining an open room late sees the catch-up within the first screen of the room, with no extra clicks.
 
 ## Assumptions
@@ -156,7 +157,7 @@ When the incident moves to resolved, Landfall posts one final summary into the r
 - The incoming responder's reachable channel is whatever the existing on-call features already resolve (Slack today, and the other channels from notification-channel breadth). This feature adds no new channel.
 - The late-join card is shown to any member who has not dismissed it for that incident, whenever the brief has at least one item. That covers members who were in the room before the first finding: they see the card on their next visit unless they dismissed it.
 - The section item bound is a product constant (initially 5 per section). It is not configurable per organization in this feature.
-- The bounded retry for a failed delivery is a small fixed number of attempts within a few seconds. Exact values are set in planning.
+- A failed delivery is not retried in place: one message, one outcome. Only a send interrupted before any outcome was recorded is resumed, on the next sweep.
 - A shift handoff is noticed on the existing on-call sweep's next tick after the boundary (every 10 minutes today), which is why SC-001 allows 15 minutes.
 - Card dismissal does not follow a member across browsers or devices. That matches how the room already remembers what a member has read, and avoids a timeline event for a purely personal view.
 - Pages not yet acknowledged come from the existing page-acknowledgement feature (055). Where an organization uses no paging, that part of Pending is simply empty.

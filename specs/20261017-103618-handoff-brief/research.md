@@ -1,120 +1,130 @@
 # Research: Handoff Brief
 
-All findings were verified against `origin/dev` at `86378645`.
+Verified against `origin/dev` at `86378645`. Revised after the senior design review (below). Where a decision changed, the text here is the current one.
 
 ## R1. Where the server code lives
 
-**Decision**: everything goes in `OnCallModule` (`apps/core-api/src/oncall/`).
+**Decision**: `OnCallModule` (`apps/core-api/src/oncall/`).
 
-**Rationale**: `OnCallModule` already imports `EdgeModule` (`RoomStateService.readFrame`), `CommsModule` and `IncidentsModule`. It also owns the handoff sweep (`oncall-handoff-sweep.service.ts`), join states (`OnCallService.getJoinStates`, `oncall.service.ts:512`) and the channel-mirror binding (`ChatBridgeBindingService.findForIncident`, `projectChannelMirror`).
+**Rationale**:
+- It already imports `EdgeModule` (`RoomStateService.readFrame`), `CommsModule` and `IncidentsModule`.
+- It owns the handoff sweep, `assembleJoinState` (`oncall.service.ts:537-571`) and the channel-mirror binding.
 
 **Alternatives**:
-- A new `CatchUpModule`: the sweep would have to call into it, and it would have to import `OnCallModule`, which is a cycle.
-- Putting it in `IncidentsModule` next to the resolve email (`incidents.service.ts:566-573`): `IncidentsModule` cannot import `OnCallModule` (it is imported by it).
+- A new module: a cycle with `OnCallModule`.
+- `IncidentsModule`: it is imported by `OnCallModule`.
 
-## R2. The content source
+## R2. Content source and section mapping
 
-**Decision**: call `RoomStateService.readFrame(slug, incidentId)` with no `agentInstanceId`, then fold `frame.brief` with a new pure `buildCatchUp`.
-
-**Rationale**: without a viewer the frame is not narrowed and records no pull (`room-state.port.ts:331,381`). `assembleFrame` already does the following:
-- excludes quarantined claims inside `classifyClaim`;
-- folds `disproved` from `line.ruled_out` plus the ❌ reaction (`brief.ts:364-401`);
-- puts remediation suggestions in `open` with `basis` `remediation-proposed` or `remediation-applied-externally` (`brief.ts:406-413`).
-
-Section mapping (contract in `contracts/catch-up-view.md`):
+**Decision**: call `RoomStateService.readFrame(slug, incidentId)` with no agent id. With no viewer it is unnarrowed and records nothing (`room-state.port.ts:331,381`). A new pure `buildCatchUp(brief, opts)` in `libs/context-frame/src/catch-up.ts` folds it.
 
 | Section | Built from |
 |---|---|
 | Known | `brief.established` |
-| Tried | `brief.disproved`, plus `brief.open` items whose basis is `remediation-applied-externally` |
-| Pending | `brief.open` minus applied, plus `brief.awaitingDecision`, plus pages not yet acknowledged (when supplied), plus `brief.workingTheory` (room audience only, labelled unconfirmed) |
+| Tried | `brief.disproved`, plus `brief.open` items with basis `remediation-applied-externally` (or the historical `remediation-executed`) |
+| Pending | the rest of `brief.open`, plus `brief.awaitingDecision`, plus pages not yet acknowledged (server-supplied), plus `brief.workingTheory` (room audience only, kind `unconfirmed`) |
 
-Unacknowledged pages come from `getJoinStates` items whose `join === 'not-joined'` and that were paged. They are passed into `buildCatchUp` by the server. `assembleFrame` cannot read them, because `EdgeModule` cannot import `OnCallModule`. So the agent's `brief.catchUp` omits pages and sets `pagesIncluded: false` (FR-015).
+**Unacknowledged pages**: `assembleJoinState()` items with `join === 'not-joined'` whose responder is in `sentAtByResponder`. A responder who was never paged is not an unacknowledged page (review finding 5).
 
-**Alternatives**: the manager brief (`libs/mcp-gateway/src/brief.ts` `buildManagerBrief`). It is shaped for a manager's assistant (impact, ownership, stakeholder update), not for a responder, and it has no ruled-out section.
+**Ordering**: newest first by `seq`. Remediation items carry `seq: -1` (`brief.ts:416-421`); they are ordered after seq-bearing items and before page items.
 
-## R3. Authority for an automatic send
+**Alternatives**: the manager brief. It is shaped for managers and has no ruled-out section.
 
-**Decision**: add `opts.viaRuleException?: 'catch-up-brief'` to `CommsService.approve`.
-- It refuses paging channels exactly like `viaStandingApproval` (`comms.service.ts:409-411`).
-- It records the approval with author `oncall-service` and an `exception: 'catch-up-brief'` field on the `comms.message.approved` payload.
-- `canSend` is unchanged, because an approval for the current version exists.
+## R3. Authority for the automatic send (review finding 4)
 
-**Rationale**: 056's `EscalationApprovalService.foldStatus` binds to `escalationPolicyVersionOf(config)` (`libs/oncall/src/escalation-approval.ts:24`), so it is an approval of the escalation chain, not of briefs. The chat-bridge binding approval is per-channel and opt-in. The operator decided on 2026-10-17 that rule-triggered notifications send automatically. Recording that as a named exception on every approval event keeps the audit trail honest: anyone reading the ledger sees that no human clicked, and why.
+**Decision**: an honest system approval, accepted by the gate for one named rule.
+- `libs/comms`: `approvedEvent` gains an optional `rule`. `reduceMessage` sets `approvedByRule = payload.rule` when the approval's `actorType === 'system'`. `canSend` accepts an approval for the current version when `approvedByHuman`, OR when `approvedByRule === 'catch-up-brief'` and the channel is not a paging channel (`isPagingChannel`).
+- `CommsService.approveByRule(slug, incidentId, messageId, version, rule)` appends through `incidents.appendSystemEvent(..., 'oncall-service')`. The record is `actorType: 'system'`, never a human impostor. It refuses a paging channel before writing.
+- The constitution records this as an ACCEPTED DEVIATION from Principle V (v2.3.1).
 
-**Alternatives**: rejected in plan.md Complexity Tracking.
-
-## R4. The handoff trigger
-
-**Decision**: in `OnCallHandoffSweepService`, after `appendHandoffIfAbsent` returns `recorded: true`, call `CatchUpService.sendHandoffBrief(slug, incidentId, handoff, incomingResponder)`. It skips when `outgoingResponderId === incomingResponderId` (FR-012).
-
-**Rationale**:
-- Only the replica that won the write gets `recorded: true` (`oncall.service.ts:480-498`), and the sweep holds the job lock.
-- The incoming responder's full `OnCallResponder`, with `email`, `slackHandle` and `slackReachable`, is in scope at `oncall-handoff-sweep.service.ts:170-172`. The handoff event itself carries none of these (`libs/oncall/src/events.ts:216-230`).
-- The send is wrapped in try/catch, so a brief failure never breaks the sweep.
-- `sendHandoffBrief` still re-reads the timeline for an existing `catchup.sent` with `triggerKey = handoff:<handoff idempotencyKey>` before drafting. That covers a retry after a crash between the draft and the event.
-
-**Latency**: the sweep runs every 10 minutes. SC-001 was set to 15 minutes accordingly. Moving the sweep to 5 minutes was rejected: it doubles the per-org scan for a gain responders will barely notice.
+**Rationale**: `CommsService.approve` appends through `appendEvent`, which hardcodes `actorType: 'human'` (`incidents.service.ts:434`). Using it with author `oncall-service` would pass the gate only by forging a human approval. The two existing automated senders approve as a real admin (`approval.approvedByUserId`). This feature has no such person: the operator chose automatic sends. So the gate is widened explicitly, by name, with tests.
 
 **Alternatives**:
-- A bus listener on `oncall.handoff.occurred`: the event has no responder contact data, and bus delivery is not guaranteed (ephemeral deliver-new).
-- A separate catch-up sweep: `timeline_events` is indexed only on `tenantId` and `(incidentId, seq)`, so a scan by type and time would read whole tenant timelines.
+- 056's standing approval: it is bound to the escalation policy version.
+- An admin opt-in: contradicts "automatic".
+- A parallel sender: breaks the one gate.
 
-## R5. The resolve trigger
+## R4. Handoff trigger and delivery (review findings 1, 2, 3, 8, 10, 17)
 
-**Decision**: add a `CatchUpResolveListener` that subscribes to `INCIDENT_SUBJECT` in `onModuleInit`, gated by `config.runsBackgroundRole('reactors')`. It follows the template in `apps/core-api/src/signals/incident-resolve-revocation.listener.ts:34-74`. On `status.changed` it:
+**Decision**: `OnCallHandoffSweepService` calls `CatchUpService.deliverPendingHandoffBriefs(slug, incidentId)` for every open incident it already enumerates, after its own handoff check. It is wrapped in try/catch so a brief failure never breaks the sweep. `CatchUpService` is the last constructor parameter (finding 20).
+
+`deliverPendingHandoffBriefs`:
+1. Reads the timeline.
+2. Takes `oncall.handoff.occurred` events from the last 24 h that have no `catchup.sent` with `triggerKey = handoff:<idempotencyKey>`. This turns `recorded: true` into a fast path, not the only path, so a crash between recording the handoff and sending is recovered on the next tick.
+3. For each such event:
+   - **Same person** (`outgoingResponderId === incomingResponderId`): record `catchup.sent{skipped, reason: 'same-person'}`.
+   - **Incident not open** (`OnCallService.isOpen`): record `skipped, reason: 'resolved'`.
+   - **Synthetic** (`isSyntheticTimeline`): record `skipped-synthetic`.
+   - **Kill switch** (`CATCH_UP_AUTO_SEND=false`): record `skipped, reason: 'auto-send-off'`.
+   - **Look up the incoming responder** from the newest `oncall.schedule.resolved` on the timeline (`toResponder`, `libs/oncall/src/schedule.ts:27-43`), by `incomingResponderId`. If not found: `skipped, reason: 'responder-not-found'`.
+   - **Pick the channel** with the extracted `responderChannel(responder)` (`libs/oncall/src/paging.ts:106-111`). The `slack:unmatched:` sentinel means `unreachable`, recorded before any draft (finding 10).
+   - **Draft** with `idempotencyKey = handoff:<key>:responder`, copying `sendEscalationPage`'s loop exactly (`oncall.service.ts:854-893`): re-read, re-check the key, append with `expectedSeq`, retry on conflict. If a draft with that key already exists (a crash after the draft), do not send. Reconcile instead: derive the outcome from that message's comms state (sent → delivered or simulated, failed → failed, neither → `failed, reason: 'interrupted'`) and record `catchup.sent` once.
+   - **Approve and send**: `approveByRule`, then `comms.send`, one attempt only (finding 1). Then record `catchup.sent` with outcome `delivered` (sent, not simulated), `simulated` or `failed`.
+4. The body comes from `renderCatchUpText` in `libs/oncall` (finding 19). It links the plain room URL `{WEB_BASE}/o/:slug/incidents/:id`. No share ticket is minted (finding 8).
+
+**Latency**: a 10-minute sweep, so SC-001 allows 15 minutes.
+
+## R5. Resolve trigger (review findings 3, 9, 12, 13)
+
+**Decision**: `CatchUpResolveListener` subscribes to `INCIDENT_SUBJECT` in `onModuleInit`, gated by `runsBackgroundRole('reactors')`. It follows `incident-resolve-revocation.listener.ts:34-74`, and gets the slug through a `slugForTenant` lookup (`org-memory-extraction.service.ts:110` pattern). On `status.changed` with `actorType !== 'system'` it:
 1. re-reads the timeline;
-2. checks that the status before this seq was not resolved and the status at it is resolved (`isResolvedStatus`, the same vocabulary as `DEFAULT_RESOLVED_STATUSES`);
-3. checks that the incident is not synthetic (`isSyntheticTimeline`);
-4. calls `CatchUpService.postResolveSummary(slug, incidentId, seq)`.
+2. confirms the transition (status before this seq not resolved, status at it resolved), using the 5-status `DEFAULT_RESOLVED_STATUSES` (the resolve-email precedent; `isResolvedStatus` is module-private, so the feature uses the exported list);
+3. calls `postResolveSummary(slug, incidentId, seq)`.
 
-`triggerKey = resolve:<seq>`. A re-resolution (FR-017) is a resolve transition with an earlier resolve transition before it, so its key differs and it posts its own summary with `reResolution: true`.
+`postResolveSummary`:
+- **Room post**: if no `catchup.sent{triggerKey: resolve:<seq>, destination: room}` exists, append it with the room-audience view and `reResolution` (an earlier resolve transition exists). The append is the first write, under the `(incidentId, seq)` conflict loop. This happens for synthetic incidents too (finding 9).
+- **Channel post**: if a mirrored channel is bound (`projectChannelMirror`), the incident is not synthetic and auto-send is on, follow the R4 draft-keyed sequence with `idempotencyKey = resolve:<seq>:channel`, the external-audience text, and the "Still open at resolution" heading. Every replica running `reactors` receives every event (`nats-event-bus.ts:143-160`), which is exactly why dedup keys on the draft.
 
-**Rationale**: this is the established reactor pattern, and it works for reopen followed by re-resolve because it tests the transition, not the status.
+**Vocabulary**: the room card and the agent copy use `readFrame`'s `incidentOpen` (resolved/closed). The resolve summary fires on the 5-status set. A `mitigated` incident therefore gets a resolve summary while the sweep still treats it as open. That is accepted and tested: "mitigated" is a resolution for summary purposes, and further handoff briefs keep going while responders are still on it.
 
-**Known limitation**: bus delivery is at-most-once per consumer. A resolve that lands while no reactor is subscribed posts no summary. The channel mirror and org-memory extraction accept the same limitation. Recorded, not fixed.
-
-**Room post**: the `catchup.sent` event itself, with `destination: {kind: 'room'}` and the full `CatchUpView`, is the room post. It renders as a card in the chat stream (FR-016).
-
-**Channel post**: when `projectChannelMirror` gives a `channelRef`, the summary also goes through draft, approve (`viaRuleException`) and send to that channel, plus a second `catchup.sent` with `destination: {kind: 'channel'}` and the outcome. Without real egress, the comms layer records it as simulated.
+**Known limitation**: a resolve that lands while no reactor is subscribed posts no summary (bus delivery is at-most-once). The channel mirror and org memory accept the same. Recorded.
 
 ## R6. Event type and forgery
 
-**Decision**: one new type, `catchup.sent`, added to `SERVER_ONLY_EVENT_TYPES` (`libs/contracts/src/dto/incidents.ts:155`), with the enumerating test updated (`libs/contracts/test/human-only-events.spec.ts:60-63`). It is written with `incidents.appendSystemEvent(..., 'oncall-service')`.
+**Decision**: `catchup.sent` goes in `SERVER_ONLY_EVENT_TYPES`, with the enumerating test updated, and is written via `appendSystemEvent`. The generic controller is the only free-form append path (review finding 14).
 
-**Rationale**: a member able to post `catchup.sent` through the generic route could fake a "delivered" record. The `oncall.*` and `comms.*` types are postable today; this feature does not widen that.
+**Follow-up (not this feature)**: `comms.message.approved` is postable by an edge principal through the public route. File an issue.
 
-## R7. Late-join card and dismissal
+## R7. Late-join card (review findings 11, 18)
 
 **Decision**:
-- **Route**: `GET /o/:slug/incidents/:incidentId/oncall/catch-up` on the existing `OnCallController` guard stack (`SessionAuthGuard`, `PoliciesGuard`). It returns the room-audience `CatchUpView`, including unacknowledged pages.
-- **Web**: `useCatchUp` (react-query) refetches when the live room's event count changes. `CatchUpCard` mounts in `RoomPanel.tsx` between `RoomBar` (`:414`) and `ChatStream` (`:431`).
-- **Dismissal**: `localStorage` key `landfall.warroom.catchUpDismissed.<incidentId>`, try/catch wrapped, following `libs/warroom-ui/src/lib/projections/unread.ts`. A "Catch up" control reopens the card.
+- **Route**: `GET /o/:slug/incidents/:incidentId/oncall/catch-up` on `OnCallController`'s guards. An incident-scoped guest passes `member` and sees the card too, which is fine for a read-only projection.
+- **Query**: `useCatchUp` is keyed on the head `seq` of the events `RoomPanel` already holds, with `enabled` only while the card is not dismissed (or was just reopened), and `staleTime: 15_000`.
+- **Card**: `CatchUpCard` sits between `RoomBar` and `ChatStream`. It is hidden when `view.empty` or the incident is not open, and it swallows errors silently.
+- **Dismissal**: `localStorage` `landfall.warroom.catchUpDismissed.<incidentId>`, try/catch wrapped, following the existing `lastSeen` pattern.
 
-**Rationale**: there is no server-side per-member UI state anywhere in the schema. Every existing per-member room preference is local. A human-only event per dismissal would put personal view state on the shared timeline.
+## R8. Agent copy (review findings 6, 15)
 
-## R8. Agent copy
+**Decision**: `assembleFrame` adds `brief.catchUp` with `audience: 'room'` and `pagesIncluded: false`. `incidentLabel` is optional in `CatchUpView`, and the agent copy omits it: `assembleFrame` has no org name or number, and the agent already has the incident in the frame. To keep the payload small, the agent copy's items carry only `seq`, `kind` and `text`.
 
-**Decision**: `assembleFrame` adds `brief.catchUp = buildCatchUp(brief, {audience: 'room', pages: undefined})`, with `pagesIncluded: false`.
-
-**Rationale**: `get_brief` returns `brief: value.brief` verbatim (`apps/edge/src/mcp-serve/main.ts:324-355`), so a key inside `brief` reaches agents with no edge or CLI change. `join_war_room` returns text that already tells the agent to call `get_brief`. FR-015 was worded to match.
-
-**Unverified**: the external `landfall-cli` bridge mode, which is an uninitialised submodule here. Recorded in verification.md.
+It reaches agents through `get_brief`, which passes `brief` through verbatim. The external CLI bridge mode is unverified (uninitialised submodule), and this is recorded in `verification.md`.
 
 ## R9. External message format
 
-**Decision**: a pure `renderCatchUpText(view, roomLink)` renders plain text with fixed headings:
-- `Catch-up for <Org N>: <title>`
-- `Known`, `Tried`, `Pending`
-- `and N more in the room`
-- the link
+**Decision**: `renderCatchUpText` lives in `libs/oncall`, which already has `escapeUntrusted`. It produces plain text with fixed headings, 5 items per section, "and N more in the room", and the room URL. The external audience drops working theories.
 
-It uses `escapeUntrusted` from `libs/oncall/src/paging.ts:72` for Slack. The external audience drops working theories entirely (FR-005). The room link is built the same way as the paging link (minted share link where the paging path mints one, otherwise the room URL).
+## R10. Kill switch
 
-The section bound is 5 items per section (spec Assumptions).
+**Decision**: env `CATCH_UP_AUTO_SEND` (default `true`) via `AppConfigService`. When `false`, no automatic external send happens: handoff briefs record `skipped: auto-send-off`, and the channel summary is not drafted. The room card and the resolve room post are unaffected.
 
-**Delivery retry**: up to 3 `comms.send` attempts on `failed`, 1 s apart, before the final `catchup.sent` outcome `failed`.
+**Rationale**: default ON, because the operator asked for automatic. Real delivery is already gated by each org's own real-egress opt-in (`comms.service.ts:130-170`), so a fresh org's first output is simulated anyway.
 
 ## Senior design review
 
-Not yet run. Results are recorded here before `/speckit.tasks`.
+Run 2026-10-17 by a more capable model than the plan's author, read-only against `86378645`. It produced 22 findings: 6 MUST-FIX, 6 SHOULD-FIX, 10 NOTE. All are resolved in this revision:
+
+| # | Finding | Resolution |
+|---|---|---|
+| 1 | A failed message cannot be retried on the same id | One attempt (R4) |
+| 2 | A crash after the handoff record loses the brief | Backlog delivery every tick (R4) |
+| 3 | Dedup keyed after the send | Draft-keyed, `sendEscalationPage` loop (R4, R5) |
+| 4 | System approval passed only by being stamped human | Honest system approval plus a named-rule gate (R3) |
+| 5 | Unacknowledged-page signal | `assembleJoinState` + `sentAtByResponder` (R2) |
+| 6 | No incident label in `assembleFrame` | Optional in the agent copy (R8) |
+| 7 | Principle V record | Constitution v2.3.1 deviation entry and a kill switch (R10) |
+| 8 | Share ticket with no issuer | Plain room URL (R4) |
+| 9 | Synthetic rooms lost the resolve card | Room post always (R5, FR-011) |
+| 10 | Unreachable must be decided before drafting | R4 |
+| 11 | Per-event refetch cost | Head-seq key, enabled only while visible, staleTime (R7) |
+| 12 | Resolved vocabulary | Stated per trigger, `mitigated` tested (R5) |
+| 13–22 | Notes | slug lookup and human-only gate (R5); forgery (R6); additive frame (R8); seq -1 ordering (R2); skipped records (R4); guests (R7); renderer in `libs/oncall` (R9); constructor order (R4); screenshots plus `verification.md` (plan); SC-005 reworded (spec) |
