@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Postmortem } from '../api';
 import {
+  BusinessImpactRecordView,
   claimClassLabel,
   EstablishedFindingsSections,
   GENERIC_TIMELINE_DESCRIPTION,
@@ -405,5 +406,28 @@ describe('<PostmortemPage> carries the learning review', () => {
     const html = renderPage();
     expect(html).toContain('data-status="loading"');
     expect(html).toContain('Established findings');
+  });
+});
+
+describe('<BusinessImpactRecordView> (specs/20261017-business-impact-v2 slice 3)', () => {
+  const section: NonNullable<Postmortem['businessImpact']> = {
+    affected: [
+      { title: 'Checkout', peakLevel: 'full', restored: true, established: true, startedAt: '2026-01-01T10:02:00Z', endedAt: '2026-01-01T10:47:00Z', durationMinutes: 45, rtoMinutes: 30, recovery: 'breached', evidence: ['reported by Dana Levi'], mapped: true },
+      { title: 'Warehouse picking', peakLevel: null, restored: false, established: false, startedAt: '2026-01-01T10:10:00Z', evidence: ['reported by Eli'], mapped: false },
+    ],
+    predictedNotHurt: ['Order tracking'],
+    unmapped: ['Warehouse picking'],
+  };
+  it('shows how bad, how long, the target outcome, and what the map missed', () => {
+    const html = renderToStaticMarkup(<BusinessImpactRecordView section={section} />);
+    expect(html).toContain('Business impact');
+    expect(html).toContain('Full outage');
+    expect(html).toContain('affected for 45 min');
+    expect(html).toContain('past 30 min target');
+    expect(html).toContain('Affected (working theory)');
+    expect(html).toContain('still affected when this record was built');
+    expect(html).toContain('not linked to the systems this incident touched');
+    expect(html).toContain('At risk but never reported affected: Order tracking.');
+    expect(html).toContain('the map may be missing a dependency: Warehouse picking.');
   });
 });

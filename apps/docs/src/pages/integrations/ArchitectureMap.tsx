@@ -234,6 +234,23 @@ export function ArchitectureMapDoc(): React.ReactElement {
           as a member's report.
         </p>
 
+        <h3 id="business-impact-after">After the incident</h3>
+        <p>
+          If a process is hurt but the room did not list it, choose it under{' '}
+          <strong>Something else affected?</strong> and report it. It is marked as not linked to
+          anything the incident touched, which is how Landfall learns the map is missing a
+          dependency.
+        </p>
+        <p>
+          The post-incident record has a <strong>Business impact</strong> section. It shows each
+          affected process, how bad it got at worst, how long it lasted and whether it recovered
+          within its target. It also lists what was at risk but never reported hurt, and what was
+          hurt without a link. On the Business tab, each process then says how its predictions held
+          up over the last closed incidents. A process that was often at risk but never hurt is
+          suggested for review, and one hurt without a link is suggested for linking. Nothing is
+          changed for you.
+        </p>
+
         <h2 id="result">What it looks like</h2>
         <p>
           When Beacon looks up a mapped service in the organization's memory, each architecture

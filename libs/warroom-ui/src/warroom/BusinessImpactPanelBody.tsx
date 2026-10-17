@@ -6,7 +6,7 @@
 // Words a non-technical reader sees, in the order that matters: which business area, whether it is
 // failing or only exposed, and why we think so. Inferred and merely-exposed entries are always
 // labelled as working theories; nothing here is phrased as fact unless the entry is established.
-import React from 'react';
+import React, { useState } from 'react';
 import { Badge, Button, Card, SectionLabel } from '../ds';
 import type { BusinessImpactEntry, ImpactLevel, IncidentBusinessImpact } from '../api/businessImpact';
 
@@ -31,13 +31,25 @@ export function clockUtc(iso: string): string {
   return hhmm ? `${hhmm} UTC` : iso;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** `HH:MM UTC`, or `Oct 18 HH:MM UTC` when the time falls on a different UTC day from `relativeTo`. */
+export function clockUtcFrom(iso: string, relativeTo: string): string {
+  const day = (x: string) => /^(\d{4}-\d{2}-\d{2})/.exec(x)?.[1];
+  const d = day(iso);
+  if (!d || d === day(relativeTo)) return clockUtc(iso);
+  const [, m, dd] = d.split('-');
+  return `${MONTHS[Number(m) - 1] ?? m} ${Number(dd)} ${clockUtc(iso)}`;
+}
+
 /** When the impact started, and where it stands against the recovery-time target. */
 export function timingText(e: BusinessImpactEntry): string | null {
   if (!e.impactWindow) return null;
-  const parts = [`since ${clockUtc(e.impactWindow.startedAt)}`];
-  if (e.impactWindow.endedAt) parts[0] = `${clockUtc(e.impactWindow.startedAt)} to ${clockUtc(e.impactWindow.endedAt)}`;
+  const start = e.impactWindow.startedAt;
+  const parts = [`since ${clockUtc(start)}`];
+  if (e.impactWindow.endedAt) parts[0] = `${clockUtc(start)} to ${clockUtcFrom(e.impactWindow.endedAt, start)}`;
   if (e.recovery) {
-    const target = clockUtc(e.recovery.targetAt);
+    const target = clockUtcFrom(e.recovery.targetAt, start);
     parts.push(
       e.recovery.state === 'breached'
         ? e.impactWindow.endedAt
@@ -63,6 +75,45 @@ export function evidenceText(e: BusinessImpactEntry['evidence'][number]): string
   if (e.kind === 'member-report') return `reported by ${e.by}`;
   if (e.kind === 'slo-burn') return `${e.slo} error budget burning ${e.burnMultiple}x (${e.window === 'fast' ? 'last hour' : 'last six hours'})`;
   return 'noted in a finding in the room';
+}
+
+export const UNMAPPED_TEXT = 'Reported affected, but not linked to anything this incident touches. The map may be missing a dependency.';
+
+/** Report a process that no link reached: the evidence that the map is missing a dependency. */
+function ReportOther({
+  processes,
+  busy,
+  onReport,
+}: {
+  processes: Array<{ id: string; title: string }>;
+  busy: boolean;
+  onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel }) => void;
+}): React.ReactElement {
+  const [target, setTarget] = useState('');
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
+      <span className="ds-muted">Something else affected?</span>
+      <select aria-label="Report another affected process" value={target} onChange={(e) => setTarget(e.target.value)}>
+        <option value="">Choose a process...</option>
+        {processes.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.title}
+          </option>
+        ))}
+      </select>
+      <Button
+        small
+        variant="outline"
+        disabled={busy || !target}
+        onClick={() => {
+          onReport(target, { level: 'partial' });
+          setTarget('');
+        }}
+      >
+        Report as affected
+      </Button>
+    </div>
+  );
 }
 
 /** `null` when the feature is off or the organization has no processes: the surface does not exist then. */
@@ -103,7 +154,7 @@ export function BusinessImpactPanelBody({
                   </Badge>
                 </div>
                 <div className="ds-muted" style={{ fontSize: 12 }} title="Why this is listed">
-                  {e.path.join(' > ')}
+                  {e.mapped === false ? UNMAPPED_TEXT : e.path.join(' > ')}
                 </div>
                 {e.evidence.length > 0 && (
                   <div className="ds-muted" style={{ fontSize: 12 }}>
@@ -153,6 +204,7 @@ export function BusinessImpactPanelBody({
           })}
         </ul>
       )}
+      {(data.otherProcesses?.length ?? 0) > 0 && <ReportOther processes={data.otherProcesses!} busy={busy} onReport={onReport} />}
       {impact.truncated && impact.omittedCount > 0 && (
         <div className="ds-muted" style={{ fontSize: 12 }}>
           {impact.omittedCount} more not shown.

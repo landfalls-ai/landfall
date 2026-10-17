@@ -66,6 +66,9 @@ import { ArtifactsService } from '../artifacts/artifacts.service';
 import { ModuleRef } from '@nestjs/core';
 import type { GovernanceService, GovernanceFoldOptions } from '../vetting/governance.service';
 import { GOVERNANCE_SERVICE } from '../vetting/injection-tokens';
+import { isBusinessImpactEnabled } from '../business-impact/business-impact-flag';
+import { BusinessImpactService } from '../business-impact/business-impact.service';
+import type { BusinessImpactRecordSection } from '@landfall/scribe';
 
 // `PostIncidentRecord` / `RecordRedactionNote` are declared in `@landfall/scribe`
 // beside the projection they wrap, NOT here — T189's drift fix. The web client
@@ -126,12 +129,29 @@ export class ScribeService {
    * with). One seam for the served record and the saved draft, so the two can
    * never be folded against different inputs.
    */
-  private async inputs(slug: string, incidentId: string): Promise<[string, ScribeEvent[], GovernanceFoldOptions]> {
-    return Promise.all([
+  private async inputs(slug: string, incidentId: string): Promise<[string, ScribeEvent[], GovernanceFoldOptions & { businessImpact?: BusinessImpactRecordSection | null }]> {
+    const [label, events, options] = await Promise.all([
       this.incidents.getDisplayId(slug, incidentId),
       this.events(slug, incidentId),
       this.governance.optionsFor(slug, incidentId),
     ]);
+    const businessImpact = await this.businessImpactOf(slug, events);
+    return [label, events, businessImpact ? { ...options, businessImpact } : options];
+  }
+
+  /**
+   * specs/20261017-business-impact-v2 slice 3: the record's Business impact section, computed from the same
+   * projections the room uses (the catalog is tenant state, so like the display id it is resolved on this side of
+   * the fold). Off, or on any failure, it is absent and the record is exactly what it was without the feature.
+   */
+  private async businessImpactOf(slug: string, events: ScribeEvent[]): Promise<BusinessImpactRecordSection | null> {
+    if (!isBusinessImpactEnabled()) return null;
+    try {
+      return await this.moduleRef.get(BusinessImpactService, { strict: false }).recordSection(slug, events as never);
+    } catch (err) {
+      this.logger.warn(`business impact section not built: ${(err as Error).message}`);
+      return null;
+    }
   }
 
   /**

@@ -19,6 +19,7 @@ import {
   normalizeProcessProfile,
   projectImpactReports,
   projectImpactWindows,
+  projectPeakLevels,
   projectSloBurnEvidence,
   sloBurnCrossing,
   PROCESS_SLO_BURN_OBSERVED,
@@ -31,6 +32,7 @@ import {
 import { isUuid } from '../common/is-uuid';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ProcessSloBindingsRepository } from './process-slo-bindings.repository';
+import type { BusinessImpactRecordSection } from '@landfall/scribe';
 
 export const QUESTIONNAIRE_LIMITS = { maxAnswers: 10, maxLinesPerAnswer: 20, maxLines: 50, maxTitle: 120, maxQuestion: 200 } as const;
 
@@ -52,6 +54,27 @@ export interface IncidentBusinessImpact {
   myReports: string[];
   /** The level of each of the member's own reports (`null`: no level stated). specs/20261017-business-impact-v2. */
   myLevels: Record<string, ImpactLevel | null>;
+  /** slice 3: the organization's other processes, so a member can report one that no link reached. */
+  otherProcesses: Array<{ id: string; title: string }>;
+}
+
+/** slice 3: how a process's predictions held up across recent closed incidents. */
+export interface ProcessCalibration {
+  processId: string;
+  title: string;
+  /** Closed incidents in which it was shown at risk and never reported affected. */
+  predictedNotHurt: number;
+  /** Closed incidents in which it was shown affected through a link. */
+  hurtMapped: number;
+  /** Closed incidents in which it was reported affected although no link reached it. */
+  hurtUnmapped: number;
+  /** A suggestion for an administrator; nothing is changed automatically. */
+  review: 'soft-dependency' | 'missing-link' | null;
+}
+
+export interface CalibrationView {
+  incidentsConsidered: number;
+  processes: ProcessCalibration[];
 }
 
 interface TimelineRow {
@@ -62,6 +85,18 @@ interface TimelineRow {
 }
 
 const redact = (s: string): string => redactText(s).value;
+
+/** How many of an organization's most recent closed incidents calibration reads. */
+export const CALIBRATION_INCIDENTS = 30;
+/** Predicted at risk this many times, never hurt: suggest reviewing the link as a possibly soft dependency. */
+export const SOFT_DEPENDENCY_THRESHOLD = 3;
+
+/** The record's words for one piece of evidence; the same wording family as the brief and the room. */
+function recordEvidenceText(e: BusinessImpact['entries'][number]['evidence'][number]): string {
+  if (e.kind === 'member-report') return `reported by ${e.by}`;
+  if (e.kind === 'slo-burn') return `${e.slo} error budget burned ${e.burnMultiple}x faster than allowed`;
+  return 'noted in a finding in the room';
+}
 
 /** How many of an organization's newest open incidents an SLO burn is checked against. */
 export const OPEN_INCIDENT_SCAN = 25;
@@ -127,7 +162,104 @@ export class BusinessImpactService {
     const events = await this.incidents.getTimeline(slug, incidentId);
     const impact = await this.computeFromTimeline(tenantId, events as unknown as TimelineRow[], { asOf: new Date().toISOString() });
     const mine = projectImpactReports(events as unknown as TimelineRow[]).filter((r) => r.reportedBy === memberId);
-    return { impact, myReports: mine.map((r) => r.processId), myLevels: Object.fromEntries(mine.map((r) => [r.processId, r.level])) };
+    const shown = new Set(impact.entries.map((e) => e.processId));
+    const otherProcesses =
+      impact.state === 'not-known'
+        ? []
+        : (await this.store.listActiveElements(tenantId, { includeProcesses: true }))
+            .filter((e) => e.elementType === 'business_process' && !shown.has(e.id))
+            .map((e) => ({ id: e.id, title: e.title }))
+            .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
+    return { impact, myReports: mine.map((r) => r.processId), myLevels: Object.fromEntries(mine.map((r) => [r.processId, r.level])), otherProcesses };
+  }
+
+  // ── after the incident (specs/20261017-business-impact-v2 slice 3) ────────
+
+  /**
+   * The Business impact section of the post-incident record, from the same projections the room uses. No current
+   * time is passed, so it is a pure function of the timeline and the catalog; an impact still open when the record is
+   * built says so instead of being judged against a clock.
+   */
+  async recordSection(slug: string, events: readonly TimelineRow[]): Promise<BusinessImpactRecordSection | null> {
+    const tenantId = await requireTenantId(this.prisma, slug);
+    const impact = await this.computeFromTimeline(tenantId, events);
+    if (impact.state === 'not-known') return null;
+    const peaks = projectPeakLevels(events);
+    const affected = impact.entries
+      .filter((e) => e.label === 'observed')
+      .map((e) => {
+        const w = e.impactWindow ?? null;
+        const minutes = w?.endedAt ? Math.max(0, Math.round((Date.parse(w.endedAt) - Date.parse(w.startedAt)) / 60_000)) : undefined;
+        return {
+          title: e.title,
+          peakLevel: peaks.get(e.processId) ?? null,
+          restored: e.level === 'restored',
+          established: e.established,
+          ...(w ? { startedAt: w.startedAt } : {}),
+          ...(w?.endedAt ? { endedAt: w.endedAt } : {}),
+          ...(typeof minutes === 'number' && Number.isFinite(minutes) ? { durationMinutes: minutes } : {}),
+          ...(typeof e.rtoMinutes === 'number' ? { rtoMinutes: e.rtoMinutes } : {}),
+          ...(e.recovery ? { recovery: e.recovery.state === 'running' ? ('open' as const) : e.recovery.state } : {}),
+          evidence: e.evidence.map(recordEvidenceText),
+          mapped: e.mapped !== false,
+        };
+      });
+    return {
+      affected,
+      predictedNotHurt: impact.entries.filter((e) => e.label === 'at-risk').map((e) => e.title),
+      unmapped: impact.entries.filter((e) => e.mapped === false).map((e) => e.title),
+    };
+  }
+
+  /**
+   * How each process's predictions held up across the organization's most recent closed incidents (at most
+   * CALIBRATION_INCIDENTS), computed against the CURRENT catalog. A process predicted at risk several times and never
+   * reported hurt is suggested for review as a possibly soft dependency; one reported hurt without a link is
+   * suggested for a missing link. Suggestions only: no link is changed or deleted by this.
+   */
+  async calibration(slug: string): Promise<CalibrationView> {
+    const tenantId = await requireTenantId(this.prisma, slug);
+    const closed = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incident.findMany({
+        where: { tenantId, status: { in: ['resolved', 'closed', 'archived'] } },
+        orderBy: { createdAt: 'desc' },
+        take: CALIBRATION_INCIDENTS,
+        select: { id: true },
+      }),
+    );
+    const counts = new Map<string, { title: string; predictedNotHurt: number; hurtMapped: number; hurtUnmapped: number }>();
+    const processes = (await this.store.listActiveElements(tenantId, { includeProcesses: true })).filter((e) => e.elementType === 'business_process');
+    for (const p of processes) counts.set(p.id, { title: p.title, predictedNotHurt: 0, hurtMapped: 0, hurtUnmapped: 0 });
+
+    let considered = 0;
+    for (const incident of closed) {
+      const events = (await this.incidents.getTimeline(slug, incident.id)) as unknown as TimelineRow[];
+      const impact = await this.computeFromTimeline(tenantId, events);
+      if (impact.state === 'not-known') continue;
+      considered++;
+      for (const e of impact.entries) {
+        const c = counts.get(e.processId);
+        if (!c) continue;
+        if (e.label === 'at-risk') c.predictedNotHurt++;
+        else if (e.mapped === false) c.hurtUnmapped++;
+        else c.hurtMapped++;
+      }
+    }
+    return {
+      incidentsConsidered: considered,
+      processes: [...counts.entries()]
+        .map(([processId, c]) => ({
+          processId,
+          ...c,
+          review:
+            c.hurtUnmapped > 0
+              ? ('missing-link' as const)
+              : c.predictedNotHurt >= SOFT_DEPENDENCY_THRESHOLD && c.hurtMapped === 0
+                ? ('soft-dependency' as const)
+                : null,
+        }))
+        .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.processId < b.processId ? -1 : 1)),
+    };
   }
 
   // ── a member reports (or withdraws) impact ───────────────────────────────
