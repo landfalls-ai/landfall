@@ -1,6 +1,6 @@
 # Plan: fewer requests, fewer 429s
 
-Status: Phase 1 and Phase 4 implemented and live; Phases 2, 3 and 5 proposed. Date: 2026-10-17.
+Status: Phases 1, 2, 3 and 4 implemented; Phase 5 proposed. Date: 2026-10-17.
 
 ## Problem
 
@@ -86,6 +86,16 @@ Each phase ships on its own and is reversible. Phases 1-2 are client-only.
 
 ### Phase 2: do not retry what will not recover
 
+> **Implemented (decisions made without the owner, recorded here).** The open question was whether
+> the client should retry 503s. Decision: yes, for GETs only, 502/503/504 together with 429, all
+> sharing the page's existing retry budget (8 per 10 s), so a sustained outage costs a bounded
+> number of extra requests. With the react-query layer already off (Phase 1) there is no longer a
+> second multiplier. 500 is not retried (the app failed on this request). Writes are never
+> retried. A bare `Request failed (429)` or `(502/503/504)` now reads "Landfall is busy right now"
+> / "Landfall is briefly unavailable" instead of the raw status, in `humanizeApiError`. A global
+> "several reads failed together" banner was not built: the per-panel notices already say it, and
+> a banner would need a new cross-feature channel for little gain.
+
 - In `withGetRetry`, treat 503 and network errors with the same shared budget but add a longer
   first delay, and stop immediately on 401/403/404. Today only 429 and thrown errors are retried,
   so a 503 outage is *not* retried by the client; confirm that is the intended behaviour before
@@ -95,6 +105,17 @@ Each phase ships on its own and is reversible. Phases 1-2 are client-only.
   reads fail together.
 
 ### Phase 3: HTTP cache hints (apps/core-api)
+
+> **Implemented, narrower than written.** `Cache-Control: private, max-age=30,
+> stale-while-revalidate=60` plus `Vary: Authorization` (a `privateCache` decorator,
+> `apps/core-api/src/common/private-cache.ts`) on only the reads that nothing in the app changes
+> and then re-reads: org metrics, the SLO definitions list, and `/me/organizations`. `/me`
+> (a profile edit refetches it) and `/improvements` (marking one done refetches the list) were
+> left out on purpose: a browser max-age would show the old value for up to 30 s after the edit,
+> which is a visible bug, while react-query's own cache (Phase 1) already removes the duplicate
+> calls. The SLO burn-rate read is polled every 30 s and is left uncached. Express already adds
+> weak ETags to JSON bodies, so revalidation is a 304. A test pins which reads are cacheable and
+> which are not.
 
 - `Cache-Control: private, max-age=30, stale-while-revalidate=60` on cheap, slowly changing GETs:
   `/me`, `/me/organizations`, `/o/:slug/metrics`, `/o/:slug/slo`, `/o/:slug/improvements`.

@@ -120,7 +120,21 @@ export function __resetRetryBudgetForTests(): void {
 }
 
 /**
- * Sends a GET again when the edge refused it for rate (429) or the browser
+ * An answer worth sending a GET again for: the edge refusing for rate, or the
+ * edge/proxy saying the app is not answering right now (a deploy recreating the
+ * container, a restart). Every one is "not now" rather than "not this", and a
+ * GET is safe to repeat. They share the page's retry budget, so a sustained
+ * outage costs a bounded number of extra requests, not a multiple of the load.
+ * 500 is NOT here: that is the app failing on this request, and asking again
+ * unchanged will mostly get the same answer.
+ */
+function retryableStatus(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+/**
+ * Sends a GET again when the edge refused it for rate (429), the app was not
+ * answering (502/503/504, see `retryableStatus`), or the browser
  * could not read the answer at all. The second case is the same refusal seen
  * from a page: the edge's 429 carries no CORS headers, so `fetch` rejects
  * with "Failed to fetch" instead of returning it. Opening a war room is about
@@ -144,7 +158,7 @@ export async function withGetRetry(method: string, send: () => Promise<Response>
       await new Promise((r) => setTimeout(r, retryDelayMs(attempt, null)));
       continue;
     }
-    if (res.status !== 429 || last || !spendRetry()) return res;
+    if (!retryableStatus(res.status) || last || !spendRetry()) return res;
     await new Promise((r) => setTimeout(r, retryDelayMs(attempt, res.headers.get('retry-after'))));
   }
 }
