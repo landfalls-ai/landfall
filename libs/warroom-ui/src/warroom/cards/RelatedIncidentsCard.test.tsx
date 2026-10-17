@@ -120,3 +120,38 @@ describe('RelatedIncidentsCard: lessons the second brain offers (contracts/rest.
     expect(beliefTrust({ maturity: 'unknown', corroborations: 0 })).toBe('');
   });
 });
+
+describe('RelatedIncidentsCard open follow-ups (jira-follow-ups)', () => {
+  const withFollowUps: RelatedCandidate[] = [
+    {
+      incidentId: 'inc-1',
+      displayId: '1042',
+      title: 'checkout 5xx spike',
+      score: 0.8,
+      openFollowUps: [
+        { description: 'Raise the pool limit', ownerName: 'Sam', status: 'in-progress', issueKey: 'OPS-12', issueUrl: 'https://acme.atlassian.net/browse/OPS-12' },
+        { description: 'Add a saturation alert', status: 'open' },
+      ],
+    },
+    { incidentId: 'inc-2', displayId: '1039', title: 'cache stampede', score: 0.7 },
+  ];
+
+  it('lists what is still open from that incident, with owner, status and the Jira link', () => {
+    const html = render(<RelatedIncidentsCard candidates={withFollowUps} orgSlug="acme" />);
+    expect(html).toContain('Still open from then');
+    expect(html).toContain('Raise the pool limit');
+    expect(html).toContain('Sam');
+    expect(html).toContain('in progress');
+    expect(html).toContain('href="https://acme.atlassian.net/browse/OPS-12"');
+    expect(html).toContain('Add a saturation alert');
+    expect((html.match(/data-testid="related-open-followups"/g) ?? []).length).toBe(1);
+  });
+
+  it('shows nothing extra when a candidate has none, and never links a non-http address', () => {
+    expect(render(<RelatedIncidentsCard candidates={[withFollowUps[1]]} />)).not.toContain('Still open from then');
+    const bad: RelatedCandidate[] = [{ ...withFollowUps[1], openFollowUps: [{ description: 'x', status: 'open', issueKey: 'A-1', issueUrl: 'javascript:alert(1)' }] }];
+    const html = render(<RelatedIncidentsCard candidates={bad} />);
+    expect(html).not.toContain('javascript:');
+    expect(html).toContain('A-1');
+  });
+});

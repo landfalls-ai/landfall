@@ -47,13 +47,13 @@
   - append via `IncidentsService.appendEvent` with an OCC retry loop;
   - a projection upsert guarded by `last_seq` (finding 6), and `rebuildFollowUpProjection`.
 - [ ] T009 [US1] `follow-ups.controller.ts` per contracts/http.md, plus `follow-ups.module.ts`, wired in `app.module.ts`. Unit tests for the service and controller.
-- [ ] T010 [P] [US1] `libs/org-ui/src/api/followUps.ts` (list, create, update, dismiss, push, `listMembers`) with an Edge proxy allow-list row for each in `apps/edge/src/daemon/ipc/proxy-allowlist.ts`. Run `apps/edge/test/proxy-allowlist.spec.ts`.
-- [ ] T011 [US1] `libs/org-ui/src/features/follow-ups/FollowUpsSection.tsx` and hooks, mounted unconditionally in `libs/org-ui/src/pages/PostmortemPage.tsx` near `LearningReviewSection`:
+- [x] T010 [P] [US1] `libs/org-ui/src/api/followUps.ts` (list, create, update, dismiss, push, `listMembers`) with an Edge proxy allow-list row for each in `apps/edge/src/daemon/ipc/proxy-allowlist.ts`. Run `apps/edge/test/proxy-allowlist.spec.ts`.
+- [x] T011 [US1] `libs/org-ui/src/features/follow-ups/FollowUpsSection.tsx` and hooks, mounted unconditionally in `libs/org-ui/src/pages/PostmortemPage.tsx` near `LearningReviewSection`:
   - the list, with status, owner picker, edit and drop;
   - the candidates, with accept and dismiss;
   - an add form.
   - Text only, no markup; no em dashes; existing org-ui styles. RTL tests.
-- [ ] T012 [US1] `libs/warroom-ui`: system lines in `messageRenderers.tsx` for every `followup.*` type, added to `ChatStream.filterChatEvents`' allowlist (a handoff-brief lesson). A "Manage follow-ups" link goes to the postmortem page. Tests.
+- [x] T012 [US1] `libs/warroom-ui`: system lines in `messageRenderers.tsx` for every `followup.*` type, added to `ChatStream.filterChatEvents`' allowlist (a handoff-brief lesson). A "Manage follow-ups" link goes to the postmortem page. Tests.
 
 ## Phase 3: US2, Jira push (P2)
 
@@ -65,8 +65,8 @@
   - link only when not simulated, with a valid key and the URL derived from `siteUrl`.
   - `@Throttle` 10 per minute on the route.
   - Unit tests: concurrent clicks give one issue; simulated is never linked; a stale draft is recovered; a duplicate after a crash is found by label.
-- [ ] T014 [US2] The "Create in Jira" button in `FollowUpsSection`, showing the blocked reason, in-progress, the issue key link and the failure reason. Tests.
-- [ ] T015 [P] [US2] Mock: a `mock-jira` service in `deploy/docker/docker-compose.yml` with `deploy/docker/mock-jira/initializerJson.json`, per contracts/jira-mock.md (`mock-buzz-relay` pattern).
+- [x] T014 [US2] The "Create in Jira" button in `FollowUpsSection`, showing the blocked reason, in-progress, the issue key link and the failure reason. Tests.
+- [x] T015 [P] [US2] Mock: a `mock-jira` service in `deploy/docker/docker-compose.yml` with `deploy/docker/mock-jira/initializerJson.json`, per contracts/jira-mock.md (`mock-buzz-relay` pattern).
 
 ## Phase 4: US3, status flow-back (P3)
 
@@ -94,7 +94,7 @@
   - a status flip to done marking the follow-up done;
   - related `openFollowUps`;
   - `followup.*` refused on the public append route.
-- [ ] T019 Docs:
+- [x] T019 Docs:
   - `apps/docs/src/pages/integrations/Jira.tsx`: setup, API token, project, write enable, the PII note, and that status flows one way;
   - a `nav.ts` entry, an `App.tsx` route and a `DocsIndex` card;
   - a ticketing row on `architecture/Integrations.tsx`;

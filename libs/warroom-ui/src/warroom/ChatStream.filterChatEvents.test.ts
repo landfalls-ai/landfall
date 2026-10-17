@@ -9,6 +9,7 @@ import {
   admittedByFrom,
   collapseAutoReplyFailures,
   filterChatEvents,
+  followUpTextsById,
   foldedRunSeqs,
   isAutoReplyRun,
   projectMappingConfirmations,
@@ -404,5 +405,35 @@ describe('widgetTitlesBySeq', () => {
       { seq: 5, type: 'agent.widget.executed', payload: { title: 'not an edge widget' } },
     ]);
     expect([...m.entries()]).toEqual([[3, 'p99 latency']]);
+  });
+});
+
+describe('follow-up events (jira-follow-ups)', () => {
+  const TYPES = [
+    'followup.created',
+    'followup.updated',
+    'followup.candidate.dismissed',
+    'followup.linked',
+    'followup.external_status',
+    'followup.external_unavailable',
+  ];
+
+  it('all six reach the main feed', () => {
+    const events: IncidentEvent[] = TYPES.map((type, i) => ({ seq: i, type, payload: {} }));
+    expect(filterChatEvents(events, 'all').map((e) => e.type)).toEqual(TYPES);
+  });
+
+  it('they belong to the whole room, not to a sub-investigation tab', () => {
+    const events: IncidentEvent[] = TYPES.map((type, i) => ({ seq: i, type, payload: {} }));
+    expect(filterChatEvents(events, 'u-dana')).toEqual([]);
+  });
+
+  it('followUpTextsById keeps the latest description per follow-up', () => {
+    const m = followUpTextsById([
+      { seq: 1, type: 'followup.created', payload: { followUpId: 'f1', description: 'first' } },
+      { seq: 2, type: 'followup.updated', payload: { followUpId: 'f1', description: 'second' } },
+      { seq: 3, type: 'followup.updated', payload: { followUpId: 'f1', status: 'done' } },
+    ]);
+    expect([...m.entries()]).toEqual([['f1', 'second']]);
   });
 });

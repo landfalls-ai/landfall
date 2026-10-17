@@ -1,0 +1,61 @@
+[
+  {
+    "httpRequest": { "method": "GET", "path": "/rest/api/3/myself" },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "accountId": "mock-account", "displayName": "Mock User" }
+    }
+  },
+  {
+    "httpRequest": { "method": "GET", "path": "/rest/api/3/project/MISSING" },
+    "httpResponse": {
+      "statusCode": 404,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "errorMessages": ["No project could be found with key 'MISSING'."], "errors": {} }
+    }
+  },
+  {
+    "httpRequest": { "method": "GET", "path": "/rest/api/3/project/[A-Z][A-Z0-9_]*" },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "key": "MOCK", "name": "Mock project" }
+    }
+  },
+  {
+    "httpRequest": { "method": "POST", "path": "/rest/api/3/issue" },
+    "httpResponse": {
+      "statusCode": 201,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "id": "10001", "key": "MOCK-1", "self": "http://localhost:8085/rest/api/3/issue/10001" }
+    }
+  },
+  {
+    "httpRequest": { "method": "GET", "path": "/rest/api/3/search" },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "issues": [] }
+    }
+  },
+  {
+    "httpRequest": { "method": "GET", "path": "/rest/api/3/issue/MISSING-[0-9]+" },
+    "httpResponse": {
+      "statusCode": 404,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "errorMessages": ["Issue does not exist or you do not have permission to see it."], "errors": {} }
+    }
+  },
+  {
+    "httpRequest": { "method": "GET", "path": "/rest/api/3/issue/[A-Z][A-Z0-9_]*-[0-9]+" },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": {
+        "key": "MOCK-1",
+        "fields": { "status": { "name": "In Progress", "statusCategory": { "key": "indeterminate" } } }
+      }
+    }
+  }
+]

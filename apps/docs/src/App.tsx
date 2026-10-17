@@ -12,6 +12,7 @@ import { KubernetesDoc } from './pages/integrations/Kubernetes';
 import { MysqlDoc } from './pages/integrations/Mysql';
 import { DatadogDoc } from './pages/integrations/Datadog';
 import { PagerDutyDoc } from './pages/integrations/PagerDuty';
+import { JiraDoc } from './pages/integrations/Jira';
 import { AwsDoc } from './pages/integrations/Aws';
 import { AzureDoc } from './pages/integrations/Azure';
 import { GcpDoc } from './pages/integrations/Gcp';
@@ -91,6 +92,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/mysql': () => <MysqlDoc />,
   '/integrations/datadog': () => <DatadogDoc />,
   '/integrations/pagerduty': () => <PagerDutyDoc />,
+  '/integrations/jira': () => <JiraDoc />,
   '/integrations/aws': () => <AwsDoc />,
   '/integrations/azure': () => <AzureDoc />,
   '/integrations/gcp': () => <GcpDoc />,

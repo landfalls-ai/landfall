@@ -8,7 +8,7 @@ import { projectRuns, type Run } from '../lib/projections/runs';
 import { projectThreads } from '../lib/projections/threads';
 import { projectReactions, REACTION_KINDS, type ReactionKind, type ReactionsByKind } from '../lib/projections/reactions';
 import { firstUnreadSeq, readLastSeen, writeLastSeen } from '../lib/projections/unread';
-import { isDeclarationRow, renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
+import { FOLLOW_UP_EVENT_TYPES, isDeclarationRow, renderMessage, renderQueryGroup, type RenderContext } from './messageRenderers';
 import type { MemoryDecisionInfo } from './cards/MemoryProposalCard';
 import type { RelatedJudgeInput, RelatedJudgmentInfo } from './cards/RelatedIncidentsCard';
 import type { ConfirmMappingInput, RepoMappingConfirmedInfo } from './cards/ChangeCard';
@@ -61,6 +61,8 @@ const CARD_TYPES: ReadonlySet<string> = new Set([
   // specs/20261017-103618-handoff-brief: the resolve summary card, plus the system
   // line recording each handoff brief sent, skipped or failed.
   'catchup.sent',
+  // specs/20261017-120818-jira-follow-ups: the six follow-up events, each a system line.
+  ...FOLLOW_UP_EVENT_TYPES,
 ]);
 
 /**
@@ -310,6 +312,19 @@ export function foldedRunSeqs(events: readonly IncidentEvent[], runs: readonly R
     if (e.type === 'agent.step' && typeof e.seq === 'number') hidden.add(e.seq);
   }
   return hidden;
+}
+
+/** specs/20261017-120818-jira-follow-ups: followUpId to its latest description, for the update lines. */
+export function followUpTextsById(events: readonly IncidentEvent[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of events) {
+    if (e.type !== 'followup.created' && e.type !== 'followup.updated') continue;
+    const p = (e.payload ?? {}) as { followUpId?: unknown; description?: unknown };
+    if (typeof p.followUpId === 'string' && typeof p.description === 'string' && p.description.trim()) {
+      out.set(p.followUpId, p.description.trim());
+    }
+  }
+  return out;
 }
 
 /**
@@ -798,6 +813,7 @@ export function ChatStream({
   const admittedBy = useMemo(() => admittedByFrom(events), [events]);
   // 2026-09-28 (room copy and declare): a pin line names the widget by title.
   const widgetTitles = useMemo(() => widgetTitlesBySeq(events), [events]);
+  const followUpTexts = useMemo(() => followUpTextsById(events), [events]);
   const bySeq = useMemo(() => {
     const m = new Map<number, IncidentEvent>();
     for (const e of events) if (typeof e.seq === 'number') m.set(e.seq, e);
@@ -956,6 +972,7 @@ export function ChatStream({
     suggestionText,
     suggestionStates,
     widgetTitles,
+    followUpTexts,
     // specs/20261003-020000-k8s-cluster-agent (S9): taking a cluster out of the investigation
     // is a person's call; a read-only viewer or a closed room gets the card without the control.
     clusterRemovals,
