@@ -117,4 +117,27 @@ These are recorded from Atlassian's public REST v3 documentation as known. Imple
 
 ## Senior design review
 
-Not yet run.
+Run 2026-10-17 by a more capable model than the plan's author, read-only against 9646b9b2. It produced 20 findings: 10 MUST-FIX, 6 SHOULD-FIX, 4 NOTE. All are resolved below. **Where a resolution contradicts R1 to R9 above, the resolution is binding.**
+
+| # | Finding | Binding resolution |
+|---|---|---|
+| 1 | The generic comms route can draft `jira:create:*` to any project | `CommsService.draft` gains `assertJiraDraftAllowed`, mirroring `assertPagingDraftAllowed`. It requires write enabled, kind `jira-create`, the project key equal to the tenant's configured `projectKey`, and `extra.followUpId` naming an existing, unlinked follow-up of this incident. `JiraCommsAdapter.send` re-checks the project against the resolved config. |
+| 2 | A simulated send could be linked | Link only when `simulated === false` and `output` parses to `{key}` matching `/^[A-Z][A-Z0-9_]*-\d+$/`. The URL is always `siteUrl + '/browse/' + key`, never taken from the response. The same rule applies to reconciliation. |
+| 3 | Gate hardening was only in one place | A single predicate in libs/comms, `isHumanOnlyChannel(channel) = isPagingChannel \|\| isJiraChannel`, used in `canSend`'s rule branch, `CommsService.approve(viaStandingApproval)`, `approveByRule` and `deliveryFor`. Each site gets a test. |
+| 4 | A crashed draft locks the follow-up forever | Reuse the `IN_FLIGHT_GRACE_MS` rule (`catch-up.service.ts`): a draft older than 5 minutes that is neither sent nor failed gets an explicit `comms.message.failed {reason: 'interrupted'}` appended under the OCC loop. The attempt counter then advances deterministically. |
+| 5 | A crash after the POST duplicates the issue | Every created issue carries the label `landfall-fu-<followUpId>`. Before any attempt > 1, a read-only `GET /rest/api/3/search?jql=labels="landfall-fu-<id>"` runs; an existing issue is linked rather than a new one created. The mock contract gains the search endpoint. |
+| 6 | The projection can regress under concurrent appends | `incident_follow_ups.last_seq bigint`. Upsert with `ON CONFLICT DO UPDATE ... WHERE incident_follow_ups.last_seq < EXCLUDED.last_seq` via `$executeRaw` inside `withTenant`. Rebuild also deletes rows absent from the fold. |
+| 7 | `appendEvent` does not stamp `displayName` on `followup.*` | `FollowUpsService` resolves the actor's display name itself (the `approverName` pattern) and writes `displayName` into every human-authored payload. The types stay server-only; `appendEvent` itself does no server-only check. |
+| 8 | The Edge proxy allow-list scans only `src/api` dirs | UI api functions go in `libs/org-ui/src/api/followUps.ts`, including `listMembers` for `GET /o/:slug/members`. Each gets an allow-list row. |
+| 9 | Candidates from `projectTracks` are wrong | Derive candidates from every `remediation.proposed` event, using `reduceRemediation(remediationId, events)` (`libs/remediation/src/state-machine.ts`) per proposal. A candidate is any proposal not `applied-externally`. |
+| 10 | Raw credentials and unguarded fetch in libs/comms | `libs/integrations/src/jira-adapter.ts` exports a `JiraClient` (`createIssue`, `searchByLabel`, `getIssueStatus`) built by `IntegrationsService` with its SSRF `guardedFetch`. `jiraWriteAccessFor(slug)` returns `{ok: true, client, projectKey, siteUrl} \| {ok: false, reason}`, mirroring `pagerDutyWriteAccessFor`, and the comms adapter receives only that. `siteUrl` must have no path or query, and the provider stays in the public-only tier. |
+| 11 | GET must not write | Reconciliation runs at push time and in the sync tick. GET reports `in-progress` only. |
+| 12 | No reusable draft-once helper | Extract `CommsService.draftOnce(...)` from `CatchUpService.draftApproveSend`, and migrate `sendEscalationPage` and catch-up to it. This is mechanical, with existing tests kept green. |
+| 13 | The poll re-reads timelines | Compare against the projection's `external_category` and `external_status_name`, and read the timeline only to append. Register in `worker-app.module.ts` like `VendorStatusModule`. Tolerate a missing SECURITY DEFINER function as `VendorStatusPollJob` does. |
+| 14 | Write-flag placement | Add `'jira'` to `VERIFY_BEFORE_SAVE`. `writeEnabled` stays a config boolean: the save path is admin-gated and audited. |
+| 15 | Fold edge case | An external done applies only when status is open or in-progress. Dropped stays dropped. |
+| 16 | Rate limiting | `@Throttle({default: {limit: 10, ttl: 60_000}})` on `POST /:followUpId/jira`. |
+| 17 | Principle V record | Constitution v2.3.2 Platform Constraints entry: outbound writes to a paging provider or a work tracker are comms messages, human-approved per message, never rule- or standing-approved. |
+| 18 | `related.suggested` additive field | Confirmed safe. `openFollowUps` is optional with `.max(5)`. |
+| 19 | Open-incident postmortem | Confirmed; the section mounts unconditionally. |
+| 20 | Missing pieces | PII note on the docs page (the owner's display name is sent to Jira). `docsPath: 'integrations/jira'`. `nav.ts` and `DocsIndex` entries. Platform kill switch: `platform_settings` key `jira_push_enabled` (default true), read in `jiraWriteAccessFor`. Tenant offboarding purge goes to `specs/NEXT-SPEC.md`. |

@@ -14,7 +14,9 @@ Validation:
 - `description` is trimmed, 1 to 2000 characters, with control characters stripped.
 - The owner is resolved server-side to a display name. An `ownerUserId` that is not a member of the organization is a 400.
 
-`GET` also reconciles a crashed push (research R4, step 7) before answering.
+`GET` writes nothing. It reports an unfinished push as `in-progress`. Reconciliation runs at push time and in the sync tick (review finding 11).
+
+The push route is throttled to 10 per minute (`@Throttle`). The UI api functions live in `libs/org-ui/src/api/followUps.ts`, plus `listMembers` for `GET /o/:slug/members`, and each has an Edge proxy allow-list row.
 
 ## Integration (existing generic surface)
 

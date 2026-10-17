@@ -30,7 +30,8 @@ All `followup.*` types are in `SERVER_ONLY_EVENT_TYPES`.
 
 Rules:
 - Fields are latest-wins in seq order.
-- `external.statusCategory === 'done'` sets `status = 'done'`, with history `by: 'Jira'`.
+- `external.statusCategory === 'done'` sets `status = 'done'`, with history `by: 'Jira'`, but only when the status is open or in-progress. A dropped follow-up stays dropped.
+- Every human-authored payload carries `displayName`, the actor's name resolved by the service.
 - A later human update can reopen it.
 - `followup.external_unavailable` keeps the last known external status and sets `unavailable`.
 
@@ -51,6 +52,8 @@ Rules:
 | issue_key | text null | |
 | issue_url | text null | |
 | external_category | text null | |
+| external_status_name | text null | compared by the poll (review finding 13) |
+| last_seq | bigint | the newest timeline seq folded in; the upsert only advances (review finding 6) |
 | external_checked_at | timestamptz null | |
 | external_unavailable | text null | |
 | updated_at | timestamptz | |

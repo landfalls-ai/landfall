@@ -48,7 +48,7 @@ Follow-ups are incident-scoped action items, event-sourced on the incident timel
 
 **Post-design re-check**: unchanged.
 
-**Mandatory senior design review**: not yet run. See research.md.
+**Mandatory senior design review**: run 2026-10-17, 20 findings (10 MUST-FIX), all resolved. The resolution table in research.md is binding over the original R1 to R9 text. Principle V is recorded in constitution v2.3.2, Platform Constraints, as "outbound writes to a paging provider or a work tracker are comms messages".
 
 ## Project Structure
 
@@ -76,7 +76,8 @@ apps/core-api/src/integrations/integrations.service.ts   register JiraIntegratio
 apps/core-api/src/org-memory/related-incidents.service.ts   attach openFollowUps per candidate
 libs/contracts/src/dto/room-events.ts    RelatedCandidate.openFollowUps? (optional)
 apps/core-api/src/app.module.ts, worker/worker-app.module.ts   wire module/job
-libs/org-ui/src/features/follow-ups/     NEW FollowUpsSection (+ api, hooks) mounted in PostmortemPage
+libs/org-ui/src/api/followUps.ts         NEW api fns (+ listMembers), each with an Edge proxy allow-list row
+libs/org-ui/src/features/follow-ups/     NEW FollowUpsSection (+ hooks) mounted in PostmortemPage
 libs/warroom-ui/src/warroom/             messageRenderers + ChatStream allowlist for followup.*, RelatedIncidentsCard open follow-ups
 apps/edge/src/daemon/ipc/proxy-allowlist.ts    rows for any new warroom-ui/org-ui api functions
 apps/docs/src/pages/integrations/Jira.tsx, nav.ts, App.tsx, DocsIndex.tsx, architecture/Integrations.tsx
