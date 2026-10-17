@@ -403,3 +403,61 @@
 .wr-card--cluster .wr-card-cluster-actions {
   margin-top: 6px;
 }
+
+/* ── Catch-up (handoff brief): late-join card and resolve post ───────── */
+.wr-catchup {
+  margin: 6px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--sf);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--t1);
+}
+.wr-catchup--compact {
+  border: none;
+  background: transparent;
+  padding: 0 10px;
+  flex-direction: row;
+}
+.wr-catchup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wr-catchup-title {
+  font-weight: 600;
+}
+.wr-catchup-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wr-catchup-heading {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--t3);
+}
+.wr-catchup-list {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+.wr-catchup-item {
+  overflow-wrap: anywhere;
+}
+.wr-catchup-by,
+.wr-catchup-empty,
+.wr-catchup-more {
+  color: var(--t3);
+  font-size: 11.5px;
+}
+.wr-catchup-tag {
+  color: var(--t3);
+  font-style: italic;
+  font-size: 11.5px;
+}

@@ -125,6 +125,84 @@ describe('renderMessage — oncall.escalation.* (feature 056)', () => {
   });
 });
 
+describe('renderMessage — catchup.sent (handoff brief)', () => {
+  const responder = (outcome: string, extra: Record<string, unknown> = {}) =>
+    render({
+      type: 'catchup.sent',
+      payload: {
+        moment: 'handoff',
+        destination: { kind: 'responder', displayName: 'Maya K', responderRef: 'PD123' },
+        channel: 'slack',
+        outcome,
+        ...extra,
+      },
+    });
+
+  it('renders each responder outcome exactly', () => {
+    expect(responder('delivered')).toContain('Handoff brief sent to Maya K via Slack.');
+    expect(responder('simulated')).toContain('Handoff brief for Maya K sent in simulation (real messaging is off).');
+    expect(responder('unreachable')).toContain('Handoff brief could not be delivered to Maya K: no reachable channel.');
+    expect(responder('failed', { reason: 'timeout' })).toContain('Handoff brief to Maya K failed: timeout.');
+    expect(responder('skipped-synthetic')).toContain('Practice room: handoff brief not sent outside Landfall.');
+  });
+
+  it('words each skip reason', () => {
+    expect(responder('skipped', { reason: 'same-person' })).toContain('not sent: the same responder continues.');
+    expect(responder('skipped', { reason: 'resolved' })).toContain('the incident is already resolved');
+    expect(responder('skipped', { reason: 'auto-send-off' })).toContain('automatic sending is off');
+    expect(responder('skipped', { reason: 'responder-not-found' })).toContain(
+      'the responder was not on the last schedule read',
+    );
+  });
+
+  it('never renders the external responder reference', () => {
+    expect(responder('delivered')).not.toContain('PD123');
+  });
+
+  it('renders a channel outcome as a resolve summary line', () => {
+    const html = render({
+      type: 'catchup.sent',
+      payload: { moment: 'resolve', destination: { kind: 'channel', channelLabel: 'inc' }, channel: 'channel-mirror', outcome: 'delivered' },
+    });
+    expect(html).toContain('Resolve summary posted to the incident channel');
+  });
+
+  const view = {
+    title: 'Checkout errors',
+    asOf: '2026-10-17T10:30:00.000Z',
+    asOfSeq: 9,
+    audience: 'room',
+    pagesIncluded: true,
+    empty: false,
+    known: { items: [{ seq: 1, text: 'Pool saturated', kind: 'established' }], more: 0 },
+    tried: { items: [], more: 0 },
+    pending: { items: [{ seq: 4, text: 'Roll back the deploy', kind: 'suggested' }], more: 0 },
+  };
+
+  it('renders the room post as a Resolved card with Still open at resolution', () => {
+    const html = render({
+      type: 'catchup.sent',
+      payload: { moment: 'resolve', destination: { kind: 'room' }, channel: 'room', outcome: 'delivered', view },
+    });
+    expect(html).toContain('Resolved: catch-up');
+    expect(html).toContain('Still open at resolution');
+    expect(html).toContain('Pool saturated');
+    expect(html).not.toContain('Pending');
+  });
+
+  it('labels a re-resolution', () => {
+    const html = render({
+      type: 'catchup.sent',
+      payload: { moment: 'resolve', destination: { kind: 'room' }, channel: 'room', view, reResolution: true },
+    });
+    expect(html).toContain('Resolved again: catch-up');
+  });
+
+  it('a room post without a view renders nothing', () => {
+    expect(render({ type: 'catchup.sent', payload: { destination: { kind: 'room' } } })).toBe('');
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 20260822-beacon-core-loop-hardening (Story 4, FR-008/009): the room-visible
 // "not directed at Beacon" indicator. isDirectedAddress.ts is a DELIBERATE

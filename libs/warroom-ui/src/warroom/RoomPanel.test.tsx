@@ -184,4 +184,36 @@ describe('RoomPanel — the four card controls reach the cards (FR-028..FR-031)'
     expect(html).toContain('related-incidents-card');
     expect(html).toContain('change-card');
   });
+
+  it('mounts the catch-up card between the room bar and the chat, keyed on the head seq', () => {
+    const client = new QueryClient();
+    client.setQueryData(['catch-up', SLUG, INCIDENT, 4], {
+      title: 'T',
+      asOf: '2026-10-17T10:30:00.000Z',
+      asOfSeq: 4,
+      audience: 'room',
+      pagesIncluded: true,
+      empty: false,
+      known: { items: [{ seq: 1, text: 'Pool saturated', kind: 'established' }], more: 0 },
+      tried: { items: [], more: 0 },
+      pending: { items: [], more: 0 },
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <RoomPanel
+          slug={SLUG}
+          incident={INCIDENT}
+          events={events}
+          presence={presence}
+          summary={summary}
+          investigation="idle"
+          onSend={() => undefined}
+          sending={false}
+          onReviewStaged={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('aria-label="Catch up"');
+    expect(html).toContain('Pool saturated');
+  });
 });

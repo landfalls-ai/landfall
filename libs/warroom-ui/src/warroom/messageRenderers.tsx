@@ -17,6 +17,8 @@ import { AgentMark, SourceBadge, severityTone } from '../ds';
 import { AGENT_NAME, fmtTime, initials, participantName } from '../lib/format';
 import { severityLabel } from '../lib/severity';
 import type { IncidentEvent } from '../api/incidents';
+import type { CatchUpView } from '../api/catchUp';
+import { CatchUpSections } from './CatchUpSections';
 import { agentColor } from './agentColor';
 import { isCentralAgentClaim } from './authorKey';
 import type { AppliedExternally } from './remediationStatus';
@@ -864,6 +866,67 @@ export function VoiceLine({
   );
 }
 
+const CATCH_UP_SKIP_REASONS: Record<string, string> = {
+  'same-person': 'the same responder continues',
+  resolved: 'the incident is already resolved',
+  'auto-send-off': 'automatic sending is off',
+  'responder-not-found': 'the responder was not on the last schedule read',
+};
+
+const CATCH_UP_CHANNELS: Record<string, string> = {
+  slack: 'Slack',
+  email: 'email',
+  room: 'the room',
+  'channel-mirror': 'the incident channel',
+};
+
+/** The one-line wording for a `catchup.sent` responder or channel outcome
+ * (contracts/catchup-sent-event.md). Null for an outcome we do not know. */
+export function catchUpLine(
+  kind: 'responder' | 'channel',
+  displayName: string | undefined,
+  outcome: string,
+  channel: string,
+  reason: string,
+): string | null {
+  const name = displayName && displayName.trim() ? displayName.trim() : 'the responder';
+  if (kind === 'channel') {
+    const head = 'Resolve summary';
+    switch (outcome) {
+      case 'delivered':
+        return `${head} posted to the incident channel.`;
+      case 'simulated':
+        return `${head} for the incident channel sent in simulation (real messaging is off).`;
+      case 'unreachable':
+        return `${head} could not be posted to the incident channel: no reachable channel.`;
+      case 'failed':
+        return `${head} to the incident channel failed: ${reason || 'unknown error'}.`;
+      case 'skipped-synthetic':
+        return 'Practice room: resolve summary not posted outside Landfall.';
+      case 'skipped':
+        return `${head} for the incident channel not posted: ${CATCH_UP_SKIP_REASONS[reason] ?? (reason || 'skipped')}.`;
+      default:
+        return null;
+    }
+  }
+  switch (outcome) {
+    case 'delivered':
+      return `Handoff brief sent to ${name} via ${CATCH_UP_CHANNELS[channel] ?? 'their usual channel'}.`;
+    case 'simulated':
+      return `Handoff brief for ${name} sent in simulation (real messaging is off).`;
+    case 'unreachable':
+      return `Handoff brief could not be delivered to ${name}: no reachable channel.`;
+    case 'failed':
+      return `Handoff brief to ${name} failed: ${reason || 'unknown error'}.`;
+    case 'skipped-synthetic':
+      return 'Practice room: handoff brief not sent outside Landfall.';
+    case 'skipped':
+      return `Handoff brief for ${name} not sent: ${CATCH_UP_SKIP_REASONS[reason] ?? (reason || 'skipped')}.`;
+    default:
+      return null;
+  }
+}
+
 export function SystemLine({
   tone,
   children,
@@ -1704,6 +1767,37 @@ export function renderMessage(
         <SystemLine key={key} tone="success">
           ✓ {provider} reports the alert recovered{msg ? ` · ${msg}` : ''}
           {time ? ` · ${time}` : ''} · room still open until a human resolves it
+        </SystemLine>
+      );
+    }
+
+    // Handoff brief: `catchup.sent` is written by the server only. The room
+    // post is a card; responder and channel outcomes are single system lines.
+    case 'catchup.sent': {
+      const dest = (p.destination ?? {}) as { kind?: string; displayName?: string };
+      if (dest.kind === 'room') {
+        const view = p.view as unknown as CatchUpView | undefined;
+        if (!view || !view.known || !view.tried || !view.pending) return null;
+        return (
+          <div key={key} className="wr-catchup">
+            <div className="wr-catchup-head">
+              <span className="wr-catchup-title">
+                {p.reResolution === true ? 'Resolved again: catch-up' : 'Resolved: catch-up'}
+                {time ? ` · ${time}` : ''}
+              </span>
+            </div>
+            <CatchUpSections view={view} pendingTitle="Still open at resolution" />
+          </div>
+        );
+      }
+      if (dest.kind !== 'responder' && dest.kind !== 'channel') return null;
+      const text = catchUpLine(dest.kind, dest.displayName, String(p.outcome ?? ''), String(p.channel ?? ''), String(p.reason ?? ''));
+      if (!text) return null;
+      const bad = p.outcome === 'failed' || p.outcome === 'unreachable';
+      return (
+        <SystemLine key={key} tone={bad ? 'warning' : undefined}>
+          {text}
+          {time ? ` · ${time}` : ''}
         </SystemLine>
       );
     }

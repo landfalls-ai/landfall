@@ -47,23 +47,23 @@ Format: `[ID] [P?] [Story] Description`. `[P]` means it can run in parallel with
   - an existing draft without `catchup.sent` is reconciled, not re-sent;
   - the body contains no working theory;
   - the approval goes through `approveByRule`, never `approve`.
-- [ ] T015 [US1] `libs/warroom-ui/src/warroom/messageRenderers.tsx`: a `case 'catchup.sent'` system line for the responder and channel outcomes (contracts/catchup-sent-event.md table). Add tests in `messageRenderers.test.tsx`.
+- [x] T015 [US1] `libs/warroom-ui/src/warroom/messageRenderers.tsx`: a `case 'catchup.sent'` system line for the responder and channel outcomes (contracts/catchup-sent-event.md table). Add tests in `messageRenderers.test.tsx`.
 
 ## Phase 3: US2, late-join card (P2)
 
 - [ ] T016 [US2] `oncall.controller.ts`: `@Get('catch-up')` returns `catchUp.readCatchUp(slug, incidentId, 'room')`, with the existing guard and permission decorators copied from a sibling read route (`join-states`). Add a unit or controller test.
 - [ ] T017 [US2] `libs/context-frame/src/brief.ts` `assembleFrame`: set `brief.catchUp = buildCatchUp(brief, {audience: 'room', compact: true, asOf, asOfSeq, title})` with no pages and no label. Extend `libs/context-frame/test/brief.spec.ts` and confirm that existing edge tests (`apps/edge`) still pass.
-- [ ] T018 [P] [US2] `libs/warroom-ui/src/api/catchUp.ts`: a fetcher using the same API client helper as the sibling oncall fetchers.
-- [ ] T019 [P] [US2] `libs/warroom-ui/src/warroom/state/catchUpDismissed.ts`: try/catch `localStorage` get, set and clear, following `lib/projections/unread.ts`.
-- [ ] T020 [US2] `libs/warroom-ui/src/warroom/hooks/useCatchUp.ts`: react-query keyed on `[catch-up, slug, incidentId, headSeq]`, with `enabled` while visible and `staleTime` 15 s.
-- [ ] T021 [US2] `libs/warroom-ui/src/warroom/CatchUpCard.tsx`:
+- [x] T018 [P] [US2] `libs/warroom-ui/src/api/catchUp.ts`: a fetcher using the same API client helper as the sibling oncall fetchers.
+- [x] T019 [P] [US2] `libs/warroom-ui/src/warroom/state/catchUpDismissed.ts`: try/catch `localStorage` get, set and clear, following `lib/projections/unread.ts`.
+- [x] T020 [US2] `libs/warroom-ui/src/warroom/hooks/useCatchUp.ts`: react-query keyed on `[catch-up, slug, incidentId, headSeq]`, with `enabled` while visible and `staleTime` 15 s.
+- [x] T021 [US2] `libs/warroom-ui/src/warroom/CatchUpCard.tsx`:
   - Shows Known, Tried and Pending (unconfirmed items labelled "unconfirmed"), and "as of HH:MM".
   - A dismiss control, and a compact "Catch up" control to reopen.
   - Hidden when the view is empty, the incident is not open, or an error occurs.
   - Uses the existing warroom design tokens and classes. Look at sibling cards such as `PracticeGuideCard` and the `.wr-*` CSS.
   - No em dashes in copy.
-- [ ] T022 [US2] `RoomPanel.tsx`: mount `CatchUpCard` between `RoomBar` and `ChatStream`, passing slug, incidentId and the head seq from the events it holds.
-- [ ] T023 [US2] Tests: `CatchUpCard.test.tsx` (renders sections, dismiss persists, reopen, hidden when empty) and a `RoomPanel.test.tsx` mount assertion.
+- [x] T022 [US2] `RoomPanel.tsx`: mount `CatchUpCard` between `RoomBar` and `ChatStream`, passing slug, incidentId and the head seq from the events it holds.
+- [x] T023 [US2] Tests: `CatchUpCard.test.tsx` (renders sections, dismiss persists, reopen, hidden when empty) and a `RoomPanel.test.tsx` mount assertion.
 
 ## Phase 4: US3, resolve summary (P3)
 
@@ -73,7 +73,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` means it can run in parallel with
   - It confirms the transition with `DEFAULT_RESOLVED_STATUSES`, then calls `postResolveSummary`.
   - It swallows errors. Register it in `oncall.module.ts`.
 - [ ] T026 [US3] Unit tests: one post per transition, a re-resolution is labelled, a duplicate bus delivery is a no-op, a synthetic incident gets the room post and no channel send, `mitigated` triggers it, and a system actor does not.
-- [ ] T027 [US3] `messageRenderers.tsx`: the room post renders as a "Resolved: catch-up" card (or "Resolved again: catch-up") from `payload.view`, reusing `CatchUpCard`'s section rendering as a shared presentational piece. Add tests.
+- [x] T027 [US3] `messageRenderers.tsx`: the room post renders as a "Resolved: catch-up" card (or "Resolved again: catch-up") from `payload.view`, reusing `CatchUpCard`'s section rendering as a shared presentational piece. Add tests.
 
 ## Phase 5: Integration and polish
 

@@ -38,6 +38,7 @@ import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import type { RelatedJudgeInput } from './cards/RelatedIncidentsCard';
 import { ChatStream, actorNames, authorNameOf } from './ChatStream';
 import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
+import { CatchUpCard } from './CatchUpCard';
 import { ContextStrip } from './ContextStrip';
 import { RoomBar, mentionRoster } from './RoomBar';
 import { lastSeqOf, mergeEvents, nextExpectedSeq } from './hooks/eventsPolling';
@@ -428,6 +429,7 @@ export function RoomPanel({
         voiceParticipants={voiceParticipants}
         speakingIdentities={speakingIdentities}
       />
+      <CatchUpCard slug={slug} incidentId={incident} headSeq={lastSeqOf(events)} incidentOpen={incidentOpen} />
       <ChatStream
         events={events}
         investigation={investigation}
