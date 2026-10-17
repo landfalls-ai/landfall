@@ -82,7 +82,7 @@ Format: `[ID] [P?] [Story] Description`. `[P]` means it can run in parallel with
   - `catchup.sent` refused on the public append route;
   - a human resolve yields exactly one room `catchup.sent`, and a reopen plus re-resolve yields a second with `reResolution`;
   - seed `oncall.schedule.resolved` and an `oncall.handoff.occurred`, invoke `deliverPendingHandoffBriefs`, and assert `catchup.sent{simulated}`; calling it twice yields one.
-- [ ] T029 Lint, typecheck and unit tests for every affected project (`pnpm nx affected -t lint typecheck test --base=origin/dev`). Run the integration spec alone with the heap flag.
-- [ ] T030 Screenshots (operator directive): run a local core-api on a free port and web from this worktree, seed a room, and capture the catch-up card, the dismissed state and the resolve card. Save them under `specs/20261017-103618-handoff-brief/screenshots/`.
-- [ ] T031 `verification.md`: what ran (with commands and results), and what could not, for example the external `landfall-cli` bridge rendering and real Slack delivery.
+- [x] T029 Lint, typecheck and unit tests for every affected project (`pnpm nx affected -t lint typecheck test --base=origin/dev`). Run the integration spec alone with the heap flag.
+- [x] T030 Screenshots (operator directive): run a local core-api on a free port and web from this worktree, seed a room, and capture the catch-up card, the dismissed state and the resolve card. Save them under `specs/20261017-103618-handoff-brief/screenshots/`.
+- [x] T031 `verification.md`: what ran (with commands and results), and what could not, for example the external `landfall-cli` bridge rendering and real Slack delivery.
 - [ ] T032 Mark the spec `Status` and tick this file. Draft the PR body with screenshots. File a follow-up issue for "`comms.message.approved` is postable by edge principals" (research R6).
