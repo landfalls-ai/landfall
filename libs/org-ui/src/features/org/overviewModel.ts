@@ -4,8 +4,11 @@
 // no I/O, so the rules are tested without a render.
 import type { Improvement, Incident, Maturity, OverviewMemoryEntry, Priority } from '../../api';
 
-/** The same words the incident list already uses to colour a status green. */
-const SETTLED_STATUS = /resolv|closed|mitigat|recover/i;
+/** The same words the incident list already uses to colour a status green, plus
+ * `archived`: an archived incident is finished (the org metrics count it as not
+ * open), and listing it under "Happening now" put four rows next to a stat that
+ * said 2 open (seen on production, 2026-10-17, 13 of 32 incidents were archived). */
+const SETTLED_STATUS = /resolv|closed|mitigat|recover|archiv/i;
 
 export function isOpenIncident(incident: Pick<Incident, 'status'>): boolean {
   return !(incident.status && SETTLED_STATUS.test(incident.status));
