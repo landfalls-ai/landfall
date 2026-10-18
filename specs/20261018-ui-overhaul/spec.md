@@ -172,6 +172,8 @@ old architecture links and confirm they land on the merged page.
 
 - A chat width saved on a large monitor is opened on a small one: the room re-fits it, never leaving
   the canvas below its minimum.
+- A person who explicitly expanded the navigation opens a room in a 1024 px window: the room body is
+  about 828 px, so the room shows one pane at a time, and its header still fits on one row.
 - A person who explicitly expanded or collapsed the navigation keeps that choice; only the automatic
   default follows the screen width.
 - Touch devices have no hover: every info tooltip and every hover-revealed row action has a tap and
@@ -305,8 +307,13 @@ old architecture links and confirm they land on the merged page.
   implemented: Status merges into Comms, Marketplace and Vendor Status Watch fold into Integrations,
   the Company second brain's architecture view moves to the Architecture page, Beacon and
   Investigation merge, Home drops the Resolved and Total tiles.
-- Category ("Unclassified") stays visible in the incident list because spec 639 (FR-009, FR-010)
-  requires it; it becomes plain text in a column rather than a chip.
+- Category stays a visible badge in the incident list because spec 639 requires it (FR-009: a badge
+  where severity and status render; FR-010: unconfirmed, confirmed and unclassified distinguishable at
+  a glance). The unclassified state renders quietly (a muted dash carrying the badge's title) so a
+  column of identical "Unclassified" chips stops dominating the row.
+- "Ended" means one list everywhere: resolved, closed, mitigated, recovered, done and archived,
+  compared case-insensitively; the incident list's Closed view, Home's open count and the room
+  clock all use it.
 - Commander and responder columns in the incident list are shown only if the list's data already
   carries them, or can carry them without a request per row; otherwise the column is deferred and
   recorded.
