@@ -153,14 +153,14 @@ export function GrafanaDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/grafana/test-connection-ok.jpg"
-                  alt="Landfall's Integrations page with the Grafana panel filled in and tested, showing a green connected mark and the line Grafana reachable at http://grafana:3000, while the Grafana tile still reads Not configured."
+                  alt="Landfall's Integrations page with the Grafana panel docked on the right, filled in and tested: a green connected mark beside the buttons and the line Grafana reachable at http://127.0.0.1:13000, while the panel header still reads Not connected and the Grafana tile's dot is grey."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                Tested, not yet saved, so the Grafana tile still reads Not configured. The address
-                http://grafana:3000 comes from a test setup where Grafana runs on the same private
-                network as Landfall; yours is your own Grafana's base URL. The token is masked.
+                Tested, not yet saved, so the panel still reads Not connected. The address
+                http://127.0.0.1:13000 comes from a local test setup where Grafana runs on the same
+                machine as Landfall; yours is your own Grafana&apos;s base URL. The token is masked.
               </figcaption>
             </figure>
           </li>
@@ -168,8 +168,8 @@ export function GrafanaDoc(): React.ReactElement {
             <h3>Save integration</h3>
             <p>
               Save checks Grafana again before it stores anything. A Grafana that cannot be reached,
-              or that rejects the token, is refused and nothing is stored. Once saved, the Grafana
-              tile reads Configured.
+              or that rejects the token, is refused and nothing is stored. Once saved, the panel
+              reads Connected and the Grafana tile shows a green dot.
             </p>
             <figure>
               <div className="browser-frame">
@@ -181,13 +181,13 @@ export function GrafanaDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/grafana/integrations-list-configured.jpg"
-                  alt="Landfall's Integrations page after saving Grafana, with the Grafana tile and panel reading Configured and the panel showing connected and saved."
+                  alt="Landfall's Integrations page after saving Grafana: the Grafana tile with a green dot, and the panel reading Connected with connected and saved marks under the buttons."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The tile and the panel read Configured, with a saved mark under the buttons. The
-                base URL is from the same test setup as the picture above.
+                The panel reads Connected and the tile&apos;s dot is green, with a saved mark under
+                the buttons. The base URL is from the same test setup as the picture above.
               </figcaption>
             </figure>
           </li>

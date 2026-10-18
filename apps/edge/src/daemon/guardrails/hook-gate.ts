@@ -118,7 +118,7 @@ export function defaultTierEnforcement(host: string): GuardrailEnforcement {
  */
 export const DEFAULT_TIER_GUARDRAIL_LIMITS: readonly string[] = [
   'Landfall only sees the tool calls your harness reports to its hook. A destructive action taken through a tool ' +
-    'the hook does not cover is not slower to catch — it is invisible.',
+    'the hook does not cover is not slower to catch: it is invisible.',
   'The hook is an entry in your own configuration file and a short-lived process. The Full tier refuses from a ' +
     'position your agent\'s traffic has to pass through; this one can be removed.',
 ];

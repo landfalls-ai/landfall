@@ -55,17 +55,15 @@ export const PAPER = '#ffffff';
 export const WARN = '#8a5700';
 
 /**
- * Type stacks. The brand fonts are webfonts, and only Apple Mail / iOS Mail
- * will load them — Gmail and Outlook strip `@font-face` and `@import`. Every
- * fallback is therefore chosen to still read as the brand: the display and
- * pixel faces fall back to monospace (blocky, evenly spaced), and body copy
- * falls back to the system UI face. Nothing here depends on a webfont
- * arriving.
+ * Type stacks. The app's own faces (Ploni, `libs/warroom-ui/src/ds/tokens.css`) are licensed web
+ * fonts that Gmail and Outlook strip anyway, so an email uses the stack the app falls back to: the
+ * reader's system UI face, sentence case, weight 600 for headings and buttons
+ * (specs/20261018-ui-overhaul follow-ups; the pixel faces went with the old brand in #2391).
+ * Mono is only for ids, times and transcripts. Nothing here depends on a webfont arriving.
  */
-export const FONT_PIXEL = `'Press Start 2P', 'Courier New', monospace`;
-export const FONT_DISPLAY = `'Silkscreen', 'Courier New', monospace`;
-export const FONT_BODY = `'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif`;
-export const FONT_MONO = `'IBM Plex Mono', 'Courier New', monospace`;
+export const FONT_DISPLAY = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif`;
+export const FONT_BODY = FONT_DISPLAY;
+export const FONT_MONO = `ui-monospace, SFMono-Regular, Menlo, Consolas, 'Courier New', monospace`;
 
 /**
  * Secondary text. `INK_MUTED` is the app's `--t2` on a light surface.
@@ -79,12 +77,28 @@ export const PAPER_MUTED = '#dcdcdc';
 export const FOOTER_MUTED = '#b9b9b9';
 export const FOOTER_FAINT = '#959595';
 
-/** The border and fill of a transcript block on a dark band (landing.css `.lf-transcript`). */
-export const BAND_RULE = 'rgba(255, 255, 255, 0.35)';
-export const BAND_FILL = 'rgba(20, 20, 20, 0.28)';
+/**
+ * The hairline: the app's `--hair` (black at 0.08) painted over white, written as the
+ * hex a client would show because Outlook's renderer drops `rgba()` on a border. Every
+ * flat edge in the shell, the card and the nav bar uses it.
+ */
+export const HAIRLINE = '#ebebeb';
+
+/**
+ * The border of a transcript block on a dark band (landing.css `.lf-transcript`: white
+ * at 0.35), blended over `DEEP_SEA` for the same reason. The block's own fill is
+ * `rgba(20, 20, 20, 0.28)` on the same near-black, which paints nothing, so the email
+ * leaves it out.
+ */
+export const BAND_RULE = '#666666';
 
 /** The email canvas is 600px — the widest that survives every desktop client. */
 export const CANVAS_WIDTH = 600;
 
-/** Hard pixel-shadow offset, matching `.lf-btn` / `.lf-card--raised`. */
-export const SHADOW_OFFSET = 4;
+/**
+ * Corner radii, the marketing site's `--lf-radius` (cards, buttons, the canvas) and
+ * `--lf-radius-sm` (the transcript block). Outlook's Word renderer ignores `border-radius`
+ * and draws the same shapes square, which is a fine fallback for a flat design.
+ */
+export const RADIUS = 12;
+export const RADIUS_SM = 8;

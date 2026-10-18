@@ -255,7 +255,7 @@ describe('T036/T037 — attach, verify by reading, detach (one owner action, T09
       host: 'buzz',
       idempotencyKey: 'k1',
     });
-    expect(ack).toMatchObject({ outcome: 'rejected-locally', reason: expect.stringMatching(/not installed — get it from Buzz/) });
+    expect(ack).toMatchObject({ outcome: 'rejected-locally', reason: expect.stringMatching(/not installed\. Get it from Buzz/) });
     expect(opened).toEqual([]);
     expect(daemon.store.attachHostFor('buzz')).toBeUndefined();
   });

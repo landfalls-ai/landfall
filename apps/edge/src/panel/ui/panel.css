@@ -31,6 +31,16 @@ body {
   overflow: hidden;
 }
 
+/* The panel is a window-sized app, not a scrolling document: the room the
+ * contact banner needs is kept inside the scrolling content pane
+ * (`.ct-has-banner .edge-shell__content`). contact.css also pads `body` for the
+ * web, which here made the window itself 80 px taller than it is; a focused
+ * control or a scroll-into-view then shifted the whole panel up, status bar and
+ * all, with no scrollbar to bring it back (found live, 2026-10-18). */
+html.ct-has-banner body {
+  padding-bottom: 0;
+}
+
 .edge-panel {
   display: flex;
   flex-direction: column;
@@ -945,6 +955,12 @@ body {
   flex-direction: column;
   gap: 16px;
   padding-bottom: 8px;
+  /* The containing block for the pages' absolutely positioned helpers (the
+   * shared table's screen-reader text, `.ds-table-sr`). With none, their
+   * containing block was the window, so the pane did not clip them: a long
+   * audit log made the window document 1,950 px tall, and a focused control
+   * could scroll the whole panel up out of reach (found live, 2026-10-18). */
+  position: relative;
 }
 
 .edge-nav-rail {
@@ -1173,6 +1189,13 @@ body {
   min-height: 0;
 }
 
+/* The room is a fixed layer pinned to the window's top on the web; in the panel
+ * it starts under the status bar, which `room-top.ts` measures, so the
+ * connection state and the guardrail indicator stay visible in a room. */
+.edge-panel .wr-root {
+  top: var(--edge-room-top, 0px);
+}
+
 /* The mirror's age, beside the header — empty (renders nothing) while live. */
 .edge-incident__provenance:empty {
   display: none;
@@ -1277,6 +1300,13 @@ body {
 .edge-shell__content--org .shell-main {
   margin-left: 0;
   min-height: 0;
+  /* As tall as the page, as on the web, where `.shell-main` is in normal flow.
+   * As a shrinking flex item it was held to the pane's height and a long page
+   * overflowed its box, so the pane's bottom padding (the room
+   * `.ct-has-banner` keeps for the contact banner) ended above the overflow
+   * and the banner covered the last row even when scrolled to the end (found
+   * live, 2026-10-18: Integrations' Jira tile at 700 px). */
+  flex: 0 0 auto;
 }
 
 /* specs/20261018-ui-overhaul: an organization page takes the whole pane, as on

@@ -17,7 +17,7 @@ const claude: AttachModeView = {
   options: [
     {
       tier: 'full',
-      label: 'Full — run your agent through Landfall',
+      label: 'Full: run your agent through Landfall',
       summary: 'Everything your agent does is captured automatically.',
       tradeoffs: ['You work in Landfall’s interface, not your harness’s own.', 'Landfall sits between your agent and its adapter.'],
       selectable: true,
@@ -27,7 +27,7 @@ const claude: AttachModeView = {
     },
     {
       tier: 'default',
-      label: 'Default — Landfall watches your agent where it already runs',
+      label: 'Default: Landfall watches your agent where it already runs',
       summary: 'Landfall registers a capture hook in your harness’s own configuration.',
       tradeoffs: ['You keep your harness’s own interface completely.'],
       selectable: true,
@@ -37,7 +37,7 @@ const claude: AttachModeView = {
     },
     {
       tier: 'minimum',
-      label: 'Minimum — the landfall CLI, unchanged',
+      label: 'Minimum: the landfall CLI, unchanged',
       summary: 'The CLI’s MCP tools, nothing captured automatically.',
       tradeoffs: ['Nothing reaches the room unless you send it.'],
       selectable: false,
@@ -182,13 +182,13 @@ describe('the sheet offers what Edge can install, and says where the rest comes 
   it('a third-party harness that is not here says where to get it, on the tile and in the sheet', () => {
     const absent: AttachModeView = { ...cursor, obtainFrom: { vendor: 'Cursor', url: 'https://cursor.com' } };
     const tile = renderToStaticMarkup(<AttachGrid views={[absent]} hosts={[]} icons={{}} ready onSelect={() => undefined} />);
-    expect(tile).toContain('Not installed — get it from Cursor');
+    expect(tile).toContain('Not installed. Get it from Cursor');
     expect(tile).not.toContain('Not found');
     expect(tile).not.toContain('href=');
     const card = renderToStaticMarkup(
       <AttachSheet selection={{ kind: 'harness', harnessId: 'cursor' }} views={[absent]} hosts={[]} onAttach={noop} onAttachHost={noop} onDetachHost={noop} onClose={() => undefined} />,
     );
-    expect(card).toMatch(/<a href="https:\/\/cursor\.com"[^>]*>get it from Cursor<\/a>/);
+    expect(card).toMatch(/<a href="https:\/\/cursor\.com"[^>]*>Get it from Cursor<\/a>/);
   });
 
   it('the view builder marks the CLI-missing Minimum tier installable and carries obtainFrom from `components`', () => {
@@ -205,7 +205,7 @@ describe('the sheet offers what Edge can install, and says where the rest comes 
     } as never;
     const [view] = buildAttachModeViews(
       [harness],
-      [{ id: 'harness:cursor', kind: 'third-party', displayName: 'Cursor', state: 'absent', reason: 'Not installed — get it from Cursor', obtainFrom: 'https://cursor.com' }],
+      [{ id: 'harness:cursor', kind: 'third-party', displayName: 'Cursor', state: 'absent', reason: 'Not installed. Get it from Cursor', obtainFrom: 'https://cursor.com' }],
     );
     expect(view!.obtainFrom).toEqual({ vendor: 'Cursor', url: 'https://cursor.com' });
     expect(view!.options.find((o) => o.tier === 'minimum')!.installable).toBe('landfall-cli');

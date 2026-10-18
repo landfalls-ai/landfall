@@ -66,7 +66,7 @@ export function ConnectionState({ state, onStartDaemon }: ConnectionStateProps):
     return (
       <Banner tone="warn" title="Landfall Edge is not running">
         {/* The second sentence is the load-bearing one. See the header. */}
-        Your harness and your investigation are unaffected — Edge is not in that path.
+        Your harness and your investigation are unaffected: Edge is not in that path.
         {onStartDaemon ? (
           <>
             {' '}

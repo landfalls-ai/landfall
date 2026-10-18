@@ -1,6 +1,6 @@
 // Demo API client (feature 036) — the first-run guided demo's wizard endpoints.
 // contracts/demo-api.md.
-import { authHeaders, fetchJson, fetchVoid, orgPath, parseError } from '@landfall/warroom-ui';
+import { fetchJson, fetchResponse, fetchVoid, orgPath, parseError } from '@landfall/warroom-ui';
 
 export interface DemoConnectionStatus {
   localstackConfirmed: boolean;
@@ -17,7 +17,10 @@ export interface DemoStatus {
 /** GET /o/:slug/demo — `null` when there is no first-run guided demo for this
  * org: an empty 200 since 2026-09-27, a 404 from a server older than that. */
 export async function getDemoStatus(slug: string): Promise<DemoStatus | null> {
-  const res = await fetch(`${orgPath(slug)}/demo`, { headers: authHeaders() });
+  // `fetchResponse`, never a bare `fetch`: the Edge panel reaches the API only
+  // through the host transport, and its CSP refused this read (seen live,
+  // specs/20261018-ui-overhaul/verification-edge-live.md).
+  const res = await fetchResponse(`${orgPath(slug)}/demo`);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(await parseError(res));
   const body = await res.text();
@@ -37,12 +40,10 @@ export async function startDemo(slug: string): Promise<{ incidentId: string }> {
 
 /** Reports the wizard's own client-side `/_localstack/health` success (FR-010). */
 export async function confirmDemoLocalstack(slug: string, incidentId: string): Promise<DemoConnectionStatus> {
-  const res = await fetch(
+  return fetchJson<DemoConnectionStatus>(
     `${orgPath(slug)}/demo/${encodeURIComponent(incidentId)}/localstack-confirmed`,
-    { method: 'POST', headers: authHeaders(), body: JSON.stringify({}) },
+    { method: 'POST', body: {} },
   );
-  if (!res.ok) throw new Error(await parseError(res));
-  return (await res.json()) as DemoConnectionStatus;
 }
 
 /** Archives the demo incident on wizard completion or explicit skip (FR-012). */

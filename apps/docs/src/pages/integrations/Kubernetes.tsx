@@ -112,14 +112,14 @@ export function KubernetesDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/kubernetes/install-command.png"
-                  alt="The Kubernetes clusters panel right after adding prod-eu: the Install the agent section with a helm install command, a Copy button and I have copied it, then a connected cluster and prod-eu reading Waiting for the agent."
+                  alt="The Kubernetes clusters panel right after adding prod-eu, reading 1 of 2 connected: the Install the agent section with a helm install command, a Copy button and I have copied it, then prod-eu reading Waiting for the agent and staging-us reading Connected."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The token line, the token endings and the connected cluster's name are blurred. This
-                picture was taken before the chart moved to public.ecr.aws, so its command names an older
-                registry. The command Landfall shows now is the one in the next step.
+                Taken against a local test server, so the API address and the token are blurred, and the
+                command carries a <span className="mono">landfall.insecure=true</span> line that a
+                connection to Landfall over HTTPS does not need. The cluster names are examples.
               </figcaption>
             </figure>
           </li>
@@ -159,13 +159,13 @@ export function KubernetesDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/kubernetes/cluster-connected.png"
-                  alt="The Kubernetes clusters panel reading 1 of 1 connected: one cluster Connected, last heard from 14 s ago, agent 0.1.0, Kubernetes v1.31.4+k3s1, 1 node, with Rotate token, Revoke token, Re-bind to a rebuilt cluster and Remove."
+                  alt="The Kubernetes clusters panel reading 1 of 1 connected: staging-us Connected, last heard from 1 s ago, agent 0.1.0, Kubernetes v1.31.4+k3s1, 3 nodes, the token ending and the cluster it is bound to, with Rotate token, Revoke token, Re-bind to a rebuilt cluster and Remove."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                A test cluster after its first heartbeat. Its name, the token ending and the cluster it is
-                bound to are blurred.
+                A test cluster after its first heartbeat. The name, the token ending and the cluster it is
+                bound to are example values.
               </figcaption>
             </figure>
           </li>
@@ -188,12 +188,12 @@ export function KubernetesDoc(): React.ReactElement {
             </div>
             <img
               src="/images/kubernetes/room-card.png"
-              alt="A war room's chat: a test account declared the incident checkout-api crash loop in shop at SEV2, then a row from the same account saying the cluster is part of this investigation, that agents in the room can read it for this incident only through a fixed list of read-only queries, and a Remove from investigation button."
+              alt="A war room's chat: Sam Rivera declared the incident checkout-api crash loop in shop at SEV2, then a row from Sam Rivera saying Cluster staging-us is part of this investigation, that agents in this room can read it for this incident only, through a fixed list of read-only queries, and a Remove from investigation button."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The author is a test account, and the cluster's name is blurred.
+            The author is a test account and the cluster name is an example.
           </figcaption>
         </figure>
 
@@ -308,13 +308,13 @@ export function KubernetesDoc(): React.ReactElement {
             </div>
             <img
               src="/images/kubernetes/unreachable.png"
-              alt="A cluster card reading Unreachable, last heard from 101 s ago, agent 0.1.0, Kubernetes v1.31.4+k3s1, 1 node, with the hint No heartbeat for over 90 seconds. Check that the agent pod is running and can reach Landfall."
+              alt="The staging-us cluster card reading Unreachable, last heard from 8 min ago, agent 0.1.0, Kubernetes v1.31.4+k3s1, 3 nodes, with the hint No heartbeat for over 90 seconds. Check that the agent pod is running and can reach Landfall."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The agent scaled to zero reads Unreachable after about 90 seconds. The cluster's name and
-            token details are blurred.
+            An agent that stopped sending heartbeats reads Unreachable after about 90 seconds. The
+            cluster name and token details are example values.
           </figcaption>
         </figure>
 

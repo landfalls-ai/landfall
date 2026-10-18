@@ -83,3 +83,32 @@ describe('libs/warroom-ui network sites (transport-seam §1)', () => {
     expect(hits).toEqual([]);
   });
 });
+
+// `libs/org-ui` renders the panel's org pages through the same seam and has NO
+// sanctioned site of its own: every read goes through warroom-ui's helpers
+// (`fetchJson`, `fetchVoid`, `fetchResponse`). Found live 2026-10-18
+// (specs/20261018-ui-overhaul/verification-edge-live.md): Home's guided-demo
+// read was a bare `fetch` and the renderer's CSP refused it on every load, as
+// were the SLO burn-rate and self-monitoring coverage reads.
+const ORG_UI_SRC = resolve(__dirname, '..', '..', '..', 'libs', 'org-ui', 'src');
+
+describe('libs/org-ui network sites (transport-seam §1)', () => {
+  const files = walk(ORG_UI_SRC);
+
+  it('finds the lib', () => {
+    expect(files.length).toBeGreaterThan(50);
+  });
+
+  it('never reaches the network itself', () => {
+    const hits: string[] = [];
+    for (const file of files) {
+      const rel = relative(ORG_UI_SRC, file);
+      stripComments(readFileSync(file, 'utf8'))
+        .split('\n')
+        .forEach((line, i) => {
+          if (NETWORK.test(line)) hits.push(`${rel}:${i + 1}: ${line.trim()}`);
+        });
+    }
+    expect(hits).toEqual([]);
+  });
+});

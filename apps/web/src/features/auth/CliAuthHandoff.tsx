@@ -58,6 +58,12 @@
 // first screen under the wordmark (#2391 already took the mascot and the
 // punchline off this page). Connect is the one button; Switch account and
 // Cancel are links. While it works the title is the one sentence.
+//
+// specs/20261018-ui-overhaul (live Edge run): Landfall Edge signs in through this
+// same page, and it used to be told "Connect the command line?" and to "return to
+// your terminal". Edge now adds `client=edge` to the link and the page names it.
+// That is wording and an audit-log label (`cliHandoff`'s `client`); the handoff,
+// the session it mints and every check around it are the same for both.
 import React, { useEffect, useRef, useState } from 'react';
 import {
   cliHandoff,
@@ -74,6 +80,37 @@ import { href } from '../../app/routes';
 import { isSessionExpired } from '../org/apiErrors';
 
 type Phase = 'loading' | 'confirm' | 'working' | 'done' | 'cancelled' | 'error';
+
+/** The app the link came from. The CLI sends nothing and keeps the page's old words. */
+type Client = 'cli' | 'edge';
+
+/** What the page calls the app it is connecting. The CLI's lines are what it has always said. */
+const COPY: Record<
+  Client,
+  { confirmTitle: string; app: string; working: string; done: string; doneMessage: string; malformed: string }
+> = {
+  cli: {
+    confirmTitle: 'Connect the command line?',
+    app: 'the landfall CLI',
+    working: 'Connecting your command line…',
+    done: 'Command line connected',
+    doneMessage: 'You can close this tab and return to your terminal.',
+    malformed: 'This link is malformed. Run `landfall login` again.',
+  },
+  edge: {
+    confirmTitle: 'Connect Landfall Edge?',
+    app: 'Landfall Edge',
+    working: 'Connecting Landfall Edge…',
+    done: 'Landfall Edge connected',
+    doneMessage: 'You can close this tab and return to Landfall Edge.',
+    malformed: 'This link is malformed. Start the sign-in again from Landfall Edge.',
+  },
+};
+
+/** Only the exact word `edge` names a client; anything else is the CLI. */
+function readClient(search: string): Client {
+  return new URLSearchParams(search).get('client') === 'edge' ? 'edge' : 'cli';
+}
 
 interface HandoffParams {
   port: number | undefined;
@@ -111,6 +148,8 @@ export function CliAuthHandoff(): React.ReactElement {
   const [message, setMessage] = useState<string>('');
   const [me, setMe] = useState<MeProfile | null>(null);
   const [params, setParams] = useState<HandoffParams | null>(null);
+  const [client] = useState<Client>(() => readClient(window.location.search));
+  const copy = COPY[client];
   // One handoff per page load, however many times the button is pressed.
   const started = useRef(false);
 
@@ -118,7 +157,7 @@ export function CliAuthHandoff(): React.ReactElement {
     const parsed = readParams(window.location.search);
     if (!parsed) {
       setPhase('error');
-      setMessage('This link is malformed. Run `landfall login` again.');
+      setMessage(copy.malformed);
       return;
     }
     setParams(parsed);
@@ -172,7 +211,7 @@ export function CliAuthHandoff(): React.ReactElement {
       // CLI (no `?port=` in the URL at all) would then be misread as a
       // dead session and redirected to sign-in in a loop, never actually
       // reaching the poll grant this call already stored.
-      const session = await cliHandoff(port, orgSlug, nonce);
+      const session = await cliHandoff(port, orgSlug, nonce, client === 'edge' ? 'edge' : undefined);
 
       if (port !== undefined) {
         try {
@@ -190,7 +229,7 @@ export function CliAuthHandoff(): React.ReactElement {
       }
 
       setPhase('done');
-      setMessage('You can close this tab and return to your terminal.');
+      setMessage(copy.doneMessage);
     } catch (err) {
       if (isSessionExpired(err)) {
         clearAccessToken();
@@ -225,14 +264,14 @@ export function CliAuthHandoff(): React.ReactElement {
 
   return (
     <main className="app">
-      {/* The CLI browser-handoff variant of the sign-in page shares the header. */}
+      {/* The browser-handoff variant of the sign-in page (CLI and Edge) shares the header. */}
       <AuthBrandHeader />
       <div className="card">
         {phase === 'confirm' ? (
           <>
-            <h1>Connect the command line?</h1>
+            <h1>{copy.confirmTitle}</h1>
             <p>
-              This signs the landfall CLI on this computer in as <strong>{email}</strong>
+              This signs {copy.app} on this computer in as <strong>{email}</strong>
               {sessionOrg ? (
                 <>
                   {' '}in <strong>{sessionOrg.name}</strong>
@@ -273,8 +312,8 @@ export function CliAuthHandoff(): React.ReactElement {
           <>
             <h1>
               {phase === 'loading' && 'Checking your account…'}
-              {phase === 'working' && 'Connecting your command line…'}
-              {phase === 'done' && 'Command line connected'}
+              {phase === 'working' && copy.working}
+              {phase === 'done' && copy.done}
               {phase === 'cancelled' && 'Not connected'}
               {phase === 'error' && 'Could not connect'}
             </h1>

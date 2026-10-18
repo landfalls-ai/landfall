@@ -14,7 +14,7 @@ import type { AutoPageApprovalView, OnCallSourceKind, OnCallSourceView, PolicyVi
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { REAPPROVAL_NOTE, approvalSentence, providerDisplayName, sourceChipLabel } from './model';
 import { AUTOPAGE_PARAGRAPHS, approvalLine } from './routingModel';
-import { useConfirmedAction } from './useConfirmedAction';
+import { useConfirmedAction } from '../shared/useConfirmedAction';
 
 export const INCOMPLETE_WARNING = 'Landfall is not ready as the source: create a schedule and a default policy, or no one is paged.';
 

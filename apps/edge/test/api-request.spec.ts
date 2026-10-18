@@ -16,7 +16,7 @@ import { IPC_VERBS, PROXY_VERBS, READ_VERBS, WRITE_VERBS, FORBIDDEN_VERBS } from
 import type { ApiRequestResult, StatusResult } from '../src/daemon/ipc/protocol';
 import { MAX_REQUEST_BODY_BYTES } from '../src/daemon/ipc/proxy-verbs';
 import { DaemonRpcClient } from '../src/panel/rpc-client';
-import { fakeSocketFactory } from './support/fake-socket';
+import { fakeSocketFactory, type FakeSocket } from './support/fake-socket';
 import { startStubControlPlane, STUB_INCIDENT_ID, STUB_JOIN_CODE, STUB_SLUG, type StubControlPlane } from './support/stub-control-plane';
 
 /** A JWT-shaped org token whose `sub` the daemon reads for `status.viewer`.
@@ -34,8 +34,14 @@ describe('api.request (transport-seam §2)', () => {
   let daemon: EdgeDaemon;
   let client: DaemonRpcClient;
   let logged: string[];
+  let sockets: FakeSocket[];
+  /** Real time plus a test-controlled offset, so a test can let a room go quiet. */
+  let clockOffsetMs: number;
 
   beforeEach(async () => {
+    clockOffsetMs = 0;
+    const sockets$ = fakeSocketFactory();
+    sockets = sockets$.sockets;
     dir = mkdtempSync(join(tmpdir(), 'edge-api-request-'));
     stub = await startStubControlPlane();
     stub.orgHandoffAccessToken = fakeJwt({ sub: 'human-org-1', email: 'a@example.test' });
@@ -50,7 +56,8 @@ describe('api.request (transport-seam §2)', () => {
       webBase: 'https://app.example.test',
       credentialStore: new InMemoryCredentialStore(),
       openBrowser: () => undefined,
-      socketFactory: fakeSocketFactory().factory,
+      socketFactory: sockets$.factory,
+      now: () => new Date(Date.now() + clockOffsetMs),
       log: (m) => logged.push(m),
     });
     await daemon.start();
@@ -166,6 +173,20 @@ describe('api.request (transport-seam §2)', () => {
     expect(body.map((e) => [e.seq, e.type])).toEqual([[1, 'chat.message']]);
     expect(typeof (result as { freshnessMs?: number }).freshnessMs).toBe('number');
     expect(stub.requests.slice(before).filter((r) => r.startsWith('GET') && r.includes('/events'))).toEqual([]);
+  });
+
+  it('a quiet room with its socket up is current; its age counts only once push drops', async () => {
+    await client.call('join', { code: STUB_JOIN_CODE });
+    sockets.at(-1)!.connect();
+    // Let the connect-time catch-up land before the room goes quiet.
+    await new Promise((r) => setTimeout(r, 300));
+    clockOffsetMs = 5 * 60_000;
+    const live = (await request({ method: 'GET', path: `${I}/events?sinceSeq=-1` })) as { servedFrom?: string; freshnessMs?: number };
+    expect(live).toMatchObject({ servedFrom: 'mirror', freshnessMs: 0 });
+
+    sockets.at(-1)!.drop();
+    const dropped = (await request({ method: 'GET', path: `${I}/events?sinceSeq=-1` })) as { freshnessMs?: number };
+    expect(dropped.freshnessMs).toBeGreaterThanOrEqual(5 * 60_000);
   });
 
   it('refuses a body over the cap before sending anything', async () => {

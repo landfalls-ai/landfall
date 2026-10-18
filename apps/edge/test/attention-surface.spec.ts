@@ -11,7 +11,7 @@ describe('reduceAttention', () => {
     expect(first.badge).toBe('1');
     expect(first.badgeChanged).toBe(true);
     expect(first.notifications).toEqual([
-      { key: 'i1:p1', title: 'Acme 42 — your vote is needed', body: 'Proposal p1', incidentId: 'i1', slug: 'acme' },
+      { key: 'i1:p1', title: 'Acme 42: your vote is needed', body: 'Proposal p1', incidentId: 'i1', slug: 'acme' },
     ]);
     const second = reduceAttention(first.next, { votesWaiting: [vote('p1')], urgentDeliveries: 0 });
     expect(second.notifications).toEqual([]);
@@ -31,7 +31,7 @@ describe('reduceAttention', () => {
 
   it('never puts a raw incident id in the title', () => {
     const fx = reduceAttention(INITIAL_ATTENTION_STATE, { votesWaiting: [vote('p1')], urgentDeliveries: 0 });
-    expect(fx.notifications[0]!.title).toBe('An incident — your vote is needed');
+    expect(fx.notifications[0]!.title).toBe('An incident: your vote is needed');
     expect(fx.notifications[0]!.title).not.toContain('i1');
   });
 });

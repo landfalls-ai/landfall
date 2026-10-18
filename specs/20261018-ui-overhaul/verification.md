@@ -107,11 +107,29 @@ fixed in one more PR (`review-fixes.md` is its pre-merge review, verdict merge).
   crashed the room; em dashes in integration help text; the web e2e suite (70 failing, 144 passing
   now).
 
+## Last open code items, closed the same day
+
+- Email layout is flat like marketing: a 1 px hairline (`HAIRLINE`, the app's `--hair` over white), 12 px
+  corners, no hard shadow cells, no 2 px ink borders; `templates.spec.ts` fails if one returns. Looked at
+  `incident-resolved`, `integration-stale`, `incident-invite` and `welcome` rendered at 760 px, and
+  `incident-invite` at 390.
+- One `useConfirmedAction` (`features/shared`) serves the on-call panels, Connected assistants and API
+  keys; the second brain's delete asks through the shared `ConfirmAction`.
+- The room bar's search follows what the server's search can find (`roomHasSearchableContent`), so a
+  pinned attachment before any message draws it. A room that has only been declared still draws none:
+  15 controls at 984 px and 14 at 390.
+
+- `landfall incidents --status open|closed|all` (`landfalls-ai/landfall-cli#52`); the room search
+  also matches an attachment's label, so a pinned file is found by the name a person gave it.
+- Email type follows the app: its fallback stack, sentence case for headings and buttons, no pixel
+  font and no web-font import.
+- The Edge panel was driven in a real window against a local Landfall, isolated from the installed
+  app, and eleven defects fixed (`verification-edge-live.md`, screenshots in `screenshots/edge-live/`).
+  The live-backend docs pictures were retaken: Edge's welcome, attach, Buzz and remove sheets, the
+  Kubernetes and MySQL panels and room cards, and Grafana, Loki and Prometheus `test-connection-ok`
+  and `*-configured`.
+
 Still open:
 
-- `landfall incidents` could pass `status=open` (a follow-up in `landfalls-ai/landfall-cli`, optional).
-- The Edge desktop panel has not been driven live in a real window (its build and suites are green).
-- Docs pictures that need live backends are not retaken: the Kubernetes and MySQL panels and room
-  cards, the `test-connection-ok` and `*-configured` pictures of Grafana, Loki, Prometheus and
-  Coralogix, and Edge's attach, Buzz, welcome and remove sheets.
-- The email layout keeps its borders and shadows while marketing went flat; only the palette moved.
+- Coralogix's `test-connection-ok` and `saved-configured` pictures need a real Coralogix account: the
+  adapter only calls `https://api.<domain>` in seven fixed regions, so there is no local stand-in.

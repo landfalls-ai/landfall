@@ -402,12 +402,12 @@ function fullTier(
  */
 function fidelityCaveats(descriptor: HarnessDescriptor, acp: AcpCapabilities): string[] {
   const caveats: string[] = [
-    `You work in Landfall's interface rather than ${descriptor.displayName}'s own — that is the cost of this tier.`,
+    `You work in Landfall's interface rather than ${descriptor.displayName}'s own. That is the cost of this tier.`,
   ];
   if (!acp.embeddedContext) {
     caveats.push(
       `${descriptor.displayName}'s adapter (${acp.probedPin}) does not accept embedded context, so room updates ` +
-        'cannot be delivered into your agent\'s turn — they resolve to available-on-read only.',
+        'cannot be delivered into your agent\'s turn; they resolve to available-on-read only.',
     );
   }
   if (!acp.steering) {
@@ -461,7 +461,7 @@ function defaultTier(
     `You keep ${descriptor.displayName}'s own interface.`,
     enforcement === 'blocking'
       ? `${descriptor.displayName}'s pre-execution hook can refuse a tool call, so guardrails at this tier really ` +
-        'do block — once you attach. Until then nothing is registered and nothing is checked.'
+        'do block, once you attach. Until then nothing is registered and nothing is checked.'
       : `${descriptor.displayName}'s hooks cannot refuse a tool call, so guardrails at this tier RECORD AND WARN ` +
         'but do not stop anything. Attach at the Full tier for a refusal that holds.',
   ];

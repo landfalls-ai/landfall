@@ -90,6 +90,43 @@ describe('OverviewPanels', () => {
     expect(html).toMatch(/Nothing open\. The latest incident started \d+d ago\./);
   });
 
+  // Live Edge run: the guided demo was listed under Happening now beside an Open count of 0.
+  it('does not list a demo room under Happening now, and says nothing is open', () => {
+    const html = render((c) => {
+      c.setQueryData(['org-overview', SLUG], {
+        metrics: null,
+        unavailable: [],
+        incidents: [
+          { id: 'd1', title: 'Guided demo: checkout errors', status: 'investigating', severity: 'SEV-2', createdAt: new Date().toISOString(), synthetic: true },
+        ],
+        improvements: [],
+        memory: [],
+      });
+    });
+    expect(html).not.toContain('Guided demo: checkout errors');
+    expect(html).toContain('Nothing open.');
+    // And a demo does not date the latest incident.
+    expect(html).not.toContain('The latest incident started');
+  });
+
+  it('lists a real incident beside a demo one, and only the real one', () => {
+    const now = new Date().toISOString();
+    const html = render((c) => {
+      c.setQueryData(['org-overview', SLUG], {
+        metrics: null,
+        unavailable: [],
+        incidents: [
+          { id: 'd1', title: 'Guided demo: checkout errors', status: 'investigating', severity: 'SEV-1', createdAt: now, synthetic: true },
+          { id: 'i1', title: 'Checkout errors', status: 'investigating', severity: 'SEV-2', createdAt: now },
+        ],
+        improvements: [],
+        memory: [],
+      });
+    });
+    expect(html).toContain('Checkout errors');
+    expect(html).not.toContain('Guided demo');
+  });
+
   it('names each View link for a screen reader', () => {
     const html = render((c) => {
       c.setQueryData(['org-overview', SLUG], {

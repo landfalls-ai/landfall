@@ -90,7 +90,7 @@ export function EdgeDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/edge/welcome.jpg"
-                  alt="The Landfall Edge welcome screen: an L logo, Welcome to Landfall, a line saying a link works without an account, a Sign in to your organization button, an or divider, and a Join a war room field with the placeholder Paste the /j/… link and a Join button."
+                  alt="The Landfall Edge welcome screen in the light theme: Ready and Guardrails inactive along the top, an L logo, Welcome to Landfall, a line saying a link works without an account, a Sign in to your organization button, an or divider, and a Join a war room field with the placeholder Paste the /j/… link and a Join button."
                   loading="lazy"
                 />
               </div>
@@ -140,13 +140,14 @@ export function EdgeDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/edge/attach-grid.jpg"
-                  alt="The Attach page while signed out: nine tiles for Claude Code, Cursor, VS Code, Codex CLI, Claude Desktop, Windsurf, Gemini CLI, GitHub Copilot CLI and Buzz Desktop, each with a Found or Not installed chip. The top bar shows Ready and Guardrails inactive."
+                  alt="The Attach page while signed out, with a rail holding Sign in and Attach: nine tiles for Claude Code, Cursor, VS Code, Codex CLI, Claude Desktop, Windsurf, Gemini CLI, GitHub Copilot CLI and Buzz Desktop, each with a Found chip or a Not installed. Get it from chip. The top bar shows Ready and Guardrails inactive."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The Attach grid, signed out. Five harnesses and Buzz Desktop are found on this Mac;
-                Windsurf, Gemini CLI and GitHub Copilot CLI say where to get them.
+                The Attach grid, signed out. Claude Code, VS Code, Codex CLI, Claude Desktop and Buzz
+                Desktop are found on this Mac; Cursor, Windsurf, Gemini CLI and GitHub Copilot CLI
+                say where to get them.
               </figcaption>
             </figure>
           </li>
@@ -173,13 +174,13 @@ export function EdgeDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/edge/attach-sheet.jpg"
-                  alt="The Claude Code sheet over the dimmed Attach grid: an Its configuration line with the path blurred, the Full level with best available here and guardrails block chips and its bullets, an Attach at this level button, then the Default level and its bullets."
+                  alt="The Claude Code sheet over the dimmed Attach grid: an Its configuration line with the path blurred, Full: run your agent through Landfall with best available here and guardrails block chips and its bullets, an Attach at this level button, then Default: Landfall watches your agent where it already runs and its bullets, the last naming the two hooks it registers."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The Claude Code sheet, showing Full and the start of Default; Minimum is further
-                down. The configuration path is blurred.
+                The Claude Code sheet, showing Full and Default; Minimum is further down. The
+                configuration paths are blurred.
               </figcaption>
             </figure>
           </li>
@@ -200,7 +201,7 @@ export function EdgeDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/edge/buzz-sheet.jpg"
-                  alt="The Buzz Desktop sheet in the waiting for Buzz state: the Full-level bullets, the line In Buzz, import landfall.agent.json (it's selected in Finder), then Save., the import file's path blurred, and Show file and Detach buttons."
+                  alt="The Buzz Desktop sheet with a waiting for Buzz chip: the Full-level bullets, the line In Buzz, import landfall.agent.json (it's selected in Finder), then Save., the import file's path blurred, and Show file and Detach buttons."
                   loading="lazy"
                 />
               </div>
@@ -352,14 +353,16 @@ export function EdgeDoc(): React.ReactElement {
             </div>
             <img
               src="/images/edge/settings-remove.jpg"
-              alt="The Remove Landfall Edge sheet over a signed-out Settings page. It lists .claude/settings.json not-installed twice, Landfall Edge application removed, Landfall Edge LaunchAgent (per user) removed, Landfall Edge state (mirror, spool, sockets) removed, Landfall Edge application support not-installed, and bin/landfall-edge and bin/landfall-edge-uninstall left-in-place as root-owned, with Keep it and Remove buttons."
+              alt="The Remove Landfall Edge sheet over a signed-out Landfall Edge settings page. It lists Landfall Edge application removed, Landfall Edge LaunchAgent (per user) not-installed, Landfall Edge state (mirror, spool, sockets) removed and Landfall Edge application support removed, with Keep it and Remove buttons."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The removal sheet with each item&apos;s status. The two <span className="mono">bin/</span>{' '}
-            entries are root-owned and left in place; the uninstaller run with{' '}
-            <span className="mono">sudo</span> removes them.
+            The removal sheet with each item&apos;s status, read from a dry run before you choose.
+            On a machine with a package install, root-owned entries such as{' '}
+            <span className="mono">bin/landfall-edge</span> are listed as left in place; the
+            uninstaller run with <span className="mono">sudo</span> removes them. The address on
+            the page behind the sheet is blurred.
           </figcaption>
         </figure>
         <p>

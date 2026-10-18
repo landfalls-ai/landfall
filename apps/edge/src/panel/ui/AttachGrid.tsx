@@ -68,7 +68,7 @@ export function AttachGrid({ views, hosts, attached, icons, ready, onSelect }: A
               {view.installed ? (
                 <Chip tone="neutral">Found</Chip>
               ) : view.obtainFrom ? (
-                <Chip>Not installed — get it from {view.obtainFrom.vendor}</Chip>
+                <Chip>Not installed. Get it from {view.obtainFrom.vendor}</Chip>
               ) : (
                 <Chip>Not found</Chip>
               )}

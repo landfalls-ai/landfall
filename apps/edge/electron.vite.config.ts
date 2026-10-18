@@ -184,6 +184,17 @@ export default defineConfig({
     // else, so a local or unsigned build has no updater code path live.
     define: {
       __EDGE_SIGNED__: JSON.stringify(process.env.EDGE_SIGNED === 'true'),
+      // `ws` (inside the bundled socket.io-client) loads its optional native
+      // helpers in a try/catch, but Vite replaces an uninstalled optional peer
+      // dependency with an EMPTY OBJECT, so the require never throws and every
+      // masked frame of 48 bytes or more called `undefined`. Each Socket.IO
+      // CONNECT carries a token, so the daemon's room socket never connected
+      // and every room fell back to polling (found live 2026-10-18,
+      // specs/20261018-ui-overhaul/verification-edge-live.md;
+      // test/socket-io-bundle.spec.ts sends a real frame through the built client).
+      // These are ws's own documented switches for "use the JavaScript path".
+      'process.env.WS_NO_BUFFER_UTIL': JSON.stringify('1'),
+      'process.env.WS_NO_UTF_8_VALIDATE': JSON.stringify('1'),
     },
   },
   preload: {

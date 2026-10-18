@@ -117,6 +117,20 @@ describe('brand tokens', () => {
     expect(blend('#ffffff', 0.55, brand.DEEP_SEA)).toBe(brand.FOOTER_FAINT);
   });
 
+  it('writes the hairline and the band rule as the hex a client would paint', () => {
+    // The app's --hair is black at 0.08 and landing.css draws the transcript
+    // edge as white at 0.35. Outlook drops rgba() on a border, so the email
+    // carries the blend: over white for the hairline, over the dark band for the rule.
+    expect(declaration(APP_CSS, 'hair')).toBe('rgba(0, 0, 0, 0.08)');
+    expect(blend('#000000', 0.08, brand.PAPER)).toBe(brand.HAIRLINE);
+    expect(blend('#ffffff', 0.35, brand.DEEP_SEA)).toBe(brand.BAND_RULE);
+  });
+
+  it('takes its corner radii from the marketing design system', () => {
+    expect(`${brand.RADIUS}px`).toBe(declaration(MARKETING_CSS, 'lf-radius'));
+    expect(`${brand.RADIUS_SM}px`).toBe(declaration(MARKETING_CSS, 'lf-radius-sm'));
+  });
+
   it('resolves var() references instead of comparing them as text', () => {
     // Guards the helper itself: `--signal` is `var(--ac2)` in tokens.css, and
     // a test that saw the string "var(--ac2)" would have failed for the wrong
@@ -129,7 +143,7 @@ describe('brand tokens', () => {
   it('keeps a non-webfont fallback on every type stack', () => {
     // Only Apple Mail loads webfonts; Gmail and Outlook strip @font-face. A
     // stack that ends at a brand font ends at whatever the client picks.
-    for (const stack of [brand.FONT_PIXEL, brand.FONT_DISPLAY, brand.FONT_BODY, brand.FONT_MONO]) {
+    for (const stack of [brand.FONT_DISPLAY, brand.FONT_BODY, brand.FONT_MONO]) {
       expect(stack.split(',').length).toBeGreaterThan(1);
       expect(stack).toMatch(/(monospace|sans-serif)\s*$/);
     }
@@ -183,6 +197,12 @@ describe('text contrast', () => {
       expect(contrast(foreground as string, background as string)).toBeGreaterThanOrEqual(AA);
     },
   );
+
+  it('keeps the transcript edge visible on the dark band (3 to 1 for a UI edge)', () => {
+    for (const [, band] of DARK_BANDS) {
+      expect(contrast(brand.BAND_RULE, band)).toBeGreaterThanOrEqual(3);
+    }
+  });
 
   it('measures contrast the way WCAG does', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);

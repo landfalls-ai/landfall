@@ -7,7 +7,7 @@
 // Local types rather than importing @landfall/contracts — mirrors every other
 // file in this directory (apps/web never imports server-side `@landfall/*`
 // packages; see apps/web/src/widgets/types.ts's header for why).
-import { authHeaders, fetchJson, orgPath, parseError } from '@landfall/warroom-ui';
+import { fetchJson, fetchResponse, orgPath, parseError } from '@landfall/warroom-ui';
 
 export interface SloDefinition {
   id: string;
@@ -49,9 +49,9 @@ export async function listSloDefinitions(slug: string): Promise<SloDefinition[]>
  * read failed).
  */
 export async function getBurnRate(slug: string, sloId: string): Promise<BurnRateResult | null> {
-  const res = await fetch(`${orgPath(slug)}/slo/${encodeURIComponent(sloId)}/burn-rate`, {
-    headers: authHeaders(),
-  });
+  // Through the host transport like every other read (the Edge panel's CSP
+  // refuses a bare `fetch`).
+  const res = await fetchResponse(`${orgPath(slug)}/slo/${encodeURIComponent(sloId)}/burn-rate`);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(await parseError(res));
   return (await res.json()) as BurnRateResult;

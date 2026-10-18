@@ -259,4 +259,19 @@ describe('RoomPanel: the chat is folded once', () => {
     expect(talking).not.toContain('wr-composer-try');
     expect(talking).toContain('room-bar-search-open');
   });
+
+  it('draws the search for a pinned attachment before any message, while the stream still counts as empty', () => {
+    const attached: IncidentEvent = {
+      seq: 1,
+      type: 'context.attached',
+      actorId: 'u-me',
+      payload: { kind: 'repo', ref: { owner: 'acme', repo: 'checkout-api' }, label: 'acme/checkout-api', displayName: 'Me' },
+    };
+    const pinned = renderRoom([{ seq: 0, type: 'incident.opened', payload: { displayName: 'Me' } }, attached]);
+    // Nothing has been said, so the composer still offers its suggestion; there is something to find, so the bar offers search.
+    expect(pinned).toContain('wr-composer-try');
+    expect(pinned).toContain('room-bar-search-open');
+    // The same room without the attachment draws neither the search nor anything else new.
+    expect(renderRoom([{ seq: 0, type: 'incident.opened', payload: { displayName: 'Me' } }])).not.toContain('room-bar-search-open');
+  });
 });

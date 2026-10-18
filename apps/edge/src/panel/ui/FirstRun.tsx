@@ -84,7 +84,7 @@ export function FirstRun({ views, ready, attached, icons, onAttach, onDone }: Fi
     <div className="edge-firstrun">
       <h1 className="edge-firstrun__title">Looking for AI harnesses</h1>
       <p className="edge-firstrun__lede">
-        Landfall attaches to the coding agents already on this machine. Install the ones you use — you
+        Landfall attaches to the coding agents already on this machine. Install the ones you use. You
         can change or add more any time from the main panel.
       </p>
       {!ready ? (
@@ -194,7 +194,7 @@ export function HarnessTile({
     try {
       await onAttach(view.harnessId, tier);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not install — try again from the main panel.');
+      setError(e instanceof Error ? e.message : 'Could not install. Try again from the main panel.');
     } finally {
       setInstalling(false);
     }

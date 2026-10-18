@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { CLI_SUBMODULE_PATH, assertCliSubmoduleReady } from './setup/require-cli-submodule';
 import {
   EDGE_SESSION_TTL_HOURS,
+  HANDOFF_CLIENT,
   HANDOFF_DEADLINE_MS,
   HANDOFF_POLL_INTERVAL_MS,
   SignInAbortedError,
@@ -73,11 +74,18 @@ describe('the sign-in flow is the SHIPPED browser handoff, not a loopback listen
 describe('the handoff URL and nonce', () => {
   it('carries the nonce and tolerates a trailing slash on the base', () => {
     expect(handoffUrl('https://app.example.com', 'abc')).toBe(
-      'https://app.example.com/cli-auth?nonce=abc',
+      'https://app.example.com/cli-auth?nonce=abc&client=edge',
     );
     expect(handoffUrl('https://app.example.com/', 'abc')).toBe(
-      'https://app.example.com/cli-auth?nonce=abc',
+      'https://app.example.com/cli-auth?nonce=abc&client=edge',
     );
+  });
+
+  it('says it is Landfall Edge, so the page and the audit log do not call it the command line', () => {
+    // A label only: the web page reads it for wording and core-api for the audit
+    // row, and neither uses it to decide anything about the session.
+    expect(new URL(handoffUrl('https://app.example.com', 'abc')).searchParams.get('client')).toBe('edge');
+    expect(HANDOFF_CLIENT).toBe('edge');
   });
 
   it('escapes the nonce rather than trusting its alphabet', () => {
@@ -192,6 +200,24 @@ describe('polling follows the CLI proven timeouts', () => {
     });
     expect(opened).toHaveLength(1);
     expect(opened[0]).toContain('/cli-auth?nonce=');
+  });
+});
+
+describe('the poll names the client too', () => {
+  it('sends the nonce and client "edge" in the poll body', async () => {
+    const bodies: unknown[] = [];
+    await signIn({
+      webBase: 'https://app.example.com',
+      apiBase: 'https://api.example.com',
+      openBrowser: () => undefined,
+      sleep: async () => undefined,
+      fetchImpl: (async (_url: string, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return { ok: true, json: async () => ({ accessToken: 'at' }) } as unknown as Response;
+      }) as unknown as typeof fetch,
+    });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toEqual({ nonce: expect.any(String), client: 'edge' });
   });
 });
 

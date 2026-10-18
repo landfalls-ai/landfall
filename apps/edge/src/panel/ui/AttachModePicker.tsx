@@ -167,9 +167,9 @@ export function HarnessCard({
           fetches a third-party harness; the link opens in the browser. */}
       {!view.installed && view.obtainFrom ? (
         <p className="edge-attach__obtain">
-          Not installed —{' '}
+          Not installed.{' '}
           <a href={view.obtainFrom.url} target="_blank" rel="noopener noreferrer">
-            get it from {view.obtainFrom.vendor}
+            Get it from {view.obtainFrom.vendor}
           </a>
         </p>
       ) : null}

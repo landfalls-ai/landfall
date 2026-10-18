@@ -28,7 +28,7 @@ import type {
 } from '../../api/nativeOnCall';
 import { RestrictionRow } from './LayersEditor';
 import { RULE_SAVE_NOTE, blankRestriction, removeAt, replaceAt } from './model';
-import { useConfirmedAction } from './useConfirmedAction';
+import { useConfirmedAction } from '../shared/useConfirmedAction';
 import {
   ROUTING_CATEGORIES,
   ROUTING_SEVERITIES,

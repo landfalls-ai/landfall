@@ -190,7 +190,7 @@ export function NavRail({ destination, onNavigate, onOpenExternal, session, onOp
             data-active={active === item.page}
             data-external={item.external ? 'true' : undefined}
             aria-current={active === item.page ? 'page' : undefined}
-            title={item.external ? `${item.label} — opens on the web` : item.label}
+            title={item.external ? `${item.label} (opens on the web)` : item.label}
             onClick={() => (item.external ? onOpenExternal(item.page) : onNavigate(item.page))}
           >
             <span className="edge-nav-rail__glyph" aria-hidden="true">

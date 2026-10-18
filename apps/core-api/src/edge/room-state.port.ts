@@ -63,8 +63,13 @@ const presenceField = (humanActorId: string, agentInstanceId: string): string =>
  * same 24h handed to the driver as `ttlMs` explicitly). */
 const PRESENCE_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** The fields of an event `search` reads as prose, in snippet priority. */
-const SEARCH_TEXT_FIELDS = ['text', 'statement', 'description'] as const;
+/**
+ * The fields of an event `search` reads as prose, in snippet priority. `label` is what a person
+ * named a pinned attachment (`context.attached`), so a room holding only a pinned runbook or link
+ * is searchable by that name (specs/20261018-ui-overhaul: the room shows its search control once
+ * the room has anything search can find).
+ */
+const SEARCH_TEXT_FIELDS = ['text', 'statement', 'description', 'label'] as const;
 
 /**
  * Does `e` match the lower-cased query, and if so what does the hit show?

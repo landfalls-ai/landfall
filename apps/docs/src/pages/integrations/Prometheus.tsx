@@ -161,13 +161,14 @@ export function PrometheusDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/prometheus/test-connection-ok.jpg"
-                  alt="Landfall's Integrations page scrolled to the Prometheus panel after Test connection, with a green connected mark next to the buttons and a Prometheus reachable line under them."
+                  alt="Landfall's Integrations page scrolled to the buttons of the docked Prometheus panel after Test connection, with a green connected mark next to the buttons and the line Prometheus reachable at http://127.0.0.1:19090 under them."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The green connected mark and the Prometheus reachable line. The address after it is
-                blurred in this picture.
+                The green connected mark and the Prometheus reachable line. The address comes from a
+                local test setup where Prometheus runs on the same machine as Landfall; yours is your
+                own server&apos;s base URL.
               </figcaption>
             </figure>
           </li>
@@ -176,7 +177,7 @@ export function PrometheusDoc(): React.ReactElement {
             <p>
               Save checks the server again before it stores anything. A server that cannot be
               reached, or that rejects the credentials, is refused and nothing is stored. Once
-              saved, the Prometheus tile reads Configured.
+              saved, the panel reads Connected and the Prometheus tile shows a green dot.
             </p>
             <figure>
               <div className="browser-frame">
@@ -184,17 +185,17 @@ export function PrometheusDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">app.landfalls.ai · Integrations</div>
+                  <div className="url">app.landfalls.ai · Integrations · Prometheus</div>
                 </div>
                 <img
                   src="/images/prometheus/integrations-list-configured.jpg"
-                  alt="Landfall's Integrations page with the Context sources grid, where the Prometheus tile reads Configured, and the Coralogix panel open on the right."
+                  alt="Landfall's Integrations page after saving Prometheus: the Context sources grid with a green dot on the Prometheus tile, and the docked Prometheus panel reading Connected with Base URL http://127.0.0.1:19090."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The Prometheus tile reads Configured. The panel open on the right in this picture
-                belongs to Coralogix.
+                The panel reads Connected and the tile&apos;s dot is green. The base URL is from the
+                same test setup as the picture above.
               </figcaption>
             </figure>
           </li>

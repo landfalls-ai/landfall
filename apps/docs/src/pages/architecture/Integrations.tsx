@@ -541,14 +541,13 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/mysql/room-card.png"
-              alt="Part of a war room chat. local-harness declared the incident checkout 500s: Unknown column in orders at SEV2, 10:53 PM. Then two rows from local-harness: MySQL orders prod is part of this investigation, with the note that agents in this room can read its databases for this incident only, through a fixed list of read-only queries, never a table row; and Cluster orbstack is part of this investigation, with a similar note. Each row has a Remove from investigation button."
+              alt="Part of a war room chat. Sam Rivera declared the incident checkout 500s: Unknown column in orders at SEV2, 11:07 PM. Then two rows from Sam Rivera: MySQL orders prod is part of this investigation, with the note that agents in this room can read its databases for this incident only, through a fixed list of read-only queries, never a table row; and Cluster staging-us is part of this investigation, with a similar note. Each row has a Remove from investigation button."
               loading="lazy"
             />
           </div>
           <figcaption>
-            A MySQL agent and a cluster added to one incident. local-harness is the account
-            Landfall&apos;s test harness signs in as. Each card has its own Remove from
-            investigation control.
+            A MySQL agent and a cluster added to one incident by a test member account. Each card
+            has its own Remove from investigation control.
           </figcaption>
         </figure>
         <p>

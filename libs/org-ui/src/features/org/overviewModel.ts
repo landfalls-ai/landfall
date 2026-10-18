@@ -16,6 +16,16 @@ export function isOpenIncident(incident: Pick<Incident, 'status'>): boolean {
   return !isEndedIncidentStatus(incident.status);
 }
 
+/** A room that really happened. The guided demo and a Demo sandbox run (`synthetic`) never did, so the
+ * org metrics leave them out (`isSyntheticIncident`, libs/org-metrics) and the Open figure does not count
+ * them. Home's panels follow the same rule, or "Happening now" would list a room beside an Open count of 0
+ * (live Edge run, 2026-10-18). The demo in progress has its own strip on Home, and the Incidents tab still
+ * lists it with its Demo pill. A self-monitoring incident is NOT filtered here: it is excluded from the
+ * metrics only, and stays in the list because it really happened. */
+function happened(incident: Pick<Incident, 'synthetic'>): boolean {
+  return incident.synthetic !== true;
+}
+
 /** "SEV-1", "sev2" and "P3" all carry their rank as a digit; anything else sorts last. */
 function severityRank(severity: string | null): number {
   const digit = severity?.match(/\d/)?.[0];
@@ -25,15 +35,15 @@ function severityRank(severity: string | null): number {
 /** Open incidents first by severity, then newest. */
 export function openIncidents(items: readonly Incident[], limit: number): Incident[] {
   return items
-    .filter(isOpenIncident)
+    .filter((i) => happened(i) && isOpenIncident(i))
     .sort((a, b) => severityRank(a.severity) - severityRank(b.severity) || b.createdAt.localeCompare(a.createdAt))
     .slice(0, limit);
 }
 
-/** The newest settled incidents, newest first. */
+/** The newest settled incidents, newest first. A demo does not date "the latest incident". */
 export function recentlySettled(items: readonly Incident[], limit: number): Incident[] {
   return items
-    .filter((i) => !isOpenIncident(i))
+    .filter((i) => happened(i) && !isOpenIncident(i))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, limit);
 }

@@ -126,9 +126,9 @@ export const MINIMUM_TIER_SURFACE = {
 } as const;
 
 const TIER_LABELS: Record<TierId, string> = {
-  full: 'Full — run your agent through Landfall',
-  default: 'Default — Landfall watches your agent where it already runs',
-  minimum: 'Minimum — the landfall CLI, unchanged',
+  full: 'Full: run your agent through Landfall',
+  default: 'Default: Landfall watches your agent where it already runs',
+  minimum: 'Minimum: the landfall CLI, unchanged',
 };
 
 const TIER_SUMMARIES: Record<TierId, string> = {
@@ -163,7 +163,7 @@ const TIER_TRADEOFFS: Record<TierId, string[]> = {
   default: [
     "You keep your harness's own interface completely.",
     "Landfall adds one marked entry to your harness's config file. It is journaled before it is written and " +
-      'removed exactly on uninstall — nothing else in that file is read, changed or reformatted.',
+      'removed exactly on uninstall. Nothing else in that file is read, changed or reformatted.',
     "Capture is limited to what your harness's post-execution hook reports, so an urgent update waits for your " +
       'next turn rather than interrupting the current one.',
   ],
@@ -172,10 +172,10 @@ const TIER_TRADEOFFS: Record<TierId, string[]> = {
     // Rule 2 — anchored to T009's measured lists, and it names the MODE.
     `Direct mode gives your agent ${MINIMUM_TIER_SURFACE.directToolCount} tools, including the vetting and ` +
       'publishing verbs (stage, corroborate, contest, flag, post a finding).',
-    `Bridge mode gives it ${MINIMUM_TIER_SURFACE.bridgeToolCount} — and NO vetting or publishing verb at all, ` +
+    `Bridge mode gives it ${MINIMUM_TIER_SURFACE.bridgeToolCount}, and NO vetting or publishing verb at all, ` +
       "just one fire-and-forget share. If your team's decisions run through Landfall's vetting, a bridge-mode " +
       'agent cannot take part in them.',
-    'Landfall Edge neither installs nor removes this tier — it is the landfall CLI, and it stays exactly as you ' +
+    'Landfall Edge neither installs nor removes this tier: it is the landfall CLI, and it stays exactly as you ' +
       'configured it.',
   ],
 };
@@ -240,7 +240,7 @@ export function buildAttachModeViews(
   return harnesses.map((harness) => {
     const view = buildAttachModeView(harness);
     const component = components.find((c) => c.id === `harness:${harness.id}`);
-    const vendor = /get it from (.+)$/.exec(component?.reason ?? '')?.[1];
+    const vendor = /get it from (.+)$/i.exec(component?.reason ?? '')?.[1];
     return component?.obtainFrom && vendor ? { ...view, obtainFrom: { vendor, url: component.obtainFrom } } : view;
   });
 }

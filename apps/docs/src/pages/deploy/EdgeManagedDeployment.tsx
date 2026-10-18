@@ -363,15 +363,15 @@ export function EdgeManagedDeploymentDoc(): React.ReactElement {
             </div>
             <img
               src="/images/edge/settings-remove.jpg"
-              alt="The Remove Landfall Edge sheet over a signed-out Settings page. It lists .claude/settings.json not-installed twice, Landfall Edge application removed, Landfall Edge LaunchAgent (per user) removed, Landfall Edge state (mirror, spool, sockets) removed, Landfall Edge application support not-installed, and bin/landfall-edge and bin/landfall-edge-uninstall left-in-place as root-owned, with Keep it and Remove buttons."
+              alt="The Remove Landfall Edge sheet over a signed-out Landfall Edge settings page. It lists Landfall Edge application removed, Landfall Edge LaunchAgent (per user) not-installed, Landfall Edge state (mirror, spool, sockets) removed and Landfall Edge application support removed, with Keep it and Remove buttons."
               loading="lazy"
             />
           </div>
           <figcaption>
             The same removal started by a user from Landfall Edge&apos;s own settings, with the
-            statuses the command line prints. The two root-owned <span className="mono">bin/</span>{' '}
-            entries are left in place there; the uninstaller run with{' '}
-            <span className="mono">sudo</span> removes them.
+            statuses the command line prints. Root-owned entries of a package install, such as{' '}
+            <span className="mono">bin/landfall-edge</span>, are listed as left in place there; the
+            uninstaller run with <span className="mono">sudo</span> removes them.
           </figcaption>
         </figure>
         <p>

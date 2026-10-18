@@ -145,7 +145,7 @@ export function BuzzDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/edge/buzz-sheet.jpg"
-                  alt="The Buzz Desktop sheet in Landfall Edge in the waiting for Buzz state: the Full-tier explanation, the instruction to import landfall.agent.json in Buzz and save, the import file's path, and the Show file and Detach buttons."
+                  alt="The Buzz Desktop sheet in Landfall Edge with a waiting for Buzz chip: the Full-tier explanation, the instruction to import landfall.agent.json in Buzz and save, the import file's path blurred, and the Show file and Detach buttons."
                   loading="lazy"
                 />
               </div>

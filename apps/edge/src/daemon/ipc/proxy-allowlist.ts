@@ -215,6 +215,10 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('POST', `/o/${SLUG}/triggers/buzz-secret`, '401', 'buzz.ts'),
   row('GET', `${I}/comms/status-update`, '401', 'comms.ts'),
   row('GET', `${I}/comms/messages`, '401', 'comms.ts'),
+  // These three reads used a bare `fetch` until 2026-10-18, so the renderer's
+  // CSP refused them before they could reach this list
+  // (specs/20261018-ui-overhaul/verification-edge-live.md).
+  row('GET', `/o/${SLUG}/demo`, '401', 'demo.ts'),
   row('POST', `/o/${SLUG}/demo/start`, '401', 'demo.ts'),
   row('POST', `/o/${SLUG}/demo/${ID}/finish`, '401', 'demo.ts'),
   row('PATCH', `/o/${SLUG}/governance-settings`, '401', 'governanceSettings.ts'),
@@ -354,6 +358,8 @@ export const PROXY_ALLOWLIST: readonly ProxyRow[] = [
   row('PUT', `/o/${SLUG}/scim/groups`, '401', 'scim.ts'),
   row('DELETE', `/o/${SLUG}/scim/groups`, '401', 'scim.ts'),
   row('GET', `/o/${SLUG}/slo`, '401', 'slo.ts'),
+  row('GET', `/o/${SLUG}/slo/${ID}/burn-rate`, '401', 'slo.ts'),
+  row('GET', `/o/${SLUG}/self-monitoring/coverage`, '401', 'selfMonitoring.ts'),
   row('GET', `/o/${SLUG}/sso`, '401', 'sso.ts'),
   row('PUT', `/o/${SLUG}/sso`, '401', 'sso.ts'),
   row('GET', `/o/${SLUG}/identity-provider`, '401', 'tenant-idp.ts'),

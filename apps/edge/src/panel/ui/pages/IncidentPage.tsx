@@ -81,7 +81,7 @@ import {
 
 import type { StatusResult } from '../../../daemon/ipc/protocol';
 import { StaleBadge } from '../ConnectionState';
-import type { Freshness } from '../transport';
+import { isStale, type Freshness } from '../transport';
 
 export interface IncidentPageProps {
   slug: string;
@@ -285,7 +285,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
   const closedLike = archived || isEndedStatus(meta.status);
   const resolvedDisplayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const headerDisplayId = meta.loading ? null : resolvedDisplayId;
-  const stale = freshness.daemonDown || freshness.servedFrom === 'mirror';
+  const stale = isStale(freshness);
 
   return (
     <div className="wr-root edge-incident" data-testid="incident-page" data-tab={tab}>

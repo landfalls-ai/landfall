@@ -196,7 +196,7 @@ export function readAllowRulePrecondition(
       `${configPath} already allows ${rules.length} tool pattern(s) outright` +
       `${extra > 0 ? ` (showing ${shown.length})` : ''}: ${shown.join(', ')}. ` +
       'Your harness approves those before Landfall is asked, so a guardrail cannot refuse them. ' +
-      'Landfall does not change your configuration — remove or narrow the rule yourself if you want it covered.',
+      'Landfall does not change your configuration. Remove or narrow the rule yourself if you want it covered.',
   };
 }
 

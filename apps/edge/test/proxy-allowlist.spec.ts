@@ -44,6 +44,7 @@ const NOT_PROXIED: Record<string, string> = {
   'src/api/invitations.ts:acceptInvitation': 'a sign-up flow reached from an email link, on the web',
   'src/api/billing.ts:changePlan': 'billing writes stay on the web (no-billing-work directive)',
   'src/api/billing.ts:createPortalSession': 'the payment portal stays on the web (no-billing-work directive)',
+  'src/api/demo.ts:confirmDemoLocalstack': "the guided demo's LocalStack check is the web wizard's own browser probe; the panel has no wizard",
 };
 function placeholder(fn: string, index: number): unknown {
   if (index === 0 && FIRST_ARG_OVERRIDES[fn]) return FIRST_ARG_OVERRIDES[fn];

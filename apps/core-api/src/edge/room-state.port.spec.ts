@@ -275,6 +275,18 @@ describe('searchSnippet — what a query matches and what the hit shows', () => 
     expect(hit).toContain('TENANT stampeded');
     expect(hit!.length).toBeLessThan(200);
   });
+  it("a pinned attachment matches by the name a person gave it, and the hit shows that name", () => {
+    const pinned = {
+      seq: 4,
+      type: 'context.attached',
+      actorType: 'human',
+      actorId: 'h1',
+      occurredAt: 'x',
+      payload: { kind: 'link', ref: 'https://wiki.example.com/rb/checkout', label: 'Checkout failover runbook', displayName: 'alice' },
+    } as FrameEvent;
+    expect(searchSnippet(pinned, 'failover runbook')).toBe('Checkout failover runbook');
+    expect(searchSnippet(pinned, 'nope')).toBeNull();
+  });
   it('a filename matches on its own; a binary file has no words to match', () => {
     expect(searchSnippet(image, 'graph.png')).toBe('graph.png');
     expect(searchSnippet(image, 'stampeded')).toBeNull();

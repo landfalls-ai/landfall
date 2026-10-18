@@ -14,7 +14,9 @@ optional text moved into InfoTips (helper words 6,615 to 313, overflowing pages 
 `escapeThisLayer`) and `libs/org-ui/src/features/shared` (PageHeader v2, SettingsLayout, SaveBar,
 ConfirmDialog). Use them; do not hand-roll overlays. Server additions: `GET /o/:slug/incidents?status=&q=`,
 `GET /o/:slug/audit?routine=hide`, `ENDED_INCIDENT_STATUSES` in `@landfall/contracts`. The MCP App canvas
-bound is 450 KB now. Follow-ups are listed at the end of `verification.md`.
+bound is 450 KB now. Follow-ups shipped the same day (#2402, #2403, CLI v0.10.6), including the Edge
+panel driven live in an isolated window (`verification-edge-live.md` has the isolation recipe); only
+Coralogix's two docs pictures stay open, for want of a real Coralogix account.
 
 **Shipped 2026-10-02 (PRs #2314, #2315, #2316, #2317, #2319, #2320), all deployed:** the Company
 second brain became a learning organism, and three things around it. (1) **It learns by itself**

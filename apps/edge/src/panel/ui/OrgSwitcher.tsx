@@ -115,7 +115,7 @@ export function OrgSwitcher({ session, onClose, onSwitched }: OrgSwitcherProps):
         </div>
       ) : orgs.length === 0 ? (
         <p className="edge-empty" data-content="">
-          {onClose ? 'No other organizations found.' : 'No organizations yet — ask an admin to invite you.'}
+          {onClose ? 'No other organizations found.' : 'No organizations yet. Ask an admin to invite you.'}
         </p>
       ) : (
         orgs.map((org) => (

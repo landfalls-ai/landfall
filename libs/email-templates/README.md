@@ -8,10 +8,12 @@ account does) looked nothing like the product they were being invited to. These
 templates are the brand system from `apps/marketing/src/ds`, rebuilt for
 email: the nav bar with the pixel mark, a near-black hero, a paper card holding
 the action, the "two landfalls" story, and the near-black footer. Since PR #2391
-that system is the app's own monochrome palette, so the colours in `src/tokens.ts`
-are the hex values `apps/marketing/src/ds/tokens.css` ends at (email has no CSS
-variables). `test/tokens.spec.ts` follows every `var(--x)` to its hex and checks
-the text contrast of each pair the layout uses.
+that system is the app's own monochrome palette, and it is flat: a 1 px hairline
+border or none, 12 px corners, no shadows. The colours in `src/tokens.ts` are the
+hex values `apps/marketing/src/ds/tokens.css` ends at (email has no CSS
+variables), the hairline is the app's `--hair` painted over white, and the radii
+are marketing's `--lf-radius`. `test/tokens.spec.ts` follows every `var(--x)` to
+its hex and checks the text contrast of each pair the layout uses.
 
 ## The emails
 
@@ -63,17 +65,23 @@ Email is not a browser. Outlook renders through Word; Gmail's classic clients
 drop stylesheets. So:
 
 - **Tables, not divs**, and every style inlined at the element. The one
-  `<style>` block is progressive only (webfonts for Apple Mail, mobile
+  `<style>` block is progressive only (mobile
   stacking) — the layout is correct without it.
 - **The pixel mark and Beacon are HTML tables**, not images. Gmail and Outlook
   strip SVG, and every major client blocks remote images until the reader opts
   in, which would leave the brand absent at exactly the moment it has to be
   there. `sprites.ts` is generated from the landing page's own SVGs by
   `tools/sprites-to-email-pixels.ts`, so the two cannot drift.
-- **Hard shadows are real ink-filled cells**, revealed by asymmetric padding —
-  `box-shadow` does not survive Outlook.
-- **The brand fonts degrade to monospace**, which still reads as the brand.
-  Nothing depends on a webfont arriving.
+- **Flat, so nothing depends on a shadow.** Edges are a 1 px hairline in a
+  six-digit hex (Outlook drops `rgba()` on a border), and corners are 12 px. A
+  rounded cell needs `border-collapse:separate` on its table, and the canvas adds
+  `overflow:hidden` to round the dark bands inside it. Outlook's Word renderer
+  ignores the radius and draws square corners, which is a fine fallback because
+  no meaning rides on the shape. The old 2 px ink borders and hard shadow cells
+  are gone, and `test/templates.spec.ts` fails if one comes back.
+- **The type is the app's fallback stack** (the reader's system UI face, sentence case,
+  weight 600 for headings and buttons; mono only for ids, times and transcripts). The app's
+  licensed faces are not loaded, and nothing depends on a webfont arriving.
 - **The literal URL always appears as selectable text** under the button. Each
   of these emails carries a single-use credential; a reader whose client mangles
   the button still has to be able to finish the job.

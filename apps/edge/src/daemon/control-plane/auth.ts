@@ -23,13 +23,18 @@
 // Edge as a second client of an existing endpoint pair. NOTHING IN THE CLI IS
 // MODIFIED.
 //
-//   1. open `<web>/cli-auth?nonce=…` in the user's browser — they authenticate
-//      through whatever branch their org already uses (native, OIDC);
+//   1. open `<web>/cli-auth?nonce=…&client=edge` in the user's browser; they
+//      authenticate through whatever branch their org already uses (native, OIDC);
 //   2. the browser POSTs `/auth/cli-handoff`, which mints AND STORES a
 //      redeemable grant keyed by the nonce
 //      (`apps/core-api/src/tenant-idp/cli-handoff-grant.service.ts` `store()`);
-//   3. this process polls `POST /auth/cli-handoff/poll { nonce }` over ordinary
-//      OUTBOUND HTTPS (`redeem()`).
+//   3. this process polls `POST /auth/cli-handoff/poll { nonce, client }` over
+//      ordinary OUTBOUND HTTPS (`redeem()`).
+//
+// `client: 'edge'` is a label and nothing else. It makes the browser page say
+// "Landfall Edge" instead of "the command line" and the audit log say "Signed in
+// from Landfall Edge"; core-api allow-lists it and never reads it for an
+// authorization decision (`apps/core-api/src/tenant-idp/cli-handoff-client.ts`).
 //
 // There is no cross-origin request left for CORS, mixed content or Private
 // Network Access to govern, which is exactly why it works from a desktop
@@ -76,6 +81,9 @@ export const HANDOFF_POLL_INTERVAL_MS = 1_500;
  * constant, so the next person to ask finds the answer rather than the question.
  */
 export const EDGE_SESSION_TTL_HOURS = 8;
+
+/** What Edge calls itself to the handoff, so the page and the audit log can name it. */
+export const HANDOFF_CLIENT = 'edge';
 
 /** Generated locally, sent to the browser in a URL, and used only to correlate
  * the poll with the grant. 32 bytes of `randomBytes`, URL-safe — it is a
@@ -140,7 +148,7 @@ const defaultSleep = (ms: number): Promise<void> =>
  * not an acceptable answer to it). */
 export function handoffUrl(webBase: string, nonce: string): string {
   const base = webBase.replace(/\/+$/, '');
-  return `${base}/cli-auth?nonce=${encodeURIComponent(nonce)}`;
+  return `${base}/cli-auth?nonce=${encodeURIComponent(nonce)}&client=${HANDOFF_CLIENT}`;
 }
 
 /**
@@ -180,7 +188,7 @@ export async function signIn(options: SignInOptions): Promise<EdgeSession> {
       const res = await fetchImpl(pollUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nonce }),
+        body: JSON.stringify({ nonce, client: HANDOFF_CLIENT }),
         ...(signal ? { signal } : {}),
       });
       if (res.ok) {

@@ -155,14 +155,19 @@ export async function setSsoPolicy(
  * identical to `CliAuthHandoff.tsx`'s own uniform-401 handling otherwise,
  * and conflating them was a real bug caught before it shipped — see that
  * file's call site).
+ *
+ * `client` is `'edge'` when the link came from Landfall Edge and absent for the
+ * CLI. It is a label for the audit log's wording and changes nothing the server
+ * does (core-api `cli-handoff-client.ts`).
  */
 export async function cliHandoff(
   port: number | undefined,
   orgSlug?: string,
   nonce?: string,
+  client?: 'edge',
 ): Promise<{ accessToken: string; expiresAt: string; orgSlug: string | null }> {
   return fetchJson(`${apiBase()}/auth/cli-handoff`, {
     method: 'POST',
-    body: { port, orgSlug, nonce },
+    body: { port, orgSlug, nonce, client },
   });
 }

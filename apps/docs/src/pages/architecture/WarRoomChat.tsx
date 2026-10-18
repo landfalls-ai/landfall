@@ -114,13 +114,13 @@ export function WarRoomChatArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/mysql/room-card.png"
-              alt="Part of a war room chat. A line records that local-harness declared the incident checkout 500s: Unknown column in orders, SEV2, at 10:53 PM. Below it are two rows from local-harness, each with round LH initials, the name and the time: MySQL orders prod is part of this investigation, and Cluster orbstack is part of this investigation, each with a Remove from investigation button."
+              alt="Part of a war room chat. A line records that Sam Rivera declared the incident checkout 500s: Unknown column in orders, SEV2, at 11:07 PM. Below it are two rows from Sam Rivera, each with round SR initials, the name and the time: MySQL orders prod is part of this investigation, and Cluster staging-us is part of this investigation, each with a Remove from investigation button."
               loading="lazy"
             />
           </div>
           <figcaption>
-            Two rows from one person. local-harness is the member account Landfall&apos;s local
-            test harness signs in as, so its rows carry round initials in its own hue.
+            Two rows from one person. Sam Rivera is a test member account, so its rows carry round
+            initials in its own hue.
           </figcaption>
         </figure>
         <p>
