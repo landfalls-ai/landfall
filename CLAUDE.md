@@ -6,6 +6,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Active plan:** `specs/20261017-business-process-impact/plan.md` (business-process impact mapping on the architecture map; default-off behind `BUSINESS_IMPACT_ENABLED`).
 
+**Shipped 2026-10-18 (PRs #2394, #2396 to #2400), all deployed:** the UI overhaul,
+`specs/20261018-ui-overhaul/` (record: `verification.md`). Every page fits 390, 1024, 1366 and 1440 px;
+optional text moved into InfoTips (helper words 6,615 to 313, overflowing pages 27 to 0, audit
+108/108 with `apps/web/scripts/ui-audit/audit.mjs`). New shared pieces in `libs/warroom-ui/src/ds`
+(Tooltip, Popover, InfoTip, Drawer, Modal, Tabs, Field, Choice, Notice, DataTable, SortableList,
+`escapeThisLayer`) and `libs/org-ui/src/features/shared` (PageHeader v2, SettingsLayout, SaveBar,
+ConfirmDialog). Use them; do not hand-roll overlays. Server additions: `GET /o/:slug/incidents?status=&q=`,
+`GET /o/:slug/audit?routine=hide`, `ENDED_INCIDENT_STATUSES` in `@landfall/contracts`. The MCP App canvas
+bound is 450 KB now. Follow-ups are listed at the end of `verification.md`.
+
 **Shipped 2026-10-02 (PRs #2314, #2315, #2316, #2317, #2319, #2320), all deployed:** the Company
 second brain became a learning organism, and three things around it. (1) **It learns by itself**
 (`specs/20261002-second-brain-learning-cycle/`): after every resolved room a learning pass reads the
