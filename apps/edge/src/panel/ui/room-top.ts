@@ -1,4 +1,4 @@
-// room-top.ts — where the war room's fixed layer starts in the panel.
+// room-top.ts: where the war room's fixed layer starts in the panel.
 //
 // The shared war room (`libs/warroom-ui`, `warroom.css`'s `.wr-root`) is a
 // fixed layer pinned to the top of the window, which is right on the web,

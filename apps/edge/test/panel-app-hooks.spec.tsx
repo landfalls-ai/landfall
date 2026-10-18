@@ -1,4 +1,4 @@
-// panel-app-hooks.spec.tsx — the panel calls the same hooks, in the same order,
+// panel-app-hooks.spec.tsx: the panel calls the same hooks, in the same order,
 // whether the first-run wizard is showing or not.
 //
 // Found live (2026-10-18, specs/20261018-ui-overhaul/verification-edge-live.md):

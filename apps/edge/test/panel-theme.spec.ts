@@ -1,4 +1,4 @@
-// panel-theme.spec.ts — the panel applies the stored Light / Dark choice at
+// panel-theme.spec.ts: the panel applies the stored Light / Dark choice at
 // startup (found live 2026-10-18: a person who chose Light got Dark on every
 // launch and on every signed-out screen, because only the toggle applied it).
 import { readFileSync } from 'node:fs';

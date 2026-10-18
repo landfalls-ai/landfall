@@ -1,4 +1,4 @@
-// socket-io-bundle.spec.ts — the BUILT room socket can send a real frame.
+// socket-io-bundle.spec.ts: the BUILT room socket can send a real frame.
 //
 // Found live 2026-10-18 (specs/20261018-ui-overhaul/verification-edge-live.md):
 // Vite replaced `ws`'s optional `bufferutil` with an empty object, so the
