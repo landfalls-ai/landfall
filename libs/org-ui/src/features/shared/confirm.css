@@ -4,6 +4,11 @@
   font-size: var(--fs-13);
   line-height: 1.5;
   color: var(--t1);
+  overflow-wrap: anywhere;
+}
+/* The Modal's description wrapper carries the gap to what follows. */
+.cd-message:last-child {
+  margin-bottom: 0;
 }
 .cd-actions {
   display: flex;

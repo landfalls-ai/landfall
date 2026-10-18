@@ -6,9 +6,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { MarketplaceListing } from '@landfall/contracts';
 import {
+  ADMINS_ONLY_NOTE,
   DISABLE_CONSEQUENCE,
   SWITCH_LABEL,
   UseInInvestigationsView,
+  changedLine,
   refusalText,
   sourceSummary,
   type UseInInvestigationsViewProps,
@@ -82,11 +84,25 @@ describe('UseInInvestigationsView', () => {
     expect(html).toContain('Hosted by you');
   });
 
-  it('is disabled for a member, with the reason on a focusable wrapper', () => {
+  it('is disabled for a member, with the reason on a focusable wrapper and said in words beside the switch', () => {
     const html = render({ isAdmin: false });
     expect(html).toContain('disabled=""');
     expect(html).toContain('integ-use-locked');
     expect(html).toContain('tabindex="0"');
+    expect(html).toContain(ADMINS_ONLY_NOTE);
+    expect(render({})).not.toContain(ADMINS_ONLY_NOTE);
+  });
+
+  it('says when the switch last changed, without naming an id, and says nothing when it never has', () => {
+    const on = changedLine({ installed: true, changedAt: '2026-10-17T10:30:00.000Z' });
+    expect(on.startsWith('Turned on ')).toBe(true);
+    expect(changedLine({ installed: false, changedAt: '2026-10-17T10:30:00.000Z' }).startsWith('Turned off ')).toBe(true);
+    expect(changedLine({ installed: true })).toBe('');
+    expect(changedLine({ installed: true, changedAt: 'nonsense' })).toBe('');
+    const html = render({ listing: { ...datadog, changedAt: '2026-10-17T10:30:00.000Z', changedBy: 'a1b2c3d4-0000-4000-8000-000000000000' } });
+    expect(html).toContain('Turned on ');
+    expect(html).not.toContain('a1b2c3d4');
+    expect(render({})).not.toContain('Turned on ');
   });
 
   it('is disabled while a write is in flight', () => {

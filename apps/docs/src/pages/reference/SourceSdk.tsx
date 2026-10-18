@@ -211,7 +211,7 @@ LogEntry:  { t: string, line: string, labels?: { [name]: string }, stream?: stri
             </div>
             <img
               src="/images/remote-source/connect-panel.jpg"
-              alt="The Remote source panel with Base URL https://signals.example.com, Transport http, a masked Bearer token, empty Client certificate and Client key fields, and the Test connection and Save integration buttons."
+              alt="The Remote source panel, Not connected: Base URL https://signals.example.com, Transport http, a Bearer token shown as dots, empty Client certificate and Client key fields, and the Test connection and Save integration buttons."
               loading="lazy"
             />
           </div>
@@ -238,7 +238,7 @@ LogEntry:  { t: string, line: string, labels?: { [name]: string }, stream?: stri
             </div>
             <img
               src="/images/remote-source/test-connection-ok.jpg"
-              alt="The Remote source panel after Test connection, showing connected and acme-signals reachable over http (metrics, logs, 4 operations), with Base URL http://127.0.0.1:8797."
+              alt="The Remote source panel after Test connection: Base URL http://127.0.0.1:8797, Transport http, a masked Bearer token, empty Client certificate and Client key fields, a green connected mark, and the line acme-signals reachable over http (metrics, logs, 4 operations)."
               loading="lazy"
             />
           </div>

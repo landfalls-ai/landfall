@@ -1,39 +1,56 @@
 /**
- * Landfall's "storm to shore" brand tokens, restated for email.
+ * Landfall's brand tokens, restated for email.
  *
- * These are the same values as `apps/marketing/src/ds/tokens.css` — the public
- * brand system, not `apps/web`'s quiet product UI. They are restated as
- * constants rather than imported because email has no CSS custom properties:
- * Outlook's Word renderer and Gmail both drop `var()`, so every colour has to
- * be a literal in an inline `style` attribute by the time it is sent.
+ * Since PR #2391 the public surfaces follow the app's monochrome look, so
+ * these are the same values `apps/marketing/src/ds/tokens.css` resolves to:
+ * near-black bands, white and off-white surfaces, the app's brick red and
+ * forest green for status. The old "storm to shore" names are kept (they are
+ * how the marketing file and the templates still refer to things), but they no
+ * longer name blues and teals.
+ *
+ * They are restated as constants rather than imported because email has no CSS
+ * custom properties: Outlook's Word renderer and Gmail both drop `var()`, so
+ * every colour has to be a literal hex in an inline `style` attribute by the
+ * time it is sent. Marketing's file mostly points at the app's tokens
+ * (`--signal: var(--ac2)`), so each value below is the hex that chain ends at.
  *
  * Keep in sync with tokens.css. `test/tokens.spec.ts` asserts that by reading
- * the CSS file, so a drift is a failing test rather than an off-brand email.
+ * the CSS files and following every `var(--x)` to its hex, so a drift is a
+ * failing test rather than an off-brand email. The same file computes the
+ * contrast of every text and background pair the layout uses.
  */
 
-/** Sea: ground & interaction. */
-export const DEEP_SEA = '#001141';
-export const OPEN_WATER = '#001d6c';
-export const CURRENT = '#0043ce';
-export const SIGNAL = '#0f62fe';
+/** Sea: the dark bands (the app's near-black). */
+export const DEEP_SEA = '#141414';
+export const OPEN_WATER = '#141414';
+export const CURRENT = '#141414';
+export const SIGNAL = '#141414';
 
 /** Sky: surfaces & light. */
-export const HAZE = '#a6c8ff';
-export const SKY = '#d0e2ff';
-export const HORIZON = '#edf5ff';
-export const DAWN = '#ffd9be';
+export const HAZE = '#e4e4e4';
+export const SKY = '#fafafa';
+export const HORIZON = '#ffffff';
+export const DAWN = '#fafafa';
 
-/** Shore: the calm & the signals. */
-export const SHORE = '#007d79';
-export const SHALLOWS = '#08bdba';
-export const FOAM = '#3ddbd9';
-export const STORM = '#da1e28';
-export const WATCH = '#f1c21b';
-export const ALL_CLEAR = '#24a148';
+/** Shore: neutral, with the app's status colours. */
+export const SHORE = '#141414';
+export const SHALLOWS = '#9a9a9a';
+export const FOAM = '#d9d9d9';
+export const STORM = '#c0271e';
+export const WATCH = '#ffffff';
+export const ALL_CLEAR = '#2e7d46';
 
 /** Ink. */
-export const INK = '#04122e';
-export const PAPER = '#eef4ff';
+export const INK = '#141414';
+export const PAPER = '#ffffff';
+
+/**
+ * Amber for "attention, nothing is on fire". Marketing has no amber (its
+ * `--watch` is the white focus ring on a dark band), so this one comes from
+ * the app's own token file (`--warn`, 6.1:1 against white). The stale
+ * integration email uses it for its button.
+ */
+export const WARN = '#8a5700';
 
 /**
  * Type stacks. The brand fonts are webfonts, and only Apple Mail / iOS Mail
@@ -48,9 +65,21 @@ export const FONT_DISPLAY = `'Silkscreen', 'Courier New', monospace`;
 export const FONT_BODY = `'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif`;
 export const FONT_MONO = `'IBM Plex Mono', 'Courier New', monospace`;
 
-/** Body copy on a light surface / on a sea-dark surface (landing.css `.lf-lead`). */
-export const INK_MUTED = 'rgba(4, 18, 46, 0.78)';
-export const PAPER_MUTED = 'rgba(238, 244, 255, 0.85)';
+/**
+ * Secondary text. `INK_MUTED` is the app's `--t2` on a light surface.
+ * `PAPER_MUTED`, `FOOTER_MUTED` and `FOOTER_FAINT` are white at 0.85, 0.7 and
+ * 0.55 opacity (landing.css `.lf-lead--onDark` and the footer) blended over
+ * the dark band, written as hex because Outlook's renderer drops `rgba()` on
+ * text. Against `DEEP_SEA` their contrast is 13.4, 9.8 and 6.2 to 1.
+ */
+export const INK_MUTED = '#5a5a5a';
+export const PAPER_MUTED = '#dcdcdc';
+export const FOOTER_MUTED = '#b9b9b9';
+export const FOOTER_FAINT = '#959595';
+
+/** The border and fill of a transcript block on a dark band (landing.css `.lf-transcript`). */
+export const BAND_RULE = 'rgba(255, 255, 255, 0.35)';
+export const BAND_FILL = 'rgba(20, 20, 20, 0.28)';
 
 /** The email canvas is 600px — the widest that survives every desktop client. */
 export const CANVAS_WIDTH = 600;

@@ -6,7 +6,7 @@ import { OnThisPage } from '../components/OnThisPage';
  *
  * One page that names the parts of a war room in the words the rest of the
  * docs use: the timeline, who is in the room, the admission gate, suggest
- * only, the five tabs, who it is for, and a short glossary. Every claim here
+ * only, the four tabs, who it is for, and a short glossary. Every claim here
  * is limited to what ships today.
  */
 export function ConceptsDoc(): React.ReactElement {
@@ -38,17 +38,17 @@ export function ConceptsDoc(): React.ReactElement {
             </div>
             <img
               src="/images/widgets/menu.png"
-              alt="The Acme 42 war room on its Canvas tab: the incident header with LIVE, SEV2 and investigating, the Canvas, Context, Postmortem, Comms and Status tabs, the window and live controls, and three widgets, one with its menu open."
+              alt="The Acme 42 war room on its Canvas tab: the incident header with the name Acme 42, the title CloudFront 5xx spike on checkout, SEV2 and Triggered, the elapsed time, Resolve and Start investigation, the Canvas, Context, Postmortem and Comms tabs, the Incident window control, and three widgets, one with its menu open."
               loading="lazy"
             />
           </div>
           <figcaption>
             The Acme 42 war room in the Acme sample organization. Across the top are the
-            incident&apos;s name, severity and state, the elapsed time, Share, Start investigation
-            and Resolve. Below them are the five tabs, then three widgets the investigation put on
-            the canvas, one with its ⋯ menu open. The chat and voice panel is folded into the strip
-            on the right edge. The left menu still reads Grandbo in this capture; it is now named
-            Company second brain.
+            incident&apos;s name and title, its severity and state, the elapsed time, Resolve and
+            Start investigation. Below them are the four tabs and the Incident window control, then
+            three widgets the investigation put on the canvas, one with its ⋯ menu open. The chat
+            and voice panel is folded into the strip on the right edge, and the left menu is
+            narrowed to its icons.
           </figcaption>
         </figure>
         <p>
@@ -114,14 +114,14 @@ export function ConceptsDoc(): React.ReactElement {
             </div>
             <img
               src="/images/second-brain/wiki-lesson.jpg"
-              alt="The Company second brain page of the Acme sample organization on its Wiki tab, open on the lesson A connection pool of zero crash-loops checkout-api, with its properties table and its Linked from and Links to lists."
+              alt="The Company second brain page of the Acme sample organization on its Wiki tab, open on the lesson A connection pool of zero crash-loops checkout-api, with its properties table, the page tree on the left, and the Linked from, Links to and Local graph panels on the right."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The Company second brain in the Acme sample organization. The page header says how it
-            learns: by itself after every resolved incident, from findings the room admitted. The open
-            lesson links two incidents, ACME-41 and ACME-47, and the resource it is about,
+            The Company second brain in the Acme sample organization, on its Wiki view. The brain
+            learns by itself after every resolved incident, from findings the room admitted. The
+            open lesson links two incidents, ACME-41 and ACME-47, and the resource it is about,
             checkout-api.
           </figcaption>
         </figure>
@@ -162,7 +162,7 @@ export function ConceptsDoc(): React.ReactElement {
           product is the comms gate: a person approves a drafted stakeholder update before it is sent.
         </p>
 
-        <h2 id="tabs">The five tabs</h2>
+        <h2 id="tabs">The four tabs</h2>
         <ul>
           <li>
             <strong>Canvas.</strong> The dashboard the room builds as the investigation goes: charts,
@@ -175,11 +175,8 @@ export function ConceptsDoc(): React.ReactElement {
           </li>
           <li>
             <strong>Comms.</strong> A templated draft of a stakeholder update. A human approves it
-            before it goes out.
-          </li>
-          <li>
-            <strong>Status.</strong> Severity, status, how long the room has been open, update and
-            finding counts, and who on call has joined. There is no ETA field yet.
+            before it goes out. A second view, Sent, lists the updates that were approved. There
+            is no ETA field yet.
           </li>
           <li>
             <strong>Postmortem.</strong> A deterministic fold of the timeline. The headline comes
@@ -187,7 +184,7 @@ export function ConceptsDoc(): React.ReactElement {
           </li>
         </ul>
         <p>
-          How managers and stakeholders use the last three:{' '}
+          How managers and stakeholders use the last two:{' '}
           <a href="/architecture/stakeholders">Keeping stakeholders current</a>.
         </p>
 

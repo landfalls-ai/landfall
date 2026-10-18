@@ -293,11 +293,6 @@ input.am-find {
 .am-form-actions--end {
   justify-content: flex-end;
 }
-.am-modal-line {
-  margin: 0 0 var(--sp-4);
-  font-size: var(--fs-13);
-  overflow-wrap: anywhere;
-}
 
 /* ---- list view ---- */
 .am-list {

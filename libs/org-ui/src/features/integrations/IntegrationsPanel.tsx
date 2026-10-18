@@ -45,8 +45,9 @@ import { BuzzConnection } from './BuzzConnection';
 import { KubernetesConnection } from './KubernetesConnection';
 import { AwsProviderDetail } from './AwsProviderDetail';
 import { MemberProviderDetail } from './MemberProviderDetail';
+import { SetupDocsLink } from './SetupDocsLink';
 import { ProviderLogo } from './ProviderLogo';
-import { ProviderDetailHost, DOCK_FALLBACK_WIDTH, isDocked } from './ProviderDetailHost';
+import { ProviderDetailHost, initialAreaWidth, isDocked } from './ProviderDetailHost';
 import { UseInInvestigations } from './UseInInvestigations';
 import {
   CARD_STATE_LABEL,
@@ -113,9 +114,15 @@ function CatalogCard({
       <span className="integ-name">{provider.name}</span>
       <span className="integ-card-end">
         {badge ? (
-          <Badge tone="warning" small title={`${badge} need attention`}>
-            {badge}
-          </Badge>
+          <>
+            <span aria-hidden="true">
+              <Badge tone="warning" small title={`${badge} need attention`}>
+                {badge}
+              </Badge>
+            </span>
+            {/* The number alone says nothing to a screen reader, and a title is not read on a card. */}
+            <span className="integ-sr">{`${badge} need attention`}</span>
+          </>
         ) : null}
         {state === 'failing' && (
           <span className="integ-failing" aria-hidden="true">
@@ -149,6 +156,7 @@ function HiddenSourceDetail({ provider, isAdmin }: { provider: Provider; isAdmin
         title="Hidden from investigations"
         hint={isAdmin ? 'Turn it on above to connect it.' : 'An administrator can turn it on.'}
       />
+      <SetupDocsLink docsPath={provider.docsPath} />
     </aside>
   );
 }
@@ -187,7 +195,7 @@ export function IntegrationsPanel({
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   const [chosenByPerson, setChosenByPerson] = useState(false);
   const [filters, setFilters] = useState<CatalogFilters>(NO_FILTERS);
-  const [rootRef, width] = useElementWidth<HTMLDivElement>(DOCK_FALLBACK_WIDTH);
+  const [rootRef, width] = useElementWidth<HTMLDivElement>(initialAreaWidth());
   const cards = useRef(new Map<string, HTMLButtonElement>());
 
   const docked = isDocked(width);
@@ -260,6 +268,7 @@ export function IntegrationsPanel({
     if (p.id === 'aws') {
       return (
         <AwsProviderDetail
+          key={p.id}
           slug={slug}
           provider={p}
           onTest={(config) => test(p.id, config)}
@@ -268,8 +277,12 @@ export function IntegrationsPanel({
         />
       );
     }
+    // Keyed by provider: the form holds typed values in its own state, and without a key React
+    // reuses one instance when the person opens another provider, carrying one provider's typed
+    // values into the next provider's fields.
     return (
       <ProviderDetail
+        key={p.id}
         provider={p}
         onTest={(config) => test(p.id, config)}
         onSave={(config) => save(p.id, config)}

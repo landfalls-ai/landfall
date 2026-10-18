@@ -74,13 +74,12 @@ export function VendorStatusWatchTriggeringDoc(): React.ReactElement {
           <li>
             <h3>Integrations → Vendor Status Watch</h3>
             <p>
-              In the left menu, open <strong>Integrations</strong>, then the{' '}
-              <strong>Vendor Status Watch</strong> tab. On the provider's row, set the response to{' '}
-              <span className="mono">Open incident automatically</span>, choose a threshold (
-              <span className="mono">critical and above</span>,{' '}
-              <span className="mono">major and above</span> or{' '}
-              <span className="mono">minor and above</span>), and click <strong>Watch</strong> (or{' '}
-              <strong>Update</strong>). That is the whole configuration.
+              In the left menu, open <strong>Integrations</strong>, then choose the{' '}
+              <strong>Vendor Status Watch</strong> card. Switch the provider on, then set its
+              response to <span className="mono">Open incident</span> at a threshold (
+              <span className="mono">critical</span>, <span className="mono">major and above</span>{' '}
+              or <span className="mono">minor and above</span>). The choice saves as you make it.
+              That is the whole configuration.
             </p>
             <figure>
               <div className="browser-frame">
@@ -92,15 +91,13 @@ export function VendorStatusWatchTriggeringDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/vendor-status-watch/connect-panel.jpg"
-                  alt="The Vendor Status Watch tab: rows for Cloudflare, Datadog, GitHub and Stripe, each with a health line, a response select and a Watch button. Datadog is set to Open incident automatically with a major and above threshold."
+                  alt="The Vendor Status Watch panel in the Integrations catalog: rows for Cloudflare, Datadog, GitHub and Stripe, each with a Last read or Blind since line and a Watch switch. Datadog is switched on and its response is set to Open incident: critical."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                Datadog set to <strong>Open incident automatically</strong> at{' '}
-                <strong>major and above</strong>, ready to save with <strong>Watch</strong>. The
-                other three rows show the default, Notify only, and none of the four is saved
-                yet.
+                Datadog switched on and set to <strong>Open incident: critical</strong>. The other
+                three rows are off.
               </figcaption>
             </figure>
           </li>
@@ -108,9 +105,10 @@ export function VendorStatusWatchTriggeringDoc(): React.ReactElement {
             <h3>Or leave it on Notify only</h3>
             <p>
               <span className="mono">Notify only</span> is the default and never opens anything by
-              itself. A match lands in the notifications above the provider rows, and a person's{' '}
-              <strong>Declare incident</strong> click calls the same mechanism on demand. A match
-              below an automatic watch's threshold is treated the same way.
+              itself. A match lands in the <strong>Needs attention</strong> list at the top of the
+              card's detail, and a person's <strong>Declare incident</strong> click calls the same
+              mechanism on demand. A match below an automatic watch's threshold is treated the
+              same way.
             </p>
           </li>
         </ol>
@@ -237,7 +235,7 @@ export function VendorStatusWatchTriggeringDoc(): React.ReactElement {
                 <td>Configuration</td>
                 <td>
                   Response <span className="mono">Open incident automatically</span> and a
-                  threshold, per provider, on the Vendor Status Watch tab
+                  threshold, per provider, in the Vendor Status Watch panel
                 </td>
               </tr>
               <tr>

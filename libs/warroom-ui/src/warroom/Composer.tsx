@@ -22,9 +22,11 @@
 // "Beacon answers every message here"): mention @Beacon to ask; a question no
 // one answers gets a reply; past incidents live in the Company second brain.
 // specs/20261018-ui-overhaul (T042): that sentence used to be a two-line footer
-// under every composer; it is an InfoTip beside the + button now, the "try"
-// suggestion shows only while the stream is empty, the second collapse chevron
-// is gone (the room bar holds the one), and the placeholder fits a phone.
+// under every composer; it moved to an InfoTip beside the + button, and from there into
+// the Beacon popover of the room bar (`BEACON_ADDRESSING_TIP`), which already holds how
+// Beacon listens, so the empty room stays within SC-005's fifteen controls. The "try"
+// suggestion shows only while the stream is empty, the second collapse chevron is gone
+// (the room bar holds the one), and the placeholder fits a phone.
 //
 // Feature 20260921-101054 (US3, T039/T049):
 //   - FR-022: a `+` control opens the attach menu — Repository, Component,
@@ -36,7 +38,7 @@
 //     check / start with) so `RoomPanel` can record `steer.recorded`
 //     alongside the message. The composer itself renders nothing extra.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Chip, InfoTip, Tooltip } from '../ds';
+import { Button, Chip, Tooltip } from '../ds';
 import { shareArtifact } from '../api/artifacts';
 import type { ContextAttachInput } from '../api/warroom';
 import { useWarroomStore } from './state/warroomStore';
@@ -358,8 +360,6 @@ interface ComposerProps {
 
 /** The composer's placeholder: short enough for a 390px phone (T042). */
 export const COMPOSER_PLACEHOLDER = 'Message the room, @ to mention';
-/** What the InfoTip beside "+" says (T042); the sentence that used to sit under the box. */
-export const COMPOSER_TIP = '@Beacon answers when asked or when a question goes unanswered. Past incidents live in the Company second brain.';
 
 /** Rows for the textarea: one per line of the draft, clamped to the max (FR-013). */
 export function rowsFor(draft: string, max: number = COMPOSER_MAX_ROWS): number {
@@ -589,6 +589,8 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a send settles, not on each keystroke
   }, [sending, sendError]);
 
+  // Something to send: text or an attachment, or an upload in flight.
+  const hasContent = draft.trim().length > 0 || attachments.length > 0 || uploads.length > 0;
   const canSend = !sending && uploads.length === 0 && (draft.trim().length > 0 || attachments.length > 0);
 
   const submit = (): void => {
@@ -768,12 +770,6 @@ export function Composer({
               {attachOpen && <AttachMenu context={context} onAttach={onAttach} onClose={() => setAttachOpen(false)} />}
             </div>
           )}
-          {/* T042: the addressing policy, one tap away instead of a footer under every message. */}
-          <span className="wr-composer-tip">
-            <InfoTip label="About messaging the room" side="top">
-              {COMPOSER_TIP}
-            </InfoTip>
-          </span>
           <textarea
             ref={textareaRef}
             className="wr-textarea"
@@ -793,7 +789,9 @@ export function Composer({
             }
             aria-label="Message"
           />
-          <button type="button" className="wr-send" onClick={submit} disabled={!canSend} title="Send (Enter)">
+          {/* Nothing to send: the button holds its place but is not drawn or reachable (`hidden`, with the
+              space kept in warroom.css), so an empty room has no inert control; Enter still sends. */}
+          <button type="button" className="wr-send" onClick={submit} disabled={!canSend} hidden={!hasContent} title="Send (Enter)">
             ↑
           </button>
         </div>

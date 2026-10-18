@@ -84,7 +84,7 @@ export function TeamsDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/teams/connect-panel.jpg"
-                  alt="The Microsoft Teams panel in Landfall, Not configured, with the Incoming webhook URL masked, the chat scope, and the Test connection and Save integration buttons."
+                  alt="The Microsoft Teams panel in Landfall, Not connected, with the Incoming webhook URL shown as dots and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

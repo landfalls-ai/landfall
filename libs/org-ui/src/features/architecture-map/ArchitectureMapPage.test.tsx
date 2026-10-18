@@ -117,6 +117,15 @@ describe('<ArchitectureMapPage> chrome (FR-029)', () => {
     expect(member).not.toContain('title="Add"');
   });
 
+  it('is a labelled group in the ordinary tab order, not a toolbar that promises arrow keys it does not have', () => {
+    const html = page('graph', true);
+    expect(html).toContain('role="group" aria-label="Architecture tools"');
+    expect(html).not.toContain('role="toolbar"');
+    // No roving tabindex: nothing in the row is taken out of the tab order.
+    const toolbar = html.slice(html.indexOf('aria-label="Architecture tools"'), html.indexOf('aria-label="Architecture tools"') + 1500);
+    expect(toolbar).not.toContain('tabindex="-1"');
+  });
+
   it('has no Legend over the list, and no toolbar over the business view', () => {
     expect(page('list', true)).not.toContain('>Legend</button>');
     expect(page('business', true, { processes: PROCESSES })).not.toContain('aria-label="Architecture tools"');

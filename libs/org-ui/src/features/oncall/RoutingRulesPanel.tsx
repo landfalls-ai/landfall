@@ -10,11 +10,14 @@
 // Move down, Delete, which asks first); "Add a catch-all" is a menu item beside New
 // rule. The intro paragraph is an InfoTip. What stays visible: "Nothing is paged." in
 // the test drawer, and "Saving a rule pauses auto-paging until re-approved." with the
-// editor's Save.
-import React, { useState } from 'react';
+// editor's Save. The delete question stays open until the delete has happened: `onDelete`
+// may return a promise, the dialog is busy while it runs, and a failure is shown in the
+// dialog. After a delete, focus moves to the next rule's menu button.
+import React, { useRef, useState } from 'react';
 import { Button, Drawer, EmptyState, Field, InfoTip, Menu, Notice, Toggle, type MenuItemSpec } from '@landfall/warroom-ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SectionHeader } from '../shared/SectionHeader';
+import { useFocusAfterRemoval } from '../settings/useFocusAfterRemoval';
 import type {
   PolicyView,
   RoutingRuleInput,
@@ -25,6 +28,7 @@ import type {
 } from '../../api/nativeOnCall';
 import { RestrictionRow } from './LayersEditor';
 import { RULE_SAVE_NOTE, blankRestriction, removeAt, replaceAt } from './model';
+import { useConfirmedAction } from './useConfirmedAction';
 import {
   ROUTING_CATEGORIES,
   ROUTING_SEVERITIES,
@@ -83,6 +87,8 @@ export interface RuleEditorProps {
 
 export const RULES_INFO = 'First matching rule wins. The catch-all takes the rest.';
 export const PAGERDUTY_INFO = 'Landfall never writes to PagerDuty.';
+/** The format line under the PagerDuty policy id: what the id is for, which a person cannot guess from the label. */
+export const PAGERDUTY_ID_HINT = "The id only names which policy's people to page.";
 
 export function RuleEditor(props: RuleEditorProps): React.ReactElement {
   const { rule, isCatchAll, policies, pagerDutySource, zones, defaultZone, onChange, notice } = props;
@@ -168,7 +174,7 @@ export function RuleEditor(props: RuleEditorProps): React.ReactElement {
         )}
         {provider === 'pagerduty' ? (
           <div className="oc-field oc-field--grow">
-            <Field label="PagerDuty escalation policy id" info={<InfoTip label="About PagerDuty policies">{PAGERDUTY_INFO}</InfoTip>}>
+            <Field label="PagerDuty escalation policy id" hint={PAGERDUTY_ID_HINT} info={<InfoTip label="About PagerDuty policies">{PAGERDUTY_INFO}</InfoTip>}>
               <input
                 className="oc-input"
                 value={rule.action.policy.id}
@@ -398,7 +404,8 @@ export interface RoutingRulesPanelProps {
   onChangeDraft: (r: RoutingRuleInput) => void;
   onSave: () => void;
   onCancel: () => void;
-  onDelete: (id: string) => void;
+  /** Deletes the rule. May return a promise: the dialog waits for it and shows a rejection. */
+  onDelete: (id: string) => unknown;
   onToggle: (id: string, enabled: boolean) => void;
   onMove: (id: string, direction: -1 | 1) => void;
   saving?: boolean;
@@ -432,11 +439,24 @@ export function ruleMenuItems(rule: Pick<RoutingRuleView, 'id' | 'name' | 'isCat
 export function RoutingRulesPanel(props: RoutingRulesPanelProps): React.ReactElement {
   const { rules, policies, isAdmin, pagerDutySource, zones, defaultZone, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onDelete, onToggle, onMove, saving, notice, status } = props;
   const [deleting, setDeleting] = useState<RoutingRuleView | null>(null);
+  const del = useConfirmedAction();
   const ordered = rules.filter((r) => !r.isCatchAll).sort((a, b) => a.position - b.position);
+  const sectionRef = useRef<HTMLElement>(null);
+  // Every rule but the catch-all has a menu button, drawn in this order.
+  const refocusAfterDelete = useFocusAfterRemoval(
+    sectionRef,
+    ordered.map((r) => r.id),
+    '.oc-policy .ds-menu-trigger',
+    deleting !== null,
+  );
+  const askToDelete = (r: RoutingRuleView | null): void => {
+    del.reset();
+    setDeleting(r);
+  };
   const catchAll = rules.find((r) => r.isCatchAll) ?? null;
   const editingIsCatchAll = editingId === 'new-catchall' || (editingId !== null && editingId !== 'new' && rules.some((r) => r.id === editingId && r.isCatchAll));
   const card = (r: RoutingRuleView, index: number): React.ReactElement => {
-    const menu = isAdmin ? ruleMenuItems(r, index, ordered.length, { onMove, onDelete: () => setDeleting(r) }) : [];
+    const menu = isAdmin ? ruleMenuItems(r, index, ordered.length, { onMove, onDelete: () => askToDelete(r) }) : [];
     return (
       <li key={r.id} className="oc-policy" data-testid={r.isCatchAll ? 'oc-rule-catchall' : 'oc-rule'}>
         <div className="oc-policy-head">
@@ -480,7 +500,7 @@ export function RoutingRulesPanel(props: RoutingRulesPanelProps): React.ReactEle
     </>
   ) : undefined;
   return (
-    <section className="oc-section" aria-label="Routing rules" data-testid="oc-routing">
+    <section className="oc-section" aria-label="Routing rules" data-testid="oc-routing" ref={sectionRef}>
       {status}
       {editing === null && notice && <Notice tone="danger">{notice}</Notice>}
       <SectionHeader title="Rules" info={<InfoTip label="About routing rules">{RULES_INFO}</InfoTip>} action={action} />
@@ -526,11 +546,16 @@ export function RoutingRulesPanel(props: RoutingRulesPanelProps): React.ReactEle
           title="Delete rule"
           message={deleteRuleMessage(deleting.name)}
           confirmLabel="Delete rule"
-          onConfirm={() => {
-            onDelete(deleting.id);
-            setDeleting(null);
-          }}
-          onCancel={() => setDeleting(null)}
+          busy={del.busy}
+          error={del.error}
+          onConfirm={() =>
+            void del.run(() => onDelete(deleting.id), 'Could not delete the rule.').then((ok) => {
+              if (!ok) return;
+              refocusAfterDelete(deleting.id);
+              setDeleting(null);
+            })
+          }
+          onCancel={() => askToDelete(null)}
         />
       )}
     </section>

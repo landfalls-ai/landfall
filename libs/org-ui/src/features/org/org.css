@@ -11,32 +11,8 @@
 /* Feature 048 replaced the old `.od-header` (Brand wordmark, raw slug,
  * SwitchOrgMenu, theme button — all now owned by `AppRail`) with `.od-topbar`;
  * 2026-09-21 replaced that in turn with the shared `PageHeader`
- * (`.ds-page-header` in ds.css), which every in-shell page now uses. */
-.od-tabs {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-}
-.od-tab {
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--t3);
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 120ms;
-}
-.od-tab:hover {
-  color: var(--ac);
-}
-.od-tab--active {
-  color: var(--ac);
-  border-bottom-color: var(--ac);
-}
+ * (`.ds-page-header` in ds.css), which every in-shell page now uses. The `.od-tabs` strip it
+ * also held is gone too; the ds `Tabs` replaces it (specs/20261018-ui-overhaul). */
 /* 2026-09-21: the body is fluid — padding comes from `.ds-page-body`, and the
    980px column that used to centre here is gone (it left a third of a wide
    screen blank on every tab). Lists, stat rows, grids and the architecture

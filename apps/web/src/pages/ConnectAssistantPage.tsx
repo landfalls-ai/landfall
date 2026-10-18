@@ -228,9 +228,10 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
     return (
       <Shell>
         <h1>That connection request is not valid</h1>
-        <p className="muted">
-          It may have expired. Start again from your assistant app and you will be brought back here.
-        </p>
+        <p className="muted">Go back to your assistant and connect again.</p>
+        <a className="button" href="/">
+          Back to Landfall
+        </a>
       </Shell>
     );
   }

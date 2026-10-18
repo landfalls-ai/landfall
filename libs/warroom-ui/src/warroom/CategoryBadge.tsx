@@ -28,6 +28,14 @@ export function categoryTone(category: string): Tone {
   return category === 'security' ? 'danger' : 'neutral';
 }
 
+/** One word each, for the compact badge. A category this map has not caught up to keeps its own value. */
+const SHORT_LABELS: Record<string, string> = { security: 'Security', infra: 'Infra', app: 'App' };
+
+/** The compact badge's word: "Infra" for `infra`, the label's own value for a category it does not know. */
+export function categoryShortLabel(category: string): string {
+  return SHORT_LABELS[category] ?? incidentCategoryLabel(category);
+}
+
 export interface CategoryBadgeProps {
   /** `null` = unclassified (no signal existed, and no human has set one). */
   category: string | null;
@@ -35,9 +43,34 @@ export interface CategoryBadgeProps {
    * meaningful when `category` is non-null. */
   confirmed?: boolean;
   small?: boolean;
+  /**
+   * One short word for a row with no room for "Suggested: Infrastructure" (the room header from
+   * 828 to 999 px). A confirmed category is the word alone; a suggestion is the word and a "?",
+   * and says "Suggested:" to assistive technology.
+   */
+  compact?: boolean;
 }
 
-export function CategoryBadge({ category, confirmed = false, small }: CategoryBadgeProps): React.ReactElement {
+export function CategoryBadge({ category, confirmed = false, small, compact = false }: CategoryBadgeProps): React.ReactElement {
+  if (compact && category !== null) {
+    const word = categoryShortLabel(category);
+    if (!confirmed) {
+      return (
+        <Badge small={small} tone="neutral" title="Auto-suggested from the trigger source, not yet reviewed by a human">
+          <span className="wr-cat-sr">Suggested: </span>
+          <span>
+            {word}
+            <span aria-hidden="true">?</span>
+          </span>
+        </Badge>
+      );
+    }
+    return (
+      <Badge small={small} tone={categoryTone(category)} title="Confirmed classification">
+        {word}
+      </Badge>
+    );
+  }
   if (category === null) {
     return (
       <Badge small={small} tone="neutral" title="No classification — no trigger source suggested one, and no one has set one">

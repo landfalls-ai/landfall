@@ -1,34 +1,29 @@
 // ConfirmDialog (specs/20261018-ui-overhaul, FR-024, review of Phase 4 finding 11). The Radix
 // dialog needs a real DOM, so `Modal` is replaced by a plain dialog element that also hands the
-// test the `onClose` it was given; the dialog is mounted onto the minimal host in
+// test the `onClose` and `description` it was given; the dialog is mounted onto the minimal host in
 // `testing/hostNode`. What this pins: a failure is shown inside the dialog; Esc and the scrim
-// (Modal's `onClose`) do nothing while it works; and the dialog is described by its message.
+// (Modal's `onClose`) do nothing while it works; and the message is the Modal's description (Radix
+// links `aria-describedby` to it; `Modal.test.tsx` pins that side).
 import React from 'react';
 
-let modalProps: { title?: string; onClose: () => void } | null = null;
+let modalProps: { title?: string; description?: React.ReactNode; onClose: () => void } | null = null;
 jest.mock('@landfall/warroom-ui', () => {
   const actual = jest.requireActual<typeof import('@landfall/warroom-ui')>('@landfall/warroom-ui');
   const R = jest.requireActual<typeof import('react')>('react');
   return {
     ...actual,
-    Modal: (p: { title?: string; onClose: () => void; children?: React.ReactNode }) => {
+    Modal: (p: { title?: string; description?: React.ReactNode; onClose: () => void; children?: React.ReactNode }) => {
       modalProps = p;
-      return R.createElement('div', { role: 'dialog', 'data-title': p.title }, p.children);
+      return R.createElement('div', { role: 'dialog', 'data-title': p.title }, R.createElement('div', { 'data-testid': 'modal-description' }, p.description), p.children);
     },
   };
 });
 
-import { HostNode, buttonByText, byRole, byTestId, installHostGlobals, mountOn, unmount, type Mounted } from '../../testing/hostNode';
+import { buttonByText, byRole, byTestId, installHostGlobals, mountOn, unmount, type Mounted } from '../../testing/hostNode';
 import { ConfirmDialog } from './ConfirmDialog';
 
-// The host has no selector engine; `closest` is all the dialog asks of it.
 beforeAll(() => {
   installHostGlobals();
-  (HostNode.prototype as unknown as { closest: (selector: string) => HostNode | null }).closest = function closest(this: HostNode, selector: string): HostNode | null {
-    const role = /^\[role="(\w+)"\]$/.exec(selector)?.[1];
-    if (this.nodeType === 1 && this.getAttribute('role') === role) return this;
-    return this.parentNode ? (this.parentNode as unknown as { closest: (s: string) => HostNode | null }).closest(selector) : null;
-  };
 });
 
 let mounted: Mounted | null = null;
@@ -86,15 +81,34 @@ describe('ConfirmDialog: failure and busy', () => {
     expect(confirm?.getAttribute('class')).toContain('ds-btn--danger');
   });
 
-  it('describes the dialog by its message, and lets go on unmount', async () => {
+  it('hands the message to Modal as its description, and patches nothing by hand', async () => {
     mounted = await mountOn(dialog());
     const c = mounted.container;
-    const message = byTestId(c, 'confirm-message');
-    const box = byRole(c, 'dialog')[0];
-    expect(message?.getAttribute('id')).toBeTruthy();
-    expect(box.getAttribute('aria-describedby')).toBe(message?.getAttribute('id'));
-    await unmount(mounted);
-    expect(box.getAttribute('aria-describedby')).toBeNull();
-    mounted = null;
+    const description = byTestId(c, 'modal-description');
+    expect(description?.textContent).toBe('Revoke access for Claude? It stops working immediately.');
+    expect(modalProps?.description).toBeTruthy();
+    // Radix sets `aria-describedby` from its own Description; this component no longer touches the attribute.
+    expect(byRole(c, 'dialog')[0].getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('describes a longer message with one paragraph per sentence group', async () => {
+    mounted = await mountOn(dialog({ message: ['First sentence.', 'Second sentence.'], confirmVariant: 'primary' }));
+    const description = byTestId(mounted.container, 'modal-description');
+    expect(description?.textContent).toBe('First sentence.Second sentence.');
+    expect(byTestId(mounted.container, 'modal-description')?.childNodes).toHaveLength(2);
+  });
+
+  it('keeps two identical paragraphs apart instead of colliding on their text', async () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mounted = await mountOn(dialog({ message: ['Same line.', 'Same line.', 'Another.'] }));
+      const description = byTestId(mounted.container, 'modal-description');
+      expect(description?.childNodes).toHaveLength(3);
+      expect(description?.textContent).toBe('Same line.Same line.Another.');
+      // React reports a repeated key through console.error.
+      expect(errors.mock.calls.filter((c) => String(c[0]).includes('same key'))).toHaveLength(0);
+    } finally {
+      errors.mockRestore();
+    }
   });
 });

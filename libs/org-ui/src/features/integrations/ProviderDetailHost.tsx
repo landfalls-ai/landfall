@@ -21,8 +21,22 @@ import type { Provider } from '../../api';
  */
 export const DOCK_MIN_WIDTH = 1100;
 
-/** Width assumed before the area has been measured, and in string rendering (docked). */
+/** Width assumed in string rendering, where there is no window to ask (docked). */
 export const DOCK_FALLBACK_WIDTH = 1280;
+
+/** The Integrations area is the window less the expanded rail and the page padding. */
+export const RAIL_AND_PADDING = 244;
+
+/**
+ * Width to assume until the area has been measured (the measurement arrives after the first paint).
+ * The window's, less the rail and padding: a phone starts narrow, so a warm cache with a provider
+ * already named in the address does not paint the dock for a frame and then swap it for the sheet,
+ * and a wide window starts docked. With no window (string rendering) it is the docked fallback.
+ */
+export function initialAreaWidth(): number {
+  const inner = typeof window === 'undefined' ? 0 : window.innerWidth;
+  return inner > 0 ? Math.max(1, inner - RAIL_AND_PADDING) : DOCK_FALLBACK_WIDTH;
+}
 
 /** Docked from `DOCK_MIN_WIDTH`. 0 means "not laid out" (a hidden ancestor), which is not narrow. */
 export function isDocked(areaWidth: number): boolean {

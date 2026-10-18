@@ -27,6 +27,28 @@ describe('Modal', () => {
     expect(html).not.toContain('aria-describedby');
   });
 
+  it('a description renders as the Radix Description under the title, before the body', () => {
+    const html = renderToStaticMarkup(
+      <Modal title="Revoke access" description="It stops working immediately." onClose={noop}>
+        <p>the body</p>
+      </Modal>,
+    );
+    // Radix points aria-describedby at this id from an effect (browser only).
+    expect(html).toMatch(/<div class="ds-modal-desc" id="[^"]+">It stops working immediately\.<\/div>/);
+    expect(html.indexOf('Revoke access')).toBeLessThan(html.indexOf('ds-modal-desc'));
+    expect(html.indexOf('ds-modal-desc')).toBeLessThan(html.indexOf('the body'));
+  });
+
+  it('a description may hold paragraphs, and no description renders no element for it', () => {
+    const html = renderToStaticMarkup(
+      <Modal title="T" description={[<p key="a">First.</p>, <p key="b">Second.</p>]} onClose={noop}>
+        x
+      </Modal>,
+    );
+    expect(html).toMatch(/class="ds-modal-desc"[^>]*><p>First\.<\/p><p>Second\.<\/p><\/div>/);
+    expect(renderToStaticMarkup(<Modal title="T" onClose={noop}>x</Modal>)).not.toContain('ds-modal-desc');
+  });
+
   it('applies width as a max-width', () => {
     const html = renderToStaticMarkup(<Modal title="T" width={480} onClose={noop}>x</Modal>);
     expect(html).toContain('max-width:480px');

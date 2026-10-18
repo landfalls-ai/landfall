@@ -41,7 +41,7 @@ export class LokiIntegrationAdapter implements IntegrationAdapter {
         label: 'Tenant ID (optional)',
         type: 'text' as const,
         required: false,
-        help: 'Sent as X-Scope-OrgID on every request. Only needed if your Loki runs multi-tenant (the common case for a customer-run or Grafana Cloud Loki) — leave blank for a single-tenant instance running with auth_enabled: false.',
+        help: 'Sent as X-Scope-OrgID on every request. Only needed if your Loki runs multi-tenant (the common case for a customer-run or Grafana Cloud Loki); leave blank for a single-tenant instance running with auth_enabled: false.',
       },
       {
         key: 'bearerToken',

@@ -12,8 +12,11 @@
 // content area itself, never in nav), the user in the footer.
 //
 // Two states, like the web's `rail--expanded`/`rail--collapsed`: 56 px of
-// marks or 196 px of marks with labels, persisted per machine the way the
-// web persists `landfall.railExpanded`.
+// marks or 196 px of marks with labels. The toggle is a choice, persisted per
+// machine the way the web persists `landfall.railExpanded`; until the person
+// makes one the window decides (`rail-width.ts`: labels from 1280 px, and inside
+// a war room from 1600 px), as it does on the web, so the page keeps the width
+// the shared Settings layout needs.
 //
 // Every destination is inside Edge since US5 (`@landfall/org-ui`); the
 // `external` flag stays for a future item that is not, and opens the same
@@ -24,11 +27,12 @@
 // everyone gets "Your settings" — the web rail's own gating. A guest joined
 // by link (signed out) gets Attach and a Sign in button only: navigation
 // chrome that implies an account exists must not show without one.
-import { useState, type JSX } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore, type JSX } from 'react';
 
 import { StatusDot } from '@landfall/warroom-ui';
 import type { OrgSessionSummary } from './daemon';
 import type { Destination } from './navigation';
+import { contentLeft, resolveRailExpanded, type RailChoice } from './rail-width';
 
 export type NavPage = Destination['page'];
 
@@ -58,14 +62,28 @@ export const RAIL_ITEMS: readonly RailItem[] = [
 
 export const RAIL_STORAGE_KEY = 'landfall-edge:rail-expanded';
 
-export function readRailExpanded(): boolean {
+/** The person's saved choice, or `null` when they have not made one (the window decides). */
+export function readRailChoice(): RailChoice {
   try {
     const raw = localStorage.getItem(RAIL_STORAGE_KEY);
-    return raw === null ? true : raw === '1';
+    return raw === null ? null : raw === '1';
   } catch {
-    return true;
+    return null;
   }
 }
+
+/** The saved choice, expanded when there is none. */
+export function readRailExpanded(): boolean {
+  return readRailChoice() ?? true;
+}
+
+/** The window's width, re-read on resize. 1440 without a window (a string render). */
+function subscribeWidth(onChange: () => void): () => void {
+  window.addEventListener('resize', onChange);
+  return () => window.removeEventListener('resize', onChange);
+}
+const readWidth = (): number => window.innerWidth;
+const serverWidth = (): number => 1440;
 
 function writeRailExpanded(expanded: boolean): void {
   try {
@@ -98,17 +116,25 @@ export interface NavRailProps {
    * but the top button offers signing in rather than pretending an org
    * identity exists. Omit once signed in. */
   onSignIn?(): Promise<void>;
-  /** Test seam: the initial collapsed state; defaults to what is persisted. */
+  /** The page is an incident's room: an automatic rail stays icons there until 1600 px. */
+  inRoom?: boolean;
+  /** Test seam: the initial choice (as if the toggle had been used); defaults to what is persisted. */
   initialExpanded?: boolean;
 }
 
-export function NavRail({ destination, onNavigate, onOpenExternal, session, onOpenOrgSwitcher, onSignIn, initialExpanded }: NavRailProps): JSX.Element {
-  const [expanded, setExpanded] = useState<boolean>(initialExpanded ?? readRailExpanded);
+export function NavRail({ destination, onNavigate, onOpenExternal, session, onOpenOrgSwitcher, onSignIn, inRoom = false, initialExpanded }: NavRailProps): JSX.Element {
+  const [choice, setChoice] = useState<RailChoice>(() => initialExpanded ?? readRailChoice());
+  const width = useSyncExternalStore(subscribeWidth, readWidth, serverWidth);
+  const expanded = resolveRailExpanded(choice, width, inRoom);
+  // The war room is a fixed layer that offsets itself by `--rail-width`; only the web's rail set it,
+  // so in Edge the room sat at 56 px whatever the rail's width and covered the rail's edge.
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty('--rail-width', `${contentLeft(expanded)}px`);
+  }, [expanded]);
   const toggle = (): void => {
-    setExpanded((prev) => {
-      writeRailExpanded(!prev);
-      return !prev;
-    });
+    // The toggle flips what is showing now, whoever decided it, and from then on it is the person's.
+    writeRailExpanded(!expanded);
+    setChoice(!expanded);
   };
   const items = visibleRailItems(session);
   // The active item is DERIVED from the destination, never stored twice

@@ -35,14 +35,14 @@ export class GithubIntegrationAdapter implements IntegrationAdapter {
         label: 'GitHub organization',
         type: 'text' as const,
         required: true,
-        help: 'Set automatically by the "Connect to GitHub" install flow — not hand-entered.',
+        help: 'Set automatically by the "Connect to GitHub" install flow, not typed in by hand.',
       },
       {
         key: 'installationId',
         label: 'App installation',
         type: 'text' as const,
         required: true,
-        help: 'Set automatically by the "Connect to GitHub" install flow — not hand-entered.',
+        help: 'Set automatically by the "Connect to GitHub" install flow, not typed in by hand.',
       },
     ],
   };

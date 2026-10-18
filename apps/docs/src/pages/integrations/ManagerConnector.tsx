@@ -167,8 +167,8 @@ export function ManagerConnectorDoc(): React.ReactElement {
           <li>
             <h3>Company second brain → Connect</h3>
             <p>
-              In the left menu, open <strong>Company second brain</strong> and click{' '}
-              <strong>Connect</strong>. The dialog shows your organization's connector address and
+              In the left menu, open <strong>Company second brain</strong>, open{' '}
+              <strong>Use elsewhere</strong> and choose <strong>Connect</strong>. The dialog shows your organization's connector address and
               the steps for an assistant and for a coding agent.
             </p>
             <figure>
@@ -181,14 +181,15 @@ export function ManagerConnectorDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/second-brain/connect-dialog.jpg"
-                  alt="The Connect to the Company second brain dialog in the Acme sample organization: what a connected client can do, the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, three steps for an assistant, and the Claude Code command for a coding agent."
+                  alt="The Connect to the Company second brain dialog in the Acme sample organization: a line saying the connection reads the brain and cannot change it, the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, and the tabs Claude app, Claude Code and Other, with the three steps for the Claude app showing."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The Connect dialog in the Acme sample organization. The address and the Claude Code
-                command already carry the organization's slug, and each has its own{' '}
-                <strong>Copy</strong> button.
+                The Connect dialog in the Acme sample organization, opened from{' '}
+                <strong>Use elsewhere</strong>. The address already carries the organization&apos;s
+                slug and has its own <strong>Copy</strong> button, and the Claude Code tab holds the
+                command.
               </figcaption>
             </figure>
           </li>
@@ -217,7 +218,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/second-brain/wiki-lesson.jpg"
-                  alt="The Wiki tab of the Company second brain in the Acme sample organization, open on the lesson A connection pool of zero crash-loops checkout-api, with its properties table, the folder tree on the left and the Linked from and Links to lists on the right."
+                  alt="The Wiki tab of the Company second brain in the Acme sample organization, open on the lesson A connection pool of zero crash-loops checkout-api, with its properties table, the page tree on the left and the Linked from, Links to and Local graph panels on the right."
                   loading="lazy"
                 />
               </div>

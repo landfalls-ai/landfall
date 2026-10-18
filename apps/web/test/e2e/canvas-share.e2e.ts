@@ -124,6 +124,8 @@ async function stubApi(page: Page, initialEvents: unknown[], opts: StubOpts = {}
     if (p.endsWith('/vetting/paths')) return json([]);
     if (p.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    // Business impact is off for this org: the route does not exist (the panel reads a 404 as "feature off").
+    if (p.endsWith('/business-impact')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
     return json({});
   });
@@ -170,8 +172,10 @@ for (const theme of ['light', 'dark'] as const) {
       await signIn(page, { theme });
       await page.addInitScript(
         ({ slug, incident }) => {
-          // This viewer already dragged their own wall — `own`, seen nothing yet.
-          window.localStorage.setItem(`landfall.warroom.canvasLayoutAdoption.${slug}.${incident}.shared`, JSON.stringify({ v: 1, state: 'own', seq: -1 }));
+          // This viewer already dragged their own wall — `own`, seen nothing yet. Seeded once: an init script
+          // runs again on a reload, and would otherwise undo the dismissal the test is checking survives it.
+          const key = `landfall.warroom.canvasLayoutAdoption.${slug}.${incident}.shared`;
+          if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, JSON.stringify({ v: 1, state: 'own', seq: -1 }));
         },
         { slug: SLUG, incident: INCIDENT },
       );
@@ -187,6 +191,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator('.wr-layout-offer')).toHaveCount(0);
       // Dismissal is remembered: reloading does not bring the SAME share back.
       await page.reload();
+      // The wall has loaded (so an offer would have had its chance to appear), and none did.
+      await expect(card(page, 'edge-widget-1')).toBeVisible();
       await expect(page.locator('.wr-layout-offer')).toHaveCount(0);
     });
 
@@ -253,6 +259,8 @@ test('narrow viewport: the offer and its two actions fit at 400px', async ({ pag
   );
   await page.setViewportSize({ width: 400, height: 800 });
   await page.goto(ROOM);
+  // At 400px the room is one pane at a time and opens on Chat: switch to the canvas, where the offer lives.
+  await page.getByTestId('room-pane-switch').getByRole('button', { name: 'Canvas' }).click();
   const offer = page.locator('.wr-layout-offer');
   await expect(offer).toBeVisible();
   const box = await offer.boundingBox();

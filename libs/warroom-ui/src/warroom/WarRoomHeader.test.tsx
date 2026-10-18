@@ -251,9 +251,49 @@ describe('WarRoomHeader — classification (639-incident-classification)', () =>
     expect(html).not.toContain('Suggested');
   });
 
-  it('leaves the chip out below 1000 px, where the popover carries the classification', () => {
-    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="app" categoryConfirmed width={900} />);
-    expect(html).not.toContain('Application');
+  // Spec 639 FR-009: the classification is visible wherever severity and status are. At 828 to 999 px
+  // (the room beside an expanded rail) it is one short word, so the one-row header keeps its room.
+  it('shows one short word at 828 to 999 px, where the full words do not fit', () => {
+    for (const width of [828, 900, 999]) {
+      const confirmed = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="infra" categoryConfirmed width={width} />);
+      expect(confirmed).toContain('data-density="full"');
+      expect(confirmed).toContain('Infra');
+      expect(confirmed).not.toContain('Infrastructure');
+      expect(confirmed).not.toContain('Suggested');
+    }
+    const security = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="security" categoryConfirmed width={900} />);
+    expect(security).toContain('ds-badge--danger');
+  });
+
+  it('marks a suggestion at that width with a "?" and says "Suggested:" to assistive technology', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="app" categoryConfirmed={false} width={900} />);
+    expect(html).toContain('wr-cat-sr">Suggested: </span>');
+    expect(html).toMatch(/App<span aria-hidden="true">\?<\/span>/);
+    expect(html).toContain('Auto-suggested from the trigger source');
+    expect(html).not.toContain('Suggested: Application');
+  });
+
+  it('puts the chip beside the pill, after the timer, in the same row', () => {
+    const html = renderToStaticMarkup(
+      <WarRoomHeader {...baseProps} category="app" categoryConfirmed width={900} openedAt={new Date().toISOString()} />,
+    );
+    expect(html.indexOf('state-pill')).toBeLessThan(html.indexOf('role="timer"'));
+    expect(html.indexOf('role="timer"')).toBeLessThan(html.indexOf('ds-badge'));
+    expect(html.indexOf('ds-badge')).toBeLessThan(html.indexOf('wr-header-right'));
+  });
+
+  it('leaves the chip out below 828 px, where the popover carries the classification', () => {
+    for (const width of [827, 760, 390]) {
+      const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} category="app" categoryConfirmed width={width} />);
+      expect(html).not.toContain('ds-badge');
+      expect(html).not.toContain('Application');
+    }
+  });
+
+  it('draws no chip when there is no classification, at any width', () => {
+    for (const width of [1200, 900, 760, 390]) {
+      expect(renderToStaticMarkup(<WarRoomHeader {...baseProps} width={width} />)).not.toContain('ds-badge');
+    }
   });
 });
 

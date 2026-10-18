@@ -71,7 +71,8 @@ export function subjectLabel(entry: GrandboEntry): string {
   return entry.subjectKey;
 }
 
-const INCIDENT_KEY = /^incident-/i;
+/** A subject key the learning pass made up (`incident-<uuid>`, `hypothesis-seq-27`), as opposed to a name a person typed. */
+const MACHINE_SUBJECT_KEY = /^(incident|hypothesis-seq)-/i;
 const ANY_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 const UUID_START = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
@@ -114,7 +115,9 @@ export function incidentNames(entries: readonly GrandboEntry[]): Map<string, str
  */
 export function listGroupLabel(entry: GrandboEntry, names?: ReadonlyMap<string, string>): string {
   const source = entry.sourceIncidents[0];
-  if (entry.subjectType === 'other' && (source || INCIDENT_KEY.test(entry.subjectKey))) {
+  // Only a machine-made key is named after its incident. A thought a person filed
+  // under their own name ("release-process") keeps it even once an incident backs it.
+  if (entry.subjectType === 'other' && MACHINE_SUBJECT_KEY.test(entry.subjectKey)) {
     if (!source) return 'From an incident';
     return names?.get(source.incidentId) ?? incidentLabel(source.incidentDisplayId);
   }

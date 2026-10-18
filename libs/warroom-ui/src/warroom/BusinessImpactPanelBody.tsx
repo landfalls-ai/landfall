@@ -145,7 +145,7 @@ function ReportOther({
   );
 }
 
-/** `null` when the feature is off or the organization has no processes: the surface does not exist then. */
+/** `null` when the feature is off, the organization has no processes or the response has no `impact`: the surface does not exist then. */
 export function BusinessImpactPanelBody({
   data,
   busy,
@@ -155,8 +155,10 @@ export function BusinessImpactPanelBody({
   busy: boolean;
   onReport: (processId: string, change: { withdrawn?: boolean; level?: ImpactLevel; startedAt?: string }) => void;
 }): React.ReactElement | null {
-  if (!data || data.impact.state === 'not-known') return null;
-  const { impact, myReports } = data;
+  // A partial or empty response (a proxy error body, an older server) has no `impact`: show nothing rather than crash the room.
+  if (!data || !data.impact || data.impact.state === 'not-known') return null;
+  const impact = { ...data.impact, entries: data.impact.entries ?? [] };
+  const myReports = data.myReports ?? [];
   const myLevels = data.myLevels ?? {};
 
   return (

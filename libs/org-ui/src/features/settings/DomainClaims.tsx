@@ -12,6 +12,10 @@
 // domain. A conflict says "already verified by another organization" and stops
 // (FR-012), otherwise anyone could enumerate which companies use Landfall by
 // trying to claim their domains.
+//
+// A failed read says so (review of phase 4, finding 25): the row's word is "Could not load", the
+// block opens, and the reason shows beside a Retry. It used to turn into an empty list, which the
+// row then called "None".
 import React, { useEffect, useState } from 'react';
 import { Badge, Button, Field, InfoTip, Menu, Notice, type MenuItemSpec } from '@landfall/warroom-ui';
 import { claimDomain, listDomainClaims, revokeDomain, verifyDomain, type DomainClaimView } from '../../api';
@@ -25,6 +29,8 @@ interface Props {
   slug: string;
   /** Render with these claims and skip the first read. For string-render tests. */
   initialClaims?: DomainClaimView[];
+  /** Render as if the last read failed with this reason. For string-render tests. */
+  initialLoadError?: string;
 }
 
 const STATUS_COPY: Record<DomainClaimView['status'], string> = {
@@ -39,8 +45,9 @@ const STATUS_TONE: Record<DomainClaimView['status'], 'accent' | 'success' | 'war
   lapsed: 'warning',
 };
 
-/** The row's right-hand word: "None", "1 verified", "2 domains". */
-export function domainsMeta(claims: readonly DomainClaimView[]): string {
+/** The row's right-hand word: "None", "1 verified", "2 domains", or "Could not load" when we do not know. */
+export function domainsMeta(claims: readonly DomainClaimView[], loadFailed = false): string {
+  if (loadFailed) return 'Could not load';
   if (claims.length === 0) return 'None';
   const verified = claims.filter((c) => c.status === 'verified').length;
   if (verified === claims.length) return `${verified} verified`;
@@ -55,20 +62,34 @@ export function domainMenuItems(busy: boolean, onRemove: () => void): MenuItemSp
   return [{ id: 'remove', label: 'Remove domain', disabled: busy, onSelect: () => (busy ? undefined : onRemove()) }];
 }
 
-export function DomainClaims({ slug, initialClaims }: Props): React.ReactElement {
-  const seeded = initialClaims !== undefined;
+export function DomainClaims({ slug, initialClaims, initialLoadError }: Props): React.ReactElement {
+  const seeded = initialClaims !== undefined || initialLoadError !== undefined;
   const [claims, setClaims] = useState<DomainClaimView[]>(initialClaims ?? []);
+  // Why the list could not be read. Null once a read has worked; the last good list stays on screen meanwhile.
+  const [loadError, setLoadError] = useState<string | null>(initialLoadError ?? null);
+  const [retrying, setRetrying] = useState(false);
   const [domain, setDomain] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [open, setOpen] = useDisclosureState(claims.length > 0);
+  // A failed read opens the row: the person must see that it failed, not find it behind a closed row.
+  const [open, setOpen] = useDisclosureState(claims.length > 0 || loadError !== null);
 
   async function refresh(): Promise<void> {
     try {
       setClaims(await listDomainClaims(slug));
-    } catch {
-      setClaims([]);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(humanizeApiError(err, 'Could not load the email domains.'));
+    }
+  }
+
+  async function retry(): Promise<void> {
+    setRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      setRetrying(false);
     }
   }
 
@@ -103,7 +124,7 @@ export function DomainClaims({ slug, initialClaims }: Props): React.ReactElement
     <Disclosure
       title="Email domains"
       info={<InfoTip label="About email domains">Verified domains route sign-ins and link accounts.</InfoTip>}
-      meta={domainsMeta(claims)}
+      meta={domainsMeta(claims, loadError !== null)}
       open={open}
       onToggle={setOpen}
       testId="domains-panel"
@@ -112,10 +133,21 @@ export function DomainClaims({ slug, initialClaims }: Props): React.ReactElement
         <Field label="Domain">
           <input placeholder="your-company.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
         </Field>
-        <Button variant="primary" disabled={!domain.trim()} busy={busy} onClick={claim}>
+        {/* Outline, not primary: Sign-in and SSO has one primary at a time, the identity provider's next step. */}
+        <Button variant="outline" disabled={!domain.trim()} busy={busy} onClick={claim}>
           Claim this domain
         </Button>
       </form>
+      {loadError && (
+        <div data-testid="domains-load-failed">
+          <Notice tone="danger">
+            {loadError}{' '}
+            <Button variant="outline" small busy={retrying} onClick={() => void retry()}>
+              Retry
+            </Button>
+          </Notice>
+        </div>
+      )}
       {error && <Notice tone="danger">{error}</Notice>}
       {notice && !error && (
         <p className="st-note" role="status">

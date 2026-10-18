@@ -28,6 +28,16 @@ export const VENDOR_STATUS_WATCH_NOT_TURNED_ON = 'Not turned on for your organiz
 
 export const WATCH_TIP = 'Matches vendor outages to your Architecture Map.';
 
+/**
+ * Why the Watch controls are locked, or null when they are not. Who may change the setting comes
+ * first: a member cannot turn anything on whatever the organization is entitled to, so telling
+ * them "Not turned on" would hint at a switch they could flip.
+ */
+export function watchLockedReason(entitled: boolean, isAdmin: boolean): 'Admins only' | 'Not turned on' | null {
+  if (!isAdmin) return 'Admins only';
+  return entitled ? null : 'Not turned on';
+}
+
 export type ResponseInput = { responseLevel: 'notify' | 'auto-incident'; severityThreshold?: string; enabled: boolean };
 
 export const RESPONSE_OPTIONS: Array<{ id: string; label: string }> = [
@@ -105,7 +115,7 @@ export function ProviderWatchView({
 }: ProviderWatchViewProps): React.ReactElement {
   // Entitlement is the organization's, so one banner covers every vendor.
   const entitled = views.some((v) => v.entitled);
-  const lockedReason = !entitled ? 'Not turned on' : !isAdmin ? 'Admins only' : null;
+  const lockedReason = watchLockedReason(entitled, isAdmin);
 
   return (
     <section className="integ-section" data-testid="vendor-watch">

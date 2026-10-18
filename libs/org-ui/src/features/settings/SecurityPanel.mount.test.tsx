@@ -20,6 +20,7 @@ jest.mock('../../api', () => ({
   activateProvider: jest.fn(),
   deleteProvider: jest.fn(),
   disableProvider: jest.fn(),
+  getGuestJoin: jest.fn(),
   getIdentityProvider: jest.fn(),
   revalidateProvider: jest.fn(),
   rotateProviderSecret: jest.fn(),
@@ -29,6 +30,14 @@ jest.mock('../../api', () => ({
   listDomainClaims: jest.fn(),
   revokeDomain: jest.fn(),
   verifyDomain: jest.fn(),
+}));
+jest.mock('../../api/organizations', () => ({
+  ...jest.requireActual<typeof import('../../api/organizations')>('../../api/organizations'),
+  getOrganization: jest.fn(),
+}));
+jest.mock('../../api/billing', () => ({
+  ...jest.requireActual<typeof import('../../api/billing')>('../../api/billing'),
+  getSubscription: jest.fn(),
 }));
 jest.mock('../../api/scim', () => ({
   disableScim: jest.fn(),
@@ -40,9 +49,12 @@ jest.mock('../../api/scim', () => ({
 
 import * as api from '../../api';
 import * as scim from '../../api/scim';
+import { getOrganization } from '../../api/organizations';
+import { getSubscription } from '../../api/billing';
 import type { DomainClaimView, TenantIdpView } from '../../api';
 import { orgHost } from '../../host';
 import { buttonByText, byTag, byTestId, click, installHostGlobals, mountOn, settle, unmount, type HostNode, type Mounted } from '../../testing/hostNode';
+import { GuestJoinConfig } from '../../admin/GuestJoinConfig';
 import { DomainClaims, domainMenuItems } from './DomainClaims';
 import { IdentityProviderSettings, testReadOutcome } from './IdentityProviderSettings';
 import { ScimSettings, scimMenuItems } from './ScimSettings';
@@ -159,6 +171,80 @@ describe('SCIM actions while a request runs', () => {
     expect(disable).toHaveBeenCalledTimes(1);
     // Disable stays last, after a separator.
     expect(idle[1].separatorBefore).toBe(true);
+  });
+});
+
+describe('SCIM when a read fails', () => {
+  const org = (scimEnabled: boolean) => ({ scimEnabled, scimBaseUrl: scimEnabled ? 'https://api.example.com/scim/v2/acme' : null }) as never;
+  const plan = (flags: string[]) => ({ entitlements: { featureFlags: flags } }) as never;
+
+  it('says it could not load instead of "Not turned on", and Retry reads again', async () => {
+    mocked(getOrganization).mockRejectedValueOnce(new Error('Landfall is briefly unavailable.')).mockResolvedValue(org(false));
+    mocked(getSubscription).mockResolvedValue(plan(['scim']));
+    mounted = await mountOn(<ScimSettings slug="acme" />);
+    const c = mounted.container;
+    expect(byTestId(c, 'scim-load-failed')?.textContent).toContain('Landfall is briefly unavailable.');
+    expect(byTestId(c, 'scim-panel')?.textContent).toContain('Could not load');
+    expect(c.textContent).not.toContain('Not turned on');
+    expect(byTestId(c, 'scim-entitlement-unavailable')).toBeNull();
+    // Opened by itself, so the failure is not hidden behind a closed row.
+    expect(byTestId(c, 'scim-panel')?.getAttribute('open')).not.toBeNull();
+    await click(buttonByText(c, 'Retry'));
+    expect(getOrganization).toHaveBeenCalledTimes(2);
+    expect(byTestId(c, 'scim-load-failed')).toBeNull();
+    expect(buttonByText(c, 'Enable SCIM')).not.toBeNull();
+    expect(byTestId(c, 'scim-panel')?.textContent).toContain('Off');
+  });
+
+  it('a failed mappings read says so with a Retry, not "Loading…" for ever', async () => {
+    mocked(getOrganization).mockResolvedValue(org(true));
+    mocked(getSubscription).mockResolvedValue(plan(['scim']));
+    mocked(scim.listGroupMappings)
+      .mockRejectedValueOnce(new Error('Could not load the group mappings.'))
+      .mockResolvedValue([{ groupName: 'platform-admins', roleKey: 'admin', updatedAt: '2026-10-17T12:00:00.000Z', updatedBy: null }] as never);
+    mounted = await mountOn(<ScimSettings slug="acme" />);
+    const c = mounted.container;
+    expect(byTestId(c, 'scim-mappings-failed')?.textContent).toContain('Could not load the group mappings.');
+    expect(c.textContent).not.toContain('Loading…');
+    await click(buttonByText(byTestId(c, 'scim-mappings-failed') as HostNode, 'Retry'));
+    expect(byTestId(c, 'scim-mappings-failed')).toBeNull();
+    expect(c.textContent).toContain('platform-admins');
+  });
+});
+
+describe('Email domains when the read fails', () => {
+  it('says it could not load instead of "None", and Retry shows the domains', async () => {
+    mocked(api.listDomainClaims)
+      .mockRejectedValueOnce(new Error('Landfall is briefly unavailable.'))
+      .mockResolvedValue([
+        { domain: 'acme.example.com', status: 'verified', recordName: '_landfall.acme.example.com', recordType: 'TXT', recordValue: 'v', verifiedAt: TESTED_AT, lastCheckedAt: null },
+      ] as never);
+    mounted = await mountOn(<DomainClaims slug="acme" />);
+    const c = mounted.container;
+    expect(byTestId(c, 'domains-load-failed')?.textContent).toContain('Landfall is briefly unavailable.');
+    expect(byTestId(c, 'domains-panel')?.textContent).toContain('Could not load');
+    expect(byTestId(c, 'domains-panel')?.textContent).not.toContain('None');
+    expect(byTestId(c, 'domains-panel')?.getAttribute('open')).not.toBeNull();
+    await click(buttonByText(c, 'Retry'));
+    expect(byTestId(c, 'domains-load-failed')).toBeNull();
+    expect(c.textContent).toContain('acme.example.com');
+    expect(byTestId(c, 'domains-panel')?.textContent).toContain('1 verified');
+  });
+});
+
+describe('Guest access when the read fails', () => {
+  it('draws no switch (it would read Off for a setting that may be on), says why, and Retry shows the real state', async () => {
+    mocked(api.getGuestJoin).mockRejectedValueOnce(new Error('Landfall is briefly unavailable.')).mockResolvedValue({ guestJoinEnabled: true } as never);
+    mounted = await mountOn(<GuestJoinConfig slug="acme" />);
+    const c = mounted.container;
+    expect(byTag(c, 'button').filter((b) => b.getAttribute('role') === 'switch')).toHaveLength(0);
+    expect(c.textContent).toContain('Landfall is briefly unavailable.');
+    expect(c.textContent).not.toContain('Off. Only signed-in members can join.');
+    await click(buttonByText(c, 'Retry'));
+    expect(api.getGuestJoin).toHaveBeenCalledTimes(2);
+    expect(byTag(c, 'button').filter((b) => b.getAttribute('role') === 'switch')).toHaveLength(1);
+    expect(c.textContent).toContain('On. People without an account can join by share link.');
+    expect(c.textContent).not.toContain('Landfall is briefly unavailable.');
   });
 });
 

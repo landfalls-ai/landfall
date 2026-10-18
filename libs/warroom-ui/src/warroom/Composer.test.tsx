@@ -9,7 +9,6 @@ import {
   AttachMenu,
   COMPOSER_MAX_ROWS,
   COMPOSER_PLACEHOLDER,
-  COMPOSER_TIP,
   Composer,
   HINT,
   PASTE_MAX_BYTES,
@@ -27,7 +26,6 @@ import {
   windowPreset,
 } from './Composer';
 import { buildContextEntities, type ContextEntities } from './hooks/useContextEntities';
-import { INFOTIP_MAX_WORDS, infoTipWordCount } from '../ds';
 
 const noop = (): void => undefined;
 
@@ -79,14 +77,27 @@ describe('<Composer>', () => {
     expect(busy).not.toContain('try:');
   });
 
-  it('the addressing policy is an InfoTip beside the box, not a footer (FR-021 copy, T042)', () => {
+  it('has no footer and no InfoTip: how Beacon answers is in the room bar\'s Beacon popover (FR-021 copy, T042, SC-005)', () => {
     const html = renderToStaticMarkup(<Composer onSend={noop} sending={false} />);
-    expect(html).toContain('aria-label="About messaging the room"');
+    expect(html).not.toContain('About messaging the room');
+    expect(html).not.toContain('wr-composer-tip');
     expect(html).not.toContain('wr-composer-guidance');
     expect(html).not.toContain('Mention <b>@Beacon</b>');
-    expect(COMPOSER_TIP).toBe('@Beacon answers when asked or when a question goes unanswered. Past incidents live in the Company second brain.');
-    expect(infoTipWordCount(COMPOSER_TIP)).toBeLessThanOrEqual(INFOTIP_MAX_WORDS);
-    expect(COMPOSER_TIP).not.toContain('answers every message');
+  });
+
+  it('holds the send button\'s place but does not draw it until there is something to send', () => {
+    const html = renderToStaticMarkup(<Composer onSend={noop} sending={false} />);
+    // Hidden (and so unreachable), still disabled: nothing to send.
+    expect(html).toMatch(/<button[^>]*class="wr-send"[^>]*disabled=""[^>]*hidden=""|<button[^>]*class="wr-send"[^>]*hidden=""[^>]*disabled=""/);
+    const css = (): string => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fs = require('node:fs') as typeof import('node:fs');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const path = require('node:path') as typeof import('node:path');
+      return fs.readFileSync(path.join(__dirname, 'warroom.css'), 'utf8');
+    };
+    // The author `display` would otherwise beat the browser's `[hidden]`, so the rule hides it by visibility and keeps the space.
+    expect(css()).toMatch(/\.wr-send\[hidden\]\s*\{[^}]*visibility:\s*hidden/);
   });
 
   it('renders nothing for a read-only viewer (FR-034)', () => {

@@ -10,7 +10,7 @@ export function GoogleWorkspaceDoc(): React.ReactElement {
         <h1>Connecting Google Workspace to Landfall</h1>
         <p className="lead">
           Google Workspace connects to Landfall in two independent ways, both set up under{' '}
-          <span className="mono">Settings → Security &amp; SSO</span>. Sign-in (OIDC) runs through
+          <span className="mono">Settings → Sign-in and SSO</span>. Sign-in (OIDC) runs through
           an OAuth client in Google Cloud. Provisioning (SCIM) runs through a SCIM bridge app from
           the Google Workspace Marketplace and makes Google the source of truth for who is on your
           team.
@@ -24,7 +24,7 @@ export function GoogleWorkspaceDoc(): React.ReactElement {
           <div className="flow-arrow">↔</div>
           <div className="flow-node">
             <div className="fl">Landfall</div>
-            <div className="fn">Settings → Security &amp; SSO</div>
+            <div className="fn">Settings → Sign-in and SSO</div>
           </div>
         </div>
 
@@ -48,7 +48,7 @@ export function GoogleWorkspaceDoc(): React.ReactElement {
           <p style={{ margin: 0 }}>
             Landfall shows the Single sign-on and Email domains panels only on a deployment with
             customer federation turned on (<span className="mono">TENANT_IDP_ENABLED=true</span>).
-            Without it, Security &amp; SSO says customer federation is not enabled. SCIM
+            Without it, Sign-in and SSO says customer federation is not enabled. SCIM
             provisioning works either way.
           </p>
         </div>
@@ -58,7 +58,7 @@ export function GoogleWorkspaceDoc(): React.ReactElement {
           <li>
             <h3>In Landfall, copy the redirect URI</h3>
             <p>
-              Open Settings in Landfall's left menu, then Security &amp; SSO. Under Single sign-on,
+              Open Settings in Landfall's left menu, then Sign-in and SSO. Under Single sign-on,
               the Connect a provider form shows the redirect URI to register with Google. It has
               this form:
             </p>
@@ -105,11 +105,11 @@ export function GoogleWorkspaceDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">app.landfalls.ai · Settings · Security &amp; SSO</div>
+                  <div className="url">app.landfalls.ai · Settings · Sign-in and SSO</div>
                 </div>
                 <img
                   src="/images/identity/sso-google-workspace.jpg"
-                  alt="Landfall's single sign-on form filled in for Google Workspace, with Provider name Google Workspace, Issuer URL https://accounts.google.com, Client ID 123456789012-example.apps.googleusercontent.com, a masked Client secret, the note that the secret is never shown again, and the Validate and save button."
+                  alt="Landfall's Single sign-on card on its Connect step, filled in for Google Workspace: the Redirect URI to register, then Provider name Google Workspace, Issuer URL https://accounts.google.com, Client ID 123456789012-example.apps.googleusercontent.com, a masked Client secret, the note that the secret is stored in the secret manager and never shown again, and the Validate and save button."
                   loading="lazy"
                 />
               </div>
@@ -132,7 +132,7 @@ export function GoogleWorkspaceDoc(): React.ReactElement {
             <p>
               Then click <strong>Run a test sign-in</strong> and sign in with your Workspace
               account. Landfall answers with <span className="mono">Test sign-in succeeded. You can
-              now activate this provider.</span> Go back to Settings → Security &amp; SSO, check
+              now activate this provider.</span> Go back to Settings → Sign-in and SSO, check
               that <strong>Test sign-in</strong> says Completed by your name, then click{' '}
               <strong>Activate for everyone</strong>. The admin who activates must be the one who
               ran the test sign-in.
@@ -152,7 +152,7 @@ export function GoogleWorkspaceDoc(): React.ReactElement {
           <li>
             <h3>Enable SCIM in Landfall</h3>
             <p>
-              Under Settings → Security &amp; SSO, find <strong>SCIM provisioning</strong> and click{' '}
+              Under Settings → Sign-in and SSO, find <strong>SCIM provisioning</strong> and click{' '}
               <strong>Enable SCIM</strong>. A window titled{' '}
               <span className="mono">Your SCIM bearer token</span> shows the token, and the panel
               shows the <span className="mono">SCIM base URL</span>. Copy the base URL and the

@@ -190,7 +190,15 @@ async function stubApi(page: Page): Promise<void> {
     // No on-call schedule and no postmortem draft in this org: both hooks
     // treat a 404 as "nothing yet", whereas an empty object crashes them.
     if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    // Business impact is off for this org: the route does not exist (the panel reads a 404 as "feature off").
+    if (p.endsWith('/business-impact')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
+    // The Settings tab's default section (Members) lists people, invitations and who gave contact details.
+    if (p.endsWith('/members/contact-status')) return json({ items: [] });
+    if (p.endsWith('/members')) return json({ items: [{ userId: 'u-1', displayName: 'Dana Ops', role: 'owner' }] });
+    if (p.endsWith('/invitations')) return json([]);
+    // STUB_DEBUG=1 lists what fell through to `{}`, the first place to look when a page goes white.
+    if (process.env.STUB_DEBUG) console.log('[stub-miss]', route.request().method(), p);
     return json({});
   });
 }
@@ -204,6 +212,10 @@ async function signIn(page: Page): Promise<void> {
 
 test.describe('feature 048 — visual tour', () => {
   test.beforeEach(async ({ page }) => {
+    // A page error is a white screen: fail with its cause instead of an assertion about missing text.
+    page.on('pageerror', (e) => {
+      throw e;
+    });
     await stubApi(page);
     await page.setViewportSize({ width: 1440, height: 900 });
   });
@@ -269,9 +281,9 @@ test.describe('feature 048 — visual tour', () => {
     await signIn(page);
     await page.setViewportSize({ width: 700, height: 900 });
     await page.goto(`/?warroom=1&slug=${SLUG}&incident=${INCIDENT}`);
-    // The rail must survive the narrow breakpoint as a bottom bar, and the
-    // incident's own controls must survive with it.
-    await expect(page.getByRole('navigation', { name: 'Landfall' })).toBeVisible();
+    // Under 720px a room has one pane at a time and the app's bottom bar gives way to the room's own
+    // pane switch (specs/20261018-ui-overhaul T034), and the incident's own controls must survive with it.
+    await expect(page.getByRole('navigation', { name: 'Room views' })).toBeVisible();
     await expect(page.getByRole('button', { name: /start investigation/i }).first()).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/07-warroom-narrow.png` });
   });

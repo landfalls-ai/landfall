@@ -163,6 +163,16 @@ describe('AuditLogPanel', () => {
     expect(none).not.toContain('ds-table-sr">, ');
   });
 
+  it('lets a row fill the Who filter, since the table shows names and the filter takes an id', () => {
+    // Every entry that has an actor carries the action inside its disclosure; the anonymous one does not.
+    expect(html.match(/>Show only this actor</g)).toHaveLength(4);
+    const anonymous = render([{ ...entries[0], actorId: 'anonymous', actorDisplayName: undefined }]);
+    expect(anonymous).not.toContain('Show only this actor');
+    // Not part of the sentence: closed, it is not on the page's visible text.
+    const closed = html.replace(/<\/summary>[\s\S]*?<\/details>/g, '</summary></details>');
+    expect(closed).not.toContain('Show only this actor');
+  });
+
   it('has the columns When, Who, What and Result', () => {
     for (const header of ['When', 'Who', 'What', 'Result']) expect(html).toContain(`>${header}</th>`);
     expect(html).not.toContain('>Actor</th>');

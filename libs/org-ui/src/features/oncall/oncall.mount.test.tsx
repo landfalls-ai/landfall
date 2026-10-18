@@ -22,12 +22,13 @@ jest.mock('@landfall/warroom-ui', () => {
 jest.mock('../shared/ConfirmDialog', () => {
   const R = jest.requireActual<typeof import('react')>('react');
   return {
-    ConfirmDialog: (p: { title: string; message: string | readonly string[]; confirmLabel: string; onConfirm: () => void; onCancel: () => void }) =>
+    ConfirmDialog: (p: { title: string; message: string | readonly string[]; confirmLabel: string; onConfirm: () => void; onCancel: () => void; busy?: boolean; error?: string | null }) =>
       R.createElement(
         'div',
-        { 'data-testid': 'confirm', 'data-title': p.title },
+        { 'data-testid': 'confirm', 'data-title': p.title, 'data-busy': p.busy ? 'true' : 'false' },
         R.createElement('p', null, ([] as string[]).concat(p.message as string | string[]).join(' ')),
-        R.createElement('button', { onClick: p.onCancel }, 'Cancel'),
+        p.error ? R.createElement('p', { 'data-testid': 'confirm-error' }, p.error) : null,
+        R.createElement('button', { onClick: p.onCancel, disabled: p.busy }, 'Cancel'),
         R.createElement('button', { onClick: p.onConfirm }, p.confirmLabel),
       ),
   };
@@ -459,6 +460,175 @@ describe('Archive and delete ask first', () => {
     await click(menuItem(c, 'Delete'));
     await click(buttonByText(c, 'Delete rule'));
     expect(onDelete).toHaveBeenCalledWith('r1');
+  });
+});
+
+describe('Archive, delete and approve wait for the result', () => {
+  const policies = (onArchive: jest.Mock, defaultPolicyId: string | null = null): React.ReactElement => (
+    <PoliciesPanel policies={[POLICY]} schedules={[]} members={[]} defaultPolicyId={defaultPolicyId} editing={null} editingId={null} onEdit={jest.fn()} onChangeDraft={jest.fn()} onSave={jest.fn()} onCancel={jest.fn()} onArchive={onArchive} />
+  );
+  const rules = (onDelete: jest.Mock): React.ReactElement => (
+    <RoutingRulesPanel
+      rules={[RULE]} policies={[POLICY]} isAdmin pagerDutySource={false} zones={['UTC']} defaultZone="UTC" editing={null} editingId={null}
+      onEdit={jest.fn()} onChangeDraft={jest.fn()} onSave={jest.fn()} onCancel={jest.fn()} onDelete={onDelete} onToggle={jest.fn()} onMove={jest.fn()} onTest={jest.fn()}
+    />
+  );
+  const confirmBusy = (c: HostNode): string | null => byTestId(c, 'confirm')?.getAttribute('data-busy') ?? null;
+
+  it('Archive policy: busy while it runs, closed once it succeeds', async () => {
+    let finish: () => void = () => undefined;
+    const onArchive = jest.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    mounted = await mountOn(policies(onArchive));
+    const c = mounted.container;
+    await click(menuTrigger(c, 'Actions for Main'));
+    await click(menuItem(c, 'Archive'));
+    await click(buttonByText(c, 'Archive policy'));
+    expect(onArchive).toHaveBeenCalledWith('p1');
+    // Still open and busy: nothing has happened yet.
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    expect(confirmBusy(c)).toBe('true');
+    await act(async () => {
+      finish();
+    });
+    await settle();
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+
+  it('Archive policy: a failure stays in the dialog with its reason, and trying again can still succeed', async () => {
+    const onArchive = jest.fn().mockRejectedValueOnce(new Error('That policy is still the default.')).mockResolvedValueOnce(undefined);
+    mounted = await mountOn(policies(onArchive));
+    const c = mounted.container;
+    await click(menuTrigger(c, 'Actions for Main'));
+    await click(menuItem(c, 'Archive'));
+    await click(buttonByText(c, 'Archive policy'));
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    expect(byTestId(c, 'confirm-error')?.textContent).toBe('That policy is still the default.');
+    expect(confirmBusy(c)).toBe('false');
+    await click(buttonByText(c, 'Archive policy'));
+    expect(onArchive).toHaveBeenCalledTimes(2);
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+
+  it('Archive policy: cancelling a failed attempt forgets the failure', async () => {
+    const onArchive = jest.fn().mockRejectedValueOnce(new Error('Nope.'));
+    mounted = await mountOn(policies(onArchive));
+    const c = mounted.container;
+    await click(menuTrigger(c, 'Actions for Main'));
+    await click(menuItem(c, 'Archive'));
+    await click(buttonByText(c, 'Archive policy'));
+    expect(byTestId(c, 'confirm-error')).not.toBeNull();
+    await click(buttonByText(c, 'Cancel'));
+    await click(menuTrigger(c, 'Actions for Main'));
+    await click(menuItem(c, 'Archive'));
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    expect(byTestId(c, 'confirm-error')).toBeNull();
+  });
+
+  it('the default policy keeps its Archive item and says why it cannot be archived, without asking', async () => {
+    const onArchive = jest.fn();
+    mounted = await mountOn(policies(onArchive, 'p1'));
+    const c = mounted.container;
+    await click(menuTrigger(c, 'Actions for Main'));
+    await click(menuItem(c, 'Archive'));
+    expect(byTestId(c, 'confirm')).toBeNull();
+    expect(onArchive).not.toHaveBeenCalled();
+    expect(textOf(c)).toContain('Main is the default policy, so it cannot be archived. Choose another default first.');
+    await click(buttonByText(c, 'Dismiss'));
+    expect(textOf(c)).not.toContain('Choose another default first');
+  });
+
+  it('Delete rule: a failure stays in the dialog with its reason, and the rule is deleted on the retry', async () => {
+    const onDelete = jest.fn().mockRejectedValueOnce(new Error('Could not reach the server.')).mockResolvedValueOnce(undefined);
+    mounted = await mountOn(rules(onDelete));
+    const c = mounted.container;
+    await click(menuTrigger(c, 'Actions for Checkout critical'));
+    await click(menuItem(c, 'Delete'));
+    await click(buttonByText(c, 'Delete rule'));
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    expect(byTestId(c, 'confirm-error')?.textContent).toBe('Could not reach the server.');
+    await click(buttonByText(c, 'Delete rule'));
+    expect(onDelete).toHaveBeenCalledTimes(2);
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+
+  it('Approve auto-paging: busy while it runs; a failure stays in the dialog; the retry closes it', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const onGrant = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { fail = reject; }))
+      .mockResolvedValueOnce(undefined);
+    mounted = await mountOn(<AutoPageApprovalRow approval={{ valid: false, status: 'none', needsReapproval: false }} onGrant={onGrant} onRevoke={jest.fn()} />);
+    const c = mounted.container;
+    const confirmButton = (): HostNode => {
+      const buttons = byTag(c, 'button').filter((b) => b.textContent.trim() === 'Approve auto-paging');
+      return buttons[buttons.length - 1];
+    };
+    await click(buttonByText(c, 'Approve auto-paging'));
+    await click(confirmButton());
+    expect(confirmBusy(c)).toBe('true');
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    await act(async () => {
+      fail(new Error('Could not approve auto-paging right now.'));
+    });
+    await settle();
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    expect(confirmBusy(c)).toBe('false');
+    expect(byTestId(c, 'confirm-error')?.textContent).toBe('Could not approve auto-paging right now.');
+    await click(confirmButton());
+    expect(onGrant).toHaveBeenCalledTimes(2);
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+
+  it('Archive schedule (the tab): stays open with the reason when the server refuses, and archives that schedule on the retry', async () => {
+    seedApi();
+    admin();
+    mocked(api.archiveSchedule).mockRejectedValueOnce(new Error('A policy still uses this schedule.')).mockResolvedValueOnce(undefined as never);
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    await click(menuTrigger(c, 'Actions for Platform primary'));
+    await click(menuItem(c, 'Archive schedule'));
+    expect(byTestId(c, 'confirm')?.textContent).toContain('Archive Platform primary? Nobody will be on call from it.');
+    await click(buttonByText(c, 'Archive schedule'));
+    expect(api.archiveSchedule).toHaveBeenCalledWith('acme', 's1');
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    expect(byTestId(c, 'confirm-error')?.textContent).toBe('A policy still uses this schedule.');
+    // The page behind carries no second copy of the failure.
+    expect(textOf(c).split('A policy still uses this schedule.').length - 1).toBe(1);
+    await click(buttonByText(c, 'Archive schedule'));
+    expect(api.archiveSchedule).toHaveBeenCalledTimes(2);
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+});
+
+describe('Reordering rules', () => {
+  const RULE_2: RoutingRuleView = { ...RULE, id: 'r2', position: 2, name: 'Billing warning' };
+  const openRouting = async (): Promise<HostNode> => {
+    seedApi({ rules: [RULE, RULE_2] });
+    admin();
+    orgHost().writeQuery({ oncall: 'routing' });
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    return mounted.container;
+  };
+
+  it('Move down sends the new order of the rule ids, and the end rules lose the item that cannot apply', async () => {
+    mocked(api.reorderRoutingRules).mockResolvedValue([] as never);
+    const c = await openRouting();
+    await click(menuTrigger(c, 'Actions for Checkout critical'));
+    expect(menuItem(c, 'Move up')).toBeNull();
+    expect(menuItem(c, 'Move down')).not.toBeNull();
+    await click(menuItem(c, 'Move down'));
+    expect(api.reorderRoutingRules).toHaveBeenCalledTimes(1);
+    expect(api.reorderRoutingRules).toHaveBeenCalledWith('acme', ['r2', 'r1']);
+  });
+
+  it('Move up on the second rule sends the order the other way, and a refusal shows on the page', async () => {
+    mocked(api.reorderRoutingRules).mockRejectedValueOnce(new Error('The rules changed. Reload and try again.'));
+    const c = await openRouting();
+    await click(menuTrigger(c, 'Actions for Billing warning'));
+    expect(menuItem(c, 'Move down')).toBeNull();
+    await click(menuItem(c, 'Move up'));
+    expect(api.reorderRoutingRules).toHaveBeenCalledWith('acme', ['r2', 'r1']);
+    expect(textOf(c)).toContain('The rules changed. Reload and try again.');
   });
 });
 

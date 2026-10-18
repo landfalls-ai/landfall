@@ -9,9 +9,9 @@
 // that contradicted itself. Schedules is the list beside a full-width calendar;
 // every create form (schedule, policy, rule) and the rule tester open in a Drawer
 // from the tab's one primary button. Each approval is a status row atop its tab.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Drawer, Menu, Notice, Tabs, tabId, tabPanelId } from '@landfall/warroom-ui';
+import { Button, Drawer, Menu, Tabs, tabId, tabPanelId } from '@landfall/warroom-ui';
 import {
   archivePolicy,
   createRoutingRule,
@@ -52,6 +52,7 @@ import { useMyRole } from '../../hooks/useMyRole';
 import { useContactStatus } from '../contact/useContactStatus';
 import { ApiErrorNotice, SkeletonLines, humanizeApiError } from '../org/apiErrors';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useFocusAfterRemoval } from '../settings/useFocusAfterRemoval';
 import { SectionHeader } from '../shared/SectionHeader';
 import { LayersEditor } from './LayersEditor';
 import { cleanLayer, blankPolicy, moveItem, parseOnCallTab, visibleOnCallTabs, type OnCallTabId } from './model';
@@ -147,7 +148,9 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
   const [scheduleDrawer, setScheduleDrawer] = useState<'new' | 'edit' | null>(null);
   const [newDraft, setNewDraft] = useState<ScheduleDraft>({ name: '', timeZone: viewerZone() });
   const [editDraft, setEditDraft] = useState<ScheduleDraft>({ name: '', timeZone: '' });
-  const [archiveAsk, setArchiveAsk] = useState(false);
+  // The schedule being asked about, captured when the question opens: the pane behind it moves to
+  // another schedule as soon as this one is archived, and the question must not change under the person.
+  const [archiveAsk, setArchiveAsk] = useState<{ id: string; name: string } | null>(null);
   const createM = useMutation({
     mutationFn: () => createSchedule(slug, { name: newDraft.name.trim(), timeZone: newDraft.timeZone }),
     onSuccess: async (created) => {
@@ -180,7 +183,25 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
     setNewDraft({ name: '', timeZone: viewerZone() });
     setScheduleDrawer(null);
   };
-  const archiveM = useMutation({ mutationFn: () => archiveSchedule(slug, activeId as string), onSuccess: async () => { setSelectedId(null); await refresh(); } });
+  const archiveM = useMutation({
+    mutationFn: (id: string) => archiveSchedule(slug, id),
+    onSuccess: async () => {
+      setSelectedId(null);
+      await refresh();
+    },
+  });
+  const askToArchive = (ask: { id: string; name: string } | null): void => {
+    archiveM.reset();
+    setArchiveAsk(ask);
+  };
+  // After an archive the schedule's list button is gone: focus goes to the schedule that took its place.
+  const listRef = useRef<HTMLDivElement>(null);
+  const refocusAfterArchive = useFocusAfterRemoval(
+    listRef,
+    schedules.map((s) => s.id),
+    '[data-testid="oc-schedule"]',
+    archiveAsk !== null,
+  );
 
   // ---- overrides ----------------------------------------------------------
   const addOverrideM = useMutation({
@@ -278,7 +299,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
 
   const schedulesPanel = (
     <div className={`oc-split${summary && detailQ.data ? '' : ' oc-split--solo'}`}>
-      <div className="oc-split-list">
+      <div className="oc-split-list" ref={listRef}>
         {schedules.length > 0 && <SectionHeader title="Schedules" action={newScheduleButton} />}
         <ScheduleList schedules={schedules} selectedId={activeId} onSelect={setSelectedId} {...(role.isAdmin ? { onCreate: () => openSchedule('new') } : {})} />
       </div>
@@ -298,15 +319,12 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
                   label={`Actions for ${detailQ.data.name}`}
                   items={[
                     { id: 'edit', label: 'Edit schedule', onSelect: () => openSchedule('edit') },
-                    { id: 'archive', label: 'Archive schedule', separatorBefore: true, onSelect: () => setArchiveAsk(true) },
+                    { id: 'archive', label: 'Archive schedule', separatorBefore: true, onSelect: () => askToArchive({ id: detailQ.data.id, name: detailQ.data.name }) },
                   ]}
                 />
               ) : undefined
             }
           />
-          {err(archiveM, 'Could not archive the schedule. A policy may still use it.') && (
-            <Notice tone="danger">{err(archiveM, 'Could not archive the schedule. A policy may still use it.')}</Notice>
-          )}
           <ScheduleTimelineSection
             slug={slug}
             scheduleId={detailQ.data.id}
@@ -388,16 +406,23 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
           )}
         </Drawer>
       )}
-      {archiveAsk && detailQ.data && (
+      {archiveAsk && (
         <ConfirmDialog
           title="Archive schedule"
-          message={`Archive ${detailQ.data.name}? Nobody will be on call from it.`}
+          message={`Archive ${archiveAsk.name}? Nobody will be on call from it.`}
           confirmLabel="Archive schedule"
-          onConfirm={() => {
-            archiveM.mutate();
-            setArchiveAsk(false);
-          }}
-          onCancel={() => setArchiveAsk(false)}
+          busy={archiveM.isPending}
+          error={err(archiveM, 'Could not archive the schedule. A policy may still use it.') ?? null}
+          onConfirm={() =>
+            void archiveM.mutateAsync(archiveAsk.id).then(
+              () => {
+                refocusAfterArchive(archiveAsk.id);
+                setArchiveAsk(null);
+              },
+              () => undefined, // the reason is `archiveM.error`, shown in the dialog
+            )
+          }
+          onCancel={() => askToArchive(null)}
         />
       )}
     </div>
@@ -419,9 +444,9 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
         setEditingId(null);
         setDraft(null);
       }}
-      onArchive={(id) => archivePolicyM.mutate(id)}
+      onArchive={(id) => archivePolicyM.mutateAsync(id)}
       saving={savePolicyM.isPending}
-      notice={err(savePolicyM, 'Could not save the policy.') ?? err(archivePolicyM, 'Could not archive the policy. It may be the default.')}
+      notice={err(savePolicyM, 'Could not save the policy.')}
       status={
         <EscalationApprovalRow
           approval={approvalQ.data}
@@ -451,11 +476,11 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
         setRuleEditingId(null);
         setRuleDraft(null);
       }}
-      onDelete={(id) => deleteRuleM.mutate(id)}
+      onDelete={(id) => deleteRuleM.mutateAsync(id)}
       onToggle={(id, enabled) => toggleRuleM.mutate({ id, enabled })}
       onMove={(id, dir) => moveRuleM.mutate({ id, dir })}
       saving={saveRuleM.isPending}
-      notice={err(saveRuleM, 'Could not save the rule.') ?? err(deleteRuleM, 'Could not delete the rule.') ?? err(toggleRuleM, 'Could not change the rule.') ?? err(moveRuleM, 'Could not reorder the rules.')}
+      notice={err(saveRuleM, 'Could not save the rule.') ?? err(toggleRuleM, 'Could not change the rule.') ?? err(moveRuleM, 'Could not reorder the rules.')}
       testResult={testResult}
       onTest={(alert) => testRulesM.mutate(alert)}
       testing={testRulesM.isPending}
@@ -467,10 +492,10 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
             status: (
               <AutoPageApprovalRow
                 approval={autoApprovalQ.data}
-                onGrant={() => grantAutoM.mutate()}
+                onGrant={() => grantAutoM.mutateAsync()}
                 onRevoke={() => revokeAutoM.mutate()}
                 busy={grantAutoM.isPending || revokeAutoM.isPending}
-                notice={err(grantAutoM, 'Could not approve auto-paging.') ?? err(revokeAutoM, 'Could not revoke auto-paging.')}
+                notice={err(revokeAutoM, 'Could not revoke auto-paging.')}
               />
             ),
           }

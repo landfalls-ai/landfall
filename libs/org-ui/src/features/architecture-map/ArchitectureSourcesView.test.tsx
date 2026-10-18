@@ -3,7 +3,7 @@
 // opened by a click, which the Playwright spec drives).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ArchitectureSourcesView, makeSourceTitleLookup, sourceTitle, uploadedText } from './ArchitectureSourcesView';
+import { ArchitectureSourcesView, DeleteSourceDialog, makeSourceTitleLookup, sourceTitle, uploadedText } from './ArchitectureSourcesView';
 import { SOURCES } from './architecture.fixtures';
 
 jest.mock('../../api', () => ({
@@ -89,5 +89,27 @@ describe('<ArchitectureSourcesView>', () => {
     const failed = view({ error: new Error('The documents could not be read.') });
     expect(failed).not.toContain('<table');
     expect(failed).toContain('The documents could not be read.');
+  });
+});
+
+describe('<DeleteSourceDialog> (the shared confirm dialog, not a one-off Modal)', () => {
+  const dialog = (over: Partial<React.ComponentProps<typeof DeleteSourceDialog>> = {}): string =>
+    renderToStaticMarkup(<DeleteSourceDialog source={SOURCES[0]} busy={false} error={null} onConfirm={() => undefined} onCancel={() => undefined} {...over} />);
+
+  it('names the document and says what goes with it, with Cancel first and one danger button', () => {
+    const html = dialog();
+    expect(html).toContain('Delete this document?');
+    expect(text(html)).toContain('topology-2026.pdf will be removed. What the map learned only from it goes with it.');
+    expect(html.indexOf('>Cancel<')).toBeLessThan(html.indexOf('>Delete document<'));
+    expect(html.match(/ds-btn--danger/g)).toHaveLength(1);
+    // The description is the dialog's own (Radix links aria-describedby to it).
+    expect(html).toMatch(/class="ds-modal-desc"/);
+  });
+
+  it('shows a failed delete inside the dialog, and works (busy, Cancel off) while it deletes', () => {
+    expect(dialog({ error: 'Could not delete this document.' })).toContain('role="alert"');
+    const busy = dialog({ busy: true });
+    expect(busy).toContain('Working…');
+    expect(busy).toMatch(/<button[^>]*disabled=""[^>]*>Cancel<\/button>/);
   });
 });

@@ -206,7 +206,15 @@ describe('Tabs in link mode', () => {
 });
 
 describe('linkTabClick', () => {
-  const click = (over: Partial<{ button: number; metaKey: boolean }> = {}) =>
+  const click = (
+    over: Partial<{
+      button: number;
+      metaKey: boolean;
+      ctrlKey: boolean;
+      shiftKey: boolean;
+      altKey: boolean;
+    }> = {},
+  ) =>
     ({
       button: 0,
       metaKey: false,
@@ -228,12 +236,22 @@ describe('linkTabClick', () => {
     expect(hostClick).not.toHaveBeenCalled();
   });
 
-  it('with onChange: leaves a modified click to the browser, but still tells the caller', () => {
-    const onChange = jest.fn();
-    const e = click({ metaKey: true });
-    linkTabClick(e, item, onChange, jest.fn());
-    expect(onChange).toHaveBeenCalledWith('members');
-    expect(e.preventDefault).not.toHaveBeenCalled();
+  it('with onChange: leaves a modified or middle click to the browser and does not tell the caller', () => {
+    for (const over of [
+      { metaKey: true },
+      { ctrlKey: true },
+      { shiftKey: true },
+      { altKey: true },
+      { button: 1 },
+    ]) {
+      const onChange = jest.fn();
+      const hostClick = jest.fn();
+      const e = click(over);
+      linkTabClick(e, item, onChange, hostClick);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(e.preventDefault).not.toHaveBeenCalled();
+      expect(hostClick).not.toHaveBeenCalled();
+    }
   });
 
   it('without onChange: hands the click and the address to the host, so it is not a page load', () => {

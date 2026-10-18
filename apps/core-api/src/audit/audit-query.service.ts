@@ -26,9 +26,13 @@ export interface AuditQueryFilter {
  * widget data refreshes, presence, the cluster agent's poll and heartbeat, and
  * the room's polled on-call resolution. `/ping` is a heartbeat monitor's own
  * check-in (`POST /o/:slug/heartbeats/:name/ping`, the only route that ends so);
- * its name is a path segment, so only the suffix is stable. A ping the guard
- * rejects never reaches the interceptor (it writes `heartbeat.ping.rejected`
- * itself), so hiding the interceptor's rows hides no refusal. Token issuance and
+ * its name is a path segment, so only the suffix is stable. `/widget-data` is
+ * the org-less, token-authenticated route sandboxed widget code refreshes
+ * through. The suffix hides a row only when its request was allowed: a refused
+ * or failed request on any of these paths always stays in the log
+ * (`auditWhere`), because a probe of a routine path looks exactly like routine
+ * traffic except for the refusals. A ping the guard rejects never reaches the
+ * interceptor (it writes `heartbeat.ping.rejected` itself). Token issuance and
  * signal reads are NOT here: they are security-relevant even when frequent.
  */
 export const ROUTINE_AUDIT_TARGET_SUFFIXES: readonly string[] = [
@@ -36,6 +40,7 @@ export const ROUTINE_AUDIT_TARGET_SUFFIXES: readonly string[] = [
   '/edge/presence/heartbeat',
   '/edge/presence/leave',
   '/widgets/data',
+  '/widget-data',
   '/agents/v1/heartbeat',
   '/agents/v1/poll',
   '/oncall/schedule-resolution',
@@ -56,9 +61,16 @@ export function auditWhere(tenantId: string, filter: AuditQueryFilter): Prisma.A
     where.occurredAt = occurredAt;
   }
   // `NOT [a, b]` is "neither a nor b"; rows with no targetId (signal reads,
-  // mapping passes) compare as null, not true, so they are explicitly kept.
+  // mapping passes) compare as null, not true, so they are explicitly kept. A
+  // denied row is kept whatever its path: hiding routine traffic must never hide
+  // a refusal (a revoked token polling in a loop reads as routine until you look
+  // at the outcome).
   if (filter.routine === 'hide') {
-    where.OR = [{ targetId: null }, { NOT: ROUTINE_AUDIT_TARGET_SUFFIXES.map((suffix) => ({ targetId: { endsWith: suffix } })) }];
+    where.OR = [
+      { targetId: null },
+      { outcome: 'denied' },
+      { NOT: ROUTINE_AUDIT_TARGET_SUFFIXES.map((suffix) => ({ targetId: { endsWith: suffix } })) },
+    ];
   }
   return where;
 }

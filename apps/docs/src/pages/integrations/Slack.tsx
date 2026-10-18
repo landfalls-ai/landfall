@@ -103,7 +103,7 @@ export function SlackDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/slack/connect-panel.jpg"
-                  alt="The Slack panel in Landfall, Not configured, with the Bot User OAuth token masked, Default channel set to #incidents, the Signing secret masked, the chat scope, and the Test connection and Save integration buttons."
+                  alt="The Slack panel in Landfall, Not connected, with the Bot User OAuth token shown as dots, Default channel set to #incidents, the Signing secret shown as dots, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

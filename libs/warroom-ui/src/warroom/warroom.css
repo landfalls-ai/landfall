@@ -154,6 +154,15 @@
   padding-right: 8px;
   justify-content: center;
 }
+/* The compact classification badge says "Suggested:" to assistive technology only. */
+.wr-cat-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
 .wr-header-back {
   min-width: 32px;
   padding-left: 0;
@@ -1136,6 +1145,12 @@ a.wr-chip--cite:focus-visible {
 .wr-send:disabled {
   opacity: 0.55;
   cursor: default;
+}
+/* Nothing to send: not drawn, not focusable, but its place is kept so the box does not
+   change width the moment someone types (author `display` beats the browser's `[hidden]`). */
+.wr-send[hidden] {
+  display: grid;
+  visibility: hidden;
 }
 .wr-hints {
   display: flex;

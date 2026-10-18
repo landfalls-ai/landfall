@@ -16,7 +16,9 @@ import type { IncidentEvent } from '../api/incidents';
 import type { Presence, RoomSources } from '../api/warroom';
 import { configureWarRoomUi, warRoomHost } from '../host';
 import { roomSourcesKey } from './hooks/useRoomSources';
+import { INFOTIP_MAX_WORDS, infoTipWordCount } from '../ds';
 import {
+  BEACON_ADDRESSING_TIP,
   BeaconPopover,
   MAX_AVATARS,
   PeoplePopover,
@@ -30,6 +32,7 @@ import {
   roomBarMenuItems,
   scopeChipText,
   scopeSources,
+  voiceAction,
 } from './RoomBar';
 import type { RoomAttachment } from '../lib/projections/attachments';
 
@@ -138,14 +141,15 @@ describe('scopeSources / scopeChipText', () => {
 });
 
 describe('<RoomBar> — one row, chips only', () => {
-  it('renders exactly one bar with the avatar cluster, Beacon, scope, search, one more menu and collapse', () => {
+  it('renders exactly one bar with the avatar cluster, Beacon, scope, search, the filter menu and collapse', () => {
     const html = render({ attachments });
     expect((html.match(/data-testid="room-bar"/g) ?? []).length).toBe(1);
     expect(html).toContain('data-testid="room-bar-people"');
     expect(html).toContain('data-testid="room-bar-beacon"');
     expect(html).toContain('data-testid="room-bar-scope"');
     expect(html).toContain('data-testid="room-bar-search-open"');
-    // T042: the filter and the voice control are in the ⋯ menu, not two more buttons on the bar.
+    // T042: the filter is in the ⋯ menu (there is someone to filter to here), not another button on the bar,
+    // and the voice control is in the people popover.
     expect(html).toContain('data-testid="room-bar-more"');
     expect(html).toContain('aria-label="More room options"');
     expect(html).not.toContain('investigator filter');
@@ -153,12 +157,39 @@ describe('<RoomBar> — one row, chips only', () => {
     expect(html).toContain('Collapse the war-room panel');
   });
 
-  it('shows the microphone on the bar only while a voice session exists (T042)', () => {
+  it('shows the microphone on the bar only while it has something to say (T042, SC-005)', () => {
     const idle = render({ onVoice: () => undefined });
     expect(idle).not.toContain('wr-crew-voice-btn');
-    const joined = render({ onVoice: () => undefined, voiceJoined: true, voiceMicMuted: true });
-    expect(joined).toContain('wr-crew-voice-btn');
-    expect(joined).toContain('Muted · click to unmute');
+    // Joined and muted, which is every room once voice auto-joins: no red microphone on the bar.
+    const muted = render({ onVoice: () => undefined, voiceJoined: true, voiceMicMuted: true });
+    expect(muted).not.toContain('wr-crew-voice-btn');
+    expect(muted).not.toContain('Muted · click to unmute');
+    // Unmuted: one click mutes.
+    const live = render({ onVoice: () => undefined, voiceJoined: true, voiceMicMuted: false });
+    expect(live).toContain('wr-crew-voice-btn');
+    expect(live).toContain('In the voice conversation · click to mute');
+    // Someone else is speaking: a muted viewer may want to answer.
+    const heard = render({ onVoice: () => undefined, voiceJoined: true, voiceMicMuted: true, speakingIdentities: ['u-ria'] });
+    expect(heard).toContain('wr-crew-voice-btn');
+    expect(heard).toContain('Muted · click to unmute');
+    const heardByName = render({ onVoice: () => undefined, voiceJoined: true, voiceMicMuted: true, speakingHumanActorId: 'u-ria' });
+    expect(heardByName).toContain('Muted · click to unmute');
+  });
+
+  it('draws the search only once the room has something to search (SC-005)', () => {
+    expect(render()).toContain('data-testid="room-bar-search-open"');
+    const empty = render({ searchable: false });
+    expect(empty).not.toContain('data-testid="room-bar-search-open"');
+    expect(empty).not.toContain('Search the room');
+    // The rest of the bar is untouched.
+    expect(empty).toContain('data-testid="room-bar-people"');
+    expect(empty).toContain('Collapse the war-room panel');
+  });
+
+  it('draws no ⋯ menu when there is nobody to filter to, since voice is in the people popover', () => {
+    const quiet = render({ presence: [{ humanActorId: 'u-me', agentInstanceId: 'web:u-me:t', displayName: 'Me', kind: 'member', status: 'present' }], events: [], onVoice: () => undefined, voiceJoined: true, voiceMicMuted: true });
+    expect(quiet).not.toContain('data-testid="room-bar-more"');
+    expect(quiet).not.toContain('More room options');
   });
 
   it('is no longer four stacked strips: no roster row, no top context strip, no search row', () => {
@@ -284,6 +315,29 @@ describe('<RoomBar> — the popovers', () => {
     expect(inviteItems({ onShareAgent: () => undefined }).map((i) => i.id)).toEqual(['share-agent']);
   });
 
+  it('the people popover carries the voice control: join, mute or unmute, only where the room has voice', () => {
+    const none = renderToStaticMarkup(<PeoplePopover people={[]} agents={[]} />);
+    expect(none).not.toContain('>Voice<');
+    expect(none).not.toContain('room-bar-voice');
+    const html = renderToStaticMarkup(
+      <PeoplePopover people={foldPeople(presence)} agents={[]} voice={{ label: 'Unmute my microphone', onSelect: () => undefined }} />,
+    );
+    expect(html).toContain('>Voice<');
+    expect(html).toContain('data-testid="room-bar-voice"');
+    expect(html).toContain('Unmute my microphone');
+    // After the people, before the invites.
+    const both = renderToStaticMarkup(
+      <PeoplePopover
+        people={foldPeople(presence)}
+        agents={[]}
+        voice={{ label: 'Join the voice conversation', onSelect: () => undefined }}
+        invite={{ onShareIncident: () => undefined }}
+      />,
+    );
+    expect(both.indexOf('Maya K')).toBeLessThan(both.indexOf('Join the voice conversation'));
+    expect(both.indexOf('Join the voice conversation')).toBeLessThan(both.indexOf('Share this incident'));
+  });
+
   it('the people popover says so when the room is empty', () => {
     expect(renderToStaticMarkup(<PeoplePopover people={[]} agents={[]} />)).toContain('Nobody has joined yet.');
   });
@@ -298,6 +352,17 @@ describe('<RoomBar> — the popovers', () => {
     expect(html).toContain('data-testid="roster-listening"');
     expect(html).toContain('wr-roster-listen--on');
     expect(html).toMatch(/type="checkbox" checked/);
+  });
+
+  it('the Beacon popover says when Beacon answers, in words an InfoTip could hold (it was the composer\'s footer)', () => {
+    const html = renderToStaticMarkup(<BeaconPopover state="idle" listening />);
+    expect(html).toContain('data-testid="room-bar-beacon-tip"');
+    expect(html).toContain(BEACON_ADDRESSING_TIP);
+    expect(BEACON_ADDRESSING_TIP).toBe('@Beacon answers when asked or when a question goes unanswered. Past incidents live in the Company second brain.');
+    expect(infoTipWordCount(BEACON_ADDRESSING_TIP)).toBeLessThanOrEqual(INFOTIP_MAX_WORDS);
+    expect(BEACON_ADDRESSING_TIP).not.toContain('answers every message');
+    // Read-only viewers read it too: it is information, not a control.
+    expect(renderToStaticMarkup(<BeaconPopover state="investigating" step="Querying 5xx" listening />)).toContain('room-bar-beacon-tip');
   });
 
   it('the Beacon popover reflects listening off, and a pending toggle disables it', () => {
@@ -354,24 +419,40 @@ describe('<RoomBar> — the popovers', () => {
 });
 
 describe('roomBarMenuItems (T042)', () => {
-  const base = { canFilter: true, filterOpen: false, onFilter: () => undefined, canVoice: true, voiceJoined: false, voiceMicMuted: false, onVoice: () => undefined };
-
-  it('offers the filter and the way into the voice conversation', () => {
-    expect(roomBarMenuItems(base).map((i) => [i.id, i.label])).toEqual([
-      ['filter', 'Filter by investigator'],
-      ['voice', 'Join the voice conversation'],
-    ]);
+  it('offers the investigator filter, always worded "Filter by investigator"', () => {
+    expect(roomBarMenuItems({ canFilter: true, onFilter: () => undefined }).map((i) => [i.id, i.label])).toEqual([['filter', 'Filter by investigator']]);
   });
 
-  it('names what the voice item does in each state, and the filter item when it is open', () => {
-    expect(roomBarMenuItems({ ...base, voiceJoined: true })[1].label).toBe('Mute my microphone');
-    expect(roomBarMenuItems({ ...base, voiceJoined: true, voiceMicMuted: true })[1].label).toBe('Unmute my microphone');
-    expect(roomBarMenuItems({ ...base, filterOpen: true })[0].label).toBe('Hide the investigator filter');
+  it('has no "Hide the filter" item: the menu\'s outside press collapses an open filter before it renders, so it could not be reached', () => {
+    const labels = roomBarMenuItems({ canFilter: true, onFilter: () => undefined }).map((i) => String(i.label));
+    expect(labels.join(' ')).not.toContain('Hide');
   });
 
-  it('drops what does not apply: nobody to filter to, no voice', () => {
-    expect(roomBarMenuItems({ ...base, canFilter: false, canVoice: false })).toEqual([]);
-    expect(roomBarMenuItems({ ...base, canVoice: false }).map((i) => i.id)).toEqual(['filter']);
+  it('runs the filter handler when chosen', () => {
+    const onFilter = jest.fn();
+    roomBarMenuItems({ canFilter: true, onFilter })[0].onSelect();
+    expect(onFilter).toHaveBeenCalledTimes(1);
+  });
+
+  it('is empty when nobody is there to filter to, so the bar draws no menu', () => {
+    expect(roomBarMenuItems({ canFilter: false, onFilter: () => undefined })).toEqual([]);
+  });
+});
+
+describe('voiceAction (the people popover\'s voice row)', () => {
+  const base = { canVoice: true, voiceJoined: false, voiceMicMuted: false, onVoice: () => undefined };
+
+  it('names what choosing it does in each state', () => {
+    expect(voiceAction(base)?.label).toBe('Join the voice conversation');
+    expect(voiceAction({ ...base, voiceJoined: true })?.label).toBe('Mute my microphone');
+    expect(voiceAction({ ...base, voiceJoined: true, voiceMicMuted: true })?.label).toBe('Unmute my microphone');
+  });
+
+  it('is absent where the room has no voice, and runs the handler when chosen', () => {
+    expect(voiceAction({ ...base, canVoice: false })).toBeNull();
+    const onVoice = jest.fn();
+    voiceAction({ ...base, onVoice })?.onSelect();
+    expect(onVoice).toHaveBeenCalledTimes(1);
   });
 });
 

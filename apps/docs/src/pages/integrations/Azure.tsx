@@ -118,7 +118,7 @@ export function AzureDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/azure/connect-panel.jpg"
-                  alt="The Microsoft Azure panel, still Not configured, with Directory (tenant) ID and Application (client) ID filled with all-zero example GUIDs, the Client secret masked, scope chips telemetry and cloud, and the Test connection and Save integration buttons."
+                  alt="The Microsoft Azure panel, Not connected, with Directory (tenant) ID and Application (client) ID filled with all-zero example GUIDs, the Client secret shown as dots with a note that it is stored in the vault and never shown again, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

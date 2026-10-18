@@ -149,6 +149,8 @@ async function stubApi(page: Page): Promise<Stubbed> {
     if (p.endsWith('/vetting/paths')) return json([]);
     if (p.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    // Business impact is off for this org: the route does not exist (the panel reads a 404 as "feature off").
+    if (p.endsWith('/business-impact')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
     return json({});
   });
@@ -296,7 +298,7 @@ test('Ask Beacon prefills the composer without sending; Copy link mints a widget
   await openRoom(page);
   await menuTrigger(page, 'w-5xx').click();
   await page.getByRole('menuitem', { name: 'Ask Beacon about this widget' }).click();
-  const input = page.getByPlaceholder(/Ask Beacon anything/);
+  const input = page.getByRole('textbox', { name: 'Message' });
   await expect(input).toBeVisible();
   await expect(input).toHaveValue('about widget "5xx rate · eu-west-1" [w-5xx]: ');
   await expect(input).toBeFocused();

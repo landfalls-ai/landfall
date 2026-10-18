@@ -58,7 +58,7 @@ export const PAGES: DocPage[] = [
     section: 'Get started',
     title: 'How a war room works: one room, many responders, one shared context · Landfall Docs',
     description:
-      'The fragmented incident (Slack, Teams, Zoom, DMs, private harness sessions), the war room and its timeline, who is in it (people, favorite harnesses, Beacon and the Company second brain), the admission gate, suggest-only remediation, and the Canvas, Context, Comms, Status and Postmortem tabs.',
+      'The fragmented incident (Slack, Teams, Zoom, DMs, private harness sessions), the war room and its timeline, who is in it (people, favorite harnesses, Beacon and the Company second brain), the admission gate, suggest-only remediation, and the Canvas, Context, Comms and Postmortem tabs.',
   },
   {
     path: '/getting-started',
@@ -548,7 +548,7 @@ export const PAGES: DocPage[] = [
     section: 'Architecture',
     title: 'Keeping stakeholders current without interrupting responders · Landfall Docs',
     description:
-      'The Comms tab (a templated draft a human approves, sent at most once), the Status tab, the Postmortem tab (a fold of the timeline with the root cause from admitted findings only) and the manager connector for read-only questions from Claude.',
+      'The Comms tab (a templated draft a human approves, sent at most once, with a Sent view), the Postmortem tab (a fold of the timeline with the root cause from admitted findings only) and the manager connector for read-only questions from Claude.',
   },
   {
     path: '/architecture/integrations',

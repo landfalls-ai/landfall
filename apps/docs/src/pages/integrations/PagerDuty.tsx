@@ -144,7 +144,7 @@ export function PagerDutyDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/pagerduty/connect-panel.jpg"
-                  alt="Landfall's PagerDuty panel, Not configured, with the REST API token and Webhook v3 signing secret masked, PABC123 in Default escalation policy IDs, the other fields empty, the scope chips paging and oncall-read, and Test connection and Save integration buttons."
+                  alt="Landfall's PagerDuty panel, Not connected, with the REST API token and Webhook v3 signing secret shown as dots, PABC123 in Default escalation policy IDs, the other fields empty, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

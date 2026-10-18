@@ -38,6 +38,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { hasFeature, resolveEntitlements } from '@landfall/entitlements';
+import { LANDFALL_CONTACT_EMAIL } from '@landfall/contracts';
 
 /** The entitlement keys this feature introduces. There are exactly two. */
 export type EntitlementKey = 'sso' | 'scim';
@@ -58,12 +59,13 @@ export const RequiresEntitlement = (key: EntitlementKey) =>
  *
  * 2026-10-06 (operator decision, plan language D4): no paid plan can be bought,
  * so the copy names no plan, price or upgrade. It says the feature is not on
- * yet and who turns it on. The machine-readable `error: 'plan_upgrade_required'`
+ * yet and who turns it on, at the one contact address (`LANDFALL_CONTACT_EMAIL`
+ * in @landfall/contracts). The machine-readable `error: 'plan_upgrade_required'`
  * below is unchanged on purpose: clients branch on it, and it is never shown.
  */
 export const ENTITLEMENT_MESSAGES: Record<EntitlementKey, string> = {
-  sso: 'Single sign-on with your own identity provider is not turned on for your organization yet. Your existing sign-in keeps working. Write to jhonny@landfalls.ai to turn it on.',
-  scim: 'SCIM user provisioning is not turned on for your organization yet. Any existing provisioning keeps working. Write to jhonny@landfalls.ai to turn it on.',
+  sso: `Single sign-on with your own identity provider is not turned on for your organization yet. Your existing sign-in keeps working. Write to ${LANDFALL_CONTACT_EMAIL} to turn it on.`,
+  scim: `SCIM user provisioning is not turned on for your organization yet. Any existing provisioning keeps working. Write to ${LANDFALL_CONTACT_EMAIL} to turn it on.`,
 };
 
 @Injectable()

@@ -1,6 +1,14 @@
 // RoomPaneSwitch: the segmented control of one-pane mode (specs/20261018-ui-overhaul, T034).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { RoomPaneSwitch } from './RoomPaneSwitch';
+import { useWarroomStore } from './state/warroomStore';
+
+// A static render reads zustand's INITIAL state, so a menu the test puts in the store would never be seen. Read the live one.
+jest.mock('./state/warroomStore', () => {
+  const actual = jest.requireActual('./state/warroomStore');
+  const live = (selector: (s: unknown) => unknown = (s) => s): unknown => selector(actual.useWarroomStore.getState());
+  return { ...actual, useWarroomStore: Object.assign(live, actual.useWarroomStore) };
+});
 
 const base = { slug: 'acme', incident: 'inc-1' };
 
@@ -62,6 +70,74 @@ describe('<RoomPaneSwitch>', () => {
     expect(some).toContain('data-testid="pane-waiting"');
     expect(some).toContain('aria-label="3 waiting for a vote"');
     expect(renderToStaticMarkup(<RoomPaneSwitch {...base} view="canvas" mode="one-pane" pane="chat" waiting={500} />)).toContain('99+');
+  });
+});
+
+describe('<RoomPaneSwitch> holds the canvas menu when the canvas has no row for it', () => {
+  const canvasMenu = {
+    hiddenCount: 2,
+    items: [
+      { id: 'density', label: 'Fit more cards on the wall', onSelect: () => undefined },
+      { id: 'share', label: 'Share arrangement', onSelect: () => undefined },
+      { id: 'show-w1', label: 'Show Latency', separatorBefore: true, onSelect: () => undefined },
+    ],
+  };
+
+  it('lists the canvas options under the views in More, with the hidden count in the heading', () => {
+    const html = renderToStaticMarkup(<RoomPaneSwitch {...base} view="canvas" mode="one-pane" pane="canvas" moreDefaultOpen canvasMenu={canvasMenu} />);
+    expect(html).toContain('aria-label="More views and canvas options"');
+    expect(html).toContain('data-testid="pane-canvas-menu"');
+    expect(html).toContain('Canvas · 2 hidden');
+    for (const label of ['Fit more cards on the wall', 'Share arrangement', 'Show Latency']) expect(html).toContain(label);
+    // The views are still there, first.
+    expect(html.indexOf('Postmortem')).toBeLessThan(html.indexOf('Fit more cards on the wall'));
+    expect(html).toContain('comms=1');
+  });
+
+  it('says only "Canvas" in the heading when nothing is hidden, and renders disabled items disabled', () => {
+    const html = renderToStaticMarkup(
+      <RoomPaneSwitch
+        {...base}
+        view="canvas"
+        mode="one-pane"
+        pane="canvas"
+        moreDefaultOpen
+        canvasMenu={{ hiddenCount: 0, items: [{ id: 'share', label: 'Sharing…', disabled: true, onSelect: () => undefined }] }}
+      />,
+    );
+    expect(html).toContain('>Canvas</li>');
+    expect(html).not.toContain('hidden</li>');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Sharing…<\/button>/);
+  });
+
+  it('holds nothing of the canvas on the other panes and routes, or when the menu is empty or absent', () => {
+    for (const props of [
+      { view: 'canvas' as const, pane: 'chat' as const },
+      { view: 'context' as const, pane: 'context' as const },
+      { view: 'postmortem' as const, pane: 'context' as const },
+    ]) {
+      const html = renderToStaticMarkup(<RoomPaneSwitch {...base} {...props} mode="one-pane" moreDefaultOpen canvasMenu={canvasMenu} />);
+      expect(html).not.toContain('pane-canvas-menu');
+      expect(html).toContain('aria-label="More views"');
+    }
+    const none = renderToStaticMarkup(<RoomPaneSwitch {...base} view="canvas" mode="one-pane" pane="canvas" moreDefaultOpen canvasMenu={null} />);
+    expect(none).not.toContain('pane-canvas-menu');
+    const empty = renderToStaticMarkup(<RoomPaneSwitch {...base} view="canvas" mode="one-pane" pane="canvas" moreDefaultOpen canvasMenu={{ hiddenCount: 0, items: [] }} />);
+    expect(empty).not.toContain('pane-canvas-menu');
+  });
+
+  it('reads the menu from the store when none is passed, and adds no control to the bar itself', () => {
+    useWarroomStore.getState().setCanvasMenu(canvasMenu);
+    try {
+      const open = renderToStaticMarkup(<RoomPaneSwitch {...base} view="canvas" mode="one-pane" pane="canvas" moreDefaultOpen />);
+      expect(open).toContain('Share arrangement');
+      // Closed, More is still one segment: the menu costs the bar no control.
+      const closed = renderToStaticMarkup(<RoomPaneSwitch {...base} view="canvas" mode="one-pane" pane="canvas" />);
+      expect(closed).not.toContain('Share arrangement');
+      expect((closed.match(/data-segment=/g) ?? []).length).toBe(4);
+    } finally {
+      useWarroomStore.getState().setCanvasMenu(null);
+    }
   });
 });
 

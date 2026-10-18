@@ -13,7 +13,7 @@ export function GenericOidcDoc(): React.ReactElement {
           follow open standards (OpenID Connect discovery for sign-in, SCIM 2.0 under RFC 7643 and
           7644 for provisioning), so any standards-compliant provider works the way these guides
           describe, using the values below. Both connections are set up under{' '}
-          <span className="mono">Settings → Security &amp; SSO</span>, and either one works alone.
+          <span className="mono">Settings → Sign-in and SSO</span>, and either one works alone.
         </p>
 
         <div className="flow">
@@ -24,7 +24,7 @@ export function GenericOidcDoc(): React.ReactElement {
           <div className="flow-arrow">↔</div>
           <div className="flow-node">
             <div className="fl">Landfall</div>
-            <div className="fn">Settings → Security &amp; SSO</div>
+            <div className="fn">Settings → Sign-in and SSO</div>
           </div>
         </div>
 
@@ -49,7 +49,7 @@ export function GenericOidcDoc(): React.ReactElement {
           <p style={{ margin: 0 }}>
             Landfall shows the Single sign-on and Email domains panels only on a deployment with
             customer federation turned on (<span className="mono">TENANT_IDP_ENABLED=true</span>).
-            Without it, Security &amp; SSO says customer federation is not enabled. SCIM
+            Without it, Sign-in and SSO says customer federation is not enabled. SCIM
             provisioning works either way.
           </p>
         </div>
@@ -59,7 +59,7 @@ export function GenericOidcDoc(): React.ReactElement {
           <li>
             <h3>In Landfall, copy the redirect URI</h3>
             <p>
-              Open Settings in Landfall's left menu, then Security &amp; SSO. Under Single sign-on,
+              Open Settings in Landfall's left menu, then Sign-in and SSO. Under Single sign-on,
               the Connect a provider form shows the redirect URI to register. It has this form:
             </p>
             <CodeBlock title="Redirect URI">
@@ -124,11 +124,11 @@ export function GenericOidcDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">app.landfalls.ai · Settings · Security &amp; SSO</div>
+                  <div className="url">app.landfalls.ai · Settings · Sign-in and SSO</div>
                 </div>
                 <img
                   src="/images/identity/sso-generic-oidc.jpg"
-                  alt="Landfall's single sign-on form filled in for a generic OIDC provider, with Provider name Acme SSO, Issuer URL https://auth.acme.example.com, Client ID landfall-example-client, a masked Client secret, the note that the secret is never shown again, and the Validate and save button."
+                  alt="Landfall's Single sign-on card on its Connect step, filled in for Acme SSO: the Redirect URI to register, then Provider name Acme SSO, Issuer URL https://auth.acme.example.com, Client ID landfall-example-client, a masked Client secret, the note that the secret is stored in the secret manager and never shown again, and the Validate and save button."
                   loading="lazy"
                 />
               </div>
@@ -151,7 +151,7 @@ export function GenericOidcDoc(): React.ReactElement {
             <p>
               Then click <strong>Run a test sign-in</strong> and sign in as yourself. Landfall
               answers with <span className="mono">Test sign-in succeeded. You can now activate this
-              provider.</span> Go back to Settings → Security &amp; SSO, check that{' '}
+              provider.</span> Go back to Settings → Sign-in and SSO, check that{' '}
               <strong>Test sign-in</strong> says Completed by your name, then click{' '}
               <strong>Activate for everyone</strong>. Nobody else can sign in through this provider
               until you do, and the admin who activates must be the one who ran the test sign-in.
@@ -164,7 +164,7 @@ export function GenericOidcDoc(): React.ReactElement {
           <li>
             <h3>Enable SCIM in Landfall</h3>
             <p>
-              Under Settings → Security &amp; SSO, find <strong>SCIM provisioning</strong> and click{' '}
+              Under Settings → Sign-in and SSO, find <strong>SCIM provisioning</strong> and click{' '}
               <strong>Enable SCIM</strong>. A window titled{' '}
               <span className="mono">Your SCIM bearer token</span> shows the token, and the panel
               shows the <span className="mono">SCIM base URL</span>. Copy the base URL and the

@@ -1,6 +1,20 @@
 /* Your settings (specs/20261018-ui-overhaul, T069 and T070). Tokens only.
  * Its own file so the organization settings stylesheet is not touched. */
 
+/* The page's identity line (name, organization, role) sits under the bar so the title keeps its width,
+ * and wraps rather than clips: an address or a long organization name is still whole at 390px. */
+.ys-meta {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+/* The tab strip's gap to the tab's card. */
+.ys-tabs {
+  margin-bottom: var(--sp-4);
+}
+
 /* A card's heading row: the card is the tab's whole content, so its title sits
  * flush under the tab strip. */
 .ys-card > .sh-root:first-child {
@@ -111,6 +125,7 @@
 .ys-name-sub {
   font-size: var(--fs-12);
   color: var(--t3);
+  overflow-wrap: anywhere;
 }
 /* A key's name with its Revoked badge beside it, not stretched under it. */
 .ys-keyname {
@@ -123,17 +138,6 @@
 }
 .ys-last4 {
   font-family: var(--mono);
-  font-size: var(--fs-12);
-  color: var(--t2);
-}
-.ys-confirm {
-  display: inline-flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-.ys-confirm-text {
   font-size: var(--fs-12);
   color: var(--t2);
 }
@@ -158,9 +162,6 @@
   margin: var(--sp-3) 0;
   font-size: var(--fs-13);
   color: var(--t2);
-}
-.ys-group-row th {
-  font-family: var(--font-display);
 }
 
 /* A label with its InfoTip beside it, above a value that has no Field around it. */
@@ -190,9 +191,6 @@
 .ys-name--child {
   padding-inline-start: var(--sp-4);
   font-weight: 400;
-}
-.ys-name-sub {
-  overflow-wrap: anywhere;
 }
 
 /* An editable field looks editable: a white well with a solid border (the system's

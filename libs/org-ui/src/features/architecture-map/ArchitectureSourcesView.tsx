@@ -6,8 +6,9 @@
 // opening a row shows what was extracted or why reading failed.
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Button, DataTable, Drawer, EmptyState, Modal, Notice, type DataTableColumn, type MenuItemSpec, type Tone } from '@landfall/warroom-ui';
-import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
+import { Badge, Button, DataTable, Drawer, EmptyState, Notice, type DataTableColumn, type MenuItemSpec, type Tone } from '@landfall/warroom-ui';
+import { ApiErrorNotice, SkeletonLines, humanizeApiError } from '../org/apiErrors';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { exactTime, relativeTime } from '../shared/relativeTime';
 import { ExactTimeSr } from '../shared/ExactTimeSr';
 import { downloadArchitectureSource, getArchitectureSource, type ArchitectureDomain, type ArchitectureSourceStatus, type ArchitectureSourceView } from '../../api';
@@ -97,6 +98,33 @@ function SourceDetail({ slug, source }: { slug: string; source: ArchitectureSour
   );
 }
 
+/** The question asked before a document is removed from a row's menu. A failure stays in the dialog. */
+export function DeleteSourceDialog({
+  source,
+  busy,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  source: ArchitectureSourceView;
+  busy: boolean;
+  error: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}): React.ReactElement {
+  return (
+    <ConfirmDialog
+      title="Delete this document?"
+      message={`${sourceTitle(source)} will be removed. What the map learned only from it goes with it.`}
+      confirmLabel="Delete document"
+      busy={busy}
+      error={error}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
+  );
+}
+
 export interface ArchitectureSourcesViewProps {
   slug: string;
   isAdmin: boolean;
@@ -111,6 +139,7 @@ export interface ArchitectureSourcesViewProps {
 export function ArchitectureSourcesView({ slug, isAdmin, sources, isLoading, error, removing, onRemove, onUpload }: ArchitectureSourcesViewProps): React.ReactElement {
   const [openId, setOpenId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ArchitectureSourceView | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const open = sources.find((s) => s.id === openId) ?? null;
 
@@ -188,26 +217,24 @@ export function ArchitectureSourcesView({ slug, isAdmin, sources, isLoading, err
         {open && <SourceDetail slug={slug} source={open} />}
       </Drawer>
       {deleting && (
-        <Modal title="Delete this document?" onClose={() => setDeleting(null)} width={420}>
-          <p className="am-modal-line">
-            <b>{sourceTitle(deleting)}</b> will be removed. What the map learned only from it goes with it.
-          </p>
-          <div className="am-form-actions am-form-actions--end">
-            <Button variant="ghost" disabled={removing} onClick={() => setDeleting(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              busy={removing}
-              onClick={async () => {
-                await onRemove(deleting.id);
-                setDeleting(null);
-              }}
-            >
-              Confirm delete
-            </Button>
-          </div>
-        </Modal>
+        <DeleteSourceDialog
+          source={deleting}
+          busy={removing}
+          error={deleteError}
+          onCancel={() => {
+            setDeleting(null);
+            setDeleteError(null);
+          }}
+          onConfirm={async () => {
+            setDeleteError(null);
+            try {
+              await onRemove(deleting.id);
+              setDeleting(null);
+            } catch (e) {
+              setDeleteError(humanizeApiError(e, 'Could not delete this document.'));
+            }
+          }}
+        />
       )}
     </div>
   );

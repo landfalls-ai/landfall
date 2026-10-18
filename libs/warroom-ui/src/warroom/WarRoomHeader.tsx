@@ -15,7 +15,7 @@
 // specs/20261018-ui-overhaul (T037, research R4, US3): the header is ONE row from
 // 828 px of header width up (the room beside an expanded rail at 1024 px):
 //
-//   [back] id · title  [state pill]  timer     [votes] [Resolve|Reopen] [Start investigation] [⋯]
+//   [back] id · title  [state pill]  timer  [classification]     [votes] [Resolve|Reopen] [Start investigation] [⋯]
 //
 // Severity, stage or status, classification and the LIVE marker are the one state
 // pill (`StatePill`). Start investigation is the only filled button, and its optional
@@ -24,8 +24,9 @@
 // people-popover in the chat bar carries the same share actions. The width the row is
 // measured against is the room's (`roomWidth` in the warroom store), so the same header
 // fits the web app and the Edge panel beside either rail. Narrower rows give up, in
-// order: the back link's word and the category chip, the votes chip's words, the timer
-// (into the pill's popover), and under 720 px everything but back, title, pill, one action and ⋯.
+// order: the back link's word and the classification chip's words (it keeps one short word to 828 px,
+// then moves into the pill's popover), the votes chip's words, the timer (into the pill's popover),
+// and under 720 px everything but back, title, pill, one action and ⋯.
 // The one action on a phone is Start (an idle room) or Resolve (an open one), so each is a
 // visible control there (FR-015); with Start in the row, Resolve is the first line of the pill's
 // popover instead, never both. The title is what gives way.
@@ -300,7 +301,8 @@ export interface WarRoomHeaderProps {
    * 639-incident-classification (FR-009): the incident's classification —
    * `security`/`infra`/`app` today, or `null`/undefined = unclassified.
    * Shown as a chip beside the pill only when there is one (a suggestion or a
-   * confirmed value) and the header is wide; "Unclassified" is no longer a chip.
+   * confirmed value) and the header is wide (its words) or full (one short word);
+   * "Unclassified" is no longer a chip.
    */
   category?: string | null;
   /** `false`/undefined = `category` is only an unreviewed auto-suggestion;
@@ -589,7 +591,12 @@ export function WarRoomHeader({
         compact={phone}
       />
       {!timerInPopover && timer}
-      {density === 'wide' && category !== null && <CategoryBadge category={category} confirmed={categoryConfirmed} small />}
+      {/* The classification stays in view wherever severity and status are (spec 639 FR-009): the words
+          from `wide`, one short word at `full` (828 to 999 px, the room beside an expanded rail), and in
+          the pill's popover under that. */}
+      {category !== null && (density === 'wide' || density === 'full') && (
+        <CategoryBadge category={category} confirmed={categoryConfirmed} small compact={density === 'full'} />
+      )}
       <div className="wr-header-right">
         {!phone && <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} items={attentionItems} short={density !== 'wide'} />}
         {!resolveInPopover && resolveSlot}

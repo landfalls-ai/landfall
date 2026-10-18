@@ -135,6 +135,18 @@ describe('FollowUpsView: the list', () => {
     expect(out).toContain('Add a follow-up');
   });
 
+  it('adds with a design-system button: small, primary, a submit, off while the text is empty and busy while it saves', () => {
+    const idle = html(props({ data: list({ followUps: [] }) }));
+    const add = /<button[^>]*>Add<\/button>/.exec(idle)?.[0] ?? '';
+    expect(add).toContain('type="submit"');
+    expect(add).toContain('class="ds-btn ds-btn--primary ds-btn--sm"');
+    expect(add).toContain('disabled=""');
+    expect(add).not.toContain('aria-busy');
+    const saving = /<button[^>]*>Add<\/button>/.exec(html(props({ data: list({ followUps: [] }), busy: true })))?.[0] ?? '';
+    expect(saving).toContain('aria-busy="true"');
+    expect(saving).toContain('disabled=""');
+  });
+
   it('is text only: markup in a description is escaped', () => {
     const out = html(props({ data: list({ followUps: [{ ...FU, description: '<img src=x onerror=alert(1)>' }] }) }));
     expect(out).not.toContain('<img');

@@ -55,8 +55,8 @@ describe('formatHintOf', () => {
     ['url', 'Your Jira Cloud address, such as https://acme.atlassian.net, with no path', 'Your Jira Cloud address, such as https://acme.atlassian.net, with no path'],
     [
       'url',
-      'Your Cortex XDR API origin, e.g. https://api-<tenant>.xdr.us.paloaltonetworks.com — the FULL URL including scheme, no path.',
-      'Your Cortex XDR API origin, e.g. https://api-<tenant>.xdr.us.paloaltonetworks.com — the FULL URL including scheme, no path.',
+      'Your Cortex XDR API origin, e.g. https://api-<tenant>.xdr.us.paloaltonetworks.com: the full URL with its scheme, no path.',
+      'Your Cortex XDR API origin, e.g. https://api-<tenant>.xdr.us.paloaltonetworks.com: the full URL with its scheme, no path.',
     ],
     ['text', 'The numeric API Key ID shown next to the key when it was generated.', 'The numeric API Key ID shown next to the key when it was generated.'],
     [

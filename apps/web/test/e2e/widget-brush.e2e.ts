@@ -117,6 +117,8 @@ async function stubApi(page: Page): Promise<Stubbed> {
     if (p.endsWith('/vetting/paths')) return json([]);
     if (p.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    // Business impact is off for this org: the route does not exist (the panel reads a 404 as "feature off").
+    if (p.endsWith('/business-impact')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
     return json({});
   });
@@ -225,7 +227,12 @@ test('a tiny drag is not a zoom; Escape and the menu also zoom out; the canvas w
   await brush(page, 'w-5xx');
   await expect(card(page, 'w-5xx').locator('.wg-range')).toBeVisible();
   // Change the canvas window: the zoomed card keeps its own range.
-  await page.getByRole('combobox').first().selectOption('1h');
+  // The window select lives in the time chip's popover (specs/20261018-ui-overhaul, T039).
+  await page.getByTestId('canvas-window-chip').click();
+  await page.getByRole('combobox', { name: 'Window' }).selectOption('1h');
+  await page.keyboard.press('Escape');
+  // Closing the popover hands focus back to its chip: wait for that, or it lands after the plot is focused below.
+  await expect(page.getByTestId('canvas-window-chip')).toBeFocused();
   await expect(card(page, 'w-5xx').locator('.wg-range')).toBeVisible();
   const last = stubbed.dataRequests[stubbed.dataRequests.length - 1];
   expect(last.windows?.['w-5xx']).toBeTruthy();

@@ -50,18 +50,29 @@ export function Popover({
   contentProps,
   children,
 }: PopoverProps): React.ReactElement {
+  // The content element, so Esc yields only to a hand-rolled layer INSIDE it (layers.ts).
+  const layerRef = React.useRef<HTMLDivElement | null>(null);
+  const setContent = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      layerRef.current = node;
+      if (typeof contentRef === 'function') contentRef(node);
+      else if (contentRef)
+        (contentRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+    },
+    [contentRef],
+  );
   return (
     <RadixPopover.Root open={open} onOpenChange={onOpenChange} defaultOpen={defaultOpen}>
       <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
       <RadixPopover.Content
-        ref={contentRef}
+        ref={setContent}
         sideOffset={6}
         collisionPadding={8}
         {...contentProps}
         // A hand-rolled layer inside the popover gets Esc first, and one around it never sees the Esc that closed the popover (layers.ts).
         // The caller's handler runs only when the popover itself closes.
         onEscapeKeyDown={(e) => {
-          if (escapeThisLayer(e)) contentProps?.onEscapeKeyDown?.(e);
+          if (escapeThisLayer(e, layerRef.current)) contentProps?.onEscapeKeyDown?.(e);
         }}
         className={className ? `ds-popover ${className}` : 'ds-popover'}
         aria-label={label}

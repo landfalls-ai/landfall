@@ -60,7 +60,7 @@ export class CortexXdrIntegrationAdapter implements IntegrationAdapter {
         label: 'Tenant API base URL',
         type: 'url' as const,
         required: true,
-        help: 'Your Cortex XDR API origin, e.g. https://api-<tenant>.xdr.us.paloaltonetworks.com — the FULL URL including scheme, no path.',
+        help: 'Your Cortex XDR API origin, e.g. https://api-<tenant>.xdr.us.paloaltonetworks.com: the full URL with its scheme, no path.',
       },
       {
         key: 'keyType',
@@ -75,7 +75,7 @@ export class CortexXdrIntegrationAdapter implements IntegrationAdapter {
         label: 'Webhook signing secret',
         type: 'secret' as const,
         required: false,
-        help: "The signing secret configured in Cortex XDR's own webhook notification settings — used to verify inbound X-XDR-HMAC-SHA256 signatures. Leave blank until the webhook trigger is set up.",
+        help: "The signing secret configured in Cortex XDR's own webhook notification settings, used to verify inbound X-XDR-HMAC-SHA256 signatures. Leave blank until the webhook trigger is set up.",
       },
     ],
   };

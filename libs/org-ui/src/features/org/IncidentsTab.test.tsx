@@ -232,6 +232,30 @@ describe('<IncidentsTab> filters', () => {
     expect(render([], { filter: 'open' })).toContain('data-testid="incidents-empty"');
   });
 
+  it('each view tab names the results panel it controls, and the panel is labelled by the selected tab', () => {
+    for (const filter of ['open', 'closed', 'all'] as const) {
+      const html = render([incident({ id: 'a' })], { filter });
+      // The tabs point at one panel id per view; the one panel on the page carries the selected view's id.
+      expect(html).toContain('id="inc-tab-open"');
+      expect(html).toContain('aria-controls="inc-panel-closed"');
+      expect(html).toContain(`role="tabpanel" id="inc-panel-${filter}" aria-labelledby="inc-tab-${filter}"`);
+      expect((html.match(/role="tabpanel"/g) ?? []).length).toBe(1);
+      // The table is inside the panel.
+      expect(html.indexOf('role="tabpanel"')).toBeLessThan(html.indexOf('class="ds-table"'));
+    }
+  });
+
+  it('keeps the panel while the list loads, so the selected tab always points at something', () => {
+    orgHost().writeQuery({ filter: undefined, q: undefined });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <IncidentsTab slug={SLUG} isAdmin={false} />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('role="tabpanel" id="inc-panel-open" aria-labelledby="inc-tab-open"');
+  });
+
   it('offers "Load more" when the server has another page, and not otherwise', () => {
     expect(render([incident({ id: 'a' })], { nextCursor: '41' })).toContain('Load more');
     expect(render([incident({ id: 'a' })], { nextCursor: null })).not.toContain('Load more');

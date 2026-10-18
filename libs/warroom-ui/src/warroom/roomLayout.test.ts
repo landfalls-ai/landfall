@@ -1,10 +1,13 @@
 // roomLayout: the pure layout decisions (specs/20261018-ui-overhaul, T034 and T037).
 import {
   HEADER_ONE_ROW_MIN_WIDTH,
+  MORE_VIEWS,
   TWO_PANE_MIN_ROOM_WIDTH,
   defaultRoomPane,
   headerDensity,
   paneForView,
+  paneOnLoad,
+  paneOnRoute,
   roomLayoutMode,
   switchSegment,
 } from './roomLayout';
@@ -51,17 +54,98 @@ describe('headerDensity (R4, senior review 17)', () => {
 });
 
 describe('paneForView', () => {
-  it('opening the canvas shows the canvas, and a person on the chat pane stays on it', () => {
-    expect(paneForView('canvas', 'context')).toBe('canvas');
-    expect(paneForView('canvas', 'canvas')).toBe('canvas');
-    expect(paneForView('canvas', 'chat')).toBe('chat');
-  });
-
-  it('context and the document tabs are the context pane', () => {
+  it('any route that is not the canvas is the context pane, wherever the person was', () => {
     for (const view of ['context', 'postmortem', 'comms', 'status'] as const) {
+      expect(paneForView(view, null)).toBe('context');
       expect(paneForView(view, 'canvas')).toBe('context');
       expect(paneForView(view, 'context')).toBe('context');
     }
+  });
+
+  it('coming back to the canvas from another route shows the canvas', () => {
+    for (const previous of ['context', 'postmortem', 'comms', 'status'] as const) {
+      expect(paneForView('canvas', previous)).toBe('canvas');
+    }
+  });
+
+  it('does not decide the canvas route on first sight or when it did not change', () => {
+    expect(paneForView('canvas', null)).toBeNull();
+    expect(paneForView('canvas', 'canvas')).toBeNull();
+  });
+});
+
+describe('paneOnRoute', () => {
+  const base = { view: 'canvas' as const, previous: null, decided: false, loaded: false, widgetCount: 0, chosenByPerson: false };
+
+  it('opens a room on the chat until its events arrive', () => {
+    expect(paneOnRoute(base)).toEqual({ pane: 'chat', decided: false });
+  });
+
+  it('opens an already loaded room on the canvas when Beacon has built widgets, else on the chat, and decides', () => {
+    expect(paneOnRoute({ ...base, loaded: true, widgetCount: 2 })).toEqual({ pane: 'canvas', decided: true });
+    expect(paneOnRoute({ ...base, loaded: true, widgetCount: 0 })).toEqual({ pane: 'chat', decided: true });
+  });
+
+  it('lets a route decide the pane and counts that as the room being decided', () => {
+    expect(paneOnRoute({ ...base, view: 'comms', previous: 'canvas' })).toEqual({ pane: 'context', decided: true });
+    expect(paneOnRoute({ ...base, view: 'canvas', previous: 'context' })).toEqual({ pane: 'canvas', decided: true });
+  });
+
+  it('never replaces a pane the person chose, even on first sight', () => {
+    expect(paneOnRoute({ ...base, loaded: true, widgetCount: 3, chosenByPerson: true })).toEqual({ pane: null, decided: true });
+    expect(paneOnRoute({ ...base, chosenByPerson: true })).toEqual({ pane: null, decided: true });
+  });
+
+  it('changes nothing when the canvas route is seen again after the room was decided', () => {
+    expect(paneOnRoute({ ...base, previous: 'canvas', decided: true, loaded: true, widgetCount: 2 })).toEqual({ pane: null, decided: true });
+    expect(paneOnRoute({ ...base, previous: 'canvas', decided: false })).toEqual({ pane: null, decided: false });
+  });
+});
+
+describe('paneOnLoad (a tap before the events arrive is the person\'s)', () => {
+  const base = { view: 'canvas' as const, decided: false, loaded: true, widgetCount: 0, chosenByPerson: false };
+
+  it('decides the opening pane once the events have arrived', () => {
+    expect(paneOnLoad({ ...base, widgetCount: 4 })).toEqual({ pane: 'canvas', decided: true });
+    expect(paneOnLoad(base)).toEqual({ pane: 'chat', decided: true });
+  });
+
+  it('waits for the events, and does nothing once decided or off the canvas route', () => {
+    expect(paneOnLoad({ ...base, loaded: false })).toEqual({ pane: null, decided: false });
+    expect(paneOnLoad({ ...base, decided: true, widgetCount: 4 })).toEqual({ pane: null, decided: true });
+    expect(paneOnLoad({ ...base, view: 'context', widgetCount: 4 })).toEqual({ pane: null, decided: false });
+  });
+
+  it('leaves the pane alone when the person already chose one, but the room counts as decided', () => {
+    expect(paneOnLoad({ ...base, widgetCount: 4, chosenByPerson: true })).toEqual({ pane: null, decided: true });
+    expect(paneOnLoad({ ...base, widgetCount: 0, chosenByPerson: true })).toEqual({ pane: null, decided: true });
+  });
+
+  it('a slow room: a tap on Chat while the events load survives them (route half, tap, load half)', () => {
+    // First sight, events not yet here.
+    let state = { decided: false, chosenByPerson: false };
+    const first = paneOnRoute({ view: 'canvas', previous: null, decided: state.decided, loaded: false, widgetCount: 0, chosenByPerson: state.chosenByPerson });
+    state = { ...state, decided: first.decided };
+    expect(first.pane).toBe('chat');
+    // The person taps Canvas, then the events arrive with widgets.
+    state = { ...state, chosenByPerson: true };
+    const loaded = paneOnLoad({ view: 'canvas', decided: state.decided, loaded: true, widgetCount: 0, chosenByPerson: state.chosenByPerson });
+    expect(loaded.pane).toBeNull();
+  });
+});
+
+describe('MORE_VIEWS', () => {
+  it('lists Postmortem then Comms, the views behind More, with the words the switch shows', () => {
+    expect(MORE_VIEWS.map((v) => [v.view, v.label])).toEqual([
+      ['postmortem', 'Postmortem'],
+      ['comms', 'Comms'],
+    ]);
+  });
+
+  it('is exactly the routes the switch marks More on (the rest of the routes have a segment of their own)', () => {
+    for (const { view } of MORE_VIEWS) expect(switchSegment('context', view)).toBe('more');
+    expect(switchSegment('context', 'status')).toBe('more');
+    expect(switchSegment('context', 'context')).not.toBe('more');
   });
 });
 

@@ -15,6 +15,8 @@ import {
   FONT_BODY,
   FONT_DISPLAY,
   FONT_MONO,
+  BAND_FILL,
+  BAND_RULE,
   INK,
   INK_MUTED,
   PAPER,
@@ -186,13 +188,13 @@ export function linkFallback(href: string, label = 'Button not working? Paste th
 
 /**
  * The agent-transcript block from the "Meet Beacon" section
- * (`.lf-transcript`) — a sea-dark, mono-typed quote. Used to show, rather than
+ * (`.lf-transcript`): a dark, mono-typed quote. Used to show, rather than
  * describe, what the room sounds like.
  */
 export function transcript(speaker: string, line: string): string {
   return table(
     `width="100%" style="border-collapse:collapse;width:100%"`,
-    `<tr><td style="border:2px solid rgba(238,244,255,0.35);background-color:rgba(4,18,46,0.28);padding:14px 16px">` +
+    `<tr><td style="border:2px solid ${BAND_RULE};background-color:${BAND_FILL};padding:14px 16px">` +
       `<p style="margin:0 0 6px;font-family:${FONT_MONO};font-size:11px;letter-spacing:0.04em;text-transform:uppercase;color:${PAPER_MUTED};opacity:0.72">${escapeHtml(speaker)}</p>` +
       `<p style="margin:0;font-family:${FONT_MONO};font-size:13px;line-height:1.55;color:${PAPER}">${escapeHtml(line)}</p>` +
       `</td></tr>`,

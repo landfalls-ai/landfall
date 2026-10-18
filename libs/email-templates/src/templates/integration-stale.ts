@@ -11,10 +11,10 @@
  * status; "Landfall can no longer read your CloudWatch metrics during an
  * incident" is a reason to act now.
  *
- * It is the storm sprite on the WATCH amber rather than the STORM red on
- * purpose. Nothing is broken and nothing is on fire — a capability has been
- * lost, and the reader should feel prompted rather than alarmed. Reserve red
- * for a live incident, or it stops meaning one.
+ * The button is the WARN amber rather than the STORM red on purpose. Nothing
+ * is broken and nothing is on fire: a capability has been lost, and the reader
+ * should feel prompted rather than alarmed. Reserve red for a live incident,
+ * or it stops meaning one.
  */
 
 import {
@@ -30,7 +30,7 @@ import {
 import { renderEmail } from '../layout';
 import { renderText, type RenderedEmail } from '../rendered-email';
 import { ICON_STORM } from '../sprites';
-import { INK, INK_MUTED, WATCH } from '../tokens';
+import { INK_MUTED, PAPER, WARN } from '../tokens';
 
 export interface IntegrationStaleInput {
   /** Link to this organization's integrations settings. */
@@ -67,7 +67,7 @@ export function integrationStaleEmail(input: IntegrationStaleInput): RenderedEma
         'not flagged, not estimated, just absent.',
     ) +
     (detail.length > 0 ? dataLine(`Provider said: ${detail}`) + spacer(12) : spacer(6)) +
-    button(`Reconnect ${providerName}`, input.integrationsUrl, { background: WATCH, color: INK }) +
+    button(`Reconnect ${providerName}`, input.integrationsUrl, { background: WARN, color: PAPER }) +
     linkFallback(input.integrationsUrl) +
     spacer(18) +
     paragraph(

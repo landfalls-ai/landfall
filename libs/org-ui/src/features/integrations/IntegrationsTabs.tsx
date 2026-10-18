@@ -9,6 +9,10 @@
 //   - `vendor-status`: the catalog with the Vendor Status Watch provider open.
 // The org dashboard mounts this where it always did, and the old
 // `?tab=integrations&section=marketplace` links keep resolving.
+//
+// The provider that is open is kept in the address as `provider=<id>` (and dropped when it is
+// closed), so a reload, a shared link and the back button land on the same detail, as the old
+// Marketplace and Vendor Status tabs did. `provider` wins over `section` when both are present.
 import React, { useState } from 'react';
 import { orgHost, setSection } from '../../host';
 import { IntegrationsPanel } from './IntegrationsPanel';
@@ -32,17 +36,28 @@ export function providerForSection(section: IntegrationsSection): string | null 
   return section === 'vendor-status' ? VENDOR_STATUS_PROVIDER_ID : null;
 }
 
+/** The provider the address names with `provider=<id>`, or null. */
+export function readIntegrationsProvider(search: string): string | null {
+  return new URLSearchParams(search).get('provider') || null;
+}
+
+/** The provider to open on load: one named outright, else the one a section stands for. */
+export function initialProviderFor(search: string): string | null {
+  return readIntegrationsProvider(search) ?? providerForSection(readIntegrationsSection(search));
+}
+
 export function IntegrationsTabs({ slug }: { slug: string }): React.ReactElement {
-  const [initial] = useState(() => providerForSection(readIntegrationsSection(orgHost().readSearch())));
+  const [initial] = useState(() => initialProviderFor(orgHost().readSearch()));
   return (
     <IntegrationsPanel
       slug={slug}
       initialSelectedId={initial}
-      // Choosing another provider (or closing this one) leaves the address
-      // naming a section that no longer describes the page; the host owns the
-      // address (P3b), so ask it to drop the key.
-      onSelectionChange={() => {
+      // The address follows the open provider. Choosing another one (or closing this
+      // one) also leaves a `section` that no longer describes the page; the host owns
+      // the address (P3b), so ask it to drop that key too.
+      onSelectionChange={(id) => {
         if (readIntegrationsSection(orgHost().readSearch()) !== 'catalog') setSection(undefined);
+        orgHost().writeQuery({ provider: id ?? undefined });
       }}
     />
   );

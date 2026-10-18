@@ -12,6 +12,10 @@
 //   4. Advanced: the legacy Keycloak method, closed unless it is already in use.
 //   5. The break-glass line, always visible.
 //
+// One primary button at a time (FR-013): the identity provider's next step (Connect, Test or
+// Activate). "Claim this domain" and "Enable SCIM" are outline buttons, since they sit in rows that
+// open themselves once in use and would otherwise put three primaries on one view.
+//
 // Order of 1 and 2: the 043 tenant-IdP panels come FIRST, as the current,
 // recommended path, and the provider before the domain claim, since a provider is
 // useless without a domain claim and a domain claim is meaningless without a

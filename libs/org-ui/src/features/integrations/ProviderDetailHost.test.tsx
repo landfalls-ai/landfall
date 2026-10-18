@@ -6,7 +6,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Provider } from '../../api';
-import { DOCK_MIN_WIDTH, ProviderDetailHost, isDocked } from './ProviderDetailHost';
+import { DOCK_FALLBACK_WIDTH, DOCK_MIN_WIDTH, ProviderDetailHost, RAIL_AND_PADDING, initialAreaWidth, isDocked } from './ProviderDetailHost';
 
 const datadog: Provider = { id: 'datadog', name: 'Datadog', capabilities: ['telemetry'], configSchema: { fields: [] } };
 const noop = (): void => undefined;
@@ -37,6 +37,30 @@ describe('isDocked', () => {
     expect(isDocked(1366 - RAIL_AND_PADDING)).toBe(true);
     expect(isDocked(1280 - RAIL_AND_PADDING)).toBe(false);
     expect(isDocked(916)).toBe(false);
+  });
+});
+
+describe('initialAreaWidth', () => {
+  const win = globalThis as unknown as { window: { innerWidth: number } };
+  const original = win.window.innerWidth;
+  afterEach(() => {
+    win.window.innerWidth = original;
+  });
+
+  it('starts from the window less the rail, so a phone starts narrow instead of docked for a frame', () => {
+    win.window.innerWidth = 390;
+    expect(isDocked(initialAreaWidth())).toBe(false);
+    win.window.innerWidth = 1440;
+    expect(initialAreaWidth()).toBe(1440 - RAIL_AND_PADDING);
+    expect(isDocked(initialAreaWidth())).toBe(true);
+    win.window.innerWidth = 1280;
+    expect(isDocked(initialAreaWidth())).toBe(false);
+  });
+
+  it('falls back to the docked width when there is no window to ask', () => {
+    win.window.innerWidth = 0;
+    expect(initialAreaWidth()).toBe(DOCK_FALLBACK_WIDTH);
+    expect(isDocked(DOCK_FALLBACK_WIDTH)).toBe(true);
   });
 });
 

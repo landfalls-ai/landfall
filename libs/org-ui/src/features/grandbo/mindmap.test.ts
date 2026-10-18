@@ -325,4 +325,12 @@ describe('listGroupLabel (the list names a subject the way the map does)', () =>
     // Added by hand, so no incident behind it: the name a person typed.
     expect(listGroupLabel(entry({ subjectType: 'other', subjectKey: 'release-process' }))).toBe('Other: release-process');
   });
+
+  it('a name a person chose keeps its own name once an incident backs it, the same one the map uses', () => {
+    const byHand = entry({ subjectType: 'other', subjectKey: 'release-process', createdByName: 'Dana', sourceIncidents: [INCIDENT_A] });
+    expect(listGroupLabel(byHand)).toBe('Other: release-process');
+    expect(listGroupLabel(byHand, new Map([[INCIDENT_A.incidentId, 'Landfall 166']]))).toBe('Other: release-process');
+    // The map keeps the subject's own name for it too.
+    expect(subjectLabel(byHand)).toBe('release-process');
+  });
 });

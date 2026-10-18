@@ -243,11 +243,11 @@ export function AutoMappingArchitectureDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">Architecture map · Sources · Upload document</div>
+                  <div className="url">Architecture · Add · Upload document</div>
                 </div>
                 <img
                   src="/images/architecture-map/upload-dialog.jpg"
-                  alt="The Upload an architecture document dialog. Its description reads: A topology diagram, a README, an infra doc: text, Markdown, PDF, or an image. It's redacted for secrets before anything is stored, then read into the map. Below are a Document file picker with no file chosen, a Domain select set to Infrastructure, and Cancel and Upload buttons."
+                  alt="The Upload an architecture document dialog. A note under the title reads: The document is redacted for secrets before anything is stored. Below are a Document file picker with no file chosen, a Domain select set to Infrastructure, and Cancel and Upload buttons."
                   loading="lazy"
                 />
               </div>

@@ -43,6 +43,7 @@ import { getAgentDefinition, getArchitectureMap, getGovernanceSettings } from '.
 import { InstructionsConflictError, getInstructions, listInstructionVersions, putInstructions } from '../../api/instructions';
 import { buttonByText, byTag, byTestId, click, installHostGlobals, mountOn, settle, unmount, type HostNode, type Mounted } from '../../testing/hostNode';
 import {
+  AGENT_INSTRUCTIONS_EMPTY,
   AGENT_INSTRUCTIONS_GUARDRAIL,
   AGENT_INSTRUCTIONS_TITLE,
   AgentInstructionsSettings,
@@ -157,13 +158,14 @@ describe('AgentInstructionsSettings (admin)', () => {
     expect(areas[1].getAttribute('maxLength')).toBe('4000');
   });
 
-  it('keeps the counter, the version line, the guardrail line and Revert to default beside the editor', async () => {
+  it('keeps the counter, the version line, the guardrail line and Use the default instructions beside the editor', async () => {
     const { container } = await open();
     expect(byTestId(container, 'instructions-counter')?.textContent).toBe('32/20,000');
     expect(container.textContent).toContain('current: v3 · saved by Maya');
     expect(container.textContent).toContain('Tone and guidance only. This cannot grant access or skip human approval.');
     expect(AGENT_INSTRUCTIONS_GUARDRAIL).toBe('Tone and guidance only. This cannot grant access or skip human approval.');
-    expect(buttonByText(container, 'Revert to default')).not.toBeNull();
+    expect(buttonByText(container, 'Use the default instructions')).not.toBeNull();
+    expect(buttonByText(container, 'Revert to default')).toBeNull();
   });
 
   it('lists the component sections, and the pick-list offers only components without one, never a deleted one', async () => {
@@ -246,11 +248,15 @@ describe('AgentInstructionsSettings (admin)', () => {
     });
   });
 
-  it('Revert to default empties the editor without saving, and Discard brings the guidance back', async () => {
+  it('Use the default instructions empties the editor without saving, says what empty means, and Discard brings the guidance back', async () => {
     const { container } = await open();
-    await click(buttonByText(container, 'Revert to default'));
+    // With guidance written, there is nothing to explain.
+    expect(byTestId(container, 'instructions-empty')).toBeNull();
+    await click(buttonByText(container, 'Use the default instructions'));
     expect(putMock).not.toHaveBeenCalled();
     expect(textareas(container)[0].reactProps()['value']).toBe('');
+    // The editor is empty, not blank-prompt: the defaults still apply, and the line beside it says so.
+    expect(byTestId(container, 'instructions-empty')?.textContent).toBe(AGENT_INSTRUCTIONS_EMPTY);
     expect(saveBar(container)).not.toBeNull();
     await click(buttonByText(container, 'Discard changes'));
     expect(textareas(container)[0].reactProps()['value']).toBe('Prioritize the payments service.');

@@ -20,7 +20,8 @@ import { groupChatRows, isQueryGroup, type ChatRow } from './coalesceQueries';
 import { continuationFlags } from './authorKey';
 import { answersFor, attachAutoReplies } from './answers';
 import { WidgetBuildIndicator } from './WidgetBuildIndicator';
-import { deriveWidgetBuild } from './widgetBuild';
+import { deriveWidgetBuild, type WidgetBuild } from './widgetBuild';
+import { useStableSet } from './hooks/useStableSet';
 import { RunProgressRow } from './RunProgressRow';
 import { CLAIM_SOURCE_ROW_TYPES, claimsBySourceSeq, sourcedClaims, type SourceClaim } from './stagedBadge';
 import { friendlyName } from './messageRenderers';
@@ -110,10 +111,49 @@ function humanActorIdForSeq(events: readonly IncidentEvent[], seq: number | unde
 }
 
 /**
+ * What the stream makes of the room's events: the rows it may show, the runs folded into
+ * progress rows, the widget-build counts, and whether that leaves the stream empty. Computing
+ * it is a linear pass (filter, project the runs, fold their steps, derive the widget build)
+ * over every event, so it is computed ONCE per change of the event list (`RoomPanel` memoises
+ * it and hands it to the stream; the stream memoises its own when it is given none), never once
+ * for the stream and again for each thing that needs to know whether it is empty.
+ */
+export interface ChatFold {
+  /** The events that survive the sub-tab, quarantine and claim rules. */
+  visibleEvents: IncidentEvent[];
+  runs: Run[];
+  /** `visibleEvents` minus the rows folded into a run's progress row: what the stream lists. */
+  chatEvents: IncidentEvent[];
+  widgetBuild: WidgetBuild;
+  /** Nothing in the stream but the room's own declaration line, and no widget being built. */
+  empty: boolean;
+}
+
+export function foldChat(
+  events: IncidentEvent[],
+  subTab: string,
+  admittedClaimSeqs?: Set<number>,
+  quarantinedSeqs?: ReadonlySet<number>,
+): ChatFold {
+  const visibleEvents = filterChatEvents(events, subTab, admittedClaimSeqs, quarantinedSeqs);
+  // 20260921-101054 (FR-009, R5): one RunProgressRow per run, at the position
+  // of its `agent.run.started`; the steps and the terminal row fold into it.
+  // Projected over the VISIBLE events so a sub-tab never shows a run it
+  // cannot see the start of.
+  const runs = projectRuns(visibleEvents);
+  const folded = foldedRunSeqs(visibleEvents, runs);
+  const chatEvents = visibleEvents.filter((e) => !folded.has(e.seq ?? -1));
+  // 20260903-223324 (US2): the widget-build indicator counts as content for the empty state.
+  const widgetBuild = deriveWidgetBuild(events, subTab);
+  const empty = chatEvents.every(isDeclarationRow) && widgetBuild.building + widgetBuild.added + widgetBuild.failed === 0;
+  return { visibleEvents, runs, chatEvents, widgetBuild, empty };
+}
+
+/**
  * Is the stream empty: nothing in it but the room's own declaration line, and no widget being built
- * (specs/20261018-ui-overhaul, T042). The composer's "try" suggestion shows only then, and the
- * stream's own empty line uses the same decision, so the two cannot disagree about whether the room
- * has said anything yet.
+ * (specs/20261018-ui-overhaul, T042). The stream's own empty line uses the same decision (`foldChat`),
+ * so the two cannot disagree about whether the room has said anything yet. The composer's "try"
+ * suggestion and the bar's search follow it.
  */
 export function isStreamEmpty(
   events: IncidentEvent[],
@@ -121,11 +161,7 @@ export function isStreamEmpty(
   admittedClaimSeqs?: Set<number>,
   quarantinedSeqs?: ReadonlySet<number>,
 ): boolean {
-  const visible = filterChatEvents(events, subTab, admittedClaimSeqs, quarantinedSeqs);
-  const folded = foldedRunSeqs(visible, projectRuns(visible));
-  const shown = visible.filter((e) => !folded.has(e.seq ?? -1));
-  const build = deriveWidgetBuild(events, subTab);
-  return shown.every(isDeclarationRow) && build.building + build.added + build.failed === 0;
+  return foldChat(events, subTab, admittedClaimSeqs, quarantinedSeqs).empty;
 }
 
 export function filterChatEvents(
@@ -766,6 +802,12 @@ interface ChatStreamProps {
   /** 2026-09-28: record a suggestion as applied outside Landfall from its own
    * row. Absent (or `readOnly`) drops the "Record as applied" control. */
   onMarkApplied?: MarkAppliedHandler;
+  /**
+   * The fold of `events` for this sub-tab (`foldChat`), when the parent already computed it for its
+   * own use (`RoomPanel` needs `empty`). Absent, the stream folds the events itself. It must be the
+   * fold of the same `events`, `admittedClaimSeqs` and `quarantinedSeqs` the stream is given.
+   */
+  fold?: ChatFold;
 }
 
 export function ChatStream({
@@ -792,6 +834,7 @@ export function ChatStream({
   onConfirmMapping,
   onReviewStaged,
   onMarkApplied,
+  fold: foldProp,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -876,24 +919,20 @@ export function ChatStream({
   //         VettingPanel's "under review" area;
   //   034 — claims that have not earned admission never enter the feed at all;
   //         they live in the governance widget until they do.
-  const visibleEvents = filterChatEvents(events, subTab, admittedClaimSeqs, quarantinedSeqs);
-  // 20260921-101054 (FR-009, R5): one RunProgressRow per run, at the position
-  // of its `agent.run.started`; the steps and the terminal row fold into it.
-  // Projected over the VISIBLE events so a sub-tab never shows a run it
-  // cannot see the start of.
-  const runs = projectRuns(visibleEvents);
-  const runByStart = new Map(runs.map((r) => [r.startedSeq, r]));
-  const folded = foldedRunSeqs(visibleEvents, runs);
-  const chatEvents = visibleEvents.filter((e) => !folded.has(e.seq ?? -1));
+  // The hosts build `admittedClaimSeqs` and `quarantinedSeqs` anew on every render, so they are held
+  // steady for the memo; with a fold from the parent nothing is computed here at all.
+  const admittedSet = useStableSet(admittedClaimSeqs);
+  const quarantinedSet = useStableSet(quarantinedSeqs);
+  const fold = useMemo(
+    () => foldProp ?? foldChat(events, subTab, admittedSet, quarantinedSet),
+    [foldProp, events, subTab, admittedSet, quarantinedSet],
+  );
+  const { visibleEvents, runs, chatEvents, widgetBuild } = fold;
+  const runByStart = useMemo(() => new Map(runs.map((r) => [r.startedSeq, r])), [runs]);
   // The live step count scrolls the stream like a new row would.
   const liveSteps = runs.reduce((n, r) => n + r.steps.length, 0);
   for (const e of events) if (typeof e.seq === 'number' && e.seq > maxSeqRef.current) maxSeqRef.current = e.seq;
   const unreadSeq = incident ? firstUnreadSeq(chatEvents, lastSeen) : null;
-
-  // 20260903-223324 (US2): the indicator counts as content for the empty state,
-  // and a change in its counts scrolls the stream like a new row would.
-  const widgetBuild = useMemo(() => deriveWidgetBuild(events, subTab), [events, subTab]);
-  const hasWidgetLine = widgetBuild.building + widgetBuild.added + widgetBuild.failed > 0;
 
   const writeSeen = (): void => {
     if (incident && maxSeqRef.current >= 0) writeLastSeen(incident, maxSeqRef.current);
@@ -1315,7 +1354,7 @@ export function ChatStream({
       {/* The room's own declaration line is not conversation: a room that
           holds only "Dana declared this incident: …" still shows the hint,
           under that line (2026-09-28, room copy and declare). */}
-      {chatEvents.every(isDeclarationRow) && !hasWidgetLine && (
+      {fold.empty && (
         <div className="wr-empty-stream">
           {/* specs/20261018-ui-overhaul (T038): this used to say "Press Start investigation to
               have Beacon look into it here, or tell the room what you see", the third copy of an

@@ -10,8 +10,9 @@
 // A failure stays in the dialog: the caller keeps it open and passes the message
 // as `error`, so it shows beside the button that was pressed rather than above a
 // table that may be off-screen. While `busy` neither Esc nor a click on the scrim
-// closes it, as Cancel is disabled then too. The dialog is described by its
-// message, so a screen reader hears the consequence with the title.
+// closes it, as Cancel is disabled then too. The message is the Modal's
+// `description`, so Radix describes the dialog by it and a screen reader hears the
+// consequence with the title.
 import React from 'react';
 import { Button, Modal, Notice } from '@landfall/warroom-ui';
 import './confirm.css';
@@ -34,30 +35,20 @@ interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({ title, message, confirmLabel, confirmVariant = 'danger', onConfirm, onCancel, busy = false, error = null }: ConfirmDialogProps): React.ReactElement {
-  const messageId = React.useId();
-  const messageRef = React.useRef<HTMLDivElement>(null);
-  // `Modal` (Radix) points `aria-describedby` at a description element it does not render, so the
-  // consequence is not read. Point the dialog at this message instead; undone on unmount.
-  React.useEffect(() => {
-    const dialog = messageRef.current?.closest?.('[role="dialog"]');
-    if (!dialog) return undefined;
-    const before = dialog.getAttribute('aria-describedby');
-    dialog.setAttribute('aria-describedby', messageId);
-    return () => {
-      if (before === null) dialog.removeAttribute('aria-describedby');
-      else dialog.setAttribute('aria-describedby', before);
-    };
-  }, [messageId]);
+  const paragraphs = typeof message === 'string' ? [message] : message;
 
   return (
-    <Modal title={title} onClose={busy ? noop : onCancel} width={420}>
-      <div id={messageId} ref={messageRef} data-testid="confirm-message">
-        {(typeof message === 'string' ? [message] : message).map((paragraph) => (
-          <p key={paragraph} className="cd-message">
-            {paragraph}
-          </p>
-        ))}
-      </div>
+    <Modal
+      title={title}
+      description={paragraphs.map((paragraph, i) => (
+        // The index, not the text: two identical lines would share a key. The list is fixed for a render.
+        <p key={i} className="cd-message">
+          {paragraph}
+        </p>
+      ))}
+      onClose={busy ? noop : onCancel}
+      width={420}
+    >
       {error && (
         <div className="cd-error">
           <Notice tone="danger">{error}</Notice>

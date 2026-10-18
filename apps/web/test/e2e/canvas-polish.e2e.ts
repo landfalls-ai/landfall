@@ -33,8 +33,11 @@ import { test, expect, type Page } from '@playwright/test';
 const SLUG = 'acme';
 const INCIDENT = '019fb74a-f5a3-7f40-92ca-d30af26ff766';
 const SHOTS = path.join(__dirname, '__screenshots__');
-const T0 = '2026-09-21T06:00:00.000Z';
-const NOW = '2026-09-21T09:04:48.000Z';
+// Relative to the clock, not a fixed date: an open incident's window runs from its opening to NOW, so a
+// date in the past makes the incident window weeks wide and "a window wider than the incident's" untrue.
+const NOW_MS = Date.now() - 60_000;
+const T0 = new Date(NOW_MS - 3 * 3600_000).toISOString();
+const NOW = new Date(NOW_MS).toISOString();
 
 const ME = { displayName: 'Jonathan Pick', email: 'jonathan@acme.com', kind: 'member', sessionOrganization: { slug: SLUG, name: 'Acme' } };
 const BAR = { corroborators: 1, requireHumanInChain: true, requireMemberCorroborator: false, verificationSubstitutesOneCorroborator: true };
@@ -146,6 +149,8 @@ async function stubApi(page: Page): Promise<Stubbed> {
     if (p.endsWith('/vetting/paths')) return json([]);
     if (p.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    // Business impact is off for this org: the route does not exist (the panel reads a 404 as "feature off").
+    if (p.endsWith('/business-impact')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
     return json({});
   });
@@ -263,7 +268,9 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(card(page, 'w-fail')).toHaveAttribute('data-custom-h', '1');
       expect(await bump('w-5xx')).toBe('0');
       expect(await bump('w-fail')).toBe('0');
-      expect(await width('w-fail')).toBe(comfortableTall);
+      // Compact also tightens the wall's gap (13px to 8px), which frees a couple of pixels for every
+      // card; what a resized card must NOT do is take the extra column, which is a drop of hundreds.
+      expect(Math.abs((await width('w-fail')) - comfortableTall)).toBeLessThan(6);
       // …and a card nobody touched does take the compact width.
       expect(await bump('w-out')).toBe('1');
       expect(await width('w-out')).toBeLessThan(comfortableUntouched);

@@ -2,7 +2,7 @@
 // T056; panel-navigation §1).
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { NavRail, RAIL_ITEMS, visibleRailItems, isAdmin, readRailExpanded, RAIL_STORAGE_KEY } from '../src/panel/ui/NavRail';
+import { NavRail, RAIL_ITEMS, visibleRailItems, isAdmin, readRailChoice, readRailExpanded, RAIL_STORAGE_KEY } from '../src/panel/ui/NavRail';
 import type { Destination } from '../src/panel/ui/navigation';
 
 const member = { signedIn: true, email: 'a@example.test', orgName: 'Acme Corp', orgSlug: 'acme', role: 'member' };
@@ -64,5 +64,25 @@ describe('NavRail — eight destinations in web order, then Attach', () => {
     expect(render(admin, { page: 'home' }, { initialExpanded: false })).toContain('data-expanded="false"');
     expect(readRailExpanded()).toBe(true);
     expect(RAIL_STORAGE_KEY).toBe('landfall-edge:rail-expanded');
+  });
+
+  it('with no saved choice the window decides; a saved choice is read as one', () => {
+    expect(readRailChoice()).toBeNull();
+    const store = new Map<string, string>();
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) },
+    });
+    try {
+      expect(readRailChoice()).toBeNull();
+      store.set(RAIL_STORAGE_KEY, '0');
+      expect(readRailChoice()).toBe(false);
+      store.set(RAIL_STORAGE_KEY, '1');
+      expect(readRailChoice()).toBe(true);
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 });

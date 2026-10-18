@@ -13,8 +13,6 @@
 // opens in the browser.
 import type { IncidentTab } from '@landfall/warroom-ui';
 
-export type OrgSettingsSection = 'general' | 'members' | 'governance' | 'security' | 'billing';
-
 /** A page's own query state — its section, a filter — the way the web keeps
  * `&section=` in the address (`OrgHost.readQuery`/`writeQuery`). */
 export type DestinationQuery = Record<string, string>;
@@ -29,7 +27,10 @@ export type Destination = (
   | { page: 'resources' }
   /** specs/20261017-130858-native-oncall: the On-call tab. */
   | { page: 'oncall' }
-  | { page: 'settings'; section?: OrgSettingsSection }
+  /** The section rides in `query.section` (`members`, `security`, `workflows`, `maintenance-windows`,
+   * `governance`, `agent`, `audit`); `@landfall/org-ui` resolves it and the old names (`general`,
+   * `beacon`, `instructions`, `billing`) itself, so this file keeps no list that can go stale. */
+  | { page: 'settings' }
   | { page: 'me'; tab?: 'profile' | 'contact' | 'assistants' | 'api-keys' }
   | { page: 'attach' }
   /** Landfall Edge's own settings — this machine, the account (Settings… ⌘,). */

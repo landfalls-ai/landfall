@@ -1,0 +1,15 @@
+/* Workflow steps: the line that says what the chosen operation does (T065 follow-up, review-phase-4 finding 31). */
+.ss-step-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  /* Under the pickers: past the switch (44px) and the row gap, the same inset the Advanced disclosure uses. */
+  padding-left: 52px;
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  color: var(--t3);
+}
+@media (max-width: 520px) {
+  .ss-step-hint {
+    padding-left: 0;
+  }
+}

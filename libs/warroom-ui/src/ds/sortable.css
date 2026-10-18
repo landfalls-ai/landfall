@@ -83,3 +83,12 @@
     height: 44px;
   }
 }
+
+/* Reduced motion. dnd-kit writes the rows' 200 ms slide as an inline `transition`, which only
+ * `!important` beats; the component also passes it a null transition, this covers the frame before a
+ * change of the setting is seen. */
+@media (prefers-reduced-motion: reduce) {
+  .ds-sortable-row {
+    transition: none !important;
+  }
+}
