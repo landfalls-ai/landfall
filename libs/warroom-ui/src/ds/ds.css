@@ -1,6 +1,11 @@
 /* Design-system primitives. Every class is prefixed ds- and consumes only
  * tokens.css variables — no raw hex in components. */
 
+/* specs/20261018-ui-overhaul: the shared pieces added by the UI overhaul live
+   in their own files (@import must precede every rule). */
+@import './overlays.css'; /* Tooltip, Popover, InfoTip, Drawer, Modal */
+@import './components.css'; /* Tabs, EmptyState, Field, Choice, Notice, DataTable */
+
 /* ---- Brand wordmark ---- */
 .ds-brand {
   font-family: var(--font-display);
@@ -40,9 +45,15 @@
 .ds-btn:hover {
   text-decoration: none;
 }
+/* Disabled reads as "not available", not as a quiet secondary button
+   (specs/20261018-ui-overhaul): no fill, a dashed outline, muted text. The
+   selector outranks the variant classes below, so a disabled primary does not
+   keep its fill. */
 .ds-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
+  background: transparent;
+  border: 1px dashed var(--bd);
+  color: var(--t3);
+  cursor: not-allowed;
 }
 .ds-btn--primary {
   background: var(--ac2);

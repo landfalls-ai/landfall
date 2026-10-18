@@ -21,6 +21,37 @@ export const SEVERITY_HINT: Record<IncidentSeverity, string> = {
 };
 
 /**
+ * specs/20261018-ui-overhaul (T026): the tone each level wears, so grey no
+ * longer stands in for caution. SEV1 red, SEV2 amber, SEV3 the plain neutral
+ * badge, SEV4 dimmed. `Badge`'s `severityTone` reads this table; the names are
+ * the `ds-badge--<tone>` class suffixes (`neutral` adds none).
+ */
+export type SeverityTone = 'danger' | 'warning' | 'neutral' | 'muted';
+
+export const SEVERITY_TONE: Record<IncidentSeverity, SeverityTone> = {
+  sev1: 'danger',
+  sev2: 'warning',
+  sev3: 'neutral',
+  sev4: 'muted',
+};
+
+/**
+ * The level a loose severity string means: "SEV-2", "sev1", "P3", a bare "2",
+ * or a plain word ("critical", "high", "major", "minor", "low"). `null` when it
+ * means none of them. Callers hand over whatever a trigger or a person typed.
+ */
+export function severityLevel(severity: string): IncidentSeverity | null {
+  const s = severity.trim().toLowerCase();
+  const digit = /[1-4]/.exec(s);
+  if (digit) return INCIDENT_SEVERITIES[Number(digit[0]) - 1] ?? null;
+  if (s.includes('crit')) return 'sev1';
+  if (s.includes('high') || s.includes('major')) return 'sev2';
+  if (s.includes('medium') || s.includes('minor')) return 'sev3';
+  if (s.includes('low')) return 'sev4';
+  return null;
+}
+
+/**
  * specs/20261018-ui-overhaul (FR-021): one severity order everywhere, SEV1 to
  * SEV4, anything else after them in its original order. Case-insensitive,
  * because projected values arrive as `sev3` and labels as `SEV3`. Home listed

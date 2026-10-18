@@ -15,6 +15,9 @@ function expand(node: React.ReactNode): React.ReactNode {
   if (!React.isValidElement(node)) return node;
   const el = node as El;
   if (typeof el.type === 'function') return expand((el.type as (p: unknown) => React.ReactNode)(el.props));
+  // `Button` and `IconButton` are forwardRef components (specs/20261018-ui-overhaul): an object with a `render` function, not a function.
+  const fwd = el.type as unknown as { $$typeof?: symbol; render?: (p: unknown, r: unknown) => React.ReactNode };
+  if (fwd && typeof fwd === 'object' && fwd.$$typeof === Symbol.for('react.forward_ref') && fwd.render) return expand(fwd.render(el.props, null));
   return { ...el, props: { ...el.props, children: expand(el.props.children) } };
 }
 function textOf(node: React.ReactNode): string {

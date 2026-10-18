@@ -15,3 +15,28 @@ export { Menu, nextIndex, type MenuItemSpec } from './Menu';
 export { SidePanel } from './SidePanel';
 export { useElementWidth } from './useElementWidth';
 export { EntityChip, entityKindLabel, entityKeyOf, type EntityLike } from './EntityChip';
+
+// --- specs/20261018-ui-overhaul: overlays (Tooltip, Popover, InfoTip, Drawer) ---
+export { Tooltip, TooltipRoot, type TooltipProps } from './Tooltip';
+export { Popover, type PopoverProps } from './Popover';
+export {
+  InfoTip,
+  infoTipReducer,
+  initialInfoTipState,
+  infoTipWordCount,
+  INFOTIP_MAX_WORDS,
+  type InfoTipProps,
+  type InfoTipState,
+  type InfoTipEvent,
+} from './InfoTip';
+export { Drawer, type DrawerProps, type DrawerSize } from './Drawer';
+
+// --- specs/20261018-ui-overhaul: layout and data components (breakpoints, Tabs, EmptyState, Field, Choice, Notice, DataTable) ---
+export { BREAKPOINTS, breakpointFor, isPhone, isCompact, type Breakpoint } from './breakpoints';
+export { Tabs, nextTabIndex, tabId, tabPanelId, type TabsProps, type TabItem } from './Tabs';
+export { EmptyState, EMPTY_STATE_HINT_MAX, type EmptyStateProps } from './EmptyState';
+export { Field, type FieldProps } from './Field';
+export { Choice, type ChoiceProps } from './Choice';
+export { Notice, type NoticeProps, type NoticeTone } from './Notice';
+export { DataTable, type DataTableProps, type DataTableColumn } from './DataTable';
+export { type BadgeTone } from './Badge';

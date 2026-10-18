@@ -115,7 +115,7 @@ body {
 }
 .lf-sev--warning .lf-room-head::before,
 .lf-inc.lf-sev--warning::before {
-  background: var(--am);
+  background: var(--warn, var(--am));
 }
 .lf-sev--neutral .lf-room-head::before,
 .lf-inc.lf-sev--neutral::before {

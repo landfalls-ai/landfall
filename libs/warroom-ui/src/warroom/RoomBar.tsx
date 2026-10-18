@@ -621,7 +621,7 @@ export function RoomBar({
             />
           </>
         )}
-        <IconButton title="Collapse the war-room panel" onClick={toggleRoom}>
+        <IconButton label="Collapse the war-room panel" onClick={toggleRoom}>
           ›
         </IconButton>
       </span>

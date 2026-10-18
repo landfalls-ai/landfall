@@ -164,8 +164,16 @@ button[type='submit']:hover:not(:disabled),
   background: var(--accent-hover);
 }
 
-button[type='submit']:disabled {
-  opacity: 0.5;
+/* Disabled reads as "not available" (specs/20261018-ui-overhaul): no fill, a
+ * dashed outline, muted text. A faded primary used to look like a grey
+ * secondary pill. The outline is drawn inside the pill so the button does not
+ * change size when it becomes disabled. */
+button[type='submit']:disabled,
+.button:disabled {
+  background: transparent;
+  color: var(--muted);
+  outline: 1px dashed var(--bd);
+  outline-offset: -1px;
   cursor: not-allowed;
 }
 
@@ -198,7 +206,11 @@ button[type='submit']:disabled {
 }
 
 .button-secondary:disabled {
-  opacity: 0.5;
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+  outline: 1px dashed var(--bd);
+  outline-offset: -1px;
   cursor: not-allowed;
 }
 
@@ -210,6 +222,11 @@ button[type='submit']:disabled {
 .button-secondary.danger:hover:not(:disabled) {
   background: var(--error);
   color: var(--on-ac);
+}
+
+.button-secondary.danger:disabled {
+  color: var(--muted);
+  border-color: transparent;
 }
 
 .button-row {
@@ -564,11 +581,6 @@ details[open] > .sso-legacy-summary h1::before {
   flex-shrink: 0;
   padding: 0.4rem 0.85rem;
   font-size: 0.85rem;
-}
-
-.button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .billing-manage {

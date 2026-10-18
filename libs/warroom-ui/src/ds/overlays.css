@@ -1,0 +1,298 @@
+/* Overlays: Tooltip, Popover, InfoTip, Drawer, Modal (specs/20261018-ui-overhaul, research R1).
+ *
+ * Only tokens.css variables. Layering: the app shell tops out at 41 (the contact
+ * banner is 40), modals and drawers sit at 100, and popper content (tooltip,
+ * popover, InfoTip bubble) at 200 so it also shows above a modal or drawer that
+ * holds the control. Radix copies the content's computed z-index onto its
+ * positioning wrapper, so the value is set on the content class.
+ *
+ * The content renders in place (no portal), positioned by Radix with a fixed
+ * strategy. Motion is a short fade and is removed under prefers-reduced-motion. */
+
+/* ---- Tooltip: a one-line name for an icon-only control ---- */
+.ds-tooltip {
+  z-index: 200;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--ac2);
+  color: var(--on-ac);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.35;
+  animation: ds-pop-in 120ms ease-out;
+}
+
+/* ---- Popover: a click-to-open panel ---- */
+.ds-popover {
+  z-index: 200;
+  box-sizing: border-box;
+  min-width: 160px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(70vh, var(--radix-popover-content-available-height, 70vh));
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--bd);
+  background: var(--sf);
+  color: var(--t1);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+  animation: ds-pop-in 140ms ease-out;
+}
+
+/* ---- InfoTip: the small "i" and its bubble ---- */
+.ds-infotip {
+  /* The glyph is 16px; the button around it is the hit area (24px, 44px on touch).
+     The negative margin keeps the hit area from pushing its neighbours apart. */
+  --ds-infotip-hit: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--ds-infotip-hit);
+  height: var(--ds-infotip-hit);
+  margin: calc((16px - var(--ds-infotip-hit)) / 2);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--t3);
+  cursor: help;
+  vertical-align: middle;
+}
+@media (pointer: coarse) {
+  .ds-infotip {
+    --ds-infotip-hit: 44px;
+  }
+}
+.ds-infotip-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  line-height: 1;
+  transition:
+    color 120ms,
+    background 120ms;
+}
+.ds-infotip:hover,
+.ds-infotip[data-state='open'] {
+  color: var(--ac);
+}
+.ds-infotip:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 0;
+}
+.ds-infotip-content {
+  /* Keep the bubble narrow: the body is capped at 40 words. */
+  max-width: min(280px, calc(100vw - 16px));
+  font-size: 12.5px;
+}
+.ds-infotip-body {
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+.ds-infotip-more {
+  display: inline-block;
+  margin-top: 6px;
+  font-weight: 600;
+  color: var(--ac);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---- Drawer: a panel on the end edge ---- */
+.ds-drawer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--overlay);
+  animation: ds-fade-in 160ms ease-out;
+}
+.ds-drawer {
+  --ds-drawer-w: 520px;
+  position: fixed;
+  z-index: 101;
+  inset-block: 0;
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: var(--ds-drawer-w);
+  max-width: 100vw;
+  background: var(--sf);
+  color: var(--t1);
+  border-inline-start: 1px solid var(--hair);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.16);
+  outline: none;
+  animation: ds-drawer-in 200ms ease-out;
+}
+.ds-drawer--sm {
+  --ds-drawer-w: 420px;
+}
+.ds-drawer--md {
+  --ds-drawer-w: 520px;
+}
+.ds-drawer--lg {
+  --ds-drawer-w: 720px;
+}
+.ds-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--hair);
+}
+.ds-drawer-heading {
+  min-width: 0;
+}
+.ds-drawer-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.3;
+}
+.ds-drawer-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--t2);
+}
+.ds-drawer-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--wl);
+  color: var(--t2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color 120ms,
+    color 120ms;
+}
+.ds-drawer-close:hover {
+  border-color: var(--ac);
+  color: var(--ac);
+}
+.ds-drawer-close:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.ds-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+.ds-drawer-footer {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--hair);
+  background: var(--sf);
+}
+/* Under 720px of viewport the drawer is a full-screen sheet. */
+@media (max-width: 719.98px) {
+  .ds-drawer {
+    inset: 0;
+    width: auto;
+    max-width: none;
+    border-inline-start: 0;
+    box-shadow: none;
+    animation-name: ds-sheet-in;
+  }
+  .ds-drawer-footer {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ---- Modal: the accessible name when there is no visible title ---- */
+.ds-modal:focus {
+  outline: none;
+}
+.ds-modal-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Motion ---- */
+@keyframes ds-pop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ds-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ds-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes ds-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-tooltip,
+  .ds-popover,
+  .ds-drawer-overlay,
+  .ds-drawer,
+  .ds-modal {
+    animation: none;
+  }
+  .ds-infotip-glyph {
+    transition: none;
+  }
+}

@@ -29,7 +29,7 @@ import { SsoCompletePage } from './pages/SsoCompletePage';
 import { SecuritySettingsPage } from './pages/SecuritySettingsPage';
 import { YourSettingsPage } from './pages/YourSettingsPage';
 import { ConnectAssistantPage } from './pages/ConnectAssistantPage';
-import { Brand } from '@landfall/warroom-ui';
+import { Brand, TooltipRoot } from '@landfall/warroom-ui';
 import './styles.css';
 
 /**
@@ -228,7 +228,7 @@ function orgShellPage(route: Route): {
  * old `forceRerender` had even when the URL is unchanged (e.g. sign-out
  * re-navigating to `/`).
  */
-export function App(): React.ReactElement {
+function AppRoutes(): React.ReactElement {
   const [nav, setNav] = React.useState(() => ({ url: currentUrl() }));
   React.useEffect(() => onNavigate(() => setNav({ url: currentUrl() })), []);
   const route = parseRoute();
@@ -246,6 +246,18 @@ export function App(): React.ReactElement {
     );
   }
   return <React.Fragment key={url}>{renderRoute(route)}</React.Fragment>;
+}
+
+/** The app. `TooltipRoot` is the one shared tooltip provider (specs/20261018-ui-overhaul,
+ * research R1): it gives every tooltip the same open delay and lets a neighbour open at
+ * once after one has shown. A `Tooltip` with no root provides for itself, so this is
+ * about timing, not about it working. */
+export function App(): React.ReactElement {
+  return (
+    <TooltipRoot>
+      <AppRoutes />
+    </TooltipRoot>
+  );
 }
 
 /** The app-relative URL as the router sees it (path + query, no hash). */

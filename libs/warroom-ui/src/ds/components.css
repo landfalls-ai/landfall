@@ -1,0 +1,614 @@
+/* Tabs, EmptyState, Field, Choice, Notice, DataTable (specs/20261018-ui-overhaul).
+ *
+ * Tokens only: colours from tokens.css, sizes from its --fs-* and --sp-* scales.
+ * The breakpoints repeat breakpoints.ts (custom properties do not work in media
+ * or container queries): phone 720, compact 1280, regular 1600. */
+
+/* ---- Badge tones for severity (T026) ----
+ * `.ds-badge--warning` in ds.css still maps to the neutral grey --am. Two
+ * classes beat it without touching that file, so caution reads amber. */
+.ds-badge.ds-badge--warning {
+  background: var(--warndim);
+  border-color: var(--warnbd);
+  color: var(--warn);
+}
+.ds-badge.ds-badge--muted {
+  background: transparent;
+  border-color: var(--hair);
+  color: var(--t3);
+}
+
+/* ---- Tabs (T022) ---- */
+.ds-tabs {
+  position: relative;
+  min-width: 0;
+}
+.ds-tabs--line {
+  border-bottom: 1px solid var(--hair);
+}
+.ds-tabs-scroller {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.ds-tabs-scroller::-webkit-scrollbar {
+  display: none;
+}
+/* Edge fades: Tabs sets data-fade-start / data-fade-end only while there is
+ * more to scroll to on that side. A mask uses alpha only, so `black` is no
+ * colour on screen. */
+.ds-tabs--scroll .ds-tabs-scroller {
+  --ds-fade-l: 0px;
+  --ds-fade-r: 0px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    black var(--ds-fade-l),
+    black calc(100% - var(--ds-fade-r)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    black var(--ds-fade-l),
+    black calc(100% - var(--ds-fade-r)),
+    transparent 100%
+  );
+}
+.ds-tabs--scroll[data-fade-start] .ds-tabs-scroller {
+  --ds-fade-l: var(--sp-6);
+}
+.ds-tabs--scroll[data-fade-end] .ds-tabs-scroller {
+  --ds-fade-r: var(--sp-6);
+}
+/* "More" mode renders only what fits, so nothing scrolls and the Menu list
+ * must not be clipped. */
+.ds-tabs--more .ds-tabs-scroller {
+  overflow: visible;
+}
+.ds-tabs-list {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-1);
+  min-width: max-content;
+}
+.ds-tabs--more .ds-tabs-list {
+  min-width: 0;
+}
+.ds-tabs .ds-menu-root {
+  align-self: stretch;
+}
+
+.ds-tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--t2);
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    color 120ms,
+    background 120ms,
+    box-shadow 120ms;
+}
+.ds-tab:hover {
+  color: var(--t1);
+  text-decoration: none;
+}
+.ds-tab:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.ds-tab--active,
+.ds-tab[aria-selected='true'] {
+  color: var(--t1);
+  font-weight: 600;
+}
+.ds-tabs--line .ds-tab--active,
+.ds-tabs--line .ds-tab[aria-selected='true'] {
+  box-shadow: inset 0 -2px 0 var(--ac);
+}
+/* Keep a tab as wide in bold as in regular, so the row does not shift when
+ * the active tab changes: a hidden bold copy of the label sets the width. */
+.ds-tab-label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ds-tab-label[data-text]::after {
+  content: attr(data-text);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
+}
+.ds-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--sp-1);
+  border-radius: 999px;
+  background: var(--nudim);
+  color: var(--t2);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.ds-tab--active .ds-tab-badge,
+.ds-tab[aria-selected='true'] .ds-tab-badge {
+  background: var(--acdim);
+  color: var(--t1);
+}
+.ds-tab-caret {
+  font-size: var(--fs-11);
+}
+.ds-tab-menu-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+/* Segmented: a pill track with the active tab raised. */
+.ds-tabs--segmented .ds-tabs-list {
+  width: fit-content;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--wl);
+}
+.ds-tabs--segmented .ds-tab {
+  min-height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+.ds-tabs--segmented .ds-tab--active,
+.ds-tabs--segmented .ds-tab[aria-selected='true'] {
+  background: var(--sf);
+  border-color: var(--bd);
+  box-shadow: 0 1px 2px var(--hair);
+}
+.ds-tabs--segmented .ds-tab:focus-visible {
+  outline-offset: 1px;
+}
+
+/* The hidden copy "more" mode measures. */
+.ds-tabs-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: var(--sp-1);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .ds-tab {
+    min-height: 44px;
+  }
+  .ds-tabs--segmented .ds-tab {
+    min-height: 40px;
+  }
+}
+
+/* ---- EmptyState (T023) ---- */
+.ds-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-8) var(--sp-4);
+  text-align: center;
+  color: var(--t2);
+}
+.ds-empty--compact {
+  gap: var(--sp-1);
+  padding: var(--sp-4);
+}
+.ds-empty-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-15);
+  font-weight: 600;
+  color: var(--t1);
+}
+.ds-empty--compact .ds-empty-title {
+  font-size: var(--fs-13);
+}
+.ds-empty-hint {
+  margin: 0;
+  max-width: 48ch;
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  color: var(--t2);
+}
+.ds-empty--compact .ds-empty-hint {
+  font-size: var(--fs-12);
+}
+.ds-empty-action {
+  margin-top: var(--sp-2);
+}
+
+/* ---- Field (T024): label to control 4px, field to field 16px ---- */
+.ds-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.ds-field + .ds-field {
+  margin-top: var(--sp-4);
+}
+.ds-field-labelrow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ds-field-label {
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--t1);
+}
+.ds-field-required {
+  color: var(--t3);
+  font-weight: 400;
+}
+.ds-field-control {
+  min-width: 0;
+}
+.ds-field-hint,
+.ds-field-error {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.4;
+}
+.ds-field-hint {
+  color: var(--t3);
+}
+.ds-field-error {
+  color: var(--rd);
+}
+.ds-field--invalid input,
+.ds-field--invalid select,
+.ds-field--invalid textarea {
+  border-color: var(--rd);
+}
+
+/* ---- Choice (T024): control and label on a 20px 1fr grid ---- */
+.ds-choice {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  column-gap: var(--sp-2);
+  align-items: start;
+  min-width: 0;
+}
+/* Explicit size so a global `input { width: 100% }` cannot stretch the control. */
+.ds-choice > .ds-choice-input {
+  width: 16px;
+  min-width: 0;
+  max-width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  justify-self: start;
+  accent-color: var(--ac2);
+  cursor: pointer;
+}
+.ds-choice-main {
+  min-width: 0;
+}
+.ds-choice-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ds-choice-label {
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  color: var(--t1);
+  cursor: pointer;
+}
+.ds-choice-desc {
+  margin-top: var(--sp-1);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  color: var(--t3);
+}
+.ds-choice--disabled .ds-choice-label,
+.ds-choice--disabled .ds-choice-input {
+  color: var(--t3);
+  cursor: not-allowed;
+}
+.ds-choice > .ds-choice-input:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .ds-choice {
+    padding-block: var(--sp-2);
+  }
+}
+
+/* ---- Notice (T024): icon plus one line ---- */
+.ds-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--wl);
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  color: var(--t1);
+}
+.ds-notice-icon {
+  flex: none;
+  margin-top: 1px;
+}
+.ds-notice-text {
+  min-width: 0;
+}
+.ds-notice--info .ds-notice-icon {
+  color: var(--t2);
+}
+.ds-notice--warning {
+  background: var(--warndim);
+  border-color: var(--warnbd);
+}
+.ds-notice--warning .ds-notice-icon {
+  color: var(--warn);
+}
+.ds-notice--danger {
+  background: var(--rddim);
+  border-color: var(--rdbd);
+}
+.ds-notice--danger .ds-notice-icon {
+  color: var(--rd);
+}
+
+/* ---- DataTable (T025) ----
+ * .ds-table-wrap is the size container (container queries read its width).
+ * .ds-table-scroll is the scroller inside it; set --ds-table-max-height on the
+ * wrapper to make the header stick while the rows scroll. A row's menu list is
+ * placed with position: fixed (see placeMenu in DataTable.tsx) so the scroller
+ * cannot clip it. */
+.ds-table-wrap {
+  container-type: inline-size;
+  container-name: ds-table;
+  min-width: 0;
+}
+.ds-table-scroll {
+  overflow: auto;
+  max-height: var(--ds-table-max-height, none);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--sf);
+}
+.ds-table-scroll:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.ds-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  color: var(--t1);
+}
+.ds-table th,
+.ds-table td {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--hair);
+  text-align: start;
+  vertical-align: middle;
+}
+.ds-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sf2);
+  font-family: var(--font-display);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--t2);
+  white-space: nowrap;
+}
+.ds-table tbody tr:last-child > th,
+.ds-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+.ds-table .ds-col-end {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.ds-table-name {
+  font-weight: 600;
+}
+.ds-table-row--clickable {
+  cursor: pointer;
+}
+.ds-table-row:hover,
+.ds-table-row:focus-within {
+  background: var(--acdim);
+}
+.ds-table-rowbtn {
+  appearance: none;
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ds-table-rowbtn:hover {
+  text-decoration: underline;
+}
+.ds-table-rowbtn:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ds-table-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Row actions: a narrow last column that stays in view while a wide table
+ * scrolls, with its own fill so scrolled cells pass under it. */
+.ds-table .ds-col-actions {
+  position: sticky;
+  right: 0;
+  width: 1%;
+  padding-inline: var(--sp-2) var(--sp-3);
+  text-align: end;
+  white-space: nowrap;
+}
+.ds-table tbody .ds-col-actions {
+  z-index: 1;
+  background-color: var(--sf);
+}
+.ds-table thead .ds-col-actions {
+  z-index: 2;
+}
+.ds-table-row:hover > .ds-col-actions,
+.ds-table-row:focus-within > .ds-col-actions {
+  background-image: linear-gradient(var(--acdim), var(--acdim));
+}
+.ds-col-actions .ds-menu-root {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.ds-table-row:hover .ds-menu-root,
+.ds-table-row:focus-within .ds-menu-root {
+  opacity: 1;
+}
+/* The actions cell is end-aligned; the list it opens is not. */
+.ds-table .ds-menu {
+  text-align: start;
+}
+/* DataTable's placeMenu sets data-placed once the list sits by its trigger. */
+.ds-table-wrap .ds-menu:not([data-placed]) {
+  opacity: 0;
+}
+.ds-table-menu {
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-15);
+  line-height: 1;
+  color: var(--t2);
+}
+@media (pointer: coarse), (hover: none) {
+  .ds-col-actions .ds-menu-root {
+    opacity: 1;
+  }
+  .ds-table-menu {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Narrow tables: drop the least important columns, then stack. */
+@container ds-table (max-width: 639px) {
+  .ds-table th.ds-col-p3,
+  .ds-table td.ds-col-p3 {
+    display: none;
+  }
+}
+@container ds-table (max-width: 479px) {
+  .ds-table,
+  .ds-table tbody {
+    display: block;
+  }
+  .ds-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ds-table tr {
+    position: relative;
+    display: block;
+    padding: var(--sp-3) var(--sp-4);
+    border-bottom: 1px solid var(--hair);
+  }
+  .ds-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .ds-table th,
+  .ds-table td {
+    padding: var(--sp-1) 0;
+    border-bottom: 0;
+  }
+  .ds-table td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    text-align: end;
+  }
+  .ds-table td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    font-size: var(--fs-12);
+    color: var(--t3);
+    text-align: start;
+  }
+  .ds-table th.ds-table-name {
+    display: block;
+    padding: 0 var(--sp-8) var(--sp-1) 0;
+    font-size: var(--fs-15);
+  }
+  .ds-table td.ds-col-actions {
+    position: absolute;
+    top: var(--sp-2);
+    right: var(--sp-2);
+    display: block;
+    width: auto;
+    padding: 0;
+    background: none;
+  }
+  .ds-table-row:hover > .ds-col-actions,
+  .ds-table-row:focus-within > .ds-col-actions {
+    background-image: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-tab,
+  .ds-col-actions .ds-menu-root {
+    transition: none;
+  }
+}
