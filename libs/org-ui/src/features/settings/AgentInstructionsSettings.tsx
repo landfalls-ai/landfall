@@ -5,7 +5,7 @@
 // had to know which tab held which half, and the Beacon tab put the 929-word default prompt
 // above the editor.
 //
-// Order now: the editor first (the organization's guidance, its counter, "Revert to default"),
+// Order now: the editor first (the organization's guidance, its counter, "Use the default instructions"),
 // then component guidance (a section that reaches an agent only while that component is pinned),
 // then three collapsed disclosures (the default instructions, the fixed security rules, the
 // version history), then the reply timing for questions nobody answers, which moved here from
@@ -18,9 +18,13 @@
 // the draft is left exactly as the admin typed it, never auto-reloaded, never auto-merged.
 // A save carries the body AND the sections, so neither half can overwrite the other.
 //
-// "Revert to default" empties the editor, it does not save. The Beacon tab saved an empty body
-// on the spot; with one Save for body and sections, an immediate write would also have saved
-// unsaved section edits, so the revert is a draft change like any other and Discard undoes it.
+// "Use the default instructions" empties the editor, it does not save. The text in the editor is
+// the organization's guidance, added to Beacon's default instructions; an empty body is not a
+// blank prompt, it means the run gets the defaults alone (`composeForRun` returns nothing and the
+// engine keeps its own prompt). So the button does not load the default text into the editor, and
+// the line beside the editor says what empty means. The Beacon tab saved an empty body on the
+// spot; with one Save for body and sections, an immediate write would also have saved unsaved
+// section edits, so this is a draft change like any other and Discard undoes it.
 //
 // Admins edit; everyone else reads the current version (member read is the server's, the form is
 // never shown to them). The default instructions and fixed rules are admin-only to load, because
@@ -47,6 +51,8 @@ import '../shared/settings-sections.css';
 
 export const AGENT_INSTRUCTIONS_TITLE = 'Agent instructions';
 /** What this surface can and cannot do. Stays visible: it is a guardrail, not help. */
+/** What an empty editor means, shown beside it: the body is added to the defaults, never a replacement for them. */
+export const AGENT_INSTRUCTIONS_EMPTY = 'Empty: Beacon follows its default instructions alone.';
 export const AGENT_INSTRUCTIONS_GUARDRAIL = 'Tone and guidance only. This cannot grant access or skip human approval.';
 
 interface AgentInstructionsSettingsProps {
@@ -215,9 +221,10 @@ export function AgentInstructionsSettings({ slug, isAdmin }: AgentInstructionsSe
               {body.length.toLocaleString()}/{INSTRUCTIONS_BODY_MAX.toLocaleString()}
             </span>
             <span>{currentVersionLine(view)}</span>
+            {body.trim() === '' && <span data-testid="instructions-empty">{AGENT_INSTRUCTIONS_EMPTY}</span>}
           </span>
           <Button variant="ghost" small disabled={saving || body === ''} onClick={() => setBody('')}>
-            Revert to default
+            Use the default instructions
           </Button>
         </div>
         <p className="ss-guardrail">{AGENT_INSTRUCTIONS_GUARDRAIL}</p>

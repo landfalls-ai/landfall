@@ -65,7 +65,7 @@
   line-height: 1;
 }
 
-/* More: Postmortem and Comms. */
+/* More: Postmortem and Comms, then the canvas's own options where it has no strip row of its own. */
 .ds-popover.wr-pane-more {
   min-width: 180px;
   padding: var(--sp-1);
@@ -76,6 +76,12 @@
   list-style: none;
 }
 .wr-pane-more-item {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
   display: flex;
   align-items: center;
   box-sizing: border-box;
@@ -89,6 +95,24 @@
 .wr-pane-more-item:hover {
   background: var(--acdim);
   color: var(--ac);
+}
+.wr-pane-more-item:disabled {
+  color: var(--t3);
+  cursor: default;
+}
+/* The canvas's own options, under the views, set off by a rule and a one-word heading. */
+.wr-pane-more-canvas {
+  margin-top: var(--sp-1);
+  padding-top: var(--sp-1);
+  border-top: 1px solid var(--hair);
+}
+.wr-pane-more-head {
+  padding: var(--sp-1) var(--sp-3) 0;
+  color: var(--t3);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 .wr-pane-more-item[aria-current='page'] {
   font-weight: 700;

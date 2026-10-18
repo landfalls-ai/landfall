@@ -40,8 +40,8 @@ export function AdministrationDoc(): React.ReactElement {
                 <td>Owner or admin</td>
                 <td>Settings and Your settings</td>
                 <td>
-                  General, Members, Security &amp; SSO, Maintenance windows, Governance,
-                  Workflows, Beacon, Investigation, Audit log
+                  Members, Sign-in and SSO, Workflows, Maintenance windows, Governance, Agent
+                  instructions, Audit log
                 </td>
                 <td>Profile, Contact, Connected assistants, API keys</td>
               </tr>
@@ -50,7 +50,7 @@ export function AdministrationDoc(): React.ReactElement {
                 <td>Your settings only</td>
                 <td>
                   A page saying the settings are managed by your admins, with their names. No form.
-                  They can read the Investigation instructions.
+                  They can read the Agent instructions.
                 </td>
                 <td>Profile, Contact, Connected assistants, API keys</td>
               </tr>
@@ -139,14 +139,11 @@ export function AdministrationDoc(): React.ReactElement {
 
         <h2 id="organization-settings">2. Configure the organization</h2>
         <p>
-          Open <strong>Settings</strong> from the left menu. Each section is a tab across the top,
-          and the open section is part of the page address.
-        </p>
-        <h3 id="general">General</h3>
-        <p>
-          The Guest join switch. When it is on, people without a Landfall account can join a war
-          room as named guests through a share link; when it is off, only signed-in members can
-          join.
+          Open <strong>Settings</strong> from the left menu. The sections are listed in a navigation
+          beside the page, in four groups: People and access (Members, Sign-in and SSO), Incidents
+          (Workflows, Maintenance windows, Governance), Agents (Agent instructions) and Records
+          (Audit log). When the window is narrow the navigation becomes a menu button above the
+          section. The open section is part of the page address.
         </p>
         <h3 id="members">Members</h3>
         <p>
@@ -154,9 +151,11 @@ export function AdministrationDoc(): React.ReactElement {
           invitations. Until the guided demo is finished, this section first offers to start the
           tour or skip it.
         </p>
-        <h3 id="security">Security and SSO</h3>
+        <h3 id="security">Sign-in and SSO</h3>
         <p>
-          Your own identity provider and verified email domains (where this Landfall deployment
+          The <strong>Guest access</strong> switch: when it is on, people without a Landfall
+          account can join a war room as named guests through a share link; when it is off, only
+          signed-in members can join. The same section holds your own identity provider and verified email domains (where this Landfall deployment
           has customer federation turned on), SCIM provisioning, and the older Enterprise SSO
           setup for organizations that still use it. The owner always keeps a password sign-in,
           even when SSO is required, and every use of it is recorded in the audit log. Setup
@@ -171,17 +170,17 @@ export function AdministrationDoc(): React.ReactElement {
               <div className="dot3" />
               <div className="dot3" />
               <div className="dot3" />
-              <div className="url">app.landfalls.ai · Settings · Security &amp; SSO</div>
+              <div className="url">app.landfalls.ai · Settings · Sign-in and SSO</div>
             </div>
             <img
               src="/images/identity/sso-okta.jpg"
-              alt="Landfall's single sign-on form filled in for Okta, with Provider name Okta, Issuer URL https://acme.okta.com, Client ID 0oa1example2client3id, a masked Client secret, the note that the secret is never shown again, and the Validate and save button."
+              alt="Landfall's Single sign-on card on its Connect step, filled in for Okta: the Redirect URI to register, then Provider name Okta, Issuer URL https://acme.okta.com, Client ID 0oa1example2client3id, a masked Client secret, the note that the secret is stored in the secret manager and never shown again, and the Validate and save button."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The single sign-on form under Security and SSO, filled in for Okta. The issuer and
-            client ID are example values and the secret is masked.
+            The Single sign-on card under Sign-in and SSO, on its Connect step, filled in for Okta.
+            The issuer and client ID are example values and the secret is masked.
           </figcaption>
         </figure>
         <h3 id="maintenance-windows">Maintenance windows</h3>
@@ -202,17 +201,14 @@ export function AdministrationDoc(): React.ReactElement {
           Mitigate, Landfall): which connected integrations are queried, optionally scoped to how
           the incident was triggered.
         </p>
-        <h3 id="beacon">Beacon</h3>
+        <h3 id="agent-instructions">Agent instructions</h3>
         <p>
-          Your organization&apos;s guidance for Beacon, Landfall&apos;s investigating agent, shown
-          beside its default instructions and its fixed security rules. It controls tone and
-          guidance only; it cannot grant Beacon new tools or data.
-        </p>
-        <h3 id="investigation">Investigation</h3>
-        <p>
-          The Investigation instructions: standing guidance every agent receives on every
-          investigation, with per-component sections that reach an agent only while that
-          component is pinned to the room. Each save is a new version and is audited. See{' '}
+          Your organization&apos;s guidance for the agents. It covers Beacon, Landfall&apos;s
+          investigating agent, shown beside its default instructions and its fixed security
+          rules, and the standing guidance every agent receives on every investigation, with
+          per-component sections that reach an agent only while that component is pinned to the
+          room. It controls tone and guidance only; it cannot grant an agent new tools or data.
+          Each save is a new version and is audited. See{' '}
           <a href="/architecture/investigation-context">What the investigation knows</a>.
         </p>
 
@@ -252,7 +248,7 @@ export function AdministrationDoc(): React.ReactElement {
 
         <h2 id="check-it-worked">Check it worked</h2>
         <p>
-          Changes to sign-in, governance, maintenance windows and the Investigation instructions
+          Changes to sign-in, governance, maintenance windows and the Agent instructions
           are recorded in the audit log, so after you save one, the newest entry names you, the
           action and its outcome.
         </p>

@@ -9,6 +9,7 @@ export * from './dto/members';
 export * from './dto/invitations';
 export * from './dto/billing';
 export * from './dto/incidents';
+export * from './dto/postmortems';
 export * from './dto/dashboards';
 // Canvas widget menu and info view (20260921-092354): the widget detail read.
 export * from './dto/widget-detail';
@@ -76,3 +77,4 @@ export * from './dto/practice';
 
 // Generated, typed API client + the raw OpenAPI types it wraps (T092).
 export * from './client';
+export * from './contact';

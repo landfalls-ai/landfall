@@ -104,7 +104,7 @@ export function DatadogDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/datadog/connect-panel.jpg"
-                  alt="Landfall Datadog panel reading Not configured, with the API key and Application key masked, Site set to datadoghq.com, API base override empty, and the Test connection and Save integration buttons."
+                  alt="Landfall's Datadog panel, Not connected, with the API key and Application key filled in and shown as dots, Site set to datadoghq.com, API base override empty, a note under each secret that it is stored in the vault and never shown again, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

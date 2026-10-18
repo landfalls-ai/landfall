@@ -8,6 +8,11 @@
 // live widget exists), the density, share and hidden-widget controls fold into
 // one ⋯ menu, and the "alert recovered" line that lived on the retired Status
 // tab is a Notice at the top of the wall.
+//
+// Where that ⋯ menu lives (`canvasMenuPlacement`): in the strip's trailing slot, except on a
+// phone (the room is one pane) while the canvas has no toolbar, when the strip would be a row
+// holding nothing but the menu. The menu then goes to the store (`canvasMenu`) and the pane
+// switch's More shows it, where the phone already has controls.
 import React, { useEffect } from 'react';
 import { AgentMark, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth, type MenuItemSpec } from '../ds';
 import { WidgetCard, WidgetBody, ArtifactCard, widgetEntityKeys, type WidgetVM, type ArtifactVM } from '../widgets';
@@ -19,6 +24,7 @@ import { attributionLabel } from '../lib/attribution';
 import { isNote } from '../lib/findings';
 import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
+import { roomLayoutMode } from './roomLayout';
 import { keepsOwnSize, loadDensity, saveDensity, type CanvasDensity } from './state/canvasDensity';
 import { useSharedLayout } from './hooks/useSharedLayout';
 import { warRoomHost } from '../host';
@@ -303,6 +309,13 @@ interface CanvasPanelProps {
    * it renders in the tab strip's trailing slot, not in the wall, and renders itself
    * as nothing until a live widget exists. */
   toolbar?: React.ReactNode;
+  /**
+   * Whether `toolbar` draws anything (the hosts' `liveCount > 0`: it draws nothing until a live
+   * widget exists). On a phone, with nothing in the toolbar, the strip would hold only the ⋯
+   * menu, so the menu moves to the pane switch's More instead (`canvasMenuPlacement`). Absent
+   * means it may draw, so the menu stays in the strip.
+   */
+  toolbarShown?: boolean;
   /** 20260904-130050: a refresh cycle is in flight (query-backed cards dim). */
   fetching?: boolean;
   /** 20260904-130050: re-query the canvas now (one batched call). */
@@ -364,6 +377,16 @@ export function canvasMenuItems({ density, onDensity, share, hidden, onShow, onS
   return items;
 }
 
+/**
+ * Where the canvas's ⋯ menu lives. In the tab strip's trailing slot, where it sits beside the
+ * toolbar, unless the room is one pane (a phone) and the toolbar draws nothing: the strip would
+ * then be a row holding only the menu, so the menu goes to the pane switch's More. Pure, so the
+ * rule is stated without rendering.
+ */
+export function canvasMenuPlacement({ onePane, toolbarShown }: { onePane: boolean; toolbarShown: boolean }): 'strip' | 'more' {
+  return onePane && !toolbarShown ? 'more' : 'strip';
+}
+
 function CanvasMenu({ items, hiddenCount }: { items: MenuItemSpec[]; hiddenCount: number }): React.ReactElement {
   return (
     <span className="wr-canvas-menu" data-testid={hiddenCount > 0 ? 'hidden-control' : 'canvas-menu'}>
@@ -403,6 +426,7 @@ export function CanvasPanel({
   onMarkApplied,
   subNotice = null,
   toolbar = null,
+  toolbarShown = true,
   fetching = false,
   onRefresh,
   onRefreshOne,
@@ -420,6 +444,8 @@ export function CanvasPanel({
   // 20260921-102919 (FR-012): one hovered time for every time-axis chart on the canvas.
   const hoverMs = useWarroomStore((s) => s.hoverMs);
   const setHoverMs = useWarroomStore((s) => s.setHoverMs);
+  const onePane = roomLayoutMode(useWarroomStore((s) => s.roomWidth)) === 'one-pane';
+  const setCanvasMenu = useWarroomStore((s) => s.setCanvasMenu);
 
   useEffect(() => {
     if (!flashWidgetId) return;
@@ -640,7 +666,7 @@ export function CanvasPanel({
   // `ids` is the wall's OWN sortable item set for whichever branch is calling this —
   // the same list `CanvasWall`'s `move` already prunes by — so "Share" publishes
   // exactly what this viewer's wall currently shows, artifacts included.
-  const renderCanvasMenu = (ids: readonly string[]): React.ReactElement | null => {
+  const buildCanvasMenu = (ids: readonly string[]): { items: MenuItemSpec[]; hiddenCount: number } | null => {
     if (ids.length === 0 && hiddenList.length === 0) return null; // nothing to arrange
     const items = canvasMenuItems({
       density,
@@ -662,8 +688,36 @@ export function CanvasPanel({
         hiddenApi.showAll();
       },
     });
-    return <CanvasMenu items={items} hiddenCount={hiddenList.length} />;
+    return { items, hiddenCount: hiddenList.length };
   };
+  const renderCanvasMenu = (ids: readonly string[]): React.ReactElement | null => {
+    const menu = buildCanvasMenu(ids);
+    return menu ? <CanvasMenu items={menu.items} hiddenCount={menu.hiddenCount} /> : null;
+  };
+  // The shared canvas (not a sub-investigation) is what the pane switch's More can hold the menu of.
+  const mainWallItems = [
+    ...visible(widgets).map((w) => widgetItem(w)),
+    ...visible(pinnedWidgets).map((w) => widgetItem(w, pinFor(w))),
+    ...artifacts.map(artifactItem),
+  ];
+  const mainWallIds = mainWallItems.map((i) => i.id);
+  const menuInMore = !sub && canvasMenuPlacement({ onePane, toolbarShown }) === 'more';
+  const menuForMore = menuInMore ? buildCanvasMenu(mainWallIds) : null;
+  // Published to the store for the pane switch. The items close over this render's state, so the
+  // store gets thin wrappers that call the newest ones, and it is rewritten only when what the
+  // menu SAYS changes (its ids, words, enabled state, hidden count), not on every render.
+  const menuRef = React.useRef(menuForMore);
+  menuRef.current = menuForMore;
+  const menuKey = menuForMore ? JSON.stringify([menuForMore.hiddenCount, menuForMore.items.map((i) => [i.id, i.label, Boolean(i.disabled)])]) : '';
+  useEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return undefined;
+    setCanvasMenu({
+      hiddenCount: menu.hiddenCount,
+      items: menu.items.map((i) => ({ ...i, onSelect: () => menuRef.current?.items.find((x) => x.id === i.id)?.onSelect() })),
+    });
+    return () => setCanvasMenu(null);
+  }, [menuKey, setCanvasMenu]);
   const layoutError =
     !isReadOnly && cardLayout.error ? (
       <div className="wr-layout-share-error" role="alert">
@@ -745,11 +799,6 @@ export function CanvasPanel({
   const building = events.some((e) => e.type === 'agent.widget.requested' || e.type === 'agent.widget.executed');
   const hasContent = widgets.length > 0 || artifacts.length > 0 || pinnedWidgets.length > 0 || building;
   const total = widgets.length + pinnedWidgets.length;
-  const mainWallItems = [
-    ...visible(widgets).map((w) => widgetItem(w)),
-    ...visible(pinnedWidgets).map((w) => widgetItem(w, pinFor(w))),
-    ...artifacts.map(artifactItem),
-  ];
   return (
     <main className="wr-canvas" ref={canvasRef} data-size={canvasSize}>
       {/* Design revision 2026-09-03 (and T039, specs/20261018-ui-overhaul): the tab
@@ -767,7 +816,7 @@ export function CanvasPanel({
         trailing={
           <>
             {toolbar}
-            {renderCanvasMenu(mainWallItems.map((i) => i.id))}
+            {menuInMore ? null : renderCanvasMenu(mainWallIds)}
           </>
         }
       />

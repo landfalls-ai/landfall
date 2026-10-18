@@ -43,7 +43,7 @@ export class GrafanaIntegrationAdapter implements IntegrationAdapter {
         label: 'Service account token',
         type: 'secret' as const,
         required: true,
-        help: "A Grafana service account token with the Viewer role — Administration → Service accounts → Add service account → Add service account token. Grafana itself enforces read-only at the Viewer role, independent of what Landfall calls.",
+        help: "A Grafana service account token with the Viewer role. Create it under Administration → Service accounts → Add service account → Add service account token. Grafana itself enforces read-only at the Viewer role, independent of what Landfall calls.",
       },
       ALLOW_PLAIN_HTTP_PRIVATE_FIELD,
     ],

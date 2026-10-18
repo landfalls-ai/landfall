@@ -3,11 +3,16 @@
 //
 // What changed from the raw table: each entry is a sentence (`describeAuditEntry`)
 // that opens to the exact time and request (a native `<details>`, so a keyboard or
-// a finger reaches it; a hover tooltip never opens on touch); heartbeats, polls and widget refreshes are
-// hidden unless "Show routine activity" is on (the server filters them, `routine=hide`);
-// the filters apply as they change and live in the address, so a view can still be
-// shared; and there is one Export menu instead of two buttons. The page keeps its
-// shape: newest first, "Load more", and an export that is recorded in the log itself.
+// a finger reaches it; a hover tooltip never opens on touch); heartbeats, polls and
+// widget refreshes are hidden unless "Show routine activity" is on (the server filters
+// them, `routine=hide`, and never hides a refused request); the filters apply as they
+// change and live in the address, so a view can still be shared; and there is one
+// Export menu instead of two buttons. The page keeps its shape: newest first, "Load
+// more", and an export that is recorded in the log itself.
+//
+// "Who" matches an actor id exactly, and the table never shows an id (a name, or a role word
+// when there is none), so the box alone could not be filled from what is on screen. A row's
+// disclosure carries "Show only this actor", which fills it.
 import { orgHost } from '../../host';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
@@ -96,7 +101,12 @@ function exactTime(r: AuditLogEntry): string {
   return r.occurredAt ? new Date(r.occurredAt).toLocaleString() : '';
 }
 
-function columns(nowMs: number): Array<DataTableColumn<Row>> {
+/** The actor id a row can filter by: none for a request nobody signed in for. */
+function actorOf(r: AuditLogEntry): string | undefined {
+  return r.actorId && r.actorId !== 'anonymous' ? r.actorId : undefined;
+}
+
+function columns(nowMs: number, onFilterActor: (actorId: string) => void): Array<DataTableColumn<Row>> {
   return [
     {
       id: 'when',
@@ -130,6 +140,13 @@ function columns(nowMs: number): Array<DataTableColumn<Row>> {
           <div className="st-what">
             <code>{auditRawLabel(r)}</code>
           </div>
+          {actorOf(r) && (
+            <div className="st-what">
+              <Button variant="ghost" small onClick={() => onFilterActor(actorOf(r) as string)}>
+                Show only this actor
+              </Button>
+            </div>
+          )}
         </details>
       ),
     },
@@ -200,6 +217,10 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
   }
 
   const patch = (next: Partial<AuditView>): void => setView((v) => ({ ...v, ...next }));
+  const filterByActor = (actorId: string): void => {
+    setWhoDraft(actorId);
+    patch({ actorId });
+  };
 
   return (
     <section data-testid="audit-log-panel" className="st-section st-audit">
@@ -250,7 +271,11 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
         <SwitchField label="Denied only" checked={view.denied} onChange={(denied) => patch({ denied })} />
         <SwitchField
           label="Show routine activity"
-          info={<InfoTip label="About routine activity">Heartbeats, polls and widget refreshes.</InfoTip>}
+          info={
+            <InfoTip label="About routine activity">
+              Heartbeats, polls and widget refreshes. Refused requests always show, even from these.
+            </InfoTip>
+          }
           checked={view.showRoutine}
           onChange={(showRoutine) => patch({ showRoutine })}
         />
@@ -272,7 +297,7 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
         <div data-testid="audit-log-table">
           <DataTable
             label="Audit log"
-            columns={columns(Date.now())}
+            columns={columns(Date.now(), filterByActor)}
             rows={rows}
             rowKey={(r) => r.rowKey}
             empty={<EmptyState compact title="No entries match this filter." />}

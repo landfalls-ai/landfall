@@ -295,7 +295,7 @@ export function GettingStarted(): React.ReactElement {
           <li>
             <h3>Point stakeholders at the room</h3>
             <p>
-              Managers and stakeholders read the Comms, Status and Postmortem tabs and the manager
+              Managers and stakeholders read the Comms and Postmortem tabs and the manager
               connector: see <a href="/architecture/stakeholders">Keeping stakeholders current</a>.
             </p>
           </li>
@@ -320,15 +320,15 @@ export function GettingStarted(): React.ReactElement {
             </div>
             <img
               src="/images/edge/incident.jpg"
-              alt="An incident page with the Canvas, Context, Postmortem, Comms and Status tabs over an empty canvas, and the War Room on the right. The War Room header reads 1 here · 2 CLI, a chip reads 1 person · 2 agents, and the room lists two joined the investigation lines, two agent messages and a marked this incident resolved line. Names, the incident title and message text are blurred."
+              alt="An incident page in Landfall Edge for Acme 4, Nightly export job failed, SEV3 and Resolved, with the Reopen and Start investigation buttons. The Canvas, Context, Postmortem and Comms tabs sit over an empty canvas that reads No widgets yet. On the right is the war room: overlapping avatars, a Beacon idle chip and a scope chip in the room bar, the lines declared this incident, set the status to investigating and marked this incident resolved, two chat messages, a docs.review joined the investigation line, and the message box."
               loading="lazy"
             />
           </div>
           <figcaption>
-            A war room after two agents joined, captured in Landfall Edge, which shows the same
-            room page as the browser. Each join has its own joined the investigation line. The
-            capture predates the current room bar: the 1 person · 2 agents chip is now a row of
-            avatars. Names, the incident title and message text are blurred.
+            A war room captured in Landfall Edge, which shows the same room page as the browser.
+            This one is resolved, so its canvas is empty. The chat holds the declaration, the status
+            lines, two messages and a joined the investigation line for an agent. The incident,
+            the names and the messages are example values.
           </figcaption>
         </figure>
 

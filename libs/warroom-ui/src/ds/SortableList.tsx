@@ -21,6 +21,12 @@
 // (`SORTABLE_HINT`): a `title` on the grip is hover-only, and dnd-kit's own
 // instructions are read by a screen reader but never seen. One row has nothing to
 // re-order, so it gets no line.
+//
+// Motion: dnd-kit slides the other rows with an inline 200 ms transform transition, which a
+// stylesheet cannot switch off without `!important` and which knows nothing of the person's
+// "reduce motion" setting. The list reads that setting (`prefersReducedMotion`) and hands
+// `useSortable` a null transition, so the rows jump instead of sliding; `sortable.css` repeats
+// the rule for the frame before a change of the setting is seen.
 import React from 'react';
 import {
   DndContext,
@@ -40,6 +46,32 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+function hasMatchMedia(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+}
+
+/** Whether the person asked for less motion. A missing `matchMedia` (string rendering, a test host) reads as no. */
+export function prefersReducedMotion(): boolean {
+  return hasMatchMedia() && window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+function subscribeReducedMotion(onChange: () => void): () => void {
+  if (!hasMatchMedia()) return () => undefined;
+  const mql = window.matchMedia(REDUCED_MOTION_QUERY);
+  mql.addEventListener?.('change', onChange);
+  return () => mql.removeEventListener?.('change', onChange);
+}
+
+/** dnd-kit's own default slide (`useSortable` without a `transition`), spelled out so the rule below can be tested. */
+export const SORTABLE_TRANSITION = { duration: 200, easing: 'ease' } as const;
+
+/** What `useSortable` is given as `transition`: the slide, or `null` (no animation) when motion is reduced. */
+export function sortableTransition(reduceMotion: boolean): typeof SORTABLE_TRANSITION | null {
+  return reduceMotion ? null : SORTABLE_TRANSITION;
+}
 
 /** The visible line under a list of two or more rows. */
 export const SORTABLE_HINT = 'Drag a row, or focus its grip, press Space, then use the arrow keys.';
@@ -91,10 +123,21 @@ export function sortableAnnouncement(
   }
 }
 
-function Row({ item, index, disabled }: { item: SortableListItem; index: number; disabled?: boolean }): React.ReactElement {
+function Row({
+  item,
+  index,
+  disabled,
+  slide,
+}: {
+  item: SortableListItem;
+  index: number;
+  disabled?: boolean;
+  slide: typeof SORTABLE_TRANSITION | null;
+}): React.ReactElement {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
     disabled,
+    transition: slide,
   });
   const style: React.CSSProperties = { transform: CSS.Transform.toString(transform), transition };
   return (
@@ -133,6 +176,8 @@ export function SortableList({ items, onReorder, label, disabled }: SortableList
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  const reduceMotion = React.useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
+  const slide = sortableTransition(reduceMotion);
   const ids = items.map((i) => i.id);
   const onDragEnd = (e: DragEndEvent): void => {
     if (!e.over) return;
@@ -160,7 +205,7 @@ export function SortableList({ items, onReorder, label, disabled }: SortableList
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <ol className="ds-sortable" aria-label={label}>
           {items.map((item, i) => (
-            <Row key={item.id} item={item} index={i} disabled={disabled} />
+            <Row key={item.id} item={item} index={i} disabled={disabled} slide={slide} />
           ))}
         </ol>
         {items.length >= 2 && <p className="ds-sortable-hint">{SORTABLE_HINT}</p>}

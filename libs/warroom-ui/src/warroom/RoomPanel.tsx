@@ -36,7 +36,7 @@ import { projectAttachments } from '../lib/projections/attachments';
 import type { ConfirmMappingInput } from './cards/ChangeCard';
 import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import type { RelatedJudgeInput } from './cards/RelatedIncidentsCard';
-import { ChatStream, actorNames, authorNameOf, isStreamEmpty } from './ChatStream';
+import { ChatStream, actorNames, authorNameOf, foldChat } from './ChatStream';
 import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
 import { CatchUpCard } from './CatchUpCard';
 import { ContextStrip } from './ContextStrip';
@@ -45,6 +45,7 @@ import { lastSeqOf, mergeEvents, nextExpectedSeq } from './hooks/eventsPolling';
 import { isSeqConflict, useAppendRoomEvent } from './hooks/useAppendRoomEvent';
 import type { ComposerSendInput } from './hooks/useComposer';
 import { useContextEntities } from './hooks/useContextEntities';
+import { useStableSet } from './hooks/useStableSet';
 import { eventsKey, useIncidentHistory } from './hooks/useIncidentEvents';
 import { roomSourcesKey } from './hooks/useRoomSources';
 import { useWarroomStore } from './state/warroomStore';
@@ -301,12 +302,18 @@ export function RoomPanel({
   const onePane = roomLayoutMode(roomWidth) === 'one-pane';
   const chatWidth = onePane ? null : chatWidthForRatio(chatRatio, roomWidth);
   const isReadOnly = readOnly ?? warRoomHost().canWrite === false;
-  // T042: whether the room has said anything yet, for the composer's "try" suggestion.
+  // What the chat makes of the events, folded ONCE per change of the event list and handed to the
+  // stream, which would otherwise repeat the same linear pass. Its `empty` says whether the room has
+  // said anything yet: the composer's "try" suggestion shows only then and the bar's search only after.
+  // The hosts build the two sets anew on every render, so they are held steady for the memo.
   const feedSubTab = useWarroomStore((s) => s.subTab);
-  const streamEmpty = React.useMemo(
-    () => isStreamEmpty(events, feedSubTab, admittedClaimSeqs, quarantinedSeqs),
-    [events, feedSubTab, admittedClaimSeqs, quarantinedSeqs],
+  const admittedSet = useStableSet(admittedClaimSeqs);
+  const quarantinedSet = useStableSet(quarantinedSeqs);
+  const chatFold = React.useMemo(
+    () => foldChat(events, feedSubTab, admittedSet, quarantinedSet),
+    [events, feedSubTab, admittedSet, quarantinedSet],
   );
+  const streamEmpty = chatFold.empty;
   // FR-016: the viewer's own actorId, for the "mine" state on a pill.
   const viewer = React.useMemo(() => viewerId ?? tokenSubjectOf(warRoomHost().getAccessToken()) ?? undefined, [viewerId]);
   const mentionable = React.useMemo(() => mentionRoster(presence, viewer), [presence, viewer]);
@@ -469,6 +476,9 @@ export function RoomPanel({
         incident={incident}
         readOnly={isReadOnly}
         shareActions={shareActions}
+        // An empty room has nothing to search, so the bar draws no search until it has. (An investigator's
+        // trail with nothing in it is not an empty room: the search stays while a trail is selected.)
+        searchable={!streamEmpty || feedSubTab !== 'all'}
         attachments={attachments}
         onDetach={onDetach}
         pendingSeqs={detaching}
@@ -504,6 +514,7 @@ export function RoomPanel({
         onConfirmMapping={isReadOnly ? undefined : onConfirmMapping}
         onReviewStaged={isReadOnly ? undefined : onReviewStaged}
         onMarkApplied={isReadOnly ? undefined : onMarkApplied}
+        fold={chatFold}
       />
       {/* FR-034: a read-only viewer sees the feed and no composer. */}
       {!isReadOnly && (

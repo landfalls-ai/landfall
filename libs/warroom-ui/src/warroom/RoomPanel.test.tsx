@@ -14,6 +14,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { IncidentEvent } from '../api/incidents';
 import type { Activity, Presence } from '../api/warroom';
 import { appendSteerAfter, firstRoomError, replyTargetFor, steerPayload, tokenSubjectOf, RoomPanel } from './RoomPanel';
+import { foldChat } from './ChatStream';
+
+// The real fold, counted: the panel and the stream must not each run it (Phase 2 review, finding 12).
+jest.mock('./ChatStream', () => {
+  const actual = jest.requireActual('./ChatStream');
+  return { ...actual, foldChat: jest.fn(actual.foldChat) };
+});
 
 describe('steerPayload', () => {
   it('carries the focus and, when known, the seq of the message that steered', () => {
@@ -215,5 +222,41 @@ describe('RoomPanel — the four card controls reach the cards (FR-028..FR-031)'
     );
     expect(html).toContain('aria-label="Catch up"');
     expect(html).toContain('Pool saturated');
+  });
+});
+
+// Phase 2 review finding 12: "is the stream empty" used to repeat the chat fold, a linear pass over every
+// event, once in the panel and again in the stream. The panel folds once per render and hands the result down.
+describe('RoomPanel: the chat is folded once', () => {
+  const room = (n: number): IncidentEvent[] => {
+    const out: IncidentEvent[] = [{ seq: 0, type: 'incident.opened', payload: {} }, { seq: 1, type: 'agent.run.started', payload: {} }];
+    for (let i = 2; i < n; i++) {
+      out.push(i % 5 === 0 ? { seq: i, type: 'chat.message', actorType: 'human', payload: { text: `m${i}`, displayName: 'Ana' } } : { seq: i, type: 'agent.step', payload: { text: `s${i}`, runSeq: 1 } });
+    }
+    return out;
+  };
+  const renderRoom = (events: IncidentEvent[]): string =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <RoomPanel slug="acme" incident="inc-1" events={events} presence={[]} summary={[]} investigation="running" onSend={() => undefined} sending={false} />
+      </QueryClientProvider>,
+    );
+
+  it('computes the fold once for a room of any size, however many things ask whether it is empty', () => {
+    const mocked = foldChat as jest.Mock;
+    for (const n of [3, 400, 2500]) {
+      mocked.mockClear();
+      renderRoom(room(n));
+      expect(mocked).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('feeds the composer\'s try suggestion and the bar\'s search from that one fold', () => {
+    const quiet = renderRoom([{ seq: 0, type: 'incident.opened', payload: {} }]);
+    expect(quiet).toContain('wr-composer-try');
+    expect(quiet).not.toContain('room-bar-search-open');
+    const talking = renderRoom(room(40));
+    expect(talking).not.toContain('wr-composer-try');
+    expect(talking).toContain('room-bar-search-open');
   });
 });

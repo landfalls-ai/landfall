@@ -1,6 +1,7 @@
 // Org invitations: list / send / revoke / accept.
 import { apiBase, fetchJson, fetchVoid, orgPath } from '@landfall/warroom-ui';
 import type { Membership, User } from './organizations';
+import { LANDFALL_CONTACT_EMAIL } from '@landfall/contracts';
 
 export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
 
@@ -43,8 +44,7 @@ export async function listInvitations(slug: string): Promise<Invitation[]> {
  * price or upgrade is offered, because none can be bought (operator decision
  * 2026-10-06, plan language D4).
  */
-export const MEMBER_LIMIT_REACHED_MESSAGE =
-  'Your organization has reached its member limit. Write to jhonny@landfalls.ai and we will raise it.';
+export const MEMBER_LIMIT_REACHED_MESSAGE = `Your organization has reached its member limit. Write to ${LANDFALL_CONTACT_EMAIL} and we will raise it.`;
 
 /** The `mapError` `sendInvitation` uses, exported so the 402 fallback is testable. */
 export function invitationErrorMessage(status: number, message: string): string {

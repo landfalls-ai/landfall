@@ -356,12 +356,12 @@ export function WidgetsDoc(): React.ReactElement {
             </div>
             <img
               src="/images/widgets/zoom.png"
-              alt="A zoomed 5xx rate chart: the head shows 01:37 → 03:28 with a back control and the axis spans 02:00 to 03:00, while the neighbouring chart still shows the full day."
+              alt="A zoomed 5xx rate chart: the head shows 10:28 → 12:18 with a back control and the axis spans 10:30 to 12:00, while the neighbouring chart still shows the full day."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The left chart was zoomed to 01:37 → 03:28 and its head shows the range with the back
+            The left chart was zoomed to 10:28 → 12:18 and its head shows the range with the back
             control. The right chart still shows the canvas window.
           </figcaption>
         </figure>
@@ -381,12 +381,12 @@ export function WidgetsDoc(): React.ReactElement {
             </div>
             <img
               src="/images/widgets/shared-hover.png"
-              alt="Two charts side by side, 5xx rate · eu-west-1 and Origin latency p99, both showing a crosshair and a tooltip at 10:10:25 PM."
+              alt="Two charts side by side, 5xx rate · eu-west-1 and Origin latency p99, both showing a crosshair and a tooltip at 7:05:03 AM."
               loading="lazy"
             />
           </div>
           <figcaption>
-            Hovering 10:10:25 PM on one chart draws the same instant, with each series&apos; value, on
+            Hovering 7:05:03 AM on one chart draws the same instant, with each series&apos; value, on
             the other.
           </figcaption>
         </figure>

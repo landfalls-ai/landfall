@@ -2,7 +2,7 @@
 // (FR-009, FR-010, FR-034; T019/T020). String-render (react-dom/server), no
 // jsdom. The zustand store renders with its defaults (subTab 'all').
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ChatStream, filterChatEvents, isStreamEmpty } from './ChatStream';
+import { ChatStream, filterChatEvents, foldChat, isStreamEmpty } from './ChatStream';
 import type { IncidentEvent } from '../api/incidents';
 
 const ev = (seq: number, type: string, payload: Record<string, unknown> = {}): IncidentEvent => ({
@@ -536,5 +536,78 @@ describe('isStreamEmpty', () => {
       const html = renderToStaticMarkup(<ChatStream events={events} investigation="idle" />);
       expect(html.includes('wr-empty-stream')).toBe(isStreamEmpty(events, 'all'));
     }
+  });
+});
+
+// Phase 2 review finding 12: the panel folded the chat once for "is it empty" and the stream folded it
+// again. The fold is one pure function now, computed once and handed to the stream.
+describe('foldChat', () => {
+  const declared = ev(0, 'incident.opened', { title: 'Checkout errors', severity: 'sev2', displayName: 'Dana' });
+
+  /** A large room: a run with a step per event, chat between, and widget builds. */
+  const bigRoom = (n: number): IncidentEvent[] => {
+    const out: IncidentEvent[] = [declared, ev(1, 'agent.run.started', { entity: 'core-api' })];
+    for (let i = 2; i < n; i++) {
+      out.push(i % 7 === 0 ? chat(i, `message ${i}`) : i % 11 === 0 ? ev(i, 'agent.widget.requested', { widgetId: `w${i}` }) : ev(i, 'agent.step', { text: `step ${i}`, runSeq: 1 }));
+    }
+    return out;
+  };
+
+  it('answers what isStreamEmpty answers, and what the stream prints, for every shape of room', () => {
+    const rooms: IncidentEvent[][] = [[], [declared], [declared, chat(1, 'hi')], [declared, ev(1, 'agent.run.started', {}), ev(2, 'agent.step', { text: 's', runSeq: 1 })], bigRoom(300)];
+    for (const events of rooms) {
+      const fold = foldChat(events, 'all');
+      expect(fold.empty).toBe(isStreamEmpty(events, 'all'));
+      expect(renderToStaticMarkup(<ChatStream events={events} investigation="idle" />).includes('wr-empty-stream')).toBe(fold.empty);
+    }
+  });
+
+  it('keeps the rows the stream lists and folds the run\'s steps into its progress row', () => {
+    const events = [declared, chat(1, 'hello'), ev(2, 'agent.run.started', {}), ev(3, 'agent.step', { text: 'Reading', runSeq: 2 })];
+    const fold = foldChat(events, 'all');
+    expect(fold.visibleEvents.map((e) => e.seq)).toEqual([0, 1, 2, 3]);
+    expect(fold.chatEvents.map((e) => e.seq)).toEqual([0, 1, 2]);
+    expect(fold.runs).toHaveLength(1);
+    expect(fold.empty).toBe(false);
+  });
+
+  it('counts a widget being built as content', () => {
+    const fold = foldChat([declared, ev(1, 'agent.widget.requested', { widgetId: 'w1' })], 'all');
+    expect(fold.widgetBuild.building).toBe(1);
+    expect(fold.empty).toBe(false);
+  });
+
+  it('is correct for a large room, in one pass', () => {
+    const events = bigRoom(20000);
+    const started = Date.now();
+    const fold = foldChat(events, 'all');
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(fold.empty).toBe(false);
+    expect(fold.runs).toHaveLength(1);
+    expect(fold.runs[0].steps.length).toBeGreaterThan(10000);
+    // The steps fold into the one progress row; only the declaration, the chat lines and the run itself are listed.
+    expect(fold.chatEvents.length).toBeLessThan(events.length / 4);
+  });
+});
+
+describe('<ChatStream> given a fold', () => {
+  const declared = ev(0, 'incident.opened', { title: 'Checkout errors', severity: 'sev2', displayName: 'Dana' });
+
+  it('uses the fold it is handed instead of folding the events again', () => {
+    // A fold that says the room is empty, handed events that are not: the output follows the fold.
+    const events = [declared, chat(1, 'seeing 5xx on /pay')];
+    const own = foldChat(events, 'all');
+    expect(renderToStaticMarkup(<ChatStream events={events} investigation="idle" fold={own} />)).not.toContain('wr-empty-stream');
+    const lie = { ...own, chatEvents: [declared], visibleEvents: [declared], empty: true };
+    const html = renderToStaticMarkup(<ChatStream events={events} investigation="idle" fold={lie} />);
+    expect(html).toContain('wr-empty-stream');
+    expect(html).not.toContain('seeing 5xx on /pay');
+  });
+
+  it('folds for itself when it is handed none, and prints the same thing', () => {
+    const events = [declared, chat(1, 'hello')];
+    expect(renderToStaticMarkup(<ChatStream events={events} investigation="idle" />)).toBe(
+      renderToStaticMarkup(<ChatStream events={events} investigation="idle" fold={foldChat(events, 'all')} />),
+    );
   });
 });

@@ -8,8 +8,8 @@
 // Save are asserted on rendered output.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { WorkflowSettings, isWorkflowDirty, stepCountLabel } from './WorkflowSettings';
-import { getWorkflowConfig, putWorkflowConfig, type WorkflowConfig } from '../../api';
+import { WorkflowSettings, isWorkflowDirty, operationHint, stepCountLabel } from './WorkflowSettings';
+import { getWorkflowConfig, getWorkflowOperations, putWorkflowConfig, type OperationDescriptor, type WorkflowConfig } from '../../api';
 import { buttonByText, byRole, byTag, byTestId, click, installHostGlobals, mountOn, settle, unmount, type Mounted } from '../../testing/hostNode';
 
 jest.mock('../../api', () => ({
@@ -21,6 +21,12 @@ jest.mock('../../api', () => ({
 
 const getMock = getWorkflowConfig as jest.MockedFunction<typeof getWorkflowConfig>;
 const putMock = putWorkflowConfig as jest.MockedFunction<typeof putWorkflowConfig>;
+const operationsMock = getWorkflowOperations as jest.MockedFunction<typeof getWorkflowOperations>;
+
+const OPERATIONS: OperationDescriptor[] = [
+  { operation: 'metrics', description: 'Read a metric series for the incident window.' },
+  { operation: 'logs', description: '   ' },
+];
 
 const step = (id: string, over: Record<string, unknown> = {}) => ({ id, integrationId: 'datadog', operation: 'metrics', enabled: true, ...over });
 
@@ -51,6 +57,13 @@ describe('WorkflowSettings', () => {
 });
 
 describe('pure helpers', () => {
+  it('finds the description of the selected operation, and nothing for none, an unknown one or a blank one', () => {
+    expect(operationHint(OPERATIONS, 'metrics')).toBe('Read a metric series for the incident window.');
+    expect(operationHint(OPERATIONS, '')).toBeUndefined();
+    expect(operationHint(OPERATIONS, 'traces')).toBeUndefined();
+    expect(operationHint(OPERATIONS, 'logs')).toBeUndefined();
+    expect(operationHint([], 'metrics')).toBeUndefined();
+  });
   it('counts steps in words', () => {
     expect(stepCountLabel(0)).toBe('No steps');
     expect(stepCountLabel(1)).toBe('1 step');
@@ -69,6 +82,8 @@ describe('WorkflowSettings (loaded)', () => {
     getMock.mockReset();
     putMock.mockReset();
     getMock.mockResolvedValue(CONFIG);
+    operationsMock.mockReset();
+    operationsMock.mockResolvedValue(OPERATIONS);
   });
   afterEach(async () => {
     await unmount(mounted);
@@ -137,6 +152,58 @@ describe('WorkflowSettings (loaded)', () => {
     expect(byRole(rows[0], 'switch')).toHaveLength(1);
     expect(byTag(rows[0], 'select')).toHaveLength(2);
     expect(buttonByText(rows[0], 'Remove')).not.toBeNull();
+  });
+
+  it('the stage toggle names a body that exists collapsed (hidden) and open (shown)', async () => {
+    mounted = await open();
+    const { container } = mounted;
+    const section = byTestId(container, 'workflow-stage-triggered')!;
+    const toggle = section.find((n) => n.nodeType === 1 && n.tagName === 'BUTTON' && n.getAttribute('aria-expanded') === 'false')!;
+    const bodyId = toggle.getAttribute('aria-controls')!;
+    const body = () => container.find((n) => n.nodeType === 1 && n.getAttribute('id') === bodyId);
+
+    // Collapsed: the element is there for aria-controls to point at, hidden, and holds no steps.
+    expect(body()).not.toBeNull();
+    expect(body()!.getAttribute('hidden')).not.toBeNull();
+    expect(body()!.findAll((n) => n.nodeType === 1)).toHaveLength(0);
+
+    await click(toggle);
+    expect(body()!.getAttribute('hidden')).toBeNull();
+    expect(byTag(body()!, 'select')).toHaveLength(4);
+  });
+
+  it('shows the selected operation\'s description as a visible line the select points at, not only a hover title', async () => {
+    mounted = await open();
+    const { container } = mounted;
+    const section = byTestId(container, 'workflow-stage-triggered')!;
+    await click(section.find((n) => n.nodeType === 1 && n.tagName === 'BUTTON' && n.getAttribute('aria-expanded') === 'false'));
+    await settle(8);
+
+    const rows = container.findAll((n) => n.nodeType === 1 && n.getAttribute('data-testid') === 'workflow-step');
+    for (const row of rows) {
+      const hint = byTestId(row, 'workflow-operation-hint')!;
+      expect(hint.tagName).toBe('P');
+      expect(hint.textContent).toBe('Read a metric series for the incident window.');
+      const operation = byTag(row, 'select').find((n) => n.getAttribute('aria-label') === 'Operation')!;
+      expect(operation.getAttribute('aria-describedby')).toBe(hint.getAttribute('id'));
+      // No option carries the description as hover-only text any more.
+      expect(byTag(operation, 'option').every((o) => o.getAttribute('title') === null)).toBe(true);
+    }
+    // The two rows get distinct ids.
+    const ids = rows.map((r) => byTestId(r, 'workflow-operation-hint')!.getAttribute('id'));
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('shows no description line while no operation is chosen', async () => {
+    getMock.mockResolvedValue({ stages: { triggered: { querySteps: [step('s1', { operation: '' })], actionSteps: [] } } });
+    mounted = await open();
+    const { container } = mounted;
+    await click(byTestId(container, 'workflow-stage-triggered')!.find((n) => n.nodeType === 1 && n.tagName === 'BUTTON' && n.getAttribute('aria-expanded') === 'false'));
+    await settle(8);
+    expect(byTestId(container, 'workflow-step')).not.toBeNull();
+    expect(byTestId(container, 'workflow-operation-hint')).toBeNull();
+    const operation = byTag(container, 'select').find((n) => n.getAttribute('aria-label') === 'Operation')!;
+    expect(operation.getAttribute('aria-describedby')).toBeNull();
   });
 
   it('the Landfall stage keeps its postmortem switch when opened', async () => {

@@ -126,7 +126,7 @@ export function GrafanaDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/grafana/connect-panel.jpg"
-                  alt="Landfall's Grafana panel, Not configured, with Base URL https://grafana.example.com and a service account token shown as dots."
+                  alt="Landfall's Grafana panel, Not connected, with Base URL https://grafana.example.com and a Service account token shown as dots."
                   loading="lazy"
                 />
               </div>
@@ -295,10 +295,11 @@ export function GrafanaDoc(): React.ReactElement {
           </ul>
         </div>
         <div className="callout warn">
-          <span className="callout-label">No Grafana tile?</span>
+          <span className="callout-label">Grafana is not read in investigations?</span>
           <p style={{ margin: 0 }}>
-            A source someone uninstalled on the <strong>Marketplace</strong> tab has no tile on the
-            Integrations tab until it is installed again.
+            An admin can turn a source off with the <strong>Use in investigations</strong> switch
+            in its card on the Integrations page. While it is off, no investigation reads it and
+            its card reads Not connected. Turn the switch back on there.
           </p>
         </div>
 

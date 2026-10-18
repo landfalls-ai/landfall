@@ -78,25 +78,40 @@ suites run locally: `incidents-list` (3/3, including the INT4 overflow and blank
   side panel around a tip stays open; an inner hand-rolled layer still closes first.
 - Secret hints read "Stored in the vault. Never shown again."
 
-## Follow-ups, not done here
+## Follow-ups, closed the same day
 
-From the reviews' Disposition sections, collected:
+The automated PR reviews of #2394 to #2400 and every follow-up recorded in the phase reviews were
+fixed in one more PR (`review-fixes.md` is its pre-merge review, verdict merge). Highlights:
 
-- War room: an empty room shows 20 controls against a target of 15 (voice auto-joins, so the muted
-  microphone is always on the bar); the classification chip is absent between 828 and 999 px (a
-  spec 639 FR-009 deviation); on a phone the canvas row holds only its menu.
-- Incidents: `ListIncidentsQuerySchema` is shared with `GET /o/:slug/postmortems`, which now accepts
-  and ignores `status` and `q`; the view tabs have no `aria-controls`; `landfall-cli` could send
-  `status=open` for its incident list.
-- Settings: return focus to the row menu after a successful revoke; a SCIM or domains load failure
-  should say it failed; a `description` prop on the ds `Modal`; the org-less `/widget-data` route is
-  not in the routine suffixes.
-- Knowledge and sign-in: two signed-out dead ends need a copy and destination decision (consent with
-  an invalid request, a share link without a ticket); the Architecture toolbar has no roving
-  tabindex; the postmortem follow-up "Add" still uses the old submit pill.
-- Not driven live in any phase: the Edge desktop panel itself (its build and its string tests are
-  green), the Architecture Sources drawer, the Business view, the Improvements table and a real
-  Obsidian download.
-- Outside this feature, seen on the way: `email-templates/test/tokens.spec.ts` has failed on `dev`
-  since #2391; some docs-site pages still show the old layouts; an entitlements guard message
-  hard-codes an operator email address; the email templates' branding needs the operator's decision.
+- A refused request always shows in the audit log, whatever its path (`routine=hide` hides only
+  allowed routine rows). The postmortems list has its own query schema.
+- The second brain's map and list name a subject with one shared test.
+- An empty war room shows 15 controls at 984 px and 14 at 390 (was 20 and 18): the muted
+  microphone sits in the People popover until it is unmuted or someone speaks, search appears with
+  the first chat item, Send appears with text. The composer InfoTip of T042 was removed to get
+  there; its sentence is in the Beacon popover. The classification chip shows at full density, the
+  phone canvas menu lives in the pane switch's More, a pane tap survives a slow load.
+- Escape layering ignores a marked ancestor; link Tabs ignore modified clicks; Modal takes a
+  description; on-call confirms keep a failure in the dialog and focus returns to the next row.
+- Settings: load failures say so, one primary per view, Your settings uses the ds Tabs and keeps its
+  title whole at 390, Workflows shows each operation's description, SortableList honours reduced
+  motion.
+- The signed-out consent and share-link dead ends say what to do and link back to Landfall.
+- Email templates use the app's monochrome palette, every text pair at least 4.5:1, so the tokens
+  test that failed since #2391 passes. SSO, SCIM and member-limit messages share one contact
+  constant (`LANDFALL_CONTACT_EMAIL` in `@landfall/contracts`).
+- Edge settings get the grouped navigation at the default window; the Edge rail follows the window.
+- Docs: 30 app pictures retaken with example data; prose about removed screens rewritten.
+- Found on the way and fixed: the provider detail carried typed values from one provider to the
+  next; turning Live off removed the switch to turn it on again; a partial business-impact response
+  crashed the room; em dashes in integration help text; the web e2e suite (70 failing, 144 passing
+  now).
+
+Still open:
+
+- `landfall incidents` could pass `status=open` (a follow-up in `landfalls-ai/landfall-cli`, optional).
+- The Edge desktop panel has not been driven live in a real window (its build and suites are green).
+- Docs pictures that need live backends are not retaken: the Kubernetes and MySQL panels and room
+  cards, the `test-connection-ok` and `*-configured` pictures of Grafana, Loki, Prometheus and
+  Coralogix, and Edge's attach, Buzz, welcome and remove sheets.
+- The email layout keeps its borders and shadows while marketing went flat; only the palette moved.

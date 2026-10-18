@@ -128,7 +128,12 @@ test.describe('Settings scoping (feature 20260904-091743)', () => {
     await expect(panel.getByTestId('audit-log-table')).toContainText('Dana Ops');
     await expect(panel.getByTestId('audit-log-table')).toContainText('Saved the legacy SSO settings');
     await expect(panel.getByTestId('audit-log-table')).toContainText('Denied');
-    await expect(panel.getByTestId('audit-log-table')).not.toContainText('sso.configured');
+    // Each row is a disclosure: the sentence is its summary, and the raw action sits behind it, closed
+    // until the row is opened.
+    const raw = panel.locator('details.st-raw code', { hasText: 'sso.configured' });
+    await expect(raw).toBeHidden();
+    await panel.locator('summary.st-what', { hasText: 'Saved the legacy SSO settings' }).click();
+    await expect(raw).toBeVisible();
     // Filters apply as they change: there is no Apply button.
     await expect(panel.getByRole('button', { name: 'Apply' })).toHaveCount(0);
     await panel.getByRole('switch', { name: 'Denied only' }).click();

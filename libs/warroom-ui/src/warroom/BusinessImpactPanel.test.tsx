@@ -20,6 +20,16 @@ describe('<BusinessImpactPanelBody>', () => {
     expect(render(data([], { state: 'not-known' }))).toBe('');
   });
 
+  it('renders nothing, and does not throw, for a response without `impact` (a partial or empty body)', () => {
+    expect(render({} as unknown as IncidentBusinessImpact)).toBe('');
+    expect(render({ myReports: [] } as unknown as IncidentBusinessImpact)).toBe('');
+  });
+
+  it('tolerates an impact without entries or myReports', () => {
+    const partial = { impact: { state: 'impacted' } } as unknown as IncidentBusinessImpact;
+    expect(() => render(partial)).not.toThrow();
+  });
+
   it('says so, without inventing a process, when none depends on what the incident touches', () => {
     const html = render(data([]));
     expect(html).toContain('Business impact');

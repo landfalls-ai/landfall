@@ -230,7 +230,7 @@ export function DataSourcesArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/remote-source/test-connection-ok.jpg"
-              alt="The Remote source connection panel after Test connection: Base URL http://127.0.0.1:8797, Transport http, a masked bearer token, empty client certificate and client key fields, the telemetry scope, a green connected mark, and the line acme-signals reachable over http (metrics, logs, 4 operations)."
+              alt="The Remote source panel after Test connection: Base URL http://127.0.0.1:8797, Transport http, a masked Bearer token, empty Client certificate and Client key fields, a green connected mark, and the line acme-signals reachable over http (metrics, logs, 4 operations)."
               loading="lazy"
             />
           </div>
@@ -308,8 +308,7 @@ export function DataSourcesArchitectureDoc(): React.ReactElement {
           <figcaption>
             Provenance in the product: a chart&apos;s Info panel names the source, operation,
             connection and account behind it, the parameters it sent, and when it was fetched. The
-            account number is AWS&apos;s documented example value. This capture&apos;s left menu
-            still shows Grandbo, the earlier name of the Company second brain.
+            account number is AWS&apos;s documented example value.
           </figcaption>
         </figure>
 

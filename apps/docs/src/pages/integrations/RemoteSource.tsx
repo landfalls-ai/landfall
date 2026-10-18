@@ -79,8 +79,9 @@ export function RemoteSourceDoc(): React.ReactElement {
           </li>
           <li>An admin on your Landfall organization.</li>
           <li>
-            The Remote source integration installed for your organization. It is installed unless an
-            admin uninstalled it under <span className="mono">Integrations → Marketplace</span>.
+            The Remote source integration turned on for your organization. It is on unless an
+            admin turned off <strong>Use in investigations</strong> in its card on the
+            Integrations page.
           </li>
         </ul>
 
@@ -150,7 +151,7 @@ export function RemoteSourceDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/remote-source/connect-panel.jpg"
-                  alt="The Remote source panel, Not configured: Base URL https://signals.example.com, Transport http, a masked Bearer token, empty Client certificate and Client key fields, the telemetry scope, and the Test connection and Save integration buttons."
+                  alt="The Remote source panel, Not connected: Base URL https://signals.example.com, Transport http, a Bearer token shown as dots, empty Client certificate and Client key fields, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>
@@ -180,7 +181,7 @@ export function RemoteSourceDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/remote-source/test-connection-ok.jpg"
-                  alt="The Remote source panel after Test connection: Base URL http://127.0.0.1:8797, Transport http, a masked Bearer token, a green connected mark and the line acme-signals reachable over http (metrics, logs, 4 operations)."
+                  alt="The Remote source panel after Test connection: Base URL http://127.0.0.1:8797, Transport http, a masked Bearer token, empty Client certificate and Client key fields, a green connected mark, and the line acme-signals reachable over http (metrics, logs, 4 operations)."
                   loading="lazy"
                 />
               </div>

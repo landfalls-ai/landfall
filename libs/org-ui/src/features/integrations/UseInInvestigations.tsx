@@ -30,6 +30,17 @@ export function refusalText(connectionCount: number): string {
     : 'Remove its connection first.';
 }
 
+/** Said beside the locked switch. Visible: a tooltip is no explanation on touch. */
+export const ADMINS_ONLY_NOTE = 'Only administrators can change this.';
+
+/** When the switch last changed, from the listing: "Turned on 18/10/2026, 10:30". No actor: the listing carries an id, never a name. */
+export function changedLine(listing: Pick<MarketplaceListing, 'installed' | 'changedAt'>): string {
+  if (!listing.changedAt) return '';
+  const when = new Date(listing.changedAt);
+  if (Number.isNaN(when.getTime())) return '';
+  return `${listing.installed ? 'Turned on' : 'Turned off'} ${when.toLocaleString()}`;
+}
+
 /** The small text under the switch: what the source answers for, and who runs it. */
 export function sourceSummary(listing: Pick<MarketplaceListing, 'kinds' | 'transport'>): string {
   const parts = [...new Set(listing.kinds)].map((k) => kindLabel(k));
@@ -65,6 +76,7 @@ export function UseInInvestigationsView({
   onCancelOff,
 }: UseInInvestigationsViewProps): React.ReactElement {
   const summary = sourceSummary(listing);
+  const changed = changedLine(listing);
   const toggle = (
     <Toggle
       checked={listing.installed}
@@ -79,6 +91,8 @@ export function UseInInvestigationsView({
         <div className="integ-use-text">
           <span className="integ-use-label">{SWITCH_LABEL}</span>
           {summary && <span className="integ-use-kinds">{summary}</span>}
+          {changed && <span className="integ-use-kinds">{changed}</span>}
+          {!isAdmin && <span className="integ-use-kinds">{ADMINS_ONLY_NOTE}</span>}
         </div>
         {isAdmin ? (
           toggle

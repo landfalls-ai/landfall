@@ -195,8 +195,21 @@ describe('DomainClaims', () => {
     expect(domainsMeta(claims)).toBe('2 domains');
   });
 
-  it('has one primary, Claim this domain', () => {
-    expect(primaries(render(<DomainClaims slug={SLUG} initialClaims={claims} />))).toBe(1);
+  it('has no primary: Claim this domain is an outline button, so the view\'s one primary stays the identity provider\'s next step', () => {
+    const html = render(<DomainClaims slug={SLUG} initialClaims={claims} />);
+    expect(primaries(html)).toBe(0);
+    expect(html).toMatch(/ds-btn--outline[^>]*>Claim this domain</);
+  });
+
+  it('says it could not load, opens, and offers Retry when the read failed: never "None"', () => {
+    const html = render(<DomainClaims slug={SLUG} initialLoadError="Landfall is briefly unavailable." />);
+    expect(domainsMeta([], true)).toBe('Could not load');
+    expect(html).toContain('>Could not load<');
+    expect(html).not.toContain('>None<');
+    expect(html).toMatch(/<details class="st-disclosure" open=""/);
+    expect(html).toContain('data-testid="domains-load-failed"');
+    expect(html).toContain('Landfall is briefly unavailable.');
+    expect(html).toContain('>Retry<');
   });
 });
 
@@ -211,10 +224,11 @@ describe('ScimSettings', () => {
     expect(html).toMatch(/<details class="st-disclosure" data-testid="scim-panel">/);
   });
 
-  it('offers Enable SCIM as the one primary when it is available and off', () => {
+  it('offers Enable SCIM as an outline button, not a primary, when it is available and off', () => {
     const html = render(<ScimSettings slug={SLUG} initialState={{ entitled: true, enabled: false, baseUrl: null, mappings: null }} />);
     expect(html).toContain('>Enable SCIM<');
-    expect(primaries(html)).toBe(1);
+    expect(primaries(html)).toBe(0);
+    expect(html).toMatch(/ds-btn--outline[^>]*>Enable SCIM</);
     expect(html).toContain('>Off<');
   });
 
@@ -241,6 +255,28 @@ describe('ScimSettings', () => {
     expect(scimMeta(false, true, false)).toBe('Off');
     expect(scimMeta(false, true, true)).toBe('On');
   });
+
+  it('a failed read is "Could not load", not "Not turned on", whatever else is known', () => {
+    expect(scimMeta(false, false, false, true)).toBe('Could not load');
+    expect(scimMeta(false, true, true, true)).toBe('Could not load');
+    // Still blank while loading.
+    expect(scimMeta(true, false, false, true)).toBe('');
+  });
+
+  it('says it could not load, opens, and offers Retry, with no not-turned-on notice, when the read failed', () => {
+    const html = render(
+      <ScimSettings slug={SLUG} initialState={{ entitled: false, enabled: false, baseUrl: null, mappings: null, loadError: 'Could not load the SCIM settings.' }} />,
+    );
+    expect(html).toContain('>Could not load<');
+    expect(html).not.toContain('>Not turned on<');
+    expect(html).not.toContain('data-testid="scim-entitlement-unavailable"');
+    expect(html).not.toContain(SCIM_NOT_TURNED_ON.replace(/'/g, '&#x27;'));
+    expect(html).toMatch(/<details class="st-disclosure" open=""/);
+    expect(html).toContain('data-testid="scim-load-failed"');
+    expect(html).toContain('Could not load the SCIM settings.');
+    expect(html).toContain('>Retry<');
+    expect(html).not.toContain('>Enable SCIM<');
+  });
 });
 
 describe('GuestJoinConfig', () => {
@@ -250,7 +286,7 @@ describe('GuestJoinConfig', () => {
     expect(html).toContain('aria-checked="true"');
     expect(html).toContain('Guest access');
     expect(html).toContain('aria-label="About guest access"');
-    expect(html).toContain('On. Guests can join with share links.');
+    expect(html).toContain('On. People without an account can join by share link.');
     expect(html).not.toMatch(/<h[12]/);
   });
 

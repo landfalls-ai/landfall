@@ -27,6 +27,11 @@
 // next to a string title wins, for the rare case where the visible heading is
 // shorter than the name a screen reader should hear.
 //
+// Description: an optional `description` (a sentence, or a few paragraphs) renders as
+// Radix `Dialog.Description` under the title, so Radix links `aria-describedby` to it
+// and a screen reader hears it with the name. It is a `div`, so paragraphs may sit inside.
+// Use it for what the dialog says before it asks (a confirmation's consequence).
+//
 // Esc: `escapeThisLayer` (see `layers.ts`). A hand-rolled layer inside the Modal (a Menu,
 // a marked popover) gets the key first and the Modal yields; otherwise the Modal closes and
 // stops the key, so a hand-rolled layer around it stays open.
@@ -41,12 +46,15 @@ type ModalNaming =
 
 type ModalProps = ModalNaming & {
   onClose: () => void;
+  /** What the dialog says before it asks. Announced with the dialog's name (`aria-describedby`). */
+  description?: React.ReactNode;
   width?: number;
   children: React.ReactNode;
 };
 
-export function Modal({ title, label, onClose, width, children }: ModalProps): React.ReactElement {
+export function Modal({ title, label, description, onClose, width, children }: ModalProps): React.ReactElement {
   const returnFocus = useReturnFocus(true);
+  const contentRef = React.useRef<HTMLDivElement>(null);
   const hasTitle = title !== undefined && title !== null && title !== false;
   // Radix points `aria-labelledby` at the title. An explicit label replaces that.
   const labelProps = hasTitle && label !== undefined ? { 'aria-label': label, 'aria-labelledby': undefined } : {};
@@ -60,7 +68,8 @@ export function Modal({ title, label, onClose, width, children }: ModalProps): R
           style={width ? { maxWidth: width } : undefined}
           aria-modal="true"
           onCloseAutoFocus={returnFocus}
-          onEscapeKeyDown={escapeThisLayer}
+          ref={contentRef}
+          onEscapeKeyDown={(e) => escapeThisLayer(e, contentRef.current)}
           {...labelProps}
         >
           {hasTitle ? (
@@ -69,6 +78,11 @@ export function Modal({ title, label, onClose, width, children }: ModalProps): R
             </Dialog.Title>
           ) : (
             <Dialog.Title className="ds-modal-name">{label}</Dialog.Title>
+          )}
+          {description !== undefined && description !== null && description !== false && (
+            <Dialog.Description asChild>
+              <div className="ds-modal-desc">{description}</div>
+            </Dialog.Description>
           )}
           {children}
         </Dialog.Content>

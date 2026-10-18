@@ -21,8 +21,10 @@ the Phase 1 pre-merge review, findings 2, 3 and 6):
   must be marked, and must close itself on Esc: a ds `Menu` list is `.ds-menu`; `SidePanel` and the
   room header's severity, resolve and category popovers carry `data-ds-layer` while open.
   `Modal`, `Drawer` and `Popover` pass `escapeThisLayer` (`ds/layers.ts`) as `onEscapeKeyDown`,
-  which yields when the key's target is inside either marker (a hand-rolled layer inside a ds
-  Radix layer still gets the key first). Otherwise the Radix layer closes and stops the key, so a
+  which yields when the key's target is inside a marked layer that sits inside this layer's own
+  content (`escapeThisLayer(event, contentElement)`: a marked ancestor, such as the SidePanel a tip
+  sits in, does not count). A hand-rolled layer inside a ds Radix layer still gets the key first.
+  Otherwise the Radix layer closes and stops the key, so a
   hand-rolled layer around it (the Connect `Dialog`, a SidePanel, the docked Architecture aside)
   does not close too. Any new hand-rolled layer that can sit inside or around a Modal, Drawer or
   Popover follows the same rule.
@@ -94,8 +96,9 @@ its title, sticky footer with Cancel and one primary. Full-screen sheet under 72
 on its title, not the close button. Esc yields to a marked layer inside it.
 
 ## Modal (changed)
-Same props as today plus required `label` when `title` is not a string. Built on Radix Dialog: focus
-trap, focus return, Esc and overlay click close.
+Same props as today plus required `label` when `title` is not a string, and an optional
+`description` (rendered as Radix `Dialog.Description`, so the dialog is described by it; ConfirmDialog
+passes its message here). Built on Radix Dialog: focus trap, focus return, Esc and overlay click close.
 
 ## Tabs
 ```tsx
@@ -104,7 +107,8 @@ trap, focus return, Esc and overlay click close.
 ```
 With `href`: a `<nav>` of links with `aria-current="page"`. Without `onChange` a plain left click
 goes through the host's client-side navigation (`handleLinkClick`; the More menu through
-`navigateTo`), never a page load; with `onChange` the caller owns the URL. Without `href`:
+`navigateTo`), never a page load; with `onChange` the caller owns the URL, and only a plain left
+click calls it (a modified or middle click opens the link natively and changes nothing here). Without `href`:
 `role="tablist"` with `role="tab"`, `aria-selected`, roving tabindex, Arrow, Home and End keys (pure
 `nextTabIndex` is unit tested). `overflow="scroll"` scrolls the row with edge fades and keeps the
 active tab in view; `"more"` moves what does not fit into a Menu, rendered as a sibling of the
@@ -131,7 +135,7 @@ Field: label, then control, then at most one hint line, then error. Choice: cont
 <DataTable columns={[{ id, header, cell, priority: 1|2|3, align? }]} rows rowKey
            onRowClick? rowActions?={(row) => MenuItemSpec[]} empty={<EmptyState/>} label />
 ```
-The first column is the human-readable name. Row actions sit in a ⋯ Menu in the last column, always
+The first column is the human-readable name; in a log (the audit log) the row header is the time, which is that table's subject. Row actions sit in a ⋯ Menu in the last column, always
 visible on coarse pointers. The open list is `position: fixed` inside a sticky cell, which is its own
 stacking context, so the opening row's actions cell is lifted (`z-index: 3`) while its menu is open;
 without that the cells of the rows below paint over the list. Container queries hide priority-3 columns under 640 px and stack rows as

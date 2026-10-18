@@ -12,6 +12,7 @@ import {
   WATCH_TIP,
   responseInput,
   responseValue,
+  watchLockedReason,
   type ProviderWatchViewProps,
 } from './ProviderWatchPanel';
 
@@ -58,6 +59,25 @@ describe('the not-turned-on banner', () => {
     const html = render({ views: locked });
     expect(html.match(/role="switch"/g)).toHaveLength(4);
     expect(html.match(/disabled=""/g)).toHaveLength(4);
+    expect(html).toContain('integ-use-locked');
+  });
+});
+
+describe('why the Watch controls are locked', () => {
+  it('Admins only wins over Not turned on: a member cannot flip the switch whatever the organization has', () => {
+    expect(watchLockedReason(false, false)).toBe('Admins only');
+    expect(watchLockedReason(true, false)).toBe('Admins only');
+  });
+
+  it('an admin is told Not turned on only when the organization is not entitled, and is not locked otherwise', () => {
+    expect(watchLockedReason(false, true)).toBe('Not turned on');
+    expect(watchLockedReason(true, true)).toBeNull();
+  });
+
+  it('a member of an entitled organization sees the switches disabled and no not-turned-on banner', () => {
+    const html = render({ isAdmin: false });
+    expect(html).not.toContain('Not turned on');
+    expect(html.match(/disabled=""/g)?.length).toBeGreaterThanOrEqual(2);
     expect(html).toContain('integ-use-locked');
   });
 });

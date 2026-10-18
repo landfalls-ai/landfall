@@ -6,13 +6,15 @@
 // behind a chip at the right of the tab bar ("Source: PagerDuty"), which replaces
 // the lead line that contradicted itself; each approval is a one-line status row
 // at the top of the tab it governs (Escalation, Routing), with its one button. The
-// auto-paging approval asks first, in a dialog that says what approving does.
+// auto-paging approval asks first, in a dialog that says what approving does, and stays
+// open until the approval has been recorded (a failure shows in the dialog).
 import React, { useState } from 'react';
 import { Button, Field, Notice, Popover, StatusDot } from '@landfall/warroom-ui';
 import type { AutoPageApprovalView, OnCallSourceKind, OnCallSourceView, PolicyView, StandingApprovalView } from '../../api/nativeOnCall';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { REAPPROVAL_NOTE, approvalSentence, providerDisplayName, sourceChipLabel } from './model';
 import { AUTOPAGE_PARAGRAPHS, approvalLine } from './routingModel';
+import { useConfirmedAction } from './useConfirmedAction';
 
 export const INCOMPLETE_WARNING = 'Landfall is not ready as the source: create a schedule and a default policy, or no one is paged.';
 
@@ -149,7 +151,8 @@ export function EscalationApprovalRow({ approval, onGrant, onRevoke, busy, notic
 
 export interface AutoPageApprovalRowProps {
   approval?: AutoPageApprovalView;
-  onGrant: () => void;
+  /** Records the approval. May return a promise: the dialog waits for it and shows a rejection. */
+  onGrant: () => unknown;
   onRevoke: () => void;
   busy?: boolean;
   notice?: string;
@@ -158,12 +161,17 @@ export interface AutoPageApprovalRowProps {
 /** Top of the Routing tab: may rules page automatically. Approving asks first and says what it does. */
 export function AutoPageApprovalRow({ approval, onGrant, onRevoke, busy, notice }: AutoPageApprovalRowProps): React.ReactElement {
   const [confirming, setConfirming] = useState(false);
+  const grant = useConfirmedAction();
+  const askToApprove = (ask: boolean): void => {
+    grant.reset();
+    setConfirming(ask);
+  };
   if (!approval) return <p className="oc-hint">Checking the approval…</p>;
   return (
     <div className="oc-status-wrap">
       <StatusRow testId="oc-autopage-approval" on={approval.valid} line={approvalLine(approval)}>
         {!approval.valid && (
-          <Button small variant="outline" disabled={busy} onClick={() => setConfirming(true)}>
+          <Button small variant="outline" disabled={busy} onClick={() => askToApprove(true)}>
             Approve auto-paging
           </Button>
         )}
@@ -180,12 +188,14 @@ export function AutoPageApprovalRow({ approval, onGrant, onRevoke, busy, notice 
           message={AUTOPAGE_PARAGRAPHS}
           confirmLabel="Approve auto-paging"
           confirmVariant="primary"
-          busy={busy}
-          onConfirm={() => {
-            setConfirming(false);
-            onGrant();
-          }}
-          onCancel={() => setConfirming(false)}
+          busy={busy || grant.busy}
+          error={grant.error}
+          onConfirm={() =>
+            void grant.run(onGrant, 'Could not approve auto-paging.').then((ok) => {
+              if (ok) setConfirming(false);
+            })
+          }
+          onCancel={() => askToApprove(false)}
         />
       )}
     </div>

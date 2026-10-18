@@ -60,18 +60,25 @@ const subjectId = (c: MemorySubjectType, key: string): string => `subject:${c}:$
 export const thoughtId = (entryId: string): string => `thought:${entryId}`;
 
 /**
+ * A subject key the learning pass made up (`incident-<uuid>`, `hypothesis-seq-27`), as opposed
+ * to a name a person typed ("release-process", even "incident-review"). The map and the list
+ * both decide with this one test, so they always agree on what a subject is called.
+ */
+export function isMachineSubjectKey(key: string): boolean {
+  return /^incident-[0-9a-f-]{8,}/i.test(key) || /^hypothesis-seq-\d+$/i.test(key);
+}
+
+/**
  * What a subject is called on the map. Entries filed under the incident they came
  * from carry a machine key (`incident-<uuid>`); the incident's display id reads
  * better and is what the rest of the product calls it.
  */
 export function subjectLabel(entry: GrandboEntry): string {
-  if (entry.subjectType === 'other' && /^incident-[0-9a-f-]{8,}/i.test(entry.subjectKey) && entry.sourceIncidents[0]) {
+  if (entry.subjectType === 'other' && isMachineSubjectKey(entry.subjectKey) && entry.sourceIncidents[0]) {
     return incidentLabel(entry.sourceIncidents[0].incidentDisplayId);
   }
   return entry.subjectKey;
 }
-
-const INCIDENT_KEY = /^incident-/i;
 const ANY_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 const UUID_START = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
@@ -114,7 +121,9 @@ export function incidentNames(entries: readonly GrandboEntry[]): Map<string, str
  */
 export function listGroupLabel(entry: GrandboEntry, names?: ReadonlyMap<string, string>): string {
   const source = entry.sourceIncidents[0];
-  if (entry.subjectType === 'other' && (source || INCIDENT_KEY.test(entry.subjectKey))) {
+  // Only a machine-made key is named after its incident. A thought a person filed
+  // under their own name ("release-process") keeps it even once an incident backs it.
+  if (entry.subjectType === 'other' && isMachineSubjectKey(entry.subjectKey)) {
     if (!source) return 'From an incident';
     return names?.get(source.incidentId) ?? incidentLabel(source.incidentDisplayId);
   }

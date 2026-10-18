@@ -167,7 +167,7 @@ export function CoralogixDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/coralogix/connect-panel.jpg"
-                  alt="Landfall Coralogix panel reading Not configured, with the API key masked, Region domain set to coralogix.com, the telemetry scope, and the Test connection and Save integration buttons."
+                  alt="Landfall's Coralogix panel, Not connected, with the API key shown as dots, Region domain set to coralogix.com, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

@@ -58,10 +58,11 @@ interface CrewFilterProps {
   compact?: boolean;
   /**
    * specs/20261018-ui-overhaul (T042): the room bar folds the Filter toggle and the voice
-   * control into its ⋯ menu. In this mode the control draws only what must stay on the bar:
-   * who is in the voice room, the one who is speaking, the microphone WHILE joined (so a
-   * muted microphone is one click from unmuting), the selected investigator, and the chips'
-   * popover once the menu opens it. Implies `compact`.
+   * control away. In this mode the control draws only what must stay on the bar: who is in the
+   * voice room, the one who is speaking, the microphone only while it has something to say
+   * (`micOnBar`: joined and unmuted, or someone is speaking, so a muted microphone is one click
+   * from unmuting when it matters and is otherwise in the people popover), the selected
+   * investigator, and the chips' popover once the menu opens it. Implies `compact`.
    */
   viaMenu?: boolean;
 }
@@ -69,6 +70,28 @@ interface CrewFilterProps {
 /** A translucent tint of a participant hue, safe for a `var()` colour. */
 export function hueTint(color: string, percent = 14): string {
   return `color-mix(in srgb, ${color} ${percent}%, transparent)`;
+}
+
+/**
+ * Whether the microphone button is on the room bar (`viaMenu`). Voice auto-joins, so every room has
+ * a muted microphone from the start, and a muted red microphone is the loudest item in a bar that
+ * has nothing to say. It is drawn while there is something to do with it: the viewer is unmuted
+ * (one click mutes), or someone is speaking and a muted viewer may want to answer. Otherwise
+ * joining, muting and unmuting are a row of the people popover.
+ */
+export function micOnBar({
+  voiceJoined,
+  voiceMicMuted,
+  speakingHumanActorId,
+  speakingIdentities,
+}: {
+  voiceJoined: boolean;
+  voiceMicMuted: boolean;
+  speakingHumanActorId?: string | null;
+  speakingIdentities?: readonly string[];
+}): boolean {
+  if (!voiceJoined) return false;
+  return !voiceMicMuted || speakingHumanActorId != null || (speakingIdentities?.length ?? 0) > 0;
 }
 
 /** Counts a person once, however many agent sessions they run. */
@@ -295,7 +318,7 @@ export function CrewFilter({
             <span className="wr-crew-speaking-name">{participantName(speaker)}</span>
           </span>
         )}
-        {onVoice && (!viaMenu || voiceJoined) && (
+        {onVoice && (!viaMenu || micOnBar({ voiceJoined, voiceMicMuted, speakingHumanActorId, speakingIdentities })) && (
           <span className="wr-mic-wrap wr-crew-voice">
             <button
               type="button"

@@ -641,7 +641,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/mcp-server/test-connection-ok.jpg"
-              alt="The MCP server connection panel after Test connection: Server URL http://127.0.0.1:8931/mcp, an empty bearer token field, Label Grafana MCP, the telemetry scope, a green connected mark, and the line mcp-grafana (devel) reachable: 53 read-only tools of 72 offered will be available to the investigator."
+              alt="The MCP server panel after Test connection: Server URL http://127.0.0.1:8931/mcp, an empty Bearer token, Label Grafana MCP, a green connected mark and the line mcp-grafana (devel) reachable: 53 read-only tools of 72 offered will be available to the investigator."
               loading="lazy"
             />
           </div>
@@ -1135,10 +1135,11 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
 
         <h2 id="where-you-see-it">Where you see it</h2>
         <p>
-          <strong>Integrations</strong> in the left menu opens the catalog. It has three tabs:
-          Integrations, Marketplace and Vendor Status Watch. The catalog groups its tiles under
-          Context sources, Paging &amp; on-call, Chat and Source control, and selecting a tile
-          opens its connection panel beside the grid.
+          <strong>Integrations</strong> in the left menu opens the catalog: a search box, the
+          filters All, Connected and Not connected, and a Type menu. The catalog groups its tiles
+          under Context sources, Paging &amp; on-call, Chat, Source control and Work tracking, and
+          selecting a tile opens its panel beside the grid. Vendor Status Watch is one of the
+          tiles.
         </p>
         <figure>
           <div className="browser-frame">
@@ -1150,14 +1151,14 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/mcp-server/integrations-list.jpg"
-              alt="The Integrations page for the sample organization Acme. The tabs Integrations, Marketplace and Vendor Status Watch are at the top, with 1 configured and 22 available on the right. The Context sources grid shows Datadog, Coralogix, Sentry, Cortex XDR, Microsoft Azure, Google Cloud, Prometheus, Loki, Grafana, MCP server, Vendor Status Watch, Kubernetes cluster, MySQL, AWS (CloudWatch) and Remote source; only AWS (CloudWatch) reads Configured. The MCP server tile is selected and its empty connection panel is open on the right with Server URL, Bearer token and Label fields and Test connection and Save integration buttons. The Paging and on-call heading starts below the grid."
+              alt="The Integrations page for the sample organization Acme. Across the top are a search box, the filters All, Connected and Not connected, and a Type menu, with 2 connected on the right. The Context sources grid shows Datadog, Coralogix, Sentry, Cortex XDR, Microsoft Azure, Google Cloud, Prometheus, Loki, Grafana, MCP server, Vendor Status Watch, Kubernetes cluster, MySQL, AWS (CloudWatch) and Remote source; Vendor Status Watch and AWS (CloudWatch) show a green dot. The MCP server tile is selected and its empty panel is open on the right, Not connected, with Server URL, Bearer token and Label fields and Test connection and Save integration buttons."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The catalog for the sample organization Acme, with one source connected. The intro
-            line above the grid, which says writes stay approval-gated, is older copy. Landfall
-            suggests changes to your systems and never makes them.
+            The catalog for the sample organization Acme. Selecting a tile, here MCP server, opens
+            its panel beside the grid. Landfall suggests changes to your systems and never makes
+            them.
           </figcaption>
         </figure>
         <figure>
@@ -1170,13 +1171,13 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/vendor-status-watch/connect-panel.jpg"
-              alt="The Vendor Status Watch tab. A line explains that Landfall watches a third party's own published status and, when it intersects something the Architecture Map says you depend on, tells you, naming the affected dependency. Four rows follow: Cloudflare, Blind since 10/6/2026, Notify only; Datadog, last read 10/6/2026, Open incident automatically at major and above; GitHub, last read, Notify only; Stripe, Blind since 9/13/2026, Notify only. Each row has a Watch button."
+              alt="The Vendor Status Watch panel in the Integrations catalog. Under the heading Watched vendors are four rows: Cloudflare, Last read; Datadog, Last read, switched on with the response Open incident: critical; GitHub, Last read; Stripe, Blind since 9/13/2026. Each row has a Watch switch."
               loading="lazy"
             />
           </div>
           <figcaption>
             Vendor Status Watch, one row per provider: when its feed was last read, or since when
-            it has been unreadable, and the response an admin chose.
+            it has been unreadable, a switch to watch it, and the response an admin chose.
           </figcaption>
         </figure>
 

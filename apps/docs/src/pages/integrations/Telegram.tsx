@@ -90,7 +90,7 @@ export function TelegramDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/telegram/connect-panel.jpg"
-                  alt="The Telegram panel in Landfall, Not configured, with the Bot token masked, Default chat id set to -1001234567890, the chat scope, and the Test connection and Save integration buttons."
+                  alt="The Telegram panel in Landfall, Not connected, with the Bot token shown as dots, Default chat id set to -1001234567890, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

@@ -282,6 +282,20 @@ describe('join from a share link', () => {
     expect(src('../../pages/RedeemSharePage.tsx')).toContain('This link has expired or was already used. Ask for a fresh one.');
   });
 
+  it('a link with no code says what happened and what to do, with one way back to Landfall', () => {
+    tokenMock.mockReturnValue(null);
+    setLocation('/o/acme/incidents/inc-1/share/redeem', '');
+    const html = renderToStaticMarkup(<RedeemSharePage slug="acme" incident="inc-1" />);
+    expect(html).toContain('This link is incomplete');
+    expect(text(html)).toContain('This link is missing its code. Ask the person who shared it for a new link.');
+    expect(html).toMatch(/<a class="button" href="\/">Back to Landfall<\/a>/);
+    // The one action: no form, no button, no guest field on a link that cannot be redeemed.
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('<input');
+    expect(html).not.toContain('Join as guest');
+    expect(text(html)).not.toContain('ticket');
+  });
+
   it('without a member path it is the guest form alone, no divider', () => {
     setLocation('/o/acme/incidents/inc-1/share/redeem', '?ticket=opaque');
     const html = renderToStaticMarkup(<RedeemSharePage slug="acme" incident="inc-1" />);
@@ -342,6 +356,22 @@ describe('connect an assistant (consent)', () => {
     const beforeApprove = html.slice(0, html.indexOf('class="consent-actions"'));
     expect(words(beforeApprove)).toBeLessThanOrEqual(100);
     expect(text(html)).not.toContain('This connection can never approve a fix');
+  });
+
+  it.each([
+    ['no request at all', null],
+    ['a request that is not a signed envelope', 'garbage'],
+  ])('%s: says what to do and offers one way back to Landfall, signed in or not', (_name, bad) => {
+    for (const token of [null, 'access-token']) {
+      tokenMock.mockReturnValue(token);
+      const html = renderToStaticMarkup(<ConnectAssistantPage req={bad} slug="acme" />);
+      expect(html).toContain('That connection request is not valid');
+      expect(text(html)).toContain('Go back to your assistant and connect again.');
+      expect(html).toMatch(/<a class="button" href="\/">Back to Landfall<\/a>/);
+      expect(html).not.toContain('<button');
+      expect(html).not.toContain('Approve');
+      expect(html).not.toContain('Decline');
+    }
   });
 
   it('keeps Sign in as the one action for a signed-out visitor, with no subtitle', () => {

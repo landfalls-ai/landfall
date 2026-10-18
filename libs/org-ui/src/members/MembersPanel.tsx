@@ -10,6 +10,11 @@
 //
 // The tour gate stays: until the guided demo is finished or skipped the invite
 // button is replaced by the reason and both ways out (feature 048, FR-006).
+//
+// An invitation that has run out of time is a row with one action, "Invite again", which opens the
+// invite panel with that address and role filled in (the server revokes only a pending invitation,
+// and a fresh one for the same address is allowed). The address is checked before it is sent, as
+// the native `type="email"` check no longer runs for a form that is not submitted natively.
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -33,8 +38,11 @@ import { SectionHeader } from '../features/shared/SectionHeader';
 import {
   INVITE_ROLES,
   ROLE_HELP,
+  INVITE_EMAIL_ERROR,
   buildPeopleRows,
   contactLabel,
+  inviteRoleOf,
+  isPlausibleEmail,
   statusLabel,
   type InviteRole,
   type PersonRow,
@@ -108,6 +116,8 @@ export function MembersPanel({ slug, inviteGate, initialInviteOpen = false }: Me
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<InviteRole>('responder');
   const [revoking, setRevoking] = useState<PersonRow | null>(null);
+  // Set by a send attempt with an address that cannot be one; cleared as soon as the field changes.
+  const [emailError, setEmailError] = useState<string | null>(null);
 
   const send = useMutation({
     mutationFn: () => sendInvitation(slug, email.trim(), role),
@@ -146,15 +156,31 @@ export function MembersPanel({ slug, inviteGate, initialInviteOpen = false }: Me
     { id: 'contact', header: 'On-call contact', priority: 3, cell: (r) => contactLabel(r, contactStatus) || '' },
   ];
 
-  const rowActions = (row: PersonRow): MenuItemSpec[] =>
-    row.status === 'invited' && row.invitationId ? [{ id: 'revoke', label: 'Revoke invitation', onSelect: () => setRevoking(row) }] : [];
+  const inviteAgain = (row: PersonRow): void => {
+    send.reset();
+    setEmailError(null);
+    setEmail(row.name);
+    setRole(inviteRoleOf(row.role));
+    setInviteOpen(true);
+  };
+  const rowActions = (row: PersonRow): MenuItemSpec[] => {
+    if (row.status === 'invited' && row.invitationId) return [{ id: 'revoke', label: 'Revoke invitation', onSelect: () => setRevoking(row) }];
+    // Not while the tour gate holds inviting back.
+    if (row.status === 'expired' && !inviteGate) return [{ id: 'again', label: 'Invite again', onSelect: () => inviteAgain(row) }];
+    return [];
+  };
 
   const closeInvite = (): void => {
     setInviteOpen(false);
+    setEmailError(null);
     send.reset();
   };
   const submit = (): void => {
     if (email.trim() === '' || send.isPending) return;
+    if (!isPlausibleEmail(email)) {
+      setEmailError(INVITE_EMAIL_ERROR);
+      return;
+    }
     send.mutate();
   };
 
@@ -219,8 +245,17 @@ export function MembersPanel({ slug, inviteGate, initialInviteOpen = false }: Me
         }
       >
         <form className="st-form" onSubmit={(e) => e.preventDefault()} onKeyDown={enterRuns(submit)}>
-          <Field label="Email" required>
-            <input type="email" required placeholder="teammate@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Field label="Email" required {...(emailError ? { error: emailError } : {})}>
+            <input
+              type="email"
+              required
+              placeholder="teammate@company.com"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setEmailError(null);
+              }}
+            />
           </Field>
           <Field label="Role" info={<InfoTip label="About roles">{ROLE_HELP}</InfoTip>}>
             <select value={role} onChange={(e) => setRole(e.target.value as InviteRole)}>

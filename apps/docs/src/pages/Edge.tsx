@@ -228,14 +228,13 @@ export function EdgeDoc(): React.ReactElement {
             </div>
             <img
               src="/images/edge/home.jpg"
-              alt="Landfall Edge's Home page, Overview: a Declare incident button, a Replay the guided demo card, blurred metric tiles and breakdowns, and a Join a war room field. The side rail lists Home, Incidents, Integrations, Grandbo, Architecture, Settings, Your settings and Attach; the organization name and the signed-in email are blurred."
+              alt="Landfall Edge's Home page for the sample organization Acme. The side rail lists Home, Incidents, On-call, Integrations, Second brain, Architecture, Settings, Your settings and Attach. The page has a Declare incident button, tiles for Open, MTTR and MTTA, a Happening now list with two incidents, Suggested improvements and Company second brain cards, and a Join a war room field."
               loading="lazy"
             />
           </div>
           <figcaption>
-            Home after sign-in. This capture predates a rename: the rail item shown as Grandbo is
-            now Second brain, the Company second brain. The organization, its incident numbers and
-            the signed-in email are blurred.
+            Home after sign-in, for the sample organization Acme. The incidents, the numbers and
+            the email address under the rail are example values.
           </figcaption>
         </figure>
 
@@ -254,8 +253,8 @@ export function EdgeDoc(): React.ReactElement {
 
         <h3 id="incident">An incident</h3>
         <p>
-          An incident opens as its own page: the canvas, the war room, Context, Postmortem, Comms
-          and Status tabs, exactly as on the web. Leaving the page does not leave the incident;
+          An incident opens as its own page: the canvas, the war room, Context, Postmortem and Comms
+          tabs, exactly as on the web. Leaving the page does not leave the incident;
           Edge keeps following the room, and a decision or an urgent update waiting on you shows as
           a badge on the Dock icon and a notification. When the network is away, pages show the
           last data Edge fetched, marked as such, rather than going blank.
@@ -270,14 +269,14 @@ export function EdgeDoc(): React.ReactElement {
             </div>
             <img
               src="/images/edge/incident.jpg"
-              alt="An incident page in Landfall Edge: the header with SEV3, resolved, Share and Start investigation, the Canvas, Context, Postmortem, Comms and Status tabs over an empty canvas, and the War Room on the right with two joined the investigation lines, two agent messages and a marked this incident resolved line. Names, the incident title and message text are blurred."
+              alt="An incident page in Landfall Edge for Acme 4, Nightly export job failed, SEV3 and Resolved, with the Reopen and Start investigation buttons. The Canvas, Context, Postmortem and Comms tabs sit over an empty canvas that reads No widgets yet. On the right is the war room: overlapping avatars, a Beacon idle chip and a scope chip in the room bar, the lines declared this incident, set the status to investigating and marked this incident resolved, two chat messages, a docs.review joined the investigation line, and the message box."
               loading="lazy"
             />
           </div>
           <figcaption>
-            A resolved incident with an empty canvas and the War Room beside it. The capture
-            predates the current room bar above the chat. Names, the incident title and message
-            text are blurred.
+            A resolved incident with an empty canvas and the war room beside it, with a joined the
+            investigation line for an agent. The incident, the names and the messages are example
+            values.
           </figcaption>
         </figure>
 

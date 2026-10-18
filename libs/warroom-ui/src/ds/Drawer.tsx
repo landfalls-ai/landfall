@@ -61,6 +61,7 @@ export function focusTitleInstead(event: Event, title: { focus: () => void } | n
 export function Drawer({ open, onOpenChange, title, description, size = 'md', footer, children }: DrawerProps): React.ReactElement {
   const returnFocus = useReturnFocus(open);
   const titleRef = React.useRef<HTMLHeadingElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       {/* Radix's modal layer disables pointer events on <body>; the scrim must still take the click. */}
@@ -69,7 +70,8 @@ export function Drawer({ open, onOpenChange, title, description, size = 'md', fo
         className={`ds-drawer ds-drawer--${size}`}
         onOpenAutoFocus={(e) => focusTitleInstead(e, titleRef.current)}
         onCloseAutoFocus={returnFocus}
-        onEscapeKeyDown={escapeThisLayer}
+        ref={contentRef}
+        onEscapeKeyDown={(e) => escapeThisLayer(e, contentRef.current)}
       >
         <div className="ds-drawer-head">
           <div className="ds-drawer-heading">

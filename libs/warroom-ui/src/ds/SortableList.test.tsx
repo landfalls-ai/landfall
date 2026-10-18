@@ -2,7 +2,16 @@
 // reorder and the spoken lines are pure and tested as plain functions; the
 // string render shows the rows, their numbers and one named grip per row.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SORTABLE_HINT, SortableList, reorderIds, sortableAnnouncement, type SortableListItem } from './SortableList';
+import {
+  SORTABLE_HINT,
+  SORTABLE_TRANSITION,
+  SortableList,
+  prefersReducedMotion,
+  reorderIds,
+  sortableAnnouncement,
+  sortableTransition,
+  type SortableListItem,
+} from './SortableList';
 
 const ITEMS: SortableListItem[] = [
   { id: 'slack', label: 'Slack message' },
@@ -40,6 +49,57 @@ describe('sortableAnnouncement', () => {
   it('never shows an internal id', () => {
     expect(sortableAnnouncement('start', ITEMS, 'slack')).not.toContain('slack ');
     expect(sortableAnnouncement('start', ITEMS, 'unknown')).toContain('item');
+  });
+});
+
+describe('reduced motion', () => {
+  const win = (globalThis as unknown as { window: { matchMedia?: unknown } }).window;
+  const original = win.matchMedia;
+  afterEach(() => {
+    win.matchMedia = original;
+  });
+
+  it('gives dnd-kit its 200 ms slide, or no transition at all when motion is reduced', () => {
+    expect(sortableTransition(false)).toBe(SORTABLE_TRANSITION);
+    expect(SORTABLE_TRANSITION).toEqual({ duration: 200, easing: 'ease' });
+    expect(sortableTransition(true)).toBeNull();
+  });
+
+  it('reads "no preference" when matchMedia is missing, as it is under string rendering', () => {
+    win.matchMedia = undefined;
+    expect(prefersReducedMotion()).toBe(false);
+  });
+
+  it('asks the reduced-motion media query and reports its answer', () => {
+    const asked: string[] = [];
+    for (const matches of [true, false]) {
+      win.matchMedia = (q: string) => {
+        asked.push(q);
+        return { matches };
+      };
+      expect(prefersReducedMotion()).toBe(matches);
+    }
+    expect(asked).toEqual(['(prefers-reduced-motion: reduce)', '(prefers-reduced-motion: reduce)']);
+  });
+
+  it('renders the same rows with or without matchMedia (string rendering takes the server snapshot)', () => {
+    win.matchMedia = undefined;
+    const still = renderToStaticMarkup(<SortableList items={ITEMS} onReorder={() => undefined} label="x" />);
+    win.matchMedia = () => ({ matches: true });
+    const reduced = renderToStaticMarkup(<SortableList items={ITEMS} onReorder={() => undefined} label="x" />);
+    for (const out of [still, reduced]) {
+      expect(out.match(/<li /g)).toHaveLength(3);
+      expect(out).not.toContain('transition');
+    }
+  });
+
+  it('also switches the row transition off in its stylesheet', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require('node:fs') as typeof import('node:fs');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require('node:path') as typeof import('node:path');
+    const css = fs.readFileSync(path.join(__dirname, 'sortable.css'), 'utf8');
+    expect(css).toMatch(/prefers-reduced-motion:\s*reduce\)\s*\{\s*\.ds-sortable-row\s*\{\s*transition:\s*none\s*!important/);
   });
 });
 

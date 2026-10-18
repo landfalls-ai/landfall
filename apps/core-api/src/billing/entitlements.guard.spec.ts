@@ -14,6 +14,7 @@ import type { Reflector } from '@nestjs/core';
 import type { PrismaService } from '@landfall/persistence';
 
 import { ENTITLEMENT_MESSAGES, EntitlementsGuard, type EntitlementKey } from './entitlements.guard';
+import { LANDFALL_CONTACT_EMAIL } from '@landfall/contracts';
 
 const TENANT = '00000000-0000-7000-8000-000000000001';
 const SLUG = 'acme';
@@ -63,7 +64,7 @@ describe('EntitlementsGuard refusal copy (plan language D4)', () => {
   it.each(['sso', 'scim'] as const)('the %s message promises no plan, price or upgrade', (key) => {
     const message = ENTITLEMENT_MESSAGES[key];
     expect(message).toMatch(/is not turned on for your organization yet\./);
-    expect(message).toMatch(/Write to jhonny@landfalls\.ai to turn it on\.$/);
+    expect(message.endsWith(`Write to ${LANDFALL_CONTACT_EMAIL} to turn it on.`)).toBe(true);
     expect(message).toMatch(/keeps working\./);
     expect(message).not.toMatch(/paid|upgrade|plan|price|trial/i);
     expect(message).not.toMatch(/[\u2013\u2014]/);

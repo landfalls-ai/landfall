@@ -13,24 +13,29 @@
 //   [stacked avatars +N] [✦ Beacon · idle] [◈ scope · 3] ⋯ [⌕] [⋯] [›]
 //
 // specs/20261018-ui-overhaul (T042): the bar keeps people, Beacon, scope and
-// search. The investigator FILTER and the VOICE control fold into one ⋯ menu
-// (voice stays on the bar only while a session exists, because a muted red
-// microphone was the loudest item in the row); the people popover gains an
-// "Invite" section (the header's share actions, passed by RoomPanel) and the
-// on-call join state that lived on the retired Status tab.
+// search. The investigator FILTER folds into a ⋯ menu that exists only while there is
+// someone to filter to; the people popover gains an "Invite" section (the header's share
+// actions, passed by RoomPanel), the on-call join state that lived on the retired Status
+// tab and the VOICE control (join, mute, unmute). The microphone is on the bar only while
+// it has something to say: joined and unmuted, or someone is speaking (`micOnBar`), because
+// a muted red microphone was the loudest item in the row and voice auto-joins in every room.
+// Search is drawn once the room has something to search. Both keep an empty room within
+// SC-005's fifteen controls without removing a capability.
 //
 //   avatars  people and external agents folded by `foldPeople`/`foldAgents`,
 //            overlapped, four at most, then "+N"; the popover lists everyone.
 //   Beacon   one chip with its state and, while investigating, the current
-//            step on one ellipsised line; the popover carries the full step
-//            and the "Beacon is listening" toggle (FR-003), which keeps its
-//            exact event append and its read-only gating.
+//            step on one ellipsised line; the popover carries the full step,
+//            when Beacon answers (`BEACON_ADDRESSING_TIP`) and the "Beacon is
+//            listening" toggle (FR-003), which keeps its exact event append and
+//            its read-only gating.
 //   scope    attachments + sources as one count (or, when a component is
 //            pinned, that component's label — the single most useful fact);
 //            the popover lists the attachments (removable, same `onDetach`)
 //            and the sources the roster's Sources group used to carry.
 //   ⌕        expands `RoomSearch` inline over the bar's own content; Escape
-//            or the close control returns to the bar.
+//            or the close control returns to the bar. Drawn once the room has
+//            something to search (`searchable`).
 //   filter   `CrewFilter` in compact mode: the same control, its chips in a
 //            popover instead of a 43px row of its own.
 //   ›        the collapse chevron, where it has always been.
@@ -247,31 +252,44 @@ export function scopeChipText(
  * The ⋯ menu's items (T042). Pure so they can be asserted without opening a menu.
  *
  *  - Filter: narrows the feed to one investigator's trail; its chips open in a popover. Only
- *    when there is someone to filter to.
- *  - Voice: joins the voice conversation, or toggles this viewer's own microphone once
- *    joined. Always reachable here, so folding the microphone off the bar loses nothing.
+ *    when there is someone to filter to, so a room with nobody to filter to draws no menu.
+ *
+ * The item is always "Filter by investigator", never "Hide the filter": the menu's own
+ * outside press collapses an open filter before the menu renders, so a "Hide" item could not
+ * be reached. The voice control is in the people popover (`voiceAction`), not here.
  */
 export interface RoomBarMenuInput {
   canFilter: boolean;
-  filterOpen: boolean;
   onFilter: () => void;
-  canVoice: boolean;
-  voiceJoined: boolean;
-  voiceMicMuted: boolean;
-  onVoice: () => void;
 }
 
 export function roomBarMenuItems(i: RoomBarMenuInput): MenuItemSpec[] {
   const items: MenuItemSpec[] = [];
-  if (i.canFilter) items.push({ id: 'filter', label: i.filterOpen ? 'Hide the investigator filter' : 'Filter by investigator', onSelect: i.onFilter });
-  if (i.canVoice) {
-    items.push({
-      id: 'voice',
-      label: !i.voiceJoined ? 'Join the voice conversation' : i.voiceMicMuted ? 'Unmute my microphone' : 'Mute my microphone',
-      onSelect: i.onVoice,
-    });
-  }
+  if (i.canFilter) items.push({ id: 'filter', label: 'Filter by investigator', onSelect: i.onFilter });
   return items;
+}
+
+/**
+ * What the voice row in the people popover says and does, or null when the room has no voice.
+ * Joining and muting are one control: joined and muted offers to unmute, joined offers to mute,
+ * not joined offers to join. The same words the microphone button on the bar uses when it shows.
+ */
+export function voiceAction({
+  canVoice,
+  voiceJoined,
+  voiceMicMuted,
+  onVoice,
+}: {
+  canVoice: boolean;
+  voiceJoined: boolean;
+  voiceMicMuted: boolean;
+  onVoice: () => void;
+}): { label: string; onSelect: () => void } | null {
+  if (!canVoice) return null;
+  return {
+    label: !voiceJoined ? 'Join the voice conversation' : voiceMicMuted ? 'Unmute my microphone' : 'Mute my microphone',
+    onSelect: onVoice,
+  };
 }
 
 /**
@@ -348,17 +366,21 @@ export function inviteItems(invite: InviteActions | undefined): Array<{ id: stri
 /** Everyone in the room: people with a presence dot, then each external agent
  * named after its owner and the host it runs in. Then, when there are any, the
  * on-call roster with each responder's joined state (the one fact the retired
- * Status tab held that nothing else did) and the invite actions (T042). */
+ * Status tab held that nothing else did), the voice control and the invite
+ * actions (T042). */
 export function PeoplePopover({
   people,
   agents,
   onCall = [],
   invite,
+  voice,
 }: {
   people: readonly RosterPerson[];
   agents: readonly RosterAgent[];
   onCall?: readonly OnCallJoinState[];
   invite?: InviteActions;
+  /** The voice conversation: join it, or mute and unmute this viewer's microphone (`voiceAction`). */
+  voice?: { label: string; onSelect: () => void } | null;
 }): React.ReactElement {
   const invites = inviteItems(invite);
   return (
@@ -408,6 +430,14 @@ export function PeoplePopover({
           })}
         </>
       )}
+      {voice && (
+        <>
+          <div className="wr-rb-pop-head">Voice</div>
+          <button type="button" className="wr-rb-invite" data-testid="room-bar-voice" onClick={voice.onSelect}>
+            {voice.label}
+          </button>
+        </>
+      )}
       {invites.length > 0 && (
         <>
           <div className="wr-rb-pop-head">Invite</div>
@@ -422,7 +452,10 @@ export function PeoplePopover({
   );
 }
 
-/** Beacon's full current step (the chip can only show one line of it) and the
+/** When Beacon answers in the room, in the words the composer's footer and then its InfoTip used. */
+export const BEACON_ADDRESSING_TIP = '@Beacon answers when asked or when a question goes unanswered. Past incidents live in the Company second brain.';
+
+/** Beacon's full current step (the chip can only show one line of it), when it answers and the
  * "Beacon is listening" toggle — FR-003's control, unchanged in markup, event
  * append and read-only gating; `onListening` absent IS the read-only case. */
 export function BeaconPopover({
@@ -448,6 +481,9 @@ export function BeaconPopover({
       ) : (
         <div className="wr-rb-pop-empty">{state === 'idle' ? 'No investigation is running.' : 'No step reported yet.'}</div>
       )}
+      <div className="wr-rb-pop-empty" data-testid="room-bar-beacon-tip">
+        {BEACON_ADDRESSING_TIP}
+      </div>
       {onListening && (
         <label
           className={`wr-roster-listen${listening ? ' wr-roster-listen--on' : ''}`}
@@ -535,6 +571,8 @@ export interface RoomBarProps {
   /** specs/20261018-ui-overhaul (T037): the share actions the header's ⋯ menu also holds,
    * for the people popover's invite. Passed through by `RoomPanel`; absent offers none. */
   shareActions?: { onShareIncident?: () => void; onShareAgent?: () => void; onConnectAssistant?: () => void };
+  /** Whether the room has anything to search. False draws no ⌕ (an empty room has nothing to find); defaults to true. */
+  searchable?: boolean;
   /** FR-023: the room's attachments, folded by the panel. */
   attachments?: readonly RoomAttachment[];
   onDetach?: (attachedSeq: number) => void;
@@ -559,6 +597,7 @@ export function RoomBar({
   incident,
   readOnly,
   shareActions,
+  searchable = true,
   attachments = [],
   onDetach,
   pendingSeqs,
@@ -610,24 +649,22 @@ export function RoomBar({
   // A viewer who may not write is offered no invite (FR-034); `shareActions` is also absent in a host that has none.
   const invite = isReadOnly ? undefined : shareActions;
 
-  // T042: Filter and voice are one ⋯ menu. The filter's chips still open in a popover (CrewFilter, `viaMenu`);
-  // voice stays on the bar only while a session exists, so an unjoined room shows no microphone at all.
+  // T042: the filter is a ⋯ menu that exists only while there is someone to filter to. Its chips still open in a
+  // popover (CrewFilter, `viaMenu`). Voice is a row of the people popover; the microphone is on the bar only while
+  // it has something to say (CrewFilter, `micOnBar`).
   const setCrewExpanded = useWarroomStore((s) => s.setCrewExpanded);
-  const crewExpanded = useWarroomStore((s) => s.crewExpanded);
   const roster = React.useMemo(() => projectInvestigators(events, presence, Date.now()), [events, presence]);
   const moreItems = React.useMemo(
     () =>
       roomBarMenuItems({
-        canFilter: roster.length > 0 || summary.length > 0,
-        filterOpen: crewExpanded,
-        onFilter: () => setCrewExpanded(!crewExpanded),
-        canVoice: Boolean(onVoice),
-        voiceJoined,
-        voiceMicMuted,
-        onVoice: onVoice ?? (() => undefined),
+        // Someone besides the viewer to filter to (the roster counts the viewer's own tab), or agents at work.
+        canFilter: roster.length > 1 || summary.length > 0,
+        // Always opens: the menu's outside press has already collapsed an open filter.
+        onFilter: () => setCrewExpanded(true),
       }),
-    [roster.length, summary.length, crewExpanded, setCrewExpanded, onVoice, voiceJoined, voiceMicMuted],
+    [roster.length, summary.length, setCrewExpanded],
   );
+  const voice = voiceAction({ canVoice: Boolean(onVoice), voiceJoined, voiceMicMuted, onVoice: onVoice ?? (() => undefined) });
 
   return (
     <div className="wr-roombar" role="group" aria-label="Room" data-testid="room-bar" data-searching={searching ? 'true' : undefined}>
@@ -670,6 +707,7 @@ export function RoomBar({
                 people={people}
                 agents={agents}
                 onCall={onCall ?? []}
+                voice={voice ? { label: voice.label, onSelect: () => { closePop(); voice.onSelect(); } } : null}
                 invite={
                   invite
                     ? {
@@ -756,19 +794,21 @@ export function RoomBar({
           </button>
         ) : (
           <>
-            <button
-              type="button"
-              className="wr-rb-icon"
-              data-testid="room-bar-search-open"
-              aria-label="Search the room"
-              title="Search the room"
-              onClick={() => {
-                setPop(null);
-                setSearching(true);
-              }}
-            >
-              ⌕
-            </button>
+            {searchable && (
+              <button
+                type="button"
+                className="wr-rb-icon"
+                data-testid="room-bar-search-open"
+                aria-label="Search the room"
+                title="Search the room"
+                onClick={() => {
+                  setPop(null);
+                  setSearching(true);
+                }}
+              >
+                ⌕
+              </button>
+            )}
             <CrewFilter
               compact
               viaMenu

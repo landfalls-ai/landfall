@@ -6,9 +6,10 @@
 // locked. Vendor Status Watch is not here: its inbox and Declare incident are
 // member-level, so it keeps its own detail (VendorStatusDetail).
 import React from 'react';
-import { LinkButton, StatusDot, warRoomHost } from '@landfall/warroom-ui';
+import { StatusDot } from '@landfall/warroom-ui';
 import type { Provider } from '../../api';
 import { ProviderLogo } from './ProviderLogo';
+import { SetupDocsLink } from './SetupDocsLink';
 
 /** Visible, because a locked switch with only a tooltip is no explanation on touch. */
 export const MEMBER_DETAIL_NOTE = 'Administrators connect this source and choose whether investigations use it.';
@@ -29,16 +30,7 @@ export function MemberProviderDetail({ provider }: { provider: Provider }): Reac
         </span>
       </div>
       <p className="integ-hint">{MEMBER_DETAIL_NOTE}</p>
-      {provider.docsPath && (
-        <LinkButton href={`${docsBase()}/${provider.docsPath}`} target="_blank" rel="noopener" variant="ghost" small>
-          Setup docs ↗
-        </LinkButton>
-      )}
+      <SetupDocsLink docsPath={provider.docsPath} />
     </aside>
   );
-}
-
-/** The docs site's origin, from the host (P3a). */
-function docsBase(): string {
-  return (warRoomHost().docsBase ?? 'https://docs.landfalls.ai').replace(/\/+$/, '');
 }

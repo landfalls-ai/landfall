@@ -461,8 +461,14 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
     window.open(`${webBase.replace(/\/+$/, '')}${path[page] ?? `/?org=1&slug=${slug}`}`, '_blank', 'noopener');
   };
 
+  // The organization's pages run flush to the window's right edge and start at the rail, as they
+  // do on the web: the page's own header and body carry the gutter (`--page-pad-x`), so Edge adds
+  // none around it, and the shared Settings layout gets the width it needs for its side navigation
+  // (specs/20261018-ui-overhaul; `rail-width.ts`). The rooms and the Edge-only pages keep theirs.
+  const flushOrgPage = view === 'shell' && !inIncident && ORG_PAGES.has(page) && orgSession.signedIn && Boolean(orgSession.orgSlug);
+
   return (
-    <div className="edge-panel">
+    <div className={flushOrgPage ? 'edge-panel edge-panel--flush' : 'edge-panel'}>
       {/* ⚠️ T171 — RENDERED BEFORE THE JOIN GATE, AND IN EVERY STATE INCLUDING
           "not joined", "not signed in", and mid-onboarding — REVISED
           2026-09-13 into a compact status row rather than a pinned-open
@@ -509,7 +515,7 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
           <OrgSwitcher session={orgSession} onSwitched={refresh} />
         </div>
       ) : (
-        <div className="edge-shell" data-can-go-back={canGoBack}>
+        <div className={flushOrgPage ? 'edge-shell edge-shell--flush' : 'edge-shell'} data-can-go-back={canGoBack}>
           <NavRail
             destination={destination}
             onNavigate={(next) => navigate({ page: next } as Destination)}
@@ -517,6 +523,7 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
             session={orgSession}
             onOpenOrgSwitcher={() => setShowOrgSwitcher(true)}
             onSignIn={orgSession.signedIn ? undefined : onOrgSignIn}
+            inRoom={inIncident}
           />
           <div
             className={

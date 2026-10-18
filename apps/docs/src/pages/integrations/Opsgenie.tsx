@@ -88,7 +88,7 @@ export function OpsgenieDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/opsgenie/connect-panel.jpg"
-                  alt="Landfall's Opsgenie panel, Not configured, with the API key (GenieKey) masked, Region set to us, the scope chip paging, and Test connection and Save integration buttons."
+                  alt="Landfall's Opsgenie panel, Not connected, with the API key (GenieKey) shown as dots, Region set to us, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

@@ -5,7 +5,8 @@
 // Two modes, picked by the items:
 //   - every item has an `href`: a `<nav aria-label>` of links, the active one
 //     `aria-current="page"` (URL-driven Settings and Integrations). With an
-//     `onChange` the caller owns the URL and a plain left click only tells it.
+//     `onChange` the caller owns the URL and a plain left click only tells it
+//     (a modified click opens the new tab and tells nobody).
 //     Without one the click goes through the host's client-side navigation
 //     (`handleLinkClick`), never a page load: a reload would drop the war-room
 //     socket and the query cache.
@@ -95,7 +96,9 @@ export function isPlainLeftClick(e: {
 
 /**
  * What a click on a link-mode tab does. With `onChange` the caller owns the URL:
- * it is told, and a plain left click is kept from loading the page. Without one,
+ * it is told, and a plain left click is kept from loading the page. A modified
+ * click (ctrl, cmd, shift, alt, middle) is the browser's new-tab gesture: this
+ * page stays on its own tab and the caller is not told. Without `onChange`,
  * the host's client-side navigation takes it (`hostClick`, `handleLinkClick` by
  * default), which leaves a modified click, a new-tab click and an external URL to
  * the browser.
@@ -110,8 +113,10 @@ export function linkTabClick(
   ) => void = handleLinkClick,
 ): void {
   if (onChange) {
-    onChange(item.id);
-    if (isPlainLeftClick(e)) e.preventDefault();
+    if (isPlainLeftClick(e)) {
+      onChange(item.id);
+      e.preventDefault();
+    }
     return;
   }
   hostClick(e, item.href);

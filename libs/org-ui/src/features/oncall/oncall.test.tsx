@@ -16,7 +16,7 @@ import { Choice, DataTable, Drawer, Field, InfoTip, Menu, Modal, Popover, Sortab
 
 import type { AutoPageApprovalView, LayerInput, OnCallSourceView, PolicyInput, PolicyView, ScheduleSummary, ShiftSegment, StandingApprovalView } from '../../api/nativeOnCall';
 import { LAYERS_INTRO, LayersDrawerFooter, LayersEditor, LayersForm, layerSummary, type LayersEditorProps, type LayersFormProps } from './LayersEditor';
-import { POLICIES_INFO, PoliciesPanel, PolicyDrawerFooter, PolicyEditor, archivePolicyMessage, repeatSummary, stepSummary } from './PoliciesPanel';
+import { POLICIES_INFO, PoliciesPanel, PolicyDrawerFooter, PolicyEditor, archiveDefaultPolicyMessage, archivePolicyMessage, repeatSummary, stepSummary } from './PoliciesPanel';
 import { GAP_NOW, NO_SCHEDULES, ScheduleList } from './ScheduleList';
 import { ScheduleDrawerFooter, ScheduleForm, scheduleErrors } from './ScheduleEditor';
 import { NOBODY_ON_CALL, OVERRIDES_INFO, OverrideDrawerFooter, OverrideForm, OverridesPanel, ShiftsList, checkOverride, type OverridesPanelProps } from './ShiftsAndOverrides';
@@ -74,13 +74,19 @@ function find(node: React.ReactNode, pred: (el: El) => boolean, out: El[] = []):
   return out;
 }
 function treeOf(element: React.ReactElement): React.ReactNode {
-  const spy = jest
-    .spyOn(React, 'useState')
-    .mockImplementation(((init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, jest.fn()]) as never);
+  // The panels are expanded outside a renderer, so every hook they call is stubbed to its first-render value.
+  const spies = [
+    jest
+      .spyOn(React, 'useState')
+      .mockImplementation(((init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, jest.fn()]) as never),
+    jest.spyOn(React, 'useRef').mockImplementation(((init: unknown) => ({ current: init ?? null })) as never),
+    jest.spyOn(React, 'useEffect').mockImplementation((() => undefined) as never),
+    jest.spyOn(React, 'useCallback').mockImplementation(((fn: unknown) => fn) as never),
+  ];
   try {
     return expand(element);
   } finally {
-    spy.mockRestore();
+    spies.forEach((spy) => spy.mockRestore());
   }
 }
 function buttonsLabelled(element: React.ReactElement, label: string): El[] {
@@ -633,10 +639,11 @@ describe('Policies', () => {
     expect(out).not.toContain('No policies yet.');
   });
 
-  it('the default policy cannot be archived; another can, from its menu, and the menu has nothing else', () => {
-    expect(menuIds(panel(), 'Actions for Main')).toEqual([]);
+  it('every policy has a menu with Archive and nothing else, the default one too: it says why it cannot be archived', () => {
+    expect(menuIds(panel(), 'Actions for Main')).toEqual(['archive']);
     const other = panel({ defaultPolicyId: null });
     expect(menuIds(other, 'Actions for Main')).toEqual(['archive']);
+    expect(archiveDefaultPolicyMessage('Main')).toBe('Main is the default policy, so it cannot be archived. Choose another default first.');
   });
 
   it('Archive asks first: the menu item only opens the question, and the question states the consequence', () => {

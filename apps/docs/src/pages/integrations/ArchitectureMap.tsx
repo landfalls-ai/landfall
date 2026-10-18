@@ -95,11 +95,11 @@ export function ArchitectureMapDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="dot3" />
                   <div className="dot3" />
-                  <div className="url">app.landfalls.ai · Architecture · Sources · Upload document</div>
+                  <div className="url">app.landfalls.ai · Architecture · Add · Upload document</div>
                 </div>
                 <img
                   src="/images/architecture-map/upload-dialog.jpg"
-                  alt="The Upload an architecture document dialog with no file chosen yet: a Document file picker, a Domain select set to Infrastructure, and Cancel and Upload buttons."
+                  alt="The Upload an architecture document dialog with no file chosen yet: a note that the document is redacted for secrets before anything is stored, a Document file picker, a Domain select set to Infrastructure, and Cancel and Upload buttons."
                   loading="lazy"
                 />
               </div>

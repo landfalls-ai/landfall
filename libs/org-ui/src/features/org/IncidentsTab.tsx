@@ -41,6 +41,8 @@ import {
   Tooltip,
   entityKeyOf,
   severityTone,
+  tabId,
+  tabPanelId,
   type DataTableColumn,
 } from '@landfall/warroom-ui';
 import {
@@ -336,6 +338,9 @@ const EMPTY_TITLE: Record<IncidentFilter, string> = {
   all: 'No incidents yet',
 };
 
+/** Prefix of the segmented tabs' ids, so each tab's `aria-controls` names the results panel. */
+const INCIDENT_TABS_ID = 'inc';
+
 /** Debounces a fast-changing value: the result trails `value` by `ms`. */
 function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = React.useState(value);
@@ -415,6 +420,7 @@ export function IncidentsTab({
         <Tabs
           variant="segmented"
           aria-label="Incident view"
+          idPrefix={INCIDENT_TABS_ID}
           items={INCIDENT_FILTER_ITEMS.map((f) => ({ id: f.id, label: f.label }))}
           value={filter}
           onChange={(id) => setFilter(parseIncidentFilter(id))}
@@ -430,44 +436,51 @@ export function IncidentsTab({
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
-      {incidentsQuery.isLoading && <SkeletonLines count={3} />}
-      {incidentsQuery.isError && (
-        <ApiErrorNotice
-          error={incidentsQuery.error}
-          fallback="Could not load your incidents."
-          what="your incidents"
-        />
-      )}
-      {incidentsQuery.isSuccess && (
-        // The title link inside each row is the keyboard path; this click only adds the pointer's wider target.
-        <div
-          className={`od-inc${refreshing ? ' od-inc--refreshing' : ''}`}
-          onClick={onRowClick}
-          aria-busy={refreshing}
-        >
-          {rows.length === 0 ? (
-            <div className="od-empty" data-testid="incidents-empty">
-              <EmptyState compact title={emptyTitle} />
-              {!searching &&
-                filter !== 'closed' &&
-                orgHost().incidentsExtra?.({ slug, placement: 'empty' })}
-            </div>
-          ) : (
-            <DataTable label="Incidents" columns={columns} rows={rows} rowKey={(i) => i.id} />
-          )}
-        </div>
-      )}
-      {incidentsQuery.hasNextPage && (
-        <div className="od-inc-more">
-          <Button
-            variant="ghost"
-            onClick={() => incidentsQuery.fetchNextPage()}
-            busy={incidentsQuery.isFetchingNextPage}
+      {/* One table serves all three views, so one panel carries the id of the selected tab. */}
+      <div
+        role="tabpanel"
+        id={tabPanelId(INCIDENT_TABS_ID, filter)}
+        aria-labelledby={tabId(INCIDENT_TABS_ID, filter)}
+      >
+        {incidentsQuery.isLoading && <SkeletonLines count={3} />}
+        {incidentsQuery.isError && (
+          <ApiErrorNotice
+            error={incidentsQuery.error}
+            fallback="Could not load your incidents."
+            what="your incidents"
+          />
+        )}
+        {incidentsQuery.isSuccess && (
+          // The title link inside each row is the keyboard path; this click only adds the pointer's wider target.
+          <div
+            className={`od-inc${refreshing ? ' od-inc--refreshing' : ''}`}
+            onClick={onRowClick}
+            aria-busy={refreshing}
           >
-            {incidentsQuery.isFetchingNextPage ? 'Loading…' : 'Load more'}
-          </Button>
-        </div>
-      )}
+            {rows.length === 0 ? (
+              <div className="od-empty" data-testid="incidents-empty">
+                <EmptyState compact title={emptyTitle} />
+                {!searching &&
+                  filter !== 'closed' &&
+                  orgHost().incidentsExtra?.({ slug, placement: 'empty' })}
+              </div>
+            ) : (
+              <DataTable label="Incidents" columns={columns} rows={rows} rowKey={(i) => i.id} />
+            )}
+          </div>
+        )}
+        {incidentsQuery.hasNextPage && (
+          <div className="od-inc-more">
+            <Button
+              variant="ghost"
+              onClick={() => incidentsQuery.fetchNextPage()}
+              busy={incidentsQuery.isFetchingNextPage}
+            >
+              {incidentsQuery.isFetchingNextPage ? 'Loading…' : 'Load more'}
+            </Button>
+          </div>
+        )}
+      </div>
     </>
   );
 }

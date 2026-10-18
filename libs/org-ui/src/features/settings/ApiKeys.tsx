@@ -10,8 +10,9 @@
 // specs/20261018-ui-overhaul (T069, FR-024): the input has a real "Key name" label
 // and the button is "New key"; the keys are a table (Name, Last four, Last used)
 // with a row menu whose Revoke asks first; revoked keys stay out of the list
-// until "Show revoked" is on.
-import React, { useCallback, useEffect, useState } from 'react';
+// until "Show revoked" is on. A successful revoke removes the row's menu button, so focus moves
+// to the next row's button instead of falling to the page (`useFocusAfterRemoval`).
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeySummary } from '../../api/apiKeys';
 import { humanizeApiError } from '../org/apiErrors';
 import {
@@ -29,6 +30,7 @@ import {
 } from '@landfall/warroom-ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { lastUsedLabel, revokedCount, visibleKeys } from './yourSettingsModel';
+import { useFocusAfterRemoval } from './useFocusAfterRemoval';
 import './yourSettings.css';
 
 interface Props {
@@ -113,6 +115,12 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
   // A failed revoke is reported inside the dialog, which stays open, not above a table that may be off-screen.
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
+  const sectionRef = useRef<HTMLElement>(null);
+  const shown = useMemo(() => visibleKeys(rows ?? [], showRevoked), [rows, showRevoked]);
+  // The rows that have a menu button (a revoked key has none), in the order they are drawn.
+  const menuIds = useMemo(() => shown.filter((k) => !k.revokedAt).map((k) => k.id), [shown]);
+  const refocusAfterRevoke = useFocusAfterRemoval(sectionRef, menuIds, '.ds-table-menu', confirming !== null);
+
   const load = useCallback(async () => {
     try {
       setRows(await listApiKeys(slug));
@@ -148,6 +156,7 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
     try {
       await revokeApiKey(slug, k.id);
       await load();
+      refocusAfterRevoke(k.id);
       setConfirming(null);
     } catch (e) {
       setRevokeError(humanizeApiError(e, 'Something went wrong.'));
@@ -166,7 +175,7 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
     k.revokedAt ? [] : [{ id: 'revoke', label: 'Revoke', onSelect: () => askToRevoke(k) }];
 
   return (
-    <section className="card ys-card" data-testid="api-keys">
+    <section className="card ys-card" data-testid="api-keys" ref={sectionRef}>
       <form
         className="ys-newkey"
         onSubmit={(e) => {
@@ -204,7 +213,7 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
           <DataTable
             label="API keys"
             columns={COLUMNS}
-            rows={visibleKeys(rows, showRevoked)}
+            rows={shown}
             rowKey={(k) => k.id}
             rowActions={rowActions}
             empty={<EmptyState compact title="No API keys yet" />}

@@ -2,8 +2,8 @@
  * The shell every Landfall email is built in.
  *
  * It is the landing page compressed to 600px: the light `horizon` nav bar with
- * the pixel mark, a sea-dark hero that carries the message's one idea, a paper
- * card holding the action, the "two landfalls" story strip, and the deep-sea
+ * the pixel mark, a dark hero that carries the message's one idea, a paper
+ * card holding the action, the "two landfalls" story strip, and the dark
  * footer. A person who has seen landfalls.ai should recognise the message
  * before reading a word of it — which is also the cheapest anti-phishing
  * signal a transactional email has.
@@ -22,12 +22,17 @@ import {
   DEEP_SEA,
   FONT_DISPLAY,
   FONT_MONO,
+  FOAM,
+  FOOTER_FAINT,
+  FOOTER_MUTED,
   HORIZON,
   INK,
+  INK_MUTED,
   OPEN_WATER,
   PAPER,
   PAPER_MUTED,
   SHORE,
+  SIGNAL,
   SKY,
 } from './tokens';
 
@@ -49,7 +54,7 @@ export interface EmailShell {
     lead: string;
     /** Sprite shown beside the hero copy. Defaults to Beacon. */
     sprite?: Sprite;
-    /** Background of the hero band. Defaults to the sea-dark `open-water`. */
+    /** Background of the hero band. Defaults to the dark `open-water`. */
     background?: string;
     /** Optional extra block under the lead (a transcript, a detail list). */
     extra?: string;
@@ -91,7 +96,7 @@ function storyStrip(): string {
   return (
     `<tr><td bgcolor="${SKY}" class="lf-pad" style="background-color:${SKY};border-top:2px solid ${INK};padding:24px">` +
     `<p style="margin:0 0 6px;font-family:${FONT_DISPLAY};font-size:12px;line-height:1.4;letter-spacing:0.04em;text-transform:uppercase;color:${INK}">&#9656;&nbsp;The name</p>` +
-    `<p style="margin:0 0 16px;font-family:${FONT_MONO};font-size:12px;line-height:1.55;color:rgba(4,18,46,0.78)">` +
+    `<p style="margin:0 0 16px;font-family:${FONT_MONO};font-size:12px;line-height:1.55;color:${INK_MUTED}">` +
     `Landfall is the moment a storm hits the coast, and the moment a sailor first sights land after a long crossing. ` +
     `Impact and arrival. The product lives between those two beats.</p>` +
     columns([
@@ -118,7 +123,7 @@ export function renderEmail(shell: EmailShell): string {
   const heroBackground = shell.hero.background ?? OPEN_WATER;
 
   const heroCopy =
-    `<p style="margin:0 0 10px;font-family:${FONT_DISPLAY};font-size:12px;letter-spacing:0.04em;text-transform:uppercase;color:#3ddbd9">&#9656;&nbsp;${escapeHtml(shell.hero.eyebrow)}</p>` +
+    `<p style="margin:0 0 10px;font-family:${FONT_DISPLAY};font-size:12px;letter-spacing:0.04em;text-transform:uppercase;color:${FOAM}">&#9656;&nbsp;${escapeHtml(shell.hero.eyebrow)}</p>` +
     `<h1 style="margin:0 0 14px;font-family:${FONT_DISPLAY};font-size:26px;line-height:1.18;font-weight:400;color:${PAPER}">${escapeHtml(shell.hero.heading)}</h1>` +
     `<p style="margin:0;font-family:${FONT_MONO};font-size:13px;line-height:1.6;color:${PAPER_MUTED}">${escapeHtml(shell.hero.lead)}</p>` +
     (shell.hero.extra ? `${spacer(18)}${shell.hero.extra}` : '');
@@ -136,14 +141,14 @@ export function renderEmail(shell: EmailShell): string {
     `<tr><td bgcolor="${HORIZON}" class="lf-pad" style="background-color:${HORIZON};border-bottom:2px solid ${INK};padding:16px 24px">` +
     columns([
       brandLockup(MARK_ON_LIGHT, INK, HORIZON),
-      `<p style="margin:0;font-family:${FONT_MONO};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;text-align:right;color:rgba(4,18,46,0.72)">${escapeHtml(shell.navLabel)}</p>`,
+      `<p style="margin:0;font-family:${FONT_MONO};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;text-align:right;color:${INK_MUTED}">${escapeHtml(shell.navLabel)}</p>`,
     ]) +
     `</td></tr>` +
-    // ---- Hero. Deliberately a FLAT band, where the landing page runs a
-    // deep-sea → open-water gradient: the sprite's transparent pixels have to
-    // be painted with the surface colour (an unpainted cell goes white in some
-    // clients), and a flat fill behind a gradient reads as a box around the
-    // mascot. Outlook drops gradients anyway, so flat is what most readers see.
+    // ---- Hero. Deliberately a FLAT band, as the landing page's dark bands now
+    // are too. The sprite's transparent pixels have to be painted with the
+    // surface colour (an unpainted cell goes white in some clients), and a
+    // flat fill behind a gradient reads as a box around the mascot. Outlook
+    // drops gradients anyway, so flat is what most readers see.
     `<tr><td bgcolor="${heroBackground}" class="lf-pad" style="background-color:${heroBackground};padding:30px 24px">` +
     columns(
       [
@@ -159,9 +164,9 @@ export function renderEmail(shell: EmailShell): string {
     // ---- Footer
     `<tr><td bgcolor="${DEEP_SEA}" class="lf-pad" style="background-color:${DEEP_SEA};border-top:2px solid ${INK};padding:22px 24px">` +
     brandLockup(MARK_ON_DEEP_SEA, PAPER, DEEP_SEA) +
-    `<p style="margin:12px 0 0;font-family:${FONT_MONO};font-size:11px;line-height:1.6;color:rgba(238,244,255,0.7)">` +
+    `<p style="margin:12px 0 0;font-family:${FONT_MONO};font-size:11px;line-height:1.6;color:${FOOTER_MUTED}">` +
     `Real-time incident management as a co-op voyage.</p>` +
-    `<p style="margin:8px 0 0;font-family:${FONT_MONO};font-size:11px;line-height:1.6;color:rgba(238,244,255,0.55)">${escapeHtml(shell.footerNote)}</p>` +
+    `<p style="margin:8px 0 0;font-family:${FONT_MONO};font-size:11px;line-height:1.6;color:${FOOTER_FAINT}">${escapeHtml(shell.footerNote)}</p>` +
     `</td></tr>` +
     `</tbody></table>`;
 
@@ -180,7 +185,7 @@ export function renderEmail(shell: EmailShell): string {
      styles above already carry the design. */
   @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Silkscreen&display=swap');
   body { margin: 0 !important; padding: 0 !important; width: 100% !important; }
-  a { color: ${'#0f62fe'}; }
+  a { color: ${SIGNAL}; }
   @media only screen and (max-width: 620px) {
     .lf-canvas { width: 100% !important; max-width: 100% !important; }
     .lf-stack { display: block !important; width: 100% !important; }

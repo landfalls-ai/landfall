@@ -66,8 +66,7 @@ export function DocsIndex(): React.ReactElement {
             marker, one lists the worst edges by 5xx, and one shows the investigation&apos;s
             status. The Info panel on the right shows the CloudWatch query behind the chart and
             that Beacon created it. The chat and voice panel is folded into the strip on the right
-            edge. 123456789012 is the placeholder AWS account used in these docs. The left menu
-            still reads Grandbo in this capture; it is now named Company second brain.
+            edge. 123456789012 is the placeholder AWS account used in these docs.
           </figcaption>
         </figure>
 

@@ -117,6 +117,8 @@ async function stubApi(page: Page, events: Ev[] = timeline()): Promise<Stub> {
     if (p.endsWith('/vetting/paths')) return json([]);
     if (p.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    // Business impact is off for this org: the route does not exist (the panel reads a 404 as "feature off").
+    if (p.endsWith('/business-impact')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/remediation/proposals/') && method === 'POST') {
       // The retired lane: an installed CLI still gets a reason, never a write.
@@ -226,7 +228,7 @@ test.describe('Suggest-only remediation and the quiet widget indicator', () => {
     // The refetched timeline: the record is a chat line naming the suggestion,
     // the section names who recorded it and keeps the control only for the
     // remaining lane, and the form is gone.
-    await expect(page.locator('.wr-stream').getByText(/Dana Ops recorded “Roll the origin back” as applied/)).toBeVisible();
+    await expect(page.locator('.wr-stream').getByText(/Dana Ops recorded “Roll the origin back to the last known-good release to stop the bleed now\.” as applied/)).toBeVisible();
     await expect(section).toContainText('Applied outside Landfall, recorded by Dana Ops: rolled back from the deploy console (OPS-1234)');
     await expect(section.getByRole('button', { name: 'Record as applied' })).toHaveCount(1);
     await expect(section.getByTestId('apply-externally-form')).toHaveCount(0);

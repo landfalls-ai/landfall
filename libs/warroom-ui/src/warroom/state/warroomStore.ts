@@ -7,8 +7,19 @@
 // untouched.
 import { create } from 'zustand';
 import type { ContextItemRef } from '../../api/governance';
+import type { MenuItemSpec } from '../../ds';
 import { loadChatLayout, saveChatLayout } from './chatLayout';
 import type { RoomPane } from '../roomLayout';
+
+/**
+ * The canvas's ⋯ menu as the pane switch's More shows it: the items and how many widgets are hidden.
+ * `CanvasPanel` publishes it while the room is one pane and the canvas has no toolbar, so the menu
+ * does not spend a row of its own on a phone.
+ */
+export interface CanvasMenuSlot {
+  items: MenuItemSpec[];
+  hiddenCount: number;
+}
 
 const initialLayout = loadChatLayout();
 /** Monotonic across clears, so a repeat jump to the same seq is a new request. */
@@ -34,6 +45,14 @@ interface WarroomUiState {
    * Two-pane mode ignores it.
    */
   roomPane: RoomPane;
+  /**
+   * The person picked a pane themselves (a tap on the pane switch) in this room. The room's
+   * opening pane, decided when its events arrive, never replaces a pane they chose; see
+   * `paneOnRoute` and `paneOnLoad`. Reset when another room opens.
+   */
+  roomPaneChosen: boolean;
+  /** The canvas's menu, when it lives in the pane switch's More instead of the canvas's own strip. */
+  canvasMenu: CanvasMenuSlot | null;
   /** Presence/video strip visible. */
   videoOpen: boolean;
   /** 'all' or a humanActorId — narrows the stream to one member's trail. */
@@ -86,6 +105,11 @@ interface WarroomUiState {
   setChatRatio: (ratio: number | null) => void;
   setRoomWidth: (width: number) => void;
   setRoomPane: (pane: RoomPane) => void;
+  /** A pane the person picked: shows it and records that it is theirs. */
+  choosePane: (pane: RoomPane) => void;
+  /** Another room opened: its opening pane is undecided again. */
+  resetPaneChoice: () => void;
+  setCanvasMenu: (menu: CanvasMenuSlot | null) => void;
   toggleVideo: () => void;
   setSubTab: (subTab: string) => void;
   setCrewExpanded: (expanded: boolean) => void;
@@ -107,6 +131,8 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   legacyChatWidth: initialLayout.ratio == null ? initialLayout.width : null,
   roomWidth: 0,
   roomPane: 'canvas',
+  roomPaneChosen: false,
+  canvasMenu: null,
   videoOpen: true,
   subTab: 'all',
   crewExpanded: false,
@@ -130,6 +156,9 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
     }),
   setRoomWidth: (roomWidth) => set((s) => (s.roomWidth === roomWidth ? s : { roomWidth })),
   setRoomPane: (roomPane) => set((s) => (s.roomPane === roomPane ? s : { roomPane })),
+  choosePane: (roomPane) => set((s) => (s.roomPane === roomPane && s.roomPaneChosen ? s : { roomPane, roomPaneChosen: true })),
+  resetPaneChoice: () => set((s) => (s.roomPaneChosen ? { roomPaneChosen: false } : s)),
+  setCanvasMenu: (canvasMenu) => set((s) => (s.canvasMenu === null && canvasMenu === null ? s : { canvasMenu })),
   toggleVideo: () => set((s) => ({ videoOpen: !s.videoOpen })),
   setSubTab: (subTab) => set({ subTab }),
   setCrewExpanded: (crewExpanded) => set({ crewExpanded }),

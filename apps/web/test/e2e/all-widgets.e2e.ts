@@ -112,6 +112,8 @@ async function stubApi(page: Page): Promise<void> {
     if (p.endsWith('/governance')) return json(governanceView);
     if (p.endsWith('/demo')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    // Business impact is off for this org: the route does not exist (the panel reads a 404 as "feature off").
+    if (p.endsWith('/business-impact')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
     return json({});
   });
@@ -140,8 +142,9 @@ test.describe('Every canvas widget type renders, and query-backed ones refresh l
     for (const w of WIDGETS) {
       await expect(page.locator(`[data-widget-type="${w.type}"]`).first()).toBeVisible();
     }
-    // The geo body is a real world map, not a text fallback.
-    await expect(page.locator('[data-widget-type="geo"] svg[aria-label*="world map"]').first()).toBeVisible();
+    // The geo body is a real world map, not a text fallback. Its label names the places in trouble
+    // (2026-09-21 canvas polish), no longer "world map with N placed points".
+    await expect(page.locator('[data-widget-type="geo"] svg[role="img"]').first()).toBeVisible();
     await expect(page.locator('[data-widget-type="geo"] [data-place="eu-west-1"]').first()).toBeVisible();
     // The fallback branch must not appear for any seeded widget.
     await expect(page.getByText(/Unknown widget type:/)).toHaveCount(0);

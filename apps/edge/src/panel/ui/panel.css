@@ -1278,3 +1278,29 @@ body {
   margin-left: 0;
   min-height: 0;
 }
+
+/* specs/20261018-ui-overhaul: an organization page takes the whole pane, as on
+ * the web. The page's own header and body carry the gutter (`--page-pad-x`), so
+ * nothing is added around it here: no right padding on the panel, no gap between
+ * the rail and the page. The status strip above keeps its right margin. Before
+ * this the page lost 24 + 20 px, and with the rail's default width the shared
+ * Settings layout fell under its 960 px (`SETTINGS_NAV_COLLAPSE_PX`) in the
+ * default window and showed a menu where the web shows its side navigation.
+ * `rail-width.ts` holds the arithmetic and `test/rail-width.spec.ts` the check. */
+.edge-panel--flush {
+  padding-right: 0;
+}
+
+.edge-panel--flush .edge-status-bar {
+  padding-right: 24px;
+}
+
+.edge-shell--flush {
+  gap: 0;
+}
+
+/* The one Edge-only element on an organization page (Home's "Join a war room")
+ * sits beside the page, not inside it, so it carries the page's gutter itself. */
+.edge-shell--flush .edge-join {
+  padding: 0 var(--page-pad-x) var(--sp-4);
+}

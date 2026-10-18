@@ -298,11 +298,12 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
 
         <h2 id="vault">Where you see it: the page and the vault</h2>
         <p>
-          The Company second brain is its own entry in the left menu. The page has five views:{' '}
+          The Company second brain is its own entry in the left menu. The page has four views:{' '}
           <strong>Map</strong> (a mind map you drill into), <strong>List</strong>,{' '}
-          <strong>Wiki</strong>, <strong>Architecture</strong> and <strong>Improvements</strong>,
-          and two ways to take the brain out of Landfall: <strong>Download for Obsidian</strong>{' '}
-          and <strong>Connect</strong>.
+          <strong>Wiki</strong> and <strong>Improvements</strong>. The architecture the brain has
+          pieced together is on the <a href="/architecture/auto-mapping">Architecture</a> page.
+          Two ways to take the brain out of Landfall sit in the <strong>Use elsewhere</strong>{' '}
+          menu: <strong>Download for Obsidian</strong> and <strong>Connect</strong>.
         </p>
         <p>
           The store stays the single source of truth. The <strong>vault</strong> is one more shape
@@ -312,8 +313,8 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         </p>
         <ul>
           <li>
-            <strong>Download.</strong> On the Company second brain page,{' '}
-            <strong>Download for Obsidian</strong> saves one archive. Unpack it, choose &ldquo;Open
+            <strong>Download.</strong> On the Company second brain page, <strong>Use elsewhere</strong>{' '}
+            then <strong>Download for Obsidian</strong> saves one archive. Unpack it, choose &ldquo;Open
             folder as vault&rdquo; in Obsidian, and start at the page called Start here. It opens
             with no plugin. Each download is recorded in the audit log.
           </li>
@@ -341,7 +342,7 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/second-brain/wiki-lesson.jpg"
-              alt="The Company second brain page for the sample organization Acme, on its Wiki tab. The page tree on the left has Lessons open; the lesson A connection pool of zero crash-loops checkout-api is in the middle with its properties table; on the right are the pages that link to it and the pages it links to."
+              alt="The Company second brain page for the sample organization Acme, on its Wiki tab. The page tree on the left has Lessons open; the lesson A connection pool of zero crash-loops checkout-api is in the middle with its properties table; on the right are the pages that link to it, the pages it links to and a local graph."
               loading="lazy"
             />
           </div>
@@ -360,13 +361,14 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/second-brain/connect-dialog.jpg"
-              alt="The Connect to the Company second brain dialog over the Company second brain page for the sample organization Acme. It lists what a connected client can do, shows the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, gives three steps for an assistant, and gives the Claude Code command claude mcp add --transport http landfall followed by the same address."
+              alt="The Connect to the Company second brain dialog over the Company second brain page for the sample organization Acme. It says the connection reads the brain and cannot change it, shows the connector address https://api.landfalls.ai/o/acme/mcp with a Copy button, and has the tabs Claude app, Claude Code and Other, with the three steps for the Claude app showing."
               loading="lazy"
             />
           </div>
           <figcaption>
-            Connect gives the connector address and the steps for an assistant or a coding agent.
-            The connection is read-only, and it is approved by signing in to Landfall.
+            Connect gives the connector address and the steps for an assistant or a coding agent,
+            one tab each. The connection is read-only, and it is approved by signing in to
+            Landfall.
           </figcaption>
         </figure>
 

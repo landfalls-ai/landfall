@@ -182,8 +182,7 @@
   border-radius: 0 8px 8px 0;
 }
 
-/* T042 (specs/20261018-ui-overhaul): the "try" suggestion, shown only while the stream is
-   empty, and the InfoTip beside "+" that replaced the two-line footer. */
+/* T042 (specs/20261018-ui-overhaul): the "try" suggestion, shown only while the stream is empty. */
 .wr-composer-try {
   margin-top: 6px;
   display: flex;
@@ -191,10 +190,4 @@
   gap: 6px;
   font-size: 11px;
   color: var(--t3);
-}
-.wr-composer-tip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
 }

@@ -32,6 +32,7 @@ import type {
   User,
   VerifyResult,
 } from '@landfall/contracts';
+import { LANDFALL_CONTACT_EMAIL } from '@landfall/contracts';
 import { invitationAcceptedEmail, organizationInvitationEmail } from '@landfall/email-templates';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
@@ -61,8 +62,7 @@ const SESSION_TTL = '1h';
  * reaches this. `libs/org-ui/src/api/invitations.ts` shows the same sentence
  * when the response carries no message of its own.
  */
-export const MEMBER_LIMIT_REACHED_MESSAGE =
-  'Your organization has reached its member limit. Write to jhonny@landfalls.ai and we will raise it.';
+export const MEMBER_LIMIT_REACHED_MESSAGE = `Your organization has reached its member limit. Write to ${LANDFALL_CONTACT_EMAIL} and we will raise it.`;
 
 
 /** Shape of the persisted Invitation row plus its resolved role key. */

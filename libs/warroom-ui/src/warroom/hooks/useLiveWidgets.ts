@@ -39,7 +39,11 @@ export interface LiveWidgetsResult {
   refetchOne: (widgetId: string, windowOverride?: { from: string; to: string } | null) => void;
   /** Widgets with a single-widget refresh in flight (per-card dimming). */
   fetchingIds: Set<string>;
-  /** How many widgets are in the refresh cycle. */
+  /**
+   * How many query-backed widgets the canvas reads (the refresh cycle). It does NOT drop to zero
+   * when the viewer turns Live off: the toolbar renders nothing at zero, so counting only while
+   * Live is on would hide the very control that turns it back on (and the window and Refresh).
+   */
   liveCount: number;
 }
 
@@ -241,5 +245,5 @@ export function useLiveWidgets(
     [inCycle, slug, incident, choice, openedAt, queryClient, queryKey], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  return { widgets, isFetching: query.isFetching, fetchedAt: response?.fetchedAt, window: response?.window, refetch, refetchOne, fetchingIds, liveCount: live ? ids.length : 0 };
+  return { widgets, isFetching: query.isFetching, fetchedAt: response?.fetchedAt, window: response?.window, refetch, refetchOne, fetchingIds, liveCount: ids.length };
 }

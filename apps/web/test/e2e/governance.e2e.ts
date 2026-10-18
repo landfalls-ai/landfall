@@ -183,7 +183,13 @@ async function stubApi(page: Page, opts: StubOptions = {}): Promise<Stub> {
     // No on-call schedule and no postmortem draft in this org: both hooks
     // treat a 404 as "nothing yet", whereas an empty object crashes them.
     if (p.includes('/oncall/')) return route.fulfill({ status: 404, body: '' });
+    // Business impact is off for this org: the route does not exist (the panel reads a 404 as "feature off").
+    if (p.endsWith('/business-impact')) return route.fulfill({ status: 404, body: '' });
     if (p.includes('/postmortem')) return route.fulfill({ status: 404, body: '' });
+    // The Postmortem tab also reads these, and reads them as lists and records, not as `{}`.
+    if (p.endsWith('/follow-ups')) return json({ followUps: [], candidates: [], jira: { connected: false, writeEnabled: false }, pushAllowed: false });
+    if (p.endsWith('/learning')) return json({ status: 'none' });
+    if (p.endsWith('/members')) return json({ items: [] });
     if (process.env.STUB_DEBUG) console.log('[stub-miss]', method, p);
     return json({});
   });
@@ -202,6 +208,9 @@ const warroomUrl = `/?warroom=1&slug=${SLUG}&incident=${INCIDENT}`;
 /** The ledger row for one item (the strip above the ledger uses another attribute). */
 const row = (page: Page, key: string) => page.locator(`[data-testid="context-timeline"] > li[data-item="${key}"]`);
 const rowButton = (page: Page, key: string) => row(page, key).locator('> button.gov-row');
+/** The filter chips' counts by filter key. */
+const chipCounts = (page: Page): Promise<Record<string, string>> =>
+  page.locator('.gov-chip').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.getAttribute('data-filter') ?? '', el.querySelector('.gov-chip-count')?.textContent ?? ''])));
 
 test.describe('The Context tab as a Ledger', () => {
   test.beforeEach(async ({ page }) => {
@@ -217,9 +226,11 @@ test.describe('The Context tab as a Ledger', () => {
     // Same shell as the canvas: the incident header and the chat panel.
     await expect(page.getByText('Acme 42')).toBeVisible();
     await expect(page.getByRole('button', { name: /waiting on you/ })).toBeVisible();
-    await expect(page.getByPlaceholder(/@Beacon to ask/)).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
     await expect(page.getByTestId('context-tab')).toBeVisible();
-    await expect(page.getByTestId('governance-status')).toContainText('3 in context · 3 waiting · 1 removed');
+    // The counts line is gone (T045): the filter chips carry the same counts, once.
+    await expect(page.getByTestId('governance-status')).toHaveCount(0);
+    await expect.poll(() => chipCounts(page)).toEqual({ all: '8', 'in-context': '3', waiting: '3', removed: '2' });
     await expect(page.getByTestId('sync-pill')).toHaveText(/1 of 2 agents up to date/);
     await expect(page.getByTestId('context-legend')).toHaveCount(0);
     await expect(page.locator('[data-testid="context-timeline"] > li[data-item]')).toHaveCount(8);
@@ -264,7 +275,7 @@ test.describe('The Context tab as a Ledger', () => {
     await expect.poll(() => stub.votes.length).toBe(1);
     expect(stub.votes[0].body).toMatchObject({ position: 'corroborate' });
     await expect(row(page, 'finding:7')).toContainText('accepted 11:01');
-    await expect(page.getByTestId('governance-status')).toContainText('4 in context · 2 waiting');
+    await expect.poll(() => chipCounts(page)).toEqual({ all: '8', 'in-context': '4', waiting: '2', removed: '2' });
   });
 
   test('filter chips narrow the ledger to one kind of item', async ({ page }) => {
@@ -293,7 +304,8 @@ test.describe('The Context tab as a Ledger', () => {
     await expect(page.getByText('Acme 42')).toBeVisible();
     await expect(page.locator('.wr-canvas-head')).toHaveCount(0);
     await expect(page.getByTestId('main-context-bar')).toHaveCount(0);
-    await expect(page.locator('.wr-subtabs .wr-canvas-sub')).toBeVisible();
+    // The strip carries tabs only (no helper note since specs/20261018-ui-overhaul): Canvas, Context, Postmortem, Comms.
+    await expect(page.getByRole('navigation', { name: 'Incident views' })).toHaveText(/Canvas.*Context.*Postmortem.*Comms/);
     await expect(page.getByTestId('context-tab-badge')).toContainText('1');
     await page.getByRole('button', { name: /1 item waiting on you/ }).click();
     await expect(page).toHaveURL(/context=1/);
@@ -348,9 +360,12 @@ test.describe('The Context tab as a Ledger', () => {
     await signIn(page);
     await page.goto(`/?postmortem=1&slug=${SLUG}&incident=${INCIDENT}`);
     await expect(page.getByText('Acme 42').first()).toBeVisible();
-    await expect(page.getByPlaceholder(/@Beacon to ask/)).toBeVisible();
-    await expect(page.getByTestId('postmortem-tab')).toBeVisible();
-    await expect(page.locator('.wr-subtabs').getByText(/A draft built from the timeline/)).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    // The page opens on its Summary (specs/20261018-ui-overhaul T077: no strip note, no repeated title),
+    // and its actions ride the tab strip beside the active Postmortem tab.
+    await expect(page.getByRole('heading', { name: 'Summary' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Incident views' }).getByText('Postmortem')).toBeVisible();
+    await expect(page.locator('.wr-subtabs').getByRole('button', { name: 'Save draft' })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/12-postmortem-in-shell.png` });
   });
 

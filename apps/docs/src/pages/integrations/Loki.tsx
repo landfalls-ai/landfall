@@ -101,7 +101,7 @@ export function LokiDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/loki/connect-panel.jpg"
-                  alt="Landfall's Loki panel, Not configured, with Base URL https://loki.example.com, Tenant ID acme, a bearer token shown as dots and empty basic auth fields."
+                  alt="Landfall's Loki panel, Not connected, with Base URL https://loki.example.com, Tenant ID acme, a bearer token shown as dots and empty basic auth fields."
                   loading="lazy"
                 />
               </div>
@@ -280,10 +280,11 @@ export function LokiDoc(): React.ReactElement {
           </ul>
         </div>
         <div className="callout warn">
-          <span className="callout-label">No Loki tile?</span>
+          <span className="callout-label">Loki is not read in investigations?</span>
           <p style={{ margin: 0 }}>
-            A source someone uninstalled on the <strong>Marketplace</strong> tab has no tile on the
-            Integrations tab until it is installed again.
+            An admin can turn a source off with the <strong>Use in investigations</strong> switch
+            in its card on the Integrations page. While it is off, no investigation reads it and
+            its card reads Not connected. Turn the switch back on there.
           </p>
         </div>
 

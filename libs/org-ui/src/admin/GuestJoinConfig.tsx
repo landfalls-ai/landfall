@@ -6,9 +6,12 @@
 // specs/20261018-ui-overhaul (T062): this was the whole of the "General" tab, a
 // card with its own heading and a paragraph that said what the status line says.
 // It is one row of Sign-in and SSO now: the switch, its live status, and the
-// explanation as an InfoTip. The switch saves the moment it flips.
+// explanation as an InfoTip. The switch saves the moment it flips. The status line carries the
+// consequence in plain words: people without an account can join by share link. If the setting
+// cannot be read, no switch is drawn (it would read "Off" for a setting that may be on), and the
+// reason shows beside a Retry.
 import React, { useCallback, useEffect, useState } from 'react';
-import { InfoTip, Notice } from '@landfall/warroom-ui';
+import { Button, InfoTip, Notice } from '@landfall/warroom-ui';
 import { getGuestJoin, setGuestJoin } from '../api';
 // Feature 048 (task 8): no raw API error code (e.g. `authentication_failed`)
 // ever reaches this screen.
@@ -24,7 +27,7 @@ interface GuestJoinConfigProps {
 
 /** The live status line under the switch. */
 export function guestJoinStatus(enabled: boolean): string {
-  return enabled ? 'On. Guests can join with share links.' : 'Off. Only signed-in members can join.';
+  return enabled ? 'On. People without an account can join by share link.' : 'Off. Only signed-in members can join.';
 }
 
 export function GuestJoinConfig({ slug, initialEnabled }: GuestJoinConfigProps): React.ReactElement {
@@ -71,17 +74,29 @@ export function GuestJoinConfig({ slug, initialEnabled }: GuestJoinConfigProps):
     <div className="st-block" data-testid="guest-access">
       {loading ? (
         <p className="st-note">Loading guest access…</p>
-      ) : (
+      ) : enabled === null ? null : (
         <SwitchField
           label="Guest access"
-          info={<InfoTip label="About guest access">Guests join by name, without an account, by share link.</InfoTip>}
-          checked={enabled === true}
+          info={<InfoTip label="About guest access">A guest picks a name and joins a war room through a share link, with no Landfall account.</InfoTip>}
+          checked={enabled}
           onChange={(next) => void onToggle(next)}
           disabled={saving}
-          status={guestJoinStatus(enabled === true)}
+          status={guestJoinStatus(enabled)}
         />
       )}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && (
+        <Notice tone="danger">
+          {error}
+          {!loading && enabled === null && (
+            <>
+              {' '}
+              <Button variant="outline" small onClick={() => void load()}>
+                Retry
+              </Button>
+            </>
+          )}
+        </Notice>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import React from 'react';
 import { OnThisPage } from '../../components/OnThisPage';
 
 /**
- * Keeping stakeholders current: the Comms, Status and Postmortem tabs and the
+ * Keeping stakeholders current: the Comms and Postmortem tabs and the
  * manager connector, described as they ship today. The "not here yet" list at
  * the end is deliberate: a manager reading this page should know what to
  * expect before opening the room.
@@ -15,10 +15,10 @@ export function StakeholdersDoc(): React.ReactElement {
         <h1>Keeping stakeholders current</h1>
         <p className="lead">
           Managers and stakeholders read status from the room, or ask for it from their own
-          assistant, instead of interrupting an investigator. Three tabs on every incident and one
-          connector carry that load: <strong>Comms</strong> drafts the update a human approves,{' '}
-          <strong>Status</strong> shows where the incident stands, <strong>Postmortem</strong>{' '}
-          writes the record, and the manager connector answers questions from Claude.
+          assistant, instead of interrupting an investigator. Two tabs on every incident and one
+          connector carry that load: <strong>Comms</strong> drafts the update a human approves and
+          lists what was sent, <strong>Postmortem</strong> writes the record, and the manager
+          connector answers questions from Claude.
         </p>
 
         <h2 id="how-it-works">How it works</h2>
@@ -34,10 +34,6 @@ export function StakeholdersDoc(): React.ReactElement {
               <div className="fn">a person approves, sent at most once</div>
             </div>
             <div className="flow-node">
-              <div className="fl">Status</div>
-              <div className="fn">where it stands now</div>
-            </div>
-            <div className="flow-node">
               <div className="fl">Postmortem</div>
               <div className="fn">root cause from admitted findings only</div>
             </div>
@@ -47,14 +43,13 @@ export function StakeholdersDoc(): React.ReactElement {
             </div>
           </div>
           <figcaption>
-            One timeline, four readers. None of them asks an investigator for anything.
+            One timeline, three readers. None of them asks an investigator for anything.
           </figcaption>
         </figure>
         <p>
-          All four read the same incident timeline, so they agree with the room and with each
-          other. Comms turns it into an update, Status into a page to read before asking anyone,
-          Postmortem into the record, and the manager connector into answers in an assistant. Only
-          a person can approve an update, and every draft, approval and send is itself an event on
+          All three read the same incident timeline, so they agree with the room and with each
+          other. Comms turns it into an update, Postmortem into the record, and the manager
+          connector into answers in an assistant. Only a person can approve an update, and every draft, approval and send is itself an event on
           that timeline. The rest of the room is described in{' '}
           <a href="/concepts">How a war room works</a>.
         </p>
@@ -75,7 +70,10 @@ export function StakeholdersDoc(): React.ReactElement {
           A human reads it, edits it if they want, and approves it. Nothing goes out without that
           approval, the approval covers exactly the text that was approved, and an approved update
           is sent at most once. Every draft, approval and send is an event on the timeline,
-          attributed to the person who approved it.
+          attributed to the person who approved it. The tab has two views, <strong>Draft</strong>{' '}
+          and <strong>Sent</strong>. The draft carries a <strong>Not sent</strong> chip until its
+          text has been delivered or recorded in the room, and then it reads{' '}
+          <strong>Sent</strong>.
         </p>
         <p>
           Today the draft targets one channel. Real egress is off per organization by default, so
@@ -95,13 +93,14 @@ export function StakeholdersDoc(): React.ReactElement {
           the room.
         </p>
 
-        <h2 id="status">The Status tab</h2>
+        <h2 id="sent">The Sent view</h2>
         <p>
-          Status is the page to read before asking anyone anything. It shows the severity, the
-          incident&apos;s status, how long it has been open (its duration once it is over), the
-          number of updates sent and the number of findings, the on-call responders with whether
-          each has joined the room, a feed of findings and hypotheses from every participant, and
-          the updates that were sent. There is no ETA field yet.
+          The Sent view of the Comms tab lists the updates a person approved, with their count
+          on the view&apos;s name. Anything that was approved but not sent, or failed, sits below
+          it under <strong>Not sent</strong>. Where the incident stands is on the room itself: the
+          header shows the severity, the status and how long the incident has been open, and the
+          People popover on the room bar shows who is on call and whether each has joined the
+          room. There is no ETA field yet.
         </p>
 
         <h2 id="postmortem">The Postmortem tab</h2>
@@ -134,8 +133,8 @@ export function StakeholdersDoc(): React.ReactElement {
 
         <h2 id="where-you-see-it">Where you see it</h2>
         <p>
-          Comms, Status and Postmortem are tabs in every incident, beside Canvas and Context. The
-          manager connector answers inside Claude once it is added there.
+          Comms and Postmortem are tabs in every incident, beside Canvas and Context. The manager
+          connector answers inside Claude once it is added there.
         </p>
         <figure>
           <div className="browser-frame">
@@ -147,14 +146,13 @@ export function StakeholdersDoc(): React.ReactElement {
             </div>
             <img
               src="/images/widgets/info-panel.png"
-              alt="An incident in the sample organization Acme, Acme 42, open on its Canvas tab. Under the incident header is the tab strip Canvas, Context, Postmortem, Comms and Status. The canvas holds a 5xx rate chart, a Worst edges by 5xx table and an Investigation status card, with a widget Info panel open on the right."
+              alt="An incident in the sample organization Acme, Acme 42, open on its Canvas tab. Under the incident header is the tab strip Canvas, Context, Postmortem and Comms. The canvas holds a 5xx rate chart, a Worst edges by 5xx table and an Investigation status card, with a widget Info panel open on the right."
               loading="lazy"
             />
           </div>
           <figcaption>
-            The tab strip under the incident header: Canvas, Context, Postmortem, Comms and Status.
-            This capture is open on Canvas. Its left menu still shows Grandbo, the earlier name of
-            the Company second brain.
+            The tab strip under the incident header: Canvas, Context, Postmortem and Comms. This
+            capture is open on Canvas.
           </figcaption>
         </figure>
 
@@ -180,7 +178,7 @@ export function StakeholdersDoc(): React.ReactElement {
         <ul>
           <li>A shareable read-only status link for people outside the organization.</li>
           <li>
-            A next-update time and an ETA on the Status tab. The update template says the next
+            A next-update time and an ETA on the Comms tab. The update template says the next
             update comes when we know more; the person approving it can change that line.
           </li>
           <li>

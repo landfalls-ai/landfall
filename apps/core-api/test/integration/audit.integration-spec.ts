@@ -23,6 +23,7 @@ interface AuditEntry {
   action: string;
   occurredAt: string;
   targetId?: string;
+  outcome?: string;
 }
 
 describe('audit (US9) tamper-evidence + query integration', () => {
@@ -169,6 +170,8 @@ describe('audit (US9) tamper-evidence + query integration', () => {
   // records, and on the controller's 400, neither of which the `where` unit spec
   // reaches. Rows are tagged by a marker in the path ahead of the suffix, so the
   // assertions look only at their own rows among whatever else this log holds.
+  // A DENIED row on a routine path is never hidden (PR 2400 review): only an
+  // allowed one is routine.
   describe('routine=hide', () => {
     const marker = randomUUID();
     const seededHeartbeat = `/o/${slug}/incidents/${marker}/edge/presence/heartbeat`;
@@ -178,6 +181,16 @@ describe('audit (US9) tamper-evidence + query integration', () => {
     // Sent for real, so the interceptor writes this one: its `originalUrl` shape is what the suffixes match.
     const realHeartbeat = `/o/${slug}/incidents/${randomUUID()}/edge/presence/heartbeat`;
     const routinePaths = [seededHeartbeat, seededPing, seededResolution, realHeartbeat];
+    // The same routine paths, refused: a leaked token probing a heartbeat route, a monitor's rejected
+    // ping, a widget refresh that failed, and one the interceptor itself recorded as a failure (the
+    // body fails validation, so the request throws and the row is written as denied).
+    const deniedHeartbeat = `/o/${slug}/incidents/${marker}/denied/edge/presence/heartbeat`;
+    const deniedWidgetData = `/o/${slug}/incidents/${marker}/denied/widgets/data`;
+    const deniedPoll = '/agents/v1/poll';
+    const realDeniedHeartbeat = `/o/${slug}/incidents/${randomUUID()}/edge/presence/heartbeat`;
+    const seededDenied = [deniedHeartbeat, deniedWidgetData, deniedPoll];
+    // An allowed row on the org-less widget refresh route (`POST /widget-data`), to prove its suffix hides it.
+    const allowedOrglessWidgetData = '/widget-data';
     const untargetedAction = `routine-check.untargeted.${marker.slice(0, 8)}`;
 
     const auth = (): { Authorization: string } => ({ Authorization: `Bearer ${ownerToken}` });
@@ -190,32 +203,51 @@ describe('audit (US9) tamper-evidence + query integration', () => {
       for (const targetId of [seededHeartbeat, seededPing, seededResolution, seededNormal]) {
         await audit.record({ tenantId, actorType: 'human', actorId: ownerSub, action: 'POST', targetId, outcome: 'allowed' });
       }
+      await audit.record({ tenantId, actorType: 'human', actorId: ownerSub, action: 'POST', targetId: allowedOrglessWidgetData, outcome: 'allowed' });
+      for (const targetId of seededDenied) {
+        await audit.record({ tenantId, actorType: 'human', actorId: ownerSub, action: 'POST', targetId, outcome: 'denied' });
+      }
       // A row with no target at all (signal reads and mapping passes look like this) must survive the filter.
       await audit.record({ tenantId, actorType: 'system', actorId: 'routine-check', action: untargetedAction, outcome: 'allowed' });
 
       // The status does not matter (the incident does not exist); the interceptor records the request either way.
       await request(server).post(realHeartbeat).set(auth()).send({ tabId: 'routine-check' });
-      // The interceptor persists off the response path, so wait for its row.
+      // An invalid body makes the handler throw, which the interceptor records as a refusal.
+      await request(server).post(realDeniedHeartbeat).set(auth()).send({ tabId: 'not a bare identifier!' }).expect(400);
+      // The interceptor persists off the response path, so wait for its rows.
       const deadline = Date.now() + 10_000;
-      while (Date.now() < deadline && !targets(await list()).includes(realHeartbeat)) {
+      while (Date.now() < deadline && !(targets(await list()).includes(realHeartbeat) && targets(await list()).includes(realDeniedHeartbeat))) {
         await new Promise((r) => setTimeout(r, 100));
       }
     }, 30_000);
 
     it('keeps every row when the parameter is absent', async () => {
       const seen = targets(await list());
-      for (const path of [...routinePaths, seededNormal]) expect(seen).toContain(path);
+      for (const path of [...routinePaths, ...seededDenied, realDeniedHeartbeat, allowedOrglessWidgetData, seededNormal]) expect(seen).toContain(path);
       expect((await list()).map((r) => r.action)).toContain(untargetedAction);
     });
 
-    it('drops the routine rows and keeps an ordinary row and a row with no target', async () => {
+    it('drops the allowed routine rows and keeps an ordinary row and a row with no target', async () => {
       const rows = await list({ routine: 'hide' });
       const seen = targets(rows);
-      for (const path of routinePaths) expect(seen).not.toContain(path);
+      for (const path of [...routinePaths, allowedOrglessWidgetData]) expect(seen).not.toContain(path);
       expect(seen).toContain(seededNormal);
       expect(rows.map((r) => r.action)).toContain(untargetedAction);
       // Not a blanket drop: the org's own history is still there.
       expect(rows.map((r) => r.action)).toContain('org.created');
+    });
+
+    it('never hides a refusal: a denied row on a routine path stays visible under hide', async () => {
+      const rows = await list({ routine: 'hide' });
+      const seen = targets(rows);
+      for (const path of [...seededDenied, realDeniedHeartbeat]) expect(seen).toContain(path);
+      for (const row of rows.filter((r) => r.targetId && [...seededDenied, realDeniedHeartbeat].includes(r.targetId))) {
+        expect(row.outcome).toBe('denied');
+      }
+      // Narrowing to refusals shows them with hide on, and shows no allowed routine row beside them.
+      const denied = targets(await list({ routine: 'hide', outcome: 'denied' }));
+      for (const path of [...seededDenied, realDeniedHeartbeat]) expect(denied).toContain(path);
+      for (const path of routinePaths) expect(denied).not.toContain(path);
     });
 
     it('applies the same filter across the pages of the paged log', async () => {
@@ -235,6 +267,7 @@ describe('audit (US9) tamper-evidence + query integration', () => {
       const seen = targets(collected);
       expect(cursor).toBeNull();
       for (const path of routinePaths) expect(seen).not.toContain(path);
+      for (const path of seededDenied) expect(seen).toContain(path);
       expect(seen).toContain(seededNormal);
     });
 
@@ -242,6 +275,7 @@ describe('audit (US9) tamper-evidence + query integration', () => {
       const exported = await request(server).get(`/o/${slug}/audit/export`).query({ format: 'json', routine: 'hide' }).set(auth()).expect(200);
       const seen = targets(exported.body as AuditEntry[]);
       for (const path of routinePaths) expect(seen).not.toContain(path);
+      for (const path of seededDenied) expect(seen).toContain(path);
       expect(seen).toContain(seededNormal);
 
       await request(server).get(`/o/${slug}/audit`).query({ routine: 'show' }).set(auth()).expect(400);

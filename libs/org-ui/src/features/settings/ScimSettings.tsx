@@ -15,6 +15,10 @@
 // GET /o/:slug/billing/subscription is session-guarded and readable by any
 // member, so the "not turned on" line shows immediately for an organization that
 // does not carry SCIM instead of only after clicking something that then 402s.
+//
+// A failed read says so (review of phase 4, finding 25): when the organization or its plan cannot
+// be read, the row's word is "Could not load", the block opens, and the reason shows beside a Retry,
+// instead of "Not turned on" over an error hidden in a closed row. The group mappings do the same.
 import React, { useEffect, useState } from 'react';
 import { Button, DataTable, EmptyState, Field, InfoTip, Menu, Modal, Notice, type DataTableColumn, type MenuItemSpec } from '@landfall/warroom-ui';
 import { getOrganization } from '../../api/organizations';
@@ -32,6 +36,7 @@ import { CopyCode } from './CopyCode';
 import { Disclosure, useDisclosureState } from './Disclosure';
 import { enterRuns } from './formKeys';
 import './settings.css';
+import { LANDFALL_CONTACT_EMAIL } from '@landfall/contracts';
 
 /**
  * Shown when the organization's plan does not carry SCIM. 2026-10-06 (operator
@@ -39,14 +44,15 @@ import './settings.css';
  * none; it says SCIM is not on yet and who turns it on. The server's 402 says
  * the same (`ENTITLEMENT_MESSAGES.scim` in core-api's entitlements guard).
  */
-export const SCIM_NOT_TURNED_ON =
-  'SCIM user provisioning is not turned on for your organization yet. Any existing provisioning keeps working. Write to jhonny@landfalls.ai to turn it on.';
+export const SCIM_NOT_TURNED_ON = `SCIM user provisioning is not turned on for your organization yet. Any existing provisioning keeps working. Write to ${LANDFALL_CONTACT_EMAIL} to turn it on.`;
 
 export interface ScimInitialState {
   entitled: boolean;
   enabled: boolean;
   baseUrl: string | null;
   mappings: ScimGroupRoleMappingView[] | null;
+  /** The reason the first read failed, for a string-render test of that state. */
+  loadError?: string;
 }
 
 interface Props {
@@ -55,9 +61,10 @@ interface Props {
   initialState?: ScimInitialState;
 }
 
-/** The row's right-hand word. */
-export function scimMeta(loading: boolean, entitled: boolean, enabled: boolean): string {
+/** The row's right-hand word. A failed read is not "Not turned on": we do not know. */
+export function scimMeta(loading: boolean, entitled: boolean, enabled: boolean, loadFailed = false): string {
   if (loading) return '';
+  if (loadFailed) return 'Could not load';
   if (!entitled) return 'Not turned on';
   return enabled ? 'On' : 'Off';
 }
@@ -82,43 +89,52 @@ export function ScimSettings({ slug, initialState }: Props): React.ReactElement 
   const [scimEnabled, setScimEnabled] = useState(initialState?.enabled ?? false);
   const [scimBaseUrl, setScimBaseUrl] = useState<string | null>(initialState?.baseUrl ?? null);
 
+  // Why the organization or its plan could not be read. Null once a read has worked.
+  const [loadError, setLoadError] = useState<string | null>(initialState?.loadError ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{ token: string; rotated: boolean } | null>(null);
 
   const [mappings, setMappings] = useState<ScimGroupRoleMappingView[] | null>(initialState?.mappings ?? null);
+  const [mappingsError, setMappingsError] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState('');
   const [newRoleKey, setNewRoleKey] = useState('');
   const [savingMapping, setSavingMapping] = useState(false);
-  const [open, setOpen] = useDisclosureState(scimEnabled);
+  // A failed read opens the row: the person must see that it failed, not find it behind a closed row.
+  const [open, setOpen] = useDisclosureState(scimEnabled || loadError !== null);
+
+  const loadOrganization = React.useCallback(async (isCancelled: () => boolean = () => false): Promise<void> => {
+    setLoading(true);
+    try {
+      const [org, subscription] = await Promise.all([getOrganization(slug), getSubscription(slug)]);
+      if (isCancelled()) return;
+      setScimEnabled(Boolean(org.scimEnabled));
+      setScimBaseUrl(org.scimBaseUrl ?? null);
+      setEntitled(subscription.entitlements.featureFlags.includes('scim'));
+      setLoadError(null);
+    } catch (err) {
+      if (!isCancelled()) setLoadError(humanizeApiError(err, 'Could not load the SCIM settings.'));
+    } finally {
+      if (!isCancelled()) setLoading(false);
+    }
+  }, [slug]);
 
   useEffect(() => {
     if (seeded) return undefined;
     let cancelled = false;
-    void (async () => {
-      try {
-        const [org, subscription] = await Promise.all([getOrganization(slug), getSubscription(slug)]);
-        if (cancelled) return;
-        setScimEnabled(Boolean(org.scimEnabled));
-        setScimBaseUrl(org.scimBaseUrl ?? null);
-        setEntitled(subscription.entitlements.featureFlags.includes('scim'));
-      } catch (err) {
-        if (!cancelled) setError(humanizeApiError(err, 'Something went wrong.'));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+    void loadOrganization(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [slug, seeded]);
+  }, [seeded, loadOrganization]);
 
   const loadMappings = React.useCallback(async () => {
     try {
       setMappings(await listGroupMappings(slug));
+      setMappingsError(null);
     } catch (err) {
-      setError(humanizeApiError(err, 'Something went wrong.'));
+      setMappingsError(humanizeApiError(err, 'Could not load the group mappings.'));
     }
   }, [slug]);
 
@@ -204,24 +220,36 @@ export function ScimSettings({ slug, initialState }: Props): React.ReactElement 
     <Disclosure
       title="SCIM provisioning"
       info={<InfoTip label="About SCIM provisioning">Your identity provider adds and removes people automatically. Directory groups can map to a Landfall role.</InfoTip>}
-      meta={scimMeta(loading, entitled, scimEnabled)}
+      meta={scimMeta(loading, entitled, scimEnabled, loadError !== null)}
       open={open}
       onToggle={setOpen}
       testId="scim-panel"
     >
       {loading && <p className="st-note">Loading…</p>}
 
-      {!loading && !entitled && (
+      {!loading && loadError && (
+        <div data-testid="scim-load-failed">
+          <Notice tone="danger">
+            {loadError}{' '}
+            <Button variant="outline" small onClick={() => void loadOrganization()}>
+              Retry
+            </Button>
+          </Notice>
+        </div>
+      )}
+
+      {!loading && !loadError && !entitled && (
         <div data-testid="scim-entitlement-unavailable">
           <Notice tone="info">{SCIM_NOT_TURNED_ON}</Notice>
         </div>
       )}
 
-      {!loading && entitled && (
+      {!loading && !loadError && entitled && (
         <>
           {!scimEnabled && (
             <div className="st-form-actions">
-              <Button variant="primary" busy={busy} onClick={() => void handleEnable()}>
+              {/* Outline, not primary: Sign-in and SSO has one primary at a time, the identity provider's next step. */}
+              <Button variant="outline" busy={busy} onClick={() => void handleEnable()}>
                 Enable SCIM
               </Button>
             </div>
@@ -268,7 +296,17 @@ export function ScimSettings({ slug, initialState }: Props): React.ReactElement 
                   A group not listed here falls back to a group named after a Landfall role, then the default role.
                 </InfoTip>
               </div>
-              {mappings === null && <p className="st-note">Loading…</p>}
+              {mappings === null && !mappingsError && <p className="st-note">Loading…</p>}
+              {mappingsError && (
+                <div data-testid="scim-mappings-failed">
+                  <Notice tone="danger">
+                    {mappingsError}{' '}
+                    <Button variant="outline" small onClick={() => void loadMappings()}>
+                      Retry
+                    </Button>
+                  </Notice>
+                </div>
+              )}
               {mappings !== null && (
                 <DataTable
                   label="Group to role mappings"
@@ -294,8 +332,6 @@ export function ScimSettings({ slug, initialState }: Props): React.ReactElement 
           )}
         </>
       )}
-
-      {!loading && !entitled && error && <Notice tone="danger">{error}</Notice>}
 
       {revealed && (
         <Modal title="Your SCIM bearer token" onClose={() => setRevealed(null)} width={480}>

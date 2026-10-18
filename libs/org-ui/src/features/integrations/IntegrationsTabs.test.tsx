@@ -4,11 +4,13 @@
 // row any more. The host's query map is jest.setup.ts's in-memory one.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { setSection } from '../../host';
+import { orgHost, setSection } from '../../host';
 import {
   IntegrationsTabs,
   VENDOR_STATUS_PROVIDER_ID,
+  initialProviderFor,
   providerForSection,
+  readIntegrationsProvider,
   readIntegrationsSection,
 } from './IntegrationsTabs';
 
@@ -30,7 +32,10 @@ function render(): string {
   );
 }
 
-afterEach(() => setSection(undefined));
+afterEach(() => {
+  setSection(undefined);
+  orgHost().writeQuery({ provider: undefined });
+});
 
 describe('readIntegrationsSection and providerForSection', () => {
   it('reads the three section values and falls back to the catalog', () => {
@@ -44,6 +49,27 @@ describe('readIntegrationsSection and providerForSection', () => {
     expect(providerForSection('vendor-status')).toBe(VENDOR_STATUS_PROVIDER_ID);
     expect(providerForSection('marketplace')).toBeNull();
     expect(providerForSection('catalog')).toBeNull();
+  });
+});
+
+describe('the provider in the address', () => {
+  it('reads provider=<id>, and it wins over a section', () => {
+    expect(readIntegrationsProvider('tab=integrations&provider=datadog')).toBe('datadog');
+    expect(readIntegrationsProvider('provider=')).toBeNull();
+    expect(readIntegrationsProvider('')).toBeNull();
+    expect(initialProviderFor('provider=datadog&section=vendor-status')).toBe('datadog');
+    expect(initialProviderFor('section=vendor-status')).toBe(VENDOR_STATUS_PROVIDER_ID);
+    expect(initialProviderFor('section=marketplace')).toBeNull();
+    expect(initialProviderFor('')).toBeNull();
+  });
+
+  it('opens the named provider on load, and an unknown one opens nothing', () => {
+    orgHost().writeQuery({ provider: 'datadog' });
+    const html = render();
+    expect(html).toContain('data-testid="integ-dock"');
+    expect(html).toContain('aria-label="Datadog settings"');
+    orgHost().writeQuery({ provider: 'not-a-provider' });
+    expect(render()).not.toContain('data-testid="integ-dock"');
   });
 });
 

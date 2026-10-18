@@ -17,9 +17,11 @@
 //
 // specs/20261018-ui-overhaul (T069, FR-024): one table, grouped by the name an app
 // gave itself ("Claude (5)"), with Access and Last used columns and a row menu
-// whose Revoke asks first, in a dialog that says it stops working immediately.
+// whose Revoke asks first, in a dialog that says it stops working immediately. A successful
+// revoke removes the row and its menu button, so focus moves to the next row's button instead
+// of falling to the page (`useFocusAfterRemoval`).
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   connectorUrlFor,
   listAssistants,
@@ -31,6 +33,7 @@ import { Button, DataTable, EmptyState, InfoTip, Notice, type DataTableColumn, t
 import { humanizeApiError } from '../org/apiErrors';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { accessLabel, groupAssistants, lastUsedLabel, scopeLabel, type AssistantRow } from './yourSettingsModel';
+import { useFocusAfterRemoval } from './useFocusAfterRemoval';
 import './yourSettings.css';
 
 interface Props {
@@ -85,6 +88,12 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
   // A failed revoke is reported inside the dialog, which stays open, not above a table that may be off-screen.
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
+  const sectionRef = useRef<HTMLElement>(null);
+  const tableRows = useMemo(() => groupAssistants(rows ?? []), [rows]);
+  // The rows that have a menu button, in the order they are drawn.
+  const menuIds = useMemo(() => tableRows.flatMap((r) => (r.kind === 'item' ? [r.assistant.id] : [])), [tableRows]);
+  const refocusAfterRevoke = useFocusAfterRemoval(sectionRef, menuIds, '.ds-table-menu', confirming !== null);
+
   const load = useCallback(async () => {
     try {
       setRows(await listAssistants());
@@ -103,6 +112,7 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
     try {
       await revokeAssistant(a.id);
       await load();
+      refocusAfterRevoke(a.id);
       setConfirming(null);
     } catch (e) {
       setRevokeError(humanizeApiError(e, 'Something went wrong.'));
@@ -122,7 +132,7 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
 
   return (
     // #988: the one card in this tab that did not match every sibling Settings card's `.card` treatment.
-    <section className="card ys-card" data-testid="connected-assistants">
+    <section className="card ys-card" data-testid="connected-assistants" ref={sectionRef}>
       <div className="ys-field-head">
         <span className="ys-locked-label">Connector URL</span>
         <InfoTip label="How to connect an assistant">Add this URL in Claude, then sign in and approve.</InfoTip>
@@ -151,7 +161,7 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
         <DataTable
           label="Connected assistants"
           columns={COLUMNS}
-          rows={groupAssistants(rows)}
+          rows={tableRows}
           rowKey={(row) => row.key}
           rowActions={rowActions}
           empty={<EmptyState compact title="No assistants connected" hint="Add the URL above in Claude to connect one." />}

@@ -364,7 +364,9 @@ export function ArchitectureMapPage({ slug, isAdmin }: { slug: string; isAdmin: 
       <Tabs items={tabs} value={view} onChange={(id) => setView(id as ArchitectureView)} aria-label="Architecture views" idPrefix="am" className="am-tabs" />
 
       {showToolbar && (
-        <div className="am-toolbar" role="toolbar" aria-label="Architecture tools">
+        // A labelled group in the ordinary tab order. `role="toolbar"` promises one tab stop and arrow keys between the
+        // controls (a roving tabindex), and this row has neither.
+        <div className="am-toolbar" role="group" aria-label="Architecture tools">
           {showFind && (
             <>
               <input

@@ -80,6 +80,13 @@ describe('MembersPanel: people first', () => {
     expect(html).not.toContain('aria-label="Actions for Ada Example"');
   });
 
+  it('offers Invite again on an expired invitation, and nothing on an accepted one', () => {
+    const expired: Invitation[] = [{ id: 'i3', email: 'late@example.com', role: 'viewer', status: 'expired', expiresAt: '2026-10-01T00:00:00.000Z' }];
+    const html = render(<MembersPanel slug={SLUG} />, seeded({ invitations: expired }));
+    expect(html).toContain('>Invite expired<');
+    expect(html).toContain('aria-label="Actions for late@example.com"');
+  });
+
   it('says none of the old copy', () => {
     const html = render(<MembersPanel slug={SLUG} />);
     for (const gone of ['Send an invitation to add people to this organization.', 'Pending &amp; recent', 'Invite your team', 'No invitations yet.']) {

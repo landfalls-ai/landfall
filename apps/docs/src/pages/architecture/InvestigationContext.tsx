@@ -187,7 +187,7 @@ export function InvestigationContextArchitectureDoc(): React.ReactElement {
             </div>
             <img
               src="/images/second-brain/wiki-lesson.jpg"
-              alt="The Company second brain page for the sample organization Acme, on its Wiki tab. The lesson A connection pool of zero crash-loops checkout-api is open in the middle with its properties: type lesson, lens stability, maturity established, incident count 3, and the incidents ACME-41 and ACME-47. On the left is the page tree with Lessons open; on the right are the pages it is linked from and the pages it links to."
+              alt="The Company second brain page for the sample organization Acme, on its Wiki tab. The lesson A connection pool of zero crash-loops checkout-api is open in the middle with its properties: type lesson, lens stability, maturity established, incident count 3, and the incidents ACME-41 and ACME-47. On the left is the page tree with Lessons open; on the right are the pages it is linked from, the pages it links to and a local graph."
               loading="lazy"
             />
           </div>

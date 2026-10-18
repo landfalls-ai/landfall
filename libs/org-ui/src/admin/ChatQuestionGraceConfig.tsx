@@ -12,6 +12,12 @@
 // specs/20261018-ui-overhaul (T064, T066, FR-019): this is chat behaviour, not governance, so it
 // now renders inside Agent instructions. One compact row: an `h2`, an InfoTip that carries the
 // paragraph, and the field.
+//
+// This card is saved on its own, as the field is left (blur or Enter), while the Agent instructions
+// card above it waits for the page's Save bar. A visible line under the field says so (review of
+// phase 4, finding 32), so nobody types a number and expects a Save to confirm it. If the setting
+// cannot be read, the field is not drawn at all (it would show the default as if it were the
+// stored value); the reason shows beside a Retry.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button, InfoTip, Notice } from '@landfall/warroom-ui';
 import { DEFAULT_CHAT_QUESTION_GRACE_MS, getGovernanceSettings, setGovernanceSettings } from '../api';
@@ -27,6 +33,8 @@ export const CHAT_QUESTION_GRACE_LABEL = 'Reply to unanswered questions after';
 export const CHAT_QUESTION_GRACE_DEFAULT_LABEL = `Use default (${DEFAULT_CHAT_QUESTION_GRACE_MS / 1000} s)`;
 export const CHAT_QUESTION_GRACE_MIN_S = 0;
 export const CHAT_QUESTION_GRACE_MAX_S = 600;
+/** Said under the field: this card does not use the page's Save bar. */
+export const CHAT_QUESTION_GRACE_SAVE_NOTE = 'Saved as you leave the field.';
 
 /** Whole seconds typed by an admin → milliseconds the server stores, clamped to
  * the field's range. Empty or non-numeric input is `null` (the default). */
@@ -113,7 +121,7 @@ export function ChatQuestionGraceConfig({ slug }: ChatQuestionGraceConfigProps):
       />
       {loading ? (
         <p className="ss-form-line">Loading…</p>
-      ) : (
+      ) : graceMs === undefined ? null : (
         <div className="ss-grace">
           <label htmlFor="chat-question-grace-seconds">{CHAT_QUESTION_GRACE_LABEL}</label>
           <input
@@ -145,9 +153,20 @@ export function ChatQuestionGraceConfig({ slug }: ChatQuestionGraceConfigProps):
           </span>
         </div>
       )}
+      {!loading && graceMs !== undefined && <p className="ss-form-line">{CHAT_QUESTION_GRACE_SAVE_NOTE}</p>}
       {error && (
         <div className="ss-notices">
-          <Notice tone="danger">{error}</Notice>
+          <Notice tone="danger">
+            {error}
+            {!loading && graceMs === undefined && (
+              <>
+                {' '}
+                <Button variant="outline" small onClick={() => void load()}>
+                  Retry
+                </Button>
+              </>
+            )}
+          </Notice>
         </div>
       )}
     </div>

@@ -252,6 +252,14 @@
   border: 0;
 }
 
+/* ---- Modal: the description under the title ---- */
+.ds-modal-desc {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--t2);
+}
+
 /* ---- Motion ---- */
 @keyframes ds-pop-in {
   from {

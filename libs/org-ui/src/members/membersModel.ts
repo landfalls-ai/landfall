@@ -30,6 +30,24 @@ export const ROLE_HELP = 'Admin manages settings. Responder joins incidents. Vie
 export const INVITE_ROLES = ['admin', 'responder', 'viewer'] as const;
 export type InviteRole = (typeof INVITE_ROLES)[number];
 
+/** Said at the Email field when an address cannot be one. */
+export const INVITE_EMAIL_ERROR = 'Enter a full email address, like teammate@company.com.';
+
+/**
+ * Whether `value` could be an email address: something, an @, something with a dot after it, no
+ * spaces. Deliberately loose: the server is the judge of a real address, this only stops a typo
+ * from becoming a request now that the form is no longer submitted natively (`type="email"` only
+ * validates a native submit, and the footer button is not one).
+ */
+export function isPlausibleEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+/** An invitation's role as an invite-form role: a role the form does not offer falls back to the default. */
+export function inviteRoleOf(role: string): InviteRole {
+  return (INVITE_ROLES as readonly string[]).includes(role) ? (role as InviteRole) : 'responder';
+}
+
 export function buildPeopleRows(members: readonly OrgMember[], invitations: readonly Invitation[]): PersonRow[] {
   const people: PersonRow[] = members
     .map((m) => ({ key: `member:${m.userId}`, name: m.displayName, role: m.role, status: 'active' as const, userId: m.userId }))

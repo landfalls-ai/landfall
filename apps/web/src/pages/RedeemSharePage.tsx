@@ -120,9 +120,11 @@ export function RedeemSharePage({
         <div className="card">
           <h1>This link is incomplete</h1>
           <p className="muted">
-            It&apos;s missing its ticket, which may have been trimmed when it was copied. Ask for a
-            fresh link.
+            This link is missing its code. Ask the person who shared it for a new link.
           </p>
+          <a className="button" href="/">
+            Back to Landfall
+          </a>
         </div>
       ) : (
         <div className="card">

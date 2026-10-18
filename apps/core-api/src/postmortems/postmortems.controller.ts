@@ -2,7 +2,7 @@
 // (contracts/core-api-endpoints.md §3).
 import { BadRequestException, Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { ListIncidentsQuerySchema, type ListIncidentsQuery } from '@landfall/contracts';
+import { ListPostmortemsQuerySchema, type ListPostmortemsQuery } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { decodeCursor } from '../incidents/incident-cursor';
@@ -26,7 +26,7 @@ export class PostmortemsController {
   @Get()
   async list(
     @Param('slug') slug: string,
-    @Query(new ZodValidationPipe(ListIncidentsQuerySchema)) query: ListIncidentsQuery,
+    @Query(new ZodValidationPipe(ListPostmortemsQuerySchema)) query: ListPostmortemsQuery,
   ): Promise<{ items: PostmortemSummary[]; nextCursor: string | null }> {
     const cursorNumber = query.cursor === undefined ? undefined : decodeCursorOr400(query.cursor);
     return this.postmortems.listPostmortems(slug, {

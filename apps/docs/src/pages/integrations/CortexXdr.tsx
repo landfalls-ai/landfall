@@ -113,7 +113,7 @@ export function CortexXdrDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/cortex-xdr/connect-panel.jpg"
-                  alt="Landfall's Cortex XDR panel, Not configured, with the API key and key ID masked, tenant URL https://api-acme.xdr.us.paloaltonetworks.com, key type standard and an empty webhook signing secret."
+                  alt="Landfall's Cortex XDR panel, Not connected, with the API key and API key ID shown as dots, Tenant API base URL https://api-acme.xdr.us.paloaltonetworks.com, API key type standard, and the Webhook signing secret field below them, still empty."
                   loading="lazy"
                 />
               </div>

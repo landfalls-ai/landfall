@@ -130,7 +130,7 @@ export function McpServerDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/mcp-server/integrations-list.jpg"
-                  alt="The Integrations page in the Acme organization: the Context sources grid with the MCP server tile selected, and on the right the empty MCP server panel reading Not configured, with Server URL, Bearer token and Label fields and the Test connection and Save integration buttons."
+                  alt="The Integrations page for the sample organization Acme. Across the top are a search box, the filters All, Connected and Not connected, and a Type menu, with 2 connected on the right. The Context sources grid shows Datadog, Coralogix, Sentry, Cortex XDR, Microsoft Azure, Google Cloud, Prometheus, Loki, Grafana, MCP server, Vendor Status Watch, Kubernetes cluster, MySQL, AWS (CloudWatch) and Remote source; Vendor Status Watch and AWS (CloudWatch) show a green dot. The MCP server tile is selected and its empty panel is open on the right, Not connected, with Server URL, Bearer token and Label fields and Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>
@@ -158,7 +158,7 @@ export function McpServerDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/mcp-server/connection-form.jpg"
-                  alt="The MCP server panel filled in: Server URL https://mcp.example.com/mcp, a masked Bearer token, Label Grafana MCP, the telemetry scope, and the Test connection and Save integration buttons."
+                  alt="The MCP server panel filled in: Server URL https://mcp.example.com/mcp, a Bearer token shown as dots, Label Grafana MCP, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

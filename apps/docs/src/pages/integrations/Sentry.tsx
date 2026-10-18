@@ -97,14 +97,14 @@ export function SentryDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/sentry/connect-panel.jpg"
-                  alt="Landfall's Sentry panel, Not configured, with the auth token masked, organization slug acme, default project slug web and an empty API base override."
+                  alt="Landfall's Sentry panel, Not connected, with the Auth token shown as dots, Organization slug acme, Default project slug web and an empty API base override."
                   loading="lazy"
                 />
               </div>
               <figcaption>
                 The Sentry panel filled in, before Test connection: the auth token is masked,
                 the organization slug is <span className="mono">acme</span> and the default project is{' '}
-                <span className="mono">web</span>. The panel still reads Not configured. The token in
+                <span className="mono">web</span>. The panel still reads Not connected. The token in
                 this picture is masked.
               </figcaption>
             </figure>

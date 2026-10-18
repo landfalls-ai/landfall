@@ -74,9 +74,9 @@ export function VendorStatusWatchDoc(): React.ReactElement {
           </li>
           <li>An admin on your Landfall organization, to choose providers and responses.</li>
           <li>
-            Vendor Status Watch enabled for your organization. Every member can see the tab
-            either way; where the feature is not enabled, each provider row shows a short notice
-            instead of its controls.
+            Vendor Status Watch enabled for your organization. Every member can open the card
+            either way. Where the feature is not enabled it shows a short notice, and the
+            switches stay locked. They are locked for a member who is not an admin as well.
           </li>
         </ul>
 
@@ -85,16 +85,14 @@ export function VendorStatusWatchDoc(): React.ReactElement {
           <li>
             <h3>Integrations → Vendor Status Watch</h3>
             <p>
-              In the left menu, open <strong>Integrations</strong>, then the{' '}
-              <strong>Vendor Status Watch</strong> tab. For each provider, choose{' '}
-              <span className="mono">Notify only</span> (the default) or{' '}
-              <span className="mono">Open incident automatically</span>. Automatic opening takes a
-              severity threshold: <span className="mono">critical and above</span>,{' '}
-              <span className="mono">major and above</span> (the default) or{' '}
-              <span className="mono">minor and above</span>. Click{' '}
-              <strong>Watch</strong> to save (<strong>Update</strong> once a watch exists). Nothing
-              opens automatically until you choose that response; the safe behavior is the
-              default.
+              In the left menu, open <strong>Integrations</strong>, then choose the{' '}
+              <strong>Vendor Status Watch</strong> card. Switch a provider on to watch it. Once it
+              is on, its response is <span className="mono">Notify only</span> (the default) or{' '}
+              <span className="mono">Open incident</span> at a severity threshold:{' '}
+              <span className="mono">critical</span>, <span className="mono">major and above</span>{' '}
+              or <span className="mono">minor and above</span>. The choice saves as you make it.
+              Nothing opens automatically until you choose an Open incident response; the safe
+              behavior is the default.
             </p>
             <figure>
               <div className="browser-frame">
@@ -106,15 +104,13 @@ export function VendorStatusWatchDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/vendor-status-watch/connect-panel.jpg"
-                  alt="The Vendor Status Watch tab: rows for Cloudflare, Datadog, GitHub and Stripe, each with a health line, a response select and a Watch button. Datadog is set to Open incident automatically with a major and above threshold; Cloudflare and Stripe read Blind since."
+                  alt="The Vendor Status Watch panel in the Integrations catalog: rows for Cloudflare, Datadog, GitHub and Stripe, each with a Last read or Blind since line and a Watch switch. Datadog is switched on and its response is set to Open incident: critical; Stripe reads Blind since 9/13/2026."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                Datadog is about to be saved as <strong>Open incident automatically</strong>,{' '}
-                <strong>major and above</strong>. No watch is saved yet, so every button still
-                reads <strong>Watch</strong> and the other three rows show the default, Notify
-                only. Each row's
+                Datadog is switched on with <strong>Open incident: critical</strong>. The other three
+                rows are off, and a provider you switch on starts at Notify only. Each row's
                 health line reads <strong>Last read</strong> with the time of the last good read,
                 or <strong>Blind since</strong> in red, as Cloudflare and Stripe do here, when
                 Landfall cannot read that feed.
@@ -124,12 +120,14 @@ export function VendorStatusWatchDoc(): React.ReactElement {
           <li>
             <h3>Notify only: one action to declare</h3>
             <p>
-              A match under <span className="mono">Notify only</span> appears above the provider
-              rows on the same tab. Each one names your affected dependency and the provider, the
-              advisory's title and impact, a link to the provider's own advisory, whether the
-              dependency is confirmed or inferred, and why it matched. It has a single{' '}
-              <strong>Declare incident</strong> button, and nothing opens until a person clicks
-              it.
+              A match under <span className="mono">Notify only</span> appears in a{' '}
+              <strong>Needs attention</strong> list at the top of the Vendor Status Watch card's
+              detail, above the vendor rows. The list is hidden while there is nothing to act on,
+              and its count shows as a badge on the card in the catalog. Each match names your
+              affected dependency and the provider, the advisory's title and impact, a link to the
+              provider's own advisory, whether the dependency is confirmed or inferred, and why it
+              matched. It has a single <strong>Declare incident</strong> button, and nothing opens
+              until a person clicks it.
             </p>
           </li>
         </ol>
@@ -248,7 +246,7 @@ export function VendorStatusWatchDoc(): React.ReactElement {
             <tbody>
               <tr>
                 <td>Where</td>
-                <td>Integrations in the left menu, then the Vendor Status Watch tab</td>
+                <td>Integrations in the left menu, then the Vendor Status Watch card</td>
               </tr>
               <tr>
                 <td>Providers</td>
@@ -291,12 +289,12 @@ export function VendorStatusWatchDoc(): React.ReactElement {
               </tr>
               <tr>
                 <td>Who can configure</td>
-                <td>Organization admins. Any member can see the tab and declare from a notification</td>
+                <td>Organization admins. Any member can see the panel and declare from a notification</td>
               </tr>
               <tr>
                 <td>How to stop</td>
                 <td>
-                  <strong>Stop watching</strong> on the provider's row
+                  Switch the provider off in its row
                 </td>
               </tr>
               <tr>

@@ -1,7 +1,7 @@
-// instructionsModel — the pure helpers behind the organization's instructions document, shared
-// by `InstructionsSettings` (the old Investigation tab) and `AgentInstructionsSettings` (the one
-// merged section, specs/20261018-ui-overhaul T066). No React and no API calls, so they are unit
-// tested without a DOM and survive whichever screen is deleted.
+// instructionsModel: the pure helpers behind the organization's instructions document, used by
+// `AgentInstructionsSettings` (the one section that merged the old Beacon and Investigation tabs,
+// specs/20261018-ui-overhaul T066). No React and no API calls, so they are unit tested without a
+// DOM and survive whichever screen is replaced.
 import type { ArchitectureElementView } from '../../api';
 import type { InstructionsView } from '../../api/instructions';
 

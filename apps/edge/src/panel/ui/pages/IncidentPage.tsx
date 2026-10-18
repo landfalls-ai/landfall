@@ -469,6 +469,8 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             onMarkApplied={markApplied.record}
             subNotice={subNotice}
             toolbar={canvasToolbar}
+            // The toolbar draws nothing until a live widget exists; on a phone the canvas menu then moves to the pane switch.
+            toolbarShown={liveWidgets.liveCount > 0}
             fetching={liveWidgets.isFetching}
             onRefresh={liveWidgets.refetch}
             onRefreshOne={liveWidgets.refetchOne}

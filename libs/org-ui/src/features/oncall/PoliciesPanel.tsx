@@ -7,15 +7,23 @@
 // "New policy" or a row's Edit, not as an always-open form; the intro paragraph is an
 // InfoTip; a row's Archive is in its menu and asks first; an empty list is an
 // EmptyState. The approval is the status row the caller passes in `status`.
-import React, { useState } from 'react';
+//
+// The archive question stays open until the archive has happened: `onArchive` may return a
+// promise, the dialog is busy while it runs, and a failure is shown in the dialog rather than
+// in a notice somewhere else. The default policy keeps its Archive item and says why it cannot be
+// archived when chosen, rather than showing no menu and no reason. After an archive, focus moves
+// to the next policy's menu button.
+import React, { useRef, useState } from 'react';
 import { Button, Drawer, EmptyState, InfoTip, Menu, Notice } from '@landfall/warroom-ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SectionHeader } from '../shared/SectionHeader';
+import { useFocusAfterRemoval } from '../settings/useFocusAfterRemoval';
 import type { PolicyInput, PolicyStep, PolicyTarget, PolicyView, ScheduleSummary } from '../../api/nativeOnCall';
 import type { OrgMember } from '../../api';
 import type { ContactStatusItem } from '../../api/contact';
 import { ContactBadge } from '../contact/ContactBadge';
 import { REAPPROVAL_NOTE, blankStep, moveItem, policyErrors, removeAt, replaceAt } from './model';
+import { useConfirmedAction } from './useConfirmedAction';
 
 export function targetLabel(
   target: PolicyTarget,
@@ -239,7 +247,8 @@ export interface PoliciesPanelProps {
   onChangeDraft: (p: PolicyInput) => void;
   onSave: () => void;
   onCancel: () => void;
-  onArchive: (id: string) => void;
+  /** Archives the policy. May return a promise: the dialog waits for it and shows a rejection. */
+  onArchive: (id: string) => unknown;
   saving?: boolean;
   notice?: string;
   contactStatus?: ReadonlyMap<string, ContactStatusItem>;
@@ -252,18 +261,46 @@ export function archivePolicyMessage(name: string): string {
   return `Archive ${name}? It will no longer be used for paging.`;
 }
 
+/** What choosing Archive on the default policy says instead of asking. */
+export function archiveDefaultPolicyMessage(name: string): string {
+  return `${name} is the default policy, so it cannot be archived. Choose another default first.`;
+}
+
 export function PoliciesPanel(props: PoliciesPanelProps): React.ReactElement {
   const { policies, schedules, members, defaultPolicyId, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onArchive, saving, notice, contactStatus, status } = props;
   const [archiving, setArchiving] = useState<PolicyView | null>(null);
+  // Set when Archive is chosen on the default policy: the reason it was not offered a question.
+  const [defaultRefusal, setDefaultRefusal] = useState<string | null>(null);
+  const archive = useConfirmedAction();
+  const sectionRef = useRef<HTMLElement>(null);
+  const refocusAfterArchive = useFocusAfterRemoval(
+    sectionRef,
+    policies.map((p) => p.id),
+    '.oc-policy .ds-menu-trigger',
+    archiving !== null,
+  );
+  const askToArchive = (p: PolicyView | null): void => {
+    archive.reset();
+    setDefaultRefusal(null);
+    setArchiving(p);
+  };
   const newButton = (
     <Button small variant="primary" onClick={() => onEdit('new')}>
       New policy
     </Button>
   );
   return (
-    <section className="oc-section" aria-label="Escalation policies" data-testid="oc-policies">
+    <section className="oc-section" aria-label="Escalation policies" data-testid="oc-policies" ref={sectionRef}>
       {status}
       {editing === null && notice && <Notice tone="danger">{notice}</Notice>}
+      {defaultRefusal && (
+        <Notice tone="warning">
+          {defaultRefusal}{' '}
+          <Button small variant="ghost" onClick={() => setDefaultRefusal(null)}>
+            Dismiss
+          </Button>
+        </Notice>
+      )}
       <SectionHeader title="Policies" info={<InfoTip label="About escalation policies">{POLICIES_INFO}</InfoTip>} action={policies.length > 0 ? newButton : undefined} />
       {policies.length === 0 ? (
         <EmptyState compact title="No escalation policies yet" hint="A policy says who is paged, in what order." action={newButton} />
@@ -277,11 +314,16 @@ export function PoliciesPanel(props: PoliciesPanelProps): React.ReactElement {
                 <Button small variant="ghost" onClick={() => onEdit(p.id)}>
                   Edit
                 </Button>
-                {p.id !== defaultPolicyId ? (
-                  <Menu label={`Actions for ${p.name}`} items={[{ id: 'archive', label: 'Archive', onSelect: () => setArchiving(p) }]} />
-                ) : (
-                  <span className="oc-menu-spacer" aria-hidden="true" />
-                )}
+                <Menu
+                  label={`Actions for ${p.name}`}
+                  items={[
+                    {
+                      id: 'archive',
+                      label: 'Archive',
+                      onSelect: () => (p.id === defaultPolicyId ? setDefaultRefusal(archiveDefaultPolicyMessage(p.name)) : askToArchive(p)),
+                    },
+                  ]}
+                />
               </div>
               <ul className="oc-steps-summary">
                 {p.steps.map((s, i) => (
@@ -319,11 +361,16 @@ export function PoliciesPanel(props: PoliciesPanelProps): React.ReactElement {
           title="Archive policy"
           message={archivePolicyMessage(archiving.name)}
           confirmLabel="Archive policy"
-          onConfirm={() => {
-            onArchive(archiving.id);
-            setArchiving(null);
-          }}
-          onCancel={() => setArchiving(null)}
+          busy={archive.busy}
+          error={archive.error}
+          onConfirm={() =>
+            void archive.run(() => onArchive(archiving.id), 'Could not archive the policy.').then((ok) => {
+              if (!ok) return;
+              refocusAfterArchive(archiving.id);
+              setArchiving(null);
+            })
+          }
+          onCancel={() => askToArchive(null)}
         />
       )}
     </section>

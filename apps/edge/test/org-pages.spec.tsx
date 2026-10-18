@@ -170,7 +170,10 @@ describe('the organization pages inside Edge (US5)', () => {
 
   it('Your settings renders with its tabs and the profile', () => {
     const html = render(<YourSettingsPage slug={SLUG} tab="profile" />, seeded('member'));
-    expect(html).toContain('od-tab--active');
+    // The tab row moved from the dashboard's own `od-tab` to the design system's `ds-tab`
+    // (specs/20261018-ui-overhaul); either marks the open tab, and the page still links its tabs in-app.
+    expect(html).toMatch(/\b(?:od-tab|ds-tab)--active\b/);
+    expect(html).toContain(`href="${routeFor({ page: 'me', query: { tab: 'contact' } })}"`);
     expect(html).toContain('ada@example.test');
   });
 

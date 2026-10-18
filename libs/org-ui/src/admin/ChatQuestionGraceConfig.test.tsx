@@ -19,6 +19,7 @@ import { getGovernanceSettings, setGovernanceSettings } from '../api';
 import {
   CHAT_QUESTION_GRACE_DEFAULT_LABEL,
   CHAT_QUESTION_GRACE_LABEL,
+  CHAT_QUESTION_GRACE_SAVE_NOTE,
   ChatQuestionGraceConfig,
   formatGraceSeconds,
   parseGraceSeconds,
@@ -286,6 +287,31 @@ describe('ChatQuestionGraceConfig field', () => {
     expect(statusText(container)).toBe('Default: 20 s');
     // Already on the default: the reset control has nothing to do.
     expect(findDefaultButton(container).reactProps()['disabled']).toBe(true);
+  });
+
+  it('says the field saves as it is left, because this card has no Save of its own', async () => {
+    getMock.mockResolvedValue(SETTINGS);
+    mounted = await mount();
+    expect(CHAT_QUESTION_GRACE_SAVE_NOTE).toBe('Saved as you leave the field.');
+    expect(mounted.container.textContent).toContain(CHAT_QUESTION_GRACE_SAVE_NOTE);
+  });
+
+  it('when the setting cannot be read it draws no field (it would show the default as the stored value), and Retry reads again', async () => {
+    getMock.mockRejectedValueOnce(new Error('Landfall is briefly unavailable.')).mockResolvedValue(SETTINGS);
+    mounted = await mount();
+    const { container } = mounted;
+    expect(container.find((n) => n.nodeType === 1 && n.tagName === 'INPUT')).toBeNull();
+    expect(findAlert(container)?.textContent).toContain('Landfall is briefly unavailable.');
+    expect(container.textContent).not.toContain(CHAT_QUESTION_GRACE_SAVE_NOTE);
+    const retry = container.find((n) => n.nodeType === 1 && n.tagName === 'BUTTON' && n.textContent === 'Retry');
+    expect(retry).not.toBeNull();
+    await act(async () => {
+      (retry?.reactProps()['onClick'] as () => void)();
+    });
+    await settle();
+    expect(getMock).toHaveBeenCalledTimes(2);
+    expect(findInput(container).getAttribute('placeholder')).toBe('20');
+    expect(findAlert(container)).toBeNull();
   });
 
   it('treats a server that predates the field (no chatQuestionGraceMs) as the default', async () => {

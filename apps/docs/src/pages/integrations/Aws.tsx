@@ -523,8 +523,8 @@ landfall connect aws`}
         <div className="callout warn">
           <span className="callout-label">No AWS (CloudWatch) card under Context sources?</span>
           <p style={{ margin: 0 }}>
-            Someone uninstalled it on the Integrations page's Marketplace tab. Install it there
-            again.
+            An admin turned off the <strong>Use in investigations</strong> switch in the AWS card
+            on the Integrations page. Turn it back on there.
           </p>
         </div>
 

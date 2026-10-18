@@ -46,13 +46,19 @@ function find(node: React.ReactNode, pred: (el: El) => boolean, out: El[] = []):
   return out;
 }
 function treeOf(element: React.ReactElement): React.ReactNode {
-  const spy = jest
-    .spyOn(React, 'useState')
-    .mockImplementation(((init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, jest.fn()]) as never);
+  // The panels are expanded outside a renderer, so every hook they call is stubbed to its first-render value.
+  const spies = [
+    jest
+      .spyOn(React, 'useState')
+      .mockImplementation(((init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, jest.fn()]) as never),
+    jest.spyOn(React, 'useRef').mockImplementation(((init: unknown) => ({ current: init ?? null })) as never),
+    jest.spyOn(React, 'useEffect').mockImplementation((() => undefined) as never),
+    jest.spyOn(React, 'useCallback').mockImplementation(((fn: unknown) => fn) as never),
+  ];
   try {
     return expand(element);
   } finally {
-    spy.mockRestore();
+    spies.forEach((spy) => spy.mockRestore());
   }
 }
 function buttonsLabelled(element: React.ReactElement, label: string): El[] {
@@ -83,6 +89,7 @@ const longestParagraph = (out: string): number => Math.max(0, ...[...out.matchAl
 
 import type { AutoPageApprovalView, PolicyView, RoutingRuleInput, RoutingRuleView, RoutingTestResult } from '../../api/nativeOnCall';
 import {
+  PAGERDUTY_ID_HINT,
   PAGERDUTY_INFO,
   RULES_INFO,
   RoutingRulesPanel,
@@ -334,6 +341,14 @@ describe('RoutingRulesPanel', () => {
     expect(html(el)).not.toContain(PAGERDUTY_INFO);
     expect(html(el)).not.toContain('never writes anything to PagerDuty');
     expect(html(el)).toContain('PagerDuty escalation policy id');
+  });
+
+  it('keeps the meaning of the PagerDuty id as a visible line under the field, not only in a tip', () => {
+    const el = <RuleEditor rule={{ ...blankRule(), action: { policy: { provider: 'pagerduty', id: '' }, urgency: 'high' } }} isCatchAll={false} policies={POLICIES} pagerDutySource zones={['UTC']} defaultZone="UTC" onChange={jest.fn()} />;
+    const field = find(treeOf(el), (e) => e.type === Field && (e.props as { label?: unknown }).label === 'PagerDuty escalation policy id')[0];
+    expect((field.props as unknown as { hint?: string }).hint).toBe(PAGERDUTY_ID_HINT);
+    expect(PAGERDUTY_ID_HINT).toBe("The id only names which policy's people to page.");
+    expect(html(el)).toContain('class="ds-field-hint"');
   });
 
   it('the tester is a drawer that says nothing is paged, and is on the page only when open', () => {

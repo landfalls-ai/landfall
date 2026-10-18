@@ -110,7 +110,7 @@ export function GcpDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/gcp/connect-panel.jpg"
-                  alt="The Google Cloud panel, still Not configured, with the Service account key (JSON) field masked, scope chips telemetry and cloud, and the Test connection and Save integration buttons."
+                  alt="The Google Cloud panel, Not connected, with the Service account key (JSON) field shown as dots, a note that it is stored in the vault and never shown again, and the Test connection and Save integration buttons."
                   loading="lazy"
                 />
               </div>

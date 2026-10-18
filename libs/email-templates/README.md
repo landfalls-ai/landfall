@@ -5,10 +5,13 @@ Every email Landfall sends, in the landing page's own design system.
 Before this library, the three outbound emails were four `<p>` tags each — the
 first Landfall surface a new person ever sees (an invitation arrives before an
 account does) looked nothing like the product they were being invited to. These
-templates are the "storm to shore" brand system from `apps/marketing/src/ds`,
-rebuilt for email: the horizon nav bar with the pixel mark, a sea-dark hero, a
-paper card holding the action, the "two landfalls" story, and the deep-sea
-footer.
+templates are the brand system from `apps/marketing/src/ds`, rebuilt for
+email: the nav bar with the pixel mark, a near-black hero, a paper card holding
+the action, the "two landfalls" story, and the near-black footer. Since PR #2391
+that system is the app's own monochrome palette, so the colours in `src/tokens.ts`
+are the hex values `apps/marketing/src/ds/tokens.css` ends at (email has no CSS
+variables). `test/tokens.spec.ts` follows every `var(--x)` to its hex and checks
+the text contrast of each pair the layout uses.
 
 ## The emails
 

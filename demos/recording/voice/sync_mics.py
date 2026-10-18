@@ -80,7 +80,10 @@ if a.mode == "sync":
     while G + k * P - 4500 < max(time.time() * 1000 + 1000, first["reloadAt"] + 15000):
         k += 1
     time.sleep(max(0, (G + k * P - 4500 - time.time() * 1000) / 1000))
-    print("click", call(a.second, "/click", {"selector": ".wr-crew-voice-btn"}))
+    # A muted microphone is not on the room bar (specs/20261018-ui-overhaul follow-ups): unmute
+    # through the People popover's Voice row.
+    print("click", call(a.second, "/click", {"selector": '[data-testid="room-bar-people"]'}))
+    print("click", call(a.second, "/click", {"selector": '[data-testid="room-bar-voice"]'}))
     second = run(a.second, GUM)
     print("second", second)
     d = ((second["ok"] - G) % P) / 1000

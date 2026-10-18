@@ -50,12 +50,26 @@ export async function joinVoiceRoomAsBrowser(opts: JoinOptions): Promise<VoicePa
   await page.goto(
     `${opts.webBase}/?warroom=1&slug=${encodeURIComponent(opts.orgSlug)}&incident=${encodeURIComponent(opts.incidentId)}`,
   );
-  await page.waitForSelector('.wr-crew-voice-btn', { timeout: 20_000 });
+  await page.waitForSelector('[data-testid="room-bar-people"]', { timeout: 20_000 });
   // The room is joined muted. Once the SFU lists this participant the audio
   // connection is up, and the click opens the microphone.
   await page.waitForSelector('[data-testid="crew-voice-people"] .wr-crew-avatar', { timeout: 30_000 });
-  await page.click('.wr-crew-voice-btn');
+  await unmute(page);
   return { investigator: opts.investigator, browser, page };
+}
+
+/**
+ * Opens the microphone. Since specs/20261018-ui-overhaul (follow-ups), a muted microphone is not
+ * drawn on the room bar: the People popover's Voice row unmutes it. The bar button is used when it
+ * is there (someone is speaking).
+ */
+async function unmute(page: Page): Promise<void> {
+  if ((await page.locator('.wr-crew-voice-btn').count()) > 0) {
+    await page.click('.wr-crew-voice-btn');
+    return;
+  }
+  await page.click('[data-testid="room-bar-people"]');
+  await page.click('[data-testid="room-bar-voice"]');
 }
 
 /** Count of avatars in the "who's in the voice room" strip (CrewFilter's

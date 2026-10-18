@@ -2,7 +2,7 @@
 import type { Invitation, OrgMember } from '../api';
 import type { ContactStatusItem } from '../api/contact';
 import { NO_CONTACT_BADGE, PHONE_FIRST_BADGE } from '../features/contact/model';
-import { INVITE_ROLES, ROLE_HELP, buildPeopleRows, contactLabel, statusLabel } from './membersModel';
+import { INVITE_EMAIL_ERROR, INVITE_ROLES, ROLE_HELP, buildPeopleRows, contactLabel, inviteRoleOf, isPlausibleEmail, statusLabel } from './membersModel';
 
 const member = (userId: string, displayName: string, role = 'responder'): OrgMember => ({ userId, displayName, role });
 const invitation = (id: string, email: string, status: string, role = 'viewer'): Invitation => ({
@@ -104,5 +104,30 @@ describe('the invite form copy', () => {
 
   it('explains the roles in the words the review asked for', () => {
     expect(ROLE_HELP).toBe('Admin manages settings. Responder joins incidents. Viewer reads.');
+  });
+});
+
+describe('isPlausibleEmail', () => {
+  it('accepts an address with a name, an @ and a dotted domain, around spaces', () => {
+    for (const ok of ['teammate@company.com', ' a.b+c@sub.example.co.uk ', 'x@y.z']) expect(isPlausibleEmail(ok)).toBe(true);
+  });
+
+  it('refuses what cannot be one, so a typo is not sent', () => {
+    for (const bad of ['', '   ', 'teammate', 'teammate@', '@company.com', 'teammate@company', 'team mate@company.com', 'a@@b.com']) {
+      expect(isPlausibleEmail(bad)).toBe(false);
+    }
+  });
+
+  it('has an error sentence that shows the shape and carries no dash', () => {
+    expect(INVITE_EMAIL_ERROR).toBe('Enter a full email address, like teammate@company.com.');
+  });
+});
+
+describe('inviteRoleOf', () => {
+  it('keeps a role the form offers and falls back to Responder for any other', () => {
+    expect(inviteRoleOf('admin')).toBe('admin');
+    expect(inviteRoleOf('viewer')).toBe('viewer');
+    expect(inviteRoleOf('owner')).toBe('responder');
+    expect(inviteRoleOf('')).toBe('responder');
   });
 });

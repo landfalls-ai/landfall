@@ -212,6 +212,9 @@ describe('IntegrationsPanel: a provider open (docked, as in string rendering)', 
     const client = seeded({ matches: [match('m1'), match('m2')] });
     const closed = render({}, client);
     expect(closed).toMatch(/<span class="ds-badge ds-badge--warning ds-badge--sm"[^>]*title="2 need attention">2<\/span>/);
+    // The number is hidden from a screen reader in favour of its meaning, which is said in words.
+    expect(closed).toContain('<span aria-hidden="true"><span class="ds-badge');
+    expect(closed).toContain('<span class="integ-sr">2 need attention</span>');
     const open = render({ initialSelectedId: 'vendor-status' }, client);
     expect(open).toContain('Needs attention');
     expect(open.match(/>Declare incident</g)).toHaveLength(2);
@@ -236,6 +239,12 @@ describe('IntegrationsPanel: a source turned off', () => {
     expect(html).toContain('aria-checked="false"');
     expect(html).toContain('Turn it on above to connect it.');
     expect(html).not.toContain('Test connection');
+  });
+
+  it('carries the setup docs link its listing knows, so the detail is not a dead end', () => {
+    const html = render({ initialSelectedId: 'loki' }, seeded({ listings }));
+    expect(html).toContain('Setup docs');
+    expect(html).toContain('/integrations/loki');
   });
 
   it('does not duplicate a card when the provider row is still there', () => {

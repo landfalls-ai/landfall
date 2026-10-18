@@ -11,15 +11,16 @@
 // used to repeat in every card is said once (or lives in an InfoTip), the trigger-source scope
 // sits under "Advanced" on each step, and there is one sticky Save that appears only when the
 // draft differs from what is stored.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Button, InfoTip, Notice, Toggle } from '@landfall/warroom-ui';
 import { SkeletonLines, ApiErrorNotice, humanizeApiError } from '../org/apiErrors';
 import { useIntegrations } from '../integrations/useIntegrations';
 import { SaveBar } from '../shared/SaveBar';
 import { SectionHeader } from '../shared/SectionHeader';
 import { useWorkflowConfig, useWorkflowOperations } from './useWorkflowConfig';
-import type { LifecycleStage, QueryStepConfig, StageConfig, WorkflowConfig } from '../../api';
+import type { LifecycleStage, OperationDescriptor, QueryStepConfig, StageConfig, WorkflowConfig } from '../../api';
 import '../shared/settings-sections.css';
+import './workflow-settings.css';
 
 const STAGES: LifecycleStage[] = ['triggered', 'converging', 'mitigating', 'landfall'];
 const STAGE_LABEL: Record<LifecycleStage, string> = {
@@ -48,6 +49,16 @@ export function isWorkflowDirty(draft: WorkflowConfig, stored: WorkflowConfig): 
   return JSON.stringify(draft) !== JSON.stringify(stored);
 }
 
+/**
+ * What the selected operation does, in the words the integration gave it. It was only the hover text of
+ * an `<option>`, which a touch screen or a keyboard never shows, so the row says it as a line of text.
+ */
+export function operationHint(operations: OperationDescriptor[], operation: string): string | undefined {
+  if (!operation) return undefined;
+  const text = operations.find((op) => op.operation === operation)?.description?.trim();
+  return text || undefined;
+}
+
 function QueryStepRow({
   slug,
   step,
@@ -64,6 +75,8 @@ function QueryStepRow({
   const { operations, isLoading } = useWorkflowOperations(slug, step.integrationId || null);
   // A scope that is already set stays visible; an empty one hides behind "Advanced".
   const [advancedOpen, setAdvancedOpen] = useState(Boolean(step.triggerSourceScope));
+  const hint = operationHint(operations, step.operation);
+  const hintId = `${useId()}-operation-hint`;
   return (
     <div className="ss-step" data-testid="workflow-step">
       <Toggle checked={step.enabled} onChange={(v) => onChange({ ...step, enabled: v })} label={`Enable ${step.integrationId || 'new'} step`} />
@@ -83,13 +96,14 @@ function QueryStepRow({
       <select
         className="ds-input ss-select"
         aria-label="Operation"
+        aria-describedby={hint ? hintId : undefined}
         value={step.operation}
         onChange={(e) => onChange({ ...step, operation: e.target.value })}
         disabled={!step.integrationId}
       >
         <option value="">{isLoading ? 'Loading operations…' : 'Select an operation…'}</option>
         {operations.map((op) => (
-          <option key={op.operation} value={op.operation} title={op.description}>
+          <option key={op.operation} value={op.operation}>
             {op.operation}
           </option>
         ))}
@@ -98,6 +112,11 @@ function QueryStepRow({
         Remove
       </Button>
       {step.integrationId && !isLoading && operations.length === 0 && <span className="ss-state">Not agent-readable today</span>}
+      {hint && (
+        <p className="ss-step-hint" id={hintId} data-testid="workflow-operation-hint">
+          {hint}
+        </p>
+      )}
       <details
         className="ss-disclosure ss-step-scope"
         open={advancedOpen}
@@ -137,6 +156,7 @@ function StageSection({
   const [open, setOpen] = useState(false);
   const bodyId = `workflow-stage-${stage}-body`;
   const hasBody = value.querySteps.length > 0 || isLandfall;
+  const shown = open && hasBody;
 
   return (
     <section className="ss-stage" data-testid={`workflow-stage-${stage}`}>
@@ -160,34 +180,37 @@ function StageSection({
           Add step
         </Button>
       </div>
-      {open && hasBody && (
-        <div className="ss-stage-body" id={bodyId}>
-          {value.querySteps.map((step, i) => (
-            <QueryStepRow
-              key={step.id}
-              slug={slug}
-              step={step}
-              integrationIds={integrationIds}
-              onChange={(next) => {
-                const querySteps = [...value.querySteps];
-                querySteps[i] = next;
-                onChange({ ...value, querySteps });
-              }}
-              onRemove={() => onChange({ ...value, querySteps: value.querySteps.filter((_, j) => j !== i) })}
-            />
-          ))}
-          {isLandfall && (
-            <div className="ss-closing">
-              <Toggle
-                checked={postmortemPrompt ?? true}
-                onChange={(v) => onChange({ ...value, postmortemPrompt: v } as StageConfig)}
-                label="Surface the postmortem draft"
+      {/* Always in the DOM, so the toggle's aria-controls names something that exists; its steps mount only when open. */}
+      <div className="ss-stage-body" id={bodyId} hidden={!shown}>
+        {shown && (
+          <>
+            {value.querySteps.map((step, i) => (
+              <QueryStepRow
+                key={step.id}
+                slug={slug}
+                step={step}
+                integrationIds={integrationIds}
+                onChange={(next) => {
+                  const querySteps = [...value.querySteps];
+                  querySteps[i] = next;
+                  onChange({ ...value, querySteps });
+                }}
+                onRemove={() => onChange({ ...value, querySteps: value.querySteps.filter((_, j) => j !== i) })}
               />
-              <span>Surface the postmortem draft when this stage is reached</span>
-            </div>
-          )}
-        </div>
-      )}
+            ))}
+            {isLandfall && (
+              <div className="ss-closing">
+                <Toggle
+                  checked={postmortemPrompt ?? true}
+                  onChange={(v) => onChange({ ...value, postmortemPrompt: v } as StageConfig)}
+                  label="Surface the postmortem draft"
+                />
+                <span>Surface the postmortem draft when this stage is reached</span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
 }
