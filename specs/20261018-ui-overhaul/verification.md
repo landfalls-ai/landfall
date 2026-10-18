@@ -133,3 +133,14 @@ Still open:
 
 - Coralogix's `test-connection-ok` and `saved-configured` pictures need a real Coralogix account: the
   adapter only calls `https://api.<domain>` in seven fixed regions, so there is no local stand-in.
+
+## Deploy of #2403 (2026-10-18)
+
+Web, docs and the four core-api processes deployed (`ba7578f2`, deploy run 39166374273). The staged rollout
+stopped at sandbox-worker, which crash-looped on `Cannot find module 'libphonenumber-js/min'`: the contracts
+lib gained that dependency in #2387 and only core-api declared it, so sandbox-worker's first rebuild since
+then shipped without it (the deploy log shows only stderr; the reason was in the SSM command's stdout).
+Fixed in the next PR: sandbox-worker declares `libphonenumber-js` and `wabt` (the dashboard engine's lazy
+require, which core-api already declares), and its image now runs core-api's `verify-runtime-requires.mjs`,
+so a missing package fails the build instead of the boot. Checked locally: the guard fails on the broken
+build's production install and passes on the fixed one (39 requires).

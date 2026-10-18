@@ -1,4 +1,5 @@
-// Build-time guard for the core-api runtime image: does every package the bundles require exist?
+// Build-time guard for the core-api and sandbox-worker runtime images: does every package the bundles
+// require exist?
 //
 // Usage: node verify-runtime-requires.mjs [runtimeRoot]   (default: the current directory)
 //
@@ -13,6 +14,12 @@
 // ("wabt toolkit unavailable: Cannot find module 'wabt'", then "init is not a function" once
 // webpack had cached the failed module). This resolves every bare require() in every bundle from
 // the runtime root and fails the build if any does not resolve.
+//
+// sandbox-worker builds the same way and had no such guard until 2026-10-18, when it crash-looped in
+// production with "Cannot find module 'libphonenumber-js/min'": the contracts lib gained that
+// dependency in #2387, core-api declared it, sandbox-worker (which bundles contracts too) did not, and
+// its next rebuild shipped without it. A workspace lib's dependencies never reach an app's generated
+// package.json; the app has to declare them itself.
 import { createRequire, builtinModules } from 'node:module';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -47,7 +54,7 @@ for (const bundle of bundles) {
 if (missing.length > 0) {
   console.error('verify-runtime-requires: packages the bundles need are not installed in the runtime image:');
   for (const m of missing) console.error(`  ${m}`);
-  console.error("Declare each in apps/core-api/package.json so Nx's generated package.json installs it.");
+  console.error("Declare each in the app's own package.json (apps/<app>/package.json) so Nx's generated package.json installs it.");
   process.exit(1);
 }
 console.log(`verify-runtime-requires: ${checked} require() calls across ${bundles.length} bundles all resolve.`);

@@ -57,6 +57,10 @@ RUN pnpm install --prod --no-frozen-lockfile
 # against this image's own node_modules using the freshly-installed `prisma` CLI.
 COPY --from=builder /app/libs/persistence/prisma/schema.prisma ./schema.prisma
 RUN pnpm exec prisma generate --schema schema.prisma && rm schema.prisma
+# Fail the build, not the boot, when the bundle requires a package the install above left out
+# (a workspace lib's dependency the app never declared: libphonenumber-js, 2026-10-18).
+COPY deploy/docker/verify-runtime-requires.mjs ./verify-runtime-requires.mjs
+RUN node verify-runtime-requires.mjs && rm verify-runtime-requires.mjs
 
 # Run as the built-in non-root `node` user (least privilege).
 RUN chown -R node:node /app
