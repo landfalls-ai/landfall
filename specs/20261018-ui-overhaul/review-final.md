@@ -252,3 +252,15 @@ All five findings were fixed before merging.
 
 Found while re-running the checks: `ChatStream.threads.test.tsx` built its fixture from `Date.now()`, and at
 23:55 a day separator fell inside a thread. The fixture now starts at local noon.
+
+## Automated PR review on #2403
+
+One blocking finding: a configured provider whose base URL was changed, with its stored token not typed
+again, still sent the typed values to Test, which probed without the token, recorded a failed check on the
+working connection and could email the admins. Fixed in the form: `untypedStoredSecretsOf` names the stored
+secrets still blank once a value changed, and Test asks for them ("Type the API token again to test the
+changed values.") instead of calling the server; the stored-secret hint now says "Type it again to save or
+test changes." The server is deliberately unchanged: filling a stored secret into typed values would let a
+changed base URL carry the vault's token to another host, and the lifecycle-email and freshness suites
+(019d) rely on a check of typed values being recorded. The non-blocking note (`key` on the `aside` is
+redundant with the caller's) is left as is; it is harmless.

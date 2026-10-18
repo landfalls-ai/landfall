@@ -12,6 +12,7 @@ import {
   savedValuesOf,
   storedSecretKeysOf,
   testConfigOf,
+  untypedStoredSecretsOf,
 } from './ProviderDetail';
 import { URL_FORMAT_HINT } from './fieldHelp';
 import type { Provider } from '../../api';
@@ -307,5 +308,29 @@ describe('storedSecretKeysOf', () => {
       storedSecretKeysOf({ ...grafana, configured: true, connections: [conn('eu-west', ['x']), conn('default', ['apiToken'])] }),
     ).toEqual(['apiToken']);
     expect(storedSecretKeysOf({ ...grafana, configured: true, connections: [conn('eu-west', ['apiToken'])] })).toEqual([]);
+  });
+});
+
+// The automated PR review on #2403: an admin who changes only the base URL of a working connection and
+// presses Test must not probe without the stored token (a failed check on the connection, and an email
+// to the admins). The form asks for the secret instead; the server never fills a stored secret into
+// typed values, since a changed URL would carry the vault's token to another host.
+describe('untypedStoredSecretsOf', () => {
+  const configured: Provider = { ...grafana, configured: true, secretKeys: ['apiToken'], nonSecrets: saved };
+
+  it('names a stored secret left blank once a value changed', () => {
+    const moved = { ...savedValuesOf(configured), baseUrl: 'https://grafana2.acme.test' };
+    expect(untypedStoredSecretsOf(configured, moved)).toEqual(['API token']);
+  });
+
+  it('asks for nothing when nothing changed, when the secret is typed, or before the provider is connected', () => {
+    expect(untypedStoredSecretsOf(configured, savedValuesOf(configured))).toEqual([]);
+    expect(untypedStoredSecretsOf(configured, { ...savedValuesOf(configured), baseUrl: 'https://g2.test', apiToken: 'glsa_new' })).toEqual([]);
+    expect(untypedStoredSecretsOf(grafana, { baseUrl: 'https://g.test' })).toEqual([]);
+  });
+
+  it('does not ask for a secret the connection never stored', () => {
+    const noToken: Provider = { ...configured, secretKeys: [] };
+    expect(untypedStoredSecretsOf(noToken, { ...savedValuesOf(noToken), baseUrl: 'https://g2.test' })).toEqual([]);
   });
 });

@@ -17,7 +17,10 @@
 // stored secret's field says so, since a blank one is dropped on Save. Test on a
 // form nobody has changed asks the server to check what is stored (`{}`, feature
 // 081); sending the prefilled values without their secret would probe with no
-// credential and record a failed check on a working connection.
+// credential and record a failed check on a working connection. Changed values
+// are tested only once every stored secret is typed again (`untypedStoredSecretsOf`):
+// the server never fills a stored secret into typed values, since a changed base
+// URL would then carry the vault's token to another host.
 import { warRoomHost } from '@landfall/warroom-ui';
 import React, { useState } from 'react';
 import { Button, Field, InfoTip, LinkButton, SectionLabel, StatusDot, Tooltip } from '@landfall/warroom-ui';
@@ -43,7 +46,7 @@ export function capabilityLabel(c: string): string {
 /** The line kept visible under every secret field. */
 export const SECRET_FIELD_HINT = 'Stored in the vault. Never shown again.';
 /** Under a secret the connection already stores: Save replaces the whole connection. */
-export const STORED_SECRET_HINT = 'Saved in the vault. Type it again to keep it when you save.';
+export const STORED_SECRET_HINT = 'Saved in the vault. Type it again to save or test changes.';
 export const TEST_TIP = 'Checks the credentials live. Saves nothing.';
 export const SAVE_TIP = 'Secrets go to the vault. Agents read through the credential wall.';
 
@@ -75,6 +78,21 @@ export function testConfigOf(provider: Provider, values: Record<string, string>)
   const keys = new Set([...Object.keys(saved), ...Object.keys(values)]);
   for (const k of keys) if ((values[k] ?? '') !== (saved[k] ?? '')) return values;
   return {};
+}
+
+/**
+ * The labels of the stored secrets still blank in a form whose values were changed: Test of the changed
+ * values needs them typed again, because a check of typed values runs on exactly those values and is
+ * recorded on the connection. Empty when nothing changed (Test checks what is stored) or before the
+ * provider is connected.
+ */
+export function untypedStoredSecretsOf(provider: Provider, values: Record<string, string>): string[] {
+  const config = testConfigOf(provider, values);
+  if (Object.keys(config).length === 0) return [];
+  const stored = new Set(storedSecretKeysOf(provider));
+  return provider.configSchema.fields
+    .filter((f) => f.type === 'secret' && stored.has(f.key) && (values[f.key] ?? '') === '')
+    .map((f) => f.label);
 }
 
 /**
@@ -124,6 +142,11 @@ export function ProviderDetail({
   const setField = (key: string, v: string): void => setValues((s) => ({ ...s, [key]: v }));
 
   const test = async (): Promise<void> => {
+    const untyped = untypedStoredSecretsOf(provider, values);
+    if (untyped.length > 0) {
+      setHealth({ ok: false, status: 'failed', detail: `Type the ${untyped.join(' and ')} again to test the changed values.` });
+      return;
+    }
     setHealth({ ok: false, status: 'failed', testing: true });
     try {
       setHealth({ ...(await onTest(testConfigOf(provider, values))), testing: false });
