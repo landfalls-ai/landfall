@@ -29,8 +29,8 @@ export function ResetPasswordForm({
       <div className="card">
         <h1>Check your email</h1>
         <p className="muted">
-          If <strong>{email}</strong> has an account, we sent a password-reset link. Open it on
-          this device to continue.
+          If <strong>{email}</strong> has an account, we sent a password-reset link. Open it on this
+          device to continue.
         </p>
         <button type="button" className="link" onClick={onBackToLogin}>
           Back to sign in

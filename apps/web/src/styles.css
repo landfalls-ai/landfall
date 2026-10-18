@@ -680,7 +680,6 @@ details[open] > .sso-legacy-summary h1::before {
   word-break: break-all;
 }
 
-
 /* ── Feature 045: org-first sign-in ─────────────────────────────────────── */
 
 /* The recall list on the picker. Deliberately plain: each row is one
@@ -771,7 +770,10 @@ details[open] > .sso-legacy-summary h1::before {
   line-height: 1;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+  transition:
+    opacity 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
 }
 
 .org-recall-row:hover .org-recall-remove,
@@ -857,4 +859,166 @@ details[open] > .sso-legacy-summary h1::before {
 .slug-edit {
   flex-shrink: 0;
   font-size: 0.85rem;
+}
+
+/* ---------------------------------------------------------------------------
+ * The sign-in stage (2026-10-18). Every standalone, pre-app page (sign-in, SSO,
+ * the CLI hand-off, verify, reset, invite) renders inside `.app`: a dark
+ * gradient with a faint grid, the wordmark on top, and an unboxed centred
+ * column. The tokens are re-pointed inside `.app` only, so the forms, inputs
+ * and links in it follow without markup changes and nothing outside it moves.
+ * ------------------------------------------------------------------------ */
+.app {
+  --bg: #12142b;
+  --sf: rgba(255, 255, 255, 0.06);
+  --sf2: rgba(255, 255, 255, 0.1);
+  --wl: rgba(255, 255, 255, 0.07);
+  --t1: #ffffff;
+  --t2: rgba(255, 255, 255, 0.78);
+  --t3: rgba(255, 255, 255, 0.6);
+  --hair: rgba(255, 255, 255, 0.16);
+  --bd: rgba(255, 255, 255, 0.22);
+  --accent: #ffffff;
+  --accent-hover: #dbe6ff;
+  --on-ac: #12142b;
+  --error: #ff9b9b;
+  --auth-signal: #8fb4ff;
+  position: relative;
+  color: var(--t1);
+  background:
+    radial-gradient(60% 50% at 12% 8%, rgba(88, 58, 190, 0.55), transparent 70%),
+    radial-gradient(55% 45% at 92% 96%, rgba(70, 110, 230, 0.6), transparent 70%),
+    linear-gradient(160deg, #181a38 0%, #1b2052 55%, #25308f 100%);
+}
+
+.app::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(70% 60% at 50% 50%, #000, transparent 100%);
+}
+
+.app > * {
+  position: relative;
+}
+
+.app .brand,
+.app .auth-brand-wordmark,
+.app .ds-brand {
+  color: #fff;
+}
+
+.app .card {
+  max-width: 380px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.app .card h1 {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 4vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.app .card p {
+  color: var(--t2);
+  line-height: 1.55;
+}
+
+.app .card form,
+.app .card label {
+  text-align: left;
+}
+
+.app .card input {
+  color: #fff;
+  background: var(--wl);
+  border-color: var(--bd);
+}
+
+.app .card input::placeholder {
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.app .card input:focus {
+  border-color: var(--auth-signal);
+}
+
+.app .card button[type='submit'],
+.app .card .button,
+.app .card > button:not(.link) {
+  width: 100%;
+}
+
+.app .card .link {
+  display: block;
+  margin: 0.9rem auto 0;
+  color: var(--t3);
+}
+
+.app .card .link:hover {
+  color: #fff;
+}
+
+.app .auth-actions {
+  justify-content: center;
+}
+
+.app .auth-actions .link {
+  margin: 0;
+}
+
+/* The status ring and the key/value table under a result heading. */
+.auth-status {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 1.25rem;
+  border: 1px solid var(--auth-signal);
+  border-radius: 50%;
+  box-shadow: 0 0 0 12px rgba(143, 180, 255, 0.1);
+  color: var(--auth-signal);
+}
+
+.auth-status svg {
+  width: 26px;
+  height: 26px;
+}
+
+.auth-details {
+  margin: 1.75rem auto 1.5rem;
+  padding: 1rem 0 0;
+  max-width: 340px;
+  border-top: 1px solid var(--hair);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1.25rem;
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.auth-details dt {
+  margin: 0;
+  color: var(--t3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.auth-details dd {
+  margin: 0;
+  color: #fff;
+  overflow-wrap: anywhere;
 }
