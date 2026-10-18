@@ -47,7 +47,8 @@ describe.each([
 
   it('stays within its size bound (SC-004)', () => {
     const actualKb = Math.ceil(Buffer.byteLength(MCP_APP_HTML, 'utf8') / 1024);
-    expect(actualKb).toBeLessThanOrEqual(400);
+    // 450 KB since specs/20261018-ui-overhaul (the shared overlay layer); SC-004 records why.
+    expect(actualKb).toBeLessThanOrEqual(450);
     // The recorded number and the file agree, so a hand-edit shows up here.
     expect(actualKb).toBe(MCP_APP_KB);
   });
