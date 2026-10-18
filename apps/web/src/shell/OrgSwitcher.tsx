@@ -30,6 +30,21 @@ interface OrgSwitcherProps {
   onClose: () => void;
 }
 
+/**
+ * Sign out. Exported (specs/20261018-ui-overhaul, T031) so the rail's account menu and its phone
+ * "More" sheet call the same action the switcher's button does, instead of a second copy.
+ */
+export async function signOut(): Promise<void> {
+  // feature 114: revoke the refresh chain server-side FIRST — best-effort,
+  // never blocks or fails the sign-out itself (revokeSession swallows its
+  // own errors) — so a stray copy of the token elsewhere can't keep
+  // silently refreshing after this.
+  const rt = getRefreshToken();
+  if (rt) await revokeSession(rt);
+  clearSession();
+  window.location.href = '/';
+}
+
 export function OrgSwitcher({ currentSlug, onClose }: OrgSwitcherProps): React.ReactElement {
   const [error, setError] = React.useState<string | null>(null);
 
@@ -52,17 +67,6 @@ export function OrgSwitcher({ currentSlug, onClose }: OrgSwitcherProps): React.R
     } catch {
       setError('Could not switch organization. Please try again.');
     }
-  }
-
-  async function signOut(): Promise<void> {
-    // feature 114: revoke the refresh chain server-side FIRST — best-effort,
-    // never blocks or fails the sign-out itself (revokeSession swallows its
-    // own errors) — so a stray copy of the token elsewhere can't keep
-    // silently refreshing after this.
-    const rt = getRefreshToken();
-    if (rt) await revokeSession(rt);
-    clearSession();
-    window.location.href = '/';
   }
 
   const others = (orgsQuery.data ?? []).filter((o) => o.slug !== currentSlug);

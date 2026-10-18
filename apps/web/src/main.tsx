@@ -6,7 +6,7 @@ import ReactDOM from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
 import { initTheme } from './theme/theme';
-import { applyRailWidth } from './shell/railWidth';
+import { applyRailWidth, isRoomUrl } from './shell/railWidth';
 import { queryClient } from './app/queryClient';
 import { installOrgUiHost, installWarRoomUiHost } from './app/warroomUiHost';
 import { initAnalytics } from './analytics/client';
@@ -26,9 +26,11 @@ import '@landfall/warroom-ui/src/ds/ds.css';
 installWarRoomUiHost();
 installOrgUiHost();
 
-// Apply the stored/OS theme and rail width before first paint.
+// Apply the stored/OS theme and rail width before first paint. The route is not parsed yet, so the
+// rail reads the address for a war room: a room below 1600px then paints with the icon rail from
+// the first frame (specs/20261018-ui-overhaul, T030).
 initTheme();
-applyRailWidth();
+applyRailWidth({ inRoom: isRoomUrl(window.location.search) });
 
 // Feature 038 — analytics init, before the router mounts. `import.meta.env`
 // access is deliberately confined to this file (never imported by any test —

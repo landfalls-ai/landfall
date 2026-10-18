@@ -58,6 +58,15 @@ async function signIn(page: Page): Promise<void> {
   });
 }
 
+/** specs/20261018-ui-overhaul (T031): "Your settings" left the rail's list; it is the first item of the avatar's account menu. */
+async function expectYourSettingsInAccountMenu(page: Page): Promise<void> {
+  const rail = page.getByRole('navigation', { name: 'Landfall' });
+  await expect(rail.getByRole('link', { name: 'Your settings' })).toHaveCount(0);
+  await rail.getByRole('button', { name: /^Account menu/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'Your settings' })).toBeVisible();
+  await page.keyboard.press('Escape');
+}
+
 test.describe('Settings scoping (feature 20260904-091743)', () => {
   test.beforeEach(async ({ page }) => {
     page.on('pageerror', (e) => {
@@ -70,8 +79,8 @@ test.describe('Settings scoping (feature 20260904-091743)', () => {
     await signIn(page);
     await page.goto(`/?org=1&slug=${SLUG}`);
     const rail = page.getByRole('navigation', { name: 'Landfall' });
-    await expect(rail.getByText('Your settings')).toBeVisible();
-    await expect(rail.getByText('Settings', { exact: true })).toHaveCount(0);
+    await expectYourSettingsInAccountMenu(page);
+    await expect(rail.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
 
     await page.goto(`/?org=1&slug=${SLUG}&tab=settings&section=audit`);
     const managed = page.getByTestId('settings-managed-by-admins');
@@ -95,8 +104,8 @@ test.describe('Settings scoping (feature 20260904-091743)', () => {
     await signIn(page);
     await page.goto(`/?org=1&slug=${SLUG}&tab=settings`);
     const rail = page.getByRole('navigation', { name: 'Landfall' });
-    await expect(rail.getByText('Settings', { exact: true })).toBeVisible();
-    await expect(rail.getByText('Your settings')).toBeVisible();
+    await expect(rail.getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
+    await expectYourSettingsInAccountMenu(page);
     for (const label of ['General', 'Members', 'Security & SSO', 'Governance', 'Workflows', 'Beacon', 'Audit log']) {
       await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
     }

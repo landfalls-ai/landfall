@@ -8,7 +8,7 @@ import React from 'react';
 import { parseRoute, href, type Route } from './app/routes';
 import { onNavigate } from './app/navigate';
 import { AppRail } from './shell/AppRail';
-import { railSectionFor } from './shell/railSection';
+import { isRoomRoute, railSectionFor } from './shell/railSection';
 import { getAccessToken, clearAccessToken } from './api';
 import { useCurrentUser } from './app/useCurrentUser';
 import { OnboardingFlow } from './pages/OnboardingFlow';
@@ -238,7 +238,7 @@ function AppRoutes(): React.ReactElement {
     return (
       <RequireSession edgeIncident={shell.edgeIncident}>
         <div className="shell">
-          <AppRail slug={shell.slug} section={railSectionFor(route)} />
+          <AppRail slug={shell.slug} section={railSectionFor(route)} inRoom={isRoomRoute(route)} />
           <React.Fragment key={shell.key ?? url}>{shell.page}</React.Fragment>
           <ShellContactPrompt slug={shell.slug} />
         </div>

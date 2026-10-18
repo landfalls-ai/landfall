@@ -3,26 +3,39 @@
  *
  * The rail is fixed to the left edge and present on EVERY authenticated
  * screen — that presence is not optional, and is not what "collapsible" below
- * changes. It toggles between a 56px icon-only rail and a ~196px icon+label
- * one (`--rail-width`, set by `shell/railWidth.ts`, applied before first
- * paint so there is no flash); it is still not resizable, and every
- * destination is reachable and visible in BOTH widths. "No way back out of
- * the war room" — the defect a HIDDEN menu caused, which is what this is
- * deliberately not — is unaffected.
+ * changes. It is either a 56px icon-only rail or a ~196px icon+label one
+ * (`--rail-width`, set by `shell/railWidth.ts`, applied before first paint
+ * so there is no flash); it is still not resizable, and every destination is
+ * reachable and visible in BOTH widths. "No way back out of the war room" — the
+ * defect a HIDDEN menu caused, which is what this is deliberately not — is
+ * unaffected.
+ *
+ * Which width it is follows the viewport and the page (specs/20261018-ui-overhaul,
+ * research R2): automatic means expanded from 1280px, and collapsed inside a war
+ * room until 1600px; an explicit choice wins. Under 720px the rail is a bottom bar
+ * of four items (Home, Incidents, On-call, More) and `--rail-width` is moot.
  *
  * Pages sit inside `.shell-main`, which owns the left offset and follows the
- * same variable. On narrow viewports the rail becomes a bottom bar (thumb
- * reach), the offset moves to the bottom instead, and expand/collapse is
- * irrelevant there (see the media query below).
+ * same variable. Under 720px the offset moves to the bottom instead.
+ *
+ * The 720px edge repeats `BREAKPOINTS.phone` in libs/warroom-ui/src/ds/breakpoints.ts,
+ * written as 719.98px so the CSS and the script agree on exactly 720px (a rail, not a bar).
  */
+
+:root {
+  /* The phone bar's height. `.wr-root` (warroom.css) reads it too, with the same fallback. */
+  --phone-bar-h: 56px;
+}
 
 .shell {
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .shell-main {
   margin-left: var(--rail-width, 56px);
   min-height: 100vh;
+  min-height: 100dvh;
   min-width: 0;
   transition: margin-left 160ms ease;
 }
@@ -37,11 +50,17 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 10px 0;
   background: var(--sf2);
   border-right: 1px solid var(--hair);
   transition: width 160ms ease;
+}
+
+/* The account menu opens over the page; the contact banner is the same layer (40) and later in the
+   document, so while the menu is open the rail goes one step above it. */
+.rail--raised {
+  z-index: 42;
 }
 
 /* ---- org identity: monogram mark + full name ----
@@ -49,7 +68,8 @@
    same mark+label pair a `.rail-link` is, so the org reads by name and not
    only by two initials — and so both rail widths are handled by the one
    mechanism that already existed, not a second one. The accent fill moved
-   from the button onto `.rail-org-mark`. */
+   from the button onto `.rail-org-mark`. Collapsed, only the monogram is
+   drawn and a Tooltip carries the name. */
 .rail-org {
   display: flex;
   align-items: center;
@@ -60,7 +80,7 @@
   border: 0;
   background: none;
   cursor: pointer;
-  margin-bottom: 8px;
+  margin-bottom: var(--sp-2);
   color: var(--t3);
 }
 
@@ -73,7 +93,7 @@
   background: var(--ac2);
   color: var(--on-ac);
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 700;
   letter-spacing: 0.02em;
   display: flex;
@@ -102,26 +122,68 @@
   font-weight: 600;
 }
 
-/* ---- nav ---- */
+/* ---- nav: three groups (Operate, Know, Admin) ---- */
 .rail-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   width: 100%;
   align-items: center;
   padding: 0 6px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
-.rail-link {
-  width: 44px;
-  padding: 7px 0 5px;
-  border-radius: 8px;
+.rail-group {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  width: 100%;
+}
+
+/* Collapsed, a hairline says where one group ends and the next begins. */
+.rail--collapsed .rail-group {
+  width: 44px;
+}
+
+.rail--collapsed .rail-group + .rail-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hair);
+}
+
+/* Expanded, the group is named instead: small uppercase, the one place the scale allows it. */
+.rail-group-label {
+  align-self: stretch;
+  padding: var(--sp-3) 10px var(--sp-1);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+
+.rail-group:first-child .rail-group-label {
+  padding-top: var(--sp-1);
+}
+
+/* An icon-only link: a 44px target whose name is a Tooltip. */
+.rail-link {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
   color: var(--t3);
   text-decoration: none;
+  cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
 
@@ -154,9 +216,14 @@
 }
 
 .rail-label {
-  font-size: 9px;
-  letter-spacing: 0.02em;
-  line-height: 1;
+  font-size: var(--fs-13);
+  font-weight: 400;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.rail-link--active .rail-label {
+  font-weight: 600;
 }
 
 /* ---- expanded: icon + label side by side, left-aligned, full width ---- */
@@ -164,12 +231,21 @@
   align-items: stretch;
 }
 
+.rail--expanded .rail-group {
+  align-items: stretch;
+}
+
 .rail--expanded .rail-link {
   width: 100%;
-  flex-direction: row;
+  height: auto;
   justify-content: flex-start;
-  gap: 12px;
   padding: 9px 10px;
+}
+
+.rail--expanded .rail-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The org button follows the links into the row layout, at the same gap and
@@ -178,43 +254,103 @@
   width: 100%;
   flex-direction: row;
   justify-content: flex-start;
-  gap: 12px;
+  gap: var(--sp-3);
   padding: 0 10px;
 }
 
-.rail--expanded .rail-label {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-/* A destination whose full name cannot fit under the collapsed 56px column
-   carries a short name too: the full one beside the icon when expanded, the
-   short one under it when collapsed. */
-.rail-label--full {
-  display: none;
-}
-
-.rail--expanded .rail-label--full {
-  display: inline;
-  white-space: nowrap;
-}
-
-.rail--expanded .rail-label--short {
-  display: none;
-}
-
 .rail--expanded .rail-org-name {
-  font-size: 13px;
-  font-weight: 600;
   color: var(--t1);
+  font-weight: 600;
 }
 
+/* ---- foot: the account avatar and its menu ---- */
 .rail-foot {
   margin-top: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
+  width: 100%;
+}
+
+.rail-account {
+  width: 100%;
+  padding: 0 6px;
+  box-sizing: border-box;
+}
+
+.rail-account .ds-menu-root {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+}
+
+.rail-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  color: var(--t1);
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.rail-avatar:hover,
+.rail-avatar[aria-expanded='true'],
+.rail-avatar--active {
+  background: var(--acdim);
+}
+
+.rail-avatar-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t1);
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.rail-avatar:hover .rail-avatar-mark,
+.rail-avatar--active .rail-avatar-mark {
+  border-color: var(--ac);
+}
+
+.rail--expanded .rail-avatar {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  padding: 7px 10px;
+}
+
+.rail-avatar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The menu opens beside the avatar, on the page side of the rail, and grows upward from it:
+   the avatar is the last thing in the column, so the default drop-down would run off the screen. */
+.rail-account .ds-menu {
+  top: auto;
+  bottom: 0;
+  right: auto;
+  left: calc(100% + var(--sp-2));
+  z-index: 60;
 }
 
 /* ---- expand/collapse toggle: a small circular button pinned to the top of
@@ -235,7 +371,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1;
   z-index: 41;
 }
@@ -287,84 +423,122 @@
 }
 
 .rail a:focus-visible,
-.rail button:focus-visible {
+.rail button:focus-visible,
+.rail-sheet-item:focus-visible {
   outline: 2px solid var(--ac);
   outline-offset: 2px;
 }
 
-/* ---- narrow: rail becomes a bottom bar ---- */
-@media (max-width: 720px) {
+/* ---- phone: the rail is a bottom bar of four items ----
+   Applied by class, not by media query: `AppRail` renders this shape when the
+   viewport is under 720px, so the markup and the styles cannot disagree. Each
+   item takes an equal share (`flex: 1 1 0`) and has no minimum width, so four
+   labels never overlap or push the bar wider than the screen. */
+.rail--phone {
+  top: auto;
+  right: 0;
+  width: auto;
+  height: var(--phone-bar-h);
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  padding: 0 var(--sp-2);
+  border-right: 0;
+  border-top: 1px solid var(--hair);
+}
+
+.rail--phone .rail-link {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  height: 48px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 2px;
+}
+
+.rail--phone .rail-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-12);
+}
+
+/* ---- the More sheet (a Drawer, full screen on a phone) ---- */
+.rail-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.rail-sheet--account {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--hair);
+}
+
+.rail-sheet-item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-15);
+  color: var(--t1);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.rail-sheet-item:hover,
+.rail-sheet-item--active {
+  background: var(--acdim);
+}
+
+.rail-sheet-item--active .rail-sheet-label {
+  font-weight: 600;
+}
+
+/* Account rows carry no icon; line their text up with the destinations above (20px icon + 12px gap). */
+.rail-sheet--account .rail-sheet-item {
+  padding-left: calc(var(--sp-3) + 20px + var(--sp-3));
+}
+
+.rail-sheet-item--sep {
+  margin-top: var(--sp-2);
+}
+
+/* ---- under 720px the page makes room for the bar at the bottom, not the rail at the left ---- */
+@media (max-width: 719.98px) {
   .shell-main {
     margin-left: 0;
-    padding-bottom: 56px;
+    padding-bottom: var(--phone-bar-h);
   }
 
-  .rail {
-    top: auto;
-    right: 0;
-    width: auto;
-    height: 56px;
-    flex-direction: row;
-    justify-content: space-around;
-    align-items: center;
-    padding: 0 10px;
-    border-right: 0;
-    border-top: 1px solid var(--hair);
+  /* The contact banner (libs/org-ui contact.css, fixed at the bottom, same layer as the rail) must
+     clear the bar, and the page keeps room for both. One class more than contact.css's own rules,
+     so these win whichever stylesheet loads last. */
+  .shell .ct-banner {
+    bottom: calc(var(--phone-bar-h) + var(--sp-2));
   }
 
-  .rail-org {
-    margin-bottom: 0;
-    width: auto;
-  }
-
-  /* The bottom bar has no horizontal room to spare — five destinations plus
-     the account icon already fill it — so the org reverts to its monogram
-     here. The name is still on the button's `title` and its screen-reader
-     label, so nothing is actually lost. */
-  .rail--expanded .rail-org {
-    width: auto;
-    flex-direction: column;
-    padding: 0;
-    gap: 0;
-  }
-
-  .rail-org-name {
-    display: none;
-  }
-
-  .rail-nav {
-    flex-direction: row;
-    width: auto;
-    gap: 4px;
-  }
-
-  /* Expand/collapse is a wide-viewport affordance only — the bottom bar has
-     no "width" to speak of, so the toggle and the expanded row layout are
-     both moot here regardless of the stored preference. */
-  .rail--expanded .rail-link {
-    width: 44px;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    padding: 7px 0 5px;
-  }
-
-  .rail--expanded .rail-label {
-    font-size: 9px;
-    font-weight: 400;
-  }
-
-  .rail-toggle {
-    display: none;
-  }
-
-  .rail-foot {
-    margin-top: 0;
+  .ct-has-banner .shell .shell-main {
+    padding-bottom: calc(var(--phone-bar-h) + 80px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rail-link {
+  .rail,
+  .rail-link,
+  .shell-main {
     transition: none;
   }
 }
