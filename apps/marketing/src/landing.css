@@ -397,9 +397,16 @@
   max-width: none;
   margin: 0 0 20px;
 }
+.lf-figure--desktop {
+  max-width: 860px;
+  margin-bottom: 0;
+}
 .lf-figure-pair--shots {
   margin: 0;
   align-items: start;
+}
+.lf-figure-pair--brain {
+  margin-top: 36px;
 }
 .lf-figure-pair--shots img {
   image-rendering: auto;
@@ -419,18 +426,10 @@
 /* ---- Company second brain ---- */
 .lf-memory-grid {
   display: grid;
-  grid-template-columns: 1.3fr 0.7fr;
-  gap: 48px;
+  grid-template-columns: 1fr;
+  gap: 0;
   align-items: center;
   margin-bottom: 32px;
-}
-.lf-memory-portrait {
-  display: flex;
-  justify-content: center;
-}
-.lf-memory-portrait img {
-  width: 150px;
-  height: auto;
 }
 
 /* ---- Transcripts (labeled examples) ---- */
@@ -732,13 +731,7 @@
   .lf-memory-grid {
     gap: 8px;
   }
-  .lf-memory-portrait {
-    justify-content: flex-start;
-  }
-  .lf-memory-portrait img {
-    width: 84px;
-  }
-}
+    }
 @media (max-width: 620px) {
   .lf-section {
     padding: 44px 0;
@@ -768,10 +761,7 @@
     padding: 10px 12px;
     font-size: 13px;
   }
-  .lf-memory-portrait {
-    display: none;
-  }
-  .lf-intro {
+    .lf-intro {
     margin-bottom: 28px;
   }
   /* Headings use the full width on a phone. At 20ch the wide pixel face broke

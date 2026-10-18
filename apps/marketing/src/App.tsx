@@ -27,11 +27,11 @@ import {
   PRODUCT_SHOT_ALT,
   PRODUCT_SHOT_CAPTION,
 } from './product-shot';
-import beaconMascot from './assets/sprites/beacon-mascot.svg';
 import canvasShot from './assets/product/dashboard-canvas.jpg';
-import claudeCodeShot from './assets/product/claude-code-mod.png';
+import claudeCodeShot from './assets/product/claude-code-console.webp';
+import brainWikiShot from './assets/product/second-brain-wiki.jpg';
+import brainGraphShot from './assets/product/second-brain-graph.jpg';
 import claudeDesktopShot from './assets/product/claude-desktop-mod.webp';
-import grandbo from './assets/figures-catalogue/grandbo.svg';
 
 /** The sections the `landing.section_viewed` funnel step tracks
  * (data-model.md section 5), in DOM order. Each must carry a matching `id` in
@@ -404,22 +404,14 @@ export function App(): React.ReactElement {
               </p>
             </div>
             <div className="lf-hero-visual">
-              {PRODUCT_SHOT_URL ? (
-                <img
-                  className="lf-shot"
-                  src={PRODUCT_SHOT_URL}
-                  alt=""
-                  width={PRODUCT_SHOT_SIZE.width}
-                  height={PRODUCT_SHOT_SIZE.height}
-                  decoding="async"
-                />
-              ) : (
-                <img
-                  src={beaconMascot}
-                  alt="Beacon, Landfall's pixel lighthouse mascot"
-                  className="lf-bob lf-hero-mascot"
-                />
-              )}
+              <img
+                className="lf-shot"
+                src={canvasShot}
+                alt="The Landfall war room canvas during an incident: live stat, chart, region map, table, timeline and log widgets built by the room, with the room's chat beside them."
+                width={1600}
+                height={1150}
+                decoding="async"
+              />
             </div>
           </div>
         </section>
@@ -632,38 +624,37 @@ export function App(): React.ReactElement {
                 asking in the chat.
               </figcaption>
             </figure>
-            <div className="lf-figure-pair lf-figure-pair--shots">
-              <figure className="lf-figure">
-                <img
-                  src={claudeCodeShot}
-                  alt="Claude Code in a terminal with the Landfall mod: a catch-up answer about what changed in the room, a band offering catch up, show the room or later, and a status line under the prompt showing the room is resolved and who is here."
-                  width={1010}
-                  height={764}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  <span className="lf-fig-label">Claude Code mod</span>
-                  The room&apos;s status and who is here sit under the prompt. A band above it
-                  offers catch up, show the room or later.
-                </figcaption>
-              </figure>
-              <figure className="lf-figure">
-                <img
-                  src={claudeDesktopShot}
-                  alt="The Claude desktop app on its Code tab with the Landfall mod: the room band above the prompt, and the room's shared wall beside the conversation with a 5xx chart, healthy origins, logs and a topology of the services."
-                  width={1600}
-                  height={1202}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  <span className="lf-fig-label">Claude desktop mod</span>
-                  The room band above the prompt, and the room&apos;s wall of widgets beside the
-                  conversation.
-                </figcaption>
-              </figure>
-            </div>
+            <figure className="lf-figure lf-figure--shot lf-figure--wide">
+              <img
+                src={claudeCodeShot}
+                alt="Claude Code in a terminal with the Landfall mod, running /landfall: the console panel beside the conversation shows the room's status, a vote waiting on you, who is here and what each person's agent is doing, the shared wall of widgets and the latest events. A band above the prompt and a status line below it show the same room."
+                width={1408}
+                height={979}
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>
+                <span className="lf-fig-label">Claude Code mod</span>
+                Run /landfall and the investigation opens beside your conversation: your vote, who is
+                here and what their agents are doing, the shared wall and the latest events. The band
+                and status line stay under the prompt.
+              </figcaption>
+            </figure>
+            <figure className="lf-figure lf-figure--shot lf-figure--wide lf-figure--desktop">
+              <img
+                src={claudeDesktopShot}
+                alt="The Claude desktop app on its Code tab with the Landfall mod: the room band above the prompt, and the room's shared wall beside the conversation with a 5xx chart, healthy origins, logs and a topology of the services."
+                width={1600}
+                height={1202}
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>
+                <span className="lf-fig-label">Claude desktop mod</span>
+                The room band above the prompt, and the room&apos;s wall of widgets beside the
+                conversation.
+              </figcaption>
+            </figure>
           </div>
         </section>
 
@@ -703,16 +694,6 @@ export function App(): React.ReactElement {
                   manager brief and any assistant you connect read the same brain.
                 </p>
               </div>
-              <div className="lf-memory-portrait">
-                <img
-                  src={grandbo}
-                  alt="Pixel-art illustration of a grandmother in a tactical vest, arms folded."
-                  width={44}
-                  height={78}
-                  loading="lazy"
-                  decoding="async"
-                />
-              </div>
             </div>
             <div className="lf-grid lf-grid-3">
               {MEMORY_STEPS.map((m) => (
@@ -724,6 +705,38 @@ export function App(): React.ReactElement {
                   <p className="lf-card-body">{m.body}</p>
                 </Card>
               ))}
+            </div>
+            <div className="lf-figure-pair lf-figure-pair--shots lf-figure-pair--brain">
+              <figure className="lf-figure">
+                <img
+                  src={brainWikiShot}
+                  alt="The Wiki view of the company second brain: a lesson page about a zero connection pool crash-looping checkout-api, with its properties, maturity, evidence count and the pages that link to it."
+                  width={1084}
+                  height={885}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <figcaption>
+                  <span className="lf-fig-label">The wiki</span>
+                  A lesson the learning pass wrote after a resolved incident, with its maturity, its
+                  evidence and the pages that link to it.
+                </figcaption>
+              </figure>
+              <figure className="lf-figure">
+                <img
+                  src={brainGraphShot}
+                  alt="The company second brain opened as an Obsidian vault: a graph of linked pages for lessons, incidents, resources and improvements around checkout-api and search-cluster."
+                  width={1500}
+                  height={1000}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <figcaption>
+                  <span className="lf-fig-label">In Obsidian</span>
+                  The same brain downloaded as a vault: lessons, incidents, resources and
+                  improvements as a linked graph you can browse and search.
+                </figcaption>
+              </figure>
             </div>
           </div>
         </section>
