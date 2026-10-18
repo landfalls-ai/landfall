@@ -10,6 +10,7 @@ import {
   filtersActive,
   hiddenSourceProviders,
   matchesFilters,
+  memberProviders,
   typeOptions,
 } from './catalogFilters';
 
@@ -119,5 +120,35 @@ describe('hiddenSourceProviders', () => {
 
   it('adds nothing for an installed listing, with or without a provider', () => {
     expect(hiddenSourceProviders([datadog], [listing('datadog', true), listing('loki', true)])).toEqual([]);
+  });
+});
+
+describe('memberProviders', () => {
+  const listing = (id: string, installed: boolean, connectionCount = 0): MarketplaceListing => ({
+    id,
+    name: id.toUpperCase(),
+    kinds: ['metrics'],
+    transport: 'bundled',
+    docsPath: `integrations/${id}`,
+    installed,
+    connectionCount,
+  });
+
+  it('makes a read-only card of each installed listing, connected when a connection exists', () => {
+    const cards = memberProviders([listing('datadog', true, 2), listing('sentry', true), listing('loki', false)]);
+    expect(cards.map((p) => p.id)).toEqual(['datadog', 'sentry', 'vendor-status']);
+    expect(cards[0]).toMatchObject({ name: 'DATADOG', configured: true, docsPath: 'integrations/datadog', capabilities: ['telemetry'] });
+    expect(cards[1]).toMatchObject({ configured: false });
+    expect(cards.every((p) => p.configSchema.fields.length === 0)).toBe(true);
+  });
+
+  it('always carries Vendor Status Watch, so its inbox is reachable before the listings answer', () => {
+    expect(memberProviders([]).map((p) => p.id)).toEqual(['vendor-status']);
+    expect(memberProviders([])[0]).toMatchObject({ name: 'Vendor Status Watch', docsPath: 'integrations/vendor-status' });
+  });
+
+  it('does not add a second Vendor Status Watch, and leaves it to the hidden cards when it is turned off', () => {
+    expect(memberProviders([listing('vendor-status', true)]).filter((p) => p.id === 'vendor-status')).toHaveLength(1);
+    expect(memberProviders([listing('vendor-status', false)])).toEqual([]);
   });
 });

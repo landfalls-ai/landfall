@@ -14,6 +14,11 @@
 //
 // Nothing here prints a raw identifier as a person: `whoLabel` shows a display
 // name, and a bare id becomes "Someone" or "An agent" (identity guardrail, 024/031).
+//
+// A sentence says what the request was FOR. The interceptor records every thrown
+// error (a 403, a 409, a 410) as `denied`, so `describeAuditEntry` turns the
+// sentence of a denied entry into an attempt ("Tried to delete a maintenance
+// window"); a log that read "Deleted ..." beside a refusal would say it was done.
 import type { AuditLogEntry } from '../../api';
 
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -57,6 +62,8 @@ interface Rule {
   /** Tested against the path without its `/o/<slug>` prefix. */
   path: RegExp;
   say: Say;
+  /** The sentence already says the request was refused, so it is left as it is whatever the outcome. */
+  refused?: true;
 }
 
 const S = '[^/]+';
@@ -82,7 +89,8 @@ const RULES: readonly Rule[] = [
   { method: 'POST', path: /\/edge\/share-link$/, say: () => 'Created a share link for a war room' },
   { method: 'POST', path: /\/edge\/redeem$/, say: () => 'Joined a war room by link' },
   { method: 'POST', path: /\/edge\/contributions$/, say: () => 'Shared a finding through an agent' },
-  { method: 'POST', path: /\/edge\/lines(\/.+)?$/, say: () => 'Shared a line of inquiry through an agent' },
+  { method: 'POST', path: /\/edge\/lines\/[^/]+\/ruled-out$/, say: () => 'Ruled out a line of inquiry' },
+  { method: 'POST', path: /\/edge\/lines$/, say: () => 'Shared a line of inquiry through an agent' },
   { method: 'DELETE', path: /\/edge\/lines\/.+$/, say: () => 'Removed a line of inquiry' },
   { method: 'POST', path: /\/edge\/proposals$/, say: () => 'Suggested an action through an agent' },
   { method: 'POST', path: /\/edge\/proposals\/.+\/(vote|signal)$/, say: () => 'Voted on a suggested action' },
@@ -125,7 +133,9 @@ const RULES: readonly Rule[] = [
   { method: 'POST', path: new RegExp(`^/incidents/(${S})/postmortem$`), say: (m, e) => `Wrote the post-mortem${inIncident(m[1], e)}` },
   { method: 'POST', path: new RegExp(`^/incidents/(${S})/postmortem/export$`), say: (m, e) => `Exported the post-mortem${inIncident(m[1], e)}` },
   { method: 'POST', path: new RegExp(`^/incidents/(${S})/remediation/proposals$`), say: (m, e) => `Suggested a fix${inIncident(m[1], e)}` },
-  { method: 'POST', path: new RegExp(`^/incidents/(${S})/remediation/proposals/.+$`), say: (m, e) => `Recorded a decision on a suggested fix${inIncident(m[1], e)}` },
+  // Approve and execute are retired (suggest only): they answer 410 and write nothing.
+  { method: 'POST', path: new RegExp(`^/incidents/(${S})/remediation/proposals/[^/]+/approve$`), say: (m, e) => `Asked Landfall to approve a suggested fix${inIncident(m[1], e)}, which it does not do`, refused: true },
+  { method: 'POST', path: new RegExp(`^/incidents/(${S})/remediation/proposals/[^/]+/execute$`), say: (m, e) => `Asked Landfall to run a suggested fix${inIncident(m[1], e)}, which it does not do`, refused: true },
   { method: 'POST', path: new RegExp(`^/incidents/(${S})/share(/invite)?$`), say: (m, e) => `Shared a war room${inIncident(m[1], e)}` },
   { method: 'POST', path: new RegExp(`^/incidents/(${S})/share/redeem$`), say: (m, e) => `Joined a war room by link${inIncident(m[1], e)}` },
 
@@ -167,6 +177,8 @@ const RULES: readonly Rule[] = [
   { method: 'PUT', path: /^\/instructions$/, say: () => 'Changed the agent instructions' },
   { method: 'PUT', path: /^\/workflow-config$/, say: () => 'Changed the incident workflows' },
   { method: '*', path: /^\/slo(\/.+)?$/, say: () => 'Changed an SLO' },
+  // An external monitor's periodic check-in (no session): routine traffic, not a change.
+  { method: 'POST', path: /^\/heartbeats\/[^/]+\/ping$/, say: () => 'A heartbeat monitor checked in' },
   { method: '*', path: /^\/heartbeats(\/.+)?$/, say: () => 'Changed a heartbeat monitor' },
   { method: 'PATCH', path: /^\/improvements\/.+$/, say: () => 'Updated an improvement' },
   { method: '*', path: /^\/memory(\/.+)?$/, say: () => 'Changed the Company second brain' },
@@ -336,40 +348,146 @@ function tidyPath(targetId: string | undefined): string {
 }
 
 /**
- * One sentence for what the entry records, in the past tense and without a
- * person in it (the Who column names them). Known requests and actions get
- * words; an unknown request reads "METHOD /tidy/path".
+ * The first word of a sentence, in the base form "Tried to ..." needs. Only the
+ * verbs the sentences above open with; a sentence that opens with anything else
+ * (a subject, "A cluster agent checked in") is prefixed "Refused: " instead,
+ * so a verb added later is never mangled by a guess.
  */
-export function describeAuditEntry(entry: AuditLogEntry): string {
+const BASE_VERB: Readonly<Record<string, string>> = {
+  Accepted: 'accept',
+  Acknowledged: 'acknowledge',
+  Activated: 'activate',
+  Added: 'add',
+  Admitted: 'admit',
+  Approved: 'approve',
+  Attached: 'attach',
+  Brought: 'bring',
+  Changed: 'change',
+  Checked: 'check',
+  Claimed: 'claim',
+  Configured: 'configure',
+  Connected: 'connect',
+  Created: 'create',
+  Decided: 'decide',
+  Declared: 'declare',
+  Deleted: 'delete',
+  Disabled: 'disable',
+  Dismissed: 'dismiss',
+  Downloaded: 'download',
+  Drafted: 'draft',
+  Ended: 'end',
+  Exported: 'export',
+  Invited: 'invite',
+  Issued: 'issue',
+  Joined: 'join',
+  Kept: 'keep',
+  Left: 'leave',
+  Looked: 'look',
+  Mapped: 'map',
+  Opened: 'open',
+  Overrode: 'override',
+  Paged: 'page',
+  Ran: 'run',
+  Read: 'read',
+  Received: 'receive',
+  Recorded: 'record',
+  Refreshed: 'refresh',
+  Registered: 'register',
+  Removed: 'remove',
+  Reset: 'reset',
+  Resolved: 'resolve',
+  Revoked: 'revoke',
+  Reviewed: 'review',
+  Rotated: 'rotate',
+  Ruled: 'rule',
+  Saved: 'save',
+  Sent: 'send',
+  Set: 'set',
+  Shared: 'share',
+  Signed: 'sign',
+  Silenced: 'silence',
+  Skipped: 'skip',
+  Started: 'start',
+  Stopped: 'stop',
+  Suggested: 'suggest',
+  Switched: 'switch',
+  Took: 'take',
+  Tightened: 'tighten',
+  Turned: 'turn',
+  Updated: 'update',
+  Used: 'use',
+  Verified: 'verify',
+  Viewed: 'view',
+  Voted: 'vote',
+  Withdrew: 'withdraw',
+  Wrote: 'write',
+  're-validated': 're-validate',
+  'Re-validated': 're-validate',
+};
+
+/**
+ * What an entry that did not go through says: "Deleted a maintenance window"
+ * becomes "Tried to delete a maintenance window". The interceptor records every
+ * thrown error (a refusal, a conflict, a bad request) as `denied`, so this
+ * covers all of them without claiming a reason.
+ */
+export function attemptedSentence(sentence: string): string {
+  const space = sentence.indexOf(' ');
+  const first = space === -1 ? sentence : sentence.slice(0, space);
+  const base = BASE_VERB[first];
+  if (!base) return `Refused: ${sentence}`;
+  return `Tried to ${base}${space === -1 ? '' : sentence.slice(space)}`;
+}
+
+/**
+ * Explicit entries that ARE the refusal, written by the service that turned the
+ * request away. Their sentences already say so, and "Tried to turn away" would
+ * be wrong: Landfall did turn it away.
+ */
+const REFUSAL_ACTIONS: ReadonlySet<string> = new Set(['trigger.rejected', 'heartbeat.ping.rejected']);
+
+/** The sentence for what the entry was for, and whether a denied outcome should turn it into an attempt. */
+function sentenceFor(entry: AuditLogEntry): { text: string; claimsAction: boolean } {
   const action = entry.action ?? '';
   const method = action.toUpperCase();
 
   if (action === 'signal.invoke') {
     const target = entry.targetId ?? '';
     const colon = target.indexOf(':');
-    if (colon > 0) return `Read ${sourceLabel(target.slice(0, colon))} (${target.slice(colon + 1)})`;
+    if (colon > 0) return { text: `Read ${sourceLabel(target.slice(0, colon))} (${target.slice(colon + 1)})`, claimsAction: true };
     const src = entry.metadata?.source;
     const op = entry.metadata?.operation;
-    if (typeof src === 'string' && typeof op === 'string') return `Read ${sourceLabel(src)} (${op})`;
-    return 'Read a connected source';
+    if (typeof src === 'string' && typeof op === 'string') return { text: `Read ${sourceLabel(src)} (${op})`, claimsAction: true };
+    return { text: 'Read a connected source', claimsAction: true };
   }
 
   if (HTTP_METHODS.has(method)) {
     // An alert posted to a provider's public address has no `/o/<slug>` prefix,
     // which is what tells it from an organization's own trigger settings.
-    if (method === 'POST' && /^\/triggers(\/|$)/.test(rawPathOf(entry.targetId))) return 'Received an alert';
+    if (method === 'POST' && /^\/triggers(\/|$)/.test(rawPathOf(entry.targetId))) return { text: 'Received an alert', claimsAction: true };
     const path = auditPathOf(entry.targetId);
     for (const rule of RULES) {
       if (rule.method !== '*' && rule.method !== method) continue;
       const m = rule.path.exec(path);
-      if (m) return rule.say(m, entry);
+      if (m) return { text: rule.say(m, entry), claimsAction: !rule.refused };
     }
-    return `${method} ${tidyPath(entry.targetId) || '(no path)'}`;
+    return { text: `${method} ${tidyPath(entry.targetId) || '(no path)'}`, claimsAction: false };
   }
 
   const fixed = ACTION_SENTENCES[action];
-  if (fixed) return fixed;
-  return humanizeAction(action);
+  if (fixed) return { text: fixed, claimsAction: !REFUSAL_ACTIONS.has(action) };
+  return { text: humanizeAction(action), claimsAction: false };
+}
+
+/**
+ * One sentence for what the entry records, in the past tense and without a
+ * person in it (the Who column names them). Known requests and actions get
+ * words; an unknown request reads "METHOD /tidy/path". An entry the server
+ * refused or failed (`outcome: 'denied'`) reads as an attempt, never as done.
+ */
+export function describeAuditEntry(entry: AuditLogEntry): string {
+  const { text, claimsAction } = sentenceFor(entry);
+  return claimsAction && entry.outcome === 'denied' ? attemptedSentence(text) : text;
 }
 
 /** The exact method and path or action, for a tooltip beside the sentence. */

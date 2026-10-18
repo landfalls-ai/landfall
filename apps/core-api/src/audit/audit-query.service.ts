@@ -24,8 +24,12 @@ export interface AuditQueryFilter {
  * callers send no query string, so a suffix match is exact. Chosen from the real
  * distribution (local, 2026-10-18): edge heartbeats alone were ~54k rows, then
  * widget data refreshes, presence, the cluster agent's poll and heartbeat, and
- * the room's polled on-call resolution. Token issuance and signal reads are NOT
- * here: they are security-relevant even when frequent.
+ * the room's polled on-call resolution. `/ping` is a heartbeat monitor's own
+ * check-in (`POST /o/:slug/heartbeats/:name/ping`, the only route that ends so);
+ * its name is a path segment, so only the suffix is stable. A ping the guard
+ * rejects never reaches the interceptor (it writes `heartbeat.ping.rejected`
+ * itself), so hiding the interceptor's rows hides no refusal. Token issuance and
+ * signal reads are NOT here: they are security-relevant even when frequent.
  */
 export const ROUTINE_AUDIT_TARGET_SUFFIXES: readonly string[] = [
   '/edge/heartbeat',
@@ -35,6 +39,7 @@ export const ROUTINE_AUDIT_TARGET_SUFFIXES: readonly string[] = [
   '/agents/v1/heartbeat',
   '/agents/v1/poll',
   '/oncall/schedule-resolution',
+  '/ping',
 ];
 
 /** The tenant-scoped `where` for a filter. Pure, so the filter rules are unit-tested. */

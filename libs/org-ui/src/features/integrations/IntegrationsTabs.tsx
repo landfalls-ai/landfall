@@ -12,12 +12,13 @@
 import React, { useState } from 'react';
 import { orgHost, setSection } from '../../host';
 import { IntegrationsPanel } from './IntegrationsPanel';
+import { VENDOR_STATUS_ID } from './catalogFilters';
 import '../org/org.css';
 
 export type IntegrationsSection = 'catalog' | 'marketplace' | 'vendor-status';
 
 /** The provider id the `vendor-status` section opens. */
-export const VENDOR_STATUS_PROVIDER_ID = 'vendor-status';
+export const VENDOR_STATUS_PROVIDER_ID = VENDOR_STATUS_ID;
 
 export function readIntegrationsSection(search: string): IntegrationsSection {
   const requested = new URLSearchParams(search).get('section');

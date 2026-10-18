@@ -1,6 +1,9 @@
 // ProviderDetailHost.test.tsx: specs/20261018-ui-overhaul (T056, FR-005). The
-// detail docks at 1280px and up and is a Drawer (a full-screen sheet under
+// detail docks when the area is 1100px wide or more (a 1366px and a 1440px
+// window with the rail expanded) and is a Drawer (a full-screen sheet under
 // 720px, which the Drawer's own CSS handles) below that.
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Provider } from '../../api';
 import { DOCK_MIN_WIDTH, ProviderDetailHost, isDocked } from './ProviderDetailHost';
@@ -16,13 +19,24 @@ const render = (docked: boolean) =>
   );
 
 describe('isDocked', () => {
-  it('docks from 1280px, and treats an unmeasured area as wide', () => {
-    expect(DOCK_MIN_WIDTH).toBe(1280);
-    expect(isDocked(1280)).toBe(true);
+  it('docks from 1100px, and treats an unmeasured area as wide', () => {
+    expect(DOCK_MIN_WIDTH).toBe(1100);
+    expect(isDocked(1100)).toBe(true);
     expect(isDocked(1600)).toBe(true);
-    expect(isDocked(1279)).toBe(false);
+    expect(isDocked(1099)).toBe(false);
     expect(isDocked(390)).toBe(false);
     expect(isDocked(0)).toBe(true);
+  });
+
+  it('docks at 1366px and 1440px windows with the rail expanded, and not at 1280px or 1024px', () => {
+    // The area is the window less the expanded rail and the page padding
+    // (1196px measured at 1440px; the same 244px less at the other widths). At
+    // 1024px the rail is compact and the area measured 916px.
+    const RAIL_AND_PADDING = 244;
+    expect(isDocked(1440 - RAIL_AND_PADDING)).toBe(true);
+    expect(isDocked(1366 - RAIL_AND_PADDING)).toBe(true);
+    expect(isDocked(1280 - RAIL_AND_PADDING)).toBe(false);
+    expect(isDocked(916)).toBe(false);
   });
 });
 
@@ -46,5 +60,18 @@ describe('ProviderDetailHost', () => {
     expect(html).not.toContain('data-testid="integ-dock"');
     expect(html).toContain('THE-SWITCH');
     expect(html).toContain('THE-PANE');
+  });
+});
+
+describe('the sheet\'s sticky save bar', () => {
+  const css = readFileSync(join(__dirname, 'integrations.css'), 'utf8');
+
+  it('sticks only the detail\'s own footer, not every action row inside the drawer', () => {
+    expect(css).toMatch(/\.integ-in-drawer \.integ-actions--footer\s*\{[^}]*position:\s*sticky/);
+    expect(css).not.toMatch(/\.integ-in-drawer \.integ-actions\s*\{/);
+  });
+
+  it('lets the GitHub rows stack one field per line when their pane is narrow', () => {
+    expect(css).toMatch(/@container integ-rows \(max-width: 559\.98px\)\s*\{[^@]*grid-template-columns:\s*minmax\(0, 1fr\)/);
   });
 });

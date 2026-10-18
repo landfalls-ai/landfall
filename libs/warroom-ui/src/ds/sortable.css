@@ -9,6 +9,12 @@
   flex-direction: column;
   gap: var(--sp-2);
 }
+.ds-sortable-hint {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  color: var(--t3);
+}
 .ds-sortable-row {
   display: flex;
   flex-direction: row;

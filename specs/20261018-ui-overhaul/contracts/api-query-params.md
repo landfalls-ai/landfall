@@ -37,10 +37,37 @@ Controller: `apps/core-api/src/audit/audit.controller.ts` (`list` and `exportFil
 |---|---|---|
 | `routine` | `hide` | adds `NOT (targetId ends with any of ROUTINE_AUDIT_TARGET_SUFFIXES)` to `AuditQueryService.where()` |
 
-`ROUTINE_AUDIT_TARGET_SUFFIXES` is a server-owned constant in `audit-query.service.ts`:
-`/edge/presence/heartbeat`, `/edge/heartbeat`, `/edge/presence/leave`, `/widgets/data`, plus the cluster
-agent heartbeat path if it is audited under `/o/:slug`. Suffix matching is sound because the global
-audit interceptor stores `targetId = request.originalUrl` and these clients send no query string.
-Any other value of `routine` is a 400. Export accepts the same parameter so an export matches the view.
+`ROUTINE_AUDIT_TARGET_SUFFIXES` is a server-owned constant in `audit-query.service.ts`, the paths
+clients call on a timer, so their rows are machine traffic rather than something a person did. Eight
+suffixes (it was written as seven; `/ping` was added in the phase 4 review, finding 5):
+
+| Suffix | Who calls it, and why it is routine |
+|---|---|
+| `/edge/heartbeat` | an edge agent's keep-alive (~54k rows in the local distribution alone) |
+| `/edge/presence/heartbeat` | a browser tab's presence beat, every 30 s |
+| `/edge/presence/leave` | the same tab's leave beacon on unload |
+| `/widgets/data` | a widget's polled data refresh |
+| `/agents/v1/heartbeat` | a cluster agent's keep-alive |
+| `/agents/v1/poll` | a cluster agent's command poll |
+| `/oncall/schedule-resolution` | the room's polled "who is on call" lookup |
+| `/ping` | a heartbeat monitor's own check-in, `POST /o/:slug/heartbeats/:name/ping` (the only route that ends so) |
+
+Two of these are not under `/o/:slug`: `/agents/v1/heartbeat` and `/agents/v1/poll` carry no slug, but
+the agent-token guard puts the tenant on the request (`req.tenantId`), so the interceptor still
+attributes the row and it appears in that organization's log. `/oncall/schedule-resolution` also hides
+its POST, which appends `oncall.schedule.resolved` (`useOnCallSchedule.ts` fires it on every room
+mount): that is machine traffic too, and the audit entry for it is the interceptor's, not a decision.
+`/ping` hides only rows that reached the handler; a ping the guard refuses never reaches the
+interceptor (the guard writes `heartbeat.ping.rejected` itself), so no refusal is hidden. Token
+issuance and signal reads are NOT here: they are security-relevant even when frequent.
+
+Suffix matching is sound because the global audit interceptor stores `targetId = request.originalUrl`
+and these clients send no query string. Rows with no `targetId` at all (signal reads, mapping passes)
+are kept, since `NOT endsWith` compares null as unknown. Any other value of `routine` is a 400, on the
+list and on the export, which accepts the same parameter so an export matches the view. The behaviour
+is covered against real rows (Prisma `endsWith`, the paged cursor, the export and the 400) by the
+`routine=hide` cases in `apps/core-api/test/integration/audit.integration-spec.ts`; the `where` shape
+by `audit-where.spec.ts`.
+
 No `@landfall/contracts` or OpenAPI change: the controller takes raw `@Query` params, and the only
 OpenAPI file is spec 001's historical artifact.

@@ -2,7 +2,7 @@
 // reorder and the spoken lines are pure and tested as plain functions; the
 // string render shows the rows, their numbers and one named grip per row.
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SortableList, reorderIds, sortableAnnouncement, type SortableListItem } from './SortableList';
+import { SORTABLE_HINT, SortableList, reorderIds, sortableAnnouncement, type SortableListItem } from './SortableList';
 
 const ITEMS: SortableListItem[] = [
   { id: 'slack', label: 'Slack message' },
@@ -61,6 +61,25 @@ describe('<SortableList>', () => {
     expect(html).toContain('<svg');
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('aria-roledescription="sortable"');
+  });
+
+  it('says how to re-order with the keyboard in one visible line, not in a tooltip', () => {
+    expect(SORTABLE_HINT).toBe('Drag a row, or focus its grip, press Space, then use the arrow keys.');
+    expect(html).toContain(`<p class="ds-sortable-hint">${SORTABLE_HINT}</p>`);
+    // The line sits under the list, and nothing is left in a title attribute.
+    expect(html.indexOf('</ol>')).toBeLessThan(html.indexOf('ds-sortable-hint'));
+    expect(html).not.toContain('title=');
+    expect(SORTABLE_HINT.split(' ').length).toBeLessThanOrEqual(20);
+  });
+
+  it('shows no line for a list of one row, which has nothing to re-order', () => {
+    const one = renderToStaticMarkup(<SortableList items={[ITEMS[0]]} onReorder={() => undefined} label="x" />);
+    expect(one).not.toContain('ds-sortable-hint');
+    expect(renderToStaticMarkup(<SortableList items={[]} onReorder={() => undefined} label="x" />)).not.toContain('ds-sortable-hint');
+  });
+
+  it('keeps dnd-kit\'s screen reader instructions on every grip (the live region itself mounts in a browser)', () => {
+    expect(html.match(/aria-describedby="DndDescribedBy-\d+"/g)).toHaveLength(3);
   });
 
   it('has no Up or Down buttons', () => {

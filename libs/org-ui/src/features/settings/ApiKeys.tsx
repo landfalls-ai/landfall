@@ -110,6 +110,8 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
   const [showRevoked, setShowRevoked] = useState(false);
   const [confirming, setConfirming] = useState<ApiKeySummary | null>(null);
   const [revoking, setRevoking] = useState(false);
+  // A failed revoke is reported inside the dialog, which stays open, not above a table that may be off-screen.
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -141,22 +143,27 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
   }
 
   async function revoke(k: ApiKeySummary): Promise<void> {
-    setError(null);
+    setRevokeError(null);
     setRevoking(true);
     try {
       await revokeApiKey(slug, k.id);
       await load();
+      setConfirming(null);
     } catch (e) {
-      setError(humanizeApiError(e, 'Something went wrong.'));
+      setRevokeError(humanizeApiError(e, 'Something went wrong.'));
     } finally {
       setRevoking(false);
-      setConfirming(null);
     }
   }
 
+  const askToRevoke = (k: ApiKeySummary | null): void => {
+    setRevokeError(null);
+    setConfirming(k);
+  };
+
   const hidden = rows ? revokedCount(rows) : 0;
   const rowActions = (k: ApiKeySummary): MenuItemSpec[] =>
-    k.revokedAt ? [] : [{ id: 'revoke', label: 'Revoke', onSelect: () => setConfirming(k) }];
+    k.revokedAt ? [] : [{ id: 'revoke', label: 'Revoke', onSelect: () => askToRevoke(k) }];
 
   return (
     <section className="card ys-card" data-testid="api-keys">
@@ -177,7 +184,7 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
             disabled={creating}
           />
         </Field>
-        <Button variant="primary" type="submit" disabled={creating || !name.trim()}>
+        <Button variant="primary" type="submit" busy={creating} disabled={!name.trim()}>
           {creating ? 'Creating…' : 'New key'}
         </Button>
       </form>
@@ -211,8 +218,9 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
           message={revokeKeyMessage(confirming)}
           confirmLabel="Revoke key"
           busy={revoking}
+          error={revokeError}
           onConfirm={() => void revoke(confirming)}
-          onCancel={() => setConfirming(null)}
+          onCancel={() => askToRevoke(null)}
         />
       )}
 

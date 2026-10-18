@@ -82,6 +82,8 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState<ConnectedAssistant | null>(null);
   const [revoking, setRevoking] = useState(false);
+  // A failed revoke is reported inside the dialog, which stays open, not above a table that may be off-screen.
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -96,22 +98,27 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
   }, [load]);
 
   async function revoke(a: ConnectedAssistant): Promise<void> {
-    setError(null);
+    setRevokeError(null);
     setRevoking(true);
     try {
       await revokeAssistant(a.id);
       await load();
+      setConfirming(null);
     } catch (e) {
-      setError(humanizeApiError(e, 'Something went wrong.'));
+      setRevokeError(humanizeApiError(e, 'Something went wrong.'));
     } finally {
       setRevoking(false);
-      setConfirming(null);
     }
   }
 
+  const askToRevoke = (a: ConnectedAssistant | null): void => {
+    setRevokeError(null);
+    setConfirming(a);
+  };
+
   const url = connectorUrlFor(slug);
   const rowActions = (row: AssistantRow): MenuItemSpec[] =>
-    row.kind === 'item' ? [{ id: 'revoke', label: 'Revoke', onSelect: () => setConfirming(row.assistant) }] : [];
+    row.kind === 'item' ? [{ id: 'revoke', label: 'Revoke', onSelect: () => askToRevoke(row.assistant) }] : [];
 
   return (
     // #988: the one card in this tab that did not match every sibling Settings card's `.card` treatment.
@@ -157,8 +164,9 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
           message={revokeAssistantMessage(confirming)}
           confirmLabel="Revoke access"
           busy={revoking}
+          error={revokeError}
           onConfirm={() => void revoke(confirming)}
-          onCancel={() => setConfirming(null)}
+          onCancel={() => askToRevoke(null)}
         />
       )}
     </section>

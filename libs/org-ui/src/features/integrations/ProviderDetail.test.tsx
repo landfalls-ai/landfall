@@ -4,6 +4,7 @@
 // Rendered with react-dom/server (no jsdom here).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ProviderDetail, SAVE_TIP, SECRET_FIELD_HINT, TEST_TIP } from './ProviderDetail';
+import { URL_FORMAT_HINT } from './fieldHelp';
 import type { Provider } from '../../api';
 
 const prometheus: Provider = {
@@ -102,5 +103,54 @@ describe('ProviderDetail: field help', () => {
     expect(html).not.toContain('Not configured');
     expect(html).toContain('Setup docs');
     expect(render({ ...slack, configured: true })).toContain('>Connected<');
+  });
+});
+
+// A required format stays visible: a placeholder is gone once typing starts and
+// a tooltip never opens on touch.
+const remote: Provider = {
+  id: 'remote-source',
+  name: 'Remote source',
+  capabilities: ['telemetry'],
+  configSchema: {
+    fields: [
+      {
+        key: 'baseUrl',
+        label: 'Base URL',
+        type: 'url',
+        required: true,
+        help: 'Where the service listens: https://source.example.com for HTTP, or grpcs://source.example.com:443 for gRPC.',
+      },
+      {
+        key: 'siteUrl',
+        label: 'Site address',
+        type: 'url',
+        required: true,
+        help: 'Your Jira Cloud address, such as https://acme.atlassian.net, with no path',
+      },
+      { key: 'apiBase', label: 'API base override', type: 'url', required: false, help: 'Leave blank for real Datadog. Set only to point at a compatible endpoint.' },
+      { key: 'projectKey', label: 'Project key', type: 'text', required: true, help: 'Where follow-ups are created, such as OPS' },
+    ],
+  },
+};
+
+describe('ProviderDetail: required formats stay visible', () => {
+  const html = render(remote);
+
+  it('shows the sentence that states the format under a URL field, and keeps the help in the InfoTip', () => {
+    expect(html).toContain('Where the service listens: https://source.example.com for HTTP, or grpcs://source.example.com:443 for gRPC.</p>');
+    expect(html).toContain('Your Jira Cloud address, such as https://acme.atlassian.net, with no path</p>');
+    expect(html).toContain('aria-label="About Base URL"');
+    expect(html).toContain('aria-label="About Site address"');
+  });
+
+  it('falls back to a plain full-URL line when a URL field names no format', () => {
+    expect(URL_FORMAT_HINT).toBe('A full URL, starting with https://');
+    expect(html).toContain(`${URL_FORMAT_HINT}</p>`);
+  });
+
+  it('adds no hint to a text field whose help names no format', () => {
+    expect(html.match(/ds-field-hint/g)).toHaveLength(3);
+    expect(html).not.toContain('Where follow-ups are created, such as OPS</p>');
   });
 });

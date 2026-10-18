@@ -4,16 +4,17 @@
 // specs/20261018-ui-overhaul (T056, FR-004): field help moved out of
 // `placeholder` (it vanished on the first keystroke and truncated in a narrow
 // box) into an InfoTip beside each label; the placeholder keeps only an example
-// value when the help names one. The footer paragraph is gone: "Checks the
-// credentials live. Saves nothing." is a tooltip on Test connection, the vault
-// line sits under every secret field, and the "Scopes / capabilities" chips
-// (which repeated the header) are removed.
+// value when the help names one, and a value with a required format (a URL, a
+// comma-separated list) keeps a short visible hint under the field. The footer
+// paragraph is gone: "Checks the credentials live. Saves nothing." is a tooltip
+// on Test connection, the vault line sits under every secret field, and the
+// "Scopes / capabilities" chips (which repeated the header) are removed.
 import { warRoomHost } from '@landfall/warroom-ui';
 import React, { useState } from 'react';
 import { Button, Field, InfoTip, LinkButton, SectionLabel, StatusDot, Tooltip } from '@landfall/warroom-ui';
 import type { ConfigField, Health, Provider } from '../../api';
 import { ProviderLogo } from './ProviderLogo';
-import { exampleOf, tipText } from './fieldHelp';
+import { exampleOf, formatHintOf, tipText } from './fieldHelp';
 
 const CAP_LABEL: Record<string, string> = {
   paging: 'Paging',
@@ -169,7 +170,7 @@ export function ProviderDetail({
                 label={f.label}
                 required={f.required}
                 info={info(f)}
-                hint={f.type === 'secret' ? SECRET_FIELD_HINT : undefined}
+                hint={f.type === 'secret' ? SECRET_FIELD_HINT : formatHintOf(f)}
               >
                 {control(f)}
               </Field>
@@ -178,7 +179,7 @@ export function ProviderDetail({
         </div>
       </div>
 
-      <div className="integ-actions">
+      <div className="integ-actions integ-actions--footer">
         <Tooltip content={TEST_TIP}>
           <Button variant="outline" onClick={() => void test()} busy={health?.testing}>
             {health?.testing ? 'Testing…' : 'Test connection'}

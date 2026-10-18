@@ -159,8 +159,12 @@ describe('Needs attention', () => {
     expect(html).not.toMatch(/[–—]/);
   });
 
-  it('disables the action while one is being declared', () => {
+  it('marks the action busy while one is being declared, and busy only then', () => {
     const html = renderToStaticMarkup(<NeedsAttentionList matches={[match('a', 'established')]} declaring onDeclare={noop} />);
+    expect(html).toContain('aria-busy="true"');
     expect(html).toContain('disabled=""');
+    const idle = renderToStaticMarkup(<NeedsAttentionList matches={[match('a', 'established')]} declaring={false} onDeclare={noop} />);
+    expect(idle).not.toContain('aria-busy');
+    expect(idle).not.toContain('disabled');
   });
 });

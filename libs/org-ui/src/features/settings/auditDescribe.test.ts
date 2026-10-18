@@ -3,6 +3,7 @@
 // one case here, so a new route that reads badly is caught by adding it.
 import type { AuditLogEntry } from '../../api';
 import {
+  attemptedSentence,
   auditPathOf,
   auditRawLabel,
   describeAuditEntry,
@@ -85,6 +86,104 @@ describe('describeAuditEntry: requests the interceptor records', () => {
   it('never returns an empty sentence', () => {
     expect(describeAuditEntry({})).toBe('Unknown action');
     expect(describeAuditEntry(http('DELETE', ''))).toBe('DELETE (no path)');
+  });
+});
+
+describe('describeAuditEntry: routes that used to read as something else', () => {
+  it('reads ruling a line out as ruling it out, not as sharing one', () => {
+    expect(describeAuditEntry(http('POST', `/o/acme/incidents/${INCIDENT}/edge/lines/claim-1/ruled-out`))).toBe('Ruled out a line of inquiry');
+    // Claiming a line is still sharing one, and releasing it still removes it.
+    expect(describeAuditEntry(http('POST', `/o/acme/incidents/${INCIDENT}/edge/lines`))).toBe('Shared a line of inquiry through an agent');
+    expect(describeAuditEntry(http('DELETE', `/o/acme/incidents/${INCIDENT}/edge/lines/claim-1`))).toBe('Removed a line of inquiry');
+  });
+
+  it('does not call an unknown line route a shared line either', () => {
+    expect(describeAuditEntry(http('POST', `/o/acme/incidents/${INCIDENT}/edge/lines/claim-1/other`))).toBe(
+      'POST /incidents/:id/edge/lines/claim-1/other',
+    );
+  });
+
+  it('reads a heartbeat ping as a check-in, and a change to a monitor as a change', () => {
+    expect(describeAuditEntry(http('POST', '/o/acme/heartbeats/nightly-backup/ping'))).toBe('A heartbeat monitor checked in');
+    expect(describeAuditEntry(http('POST', '/o/acme/heartbeats'))).toBe('Changed a heartbeat monitor');
+    expect(describeAuditEntry(http('PATCH', '/o/acme/heartbeats/nightly-backup'))).toBe('Changed a heartbeat monitor');
+    expect(describeAuditEntry(http('DELETE', '/o/acme/heartbeats/nightly-backup'))).toBe('Changed a heartbeat monitor');
+  });
+
+  it('reads the retired approve and execute routes as a request Landfall does not act on, never as a recorded decision', () => {
+    const approve = http('POST', `/o/acme/incidents/${INCIDENT}/remediation/proposals/r1/approve`, { outcome: 'denied' });
+    const run = http('POST', `/o/acme/incidents/${INCIDENT}/remediation/proposals/r1/execute`, { outcome: 'denied' });
+    expect(describeAuditEntry(approve)).toBe('Asked Landfall to approve a suggested fix in incident 01a12c18, which it does not do');
+    expect(describeAuditEntry(run)).toBe('Asked Landfall to run a suggested fix in incident 01a12c18, which it does not do');
+    // The sentence is the same whatever the outcome says, and is never prefixed twice.
+    expect(describeAuditEntry({ ...approve, outcome: 'allowed' })).toBe(describeAuditEntry(approve));
+    expect(describeAuditEntry(approve)).not.toMatch(/Recorded a decision|^Tried to/);
+    // Suggesting a fix is still a suggestion.
+    expect(describeAuditEntry(http('POST', `/o/acme/incidents/${INCIDENT}/remediation/proposals`))).toBe('Suggested a fix in incident 01a12c18');
+  });
+});
+
+describe('describeAuditEntry: a refused or failed request is an attempt', () => {
+  const denied = (method: string, path: string): AuditLogEntry => http(method, path, { outcome: 'denied' });
+
+  it.each([
+    ['a refused delete', denied('DELETE', '/o/acme/maintenance-windows/w1'), 'Tried to delete a maintenance window'],
+    ['a conflicting instructions save', denied('PUT', '/o/acme/instructions'), 'Tried to change the agent instructions'],
+    ['a refused incident update', denied('POST', `/o/acme/incidents/${INCIDENT}/events`), 'Tried to update incident 01a12c18'],
+    ['a refused join', denied('POST', `/o/acme/incidents/${INCIDENT}/edge/join`), 'Tried to join a war room through an agent'],
+    ['a refused leave', denied('POST', `/o/acme/incidents/${INCIDENT}/edge/leave`), 'Tried to leave a war room through an agent'],
+    ['a refused presence ping', denied('POST', `/o/acme/incidents/${INCIDENT}/edge/presence/heartbeat`), 'Tried to keep presence in a war room'],
+    ['a refused turn off', denied('POST', '/o/acme/scim/disable'), 'Tried to turn off SCIM'],
+    ['a refused send', denied('POST', `/o/acme/incidents/${INCIDENT}/comms/messages/m1/send`), 'Tried to send a stakeholder update in incident 01a12c18'],
+    ['a refused withdrawal', denied('POST', `/o/acme/incidents/${INCIDENT}/claims/7/withdraw`), 'Tried to withdraw a finding in incident 01a12c18'],
+    ['a refused override', denied('POST', `/o/acme/incidents/${INCIDENT}/claims/7/override`), 'Tried to override the admission gate in incident 01a12c18'],
+    ['a refused look-up', denied('POST', `/o/acme/incidents/${INCIDENT}/oncall/schedule-resolution`), 'Tried to look up who is on call'],
+    ['a refused sign-in', denied('POST', '/auth/login'), 'Tried to sign in'],
+    ['a refused revalidation', denied('POST', '/o/acme/identity-provider/revalidate'), 'Tried to re-validate the identity provider'],
+    ['a refused alert', denied('POST', '/triggers/pagerduty/acme'), 'Tried to receive an alert'],
+    ['a refused revoke', denied('DELETE', '/o/acme/me/api-keys/k1'), 'Tried to revoke an API key'],
+  ])('%s', (_name, entry, sentence) => {
+    expect(describeAuditEntry(entry)).toBe(sentence);
+  });
+
+  it('reads a refused signal read and a refused explicit action as attempts', () => {
+    expect(
+      describeAuditEntry({ action: 'signal.invoke', targetType: 'signal', targetId: 'cloudwatch:listMetrics', outcome: 'denied' }),
+    ).toBe('Tried to read CloudWatch (listMetrics)');
+    expect(describeAuditEntry({ action: 'audit.read', outcome: 'denied' })).toBe('Tried to open the audit log');
+    expect(describeAuditEntry({ action: 'org.member.invited', outcome: 'denied' })).toBe('Tried to invite someone to the organization');
+  });
+
+  it('leaves an allowed entry, and an entry with no outcome, as it was', () => {
+    expect(describeAuditEntry(http('DELETE', '/o/acme/maintenance-windows/w1'))).toBe('Deleted a maintenance window');
+    expect(describeAuditEntry({ action: 'DELETE', targetId: '/o/acme/maintenance-windows/w1' })).toBe('Deleted a maintenance window');
+  });
+
+  it('leaves the entries that are the refusal itself, and unknown ones, alone', () => {
+    expect(describeAuditEntry({ action: 'trigger.rejected', outcome: 'denied' })).toBe('Turned away an alert');
+    expect(describeAuditEntry({ action: 'heartbeat.ping.rejected', outcome: 'denied' })).toBe('Turned away a heartbeat ping');
+    // Unknown explicit actions already read as what they are; a request it does not know stays raw.
+    expect(describeAuditEntry({ action: 'auth.keycloak_refused', outcome: 'denied' })).toBe('Auth keycloak refused');
+    expect(describeAuditEntry(denied('POST', `/o/acme/brand-new/${INCIDENT}/thing`))).toBe('POST /brand-new/:id/thing');
+  });
+
+  it('prefixes Refused for a sentence that opens with something other than a verb it knows', () => {
+    expect(describeAuditEntry(denied('POST', '/agents/v1/heartbeat'))).toBe('Refused: A cluster agent checked in');
+    expect(attemptedSentence('A heartbeat monitor checked in')).toBe('Refused: A heartbeat monitor checked in');
+    expect(attemptedSentence('Sentenced someone')).toBe('Refused: Sentenced someone');
+  });
+
+  it('turns the base form in with the rest of the sentence untouched', () => {
+    expect(attemptedSentence('Left a war room')).toBe('Tried to leave a war room');
+    expect(attemptedSentence('Turned on SCIM')).toBe('Tried to turn on SCIM');
+    expect(attemptedSentence('Read')).toBe('Tried to read');
+    expect(attemptedSentence('Mapped business impact in incident Landfall 188')).toBe('Tried to map business impact in incident Landfall 188');
+  });
+
+  it('keeps every attempt free of dashes and raw ids', () => {
+    for (const sentence of ['Deleted a maintenance window', 'Overrode the admission gate in incident 01a12c18']) {
+      expect(attemptedSentence(sentence)).not.toMatch(DASHES);
+    }
   });
 });
 

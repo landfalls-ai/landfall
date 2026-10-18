@@ -3,7 +3,7 @@
 // and `testing/hostNode` (a mount onto a minimal host, no jsdom) for what a click
 // does: the appearance switch, a row menu, the revoke question. The API modules and
 // the theme module are mocked, so no request is made and no <html> is touched.
-import React from 'react';
+import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -24,11 +24,12 @@ jest.mock('@landfall/warroom-ui/src/api/assistants', () => ({
 jest.mock('../shared/ConfirmDialog', () => {
   const R = jest.requireActual<typeof import('react')>('react');
   return {
-    ConfirmDialog: (p: { message: string; confirmLabel: string; onConfirm: () => void; onCancel: () => void }) =>
+    ConfirmDialog: (p: { message: string; confirmLabel: string; error?: string | null; onConfirm: () => void; onCancel: () => void }) =>
       R.createElement(
         'div',
         { 'data-testid': 'confirm' },
         R.createElement('p', null, p.message),
+        p.error ? R.createElement('p', { role: 'alert', 'data-testid': 'confirm-error' }, p.error) : null,
         R.createElement('button', { onClick: p.onCancel }, 'Cancel'),
         R.createElement('button', { onClick: p.onConfirm }, p.confirmLabel),
       ),
@@ -45,7 +46,7 @@ import { listAssistants, revokeAssistant } from '@landfall/warroom-ui/src/api/as
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeySummary } from '../../api/apiKeys';
 import { getStoredChoice, setTheme } from '../../theme/theme';
 const { ConfirmDialog } = jest.requireActual<typeof import('../shared/ConfirmDialog')>('../shared/ConfirmDialog');
-import { buttonByText, byRole, byTag, click, installHostGlobals, mountOn, unmount, type Mounted } from '../../testing/hostNode';
+import { buttonByText, byRole, byTag, byTestId, click, installHostGlobals, mountOn, unmount, type Mounted } from '../../testing/hostNode';
 import { APPEARANCE_ITEMS, ProfilePanel, canSaveName, themeChoiceOf } from './ProfileSettings';
 import { ConnectedAssistants, revokeAssistantMessage } from './ConnectedAssistants';
 import { ApiKeys, NewKeyDialog, revokeKeyMessage } from './ApiKeys';
@@ -85,6 +86,18 @@ describe('relative time', () => {
     expect(relativeAge('2026-09-01T12:00:00Z', NOW)).toBe('1 month ago');
     expect(relativeAge('2025-09-01T12:00:00Z', NOW)).toBe('1 year ago');
     expect(relativeAge('2023-10-18T12:00:00Z', NOW)).toBe('3 years ago');
+  });
+  it('reads in months until a full year has passed, never as 0 years', () => {
+    const daysAgo = (d: number): string => new Date(NOW - d * 86_400_000).toISOString();
+    expect(relativeAge(daysAgo(44), NOW)).toBe('44d ago');
+    expect(relativeAge(daysAgo(45), NOW)).toBe('1 month ago');
+    expect(relativeAge(daysAgo(359), NOW)).toBe('11 months ago');
+    expect(relativeAge(daysAgo(360), NOW)).toBe('11 months ago');
+    expect(relativeAge(daysAgo(364), NOW)).toBe('11 months ago');
+    expect(relativeAge(daysAgo(365), NOW)).toBe('1 year ago');
+    expect(relativeAge(daysAgo(729), NOW)).toBe('1 year ago');
+    expect(relativeAge(daysAgo(730), NOW)).toBe('2 years ago');
+    for (let d = 0; d <= 1500; d += 1) expect(relativeAge(daysAgo(d), NOW)).not.toMatch(/^0 |\b0 years?\b|\b12 months/);
   });
   it('is empty for nothing and "Never" in the cell', () => {
     expect(relativeAge(null, NOW)).toBe('');
@@ -317,6 +330,39 @@ describe('Connected assistants', () => {
     expect(revokeAssistant).toHaveBeenCalledWith('claude-e');
   });
 
+  it('a failed revoke keeps the question open and reports inside it, not above the table', async () => {
+    (revokeAssistant as jest.Mock).mockRejectedValueOnce(new Error('You do not have access to do that.'));
+    mounted = await mountOn(<ConnectedAssistants slug="acme" />);
+    const c = mounted.container;
+    await click(menuTriggers(c)[0]);
+    await click(menuItems(c)[0]);
+    await click(buttonByText(c, 'Revoke access'));
+    expect(revokeAssistant).toHaveBeenCalledTimes(1);
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    expect(byTestId(c, 'confirm-error')?.textContent).toBe('You do not have access to do that.');
+    // The one alert on the page is the one in the dialog.
+    expect(byRole(c, 'alert')).toHaveLength(1);
+    // Trying again can succeed, and then the question goes.
+    await click(buttonByText(c, 'Revoke access'));
+    expect(revokeAssistant).toHaveBeenCalledTimes(2);
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+
+  it('cancelling after a failure forgets it', async () => {
+    (revokeAssistant as jest.Mock).mockRejectedValueOnce(new Error('You do not have access to do that.'));
+    mounted = await mountOn(<ConnectedAssistants slug="acme" />);
+    const c = mounted.container;
+    await click(menuTriggers(c)[0]);
+    await click(menuItems(c)[0]);
+    await click(buttonByText(c, 'Revoke access'));
+    await click(buttonByText(c, 'Cancel'));
+    expect(byTestId(c, 'confirm')).toBeNull();
+    await click(menuTriggers(c)[0]);
+    await click(menuItems(c)[0]);
+    expect(byTestId(c, 'confirm')).not.toBeNull();
+    expect(byTestId(c, 'confirm-error')).toBeNull();
+  });
+
   it('says so when nothing is connected', async () => {
     (listAssistants as jest.Mock).mockResolvedValue([]);
     mounted = await mountOn(<ConnectedAssistants slug="acme" />);
@@ -410,6 +456,42 @@ describe('API keys', () => {
     expect(mounted.container.textContent).toContain('Revoke ci-nightly? Scripts using it stop working immediately.');
     await click(buttonByText(mounted.container, 'Revoke key'));
     expect(revokeApiKey).toHaveBeenCalledWith('acme', 'k1');
+  });
+
+  it('a failed revoke keeps the question open and reports inside it, not above the table', async () => {
+    (revokeApiKey as jest.Mock).mockRejectedValueOnce(new Error('You do not have access to do that.'));
+    mounted = await mountOn(<ApiKeys slug="acme" />);
+    const c = mounted.container;
+    await click(menuTriggers(c)[0]);
+    await click(menuItems(c)[0]);
+    await click(buttonByText(c, 'Revoke key'));
+    expect(revokeApiKey).toHaveBeenCalledTimes(1);
+    expect(byTestId(c, 'confirm-error')?.textContent).toBe('You do not have access to do that.');
+    expect(byRole(c, 'alert')).toHaveLength(1);
+    await click(buttonByText(c, 'Revoke key'));
+    expect(revokeApiKey).toHaveBeenCalledTimes(2);
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+
+  it('New key keeps its fill while a key is being made, and is off only while the name is empty', async () => {
+    (createApiKey as jest.Mock).mockReturnValue(new Promise(() => undefined));
+    mounted = await mountOn(<ApiKeys slug="acme" />);
+    const c = mounted.container;
+    const newKey = (): ReturnType<typeof buttonByText> => buttonByText(c, 'New key') ?? buttonByText(c, 'Creating…');
+    expect(newKey()?.getAttribute('disabled')).not.toBeNull();
+    expect(newKey()?.getAttribute('aria-busy')).toBeNull();
+    const nameInput = byTag(c, 'input')[0];
+    const onChange = nameInput.reactProps()['onChange'] as (e: unknown) => void;
+    await act(async () => {
+      onChange({ target: { value: 'ci-nightly-report' } });
+    });
+    expect(newKey()?.getAttribute('disabled')).toBeNull();
+    const form = byTag(c, 'form')[0];
+    await act(async () => {
+      (form.reactProps()['onSubmit'] as (e: unknown) => void)({ preventDefault: () => undefined });
+    });
+    // In flight: busy (filled, aria-busy), not the dashed "unavailable" look.
+    expect(buttonByText(c, 'Creating…')?.getAttribute('aria-busy')).toBe('true');
   });
 
   it('the revoke message carries the consequence', () => {

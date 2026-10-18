@@ -6,6 +6,7 @@
 // form are string-rendered; the list, the delete confirmation and the update/delete calls are
 // driven through `testing/hostNode` (a mount onto a minimal host, no jsdom). The form's pure
 // rules (`validateForm`, `formToCreate`, `formToUpdate`) are exported and unit-tested directly.
+import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 jest.mock('../api', () => ({
@@ -17,7 +18,7 @@ jest.mock('../api', () => ({
 }));
 
 import { deleteMaintenanceWindow, listMaintenanceWindows, updateMaintenanceWindow, type MaintenanceWindowView } from '../api';
-import { buttonByText, byRole, byTag, click, installHostGlobals, mountOn, unmount, type Mounted } from '../testing/hostNode';
+import { buttonByText, byRole, byTag, click, installHostGlobals, mountOn, settle, unmount, type Mounted } from '../testing/hostNode';
 import {
   MaintenanceWindowForm,
   MaintenanceWindowsConfig,
@@ -291,6 +292,28 @@ describe('MaintenanceWindowsConfig (loaded)', () => {
     expect(deleteMock).toHaveBeenCalledWith('acme', 'w1');
     expect(container.textContent).not.toContain('Nightly staging deploy');
     expect(container.textContent).toContain('No maintenance windows');
+  });
+
+  it('shows the delete as under way on the button that was pressed, which keeps its fill', async () => {
+    listMock.mockResolvedValue([NIGHTLY]);
+    let finish: () => void = () => undefined;
+    deleteMock.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+    mounted = await mountOn(<MaintenanceWindowsConfig slug="acme" />);
+    const { container } = mounted;
+    await click(byTag(container, 'button').find((b) => b.getAttribute('aria-haspopup') === 'menu') ?? null);
+    await click(container.findAll((n) => n.nodeType === 1 && n.getAttribute('role') === 'menuitem')[1]);
+    expect(buttonByText(container, 'Delete window')?.getAttribute('aria-busy')).toBeNull();
+    await click(buttonByText(container, 'Delete window'));
+    const pressed = buttonByText(container, 'Delete window');
+    expect(pressed?.getAttribute('aria-busy')).toBe('true');
+    expect(pressed?.getAttribute('class')).toContain('ds-btn--danger');
+    // Cancel is only unavailable, not busy.
+    expect(buttonByText(container, 'Cancel')?.getAttribute('aria-busy')).toBeNull();
+    expect(buttonByText(container, 'Cancel')?.getAttribute('disabled')).not.toBeNull();
+    await act(async () => {
+      finish();
+    });
+    await settle();
   });
 
   it('a failed delete is shown and the window stays', async () => {

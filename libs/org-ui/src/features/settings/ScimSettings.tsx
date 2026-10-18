@@ -16,7 +16,7 @@
 // member, so the "not turned on" line shows immediately for an organization that
 // does not carry SCIM instead of only after clicking something that then 402s.
 import React, { useEffect, useState } from 'react';
-import { Button, DataTable, EmptyState, Field, InfoTip, Menu, Modal, Notice, type DataTableColumn } from '@landfall/warroom-ui';
+import { Button, DataTable, EmptyState, Field, InfoTip, Menu, Modal, Notice, type DataTableColumn, type MenuItemSpec } from '@landfall/warroom-ui';
 import { getOrganization } from '../../api/organizations';
 import { getSubscription } from '../../api/billing';
 import {
@@ -60,6 +60,19 @@ export function scimMeta(loading: boolean, entitled: boolean, enabled: boolean):
   if (loading) return '';
   if (!entitled) return 'Not turned on';
   return enabled ? 'On' : 'Off';
+}
+
+/**
+ * The Actions menu. While a request runs both items are `disabled` (the Menu lists enabled items
+ * only, so a second Rotate cannot be started and the "shown once" dialog cannot show a token a later
+ * rotation has already replaced), and each handler checks the same flag for a press that lands
+ * before the next render.
+ */
+export function scimMenuItems(busy: boolean, onRotate: () => void, onDisable: () => void): MenuItemSpec[] {
+  return [
+    { id: 'rotate', label: 'Rotate token', disabled: busy, onSelect: () => (busy ? undefined : onRotate()) },
+    { id: 'disable', label: 'Disable SCIM', separatorBefore: true, disabled: busy, onSelect: () => (busy ? undefined : onDisable()) },
+  ];
 }
 
 export function ScimSettings({ slug, initialState }: Props): React.ReactElement {
@@ -130,6 +143,7 @@ export function ScimSettings({ slug, initialState }: Props): React.ReactElement 
   }
 
   async function handleEnable(): Promise<void> {
+    if (busy) return;
     await run(scimEnabled ? 'Token rotated. Update your identity provider now.' : 'SCIM enabled.', async () => {
       const wasEnabled = scimEnabled;
       const { token } = await enableScim(slug);
@@ -139,6 +153,7 @@ export function ScimSettings({ slug, initialState }: Props): React.ReactElement 
   }
 
   async function handleDisable(): Promise<void> {
+    if (busy) return;
     await run('SCIM disabled.', async () => {
       await disableScim(slug);
       setScimEnabled(false);
@@ -229,10 +244,7 @@ export function ScimSettings({ slug, initialState }: Props): React.ReactElement 
                   label="SCIM actions"
                   triggerLabel="SCIM actions"
                   triggerClassName="ds-btn ds-btn--outline ds-btn--sm"
-                  items={[
-                    { id: 'rotate', label: 'Rotate token', onSelect: () => void handleEnable() },
-                    { id: 'disable', label: 'Disable SCIM', separatorBefore: true, onSelect: () => void handleDisable() },
-                  ]}
+                  items={scimMenuItems(busy, () => void handleEnable(), () => void handleDisable())}
                 >
                   <span>Actions</span>
                   <span aria-hidden="true"> ▾</span>

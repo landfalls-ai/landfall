@@ -358,11 +358,14 @@
 }
 
 /* In the drawer the body already pads; the save row stays in reach while a
-   long form scrolls, which is what a full-screen sheet on a phone needs. */
+   long form scrolls, which is what a full-screen sheet on a phone needs. Only
+   the detail's own footer (`integ-actions--footer`: Test and Save, Save mapping
+   and Disconnect) sticks; the mode picker, the connect row, the wizard and a
+   cluster's token buttons are ordinary rows that stay where they are. */
 .integ-in-drawer .integ-detail {
   padding: 0;
 }
-.integ-in-drawer .integ-actions {
+.integ-in-drawer .integ-actions--footer {
   position: sticky;
   /* The drawer body pads 16px; a sticky offset is measured inside that padding,
      so the negative offset puts the bar flush with the drawer's own edge. */
@@ -507,6 +510,49 @@
 .integ-vs-match-why {
   font-size: var(--fs-12);
   color: var(--t2);
+}
+
+/* GitHub repository and workflow rows: a labelled field per column while the
+   pane is wide, one field per line when it is not (the 390px sheet, the 420px
+   dock). The pane's own width decides, not the window's, hence the container. */
+.integ-rows {
+  container: integ-rows / inline-size;
+  margin-bottom: var(--sp-2);
+}
+.integ-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: var(--sp-2);
+  align-items: end;
+  margin-bottom: var(--sp-3);
+}
+.integ-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.integ-cell-label {
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+.integ-cell .ds-input {
+  min-width: 0;
+}
+.integ-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+@container integ-rows (max-width: 559.98px) {
+  .integ-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: var(--sp-3);
+    border-bottom: 1px solid var(--hair);
+  }
+  .integ-row-actions {
+    justify-content: flex-start;
+  }
 }
 
 /* Kubernetes clusters pane (specs/20261003-020000-k8s-cluster-agent) */

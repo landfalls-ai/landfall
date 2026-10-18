@@ -123,16 +123,44 @@ describe('AuditLogPanel', () => {
 
   it('describes each entry in words', () => {
     expect(html).toContain('Updated incident 01a12c18');
-    expect(html).toContain('Joined a war room through an agent');
     expect(html).toContain('Read CloudWatch (listMetrics)');
     expect(html).toContain('Exported the audit log');
   });
 
-  it('shows no raw verb, path or id as the entry, only in a tooltip', () => {
-    const visible = html.replace(/<[^>]+>/g, ' ');
+  it('reads a denied entry as an attempt, with the Denied badge beside it', () => {
+    expect(html).toContain('Tried to join a war room through an agent');
+    expect(html).not.toContain('>Joined a war room through an agent<');
+  });
+
+  it('shows no raw verb, path or id as the entry, only inside its disclosure', () => {
+    const closed = html.replace(/<\/summary>[\s\S]*?<\/details>/g, '</summary></details>');
+    const visible = closed.replace(/<[^>]+>/g, ' ');
     expect(visible).not.toContain('/edge/join');
     expect(visible).not.toContain(INCIDENT);
     expect(visible).not.toMatch(/\bPOST\b/);
+  });
+
+  it('puts the exact request and time one keyboard step or tap away, not only in a tooltip', () => {
+    // Four entries, four closed disclosures: the sentence is the summary (focusable, tappable).
+    expect(html.match(/<details class="st-raw">/g)).toHaveLength(4);
+    expect(html).not.toMatch(/<details[^>]*\bopen\b/);
+    expect(html).toMatch(/<summary class="st-what">Updated incident 01a12c18<\/summary>/);
+    // Inside: the exact time in the reader's format, then the exact method and path.
+    const exact = new Date(NOW).toLocaleString();
+    expect(html).toContain(`<div class="st-what">${exact}</div>`);
+    expect(html).toContain(`<code>POST /incidents/${INCIDENT}/events</code>`);
+    expect(html).toContain('<code>POST /incidents/' + INCIDENT + '/edge/join</code>');
+    expect(html).toContain('<code>signal.invoke signal cloudwatch:listMetrics</code>');
+  });
+
+  it('gives the relative time its exact value as visually hidden text, for readers a tooltip never reaches', () => {
+    const exact = new Date(NOW).toLocaleString();
+    expect(html.match(/<span class="ds-table-sr">, /g)).toHaveLength(4);
+    expect(html).toContain(`<span class="ds-table-sr">, ${exact}</span>`);
+    // An entry with no time has nothing to add.
+    const none = render([{ ...entries[0], occurredAt: undefined }]);
+    expect(none).toContain('>Unknown<');
+    expect(none).not.toContain('ds-table-sr">, ');
   });
 
   it('has the columns When, Who, What and Result', () => {
@@ -205,7 +233,7 @@ describe('AuditLogPanel', () => {
   it('turns Denied only on from the address and queries denied entries', () => {
     writeAuditViewToUrl({ denied: true, showRoutine: false });
     const shown = render([entries[1]], { outcome: 'denied', routine: 'hide' });
-    expect(shown).toContain('Joined a war room through an agent');
+    expect(shown).toContain('Tried to join a war room through an agent');
     expect((shown.match(/role="switch" aria-checked="true"/g) ?? []).length).toBe(1);
   });
 });

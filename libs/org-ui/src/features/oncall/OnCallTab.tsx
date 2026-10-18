@@ -10,7 +10,7 @@
 // every create form (schedule, policy, rule) and the rule tester open in a Drawer
 // from the tab's one primary button. Each approval is a status row atop its tab.
 import React, { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Drawer, Menu, Notice, Tabs, tabId, tabPanelId } from '@landfall/warroom-ui';
 import {
   archivePolicy,
@@ -110,8 +110,14 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
     queryKey: key(slug, 'schedule', activeId ?? ''),
     queryFn: () => getSchedule(slug, activeId as string),
     enabled: Boolean(activeId),
+    // Choosing another schedule keeps the last one on screen until the next arrives, so the list
+    // does not jump between its column and its solo layout on every switch.
+    placeholderData: keepPreviousData,
   });
-  // A window picked on the timeline; a fresh object each time so the form refills.
+  // True while the detail shown is the previous schedule's. It is read-only then: an action would
+  // go to the schedule just chosen with the other one's data.
+  const switching = detailQ.isPlaceholderData;
+  // A window picked on the timeline; a fresh `n` each time opens the Add override drawer with it.
   const [prefill, setPrefill] = useState<(OverridePrefill & { n: number }) | null>(null);
 
   const refresh = (): Promise<void> => qc.invalidateQueries({ queryKey: ['oncall-native', slug] });
@@ -121,10 +127,20 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
   useEffect(() => {
     if (detailQ.data) setLayers(detailQ.data.layers.map((l) => ({ ...l })));
   }, [detailQ.data]);
+  const [layersOpen, setLayersOpen] = useState(false);
   const saveLayersM = useMutation({
     mutationFn: () => saveLayers(slug, activeId as string, layers.map(cleanLayer)),
-    onSuccess: refresh,
+    onSuccess: async () => {
+      setLayersOpen(false);
+      await refresh();
+    },
   });
+  // Opening starts from the saved layers and so does cancelling: an edit that was not saved never comes back.
+  const setLayersDrawer = (open: boolean): void => {
+    if (detailQ.data) setLayers(detailQ.data.layers.map((l) => ({ ...l })));
+    if (open) saveLayersM.reset();
+    setLayersOpen(open);
+  };
 
   // ---- schedule create / edit, one Drawer ----------------------------------
   const zones = useMemo(() => supportedZones(), []);
@@ -141,9 +157,6 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
       await refresh();
     },
   });
-  useEffect(() => {
-    if (detailQ.data) setEditDraft({ name: detailQ.data.name, timeZone: detailQ.data.timeZone });
-  }, [detailQ.data]);
   const renameM = useMutation({
     mutationFn: () => updateSchedule(slug, activeId as string, { name: editDraft.name.trim(), timeZone: editDraft.timeZone }),
     onSuccess: async () => {
@@ -151,6 +164,22 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
       await refresh();
     },
   });
+  // The edit draft is filled from the saved schedule each time the drawer opens, and again when it
+  // is cancelled or dismissed, so a name typed and abandoned is never offered back (nor saved by an Enter).
+  const resetEditDraft = (): void => {
+    if (detailQ.data) setEditDraft({ name: detailQ.data.name, timeZone: detailQ.data.timeZone });
+  };
+  const openSchedule = (mode: 'new' | 'edit'): void => {
+    resetEditDraft();
+    createM.reset();
+    renameM.reset();
+    setScheduleDrawer(mode);
+  };
+  const closeSchedule = (): void => {
+    resetEditDraft();
+    setNewDraft({ name: '', timeZone: viewerZone() });
+    setScheduleDrawer(null);
+  };
   const archiveM = useMutation({ mutationFn: () => archiveSchedule(slug, activeId as string), onSuccess: async () => { setSelectedId(null); await refresh(); } });
 
   // ---- overrides ----------------------------------------------------------
@@ -242,7 +271,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
   const scheduleDraft = scheduleMode === 'edit' ? editDraft : newDraft;
   const scheduleChanged = detailQ.data ? editDraft.name.trim() !== detailQ.data.name || editDraft.timeZone !== detailQ.data.timeZone : false;
   const newScheduleButton = role.isAdmin ? (
-    <Button small variant="primary" onClick={() => setScheduleDrawer('new')}>
+    <Button small variant="primary" onClick={() => openSchedule('new')}>
       New schedule
     </Button>
   ) : undefined;
@@ -251,11 +280,16 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
     <div className={`oc-split${summary && detailQ.data ? '' : ' oc-split--solo'}`}>
       <div className="oc-split-list">
         {schedules.length > 0 && <SectionHeader title="Schedules" action={newScheduleButton} />}
-        <ScheduleList schedules={schedules} selectedId={activeId} onSelect={setSelectedId} {...(role.isAdmin ? { onCreate: () => setScheduleDrawer('new') } : {})} />
+        <ScheduleList schedules={schedules} selectedId={activeId} onSelect={setSelectedId} {...(role.isAdmin ? { onCreate: () => openSchedule('new') } : {})} />
       </div>
 
       {summary && detailQ.data && (
-        <div className="oc-split-detail">
+        <div
+          className={`oc-split-detail${switching ? ' oc-split-detail--stale' : ''}`}
+          aria-busy={switching || undefined}
+          // `inert` keeps the previous schedule from being focused or acted on while the next one loads.
+          {...(switching ? { inert: '' } : {})}
+        >
           <SectionHeader
             title={detailQ.data.name}
             action={
@@ -263,7 +297,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
                 <Menu
                   label={`Actions for ${detailQ.data.name}`}
                   items={[
-                    { id: 'edit', label: 'Edit schedule', onSelect: () => setScheduleDrawer('edit') },
+                    { id: 'edit', label: 'Edit schedule', onSelect: () => openSchedule('edit') },
                     { id: 'archive', label: 'Archive schedule', separatorBefore: true, onSelect: () => setArchiveAsk(true) },
                   ]}
                 />
@@ -275,40 +309,43 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
           )}
           <ScheduleTimelineSection
             slug={slug}
-            scheduleId={summary.id}
+            scheduleId={detailQ.data.id}
             scheduleZone={detailQ.data.timeZone}
             viewerZone={viewerZone()}
             canOverride={role.isAdmin || Boolean(selfUserId)}
             {...(role.isAdmin ? { contactStatus } : {})}
             onOverride={(p) => {
+              addOverrideM.reset();
               setPrefill({ ...p, n: Date.now() });
-              setTimeout(() => document.querySelector('[data-testid="oc-overrides"]')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50);
             }}
           />
 
           <div className="oc-detail-grid">
             <OverridesPanel
-              key={prefill?.n ?? 0}
               overrides={detailQ.data.overrides}
               scheduleZone={detailQ.data.timeZone}
               members={members}
               isAdmin={role.isAdmin}
               selfUserId={selfUserId}
-              onAdd={(input) => addOverrideM.mutate(input)}
+              onAdd={(input) => addOverrideM.mutateAsync(input)}
               onRemove={(id) => removeOverrideM.mutate(id)}
               prefill={prefill}
               busy={addOverrideM.isPending || removeOverrideM.isPending}
-              notice={err(addOverrideM, 'Could not add the override.') ?? err(removeOverrideM, 'Could not remove the override.')}
+              notice={err(removeOverrideM, 'Could not remove the override.')}
+              addNotice={err(addOverrideM, 'Could not add the override.')}
             />
 
             {role.isAdmin && (
               <LayersEditor
+                saved={detailQ.data.layers}
                 layers={layers}
                 zone={detailQ.data.timeZone}
                 members={members}
                 onChange={setLayers}
                 onSave={() => saveLayersM.mutate()}
                 saving={saveLayersM.isPending}
+                open={layersOpen}
+                onOpenChange={setLayersDrawer}
                 notice={err(saveLayersM, 'Could not save the layers.')}
                 hasMemberIssues={hasMemberIssues}
                 contactStatus={contactStatus}
@@ -323,7 +360,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
         <Drawer
           open={scheduleMode !== null}
           onOpenChange={(open) => {
-            if (!open) setScheduleDrawer(null);
+            if (!open) closeSchedule();
           }}
           title={scheduleMode === 'edit' ? 'Edit schedule' : 'New schedule'}
           size="sm"
@@ -335,7 +372,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
                 changed={scheduleChanged}
                 saving={createM.isPending || renameM.isPending}
                 onSave={() => (scheduleMode === 'new' ? createM.mutate() : renameM.mutate())}
-                onCancel={() => setScheduleDrawer(null)}
+                onCancel={closeSchedule}
               />
             ) : undefined
           }

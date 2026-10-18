@@ -6,9 +6,17 @@
 // first and the destructive button is the only one in the danger colour. The same
 // dialog carries an approval's confirmation (On-call auto-paging, T059) with a
 // `primary` confirm button, since approving is not a loss.
+//
+// A failure stays in the dialog: the caller keeps it open and passes the message
+// as `error`, so it shows beside the button that was pressed rather than above a
+// table that may be off-screen. While `busy` neither Esc nor a click on the scrim
+// closes it, as Cancel is disabled then too. The dialog is described by its
+// message, so a screen reader hears the consequence with the title.
 import React from 'react';
-import { Button, Modal } from '@landfall/warroom-ui';
+import { Button, Modal, Notice } from '@landfall/warroom-ui';
 import './confirm.css';
+
+const noop = (): void => undefined;
 
 interface ConfirmDialogProps {
   title: string;
@@ -21,18 +29,40 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   onCancel: () => void;
   busy?: boolean;
+  /** Why the last attempt failed. The caller keeps the dialog open and clears this when it tries again. */
+  error?: string | null;
 }
 
-export function ConfirmDialog({ title, message, confirmLabel, confirmVariant = 'danger', onConfirm, onCancel, busy = false }: ConfirmDialogProps): React.ReactElement {
+export function ConfirmDialog({ title, message, confirmLabel, confirmVariant = 'danger', onConfirm, onCancel, busy = false, error = null }: ConfirmDialogProps): React.ReactElement {
+  const messageId = React.useId();
+  const messageRef = React.useRef<HTMLDivElement>(null);
+  // `Modal` (Radix) points `aria-describedby` at a description element it does not render, so the
+  // consequence is not read. Point the dialog at this message instead; undone on unmount.
+  React.useEffect(() => {
+    const dialog = messageRef.current?.closest?.('[role="dialog"]');
+    if (!dialog) return undefined;
+    const before = dialog.getAttribute('aria-describedby');
+    dialog.setAttribute('aria-describedby', messageId);
+    return () => {
+      if (before === null) dialog.removeAttribute('aria-describedby');
+      else dialog.setAttribute('aria-describedby', before);
+    };
+  }, [messageId]);
+
   return (
-    <Modal title={title} onClose={onCancel} width={420}>
-      <div data-testid="confirm-message">
+    <Modal title={title} onClose={busy ? noop : onCancel} width={420}>
+      <div id={messageId} ref={messageRef} data-testid="confirm-message">
         {(typeof message === 'string' ? [message] : message).map((paragraph) => (
           <p key={paragraph} className="cd-message">
             {paragraph}
           </p>
         ))}
       </div>
+      {error && (
+        <div className="cd-error">
+          <Notice tone="danger">{error}</Notice>
+        </div>
+      )}
       <div className="cd-actions">
         <Button variant="ghost" onClick={onCancel} disabled={busy}>
           Cancel

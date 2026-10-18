@@ -15,10 +15,20 @@ describe('auditWhere routine filter (specs/20261018-ui-overhaul, research R7)', 
     ]);
   });
 
-  it('names the heartbeat, presence, poll and widget refresh paths, and not token issuance', () => {
-    for (const p of ['/edge/heartbeat', '/edge/presence/heartbeat', '/widgets/data', '/agents/v1/poll']) {
+  it('names the heartbeat, presence, poll, widget refresh and monitor ping paths, and not token issuance', () => {
+    for (const p of [
+      '/edge/heartbeat',
+      '/edge/presence/heartbeat',
+      '/edge/presence/leave',
+      '/widgets/data',
+      '/agents/v1/heartbeat',
+      '/agents/v1/poll',
+      '/oncall/schedule-resolution',
+      '/ping',
+    ]) {
       expect(ROUTINE_AUDIT_TARGET_SUFFIXES).toContain(p);
     }
+    expect(ROUTINE_AUDIT_TARGET_SUFFIXES).toHaveLength(8);
     expect(ROUTINE_AUDIT_TARGET_SUFFIXES.some((s) => s.includes('token'))).toBe(false);
   });
 

@@ -512,7 +512,7 @@ export function MaintenanceWindowsConfig({ slug }: MaintenanceWindowsConfigProps
                 {confirmingId === w.id ? (
                   <span className="ss-confirm" role="group" aria-label={`Delete ${w.name}`}>
                     <span className="ss-confirm-text">Delete this window?</span>
-                    <Button variant="danger" small disabled={saving} onClick={() => void onDelete(w)}>
+                    <Button variant="danger" small busy={saving} onClick={() => void onDelete(w)}>
                       Delete window
                     </Button>
                     <Button variant="ghost" small disabled={saving} onClick={() => setConfirmingId(null)}>

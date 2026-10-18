@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { MarketplaceListing, Provider, VendorStatusMatchView, VendorStatusProviderView } from '../../api';
 import { IntegrationsPanel, CHAT_TIP, CREDENTIAL_WALL_TIP } from './IntegrationsPanel';
+import { MEMBER_DETAIL_NOTE } from './MemberProviderDetail';
 
 const SLUG = 'acme';
 
@@ -64,10 +65,31 @@ function seeded(opts: {
   listings?: MarketplaceListing[];
   watch?: VendorStatusProviderView[];
   matches?: VendorStatusMatchView[];
-  rows?: Provider[];
+  /** The provider list; `null` leaves it unread (a member never asks for it). */
+  rows?: Provider[] | null;
+  /** The provider list read was refused (an administrator-only route answered 403). */
+  refused?: boolean;
 } = {}): QueryClient {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['integrations', SLUG], opts.rows ?? providers);
+  // `retryOnMount: false` keeps a seeded error as an error under string rendering.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } });
+  if (opts.refused) {
+    client.getQueryCache().build(client, { queryKey: ['integrations', SLUG], queryFn: () => Promise.reject(new Error('Insufficient permission')) }).setState({
+      data: undefined,
+      dataUpdateCount: 0,
+      dataUpdatedAt: 0,
+      error: new Error('Insufficient permission'),
+      errorUpdateCount: 1,
+      errorUpdatedAt: Date.now(),
+      fetchFailureCount: 1,
+      fetchFailureReason: new Error('Insufficient permission'),
+      fetchMeta: null,
+      isInvalidated: false,
+      status: 'error',
+      fetchStatus: 'idle',
+    });
+  } else if (opts.rows !== null) {
+    client.setQueryData(['integrations', SLUG], opts.rows ?? providers);
+  }
   client.setQueryData(['marketplace', SLUG], opts.listings ?? [listing('datadog', 'Datadog'), listing('vendor-status', 'Vendor Status Watch', { kinds: [] })]);
   client.setQueryData(['me'], { displayName: 'Ada', email: 'ada@example.test', analyticsId: null });
   client.setQueryData(['my-organizations'], [{ slug: SLUG, name: 'Acme', role: opts.role === undefined ? 'owner' : opts.role }]);
@@ -220,5 +242,89 @@ describe('IntegrationsPanel: a source turned off', () => {
     const html = render({}, seeded({ listings: [listing('datadog', 'Datadog', { installed: false })] }));
     expect(html.match(/class="integ-name">Datadog</g)).toHaveLength(1);
     expect(html).not.toContain('integ-card--off');
+  });
+});
+
+describe('IntegrationsPanel: a member (the provider list is an administrator read)', () => {
+  const memberListings = [
+    listing('datadog', 'Datadog', { connectionCount: 1, docsPath: 'integrations/datadog' }),
+    listing('sentry', 'Sentry'),
+    listing('vendor-status', 'Vendor Status Watch', { kinds: [], docsPath: 'integrations/vendor-status' }),
+    listing('loki', 'Loki', { installed: false }),
+  ];
+  const asMember = (extra: Parameters<typeof seeded>[0] = {}): QueryClient =>
+    seeded({ role: 'responder', rows: null, listings: memberListings, ...extra });
+
+  it('renders the catalog from the marketplace listings instead of an error', () => {
+    const html = render({}, asMember());
+    expect(html).not.toContain('Could not load your integrations');
+    expect(html).not.toContain('You do not have access');
+    for (const name of ['Datadog', 'Sentry', 'Vendor Status Watch', 'Loki']) {
+      expect(html.match(new RegExp(`class="integ-name">${name}<`, 'g'))).toHaveLength(1);
+    }
+    // Connected means the organization has a connection; Loki is turned off.
+    expect(html).toContain('<b>1 connected</b>');
+    expect(html).toContain('integ-card--off');
+    // Nothing open on load, no admin-only providers (the listing is telemetry sources only).
+    expect(html).not.toContain('integ-dock');
+    expect(html).not.toContain('>Slack<');
+  });
+
+  it('opens Vendor Status Watch with the inbox and Declare incident, for section=vendor-status', () => {
+    const html = render({ initialSelectedId: 'vendor-status' }, asMember({ matches: [match('m1')] }));
+    expect(html).toContain('data-testid="vendor-status-detail"');
+    expect(html).toContain('Needs attention');
+    expect(html.match(/>Declare incident</g)).toHaveLength(1);
+    // The unresolved count is the card's badge here too.
+    expect(html).toMatch(/title="1 need attention">1<\/span>/);
+    // The watch switches are locked for a member, behind the Admins only tip.
+    expect(html).toContain('aria-label="Watch Stripe"');
+    expect(html).toMatch(/aria-label="Watch Stripe"[^>]*disabled=""/);
+  });
+
+  it('opens Vendor Status Watch even when the listings have not answered', () => {
+    const client = seeded({ role: 'responder', rows: null, listings: [], matches: [match('m1')] });
+    const html = render({ initialSelectedId: 'vendor-status' }, client);
+    expect(html).toContain('data-testid="vendor-status-detail"');
+    expect(html.match(/>Declare incident</g)).toHaveLength(1);
+    expect(html.match(/class="integ-name">Vendor Status Watch</g)).toHaveLength(1);
+  });
+
+  it('opens a source read-only: its state, the locked switch and who to ask, with no form', () => {
+    const html = render({ initialSelectedId: 'datadog' }, asMember());
+    expect(html).toContain('data-testid="member-provider-detail"');
+    expect(html).toContain(MEMBER_DETAIL_NOTE);
+    expect(html).toContain('>Connected</span>');
+    expect(html).toContain('Use in investigations');
+    const at = html.indexOf('data-testid="use-in-investigations"');
+    expect(html.slice(at, at + 900)).toContain('disabled=""');
+    for (const absent of ['Test connection', 'Save integration', 'Connect Datadog', 'type="password"']) {
+      expect(html).not.toContain(absent);
+    }
+  });
+
+  it('opens a source an administrator turned off with a way to ask, not a switch to flip', () => {
+    const html = render({ initialSelectedId: 'loki' }, asMember());
+    expect(html).toContain('data-testid="hidden-source-detail"');
+    expect(html).toContain('An administrator can turn it on.');
+    expect(html).not.toContain('Turn it on above');
+  });
+
+  it('treats a refused provider list as the member catalog when the role could not be read', () => {
+    // No role on the membership: the 403 itself says the person is not an administrator.
+    const client = seeded({ role: null, refused: true, listings: memberListings, matches: [match('m1')] });
+    const html = render({ initialSelectedId: 'vendor-status' }, client);
+    expect(html).not.toContain('Could not load your integrations');
+    expect(html).not.toContain('You do not have access');
+    expect(html).toContain('data-testid="vendor-status-detail"');
+    expect(html).toContain('Needs attention');
+    expect(html.match(/class="integ-name">Datadog</g)).toHaveLength(1);
+  });
+
+  it('still reports a failed read to an administrator', () => {
+    const html = render({}, seeded({ role: 'admin', refused: true }));
+    expect(html).toContain('class="ds-error"');
+    expect(html).toContain('Insufficient permission');
+    expect(html).not.toContain('class="integ-name"');
   });
 });

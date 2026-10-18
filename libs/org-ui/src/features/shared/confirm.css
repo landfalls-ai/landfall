@@ -11,3 +11,7 @@
   justify-content: flex-end;
   gap: var(--sp-2);
 }
+/* A failed attempt, shown above the buttons. */
+.cd-error {
+  margin: 0 0 var(--sp-4);
+}

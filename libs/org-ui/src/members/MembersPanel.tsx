@@ -89,7 +89,7 @@ export function RevokeInvitationDialog({
         <Button variant="outline" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button variant="danger" onClick={onConfirm} disabled={busy}>
+        <Button variant="danger" onClick={onConfirm} busy={busy}>
           {busy ? 'Revoking…' : 'Revoke invitation'}
         </Button>
       </div>
@@ -212,7 +212,7 @@ export function MembersPanel({ slug, inviteGate, initialInviteOpen = false }: Me
             <Button variant="outline" onClick={closeInvite}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={send.isPending || email.trim() === ''} onClick={submit}>
+            <Button variant="primary" busy={send.isPending} disabled={email.trim() === ''} onClick={submit}>
               {send.isPending ? 'Sending…' : 'Send invitation'}
             </Button>
           </>

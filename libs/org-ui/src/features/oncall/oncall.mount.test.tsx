@@ -3,10 +3,21 @@
 // The string-render tests in oncall.test.tsx and routing.test.tsx cover what each
 // panel shows; these cover what needs state: the tab you are on and the URL it is
 // kept in, a menu item that asks before it deletes, an approval that asks before
-// it grants. The API, the role and the dialog are mocked: a Radix dialog needs a
-// real DOM to mount, and its own render is tested in yourSettings.test.tsx.
-import React from 'react';
+// it grants. The API, the role, the dialog and the drawer are mocked: a Radix dialog
+// needs a real DOM to mount, and its own render is tested in yourSettings.test.tsx and
+// the ds Drawer tests. The drawer stand-in renders its body and footer while `open`.
+import React, { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+jest.mock('@landfall/warroom-ui', () => {
+  const actual = jest.requireActual<typeof import('@landfall/warroom-ui')>('@landfall/warroom-ui');
+  const R = jest.requireActual<typeof import('react')>('react');
+  return {
+    ...actual,
+    Drawer: (p: { open: boolean; title: string; footer?: React.ReactNode; children?: React.ReactNode }) =>
+      p.open ? R.createElement('div', { 'data-testid': 'drawer', 'data-title': p.title }, p.children, p.footer) : null,
+  };
+});
 
 jest.mock('../shared/ConfirmDialog', () => {
   const R = jest.requireActual<typeof import('react')>('react');
@@ -22,8 +33,14 @@ jest.mock('../shared/ConfirmDialog', () => {
   };
 });
 // The calendar has its own query and a clock; it is not what these tests are about.
+// A button stands in for picking a window on it.
 jest.mock('./ScheduleTimeline', () => ({
-  ScheduleTimelineSection: () => jest.requireActual<typeof import('react')>('react').createElement('div', { 'data-testid': 'timeline-stub' }),
+  ScheduleTimelineSection: (p: { scheduleId: string; onOverride: (w: { start: string; end: string }) => void }) =>
+    jest.requireActual<typeof import('react')>('react').createElement(
+      'div',
+      { 'data-testid': 'timeline-stub', 'data-schedule': p.scheduleId },
+      jest.requireActual<typeof import('react')>('react').createElement('button', { 'data-testid': 'pick-window', onClick: () => p.onOverride({ start: '2026-10-21T09:00', end: '2026-10-21T17:00' }) }, 'pick'),
+    ),
 }));
 jest.mock('../../api/nativeOnCall', () => ({
   listSchedules: jest.fn(),
@@ -62,7 +79,7 @@ import * as api from '../../api/nativeOnCall';
 import { listMembers } from '../../api';
 import { orgHost } from '../../host';
 import { useMyRole } from '../../hooks/useMyRole';
-import { buttonByText, byRole, byTag, byTestId, click, installHostGlobals, mountOn, unmount, type HostNode, type Mounted } from '../../testing/hostNode';
+import { buttonByText, byRole, byTag, byTestId, click, installHostGlobals, mountOn, settle, unmount, type HostNode, type Mounted } from '../../testing/hostNode';
 import { OnCallTab } from './OnCallTab';
 import { PoliciesPanel } from './PoliciesPanel';
 import { RoutingRulesPanel } from './RoutingRulesPanel';
@@ -200,6 +217,202 @@ describe('OnCallTab', () => {
       await unmount(mounted);
       mounted = null;
     }
+  });
+});
+
+// ---- the schedules tab, with drawers --------------------------------------------
+const SECOND = { id: 's2', name: 'Platform secondary', timeZone: 'Europe/London', now: null, next: null, gapNow: true };
+const DETAIL_2 = { ...DETAIL, id: 's2', name: 'Platform secondary' };
+const LAYER_ROW = {
+  id: 'l1', name: 'Primary', startsAtLocal: '2026-10-05T00:00', endsAtLocal: null, shift: { kind: 'weekly' as const },
+  handoffTime: '09:00', memberUserIds: ['u1'], restrictions: [],
+};
+
+/** Type into a controlled field: deliver the change the way React's own handler gets it. */
+async function type(node: HostNode | null | undefined, value: string): Promise<void> {
+  if (!node) throw new Error('nothing to type into');
+  const onChange = node.reactProps()['onChange'];
+  if (typeof onChange !== 'function') throw new Error('the element has no onChange');
+  await act(async () => {
+    (onChange as (e: unknown) => void)({ target: { value } });
+  });
+  await settle();
+}
+const inputs = (c: HostNode): HostNode[] => byTag(c, 'input');
+const drawer = (c: HostNode): HostNode | null => byTestId(c, 'drawer');
+const drawerTitle = (c: HostNode): string | null => drawer(c)?.getAttribute('data-title') ?? null;
+const detailTitle = (c: HostNode): string => c.find((n) => n.nodeType === 1 && n.tagName === 'H2' && n.getAttribute('class') === 'sh-title' && n.textContent.startsWith('Platform') && !n.textContent.includes('Schedules'))?.textContent ?? '';
+const buttonsByText = (c: HostNode, text: string): HostNode[] => byTag(c, 'button').filter((b) => b.textContent.trim() === text);
+const admin = (): void => {
+  mocked(useMyRole).mockReturnValue({ role: 'owner', isAdmin: true, isLoading: false, ready: true });
+};
+
+describe('Edit schedule', () => {
+  it('starts from the saved schedule every time, so an edit that was cancelled is not offered back', async () => {
+    seedApi();
+    admin();
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    const nameField = (): HostNode | undefined => inputs(c).find((i) => i.getAttribute('placeholder') === 'e.g. Platform primary');
+    await click(menuTrigger(c, 'Actions for Platform primary'));
+    await click(menuItem(c, 'Edit schedule'));
+    expect(drawerTitle(c)).toBe('Edit schedule');
+    expect(nameField()?.value).toBe('Platform primary');
+    await type(nameField(), 'Renamed and then thought better of');
+    expect(nameField()?.value).toBe('Renamed and then thought better of');
+    await click(buttonByText(drawer(c) as HostNode, 'Cancel'));
+    expect(drawer(c)).toBeNull();
+    // Reopened: the saved name, and Save is off again because nothing differs.
+    await click(menuTrigger(c, 'Actions for Platform primary'));
+    await click(menuItem(c, 'Edit schedule'));
+    expect(nameField()?.value).toBe('Platform primary');
+    expect(buttonByText(drawer(c) as HostNode, 'Save')?.getAttribute('disabled')).not.toBeNull();
+    expect(api.updateSchedule).not.toHaveBeenCalled();
+  });
+});
+
+describe('Choosing another schedule', () => {
+  it('keeps the previous schedule on screen, read-only, until the next arrives', async () => {
+    seedApi();
+    admin();
+    mocked(api.listSchedules).mockResolvedValue([SCHEDULE, SECOND]);
+    let release: (d: typeof DETAIL_2) => void = () => undefined;
+    mocked(api.getSchedule).mockImplementation(((_slug: string, id: string) =>
+      id === 's2' ? new Promise((resolve) => { release = resolve as typeof release; }) : Promise.resolve(DETAIL)) as never);
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    const pane = (): HostNode | null => c.find((n) => n.nodeType === 1 && (n.getAttribute('class') ?? '').startsWith('oc-split-detail'));
+    const split = (): string => c.find((n) => n.nodeType === 1 && (n.getAttribute('class') ?? '').startsWith('oc-split '))?.getAttribute('class') ?? '';
+    expect(detailTitle(c)).toBe('Platform primary');
+    expect(pane()?.getAttribute('class')).toBe('oc-split-detail');
+    await click(byTestId(c, 'oc-schedule') && byTag(c, 'button').filter((b) => b.getAttribute('data-testid') === 'oc-schedule')[1]);
+    // The second schedule is chosen and its detail has not come: the first stays, dimmed and inert.
+    expect(detailTitle(c)).toBe('Platform primary');
+    expect(pane()?.getAttribute('class')).toContain('oc-split-detail--stale');
+    expect(pane()?.getAttribute('aria-busy')).toBe('true');
+    expect(pane()?.getAttribute('inert')).toBe('');
+    // The list never left its column for the solo layout.
+    expect(split()).not.toContain('oc-split--solo');
+    // Nothing is acted on through the old detail.
+    expect(byTestId(c, 'timeline-stub')?.getAttribute('data-schedule')).toBe('s1');
+    await act(async () => {
+      release(DETAIL_2);
+    });
+    await settle();
+    expect(detailTitle(c)).toBe('Platform secondary');
+    expect(pane()?.getAttribute('class')).toBe('oc-split-detail');
+    expect(pane()?.getAttribute('inert')).toBeNull();
+    expect(byTestId(c, 'timeline-stub')?.getAttribute('data-schedule')).toBe('s2');
+  });
+});
+
+describe('Add override', () => {
+  const addButtons = (c: HostNode): HostNode[] => buttonsByText(c, 'Add override');
+  const field = (c: HostNode, label: string): HostNode | undefined => {
+    const d = drawer(c) as HostNode;
+    return d.find((n) => n.nodeType === 1 && ['INPUT', 'SELECT'].includes(n.tagName) && n.getAttribute('id') === d.find((l) => l.nodeType === 1 && l.tagName === 'LABEL' && l.textContent.startsWith(label))?.getAttribute('for')) ?? undefined;
+  };
+
+  it('is a button that opens a drawer, not a form always on the page', async () => {
+    seedApi();
+    admin();
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    expect(drawer(c)).toBeNull();
+    expect(inputs(c).filter((i) => i.getAttribute('type') === 'datetime-local')).toHaveLength(0);
+    expect(addButtons(c)).toHaveLength(1);
+    await click(addButtons(c)[0]);
+    expect(drawerTitle(c)).toBe('Add override');
+    expect(inputs(drawer(c) as HostNode).filter((i) => i.getAttribute('type') === 'datetime-local')).toHaveLength(2);
+  });
+
+  it('closes after it is saved, and stays open with the reason when it is not', async () => {
+    seedApi();
+    admin();
+    mocked(api.createOverride).mockRejectedValueOnce(new Error('That window overlaps another override.'));
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    await click(addButtons(c)[0]);
+    await type(field(c, 'From'), '2026-10-21T09:00');
+    await type(field(c, 'Until'), '2026-10-21T17:00');
+    await click(addButtons(c)[addButtons(c).length - 1]);
+    expect(api.createOverride).toHaveBeenCalledWith('acme', 's1', { userId: 'u1', startsAt: '2026-10-21T08:00:00.000Z', endsAt: '2026-10-21T16:00:00.000Z' });
+    expect(drawer(c)).not.toBeNull();
+    expect(drawer(c)?.textContent).toContain('That window overlaps another override.');
+    mocked(api.createOverride).mockResolvedValueOnce(undefined as never);
+    await click(addButtons(c)[addButtons(c).length - 1]);
+    expect(api.createOverride).toHaveBeenCalledTimes(2);
+    expect(drawer(c)).toBeNull();
+  });
+
+  it('asks before sending a form with nothing in it', async () => {
+    seedApi();
+    admin();
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    await click(addButtons(c)[0]);
+    await click(addButtons(c)[addButtons(c).length - 1]);
+    expect(api.createOverride).not.toHaveBeenCalled();
+    expect(drawer(c)?.textContent).toContain('Choose a start and an end.');
+  });
+
+  it('a window picked on the calendar opens it with the times filled in, once', async () => {
+    seedApi();
+    admin();
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    await click(byTestId(c, 'pick-window'));
+    expect(drawerTitle(c)).toBe('Add override');
+    expect(field(c, 'From')?.value).toBe('2026-10-21T09:00');
+    expect(field(c, 'Until')?.value).toBe('2026-10-21T17:00');
+    await click(buttonByText(drawer(c) as HostNode, 'Cancel'));
+    expect(drawer(c)).toBeNull();
+    // Leaving the tab and coming back does not reopen a pick that was already dealt with.
+    await click(byRole(c, 'tab')[1]);
+    await click(byRole(c, 'tab')[0]);
+    expect(drawer(c)).toBeNull();
+    // The button opens it empty, not with the old pick.
+    await click(addButtons(c)[0]);
+    expect(field(c, 'From')?.value).toBe('');
+  });
+});
+
+describe('Layers', () => {
+  it('are listed on the page and edited in a drawer that forgets what was not saved', async () => {
+    seedApi();
+    admin();
+    mocked(api.getSchedule).mockResolvedValue({ ...DETAIL, layers: [LAYER_ROW] });
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    const layerNames = (): HostNode[] => inputs(drawer(c) as HostNode).filter((i) => i.getAttribute('maxlength') === '100' || i.reactProps()['maxLength'] === 100);
+    expect(drawer(c)).toBeNull();
+    expect(byTestId(c, 'oc-layers')?.textContent).toContain('Weekly, handoff 09:00. Cy Park.');
+    expect(byTestId(c, 'oc-layers')?.textContent).not.toContain('Add a layer');
+    await click(buttonByText(c, 'Edit layers'));
+    expect(drawerTitle(c)).toBe('Edit layers');
+    expect(layerNames()).toHaveLength(1);
+    await click(buttonByText(drawer(c) as HostNode, 'Add a layer'));
+    expect(layerNames()).toHaveLength(2);
+    await click(buttonByText(drawer(c) as HostNode, 'Cancel'));
+    expect(drawer(c)).toBeNull();
+    // The page still lists one layer, and the editor reopens with one.
+    expect(byTestId(c, 'oc-layers')?.textContent).not.toContain('Layer 2');
+    await click(buttonByText(c, 'Edit layers'));
+    expect(layerNames()).toHaveLength(1);
+    expect(api.saveLayers).not.toHaveBeenCalled();
+  });
+
+  it('closes the drawer once the layers are saved', async () => {
+    seedApi();
+    admin();
+    mocked(api.getSchedule).mockResolvedValue({ ...DETAIL, layers: [LAYER_ROW] });
+    mocked(api.saveLayers).mockResolvedValue({ ...DETAIL, layers: [LAYER_ROW] });
+    mounted = await mountOn(withClient(<OnCallTab slug="acme" />));
+    const c = mounted.container;
+    await click(buttonByText(c, 'Edit layers'));
+    await click(buttonByText(drawer(c) as HostNode, 'Save layers'));
+    expect(api.saveLayers).toHaveBeenCalledTimes(1);
+    expect(drawer(c)).toBeNull();
   });
 });
 

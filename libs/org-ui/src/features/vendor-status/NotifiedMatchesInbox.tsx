@@ -50,8 +50,8 @@ export function NeedsAttentionList({
                 {m.matchReasoning}
               </div>
             </div>
-            {/* FR-012: one action. */}
-            <Button variant="outline" small disabled={declaring} onClick={() => onDeclare(m.id)}>
+            {/* FR-012: one action. In flight it is busy (keeps its look, refuses a second press), not unavailable. */}
+            <Button variant="outline" small busy={declaring} onClick={() => onDeclare(m.id)}>
               Declare incident
             </Button>
           </li>

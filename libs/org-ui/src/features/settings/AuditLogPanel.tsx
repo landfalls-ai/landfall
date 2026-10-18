@@ -2,7 +2,8 @@
 // reworked by specs/20261018-ui-overhaul, FR-025, research R7, task T067).
 //
 // What changed from the raw table: each entry is a sentence (`describeAuditEntry`)
-// with the exact request in a tooltip; heartbeats, polls and widget refreshes are
+// that opens to the exact time and request (a native `<details>`, so a keyboard or
+// a finger reaches it; a hover tooltip never opens on touch); heartbeats, polls and widget refreshes are
 // hidden unless "Show routine activity" is on (the server filters them, `routine=hide`);
 // the filters apply as they change and live in the address, so a view can still be
 // shared; and there is one Export menu instead of two buttons. The page keeps its
@@ -90,28 +91,46 @@ interface Row extends AuditLogEntry {
   rowKey: string;
 }
 
+/** The exact time of an entry in the reader's own format, or '' when it has none. */
+function exactTime(r: AuditLogEntry): string {
+  return r.occurredAt ? new Date(r.occurredAt).toLocaleString() : '';
+}
+
 function columns(nowMs: number): Array<DataTableColumn<Row>> {
   return [
     {
       id: 'when',
       header: 'When',
       width: '120px',
-      cell: (r) => (
-        <Tooltip content={r.occurredAt ? new Date(r.occurredAt).toLocaleString() : 'Unknown time'}>
-          <time dateTime={r.occurredAt} className="st-when">
-            {relativeWhen(r.occurredAt, nowMs) || 'Unknown'}
-          </time>
-        </Tooltip>
-      ),
+      cell: (r) => {
+        const full = exactTime(r);
+        return (
+          // The exact time is a hover tooltip for the pointer and visually hidden text
+          // for everyone else (a `<time>` takes no focus, and `dateTime` is not read
+          // aloud); it is also in the row's own disclosure, for sight without a pointer.
+          <Tooltip content={full || 'Unknown time'}>
+            <time dateTime={r.occurredAt} className="st-when">
+              {relativeWhen(r.occurredAt, nowMs) || 'Unknown'}
+              {full && <span className="ds-table-sr">{`, ${full}`}</span>}
+            </time>
+          </Tooltip>
+        );
+      },
     },
     { id: 'who', header: 'Who', priority: 2, width: '200px', cell: (r) => <span className="st-who">{whoLabel(r)}</span> },
     {
       id: 'what',
       header: 'What',
       cell: (r) => (
-        <Tooltip content={auditRawLabel(r)}>
-          <span className="st-what">{describeAuditEntry(r)}</span>
-        </Tooltip>
+        // The sentence is the disclosure's summary: Tab reaches it, Enter or Space (or a
+        // tap) opens the exact time and the exact request, which the sentence leaves out.
+        <details className="st-raw">
+          <summary className="st-what">{describeAuditEntry(r)}</summary>
+          {exactTime(r) && <div className="st-what">{exactTime(r)}</div>}
+          <div className="st-what">
+            <code>{auditRawLabel(r)}</code>
+          </div>
+        </details>
       ),
     },
     {

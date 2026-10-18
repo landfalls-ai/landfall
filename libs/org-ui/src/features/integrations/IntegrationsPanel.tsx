@@ -6,12 +6,17 @@
 // that was always open. Now: a search box, a Status segment, a Type menu and
 // ONE count, over compact cards (logo, name, a status dot). Nothing is selected
 // on load; a click opens the provider's detail, docked at 420px when this area
-// is at least 1280px wide, a Drawer below that and a full-screen sheet on a
+// is at least 1100px wide, a Drawer below that and a full-screen sheet on a
 // phone (`ProviderDetailHost`). A marketplace listing id IS the provider id, so
 // "Use in investigations" is a switch inside the detail, and Vendor Status Watch
 // is that provider's detail with its notification count as a card badge.
 // `?section=marketplace` opens the catalog unfiltered; `?section=vendor-status`
 // opens it with the Vendor Status Watch provider selected (IntegrationsTabs).
+//
+// Members see it too (the rail shows Integrations to everyone). The provider
+// list is an administrator read, so a member's catalog is built from the
+// marketplace listings, read-only, with Vendor Status Watch (inbox and Declare
+// incident, both member-level routes) fully usable (`memberProviders`).
 //
 // The page this replaced lived at `pages/IntegrationsPage.tsx`, which now only
 // redirects here, so an old email or in-app link still resolves.
@@ -39,17 +44,20 @@ import { GitHubConnection } from './GitHubConnection';
 import { BuzzConnection } from './BuzzConnection';
 import { KubernetesConnection } from './KubernetesConnection';
 import { AwsProviderDetail } from './AwsProviderDetail';
+import { MemberProviderDetail } from './MemberProviderDetail';
 import { ProviderLogo } from './ProviderLogo';
 import { ProviderDetailHost, DOCK_FALLBACK_WIDTH, isDocked } from './ProviderDetailHost';
 import { UseInInvestigations } from './UseInInvestigations';
 import {
   CARD_STATE_LABEL,
   NO_FILTERS,
+  VENDOR_STATUS_ID,
   cardState,
   catalogGroups,
   connectedCount,
   filtersActive,
   hiddenSourceProviders,
+  memberProviders,
   typeOptions,
   type CardState,
   type CatalogFilters,
@@ -126,7 +134,7 @@ function CatalogCard({
 }
 
 /** A source an administrator turned off: the card stays so the switch can turn it back on. */
-function HiddenSourceDetail({ provider }: { provider: Provider }): React.ReactElement {
+function HiddenSourceDetail({ provider, isAdmin }: { provider: Provider; isAdmin: boolean }): React.ReactElement {
   return (
     <aside className="integ-detail" data-testid="hidden-source-detail">
       <div className="integ-detail-head">
@@ -136,7 +144,11 @@ function HiddenSourceDetail({ provider }: { provider: Provider }): React.ReactEl
           <div className="integ-detail-sub">Telemetry</div>
         </div>
       </div>
-      <EmptyState compact title="Hidden from investigations" hint="Turn it on above to connect it." />
+      <EmptyState
+        compact
+        title="Hidden from investigations"
+        hint={isAdmin ? 'Turn it on above to connect it.' : 'An administrator can turn it on.'}
+      />
     </aside>
   );
 }
@@ -154,9 +166,21 @@ export function IntegrationsPanel({
   initialSelectedId = null,
   onSelectionChange,
 }: IntegrationsPanelProps): React.ReactElement {
-  const { providers, isLoading, error, test, save, saving } = useIntegrations(slug);
   const market = useMarketplace(slug);
   const role = useMyRole(slug);
+  // `GET /o/:slug/integrations` is an administrator route while the marketplace
+  // listing and the vendor-status routes are member reads. A person whose role
+  // is known to be below admin never asks for the provider list; one whose role
+  // could not be read gets the member catalog if that read is refused (403).
+  const knownMember = role.ready && role.role !== null && !role.isAdmin;
+  const integrations = useIntegrations(slug, { enabled: !knownMember });
+  const memberView = knownMember || (Boolean(integrations.error) && role.ready && !role.isAdmin);
+  // A failed read waits for the role before it is called an error: it may be
+  // the member's expected refusal.
+  const awaitingRole = Boolean(integrations.error) && !role.ready;
+  const { test, save, saving } = integrations;
+  const providers = memberView ? memberProviders(market.listings) : integrations.providers;
+  const isLoading = memberView ? market.isLoading : integrations.isLoading || awaitingRole;
   // specs/20261018-ui-overhaul (R6): nothing is selected until a provider is
   // chosen. The old `?? providers[0]` fallback opened a setup form nobody asked
   // for on every visit, and on a phone it covered the catalog.
@@ -167,12 +191,18 @@ export function IntegrationsPanel({
   const cards = useRef(new Map<string, HTMLButtonElement>());
 
   const docked = isDocked(width);
-  const hasWatchCard = providers.some((p) => p.id === 'vendor-status');
+  const hasWatchCard = providers.some((p) => p.id === VENDOR_STATUS_ID);
   const attention = useVendorStatusMatches(slug, { enabled: hasWatchCard });
   const unresolved = attention.matches.length;
 
-  if (error) {
-    return <ApiErrorNotice error={error} fallback="Could not load your integrations." what="your integrations" />;
+  if (integrations.error && !memberView && !awaitingRole) {
+    return (
+      <ApiErrorNotice
+        error={integrations.error}
+        fallback="Could not load your integrations."
+        what="your integrations"
+      />
+    );
   }
 
   // A source turned off has no provider row; its card is built from its listing.
@@ -203,7 +233,13 @@ export function IntegrationsPanel({
   const detail = selected ? renderDetail(selected) : null;
 
   function renderDetail(p: Provider): React.ReactElement {
-    if (hiddenIds.has(p.id)) return <HiddenSourceDetail provider={p} />;
+    if (hiddenIds.has(p.id)) return <HiddenSourceDetail provider={p} isAdmin={role.isAdmin} />;
+    // Vendor Status Watch: public feeds, nothing to type; its own detail
+    // (20261018-ui-overhaul, T058). Its inbox is member-level, so it comes
+    // before the member check.
+    if (p.id === VENDOR_STATUS_ID) return <VendorStatusDetail slug={slug} provider={p} />;
+    // A member has no form to fill: the connect, test and save routes are admin-only.
+    if (memberView) return <MemberProviderDetail provider={p} />;
     if (p.id === 'github') {
       // GitHub has no key/secret to type into the generic form: it's a real
       // GitHub-hosted install redirect (T013), so it gets its own detail pane
@@ -219,9 +255,6 @@ export function IntegrationsPanel({
     // shows the install command once.
     if (p.id === 'kubernetes') return <KubernetesConnection slug={slug} />;
     if (p.id === 'mysql') return <KubernetesConnection slug={slug} kind="mysql" />;
-    // Vendor Status Watch: public feeds, nothing to type; its own detail
-    // (20261018-ui-overhaul, T058).
-    if (p.id === 'vendor-status') return <VendorStatusDetail slug={slug} provider={p} />;
     // AWS (604-aws-iam-onboarding): owns its keys/role picker and the guided
     // IAM-role wizard; ProviderDetail still renders AWS's keys-mode path.
     if (p.id === 'aws') {
@@ -349,7 +382,7 @@ export function IntegrationsPanel({
                       provider={p}
                       state={cardState(p, hiddenIds.has(p.id))}
                       selected={selected?.id === p.id}
-                      badge={p.id === 'vendor-status' ? unresolved : undefined}
+                      badge={p.id === VENDOR_STATUS_ID ? unresolved : undefined}
                       onSelect={() => onSelect(p.id)}
                       buttonRef={(el) => {
                         if (el) cards.current.set(p.id, el);

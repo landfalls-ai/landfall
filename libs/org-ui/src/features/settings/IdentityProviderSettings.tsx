@@ -57,6 +57,8 @@ interface Props {
   slug: string;
   /** Render with this provider (or none) and skip the first read. For string-render tests. */
   initialProvider?: TenantIdpView | null;
+  /** Render as if a test sign-in had just been opened. For string-render tests. */
+  initialTestStarted?: boolean;
 }
 
 export const SECRET_HINT = 'Stored in the secret manager. Never shown again.';
@@ -70,7 +72,18 @@ const STATUS_COPY: Record<TenantIdpView['status'], string> = {
 
 type Confirming = 'disable' | 'remove' | null;
 
-export function IdentityProviderSettings({ slug, initialProvider }: Props): React.ReactElement {
+/**
+ * What to tell the administrator after the provider is read again once a test sign-in was opened.
+ * `done` is true when the server has recorded the test, which is what makes Activate available.
+ * A background read (the window regained focus) says nothing until the test is done; a read the
+ * person asked for always answers.
+ */
+export function testReadOutcome(found: Pick<TenantIdpView, 'testedAt'>, manual: boolean): { done: boolean; notice: string | null } {
+  if (found.testedAt) return { done: true, notice: 'Test sign-in completed. You can activate the provider now.' };
+  return { done: false, notice: manual ? 'No completed test sign-in yet. Finish it in the other tab, then check again.' : null };
+}
+
+export function IdentityProviderSettings({ slug, initialProvider, initialTestStarted }: Props): React.ReactElement {
   const seeded = initialProvider !== undefined;
   const [provider, setProvider] = useState<TenantIdpView | null>(initialProvider ?? null);
   const [loading, setLoading] = useState(!seeded);
@@ -87,6 +100,8 @@ export function IdentityProviderSettings({ slug, initialProvider }: Props): Reac
   const [rotating, setRotating] = useState(false);
   const [newSecret, setNewSecret] = useState('');
   const [confirming, setConfirming] = useState<Confirming>(null);
+  // Set once a test sign-in has been opened in another tab and cleared when the server has recorded it.
+  const [testStarted, setTestStarted] = useState(initialTestStarted ?? false);
 
   useEffect(() => {
     if (seeded) return undefined;
@@ -106,6 +121,49 @@ export function IdentityProviderSettings({ slug, initialProvider }: Props): Reac
       cancelled = true;
     };
   }, [slug, seeded]);
+
+  /**
+   * Reads the provider again after a test sign-in was started: the callback records `testedAt`
+   * server-side in another tab, and nothing here would otherwise learn of it, so Activate would
+   * not appear without a reload. A background read stays quiet on failure; a read the person asked for
+   * ("Check again") reports it.
+   */
+  const recheck = React.useCallback(
+    async (manual: boolean): Promise<void> => {
+      if (manual) {
+        setError(null);
+        setNotice(null);
+        setBusy(true);
+      }
+      try {
+        const found = await getIdentityProvider(slug);
+        setProvider(found);
+        const outcome = testReadOutcome(found, manual);
+        if (outcome.done) setTestStarted(false);
+        if (outcome.notice) setNotice(outcome.notice);
+      } catch (err) {
+        if (manual) setError(humanizeApiError(err, 'Something went wrong.'));
+      } finally {
+        if (manual) setBusy(false);
+      }
+    },
+    [slug],
+  );
+
+  // Once a test is under way, read the provider again whenever the person comes back to this tab.
+  useEffect(() => {
+    if (!testStarted) return undefined;
+    const onBack = (): void => {
+      if (document.visibilityState === 'hidden') return;
+      void recheck(false);
+    };
+    window.addEventListener('focus', onBack);
+    document.addEventListener('visibilitychange', onBack);
+    return () => {
+      window.removeEventListener('focus', onBack);
+      document.removeEventListener('visibilitychange', onBack);
+    };
+  }, [testStarted, recheck]);
 
   /** Runs one call. True when it succeeded, so a dialog can close itself. */
   async function run(label: string, action: () => Promise<unknown>): Promise<boolean> {
@@ -173,7 +231,17 @@ export function IdentityProviderSettings({ slug, initialProvider }: Props): Reac
 
   const menuItems: MenuItemSpec[] = provider
     ? [
-        { id: 'revalidate', label: 'Re-validate', onSelect: () => void run('Re-validated against your provider.', () => revalidateProvider(slug)) },
+        // `disabled` hides the item while a request runs (the Menu lists enabled items only), and the
+        // guard covers a press that lands before the next render.
+        {
+          id: 'revalidate',
+          label: 'Re-validate',
+          disabled: busy,
+          onSelect: () => {
+            if (busy) return;
+            void run('Re-validated against your provider.', () => revalidateProvider(slug));
+          },
+        },
         { id: 'rotate', label: 'Rotate secret', onSelect: () => setRotating(true) },
         ...(provider.status === 'active' ? [{ id: 'disable', label: 'Disable', onSelect: () => setConfirming('disable' as const) }] : []),
         { id: 'remove', label: 'Remove', separatorBefore: true, onSelect: () => setConfirming('remove' as const) },
@@ -184,20 +252,28 @@ export function IdentityProviderSettings({ slug, initialProvider }: Props): Reac
     if (!provider) return null;
     if (id === 'test') {
       return (
-        <Button
-          variant="primary"
-          small
-          busy={busy}
-          onClick={() =>
-            void run('Opening a test sign-in…', async () => {
-              const { redirectUrl } = await startProviderTest(slug);
-              orgHost().openExternal(redirectUrl);
-              return undefined;
-            })
-          }
-        >
-          Run a test sign-in
-        </Button>
+        <>
+          <Button
+            variant="primary"
+            small
+            busy={busy}
+            onClick={() =>
+              void run('Opening a test sign-in…', async () => {
+                const { redirectUrl } = await startProviderTest(slug);
+                orgHost().openExternal(redirectUrl);
+                setTestStarted(true);
+                return undefined;
+              })
+            }
+          >
+            Run a test sign-in
+          </Button>
+          {testStarted && (
+            <Button variant="outline" small busy={busy} onClick={() => void recheck(true)}>
+              Check again
+            </Button>
+          )}
+        </>
       );
     }
     if (id === 'activate') {

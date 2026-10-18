@@ -115,3 +115,41 @@ export function hiddenSourceProviders(
       configured: false,
     }));
 }
+
+/** The provider id of Vendor Status Watch in the catalog. */
+export const VENDOR_STATUS_ID = 'vendor-status';
+
+/**
+ * The cards a member (not an administrator) can see. The provider list is an
+ * admin-only read, so a member's catalog is built from the marketplace
+ * listings, which any member may read: each installed source becomes a
+ * read-only card, "connected" when the organization has a connection of it.
+ * Vendor Status Watch is always there, even when the listing read has not
+ * answered: its inbox and Declare incident are member-level routes and
+ * `?section=vendor-status` must reach them. A source an administrator turned
+ * off is left out here and comes back as a hidden card, the way it does for
+ * an administrator (`hiddenSourceProviders`).
+ */
+export function memberProviders(listings: readonly MarketplaceListing[]): Provider[] {
+  const cards: Provider[] = listings
+    .filter((l) => l.installed)
+    .map((l) => ({
+      id: l.id,
+      name: l.name,
+      capabilities: ['telemetry'],
+      configSchema: { fields: [] },
+      ...(l.docsPath ? { docsPath: l.docsPath } : {}),
+      configured: l.connectionCount > 0,
+    }));
+  if (!listings.some((l) => l.id === VENDOR_STATUS_ID)) {
+    cards.push({
+      id: VENDOR_STATUS_ID,
+      name: 'Vendor Status Watch',
+      capabilities: ['telemetry'],
+      configSchema: { fields: [] },
+      docsPath: 'integrations/vendor-status',
+      configured: false,
+    });
+  }
+  return cards;
+}

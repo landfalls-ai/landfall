@@ -1,6 +1,6 @@
 // ProviderDetailHost: specs/20261018-ui-overhaul (T056, FR-005, research R6).
 // Where a provider's detail lives. Wide enough (the Integrations area at least
-// 1280px, measured on the area itself because the rail and the viewer's window
+// 1100px, measured on the area itself because the rail and the viewer's window
 // both change it) it docks to the right of the catalog at 420px. Narrower it is
 // a Drawer that opens on a card click, closes with Esc or its close button and
 // hands focus back to the card; under 720px the Drawer is a full-screen sheet.
@@ -13,10 +13,15 @@ import React from 'react';
 import { Drawer, IconButton } from '@landfall/warroom-ui';
 import type { Provider } from '../../api';
 
-/** Width of the Integrations area from which the detail docks instead of opening a drawer. */
-export const DOCK_MIN_WIDTH = 1280;
+/**
+ * Width of the Integrations area from which the detail docks instead of opening
+ * a drawer. The area is the window minus the rail and the page padding (about
+ * 244px with the rail expanded), so 1100 is what the dock needs (420px, the gap
+ * and a catalog of three cards a row) and docks a 1366px and a 1440px window.
+ */
+export const DOCK_MIN_WIDTH = 1100;
 
-/** Width assumed before the area has been measured, and in string rendering. */
+/** Width assumed before the area has been measured, and in string rendering (docked). */
 export const DOCK_FALLBACK_WIDTH = 1280;
 
 /** Docked from `DOCK_MIN_WIDTH`. 0 means "not laid out" (a hidden ancestor), which is not narrow. */

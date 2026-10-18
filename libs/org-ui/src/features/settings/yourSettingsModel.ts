@@ -16,8 +16,12 @@ export function relativeAge(iso: string | null | undefined, nowMs: number = Date
   if (h < 24) return `${h}h ago`;
   const d = Math.floor(h / 24);
   if (d < 45) return `${d}d ago`;
-  const months = Math.floor(d / 30);
-  if (months < 12) return months === 1 ? '1 month ago' : `${months} months ago`;
+  // Months until a full year has passed: 360 to 364 days is 12 thirty-day months but not yet a year,
+  // which used to fall through to "0 years ago".
+  if (d < 365) {
+    const months = Math.min(11, Math.floor(d / 30));
+    return months === 1 ? '1 month ago' : `${months} months ago`;
+  }
   const years = Math.floor(d / 365);
   return years === 1 ? '1 year ago' : `${years} years ago`;
 }

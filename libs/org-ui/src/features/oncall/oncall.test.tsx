@@ -15,11 +15,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Choice, DataTable, Drawer, Field, InfoTip, Menu, Modal, Popover, SortableList, Tabs, type MenuItemSpec } from '@landfall/warroom-ui';
 
 import type { AutoPageApprovalView, LayerInput, OnCallSourceView, PolicyInput, PolicyView, ScheduleSummary, ShiftSegment, StandingApprovalView } from '../../api/nativeOnCall';
-import { LAYERS_INTRO, LayersEditor, type LayersEditorProps } from './LayersEditor';
+import { LAYERS_INTRO, LayersDrawerFooter, LayersEditor, LayersForm, layerSummary, type LayersEditorProps, type LayersFormProps } from './LayersEditor';
 import { POLICIES_INFO, PoliciesPanel, PolicyDrawerFooter, PolicyEditor, archivePolicyMessage, repeatSummary, stepSummary } from './PoliciesPanel';
 import { GAP_NOW, NO_SCHEDULES, ScheduleList } from './ScheduleList';
 import { ScheduleDrawerFooter, ScheduleForm, scheduleErrors } from './ScheduleEditor';
-import { NOBODY_ON_CALL, OVERRIDES_INFO, OverridesPanel, ShiftsList, type OverridesPanelProps } from './ShiftsAndOverrides';
+import { NOBODY_ON_CALL, OVERRIDES_INFO, OverrideDrawerFooter, OverrideForm, OverridesPanel, ShiftsList, checkOverride, type OverridesPanelProps } from './ShiftsAndOverrides';
 import { AutoPageApprovalRow, EscalationApprovalRow, INCOMPLETE_WARNING, SourceChip, SourceForm, type SourceFormProps } from './SourcePanel';
 import { AUTOPAGE_COPY } from './routingModel';
 import {
@@ -324,11 +324,16 @@ function overridesProps(over: Partial<OverridesPanelProps> = {}): OverridesPanel
 }
 
 describe('OverridesPanel', () => {
-  it('a member can add for themselves only, and remove only their own', () => {
+  it('lists the overrides and opens the add form from a button, not an always-open row', () => {
     const out = html(<OverridesPanel {...overridesProps()} />);
-    expect(out).toContain('Who covers');
-    expect(out).toContain('You');
-    expect(out).not.toContain('Choose a person');
+    expect(out).toContain('>Add override<');
+    expect(out).toContain('Bo Kim');
+    // The form is in the drawer, which is closed until the button is pressed.
+    expect(out).not.toContain('Who covers');
+    expect(out).not.toContain('datetime-local');
+  });
+
+  it('a member can remove only their own', () => {
     const removes = buttonsLabelled(<OverridesPanel {...overridesProps()} />, 'Remove');
     expect(removes).toHaveLength(1);
     removes[0].props.onClick?.();
@@ -340,24 +345,18 @@ describe('OverridesPanel', () => {
     expect(p.onRemove).toHaveBeenCalledWith('o2');
   });
 
-  it('an admin picks anyone and may remove any override', () => {
-    const p = overridesProps({ isAdmin: true });
-    const out = html(<OverridesPanel {...p} />);
-    expect(out).toContain('Choose a person');
-    expect(out).toContain('Cy Park');
-    expect(buttonsLabelled(<OverridesPanel {...p} />, 'Remove')).toHaveLength(2);
+  it('an admin may remove any override', () => {
+    expect(buttonsLabelled(<OverridesPanel {...overridesProps({ isAdmin: true })} />, 'Remove')).toHaveLength(2);
   });
 
-  it('a member whose identity is unknown is pointed at an admin, not given a picker', () => {
+  it('a member whose identity is unknown is pointed at an admin, not given a button', () => {
     const out = html(<OverridesPanel {...overridesProps({ selfUserId: undefined })} />);
     expect(out).toContain('An admin can add an override for you.');
     expect(out).not.toContain('Add override');
   });
 
-  it('adding with nothing typed shows a message and sends nothing', () => {
-    const p = overridesProps();
-    click(<OverridesPanel {...p} />, 'Add override');
-    expect(p.onAdd).not.toHaveBeenCalled();
+  it('a failure to remove is a Notice on the section', () => {
+    expect(html(<OverridesPanel {...overridesProps({ notice: 'Could not remove the override.' })} />)).toContain('Could not remove the override.');
   });
 
   it('shows the times in the schedule zone and never an id', () => {
@@ -367,14 +366,128 @@ describe('OverridesPanel', () => {
   });
 });
 
+describe('Add override drawer', () => {
+  const form = (over: Partial<React.ComponentProps<typeof OverrideForm>> = {}): React.ReactElement => (
+    <OverrideForm draft={{ who: '', start: '', end: '' }} onChange={jest.fn()} scheduleZone="Europe/London" candidates={MEMBERS} isAdmin={false} {...over} />
+  );
+
+  it('a member covers for themselves only', () => {
+    const out = html(form({ candidates: [MEMBERS[0]] }));
+    expect(out).toContain('Who covers');
+    expect(out).toContain('You');
+    expect(out).not.toContain('Choose a person');
+    expect(out).toContain('From (Europe/London)');
+    expect(out).toContain('Until (Europe/London)');
+  });
+
+  it('an admin picks anyone', () => {
+    const out = html(form({ isAdmin: true }));
+    expect(out).toContain('Choose a person');
+    expect(out).toContain('Cy Park');
+  });
+
+  it('shows what was refused, or the failure of the save, in words', () => {
+    expect(html(form({ error: 'Choose who covers.' }))).toContain('Choose who covers.');
+  });
+
+  it('checks the form before anything is sent', () => {
+    expect(checkOverride('', '', '', 'Europe/London')).toEqual({ ok: false, error: 'Choose who covers.' });
+    expect(checkOverride('u-ann', '', '', 'Europe/London')).toEqual({ ok: false, error: 'Choose a start and an end.' });
+    expect(checkOverride('u-ann', '2026-10-20T17:00', '2026-10-20T09:00', 'Europe/London')).toEqual({ ok: false, error: 'The end must be after the start.' });
+    expect(checkOverride('u-ann', '2026-10-20T09:00', '2026-10-20T17:00', 'Europe/London')).toEqual({
+      ok: true,
+      input: { userId: 'u-ann', startsAt: '2026-10-20T08:00:00.000Z', endsAt: '2026-10-20T16:00:00.000Z' },
+    });
+  });
+
+  it('the footer is Cancel and the one primary, which says it is working while it saves', () => {
+    const onSave = jest.fn();
+    const onCancel = jest.fn();
+    const el = <OverrideDrawerFooter onSave={onSave} onCancel={onCancel} />;
+    click(el, 'Add override');
+    click(el, 'Cancel');
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    const busy = html(<OverrideDrawerFooter saving onSave={onSave} onCancel={onCancel} />);
+    expect(busy).toContain('Adding…');
+    expect(busy).toContain('aria-busy="true"');
+  });
+});
+
 // ---- layers ----------------------------------------------------------------
 function layersProps(over: Partial<LayersEditorProps> = {}): LayersEditorProps {
   return { layers: [LAYER], zone: 'Europe/London', members: MEMBERS, onChange: jest.fn(), onSave: jest.fn(), nowMs: Date.parse('2026-10-20T12:00:00Z'), ...over };
 }
+function layersFormProps(over: Partial<LayersFormProps> = {}): LayersFormProps {
+  return { layers: [LAYER], zone: 'Europe/London', members: MEMBERS, onChange: jest.fn(), nowMs: Date.parse('2026-10-20T12:00:00Z'), ...over };
+}
 
-describe('LayersEditor', () => {
+describe('LayersEditor (the section)', () => {
+  const section = (over: Partial<LayersEditorProps> = {}): React.ReactElement => (
+    <LayersEditor {...layersProps({ onOpenChange: jest.fn(), ...over })} />
+  );
+
+  it('lists the saved layers in short lines and keeps the editor off the page until asked', () => {
+    const out = html(section());
+    expect(out).toContain('>Edit layers<');
+    expect(out).toContain('Highest precedence');
+    expect(out).toContain('Primary');
+    expect(out).toContain('Weekly, handoff 09:00. Ann Lee, Bo Kim.');
+    expect(out).not.toContain('Add a layer');
+    expect(out).not.toContain('Layer name');
+  });
+
+  it('lists the saved layers, not the draft being edited', () => {
+    const out = html(section({ saved: [LAYER], layers: [{ ...LAYER, name: 'Typed but not saved' }] }));
+    expect(out).toContain('Primary');
+    expect(out).not.toContain('Typed but not saved');
+  });
+
+  it('the precedence rule is an info tip beside the heading, not a paragraph', () => {
+    const el = section();
+    expect(tipText(el, 'About layers')).toBe(LAYERS_INTRO);
+    expect(html(el)).not.toContain(LAYERS_INTRO);
+    expect(longestParagraph(html(el))).toBeLessThanOrEqual(20);
+  });
+
+  it('Edit layers asks the page to open the drawer', () => {
+    const onOpenChange = jest.fn();
+    click(section({ onOpenChange }), 'Edit layers');
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+  });
+
+  it('says nobody is on call when there are no layers', () => {
+    const out = html(section({ saved: [], layers: [] }));
+    expect(out).toContain('No layers yet');
+    expect(out).toContain('Without one, nobody is on call.');
+  });
+
+  it('opens with the editor and its footer in a drawer', () => {
+    const out = html(section({ open: true }));
+    expect(out).toContain('Layer name');
+    expect(out).toContain('Add a layer');
+    expect(out).toContain('>Save layers<');
+    expect(out).toContain('>Cancel<');
+  });
+
+  it('warns on the page when someone in the layers left the organization', () => {
+    expect(html(section({ hasMemberIssues: true }))).toContain('no longer in the organization');
+  });
+
+  it('summarises a layer: the rotation, the handoff, who, and whether it only covers some times', () => {
+    expect(layerSummary(LAYER, MEMBERS)).toBe('Weekly, handoff 09:00. Ann Lee, Bo Kim.');
+    expect(layerSummary({ ...LAYER, shift: { kind: 'hours', hours: 12 }, memberUserIds: ['u-gone'] }, MEMBERS)).toBe('Every 12 hours, handoff 09:00. Former member.');
+    expect(layerSummary({ ...LAYER, restrictions: [{ days: ['mon'], from: '09:00', to: '17:00' }] }, MEMBERS)).toContain('Some times only.');
+  });
+
+  it('without a drawer to open it is the form alone', () => {
+    expect(html(<LayersEditor {...layersProps()} />)).toBe(html(<LayersForm {...layersFormProps()} />));
+  });
+});
+
+describe('LayersForm (the drawer body)', () => {
   it('shows names, never ids, the precedence rule and the warning that saving can change who is on call', () => {
-    const out = html(<LayersEditor {...layersProps()} />);
+    const out = html(<LayersForm {...layersFormProps()} />);
     expect(out).toContain('Ann Lee');
     expect(out).toContain('Bo Kim');
     expect(out).not.toContain('u-ann');
@@ -383,43 +496,25 @@ describe('LayersEditor', () => {
     expect(out).toContain('Starts (Europe/London)');
   });
 
-  it('the precedence rule is an info tip beside the heading, not a paragraph', () => {
-    const el = <LayersEditor {...layersProps()} />;
-    expect(tipText(el, 'About layers')).toBe(LAYERS_INTRO);
-    expect(html(el)).not.toContain(LAYERS_INTRO);
-    expect(longestParagraph(html(el))).toBeLessThanOrEqual(20);
-  });
-
-  it('the save consequence is one visible line beside the Save button', () => {
-    const out = html(<LayersEditor {...layersProps()} />);
-    expect(out).toMatch(/oc-save-row[^]*Saving can change who is on call right now\.[^]*Save layers/);
+  it('the save consequence is one visible line at the foot of the form', () => {
+    const out = html(<LayersForm {...layersFormProps()} />);
+    expect(out.indexOf('Add a layer')).toBeLessThan(out.indexOf(SAVE_WARNING));
   });
 
   it('a person who left reads as Former member', () => {
-    const out = html(<LayersEditor {...layersProps({ layers: [{ ...LAYER, memberUserIds: ['u-gone'] }] })} />);
+    const out = html(<LayersForm {...layersFormProps({ layers: [{ ...LAYER, memberUserIds: ['u-gone'] }] })} />);
     expect(out).toContain('Former member');
     expect(out).not.toContain('u-gone');
   });
 
-  it('save is off, with the reasons, until the layers are valid', () => {
-    const bad = html(<LayersEditor {...layersProps({ layers: [{ ...LAYER, memberUserIds: [] }] })} />);
-    expect(bad).toContain('Add at least one person');
-    const saveBad = buttonsLabelled(<LayersEditor {...layersProps({ layers: [{ ...LAYER, memberUserIds: [] }] })} />, 'Save layers')[0];
-    expect(saveBad.props.disabled).toBe(true);
-    const saveGood = buttonsLabelled(<LayersEditor {...layersProps()} />, 'Save layers')[0];
-    expect(saveGood.props.disabled).toBeFalsy();
-  });
-
-  it('save calls back', () => {
-    const p = layersProps();
-    click(<LayersEditor {...p} />, 'Save layers');
-    expect(p.onSave).toHaveBeenCalled();
+  it('gives the reasons the save is off', () => {
+    expect(html(<LayersForm {...layersFormProps({ layers: [{ ...LAYER, memberUserIds: [] }] })} />)).toContain('Add at least one person');
   });
 
   it('up and down change layer order; the ends are disabled', () => {
     const second: LayerInput = { ...LAYER, id: 'layer-2', name: 'Weekdays' };
-    const p = layersProps({ layers: [LAYER, second] });
-    const el = <LayersEditor {...p} />;
+    const p = layersFormProps({ layers: [LAYER, second] });
+    const el = <LayersForm {...p} />;
     expect(buttonsLabelled(el, 'Move up')[0].props.disabled).toBe(true);
     expect(buttonsLabelled(el, 'Move down')[1].props.disabled).toBe(true);
     click(el, 'Move down', 0);
@@ -428,21 +523,21 @@ describe('LayersEditor', () => {
   });
 
   it('adding a layer appends a weekly one starting today in the schedule zone', () => {
-    const p = layersProps();
-    click(<LayersEditor {...p} />, 'Add a layer');
+    const p = layersFormProps();
+    click(<LayersForm {...p} />, 'Add a layer');
     const next = (p.onChange as jest.Mock).mock.calls[0][0] as LayerInput[];
     expect(next).toHaveLength(2);
     expect(next[1]).toMatchObject({ name: 'Layer 2', startsAtLocal: '2026-10-20T00:00', shift: { kind: 'weekly' }, handoffTime: '09:00' });
   });
 
   it('member order is changed with buttons, not drag and drop', () => {
-    const p = layersProps();
-    click(<LayersEditor {...p} />, 'Move Ann Lee later');
+    const p = layersFormProps();
+    click(<LayersForm {...p} />, 'Move Ann Lee later');
     expect(p.onChange).toHaveBeenCalledWith([{ ...LAYER, memberUserIds: ['u-bo', 'u-ann'] }]);
   });
 
   it('a restriction row has day checkboxes and a from and to time', () => {
-    const out = html(<LayersEditor {...layersProps({ layers: [{ ...LAYER, restrictions: [{ days: ['mon', 'tue'], from: '09:00', to: '17:00' }] }] })} />);
+    const out = html(<LayersForm {...layersFormProps({ layers: [{ ...LAYER, restrictions: [{ days: ['mon', 'tue'], from: '09:00', to: '17:00' }] }] })} />);
     expect(out).toContain('Days for restriction 1');
     expect(out).toContain('Only cover these times');
     expect(out).toContain('value="09:00"');
@@ -450,7 +545,35 @@ describe('LayersEditor', () => {
   });
 
   it('warns when someone is no longer in the organization', () => {
-    expect(html(<LayersEditor {...layersProps({ hasMemberIssues: true })} />)).toContain('no longer in the organization');
+    expect(html(<LayersForm {...layersFormProps({ hasMemberIssues: true })} />)).toContain('no longer in the organization');
+  });
+
+  it('shows a failed save in the drawer', () => {
+    expect(html(<LayersForm {...layersFormProps({ notice: 'Could not save the layers.' })} />)).toContain('Could not save the layers.');
+  });
+});
+
+describe('LayersDrawerFooter', () => {
+  it('save is off until the layers are valid', () => {
+    const noOne = [{ ...LAYER, memberUserIds: [] }];
+    expect(buttonsLabelled(<LayersDrawerFooter layers={noOne} onSave={jest.fn()} onCancel={jest.fn()} />, 'Save layers')[0].props.disabled).toBe(true);
+    expect(buttonsLabelled(<LayersDrawerFooter layers={[LAYER]} onSave={jest.fn()} onCancel={jest.fn()} />, 'Save layers')[0].props.disabled).toBeFalsy();
+  });
+
+  it('save and cancel call back', () => {
+    const onSave = jest.fn();
+    const onCancel = jest.fn();
+    const el = <LayersDrawerFooter layers={[LAYER]} onSave={onSave} onCancel={onCancel} />;
+    click(el, 'Save layers');
+    click(el, 'Cancel');
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it is saving and keeps its fill while it does', () => {
+    const out = html(<LayersDrawerFooter layers={[LAYER]} saving onSave={jest.fn()} onCancel={jest.fn()} />);
+    expect(out).toContain('Saving…');
+    expect(out).toContain('aria-busy="true"');
   });
 });
 
@@ -757,7 +880,8 @@ describe('AutoPageApprovalRow', () => {
 describe('copy', () => {
   it('has no em dashes anywhere in what the tab renders', () => {
     const all = [
-      html(<LayersEditor {...layersProps()} />),
+      html(<LayersEditor {...layersProps({ onOpenChange: jest.fn(), open: true })} />),
+      html(<OverrideForm draft={{ who: '', start: '', end: '' }} onChange={jest.fn()} scheduleZone="UTC" candidates={MEMBERS} isAdmin error="Choose who covers." />),
       html(<ShiftsList segments={SEGMENTS} scheduleZone="UTC" viewerZone="Asia/Tokyo" />),
       html(<OverridesPanel {...overridesProps({ isAdmin: true })} />),
       html(<SourceForm {...formProps()} />),
@@ -769,7 +893,7 @@ describe('copy', () => {
 
   it('keeps each panel inside the text budget: no paragraph over 20 words', () => {
     for (const out of [
-      html(<LayersEditor {...layersProps()} />),
+      html(<LayersEditor {...layersProps({ onOpenChange: jest.fn(), open: true })} />),
       html(<OverridesPanel {...overridesProps({ isAdmin: true })} />),
       html(<PoliciesPanel policies={[POLICY]} schedules={SCHEDULES} members={MEMBERS} defaultPolicyId={null} editing={null} editingId={null} onEdit={jest.fn()} onChangeDraft={jest.fn()} onSave={jest.fn()} onCancel={jest.fn()} onArchive={jest.fn()} />),
       html(<ScheduleList schedules={[SCHEDULE]} selectedId={null} onSelect={() => undefined} />),

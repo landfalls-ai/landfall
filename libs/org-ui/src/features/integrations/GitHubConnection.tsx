@@ -221,76 +221,83 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
               <SectionLabel>Service → repository mapping</SectionLabel>
               <InfoTip label="About repository mapping">{GITHUB_MAPPING_TIP}</InfoTip>
             </div>
-            {repoMappings.map((m, i) => {
-              // Feature 20260818-202035 (US5, T037, FR-015/SC-008): an
-              // unconfirmed automatic mapping MUST never look like a
-              // human-confirmed one — a distinct badge + inline Confirm
-              // action, never silently indistinguishable.
-              const pending = m.provenance === 'automatic' && m.status === 'pending-confirmation';
-              const confirmedAuto = m.provenance === 'automatic' && m.status !== 'pending-confirmation';
-              return (
-                <div
-                  key={i}
-                  className="integ-form"
-                  style={{
-                    gridTemplateColumns: pending ? '1fr 1fr 1fr auto auto' : '1fr 1fr 1fr auto',
-                    marginBottom: 6,
-                    alignItems: 'center',
-                  }}
-                >
-                  <input
-                    className="ds-input"
-                    placeholder="service name"
-                    value={m.service}
-                    onChange={(e) =>
-                      setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.target.value } : r)))
-                    }
-                  />
-                  <input
-                    className="ds-input"
-                    placeholder="owner"
-                    value={m.owner}
-                    onChange={(e) =>
-                      setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
-                    }
-                  />
-                  <div>
-                    <input
-                      className="ds-input"
-                      placeholder="repo"
-                      value={m.repo}
-                      onChange={(e) =>
-                        setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
-                      }
-                    />
-                    {confirmedAuto && (
-                      <div style={{ fontSize: 11, color: 'var(--ds-text-secondary, #666)', marginTop: 2 }}>
-                        auto-mapped{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
-                      </div>
-                    )}
-                    {pending && (
-                      <div style={{ fontSize: 11, color: 'var(--ds-warning, #b45309)', marginTop: 2 }}>
-                        ⚑ needs confirmation{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
-                      </div>
-                    )}
+            <div className="integ-rows">
+              {repoMappings.map((m, i) => {
+                // Feature 20260818-202035 (US5, T037, FR-015/SC-008): an
+                // unconfirmed automatic mapping MUST never look like a
+                // human-confirmed one — a distinct badge + inline Confirm
+                // action, never silently indistinguishable.
+                const pending = m.provenance === 'automatic' && m.status === 'pending-confirmation';
+                const confirmedAuto = m.provenance === 'automatic' && m.status !== 'pending-confirmation';
+                return (
+                  <div key={i} className="integ-row">
+                    <label className="integ-cell">
+                      <span className="integ-cell-label">Service name</span>
+                      <input
+                        className="ds-input"
+                        value={m.service}
+                        onChange={(e) =>
+                          setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.target.value } : r)))
+                        }
+                      />
+                    </label>
+                    <label className="integ-cell">
+                      <span className="integ-cell-label">Owner</span>
+                      <input
+                        className="ds-input"
+                        value={m.owner}
+                        onChange={(e) =>
+                          setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
+                        }
+                      />
+                    </label>
+                    <div className="integ-cell">
+                      <label className="integ-cell">
+                        <span className="integ-cell-label">Repository</span>
+                        <input
+                          className="ds-input"
+                          value={m.repo}
+                          onChange={(e) =>
+                            setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
+                          }
+                        />
+                      </label>
+                      {confirmedAuto && (
+                        <div style={{ fontSize: 11, color: 'var(--ds-text-secondary, #666)', marginTop: 2 }}>
+                          auto-mapped{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
+                        </div>
+                      )}
+                      {pending && (
+                        <div style={{ fontSize: 11, color: 'var(--ds-warning, #b45309)', marginTop: 2 }}>
+                          ⚑ needs confirmation{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
+                        </div>
+                      )}
+                    </div>
+                    <div className="integ-row-actions">
+                      {pending && (
+                        <Button
+                          variant="outline"
+                          small
+                          onClick={() =>
+                            setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, status: 'confirmed' } : r)))
+                          }
+                        >
+                          Confirm
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        small
+                        aria-label={`Remove the mapping for ${m.service || 'this service'}`}
+                        onClick={() => setRepoMappings((rows) => rows.filter((_, j) => j !== i))}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   </div>
-                  {pending && (
-                    <Button
-                      variant="outline"
-                      small
-                      onClick={() =>
-                        setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, status: 'confirmed' } : r)))
-                      }
-                    >
-                      Confirm
-                    </Button>
-                  )}
-                  <Button variant="ghost" small onClick={() => setRepoMappings((rows) => rows.filter((_, j) => j !== i))}>
-                    Remove
-                  </Button>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
             <Button
               variant="outline"
               small
@@ -324,39 +331,55 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
               <div style={{ marginTop: 8 }}>
                 <SectionLabel>Deploy-critical workflows</SectionLabel>
                 <p className="integ-hint">Only a failed run of a listed workflow opens an incident.</p>
-                {deployCritical.map((w, i) => (
-                  <div key={i} className="integ-form" style={{ gridTemplateColumns: '1fr 1fr 1fr auto', marginBottom: 6 }}>
-                    <input
-                      className="ds-input"
-                      placeholder="owner"
-                      value={w.owner}
-                      onChange={(e) =>
-                        setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
-                      }
-                    />
-                    <input
-                      className="ds-input"
-                      placeholder="repo"
-                      value={w.repo}
-                      onChange={(e) =>
-                        setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
-                      }
-                    />
-                    <input
-                      className="ds-input"
-                      placeholder=".github/workflows/deploy.yml"
-                      value={w.workflowFile}
-                      onChange={(e) =>
-                        setDeployCritical((rows) =>
-                          rows.map((r, j) => (j === i ? { ...r, workflowFile: e.target.value } : r)),
-                        )
-                      }
-                    />
-                    <Button variant="ghost" small onClick={() => setDeployCritical((rows) => rows.filter((_, j) => j !== i))}>
-                      Remove
-                    </Button>
-                  </div>
-                ))}
+                <div className="integ-rows">
+                  {deployCritical.map((w, i) => (
+                    <div key={i} className="integ-row">
+                      <label className="integ-cell">
+                        <span className="integ-cell-label">Owner</span>
+                        <input
+                          className="ds-input"
+                          value={w.owner}
+                          onChange={(e) =>
+                            setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
+                          }
+                        />
+                      </label>
+                      <label className="integ-cell">
+                        <span className="integ-cell-label">Repository</span>
+                        <input
+                          className="ds-input"
+                          value={w.repo}
+                          onChange={(e) =>
+                            setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
+                          }
+                        />
+                      </label>
+                      <label className="integ-cell">
+                        <span className="integ-cell-label">Workflow file</span>
+                        <input
+                          className="ds-input"
+                          placeholder=".github/workflows/deploy.yml"
+                          value={w.workflowFile}
+                          onChange={(e) =>
+                            setDeployCritical((rows) =>
+                              rows.map((r, j) => (j === i ? { ...r, workflowFile: e.target.value } : r)),
+                            )
+                          }
+                        />
+                      </label>
+                      <div className="integ-row-actions">
+                        <Button
+                          variant="ghost"
+                          small
+                          aria-label={`Remove the workflow ${w.workflowFile || 'row'}`}
+                          onClick={() => setDeployCritical((rows) => rows.filter((_, j) => j !== i))}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 <Button
                   variant="outline"
                   small
@@ -403,7 +426,7 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
             )}
           </div>
 
-          <div className="integ-actions">
+          <div className="integ-actions integ-actions--footer">
             <Button variant="primary" onClick={() => void saveMutation.mutateAsync()} busy={saveMutation.isPending}>
               {saveMutation.isPending ? 'Saving…' : 'Save mapping & triggers'}
             </Button>

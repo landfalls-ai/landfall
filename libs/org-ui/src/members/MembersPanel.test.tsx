@@ -119,6 +119,8 @@ describe('MembersPanel: the invite panel', () => {
 
   it('keeps Send invitation unavailable until there is an email', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Send invitation<\/button>/);
+    // Unavailable is not busy: nothing is being sent yet.
+    expect(html).not.toMatch(/<button[^>]*aria-busy[^>]*>Send invitation<\/button>/);
   });
 });
 
@@ -166,5 +168,18 @@ describe('RevokeInvitationDialog', () => {
     expect(busy).toContain('Could not do it.');
     expect(busy).toContain('Revoking…');
     expect((busy.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('marks the pressed button busy, not just unavailable, so it keeps its fill', () => {
+    const busy = renderToStaticMarkup(
+      <RevokeInvitationDialog email="x@example.com" busy error={null} onConfirm={() => undefined} onCancel={() => undefined} />,
+    );
+    expect(busy).toMatch(/<button[^>]*ds-btn--danger[^>]*aria-busy="true"[^>]*>Revoking…<\/button>/);
+    // Cancel is only unavailable.
+    expect((busy.match(/aria-busy/g) ?? []).length).toBe(1);
+    const idle = renderToStaticMarkup(
+      <RevokeInvitationDialog email="x@example.com" busy={false} error={null} onConfirm={() => undefined} onCancel={() => undefined} />,
+    );
+    expect(idle).not.toContain('aria-busy');
   });
 });

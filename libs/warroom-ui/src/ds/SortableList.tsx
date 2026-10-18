@@ -16,6 +16,11 @@
 // itself is the pure `reorderIds`, tested without a DOM. Rendered in place and
 // without a portal (dnd-kit's drag overlay is not used), so a string render
 // shows the rows and their grips.
+//
+// The keyboard way is said once, in a visible line under a list of two or more rows
+// (`SORTABLE_HINT`): a `title` on the grip is hover-only, and dnd-kit's own
+// instructions are read by a screen reader but never seen. One row has nothing to
+// re-order, so it gets no line.
 import React from 'react';
 import {
   DndContext,
@@ -35,6 +40,9 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+
+/** The visible line under a list of two or more rows. */
+export const SORTABLE_HINT = 'Drag a row, or focus its grip, press Space, then use the arrow keys.';
 
 export interface SortableListItem {
   id: string;
@@ -98,7 +106,6 @@ function Row({ item, index, disabled }: { item: SortableListItem; index: number;
         {...attributes}
         {...listeners}
         aria-label={`Move ${item.label}`}
-        title="Drag, or press Space and use the arrow keys"
         disabled={disabled}
       >
         <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true" focusable="false">
@@ -156,6 +163,7 @@ export function SortableList({ items, onReorder, label, disabled }: SortableList
             <Row key={item.id} item={item} index={i} disabled={disabled} />
           ))}
         </ol>
+        {items.length >= 2 && <p className="ds-sortable-hint">{SORTABLE_HINT}</p>}
       </SortableContext>
     </DndContext>
   );

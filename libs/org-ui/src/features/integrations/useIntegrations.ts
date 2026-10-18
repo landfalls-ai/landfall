@@ -7,7 +7,16 @@ import {
   type Provider,
 } from '../../api';
 
-export function useIntegrations(slug: string): {
+/**
+ * `enabled: false` skips the read. `GET /o/:slug/integrations` is an
+ * administrator route, so the catalog does not ask for it when it already knows
+ * the person is a member (it builds its read-only cards from the marketplace
+ * listings, which members may read).
+ */
+export function useIntegrations(
+  slug: string,
+  options: { enabled?: boolean } = {},
+): {
   providers: Provider[];
   /** Feature 048 (task 8): surfaced so callers can render a humanized
    * message instead of nothing — the catalog load previously had no error
@@ -22,6 +31,7 @@ export function useIntegrations(slug: string): {
   const { data, isLoading, error } = useQuery({
     queryKey: ['integrations', slug],
     queryFn: () => listProviders(slug),
+    enabled: options.enabled ?? true,
   });
 
   const saveMutation = useMutation({

@@ -13,7 +13,7 @@
 // (FR-012), otherwise anyone could enumerate which companies use Landfall by
 // trying to claim their domains.
 import React, { useEffect, useState } from 'react';
-import { Badge, Button, Field, InfoTip, Menu, Notice } from '@landfall/warroom-ui';
+import { Badge, Button, Field, InfoTip, Menu, Notice, type MenuItemSpec } from '@landfall/warroom-ui';
 import { claimDomain, listDomainClaims, revokeDomain, verifyDomain, type DomainClaimView } from '../../api';
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../org/apiErrors';
@@ -45,6 +45,14 @@ export function domainsMeta(claims: readonly DomainClaimView[]): string {
   const verified = claims.filter((c) => c.status === 'verified').length;
   if (verified === claims.length) return `${verified} verified`;
   return `${claims.length} domain${claims.length === 1 ? '' : 's'}`;
+}
+
+/**
+ * A claim's row menu. Remove is `disabled` while any request runs (the Menu lists enabled items
+ * only, as the row's Verify button is disabled the same way), and the handler checks the flag too.
+ */
+export function domainMenuItems(busy: boolean, onRemove: () => void): MenuItemSpec[] {
+  return [{ id: 'remove', label: 'Remove domain', disabled: busy, onSelect: () => (busy ? undefined : onRemove()) }];
 }
 
 export function DomainClaims({ slug, initialClaims }: Props): React.ReactElement {
@@ -131,13 +139,7 @@ export function DomainClaims({ slug, initialClaims }: Props): React.ReactElement
                   </Button>
                   <Menu
                     label={`Actions for ${c.domain}`}
-                    items={[
-                      {
-                        id: 'remove',
-                        label: 'Remove domain',
-                        onSelect: () => void run(`Removed ${c.domain}.`, () => revokeDomain(slug, c.domain)),
-                      },
-                    ]}
+                    items={domainMenuItems(busy, () => void run(`Removed ${c.domain}.`, () => revokeDomain(slug, c.domain)))}
                   />
                 </div>
               </div>

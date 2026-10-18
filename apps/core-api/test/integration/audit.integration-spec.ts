@@ -6,11 +6,13 @@
 //   - owner reads the tenant's entries (incl. `org.created`); a non-admin 403s.
 //   - `verifyAuditChain` is green, then detects a directly-mutated entry.
 //   - filters (actorId, time window) and cross-tenant isolation.
+//   - `routine=hide` (specs/20261018-ui-overhaul, R7) against real rows.
 
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { withTenant } from '@landfall/persistence';
-import { verifyAuditChain } from '@landfall/observability';
+import { AuditService, verifyAuditChain } from '@landfall/observability';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { readTokenFromEmail } from './mailhog';
@@ -160,6 +162,92 @@ describe('audit (US9) tamper-evidence + query integration', () => {
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
     expect(empty.body).toEqual([]);
+  });
+
+  // specs/20261018-ui-overhaul (R7; review phase 4, finding 17): the routine
+  // filter rests on Prisma's `endsWith` over the `targetId` the interceptor
+  // records, and on the controller's 400, neither of which the `where` unit spec
+  // reaches. Rows are tagged by a marker in the path ahead of the suffix, so the
+  // assertions look only at their own rows among whatever else this log holds.
+  describe('routine=hide', () => {
+    const marker = randomUUID();
+    const seededHeartbeat = `/o/${slug}/incidents/${marker}/edge/presence/heartbeat`;
+    const seededPing = `/o/${slug}/heartbeats/${marker}/ping`;
+    const seededResolution = `/o/${slug}/incidents/${marker}/oncall/schedule-resolution`;
+    const seededNormal = `/o/${slug}/incidents/${marker}/events`;
+    // Sent for real, so the interceptor writes this one: its `originalUrl` shape is what the suffixes match.
+    const realHeartbeat = `/o/${slug}/incidents/${randomUUID()}/edge/presence/heartbeat`;
+    const routinePaths = [seededHeartbeat, seededPing, seededResolution, realHeartbeat];
+    const untargetedAction = `routine-check.untargeted.${marker.slice(0, 8)}`;
+
+    const auth = (): { Authorization: string } => ({ Authorization: `Bearer ${ownerToken}` });
+    const targets = (rows: AuditEntry[]): string[] => rows.map((r) => r.targetId).filter((t): t is string => Boolean(t));
+    const list = async (query: Record<string, string> = {}): Promise<AuditEntry[]> =>
+      (await request(server).get(`/o/${slug}/audit`).query(query).set(auth()).expect(200)).body as AuditEntry[];
+
+    beforeAll(async () => {
+      const audit = stack.app.get(AuditService);
+      for (const targetId of [seededHeartbeat, seededPing, seededResolution, seededNormal]) {
+        await audit.record({ tenantId, actorType: 'human', actorId: ownerSub, action: 'POST', targetId, outcome: 'allowed' });
+      }
+      // A row with no target at all (signal reads and mapping passes look like this) must survive the filter.
+      await audit.record({ tenantId, actorType: 'system', actorId: 'routine-check', action: untargetedAction, outcome: 'allowed' });
+
+      // The status does not matter (the incident does not exist); the interceptor records the request either way.
+      await request(server).post(realHeartbeat).set(auth()).send({ tabId: 'routine-check' });
+      // The interceptor persists off the response path, so wait for its row.
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline && !targets(await list()).includes(realHeartbeat)) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }, 30_000);
+
+    it('keeps every row when the parameter is absent', async () => {
+      const seen = targets(await list());
+      for (const path of [...routinePaths, seededNormal]) expect(seen).toContain(path);
+      expect((await list()).map((r) => r.action)).toContain(untargetedAction);
+    });
+
+    it('drops the routine rows and keeps an ordinary row and a row with no target', async () => {
+      const rows = await list({ routine: 'hide' });
+      const seen = targets(rows);
+      for (const path of routinePaths) expect(seen).not.toContain(path);
+      expect(seen).toContain(seededNormal);
+      expect(rows.map((r) => r.action)).toContain(untargetedAction);
+      // Not a blanket drop: the org's own history is still there.
+      expect(rows.map((r) => r.action)).toContain('org.created');
+    });
+
+    it('applies the same filter across the pages of the paged log', async () => {
+      const collected: AuditEntry[] = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 100; page += 1) {
+        const query: Record<string, string> = { limit: '2', routine: 'hide' };
+        if (cursor) query.cursor = cursor;
+        const body = (await request(server).get(`/o/${slug}/audit`).query(query).set(auth()).expect(200)).body as {
+          items: AuditEntry[];
+          nextCursor: string | null;
+        };
+        collected.push(...body.items);
+        cursor = body.nextCursor;
+        if (!cursor) break;
+      }
+      const seen = targets(collected);
+      expect(cursor).toBeNull();
+      for (const path of routinePaths) expect(seen).not.toContain(path);
+      expect(seen).toContain(seededNormal);
+    });
+
+    it('applies to the export, and a value other than hide is a 400 on both routes', async () => {
+      const exported = await request(server).get(`/o/${slug}/audit/export`).query({ format: 'json', routine: 'hide' }).set(auth()).expect(200);
+      const seen = targets(exported.body as AuditEntry[]);
+      for (const path of routinePaths) expect(seen).not.toContain(path);
+      expect(seen).toContain(seededNormal);
+
+      await request(server).get(`/o/${slug}/audit`).query({ routine: 'show' }).set(auth()).expect(400);
+      await request(server).get(`/o/${slug}/audit`).query({ routine: 'x', limit: '5' }).set(auth()).expect(400);
+      await request(server).get(`/o/${slug}/audit/export`).query({ routine: 'x' }).set(auth()).expect(400);
+    });
   });
 
   it('isolates tenants: neither owner sees the other tenant, and cross reads 403', async () => {
