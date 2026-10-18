@@ -1,0 +1,208 @@
+/* Your settings (specs/20261018-ui-overhaul, T069 and T070). Tokens only.
+ * Its own file so the organization settings stylesheet is not touched. */
+
+/* A card's heading row: the card is the tab's whole content, so its title sits
+ * flush under the tab strip. */
+.ys-card > .sh-root:first-child {
+  margin-bottom: var(--sp-4);
+}
+
+/* The save row: status on the left, the one primary on the right. */
+.ys-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+}
+.ys-saved {
+  font-size: var(--fs-13);
+  color: var(--t2);
+}
+.ys-error {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--rd);
+}
+
+/* A read-only value: plain text in a labelled row, never a greyed input. */
+.ys-locked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.ys-locked-label {
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--t1);
+}
+.ys-locked-value {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 36px;
+  font-size: var(--fs-13);
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+.ys-locked-icon {
+  flex: none;
+  color: var(--t3);
+}
+
+/* Appearance: a label and a segmented control on one row. */
+.ys-appearance {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--hair);
+}
+
+/* The form is a stack of fields 16px apart. */
+.ys-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.ys-form > .ds-field + .ds-field {
+  margin-top: 0;
+}
+
+/* The connector URL: the value in a well with an outlined Copy beside it. */
+.ys-url {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+.ys-url > code {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--mono);
+  font-size: var(--fs-13);
+  color: var(--t1);
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+/* Table cells: the app name with its count, a quiet second line. */
+.ys-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ys-name-sub {
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+/* A key's name with its Revoked badge beside it, not stretched under it. */
+.ys-keyname {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.ys-last4 {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  color: var(--t2);
+}
+.ys-confirm {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ys-confirm-text {
+  font-size: var(--fs-12);
+  color: var(--t2);
+}
+
+/* A new key: the label, the input and the primary on one row. */
+.ys-newkey {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+.ys-newkey > .ds-field {
+  flex: 1 1 240px;
+}
+.ys-toggle-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+  font-size: var(--fs-13);
+  color: var(--t2);
+}
+.ys-group-row th {
+  font-family: var(--font-display);
+}
+
+/* A label with its InfoTip beside it, above a value that has no Field around it. */
+.ys-field-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-1);
+}
+.ys-loading {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--t2);
+}
+.ys-group-name {
+  font-weight: 600;
+  color: var(--t1);
+}
+.ys-reveal-text {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  color: var(--t1);
+}
+/* A connection under its app's heading row is indented one step and set in body weight. */
+.ys-name--child {
+  padding-inline-start: var(--sp-4);
+  font-weight: 400;
+}
+.ys-name-sub {
+  overflow-wrap: anywhere;
+}
+
+/* An editable field looks editable: a white well with a solid border (the system's
+ * default well is a faint grey that read as disabled next to a locked row). */
+.ys-card .ds-input,
+.ys-card .ds-select {
+  background: var(--sf);
+  border-color: var(--bd);
+}
+.ys-card .ds-input:focus,
+.ys-card .ds-select:focus {
+  border-color: var(--ac);
+}

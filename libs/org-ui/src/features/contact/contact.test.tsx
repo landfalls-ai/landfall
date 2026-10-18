@@ -11,6 +11,7 @@ jest.mock('../../host', () => ({
 import type { ContactStatusItem, MyContact } from '../../api/contact';
 import { fieldErrorsFromIssues } from '../../api/contact';
 import { ContactForm } from './ContactForm';
+import { ContactStep } from './ContactStep';
 import { ContactBanner, REMINDER_TEXT } from './ContactPrompt';
 import { ContactBadge } from './ContactBadge';
 import { LayersEditor } from '../oncall/LayersEditor';
@@ -21,16 +22,21 @@ import {
   METHOD_LABEL,
   NO_CONTACT_BADGE,
   PHONE_FIRST_BADGE,
+  PHONE_FORMAT_HINT,
+  PHONE_NOT_YET_NOTE,
   PRIVACY_LINE,
   SECOND_EMAIL_NOTE,
   badgeFor,
   contactChoiceNote,
   draftErrors,
   draftFieldErrors,
+  draftsEqual,
   PHONE_FIELD_MESSAGE,
   draftFrom,
+  methodItems,
   orderSentence,
   phoneFirstWithoutNumber,
+  reorderMethods,
   statusByUser,
   toInput,
 } from './model';
@@ -103,26 +109,85 @@ describe('contact model', () => {
   });
 });
 
+describe('contact order (specs/20261018-ui-overhaul, T070)', () => {
+  it('lists the methods with their labels, in the draft order', () => {
+    expect(methodItems(['email', 'phone', 'slack'])).toEqual([
+      { id: 'email', label: 'Email' },
+      { id: 'phone', label: 'Phone' },
+      { id: 'slack', label: 'Slack message' },
+    ]);
+  });
+
+  it('takes the order a drop reports, and nothing else', () => {
+    expect(reorderMethods(['slack', 'email', 'phone'], ['phone', 'slack', 'email'])).toEqual(['phone', 'slack', 'email']);
+    // A list of a different size, an unknown id or a repeat never adds or drops a method.
+    expect(reorderMethods(['slack', 'email', 'phone'], ['phone', 'slack'])).toEqual(['slack', 'email', 'phone']);
+    expect(reorderMethods(['slack', 'email', 'phone'], ['phone', 'slack', 'sms'])).toEqual(['slack', 'email', 'phone']);
+    expect(reorderMethods(['slack', 'email', 'phone'], ['phone', 'phone', 'slack'])).toEqual(['slack', 'email', 'phone']);
+    expect(reorderMethods(['email'], ['email'])).toEqual(['email']);
+  });
+
+  it('compares drafts by what they say, not by surrounding spaces', () => {
+    const a = draftFrom({ phone: '+14155550100', timeZone: 'UTC', order: ['email', 'slack'], secondEmail: '' }, 'UTC');
+    expect(draftsEqual(a, { ...a, phone: ' +14155550100 ' })).toBe(true);
+    expect(draftsEqual(a, { ...a, order: ['slack', 'email'] })).toBe(false);
+    expect(draftsEqual(a, { ...a, secondEmail: 'a@b.co' })).toBe(false);
+    expect(draftsEqual(a, { ...a, timeZone: 'Europe/Paris' })).toBe(false);
+  });
+});
+
 describe('<ContactForm>', () => {
   const draft = draftFrom(null, 'UTC');
   const html = renderToStaticMarkup(<ContactForm draft={draft} zones={ZONES} onChange={noop} />);
+  const visibleText = (out: string): string => out.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
-  it('says what it is for and who can see the number', () => {
-    expect(html).toContain(esc(CONTACT_QUESTION));
-    expect(html).toContain(esc(PRIVACY_LINE));
-    expect(html).toContain(SECOND_EMAIL_NOTE);
-    expect(html).toContain('recorded as the destination');
+  it('does not state the purpose: the page or the step does, once', () => {
+    expect(html).not.toContain(esc(CONTACT_QUESTION));
+    expect(html).not.toContain('Used when you are on call');
     expect(html).not.toContain('—');
   });
 
-  it('has a phone hint, a zone select and an ordered list with up and down controls', () => {
+  it('keeps the phone format visible and moves the explanations into info tips', () => {
+    expect(html).toContain(PHONE_FORMAT_HINT);
+    expect(html).toContain('aria-label="Who can see your number"');
+    expect(html).toContain('aria-label="About the second email"');
+    // An info tip's body is not in the markup until it is opened.
+    expect(html).not.toContain(PRIVACY_LINE);
+    expect(html).not.toContain(esc(SECOND_EMAIL_NOTE));
+    // The tips themselves stay short and carry the wording the page used to show.
+    expect(PRIVACY_LINE).toBe('Only you and admins see your number.');
+    expect(SECOND_EMAIL_NOTE).toContain('recorded as the destination');
+    expect(SECOND_EMAIL_NOTE.split(/\s+/).length).toBeLessThanOrEqual(40);
+  });
+
+  it('says once, as one notice line, that phone is not used yet', () => {
+    expect(html).toContain(PHONE_NOT_YET_NOTE);
+    expect(html.split(PHONE_NOT_YET_NOTE)).toHaveLength(2);
+    expect(html).toMatch(/class="ds-notice ds-notice--info"[^>]*>[^]*Phone is saved but not used yet\. Pages go to the next method\./);
+    expect(html).not.toContain('Calls and texts are not sent yet');
+  });
+
+  it('has no paragraph over 20 words and under 120 words of help in all', () => {
+    const paragraphs = [...html.matchAll(/<p[^>]*>([^<]*)<\/p>/g)].map((m) => m[1]);
+    for (const p of paragraphs) expect(p.trim().split(/\s+/).length).toBeLessThanOrEqual(20);
+    expect(visibleText(html).split(' ').filter(Boolean).length).toBeLessThanOrEqual(120);
+  });
+
+  it('has a zone select and a sortable method list with a named grip per row and no Up or Down', () => {
     expect(html).toContain('placeholder="+1 415 555 0100"');
     expect(html).toContain('<select');
-    expect(html).toContain('aria-label="Contact order"');
-    expect(html).toContain('Move Slack message later');
-    // The first item cannot move up and the last cannot move down.
-    expect(html).toMatch(/aria-label="Move Slack message earlier"[^>]*disabled/);
-    expect(html).toMatch(/aria-label="Move Phone later"[^>]*disabled/);
+    expect(html).toContain('aria-label="Reach me by, in this order"');
+    for (const m of ['Slack message', 'Email', 'Phone']) expect(html).toContain(`aria-label="Move ${m}"`);
+    expect(html.match(/class="ds-sortable-grip"/g)).toHaveLength(3);
+    expect(html).not.toContain('Move Slack message earlier');
+    expect(html).not.toContain('Move Slack message later');
+    expect(html).not.toContain('>Up<');
+    expect(html).not.toContain('>Down<');
+  });
+
+  it('disables the grips while a save is in flight', () => {
+    const out = renderToStaticMarkup(<ContactForm draft={draft} zones={ZONES} onChange={noop} disabled />);
+    expect(out.match(/<button[^>]*class="ds-sortable-grip"[^>]*disabled/g)).toHaveLength(3);
   });
 
   it('warns when phone is first with no number, and keeps a saved zone that is not in the list', () => {
@@ -133,9 +198,25 @@ describe('<ContactForm>', () => {
 
   it('shows validation and save problems as alerts', () => {
     const out = renderToStaticMarkup(<ContactForm draft={{ ...draft, phone: '12345' }} zones={ZONES} onChange={noop} notice="Could not save your contact details." />);
-    expect(out).toContain('data-testid="contact-error-phone"');
-    expect(out).toContain('Enter a mobile number with its country code');
+    expect(out).toMatch(/role="alert"[^>]*>Enter a mobile number with its country code/);
+    expect(out).toContain('aria-invalid="true"');
+    expect(out).toMatch(/ds-notice--danger"[^>]*role="alert"|role="alert"[^>]*class="ds-notice ds-notice--danger"/);
     expect(out).toContain('Could not save your contact details.');
+  });
+});
+
+describe('<ContactStep>', () => {
+  const html = renderToStaticMarkup(<ContactStep slug="acme" onDone={noop} />);
+
+  it('states the purpose once, above the form, because the step has no page title', () => {
+    expect(html.split(esc(CONTACT_QUESTION))).toHaveLength(2);
+    expect(html.indexOf(esc(CONTACT_QUESTION))).toBeLessThan(html.indexOf('data-testid="contact-form"'));
+  });
+
+  it('still saves or skips, and shows the same sortable order', () => {
+    expect(html).toContain('>Save<');
+    expect(html).toContain('>Not now<');
+    expect(html).toContain('aria-label="Move Slack message"');
   });
 });
 
@@ -213,8 +294,6 @@ describe('on-call warnings (admin)', () => {
         schedules={[{ id: 's1', name: 'Platform', timeZone: 'UTC', now: null, next: null, gapNow: false }]}
         members={members}
         onChange={noop}
-        onSave={noop}
-        onCancel={noop}
         contactStatus={status}
       />,
     );
@@ -249,7 +328,7 @@ describe('phone validation parity with the server', () => {
   it('rejects a UK number the server rejects, with the field message', () => {
     expect(draftFieldErrors(d('+44 7700 900123')).phone).toBe(PHONE_FIELD_MESSAGE);
     const html = renderToStaticMarkup(<ContactForm draft={draftFrom({ phone: '+44 7700 900123', timeZone: 'UTC', order: ['email'], secondEmail: null }, 'UTC')} zones={ZONES} onChange={noop} />);
-    expect(html).toContain('data-testid="contact-error-phone"');
+    expect(html).toContain(PHONE_FIELD_MESSAGE);
     expect(html).not.toContain('Validation failed');
   });
 
@@ -282,8 +361,7 @@ describe('server issues next to their fields', () => {
     const html = renderToStaticMarkup(
       <ContactForm draft={draftFrom({ phone: '+14155550100', timeZone: 'UTC', order: ['email'], secondEmail: null }, 'UTC')} zones={ZONES} onChange={noop} serverErrors={{ timeZone: 'unknown time zone' }} />,
     );
-    expect(html).toContain('data-testid="contact-error-timeZone"');
-    expect(html).toContain('unknown time zone');
+    expect(html).toMatch(/role="alert"[^>]*>unknown time zone/);
     expect(html).not.toContain('Validation failed');
   });
 });
@@ -315,10 +393,15 @@ describe('<ContactForm collapseOrder>', () => {
 });
 
 describe('layout hooks', () => {
-  it('lays the layer people out on one grid and the order buttons as buttons', () => {
+  it('lays the layer people out on one grid', () => {
+    const editor = renderToStaticMarkup(<LayersEditor layers={[{ id: 'l', name: 'P', startsAtLocal: '2026-10-01T09:00', endsAtLocal: null, shift: { kind: 'daily' }, handoffTime: '09:00', memberUserIds: ['u1'], restrictions: [] }]} zone="UTC" members={[{ userId: 'u1', displayName: 'Ada' }] as never} onChange={noop} onSave={noop} />);
+    expect(editor).toContain('oc-people oc-people--grid');
+  });
+
+  it('draws the method order with the design system list, not with outline buttons', () => {
     const form = renderToStaticMarkup(<ContactForm draft={draftFrom(null, 'UTC')} zones={ZONES} onChange={noop} />);
-    expect(form).toContain('ds-btn--outline');
-    expect(form).not.toMatch(/ct-order-item[^]*ds-btn--ghost/);
+    expect(form).toContain('class="ds-sortable"');
+    expect(form).not.toContain('ds-btn--outline');
   });
 });
 

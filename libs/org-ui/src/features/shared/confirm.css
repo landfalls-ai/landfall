@@ -1,0 +1,13 @@
+/* ConfirmDialog (specs/20261018-ui-overhaul, FR-024). Tokens only. */
+.cd-message {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  color: var(--t1);
+}
+.cd-actions {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}

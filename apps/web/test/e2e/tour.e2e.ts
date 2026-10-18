@@ -248,7 +248,7 @@ test.describe('feature 048 — visual tour', () => {
     // no assertion here at all and passed green while the page was a WHITE
     // SCREEN — a crash in `AdmissionPolicyConfig` had unmounted the tree.
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-    await expect(page.getByText('Security & SSO')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByText('Sign-in and SSO')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/05-dashboard-settings.png`, fullPage: true });
   });
 

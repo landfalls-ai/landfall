@@ -3,7 +3,7 @@
 // text, reflecting the STORED value, while every other field stays an input.
 // Rendered with react-dom/server (no jsdom here).
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ProviderDetail } from './ProviderDetail';
+import { ProviderDetail, SAVE_TIP, SECRET_FIELD_HINT, TEST_TIP } from './ProviderDetail';
 import type { Provider } from '../../api';
 
 const prometheus: Provider = {
@@ -43,5 +43,64 @@ describe('ProviderDetail — boolean fields', () => {
   it('shows the stored value when the connection already has it on', () => {
     const html = render({ ...prometheus, configured: true, nonSecrets: { baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: 'true' } });
     expect(html).toContain('checked=""');
+  });
+});
+
+// specs/20261018-ui-overhaul (T056, FR-004): help leaves the placeholder.
+const slack: Provider = {
+  id: 'slack',
+  name: 'Slack',
+  capabilities: ['chat'],
+  docsPath: 'integrations/slack',
+  configSchema: {
+    fields: [
+      { key: 'botToken', label: 'Bot token', type: 'secret', required: true, help: 'Slack app bot token with chat:write and users:read' },
+      { key: 'defaultChannel', label: 'Default channel', type: 'text', required: false, help: 'e.g. #incidents' },
+      { key: 'workspace', label: 'Workspace', type: 'text', required: false, help: 'The Slack workspace name' },
+      { key: 'region', label: 'Region', type: 'select', required: false, options: ['us', 'eu'], help: 'EU accounts use the EU host' },
+    ],
+  },
+};
+
+describe('ProviderDetail: field help', () => {
+  const html = render(slack);
+
+  it('puts each field help behind an InfoTip beside its label, not in the placeholder', () => {
+    for (const label of ['Bot token', 'Default channel', 'Workspace', 'Region']) {
+      expect(html).toContain(`aria-label="About ${label}"`);
+    }
+    expect(html).not.toContain('placeholder="Slack app bot token');
+    expect(html).not.toContain('placeholder="The Slack workspace name"');
+  });
+
+  it('keeps only an example value as a placeholder, and none on a secret', () => {
+    expect(html).toContain('placeholder="#incidents"');
+    expect(html).not.toMatch(/type="password"[^>]*placeholder=/);
+    expect(html).not.toMatch(/placeholder=[^>]*type="password"/);
+  });
+
+  it('marks required fields and keeps the vault line visible under the secret only', () => {
+    expect(html).toContain('ds-field-required');
+    expect(SECRET_FIELD_HINT).toBe('Stored in the vault. Never shown again.');
+    expect(html.match(/Stored in the vault\. Never shown again\./g)).toHaveLength(1);
+  });
+
+  it('drops the scope chips and the footer paragraph, and keeps one-line tips', () => {
+    expect(html).not.toContain('Scopes / capabilities');
+    expect(html).not.toContain('integ-scope');
+    expect(html).not.toContain('Test validates live');
+    expect(html).not.toContain('credential wall');
+    expect(TEST_TIP).toBe('Checks the credentials live. Saves nothing.');
+    expect(SAVE_TIP).toContain('Secrets go to the vault.');
+    expect(html).toContain('aria-label="About saving"');
+    expect(html).toContain('>Test connection<');
+    expect(html).toContain('>Save integration<');
+  });
+
+  it('says Connected or Not connected in the head, with a Setup docs link', () => {
+    expect(html).toContain('Not connected');
+    expect(html).not.toContain('Not configured');
+    expect(html).toContain('Setup docs');
+    expect(render({ ...slack, configured: true })).toContain('>Connected<');
   });
 });

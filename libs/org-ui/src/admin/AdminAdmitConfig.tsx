@@ -8,10 +8,16 @@
 // writes. Optimistic update with revert on failure, the `GuestJoinConfig`
 // pattern; the read/write is the same governance-settings route
 // `RetractionDeliveryConfig` uses.
+//
+// specs/20261018-ui-overhaul (T064, FR-019): one compact row. The title, an InfoTip that
+// carries the explanation, and the switch with a short state beside it; the paragraph that
+// restated the title is gone.
 import React, { useCallback, useEffect, useState } from 'react';
 import { getGovernanceSettings, setGovernanceSettings } from '../api';
-import { Toggle } from '@landfall/warroom-ui';
+import { InfoTip, Notice, Toggle } from '@landfall/warroom-ui';
 import { humanizeApiError } from '../features/org/apiErrors';
+import { SectionHeader } from '../features/shared/SectionHeader';
+import '../features/shared/settings-sections.css';
 
 interface AdminAdmitConfigProps {
   slug: string;
@@ -59,28 +65,29 @@ export function AdminAdmitConfig({ slug }: AdminAdmitConfigProps): React.ReactEl
   }
 
   return (
-    <div className="card" data-testid="admin-admit-config">
-      <h1>Direct admission by admins</h1>
-      <p className="muted">
-        When on, an organization admin can admit a waiting item into the shared context from the
-        Context tab, with a reason that is recorded as &ldquo;admitted by&rdquo; in the item&rsquo;s
-        history and in the postmortem. When off, the control is hidden and a direct admission is
-        refused. Members never see it either way. Each change is audited.
-      </p>
-      {loading ? (
-        <p className="muted small">Loading…</p>
-      ) : (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Toggle checked={enabled === true} onChange={(next) => void onToggle(next)} disabled={saving} label={ADMIN_ADMIT_LABEL} />
-          <span className="muted small">
-            {enabled ? 'On — admins can admit a waiting item with a reason' : 'Off — items enter only by the room’s vote'}
-          </span>
-        </div>
-      )}
+    <div className="card ss-card ss-card--row" data-testid="admin-admit-config">
+      <SectionHeader
+        title={ADMIN_ADMIT_LABEL}
+        info={
+          <InfoTip label="About direct admission">
+            When on, an admin can admit a waiting item from the Context tab, with a reason recorded in its history and the postmortem. Members never see it. Each change is audited.
+          </InfoTip>
+        }
+        action={
+          loading ? (
+            <span className="ss-state">Loading…</span>
+          ) : (
+            <>
+              <span className="ss-state">{enabled ? 'On: admins can admit a waiting item with a reason' : 'Off: items enter only by the room’s vote'}</span>
+              <Toggle checked={enabled === true} onChange={(next) => void onToggle(next)} disabled={saving} label={ADMIN_ADMIT_LABEL} />
+            </>
+          )
+        }
+      />
       {error && (
-        <p className="error small" role="alert">
-          {error}
-        </p>
+        <div className="ss-notices">
+          <Notice tone="danger">{error}</Notice>
+        </div>
       )}
     </div>
   );

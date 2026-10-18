@@ -1,11 +1,19 @@
-// The right detail aside: schema-driven config form, scope chips, test/save
-// actions, and the agent-note callout. Secrets are password inputs and are
-// never echoed back.
+// The provider's detail pane: schema-driven config form, test/save actions.
+// Secrets are password inputs and are never echoed back.
+//
+// specs/20261018-ui-overhaul (T056, FR-004): field help moved out of
+// `placeholder` (it vanished on the first keystroke and truncated in a narrow
+// box) into an InfoTip beside each label; the placeholder keeps only an example
+// value when the help names one. The footer paragraph is gone: "Checks the
+// credentials live. Saves nothing." is a tooltip on Test connection, the vault
+// line sits under every secret field, and the "Scopes / capabilities" chips
+// (which repeated the header) are removed.
 import { warRoomHost } from '@landfall/warroom-ui';
 import React, { useState } from 'react';
-import { AgentMark, Button, LinkButton, SectionLabel, StatusDot } from '@landfall/warroom-ui';
+import { Button, Field, InfoTip, LinkButton, SectionLabel, StatusDot, Tooltip } from '@landfall/warroom-ui';
 import type { ConfigField, Health, Provider } from '../../api';
 import { ProviderLogo } from './ProviderLogo';
+import { exampleOf, tipText } from './fieldHelp';
 
 const CAP_LABEL: Record<string, string> = {
   paging: 'Paging',
@@ -21,6 +29,11 @@ const CAP_LABEL: Record<string, string> = {
 export function capabilityLabel(c: string): string {
   return CAP_LABEL[c] ?? c;
 }
+
+/** The line kept visible under every secret field. */
+export const SECRET_FIELD_HINT = 'Stored in the vault. Never shown again.';
+export const TEST_TIP = 'Checks the credentials live. Saves nothing.';
+export const SAVE_TIP = 'Secrets go to the vault. Agents read through the credential wall.';
 
 interface ProviderDetailProps {
   provider: Provider;
@@ -60,7 +73,7 @@ export function ProviderDetail({
     }
   };
 
-  const field = (f: ConfigField): React.ReactElement => {
+  const control = (f: ConfigField): React.ReactElement => {
     const val = values[f.key] ?? '';
     if (f.type === 'select') {
       return (
@@ -78,10 +91,23 @@ export function ProviderDetail({
       <input
         className="ds-input"
         type={f.type === 'secret' ? 'password' : 'text'}
-        placeholder={f.help}
+        // Help lives in the label's InfoTip; the placeholder is only ever an example value.
+        placeholder={f.type === 'secret' ? undefined : exampleOf(f.help)}
+        autoComplete={f.type === 'secret' ? 'off' : undefined}
         value={val}
         onChange={(e) => setField(f.key, e.target.value)}
       />
+    );
+  };
+
+  const info = (f: ConfigField): React.ReactNode => {
+    if (!f.help) return undefined;
+    const tip = tipText(f.help);
+    const learnMore = tip.trimmed && provider.docsPath ? `${docsBase()}/${provider.docsPath}` : undefined;
+    return (
+      <InfoTip label={`About ${f.label}`} learnMore={learnMore}>
+        {tip.text}
+      </InfoTip>
     );
   };
 
@@ -91,18 +117,15 @@ export function ProviderDetail({
     <aside className="integ-detail" key={provider.id}>
       <div className="integ-detail-head">
         <ProviderLogo id={provider.id} name={provider.name} large />
-        <div>
+        <div className="integ-detail-titles">
           <div className="integ-detail-name">{provider.name}</div>
           <div className="integ-detail-sub">
             {provider.capabilities.map(capabilityLabel).join(' · ')}
           </div>
         </div>
-        <span
-          className={`integ-status${connected ? ' integ-status--on' : ''}`}
-          style={{ marginLeft: 'auto', fontSize: 11.5 }}
-        >
+        <span className={`integ-status integ-status--head${connected ? ' integ-status--on' : ''}`}>
           <StatusDot tone={connected ? 'success' : 'neutral'} />
-          {connected ? 'Configured' : 'Not configured'}
+          {connected ? 'Connected' : 'Not connected'}
         </span>
       </div>
 
@@ -121,7 +144,7 @@ export function ProviderDetail({
             </LinkButton>
           )}
         </div>
-        <div className="integ-form">
+        <div className="integ-form integ-form--fields">
           {provider.configSchema.fields.map((f) =>
             f.type === 'boolean' ? (
               // A checkbox setting, e.g. the self-hosted providers' "allow plain http
@@ -141,38 +164,32 @@ export function ProviderDetail({
                 </span>
               </label>
             ) : (
-              <label key={f.key}>
-                <span className="ds-field-label">
-                  {f.label}
-                  {f.required ? ' *' : ''}
-                </span>
-                {field(f)}
-              </label>
+              <Field
+                key={f.key}
+                label={f.label}
+                required={f.required}
+                info={info(f)}
+                hint={f.type === 'secret' ? SECRET_FIELD_HINT : undefined}
+              >
+                {control(f)}
+              </Field>
             ),
           )}
         </div>
       </div>
 
-      {provider.capabilities.length > 0 && (
-        <div className="integ-section">
-          <SectionLabel>Scopes / capabilities</SectionLabel>
-          <div className="integ-scopes">
-            {provider.capabilities.map((c) => (
-              <span key={c} className="integ-scope">
-                {c}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
       <div className="integ-actions">
-        <Button variant="outline" onClick={() => void test()} busy={health?.testing}>
-          {health?.testing ? 'Testing…' : 'Test connection'}
-        </Button>
+        <Tooltip content={TEST_TIP}>
+          <Button variant="outline" onClick={() => void test()} busy={health?.testing}>
+            {health?.testing ? 'Testing…' : 'Test connection'}
+          </Button>
+        </Tooltip>
         <Button variant="primary" onClick={() => void save()} busy={saving}>
           {saving ? 'Saving…' : 'Save integration'}
         </Button>
+        <InfoTip label="About saving" side="bottom">
+          {SAVE_TIP}
+        </InfoTip>
         {health && !health.testing && (
           <span className={`integ-health ${health.status === 'connected' ? 'integ-health--ok' : 'integ-health--bad'}`}>
             {health.status === 'connected' ? '✓ connected' : '✗ failed'}
@@ -182,18 +199,11 @@ export function ProviderDetail({
       </div>
       {health?.detail && !health.testing && (
         <div
-          className={`integ-health ${health.status === 'connected' ? 'integ-health--ok' : 'integ-health--bad'}`}
-          style={{ marginTop: 8, fontWeight: 400 }}
+          className={`integ-health integ-health--detail ${health.status === 'connected' ? 'integ-health--ok' : 'integ-health--bad'}`}
         >
           {health.detail}
         </div>
       )}
-
-      <div className="integ-note">
-        <AgentMark /> Test validates live against the provider (approve on ✓); Save persists the
-        config (secrets to the vault). Secret values are never displayed back. Agents reach this
-        connector read-gated through the credential wall.
-      </div>
     </aside>
   );
 }

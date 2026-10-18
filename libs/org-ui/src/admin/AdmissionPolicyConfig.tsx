@@ -12,10 +12,19 @@
 // The server still validates (422 + an audited rejection), because a UI is not a
 // security boundary — and `clampToFloor` runs a third time inside the decision
 // itself. Three layers, deliberately.
+//
+// specs/20261018-ui-overhaul (T064, FR-026, FR-027, FR-032): the page leads with ONE sentence
+// and the three gate modes as plain radios, each with an InfoTip. The three modes and what they
+// do are unchanged. The per-type bars sit under a collapsed "Advanced" disclosure with plain
+// column names; the always-locked "human in the chain" column is one visible line, because no
+// setting can change it. When the gate is not enforcing, a visible notice says so.
 import React, { useCallback, useEffect, useState } from 'react';
+import { Choice, InfoTip, Notice } from '@landfall/warroom-ui';
 import { getAdmissionPolicy, setAdmissionPolicy, type AdmissionPolicyView, type ClaimClass, type EngagementKind, type GateMode } from '../api';
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../features/org/apiErrors';
+import { SectionHeader } from '../features/shared/SectionHeader';
+import '../features/shared/settings-sections.css';
 
 const CLASSES: ClaimClass[] = ['observation', 'correlation', 'causal', 'directive'];
 const KIND: EngagementKind = 'incident'; // the only kind reachable in 034
@@ -23,12 +32,26 @@ const KIND: EngagementKind = 'incident'; // the only kind reachable in 034
 /** The three-state gate (#253), written from the UI since Main-Context
  * Governance (feature 20260903-101046, FR-027). Enforcing is the shipped
  * default for every organization; the other two are an administrator's
- * deliberate step back, named as such. */
+ * deliberate step back, named as such. `help` is the text of each option's
+ * InfoTip (specs/20261018-ui-overhaul, T064): the mode names stay visible
+ * (FR-011), what they do is one tap away. */
 export const GATE_MODE_OPTIONS: Array<{ id: GateMode; label: string; help: string }> = [
-  { id: 'on', label: 'Enforcing (default)', help: 'Findings and proposals wait in the main-context widget until they earn admission.' },
-  { id: 'shadow', label: 'Report-only', help: 'Nothing is held; the widget shows what the gate would have held, so you can judge the friction first.' },
-  { id: 'off', label: 'Off', help: 'Every claim enters the shared context immediately, labeled "gate off" in its history.' },
+  { id: 'on', label: 'Enforcing', help: 'Findings wait until enough people agree. This is the default.' },
+  { id: 'shadow', label: 'Report-only', help: 'Nothing is held. You see what would have been.' },
+  { id: 'off', label: 'Off', help: 'Everything enters at once, marked gate off.' },
 ];
+
+/** The classes' names as a person reads them. */
+const CLASS_LABEL: Record<ClaimClass, string> = {
+  observation: 'Observation',
+  correlation: 'Correlation',
+  causal: 'Causal',
+  directive: 'Directive',
+};
+
+export const GATE_SENTENCE = "Findings wait for a person's check before agents share them.";
+export const HUMAN_REQUIRED_LINE = 'A person is always required. No setting changes that.';
+export const NOT_HELD_NOTICE = 'Findings are not being held.';
 
 export function AdmissionPolicyConfig({ slug }: { slug: string }): React.ReactElement {
   const [view, setView] = useState<AdmissionPolicyView | null>(null);
@@ -69,121 +92,120 @@ export function AdmissionPolicyConfig({ slug }: { slug: string }): React.ReactEl
     }
   }
 
-  if (loading) return <div className="card"><h1>Admission gate</h1><p className="muted small">Loading…</p></div>;
-  if (!view) return <div className="card"><h1>Admission gate</h1>{error && <p className="error">{error}</p>}</div>;
+  if (loading) return <div className="card ss-card"><SectionHeader title="Admission gate" /><p className="ss-form-line">Loading…</p></div>;
+  if (!view) return <div className="card ss-card"><SectionHeader title="Admission gate" />{error && <Notice tone="danger">{error}</Notice>}</div>;
 
+  return <AdmissionPolicyBody view={view} saving={saving} error={error} onSave={(patch) => void save(patch)} />;
+}
+
+/** The loaded card. Pure of the API (the container owns loading and saving), so a test renders it from a fixture. */
+export function AdmissionPolicyBody({
+  view,
+  saving,
+  error,
+  onSave,
+}: {
+  view: AdmissionPolicyView;
+  saving: boolean;
+  error: string | null;
+  onSave: (patch: { mode?: GateMode; bars?: Partial<Record<ClaimClass, { corroborators?: number }>> }) => void;
+}): React.ReactElement {
   const defaults = view.defaults[KIND];
   const effective = (cls: ClaimClass): number => view.kinds[KIND]?.bars?.[cls]?.corroborators ?? defaults.bars[cls].corroborators;
   const floorFor = (cls: ClaimClass) => view.floor.bars[cls] ?? {};
+  const mode: GateMode = view.mode ?? (view.enabled ? 'on' : 'off');
 
   return (
-    <div className="card">
-      <h1>Admission gate</h1>
-      <p className="muted">
-        <b>Claims</b> — findings, hypotheses, causal claims and directives, never ordinary chat — are staged by
-        default and enter the shared context only once they have earned admission. Enforcing is the default for every
-        organization. Claims made before the gate was switched on stay where they are; nothing disappears.
+    <div className="card ss-card" data-testid="admission-policy-config">
+      <SectionHeader title="Admission gate" />
+      <p className="ss-lead">
+        {GATE_SENTENCE}{' '}
+        <InfoTip label="About the admission gate">
+          Findings, hypotheses and proposals are held until they earn admission to the shared context. Ordinary chat is never held. Items from before the gate was switched on stay where they are.
+        </InfoTip>
       </p>
 
-      {!view.productEnabled && (
-        <p className="muted small">
-          <b>Note:</b> the admission gate is disabled at the product level for this deployment
-          (<code>ADMISSION_GATE_ENABLED=false</code>), so it stays off regardless of the setting below.
-        </p>
-      )}
-
-      <div role="radiogroup" aria-label="Admission gate mode" style={{ display: 'grid', gap: 8 }} data-testid="admission-gate-mode">
+      <div role="radiogroup" aria-label="Admission gate mode" className="ss-choice-stack" data-testid="admission-gate-mode">
         {GATE_MODE_OPTIONS.map((o) => (
-          <label key={o.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: saving ? 'wait' : 'pointer' }}>
-            <input
-              type="radio"
-              name="admission-gate-mode"
-              value={o.id}
-              checked={(view.mode ?? (view.enabled ? 'on' : 'off')) === o.id}
-              disabled={saving}
-              onChange={() => void save({ mode: o.id })}
-            />
-            <span>
-              <strong>{o.label}</strong>
-              <br />
-              <span className="muted small">{o.help}</span>
-            </span>
-          </label>
+          <Choice
+            key={o.id}
+            type="radio"
+            name="admission-gate-mode"
+            value={o.id}
+            label={o.label}
+            info={<InfoTip label={`About ${o.label}`}>{o.help}</InfoTip>}
+            checked={mode === o.id}
+            disabled={saving}
+            onChange={() => onSave({ mode: o.id })}
+          />
         ))}
-        {view.enabled && !view.productEnabled && <span className="muted small">On for this org, off product-wide.</span>}
       </div>
 
-      <h2 style={{ marginTop: 16, fontSize: 14 }}>Bars per claim class</h2>
-      <p className="muted small">
-        Higher-blast-radius claims carry higher bars. Some values are fixed by a product floor no organization can
-        cross — those are shown locked, with the reason.
-      </p>
+      {(mode !== 'on' || !view.productEnabled || error) && (
+        <div className="ss-notices">
+          {(mode !== 'on' || !view.productEnabled) && <Notice tone="warning">{NOT_HELD_NOTICE}</Notice>}
+          {!view.productEnabled && (
+            <Notice tone="info">
+              The gate is disabled for this deployment (<code>ADMISSION_GATE_ENABLED=false</code>), so it stays off whatever you choose here.
+            </Notice>
+          )}
+          {error && <Notice tone="danger">{error}</Notice>}
+        </div>
+      )}
 
-      <table className="ds-table" style={{ width: '100%', fontSize: 13 }}>
-        <thead>
-          <tr>
-            <th style={{ textAlign: 'left' }}>Class</th>
-            <th style={{ textAlign: 'left' }}>Corroborators</th>
-            <th style={{ textAlign: 'left' }}>Human in the chain</th>
-            <th style={{ textAlign: 'left' }}>Member corroborator</th>
-          </tr>
-        </thead>
-        <tbody>
-          {CLASSES.map((cls) => {
-            const floor = floorFor(cls);
-            const min = floor.corroborators ?? 0;
-            return (
-              <tr key={cls}>
-                <td>{cls}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <input
-                    type="number"
-                    className="ds-input"
-                    style={{ width: 70 }}
-                    // The floor is the input's own minimum — an admin cannot type
-                    // a value the server is going to reject.
-                    min={min}
-                    max={10}
-                    value={effective(cls)}
-                    disabled={saving}
-                    onChange={(e) => {
-                      const n = Math.max(min, Math.min(10, Number(e.target.value) || min));
-                      void save({ bars: { [cls]: { corroborators: n } } });
-                    }}
-                  />
-                  {min > 0 && (
-                    <span className="muted small" style={{ whiteSpace: 'nowrap' }}>
-                      {' '}
-                      min {min}
-                    </span>
-                  )}
-                </td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <input type="checkbox" checked disabled title="Fixed by the product floor: agents alone can never admit a claim." />
-                  <span className="muted small"> locked</span>
-                </td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  {floor.requireMemberCorroborator ? (
-                    <>
-                      <input type="checkbox" checked disabled title={`Fixed by the product floor for ${cls} claims.`} />
-                      <span className="muted small"> locked</span>
-                    </>
-                  ) : (
-                    <span className="muted small">{defaults.bars[cls].requireMemberCorroborator ? 'required' : 'not required'}</span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <p className="ss-lead ss-lead--spaced">{HUMAN_REQUIRED_LINE}</p>
 
-      <p className="muted small" style={{ marginTop: 10 }}>
-        A war room can tighten these further for a single incident, but never loosen them — and no setting anywhere
-        can permit an admission with no human in the chain.
-      </p>
-
-      {error && <p className="error">{error}</p>}
+      <details className="ss-disclosure">
+        <summary>Advanced: bars per finding type</summary>
+        <div className="ss-disclosure-body">
+          <p className="ss-form-line">Riskier findings need more agreement. A room can raise these for one incident, never lower them.</p>
+          <div className="ss-table-scroll">
+            <table className="ss-table">
+              <thead>
+                <tr>
+                  <th>Finding type</th>
+                  <th>People who must agree</th>
+                  <th>A member must agree</th>
+                </tr>
+              </thead>
+              <tbody>
+                {CLASSES.map((cls) => {
+                  const floor = floorFor(cls);
+                  const min = floor.corroborators ?? 0;
+                  const memberRequired = floor.requireMemberCorroborator ?? defaults.bars[cls].requireMemberCorroborator;
+                  return (
+                    <tr key={cls}>
+                      <th scope="row">{CLASS_LABEL[cls]}</th>
+                      <td>
+                        <input
+                          type="number"
+                          className="ds-input"
+                          aria-label={`People who must agree for ${CLASS_LABEL[cls].toLowerCase()} findings`}
+                          // The floor is the input's own minimum — an admin cannot type
+                          // a value the server is going to reject.
+                          min={min}
+                          max={10}
+                          value={effective(cls)}
+                          disabled={saving}
+                          onChange={(e) => {
+                            const n = Math.max(min, Math.min(10, Number(e.target.value) || min));
+                            onSave({ bars: { [cls]: { corroborators: n } } });
+                          }}
+                        />
+                        {min > 0 && <span className="ss-minimum">(minimum {min})</span>}
+                      </td>
+                      <td>
+                        {memberRequired ? 'Required' : 'Not required'}
+                        {floor.requireMemberCorroborator && <span className="ss-minimum">(minimum)</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

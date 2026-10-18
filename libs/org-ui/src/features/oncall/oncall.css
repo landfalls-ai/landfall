@@ -1,15 +1,28 @@
 /* On-call tab (specs/20261017-130858-native-oncall). Design tokens only, so it
  * follows the theme. Every flex row sets flex-direction explicitly: the web app's
- * global form rule sets column, and the fields here are not always inside a form. */
+ * global form rule sets column, and the fields here are not always inside a form.
+ *
+ * specs/20261018-ui-overhaul (T059): the page is a tab bar and a panel. The
+ * calendar takes the whole width of its column; only the lists on Escalation and
+ * Routing keep a measure (`.oc-narrow`), because a form no longer lives on the page.
+ * No `container-type` on `.oc-tab`: containment would make it the containing block
+ * of the Drawers, which are `position: fixed` and rendered in place. The two-column
+ * layout follows the viewport instead. */
 
 .oc-tab {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--sp-4);
+  min-width: 0;
 }
-/* Forms and prose keep their measure; the schedule calendar takes the full width. */
-.oc-tab > :not(.oc-section--wide) {
-  max-width: var(--form-max, 880px);
+.oc-panel {
+  min-width: 0;
+}
+.oc-narrow {
+  max-width: 960px;
+}
+.oc-tab .sh-root {
+  flex-wrap: wrap;
 }
 .oc-section {
   display: flex;
@@ -636,4 +649,175 @@
 }
 .oc-rule-hours {
   margin-top: 4px;
+}
+
+
+/* ---- specs/20261018-ui-overhaul (T059) ---- */
+
+/* The tab bar: tabs on the left, the source chip on the right, one rule under both. */
+.oc-tabbar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--hair);
+}
+.oc-tabbar > .oc-tabs {
+  flex: 1 1 280px;
+  border-bottom: 0;
+}
+.oc-tabbar-fill {
+  flex: 1 1 0;
+}
+.oc-source-chip {
+  flex: none;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-1) auto;
+  padding: var(--sp-1) var(--sp-3);
+  font: inherit;
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  color: var(--t2);
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+}
+button.oc-source-chip {
+  cursor: pointer;
+}
+button.oc-source-chip:hover {
+  color: var(--t1);
+  border-color: var(--bd);
+}
+button.oc-source-chip:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.oc-source-caret {
+  font-size: var(--fs-11);
+}
+.oc-source-pop {
+  width: min(340px, calc(100vw - 16px));
+  padding: var(--sp-4);
+}
+.oc-source-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.oc-source-form > .ds-field + .ds-field {
+  margin-top: 0;
+}
+
+/* Schedules: the list beside the calendar from 1100px, one column below. */
+.oc-split {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  min-width: 0;
+}
+.oc-split-list,
+.oc-split-detail {
+  min-width: 0;
+}
+.oc-split-list .oc-schedule {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+@media (min-width: 1100px) {
+  .oc-split:not(.oc-split--solo) {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    align-items: start;
+  }
+}
+.oc-split--solo .oc-split-list {
+  max-width: 560px;
+  margin-inline: auto;
+}
+/* Overrides beside Layers when the column is wide enough, stacked when not. */
+.oc-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: var(--sp-6);
+  align-items: start;
+  margin-top: var(--sp-6);
+}
+.oc-detail-grid > .oc-section {
+  min-width: 0;
+}
+
+/* An approval: one line atop its tab, with its one button. */
+.oc-status-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+.oc-status {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-13);
+  color: var(--t1);
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+}
+.oc-status-line {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.oc-status-actions {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* A form inside a Drawer: a column of fields 16px apart. */
+.oc-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.oc-form > .ds-field + .ds-field {
+  margin-top: 0;
+}
+.oc-rule-tester {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* The consequence beside the save it belongs to. */
+.oc-save-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+.oc-save-row > .ds-notice {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+/* A row's switch sits with its Edit and menu, vertically centred. */
+.oc-policy-head .ds-toggle {
+  flex: none;
+}
+/* Rows with no menu (the default policy, a catch-all) keep their Edit in line with the rest. */
+.oc-menu-spacer {
+  flex: none;
+  width: 28px;
+  height: 1px;
 }

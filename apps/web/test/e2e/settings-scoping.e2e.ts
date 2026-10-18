@@ -36,7 +36,11 @@ async function stubApi(page: Page, role: 'owner' | 'responder'): Promise<{ expor
     if (p.endsWith('/slo')) return json([]);
     if (p.endsWith('/self-monitoring/coverage')) return json({ ingestEnabled: false, reconcileEnabled: false, topicArnConfigured: false, lastSweepAt: null, sweepStale: false, lastGapDetectedAt: null, gapsLast24h: 0, allowlistedAlarms: [] });
     if (p.endsWith('/incidents')) return json({ items: [], nextCursor: null });
-    if (p.endsWith('/guest-join')) return role === 'owner' ? json({ enabled: false }) : json({ error: 'forbidden' }, 403);
+    if (p.endsWith('/guest-join')) return role === 'owner' ? json({ guestJoinEnabled: false }) : json({ error: 'forbidden' }, 403);
+    // The Members section (the default) lists people, invitations and who has given contact details.
+    if (p.endsWith('/members/contact-status')) return json({ items: [] });
+    if (p.endsWith('/members')) return json({ items: [{ userId: 'u-1', displayName: 'Dana Ops', role: 'owner' }] });
+    if (p.endsWith('/invitations')) return json([]);
     if (p.endsWith('/audit/export')) {
       stub.exports.push(url.search);
       return route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'content-disposition': 'attachment; filename="audit-acme-2026-09-04.csv"', 'access-control-expose-headers': 'Content-Disposition, X-Landfall-Export-Capped' }, body: 'occurredAt,actorType\r\n' });
@@ -99,33 +103,42 @@ test.describe('Settings scoping (feature 20260904-091743)', () => {
     await expect(page).toHaveURL(/tab=api-keys/);
   });
 
-  test('an owner sees both entries, the eight settings tabs, no personal credentials under Security, and the Audit log with export', async ({ page }) => {
+  test('an owner sees both entries, the grouped settings navigation, no personal credentials under Sign-in and SSO, and the Audit log with export', async ({ page }) => {
     const stub = await stubApi(page, 'owner');
     await signIn(page);
     await page.goto(`/?org=1&slug=${SLUG}&tab=settings`);
     const rail = page.getByRole('navigation', { name: 'Landfall' });
     await expect(rail.getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
     await expectYourSettingsInAccountMenu(page);
-    for (const label of ['General', 'Members', 'Security & SSO', 'Governance', 'Workflows', 'Beacon', 'Audit log']) {
-      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+    // specs/20261018-ui-overhaul (T060): one grouped navigation, not a row of tabs.
+    const nav = page.getByRole('navigation', { name: 'Settings sections' });
+    for (const label of ['Members', 'Sign-in and SSO', 'Workflows', 'Maintenance windows', 'Governance', 'Agent instructions', 'Audit log']) {
+      await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
-    await page.getByRole('button', { name: 'Security & SSO', exact: true }).click();
-    await expect(page.getByText(/Your own connected assistants and API keys live under/)).toBeVisible();
+    // No section opens Members, which lists people first.
+    await expect(page.getByTestId('members-panel')).toContainText('Dana Ops');
+    await nav.getByRole('link', { name: 'Sign-in and SSO', exact: true }).click();
+    await expect(page.getByText('The organization owner always keeps a password sign-in, even when SSO is required.')).toBeVisible();
     await expect(page.getByText('Connected assistants', { exact: true })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Audit log', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Audit log', exact: true }).click();
     await expect(page).toHaveURL(/section=audit/);
     const panel = page.getByTestId('audit-log-panel');
+    // Each entry is a sentence, not the raw action.
     await expect(panel.getByTestId('audit-log-table')).toContainText('Dana Ops');
-    await expect(panel.getByTestId('audit-log-table')).toContainText('sso.configured');
-    await expect(panel.getByTestId('audit-log-table')).toContainText('denied');
-    await panel.getByLabel('Outcome').selectOption('denied');
-    await panel.getByRole('button', { name: 'Apply' }).click();
+    await expect(panel.getByTestId('audit-log-table')).toContainText('Saved the legacy SSO settings');
+    await expect(panel.getByTestId('audit-log-table')).toContainText('Denied');
+    await expect(panel.getByTestId('audit-log-table')).not.toContainText('sso.configured');
+    // Filters apply as they change: there is no Apply button.
+    await expect(panel.getByRole('button', { name: 'Apply' })).toHaveCount(0);
+    await panel.getByRole('switch', { name: 'Denied only' }).click();
     await expect(page).toHaveURL(/outcome=denied/);
-    await panel.getByRole('button', { name: 'Export CSV' }).click();
+    await panel.getByRole('button', { name: 'Export' }).click();
+    await page.getByRole('menuitem', { name: 'Export CSV' }).click();
     await expect.poll(() => stub.exports.length).toBe(1);
     expect(stub.exports[0]).toContain('format=csv');
     expect(stub.exports[0]).toContain('outcome=denied');
+    expect(stub.exports[0]).toContain('routine=hide');
     await expect(panel.getByTestId('audit-export-note')).toContainText('Exported audit-acme-2026-09-04.csv');
   });
 });

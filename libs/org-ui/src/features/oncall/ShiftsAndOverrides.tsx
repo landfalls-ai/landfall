@@ -2,40 +2,46 @@
 // one-off swaps on top of it (specs/20261017-130858-native-oncall, User Stories 1
 // and 2). Shifts are shown on the schedule's wall clock with the viewer's own
 // clock beside it when the two zones differ; a gap is shown, not hidden.
+//
+// specs/20261018-ui-overhaul (T059): the overrides intro is an InfoTip beside the
+// heading, and errors and the gap count are Notices.
 import React, { useState } from 'react';
-import { Button } from '@landfall/warroom-ui';
+import { Button, InfoTip, Notice } from '@landfall/warroom-ui';
+import { SectionHeader } from '../shared/SectionHeader';
 import type { OverrideView, ShiftSegment } from '../../api/nativeOnCall';
 import type { OrgMember } from '../../api';
 import { buildOverrideWindow } from './model';
 import { formatInZone } from './zones';
 
 export const NOBODY_ON_CALL = 'Nobody on call';
+export const OVERRIDES_INFO = 'One person on call for a set time.';
 
 export function ShiftsList({
   segments,
   scheduleZone,
   viewerZone,
   title = 'Next 14 days',
+  quiet = false,
 }: {
   segments: readonly ShiftSegment[];
   scheduleZone: string;
   viewerZone: string;
   title?: string;
+  /** The caller already says the zone and counts the gaps (the schedule section does), so this list does not repeat them. */
+  quiet?: boolean;
 }): React.ReactElement {
   const both = viewerZone !== scheduleZone;
   const gaps = segments.filter((s) => s.source === 'gap').length;
   return (
     <section className="oc-section" aria-label={title} data-testid="oc-shifts">
       <h3 className="oc-h3">{title}</h3>
-      <p className="oc-intro">
-        Times are in {scheduleZone}
-        {both ? `, with your time (${viewerZone}) beside them` : ''}.
-      </p>
-      {gaps > 0 && (
-        <p className="oc-warn" role="status">
-          {gaps === 1 ? '1 gap' : `${gaps} gaps`} where nobody is on call.
+      {!quiet && (
+        <p className="oc-intro">
+          Times are in {scheduleZone}
+          {both ? `, with your time (${viewerZone}) beside them` : ''}.
         </p>
       )}
+      {!quiet && gaps > 0 && <Notice tone="warning">{gaps === 1 ? '1 gap' : `${gaps} gaps`} where nobody is on call.</Notice>}
       {segments.length === 0 ? (
         <p className="oc-hint">Nothing scheduled in this window.</p>
       ) : (
@@ -103,10 +109,7 @@ export function OverridesPanel(props: OverridesPanelProps): React.ReactElement {
   };
   return (
     <section className="oc-section" aria-label="Overrides" data-testid="oc-overrides">
-      <h3 className="oc-h3">Overrides</h3>
-      <p className="oc-intro">
-        An override puts one person on call for a stretch of time, on top of the layers. The newest one wins where they overlap.
-      </p>
+      <SectionHeader title="Overrides" info={<InfoTip label="About overrides">{OVERRIDES_INFO}</InfoTip>} />
       {overrides.length === 0 ? (
         <p className="oc-hint">No upcoming overrides.</p>
       ) : (
@@ -161,11 +164,7 @@ export function OverridesPanel(props: OverridesPanelProps): React.ReactElement {
       ) : (
         <p className="oc-hint">An admin can add an override for you.</p>
       )}
-      {(error ?? notice) && (
-        <p className="oc-error" role="alert">
-          {error ?? notice}
-        </p>
-      )}
+      {(error ?? notice) && <Notice tone="danger">{error ?? notice}</Notice>}
     </section>
   );
 }

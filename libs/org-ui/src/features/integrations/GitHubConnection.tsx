@@ -7,16 +7,31 @@
 // not a field here (research D2's "Repo selection" note) — this pane only
 // ever DISPLAYS what was granted, plus the two things that ARE this app's
 // own config: the service→repo mapping and the incident-trigger rule (T034).
+//
+// specs/20261018-ui-overhaul (T056, FR-004): the grey explanatory paragraphs are
+// InfoTips beside their section labels; only a consequence stays visible
+// (deploy-critical workflows) plus one read-only line at the foot.
 import { orgHost } from '../../host';
 import { warRoomHost } from '@landfall/warroom-ui';
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AgentMark, Button, LinkButton, SectionLabel, StatusDot, Toggle } from '@landfall/warroom-ui';
+import { AgentMark, Button, InfoTip, LinkButton, SectionLabel, StatusDot, Toggle } from '@landfall/warroom-ui';
 import type { Provider } from '../../api';
 import { getGithubInstallUrl, listAuditPage, patchConnectionConfig, removeConnection } from '../../api';
 import { filterGithubAuditEntries } from './githubAuditFilter';
 
 const CONNECTION_ID = 'default';
+
+// The explanations that used to be grey paragraphs. Each is under 40 words.
+export const GITHUB_CONNECT_TIP =
+  "Installs Landfall's GitHub App on your organization. You choose which repositories it can see on GitHub's own install screen, so there is nothing to set up first.";
+export const GITHUB_MAPPING_TIP =
+  'Lets Beacon go straight to the right repository for an alerting service. An unmapped service still works: the agent falls back to repository search.';
+export const GITHUB_TRIGGER_TIP = 'Which GitHub events open a Landfall incident directly.';
+export const GITHUB_ACTIVITY_TIP =
+  "The agent's reads through this connection and any incident it opened, taken from your audit log and filtered to GitHub.";
+export const GITHUB_READS_TIP =
+  'As soon as GitHub is connected, Beacon can search code and read files, commits, pull requests, diffs and blame for every repository GitHub granted. The App has no write scope.';
 
 interface RepoMapping {
   service: string;
@@ -163,14 +178,12 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
 
         {!connected ? (
           <>
-            <p style={{ margin: '4px 0 12px', color: 'var(--ds-text-secondary, #666)' }}>
-              Installs Landfall's one platform-level GitHub App on your organization. You choose
-              which repositories it can see on GitHub's own install screen — nothing to configure
-              here beforehand.
-            </p>
-            <Button variant="primary" onClick={() => void connect()} busy={connecting}>
-              {connecting ? 'Redirecting to GitHub…' : 'Connect GitHub'}
-            </Button>
+            <div className="integ-actions" style={{ marginTop: 4 }}>
+              <Button variant="primary" onClick={() => void connect()} busy={connecting}>
+                {connecting ? 'Redirecting to GitHub…' : 'Connect GitHub'}
+              </Button>
+              <InfoTip label="About connecting GitHub">{GITHUB_CONNECT_TIP}</InfoTip>
+            </div>
             {connectError && (
               <div className="integ-health integ-health--bad" style={{ marginTop: 8 }}>
                 {connectError}
@@ -192,7 +205,7 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
                 <tr>
                   <th>Repository access</th>
                   <td>
-                    Set on GitHub — manage it from your organization's App settings, not here.
+                    Set on GitHub. Manage it from your organization's App settings.
                   </td>
                 </tr>
               </tbody>
@@ -204,12 +217,10 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
       {connected && (
         <>
           <div className="integ-section">
-            <SectionLabel>Service → repository mapping</SectionLabel>
-            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
-              Lets Beacon jump straight to the right repository for an alerting service, instead
-              of searching for it. An unmapped service still works — the agent falls back to
-              repository search.
-            </p>
+            <div className="integ-label-row">
+              <SectionLabel>Service → repository mapping</SectionLabel>
+              <InfoTip label="About repository mapping">{GITHUB_MAPPING_TIP}</InfoTip>
+            </div>
             {repoMappings.map((m, i) => {
               // Feature 20260818-202035 (US5, T037, FR-015/SC-008): an
               // unconfirmed automatic mapping MUST never look like a
@@ -290,14 +301,12 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
           </div>
 
           <div className="integ-section">
-            <SectionLabel>Incident triggering</SectionLabel>
-            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
-              Which GitHub events open a Landfall incident directly. See{' '}
-              <a href={`${docsBase()}/triggering/github`} target="_blank" rel="noopener">
-                Triggering Integrations → GitHub
-              </a>{' '}
-              for exactly what each does.
-            </p>
+            <div className="integ-label-row">
+              <SectionLabel>Incident triggering</SectionLabel>
+              <InfoTip label="About incident triggering" learnMore={`${docsBase()}/triggering/github`}>
+                {GITHUB_TRIGGER_TIP}
+              </InfoTip>
+            </div>
             {EVENT_TYPES.map((et) => (
               <label key={et.key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                 <Toggle
@@ -314,10 +323,7 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
             {enabledEventTypes.has('workflow_run_failed') && (
               <div style={{ marginTop: 8 }}>
                 <SectionLabel>Deploy-critical workflows</SectionLabel>
-                <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
-                  Only a failed run of a workflow listed here opens an incident — an unlisted
-                  workflow can fail as often as it likes without one.
-                </p>
+                <p className="integ-hint">Only a failed run of a listed workflow opens an incident.</p>
                 {deployCritical.map((w, i) => (
                   <div key={i} className="integ-form" style={{ gridTemplateColumns: '1fr 1fr 1fr auto', marginBottom: 6 }}>
                     <input
@@ -363,11 +369,10 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
           </div>
 
           <div className="integ-section">
-            <SectionLabel>Recent activity</SectionLabel>
-            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
-              The agent's actual reads through this connection, and any incident this connection
-              opened — from your organization's own audit log, filtered to GitHub.
-            </p>
+            <div className="integ-label-row">
+              <SectionLabel>Recent activity</SectionLabel>
+              <InfoTip label="About recent activity">{GITHUB_ACTIVITY_TIP}</InfoTip>
+            </div>
             {auditQuery.isLoading ? (
               <div style={{ fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>Loading…</div>
             ) : githubAuditEntries.length === 0 ? (
@@ -418,9 +423,10 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
       )}
 
       <div className="integ-note">
-        <AgentMark /> The moment this connection exists, Beacon automatically gains code search,
-        file/commit/PR reads, diff, and blame for every repository GitHub granted — no separate
-        switch. The App has no write scope at all: nothing here can push, merge, or comment.
+        <AgentMark /> Read-only. Nothing here can push, merge or comment.
+        <InfoTip label="About what Beacon can read" side="top">
+          {GITHUB_READS_TIP}
+        </InfoTip>
       </div>
     </aside>
   );

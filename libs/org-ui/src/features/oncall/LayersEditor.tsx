@@ -2,8 +2,13 @@
 // User Stories 1 and 2). The first layer has the highest precedence; the order is
 // changed with up and down buttons. Pure: layers and handlers in, markup out.
 // People are shown by name; ids only travel in the data.
+//
+// specs/20261018-ui-overhaul (T059): the intro paragraph is an InfoTip beside the
+// heading; "Saving can change who is on call right now." is a one-line Notice beside
+// the Save button, where the person decides.
 import React from 'react';
-import { Button } from '@landfall/warroom-ui';
+import { Button, EmptyState, InfoTip, Notice } from '@landfall/warroom-ui';
+import { SectionHeader } from '../shared/SectionHeader';
 import type { LayerInput, RestrictionWindow, ShiftKind } from '../../api/nativeOnCall';
 import type { OrgMember } from '../../api';
 import type { ContactStatusItem } from '../../api/contact';
@@ -21,8 +26,7 @@ import {
 } from './model';
 
 export const FORMER_MEMBER = 'Former member';
-export const LAYERS_INTRO =
-  'Layers stack from top to bottom. Where two layers cover the same time, the higher one wins, and a gap in one falls through to the next.';
+export const LAYERS_INTRO = 'Higher layer wins. Gaps fall through.';
 
 export interface LayersEditorProps {
   layers: readonly LayerInput[];
@@ -260,14 +264,11 @@ export function LayersEditor({ layers, zone, members, onChange, onSave, saving, 
   const errors = allLayerErrors(layers);
   return (
     <section className="oc-section" aria-label="Layers" data-testid="oc-layers">
-      <h3 className="oc-h3">Layers</h3>
-      <p className="oc-intro">{LAYERS_INTRO}</p>
+      <SectionHeader title="Layers" info={<InfoTip label="About layers">{LAYERS_INTRO}</InfoTip>} />
       {hasMemberIssues && (
-        <p className="oc-warn" role="alert">
-          Someone in these layers is no longer in the organization. Remove them so their shifts are covered.
-        </p>
+        <Notice tone="warning">Someone in these layers is no longer in the organization. Remove them so their shifts are covered.</Notice>
       )}
-      {layers.length === 0 && <p className="oc-hint">No layers yet. Without one, nobody is on call.</p>}
+      {layers.length === 0 && <EmptyState compact title="No layers yet" hint="Without one, nobody is on call." />}
       <ol className="oc-layers">
         {layers.map((layer, i) => (
           <LayerCard
@@ -290,7 +291,6 @@ export function LayersEditor({ layers, zone, members, onChange, onSave, saving, 
           Add a layer
         </Button>
       </div>
-      <p className="oc-warn">{SAVE_WARNING}</p>
       {errors.length > 0 && (
         <ul className="oc-errors" role="alert">
           {errors.map((e) => (
@@ -298,12 +298,9 @@ export function LayersEditor({ layers, zone, members, onChange, onSave, saving, 
           ))}
         </ul>
       )}
-      {notice && (
-        <p className="oc-error" role="alert">
-          {notice}
-        </p>
-      )}
-      <div className="oc-actions">
+      {notice && <Notice tone="danger">{notice}</Notice>}
+      <div className="oc-save-row">
+        <Notice tone="warning">{SAVE_WARNING}</Notice>
         <Button small variant="primary" disabled={errors.length > 0} busy={saving} onClick={onSave}>
           {saving ? 'Saving…' : 'Save layers'}
         </Button>

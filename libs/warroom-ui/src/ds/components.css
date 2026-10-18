@@ -287,6 +287,11 @@
   line-height: 1.4;
   color: var(--t1);
 }
+/* The web app's global `label { margin-top }` and the older `.ds-field-label { margin-bottom }`
+   would add to the field's own 4px gap. */
+.ds-field-labelrow > .ds-field-label {
+  margin: 0;
+}
 .ds-field-required {
   color: var(--t3);
   font-weight: 400;
@@ -341,6 +346,8 @@
   gap: var(--sp-2);
 }
 .ds-choice-label {
+  /* The web app's global `label { margin-top }` would drop the label below its control. */
+  margin: 0;
   font-size: var(--fs-13);
   line-height: 1.4;
   color: var(--t1);

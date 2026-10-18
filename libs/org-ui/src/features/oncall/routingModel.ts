@@ -47,8 +47,12 @@ export const URGENCIES: ReadonlyArray<{ id: RoutingUrgency; label: string }> = [
   { id: 'dynamic', label: 'Follow the alert severity' },
 ];
 
-export const AUTOPAGE_COPY =
-  'Approving lets Landfall page the people in the routed policy automatically, step by step, without anyone clicking. Messages go out only when real messaging is on for this organization.';
+/** What approving auto-paging means, as the two short paragraphs the confirmation shows. */
+export const AUTOPAGE_PARAGRAPHS: readonly [string, string] = [
+  'Approving lets Landfall page the people in the routed policy automatically, step by step, without anyone clicking.',
+  'Messages go out only when real messaging is on for this organization.',
+];
+export const AUTOPAGE_COPY = AUTOPAGE_PARAGRAPHS.join(' ');
 export const AUTOPAGE_REAPPROVAL = 'Rules changed, approve again. Automatic paging stays off until an admin approves the new rules.';
 
 export const sourceName = (s: string): string => alertSourceLabel(s);

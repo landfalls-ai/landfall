@@ -1,20 +1,22 @@
-// ScimSettings — 594-scim-onboarding (#596/#597). Settings → Security panel for
-// enabling/disabling/rotating SCIM provisioning and configuring durable
-// group→role mappings.
+// ScimSettings: 594-scim-onboarding (#596/#597). Settings, Sign-in and SSO, SCIM
+// provisioning: enable, disable and rotate the token, and configure durable
+// group to role mappings. Reworked by specs/20261018-ui-overhaul (T062): a block
+// that is closed until SCIM is on, with the intro as an InfoTip, rotate and
+// disable in one menu (disable last), and the mappings as a table.
 //
 // Two precedents, deliberately not one (senior design review R14/S5):
-//   • Panel chrome (busy/error/notice, humanizeApiError, base-URL display) and
+//   - Panel chrome (busy/error/notice, humanizeApiError, base-URL display) and
 //     the view-time entitlement upsell mirror IdentityProviderSettings.tsx.
-//   • The token-reveal UI mirrors ApiKeys.tsx's "shown once, at creation"
-//     dismiss-once modal — NOT IdentityProviderSettings.tsx's client-secret
+//   - The token-reveal UI mirrors ApiKeys.tsx's "shown once, at creation"
+//     dismiss-once modal, NOT IdentityProviderSettings.tsx's client-secret
 //     field, which is write-ONLY and has no reveal moment to model at all.
 //
 // The entitlement check runs on VIEW, not only on a failed submit (R13/S4):
 // GET /o/:slug/billing/subscription is session-guarded and readable by any
-// member, so the upsell copy shows immediately for a `starter`-plan org
-// instead of only after clicking something that then 402s.
+// member, so the "not turned on" line shows immediately for an organization that
+// does not carry SCIM instead of only after clicking something that then 402s.
 import React, { useEffect, useState } from 'react';
-import { Button, Modal } from '@landfall/warroom-ui';
+import { Button, DataTable, EmptyState, Field, InfoTip, Menu, Modal, Notice, type DataTableColumn } from '@landfall/warroom-ui';
 import { getOrganization } from '../../api/organizations';
 import { getSubscription } from '../../api/billing';
 import {
@@ -26,6 +28,10 @@ import {
   type ScimGroupRoleMappingView,
 } from '../../api/scim';
 import { humanizeApiError } from '../org/apiErrors';
+import { CopyCode } from './CopyCode';
+import { Disclosure, useDisclosureState } from './Disclosure';
+import { enterRuns } from './formKeys';
+import './settings.css';
 
 /**
  * Shown when the organization's plan does not carry SCIM. 2026-10-06 (operator
@@ -36,34 +42,50 @@ import { humanizeApiError } from '../org/apiErrors';
 export const SCIM_NOT_TURNED_ON =
   'SCIM user provisioning is not turned on for your organization yet. Any existing provisioning keeps working. Write to jhonny@landfalls.ai to turn it on.';
 
-interface Props {
-  slug: string;
+export interface ScimInitialState {
+  entitled: boolean;
+  enabled: boolean;
+  baseUrl: string | null;
+  mappings: ScimGroupRoleMappingView[] | null;
 }
 
-export function ScimSettings({ slug }: Props): React.ReactElement {
-  const [loading, setLoading] = useState(true);
-  const [entitled, setEntitled] = useState(false);
-  const [scimEnabled, setScimEnabled] = useState(false);
-  const [scimBaseUrl, setScimBaseUrl] = useState<string | null>(null);
+interface Props {
+  slug: string;
+  /** Render with this state and skip the first reads. For string-render tests. */
+  initialState?: ScimInitialState;
+}
+
+/** The row's right-hand word. */
+export function scimMeta(loading: boolean, entitled: boolean, enabled: boolean): string {
+  if (loading) return '';
+  if (!entitled) return 'Not turned on';
+  return enabled ? 'On' : 'Off';
+}
+
+export function ScimSettings({ slug, initialState }: Props): React.ReactElement {
+  const seeded = initialState !== undefined;
+  const [loading, setLoading] = useState(!seeded);
+  const [entitled, setEntitled] = useState(initialState?.entitled ?? false);
+  const [scimEnabled, setScimEnabled] = useState(initialState?.enabled ?? false);
+  const [scimBaseUrl, setScimBaseUrl] = useState<string | null>(initialState?.baseUrl ?? null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [revealedToken, setRevealedToken] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState<{ token: string; rotated: boolean } | null>(null);
 
-  const [mappings, setMappings] = useState<ScimGroupRoleMappingView[] | null>(null);
+  const [mappings, setMappings] = useState<ScimGroupRoleMappingView[] | null>(initialState?.mappings ?? null);
   const [newGroupName, setNewGroupName] = useState('');
   const [newRoleKey, setNewRoleKey] = useState('');
   const [savingMapping, setSavingMapping] = useState(false);
+  const [open, setOpen] = useDisclosureState(scimEnabled);
 
   useEffect(() => {
+    if (seeded) return undefined;
     let cancelled = false;
     void (async () => {
       try {
-        const [org, subscription] = await Promise.all([
-          getOrganization(slug),
-          getSubscription(slug),
-        ]);
+        const [org, subscription] = await Promise.all([getOrganization(slug), getSubscription(slug)]);
         if (cancelled) return;
         setScimEnabled(Boolean(org.scimEnabled));
         setScimBaseUrl(org.scimBaseUrl ?? null);
@@ -77,7 +99,7 @@ export function ScimSettings({ slug }: Props): React.ReactElement {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, seeded]);
 
   const loadMappings = React.useCallback(async () => {
     try {
@@ -88,10 +110,10 @@ export function ScimSettings({ slug }: Props): React.ReactElement {
   }, [slug]);
 
   useEffect(() => {
-    if (entitled && scimEnabled) {
+    if (entitled && scimEnabled && !seeded) {
       void loadMappings();
     }
-  }, [entitled, scimEnabled, loadMappings]);
+  }, [entitled, scimEnabled, loadMappings, seeded]);
 
   async function run(label: string, action: () => Promise<void>): Promise<void> {
     setError(null);
@@ -109,9 +131,10 @@ export function ScimSettings({ slug }: Props): React.ReactElement {
 
   async function handleEnable(): Promise<void> {
     await run(scimEnabled ? 'Token rotated. Update your identity provider now.' : 'SCIM enabled.', async () => {
+      const wasEnabled = scimEnabled;
       const { token } = await enableScim(slug);
       setScimEnabled(true);
-      setRevealedToken(token);
+      setRevealed({ token, rotated: wasEnabled });
     });
   }
 
@@ -151,149 +174,133 @@ export function ScimSettings({ slug }: Props): React.ReactElement {
     }
   }
 
-  if (loading) {
-    return (
-      <section className="card">
-        <h2>SCIM provisioning</h2>
-        <p>Loading…</p>
-      </section>
-    );
-  }
-
-  if (!entitled) {
-    return (
-      <section className="card" data-testid="scim-entitlement-unavailable">
-        <h2>SCIM provisioning</h2>
-        <p className="muted small">{SCIM_NOT_TURNED_ON}</p>
-      </section>
-    );
-  }
+  const mappingColumns: Array<DataTableColumn<ScimGroupRoleMappingView>> = [
+    { id: 'group', header: 'Group', cell: (m) => m.groupName },
+    { id: 'role', header: 'Role', cell: (m) => m.roleKey },
+    {
+      id: 'changed',
+      header: 'Last changed',
+      priority: 3,
+      cell: (m) => `${new Date(m.updatedAt).toLocaleString()}${m.updatedBy ? ` by ${m.updatedBy}` : ''}`,
+    },
+  ];
 
   return (
-    <section className="card">
-      <h2>SCIM provisioning</h2>
-      <p>
-        Point your identity provider&apos;s SCIM connector at Landfall so it provisions and
-        deprovisions your team automatically. Directory groups can map to a Landfall role below.
-      </p>
+    <Disclosure
+      title="SCIM provisioning"
+      info={<InfoTip label="About SCIM provisioning">Your identity provider adds and removes people automatically. Directory groups can map to a Landfall role.</InfoTip>}
+      meta={scimMeta(loading, entitled, scimEnabled)}
+      open={open}
+      onToggle={setOpen}
+      testId="scim-panel"
+    >
+      {loading && <p className="st-note">Loading…</p>}
 
-      {scimEnabled && scimBaseUrl && (
-        <dl>
-          <dt>SCIM base URL</dt>
-          <dd>
-            <code>{scimBaseUrl}</code>
-          </dd>
-          <dt>Authentication</dt>
-          <dd>
-            <code>Authorization: Bearer &lt;token&gt;</code>
-          </dd>
-        </dl>
+      {!loading && !entitled && (
+        <div data-testid="scim-entitlement-unavailable">
+          <Notice tone="info">{SCIM_NOT_TURNED_ON}</Notice>
+        </div>
       )}
 
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="notice">{notice}</p>}
+      {!loading && entitled && (
+        <>
+          {!scimEnabled && (
+            <div className="st-form-actions">
+              <Button variant="primary" busy={busy} onClick={() => void handleEnable()}>
+                Enable SCIM
+              </Button>
+            </div>
+          )}
 
-      <div className="button-row">
-        <button type="button" className="button" disabled={busy} aria-busy={busy || undefined} onClick={() => void handleEnable()}>
-          {scimEnabled ? 'Rotate token' : 'Enable SCIM'}
-        </button>
-        {scimEnabled && (
-          <button
-            type="button"
-            className="button-secondary danger"
-            disabled={busy}
-            onClick={() => void handleDisable()}
-          >
-            Disable
-          </button>
-        )}
-      </div>
+          {scimEnabled && scimBaseUrl && (
+            <>
+              <dl className="st-facts">
+                <dt>SCIM base URL</dt>
+                <dd>
+                  <CopyCode value={scimBaseUrl} what="SCIM base URL" />
+                </dd>
+                <dt>Authentication</dt>
+                <dd>
+                  <code className="st-inline-code">Authorization: Bearer &lt;token&gt;</code>
+                </dd>
+              </dl>
+              <div className="st-form-actions">
+                <Menu
+                  label="SCIM actions"
+                  triggerLabel="SCIM actions"
+                  triggerClassName="ds-btn ds-btn--outline ds-btn--sm"
+                  items={[
+                    { id: 'rotate', label: 'Rotate token', onSelect: () => void handleEnable() },
+                    { id: 'disable', label: 'Disable SCIM', separatorBefore: true, onSelect: () => void handleDisable() },
+                  ]}
+                >
+                  <span>Actions</span>
+                  <span aria-hidden="true"> ▾</span>
+                </Menu>
+              </div>
+            </>
+          )}
 
-      {revealedToken && (
-        <Modal title="Your SCIM bearer token" onClose={() => setRevealedToken(null)} width={480}>
-          <p>
-            Copy this now — <strong>it will not be shown again</strong>. Paste it into your
-            identity provider&apos;s SCIM connector as the bearer token. If you rotate later, the
-            previous token stops working immediately — update your provider&apos;s stored
-            credential before its next sync attempt.
+          {error && <Notice tone="danger">{error}</Notice>}
+          {notice && !error && (
+            <p className="st-note" role="status">
+              {notice}
+            </p>
+          )}
+
+          {scimEnabled && (
+            <>
+              <div className="st-subhead">
+                <h3 className="st-subhead-title">Group to role mappings</h3>
+                <InfoTip label="About group mappings">
+                  A group not listed here falls back to a group named after a Landfall role, then the default role.
+                </InfoTip>
+              </div>
+              {mappings === null && <p className="st-note">Loading…</p>}
+              {mappings !== null && (
+                <DataTable
+                  label="Group to role mappings"
+                  columns={mappingColumns}
+                  rows={mappings}
+                  rowKey={(m) => m.groupName}
+                  rowActions={(m) => [{ id: 'remove', label: 'Remove mapping', onSelect: () => void handleRemoveMapping(m.groupName) }]}
+                  empty={<EmptyState compact title="No mappings yet" />}
+                />
+              )}
+              <form className="st-inline-add" onSubmit={(e) => e.preventDefault()} onKeyDown={enterRuns(() => void handleSaveMapping())}>
+                <Field label="Group name">
+                  <input type="text" placeholder="platform-admins" value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} disabled={savingMapping} />
+                </Field>
+                <Field label="Role key">
+                  <input type="text" placeholder="admin" value={newRoleKey} onChange={(e) => setNewRoleKey(e.target.value)} disabled={savingMapping} />
+                </Field>
+                <Button variant="outline" disabled={!newGroupName.trim() || !newRoleKey.trim()} busy={savingMapping} onClick={() => void handleSaveMapping()}>
+                  {savingMapping ? 'Saving…' : 'Add mapping'}
+                </Button>
+              </form>
+            </>
+          )}
+        </>
+      )}
+
+      {!loading && !entitled && error && <Notice tone="danger">{error}</Notice>}
+
+      {revealed && (
+        <Modal title="Your SCIM bearer token" onClose={() => setRevealed(null)} width={480}>
+          <p className="st-confirm-text">
+            Copy this now. <strong>It will not be shown again.</strong> Paste it into your provider&apos;s SCIM connector as the bearer token.
           </p>
-          <code style={{ display: 'block', overflowX: 'auto', padding: 8 }}>{revealedToken}</code>
-          <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
-            <Button onClick={() => setRevealedToken(null)}>Done</Button>
+          <CopyCode value={revealed.token} what="SCIM token" />
+          {revealed.rotated && (
+            <Notice tone="warning">The old token stopped working. Update your provider before its next sync.</Notice>
+          )}
+          <div className="st-confirm-actions">
+            <Button variant="primary" onClick={() => setRevealed(null)}>
+              Done
+            </Button>
           </div>
         </Modal>
       )}
-
-      {scimEnabled && (
-        <>
-          <h3>Group→role mappings</h3>
-          <p className="muted small">
-            A directory group not listed here falls back to a group named after a Landfall role,
-            then the default role — unaffected by anything below.
-          </p>
-
-          {mappings === null && <p className="muted small">Loading…</p>}
-          {mappings !== null && mappings.length === 0 && (
-            <p className="muted small">No mappings configured yet.</p>
-          )}
-          {mappings !== null && mappings.length > 0 && (
-            <table>
-              <thead>
-                <tr>
-                  <th>Group</th>
-                  <th>Role</th>
-                  <th>Last changed</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {mappings.map((m) => (
-                  <tr key={m.groupName}>
-                    <td>{m.groupName}</td>
-                    <td>{m.roleKey}</td>
-                    <td className="muted small">
-                      {new Date(m.updatedAt).toLocaleString()}
-                      {m.updatedBy ? ` by ${m.updatedBy}` : ''}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="link danger"
-                        onClick={() => void handleRemoveMapping(m.groupName)}
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-            <input
-              type="text"
-              placeholder="Group name, e.g. platform-admins"
-              value={newGroupName}
-              onChange={(e) => setNewGroupName(e.target.value)}
-              disabled={savingMapping}
-            />
-            <input
-              type="text"
-              placeholder="Role key, e.g. admin"
-              value={newRoleKey}
-              onChange={(e) => setNewRoleKey(e.target.value)}
-              disabled={savingMapping}
-            />
-            <Button
-              onClick={() => void handleSaveMapping()}
-              disabled={!newGroupName.trim() || !newRoleKey.trim()} busy={savingMapping}
-            >
-              {savingMapping ? 'Saving…' : 'Add mapping'}
-            </Button>
-          </div>
-        </>
-      )}
-    </section>
+    </Disclosure>
   );
 }

@@ -1,31 +1,35 @@
+// SsoConfig: the older, Keycloak-brokered enterprise SSO. Since #987 it has been
+// the demoted path; since specs/20261018-ui-overhaul (T062) it lives under the
+// "Advanced" disclosure of Sign-in and SSO (`SecurityPanel`) instead of being its
+// own collapsed card, and tells the page when it is in use so Advanced can open
+// itself: an organization that already depends on it must never lose sight of its
+// own configuration.
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  getSsoConfig,
-  setSsoConfig,
-  type SsoConfig as SsoConfigData,
-} from '../api';
+import { Badge, Button, Field, InfoTip, Notice } from '@landfall/warroom-ui';
+import { getSsoConfig, setSsoConfig, type SsoConfig as SsoConfigData } from '../api';
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../features/org/apiErrors';
+import { enterRuns } from '../features/settings/formKeys';
+import '../features/settings/settings.css';
 
 interface SsoConfigProps {
   slug: string;
+  /** Called once the configuration is read, with whether legacy SSO is switched on. */
+  onLoaded?: (enabled: boolean) => void;
+  /** Render with this configuration and skip the first read. For string-render tests. */
+  initialConfig?: SsoConfigData;
 }
 
-export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
-  const [config, setConfig] = useState<SsoConfigData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  // #987: this legacy Keycloak-brokering path used to sit ABOVE "Single sign-on"
-  // (feature 043's tenant-IdP flow, the actually-current mechanism) with a bold
-  // full-width CTA, while the current one had a barely-visible ghost button
-  // below it — exactly backwards from what a user should conclude is primary.
-  // Collapsed by default so it stops competing for attention; expands
-  // automatically once loaded if THIS org already has it enabled, so nobody
-  // who depends on it loses visibility into their own configuration.
-  const [expanded, setExpanded] = useState(false);
+export const LEGACY_SECRET_HINT = 'Stored in the secret manager. Re-enter it to update.';
 
-  const [issuer, setIssuer] = useState('');
-  const [clientId, setClientId] = useState('');
+export function SsoConfig({ slug, onLoaded, initialConfig }: SsoConfigProps): React.ReactElement {
+  const seeded = initialConfig !== undefined;
+  const [config, setConfig] = useState<SsoConfigData | null>(initialConfig ?? null);
+  const [loading, setLoading] = useState(!seeded);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [issuer, setIssuer] = useState(initialConfig?.issuer ?? '');
+  const [clientId, setClientId] = useState(initialConfig?.clientId ?? '');
   const [clientSecret, setClientSecret] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -39,29 +43,25 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
       setConfig(result);
       setIssuer(result.issuer ?? '');
       setClientId(result.clientId ?? '');
-      if (result.ssoEnabled) setExpanded(true);
+      onLoaded?.(Boolean(result.ssoEnabled));
     } catch (err) {
       setLoadError(humanizeApiError(err, 'Could not load SSO configuration.'));
     } finally {
       setLoading(false);
     }
-  }, [slug]);
+  }, [slug, onLoaded]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!seeded) void load();
+    // `load` changes with `onLoaded`; the read is per organization, not per render.
+  }, [slug, seeded]);
 
-  async function onSubmit(e: React.FormEvent): Promise<void> {
-    e.preventDefault();
+  async function save(): Promise<void> {
     setSaveError(null);
     setSaved(false);
     setSaving(true);
     try {
-      const result = await setSsoConfig(slug, {
-        issuer: issuer.trim(),
-        clientId: clientId.trim(),
-        clientSecret,
-      });
+      const result = await setSsoConfig(slug, { issuer: issuer.trim(), clientId: clientId.trim(), clientSecret });
       setConfig(result);
       setIssuer(result.issuer ?? '');
       setClientId(result.clientId ?? '');
@@ -74,110 +74,59 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
     }
   }
 
-  const canSubmit =
-    issuer.trim() !== '' && clientId.trim() !== '' && clientSecret !== '';
+  const canSubmit = issuer.trim() !== '' && clientId.trim() !== '' && clientSecret !== '';
 
   return (
-    <details
-      className="card sso-legacy"
-      open={expanded}
-      onToggle={(e) => setExpanded(e.currentTarget.open)}
-    >
-      {/* #987: labeled and demoted to a collapsed, opt-in disclosure — "Single
-          sign-on" below (feature 043) is the current, recommended path; this
-          stays reachable (and auto-expanded) only for orgs that already
-          depend on it, not presented as an equally-live alternative. */}
-      <summary className="sso-legacy-summary">
-        <h1>Enterprise SSO (legacy)</h1>
-        <p className="muted">
-          The older Keycloak-brokered method. New setups should use{' '}
-          <strong>Single sign-on</strong> below — this stays here only so
-          organizations already configured this way can still manage it.
-        </p>
-      </summary>
-
-      <div className="sso-status">
-        {loading ? (
-          <p className="muted small">Loading SSO configuration…</p>
-        ) : loadError ? (
-          <p className="error">{loadError}</p>
-        ) : config?.ssoEnabled ? (
-          <>
-            <span className="status status-accepted">SSO enabled</span>
-            <dl className="sso-details">
-              <div className="sso-detail">
-                <dt>Issuer</dt>
-                <dd>{config.issuer ?? '—'}</dd>
-              </div>
-              <div className="sso-detail">
-                <dt>Client ID</dt>
-                <dd>{config.clientId ?? '—'}</dd>
-              </div>
-            </dl>
-          </>
-        ) : (
-          <span className="status status-revoked">SSO not configured</span>
+    <div data-testid="sso-legacy">
+      <div className="st-subhead">
+        <h3 className="st-subhead-title">Enterprise SSO (legacy)</h3>
+        <InfoTip label="About legacy SSO">The older Keycloak method. New setups should use single sign-on above.</InfoTip>
+        {!loading && !loadError && (
+          <Badge small tone={config?.ssoEnabled ? 'success' : 'neutral'}>
+            {config?.ssoEnabled ? 'SSO enabled' : 'SSO not configured'}
+          </Badge>
         )}
       </div>
 
-      <form onSubmit={(e) => void onSubmit(e)}>
-        <h2 className="section-title">
-          {config?.ssoEnabled ? 'Update configuration' : 'Enable SSO'}
-        </h2>
+      {loading && <p className="st-note">Loading SSO configuration…</p>}
+      {loadError && <Notice tone="danger">{loadError}</Notice>}
+      <form
+        className="st-form"
+        onSubmit={(e) => e.preventDefault()}
+        onKeyDown={enterRuns(() => {
+          if (canSubmit && !saving) void save();
+        })}
+      >
+        <Field label="Issuer URL">
+          <input type="url" required placeholder="https://idp.example.com" value={issuer} onChange={(e) => setIssuer(e.target.value)} />
+        </Field>
+        <Field label="Client ID">
+          <input type="text" required placeholder="your-oidc-client-id" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+        </Field>
+        <Field label="Client secret" hint={LEGACY_SECRET_HINT}>
+          <input
+            type="password"
+            required
+            autoComplete="new-password"
+            placeholder="Enter a new client secret"
+            value={clientSecret}
+            onChange={(e) => setClientSecret(e.target.value)}
+          />
+        </Field>
 
-        <label htmlFor="sso-issuer">Issuer URL</label>
-        <input
-          id="sso-issuer"
-          type="url"
-          required
-          placeholder="https://idp.example.com"
-          value={issuer}
-          onChange={(e) => setIssuer(e.target.value)}
-        />
-
-        <label htmlFor="sso-client-id">Client ID</label>
-        <input
-          id="sso-client-id"
-          type="text"
-          required
-          placeholder="your-oidc-client-id"
-          value={clientId}
-          onChange={(e) => setClientId(e.target.value)}
-        />
-
-        <label htmlFor="sso-client-secret">Client secret</label>
-        <input
-          id="sso-client-secret"
-          type="password"
-          required
-          autoComplete="new-password"
-          placeholder="Enter a new client secret"
-          value={clientSecret}
-          onChange={(e) => setClientSecret(e.target.value)}
-        />
-        <p className="muted small">
-          The client secret is write-only — it is stored securely and never
-          shown back. Leave nothing else assumed: re-enter it whenever you
-          update this configuration.
-        </p>
-
-        {saveError && <p className="error">{saveError}</p>}
+        {saveError && <Notice tone="danger">{saveError}</Notice>}
         {saved && !saveError && (
-          <p className="success">SSO configuration saved.</p>
+          <p className="st-note" role="status">
+            SSO configuration saved.
+          </p>
         )}
 
-        <button type="submit" disabled={saving || !canSubmit} aria-busy={saving || undefined}>
-          {saving
-            ? 'Saving…'
-            : config?.ssoEnabled
-              ? 'Update SSO'
-              : 'Enable SSO'}
-        </button>
+        <div className="st-form-actions">
+          <Button variant="outline" disabled={!canSubmit} busy={saving} onClick={() => void save()}>
+            {saving ? 'Saving…' : config?.ssoEnabled ? 'Update SSO' : 'Enable SSO'}
+          </Button>
+        </div>
       </form>
-
-      <p className="muted small">
-        This configures enterprise OIDC brokering for the organization.
-      </p>
-    </details>
+    </div>
   );
 }

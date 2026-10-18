@@ -27,7 +27,12 @@ export const MAX_OVERRIDE_DAYS = 31;
 export const MAX_POLICY_STEPS = 10;
 export const MAX_STEP_TARGETS = 10;
 
-export const SAVE_WARNING = 'Saving can change who is on call right now, because the rotation is re-worked from the start date.';
+// specs/20261018-ui-overhaul (T059): each consequence is one short line, shown beside
+// the action it belongs to (a Notice). The explanations that used to be paragraphs are
+// InfoTips in the components.
+export const SAVE_WARNING = 'Saving can change who is on call right now.';
+export const TIME_ZONE_NOTE = 'Changing the time zone moves every shift boundary.';
+export const RULE_SAVE_NOTE = 'Saving a rule pauses auto-paging until re-approved.';
 
 /** Move one item up or down; out-of-range moves return the list unchanged. */
 export function moveItem<T>(items: readonly T[], index: number, direction: -1 | 1): T[] {
@@ -148,21 +153,21 @@ export function policyErrors(policy: PolicyInput): string[] {
   return out;
 }
 
-/** The standing approval, in a sentence a person can act on. */
+/** The standing approval, in one short line a person can act on. */
 export function approvalSentence(a: StandingApprovalView): string {
-  if (a.valid) return `Automatic escalation is approved for this setup (by ${a.approvedByName}).`;
+  if (a.valid) return `Auto-escalation on: approved by ${a.approvedByName}.`;
   switch (a.reason) {
     case 'approval-version-mismatch':
-      return 'The escalation setup changed since it was approved, so automatic escalation is paused until an admin approves it again.';
+      return 'Auto-escalation off: the setup changed, so it needs approval again.';
     case 'approval-revoked':
-      return 'The approval was revoked, so automatic escalation is off.';
+      return 'Auto-escalation off: approval revoked.';
     default:
-      return 'Automatic escalation has not been approved, so it is off.';
+      return 'Auto-escalation off: not approved.';
   }
 }
 
 export const REAPPROVAL_NOTE =
-  'Editing the default escalation policy, or switching where on-call comes from, ends the current approval. Automatic escalation stays paused until an admin approves the new setup.';
+  'Changing the source or the default policy ends the current approval. Auto-escalation stays paused until an admin approves again.';
 
 /** Raw provider id to the name a person knows. */
 export function providerDisplayName(id: string): string {
@@ -177,7 +182,27 @@ export function providerDisplayName(id: string): string {
     .join(' ');
 }
 
-export function sourceSentence(s: OnCallSourceView): string {
-  if (s.source === 'landfall') return 'On-call comes from the schedules and policies you build here.';
-  return s.derivedProvider ? `On-call comes from ${providerDisplayName(s.derivedProvider)}.` : 'On-call comes from the connected on-call provider, when there is one.';
+/** The label on the source chip: where on-call comes from, in a few words. */
+export function sourceChipLabel(s: OnCallSourceView | undefined): string {
+  if (!s) return 'Source';
+  if (s.source === 'landfall') return 'Source: Landfall schedules';
+  return s.derivedProvider ? `Source: ${providerDisplayName(s.derivedProvider)}` : 'Source: connected provider';
+}
+
+export type OnCallTabId = 'schedules' | 'escalation' | 'routing';
+
+/** The tabs a viewer gets. Members see the schedules, and the rules read-only once there are any. */
+export function visibleOnCallTabs(isAdmin: boolean, hasRules: boolean): Array<{ id: OnCallTabId; label: string }> {
+  const all: Array<{ id: OnCallTabId; label: string }> = [
+    { id: 'schedules', label: 'Schedules' },
+    { id: 'escalation', label: 'Escalation' },
+    { id: 'routing', label: 'Routing' },
+  ];
+  return all.filter((t) => (t.id === 'schedules' ? true : t.id === 'escalation' ? isAdmin : isAdmin || hasRules));
+}
+
+/** The tab named by the `oncall` query value, falling back to the first one the viewer has. */
+export function parseOnCallTab(raw: string | undefined, available: ReadonlyArray<{ id: OnCallTabId }>): OnCallTabId {
+  const hit = available.find((t) => t.id === raw);
+  return hit ? hit.id : (available[0]?.id ?? 'schedules');
 }

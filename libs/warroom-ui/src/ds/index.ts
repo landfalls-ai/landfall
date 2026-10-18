@@ -41,3 +41,4 @@ export { Notice, type NoticeProps, type NoticeTone } from './Notice';
 export { DataTable, type DataTableProps, type DataTableColumn } from './DataTable';
 export { type BadgeTone } from './Badge';
 export { INNER_LAYER_SELECTOR, escapeThisLayer, isInsideInnerLayer, yieldEscapeToInnerLayer } from './layers';
+export { SortableList, reorderIds, sortableAnnouncement, type SortableListProps, type SortableListItem } from './SortableList';

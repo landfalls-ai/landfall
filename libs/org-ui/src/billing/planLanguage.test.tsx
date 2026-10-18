@@ -3,10 +3,12 @@
 // bought, so where a feature is not on for an organization the copy says so
 // and names who turns it on. What it pins, surface by surface:
 //   - the member-limit fallback for an invitation refused with a bare 402;
-//   - SCIM and Vendor Status Watch when the organization is not entitled;
+//   - SCIM and Vendor Status Watch when the organization is not entitled (Vendor
+//     Status Watch says it once, with no address: specs/20261018-ui-overhaul T058);
 //   - the Billing section's self-serve plan switch stays unrendered, and a
 //     null member limit reads as no limit rather than "null seats";
-//   - the Integrations page intro states what Landfall does and does not do.
+//   - the Integrations tips state what Landfall does and does not do (the intro
+//     paragraph became two InfoTips: specs/20261018-ui-overhaul T055).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -17,7 +19,7 @@ import {
   ProviderWatchPanel,
   VENDOR_STATUS_WATCH_NOT_TURNED_ON,
 } from '../features/vendor-status/ProviderWatchPanel';
-import { IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
+import { CHAT_TIP, CREDENTIAL_WALL_TIP, IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
 import { SELF_SERVE_PLAN_SWITCH, formatSeatLimit } from './Billing';
 
 const SLUG = 'acme';
@@ -53,21 +55,22 @@ describe('plan language (D4)', () => {
     expect(SCIM_NOT_TURNED_ON).not.toMatch(DASHES);
   });
 
-  it('Vendor Status Watch shows the same pattern on a provider the organization is not entitled to', () => {
+  it('Vendor Status Watch says once that it is not turned on, and names no address', () => {
     const client = new QueryClient();
-    const view: VendorStatusProviderView = {
-      provider: 'cloudflare',
-      displayName: 'Cloudflare',
+    const view = (provider: VendorStatusProviderView['provider'], displayName: string): VendorStatusProviderView => ({
+      provider,
+      displayName,
       entitled: false,
       subscription: null,
       health: { lastSuccessAt: null, blindSince: null, consecutiveFailures: 0 },
-    };
-    client.setQueryData(['vendor-status-providers', SLUG], [view]);
+    });
+    client.setQueryData(['vendor-status-providers', SLUG], [view('cloudflare', 'Cloudflare'), view('stripe', 'Stripe')]);
     const html = render(<ProviderWatchPanel slug={SLUG} />, client);
-    expect(VENDOR_STATUS_WATCH_NOT_TURNED_ON).toBe(
-      'Vendor Status Watch is not turned on for your organization yet. Write to jhonny@landfalls.ai to turn it on.',
-    );
-    expect(html).toContain(VENDOR_STATUS_WATCH_NOT_TURNED_ON);
+    expect(VENDOR_STATUS_WATCH_NOT_TURNED_ON).toBe('Not turned on for your organization.');
+    expect(VENDOR_STATUS_WATCH_NOT_TURNED_ON).not.toMatch(PLAN_LANGUAGE);
+    expect(VENDOR_STATUS_WATCH_NOT_TURNED_ON).not.toMatch(DASHES);
+    expect(html.match(/Not turned on for your organization\./g)).toHaveLength(1);
+    expect(html).not.toContain('@');
     expect(html).not.toMatch(/upgrade/i);
   });
 
@@ -79,11 +82,20 @@ describe('plan language (D4)', () => {
     expect(formatSeatLimit(25)).toBe('25 seats');
   });
 
-  it('the Integrations intro says what Landfall reads, never changes, and never sends unapproved', () => {
-    const html = render(<IntegrationsPanel slug={SLUG} />).replace(/\s+/g, ' ');
-    expect(html).toContain(
-      'Connect the systems your agents investigate with. Reads go through the credential wall, Landfall never changes your infrastructure, and nothing is sent out without a person&#x27;s approval.',
-    );
+  it('the Integrations tips say what Landfall reads, never changes, and never sends unapproved', () => {
+    const client = new QueryClient();
+    client.setQueryData(['integrations', SLUG], [
+      { id: 'slack', name: 'Slack', capabilities: ['chat'], configSchema: { fields: [] }, configured: false },
+    ]);
+    client.setQueryData(['marketplace', SLUG], []);
+    const html = render(<IntegrationsPanel slug={SLUG} />, client).replace(/\s+/g, ' ');
+    expect(CREDENTIAL_WALL_TIP).toBe('Reads use the credential wall. Landfall never changes your systems.');
+    expect(CHAT_TIP).toBe("Nothing is sent without a person's approval.");
+    expect(CREDENTIAL_WALL_TIP + CHAT_TIP).not.toMatch(DASHES);
+    // The tips hang off an "i" beside the count and the Chat heading; the intro paragraph is gone.
+    expect(html).toContain('aria-label="About integrations"');
+    expect(html).toContain('aria-label="About chat integrations"');
+    expect(html).not.toContain('Connect the systems your agents investigate with');
     expect(html).not.toContain('credential-walled');
     expect(html).not.toContain('approval-gated');
   });

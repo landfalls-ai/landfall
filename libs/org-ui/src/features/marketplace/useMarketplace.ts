@@ -1,5 +1,7 @@
 // useMarketplace — the marketplace listing plus the two admin writes
-// (20260906-204144-data-source-sdk, US5). Shaped like `useIntegrations`.
+// (20260906-204144-data-source-sdk, US5). Shaped like `useIntegrations`. Since
+// specs/20261018-ui-overhaul (T057) the writes are the "Use in investigations"
+// switch in a provider's detail; the Marketplace tab itself is gone.
 //
 // A write invalidates BOTH query keys: uninstalling a source removes it from
 // the Integrations catalog too (`IntegrationsService.listProviders` filters
@@ -23,18 +25,26 @@ export function useMarketplace(slug: string): {
     queryFn: () => listListings(slug),
   });
 
-  const invalidate = (): void => {
-    void queryClient.invalidateQueries({ queryKey: ['marketplace', slug] });
-    void queryClient.invalidateQueries({ queryKey: ['integrations', slug] });
+  // Refreshed one after the other, in the order that never leaves a gap. Core-api
+  // drops a source an administrator turned off from the provider list, and the
+  // open detail is found in the provider list or, failing that, the listings. So
+  // turning off refreshes the listings first (the card is rebuilt from its
+  // listing while the old row is still there), and turning on refreshes the
+  // providers first (the real row is back before the listing stops mentioning
+  // it). Either way the pane the person is looking at never closes under them.
+  const refresh = async (first: 'marketplace' | 'integrations'): Promise<void> => {
+    const second = first === 'marketplace' ? 'integrations' : 'marketplace';
+    await queryClient.invalidateQueries({ queryKey: [first, slug] });
+    await queryClient.invalidateQueries({ queryKey: [second, slug] });
   };
 
   const installMutation = useMutation({
     mutationFn: (sourceId: string) => installSource(slug, sourceId),
-    onSuccess: invalidate,
+    onSuccess: () => refresh('integrations'),
   });
   const uninstallMutation = useMutation({
     mutationFn: (sourceId: string) => uninstallSource(slug, sourceId),
-    onSuccess: invalidate,
+    onSuccess: () => refresh('marketplace'),
   });
 
   const busyId = installMutation.isPending

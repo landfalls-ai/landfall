@@ -1,21 +1,28 @@
 // ContactForm — the fields of the on-call contact details
-// (specs/20261017-oncall-contact-details). Pure: a draft and handlers in,
-// markup out. Used by Your settings and by the invitation step.
+// (specs/20261017-oncall-contact-details), reshaped by specs/20261018-ui-overhaul
+// (T070, FR-009 to FR-011, research R13). Pure: a draft and handlers in, markup
+// out. Used by Your settings and by the invitation step, so neither states the
+// purpose here: the caller does, once.
+//
+// What stays visible: the phone format, field errors, and "Phone is saved but not
+// used yet" (a nothing-was-sent state). The privacy line and the second-email
+// explanation are InfoTips beside their labels. The method order is a sortable
+// list (drag, or Space and the arrow keys), with no Up and Down buttons.
 import React from 'react';
-import { Button } from '@landfall/warroom-ui';
+import { Field, InfoTip, Notice, SortableList } from '@landfall/warroom-ui';
 import type { ContactFieldErrors, ContactMethod } from '../../api/contact';
-import { moveItem } from '../oncall/model';
 import {
-  CONTACT_QUESTION,
-  METHOD_LABEL,
+  PHONE_FORMAT_HINT,
   PHONE_NOT_YET_NOTE,
+  METHOD_LABEL,
   PRIVACY_LINE,
   SECOND_EMAIL_NOTE,
   draftFieldErrors,
+  methodItems,
   phoneFirstWithoutNumber,
+  reorderMethods,
   type ContactDraft,
 } from './model';
-import '../oncall/oncall.css';
 import './contact.css';
 
 export interface ContactFormProps {
@@ -36,39 +43,30 @@ export interface ContactFormProps {
   collapseOrder?: boolean;
 }
 
+export const CONTACT_ORDER_LABEL = 'Reach me by, in this order';
+
 export function ContactForm({ draft, zones, onChange, disabled, notice, serverErrors, collapseOrder }: ContactFormProps): React.ReactElement {
   const errors = { ...draftFieldErrors(draft), ...(serverErrors ?? {}) };
-  const fieldError = (f: keyof ContactFieldErrors): React.ReactElement | null =>
-    errors[f] ? (
-      <span className="oc-error" role="alert" data-testid={`contact-error-${f}`}>
-        {errors[f]}
-      </span>
-    ) : null;
   const zoneOptions = zones.includes(draft.timeZone) || draft.timeZone === '' ? zones : [draft.timeZone, ...zones];
+  // The sortable list on its own, or inside the invitation step's "Change order" fold.
   const orderList = (
-    <ol className="ct-order" aria-label="Contact order">
-      {draft.order.map((m: ContactMethod, i) => (
-        <li key={m} className="ct-order-item">
-          <span className="ct-order-rank">{i + 1}.</span>
-          <span className="ct-order-name">{METHOD_LABEL[m]}</span>
-          <Button small variant="outline" aria-label={`Move ${METHOD_LABEL[m]} earlier`} disabled={disabled || i === 0} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, -1) })}>
-            Up
-          </Button>
-          <Button small variant="outline" aria-label={`Move ${METHOD_LABEL[m]} later`} disabled={disabled || i === draft.order.length - 1} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, 1) })}>
-            Down
-          </Button>
-        </li>
-      ))}
-    </ol>
+    <SortableList
+      label={CONTACT_ORDER_LABEL}
+      items={methodItems(draft.order)}
+      disabled={disabled}
+      onReorder={(ids) => onChange({ ...draft, order: reorderMethods(draft.order, ids) })}
+    />
   );
   return (
     <div className="ct-form" data-testid="contact-form">
-      <p className="ct-q">{CONTACT_QUESTION}</p>
-
-      <label className="oc-field">
-        <span className="oc-label">Mobile number</span>
+      <Field
+        label="Mobile number"
+        hint={PHONE_FORMAT_HINT}
+        info={<InfoTip label="Who can see your number">{PRIVACY_LINE}</InfoTip>}
+        error={errors.phone}
+      >
         <input
-          className="oc-input"
+          className="ds-input"
           type="tel"
           inputMode="tel"
           autoComplete="tel"
@@ -77,59 +75,60 @@ export function ContactForm({ draft, zones, onChange, disabled, notice, serverEr
           disabled={disabled}
           onChange={(e) => onChange({ ...draft, phone: e.target.value })}
         />
-        <span className="oc-hint">Start with + and your country code. {PRIVACY_LINE}</span>
-        {fieldError('phone')}
-      </label>
+      </Field>
 
-      <label className="oc-field">
-        <span className="oc-label">Your time zone</span>
-        <select className="oc-input" value={draft.timeZone} disabled={disabled} onChange={(e) => onChange({ ...draft, timeZone: e.target.value })}>
+      <Field label="Your time zone" error={errors.timeZone}>
+        <select className="ds-select" value={draft.timeZone} disabled={disabled} onChange={(e) => onChange({ ...draft, timeZone: e.target.value })}>
           {zoneOptions.map((z) => (
             <option key={z} value={z}>
               {z}
             </option>
           ))}
         </select>
-        {fieldError('timeZone')}
-      </label>
+      </Field>
 
-      <div className="oc-field">
-        <span className="oc-label">Reach me by, in this order</span>
-        {collapseOrder ? (
-          <details className="ct-order-more">
-            <summary className="ct-order-summary">
-              <span>{draft.order.map((m: ContactMethod) => METHOD_LABEL[m]).join(', then ')}</span>
-              <span className="ct-order-change">Change order</span>
-            </summary>
-            {orderList}
-          </details>
-        ) : (
-          orderList
+      <div className="ds-field" data-testid="contact-order">
+        <div className="ds-field-labelrow">
+          <span className="ds-field-label">{CONTACT_ORDER_LABEL}</span>
+        </div>
+        <div className="ds-field-control">
+          {collapseOrder ? (
+            <details className="ct-order-more">
+              <summary className="ct-order-summary">
+                <span>{draft.order.map((m: ContactMethod) => METHOD_LABEL[m]).join(', then ')}</span>
+                <span className="ct-order-change">Change order</span>
+              </summary>
+              {orderList}
+            </details>
+          ) : (
+            orderList
+          )}
+        </div>
+        <Notice tone="info">{PHONE_NOT_YET_NOTE}</Notice>
+        {errors.order && (
+          <p className="ds-field-error" role="alert">
+            {errors.order}
+          </p>
         )}
-        <span className="oc-hint">{PHONE_NOT_YET_NOTE}</span>
-        {fieldError('order')}
-        {phoneFirstWithoutNumber(draft) && <span className="oc-warn">Phone is first, but no number is entered yet.</span>}
+        {phoneFirstWithoutNumber(draft) && <Notice tone="warning">Phone is first, but no number is entered yet.</Notice>}
       </div>
 
-      <label className="oc-field">
-        <span className="oc-label">Second email, optional</span>
+      <Field
+        label="Second email, optional"
+        info={<InfoTip label="About the second email">{SECOND_EMAIL_NOTE}</InfoTip>}
+        error={errors.secondEmail}
+      >
         <input
-          className="oc-input"
+          className="ds-input"
           type="email"
           autoComplete="email"
           value={draft.secondEmail}
           disabled={disabled}
           onChange={(e) => onChange({ ...draft, secondEmail: e.target.value })}
         />
-        <span className="oc-hint">{SECOND_EMAIL_NOTE}</span>
-        {fieldError('secondEmail')}
-      </label>
+      </Field>
 
-      {notice && (
-        <p className="oc-error" role="alert">
-          {notice}
-        </p>
-      )}
+      {notice && <Notice tone="danger">{notice}</Notice>}
     </div>
   );
 }

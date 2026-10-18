@@ -5,6 +5,7 @@
    in their own files (@import must precede every rule). */
 @import './overlays.css'; /* Tooltip, Popover, InfoTip, Drawer, Modal */
 @import './components.css'; /* Tabs, EmptyState, Field, Choice, Notice, DataTable */
+@import './sortable.css'; /* SortableList */
 
 /* ---- Brand wordmark ---- */
 .ds-brand {

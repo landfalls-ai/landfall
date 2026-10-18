@@ -1,17 +1,25 @@
 // WorkflowSettings — feature 20260818 (incident-lifecycle-workflows, User
 // Story 5). One view per stage: a checklist of query steps (enable/disable,
 // integration + operation pickers, optional trigger-source scope), the
-// Landfall stage's postmortem-prompt toggle and always-on org-memory
-// informational copy, and an honest "not available yet" note for action
-// steps — no ticketing adapter exists today (FR-013), so this deliberately
-// does not offer an add-action-step form that would promise something that
-// doesn't work.
+// Landfall stage's postmortem-prompt toggle, and an honest "not available
+// yet" note for action steps — no ticketing adapter exists today (FR-013),
+// so this deliberately does not offer an add-action-step form that would
+// promise something that doesn't work.
+//
+// specs/20261018-ui-overhaul (T065, FR-009, FR-019): the page has one `h2` (the shell owns the
+// `h1`), each lifecycle stage is a collapsed section that shows its step count, a sentence that
+// used to repeat in every card is said once (or lives in an InfoTip), the trigger-source scope
+// sits under "Advanced" on each step, and there is one sticky Save that appears only when the
+// draft differs from what is stored.
 import React, { useEffect, useState } from 'react';
-import { Button, Toggle } from '@landfall/warroom-ui';
-import { SkeletonLines, ApiErrorNotice } from '../org/apiErrors';
+import { Button, InfoTip, Notice, Toggle } from '@landfall/warroom-ui';
+import { SkeletonLines, ApiErrorNotice, humanizeApiError } from '../org/apiErrors';
 import { useIntegrations } from '../integrations/useIntegrations';
+import { SaveBar } from '../shared/SaveBar';
+import { SectionHeader } from '../shared/SectionHeader';
 import { useWorkflowConfig, useWorkflowOperations } from './useWorkflowConfig';
 import type { LifecycleStage, QueryStepConfig, StageConfig, WorkflowConfig } from '../../api';
+import '../shared/settings-sections.css';
 
 const STAGES: LifecycleStage[] = ['triggered', 'converging', 'mitigating', 'landfall'];
 const STAGE_LABEL: Record<LifecycleStage, string> = {
@@ -29,6 +37,17 @@ function newStepId(): string {
   return `step-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/** "No steps", "1 step", "3 steps". */
+export function stepCountLabel(count: number): string {
+  if (count === 0) return 'No steps';
+  return count === 1 ? '1 step' : `${count} steps`;
+}
+
+/** Whether the draft differs from what the server holds. */
+export function isWorkflowDirty(draft: WorkflowConfig, stored: WorkflowConfig): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(stored);
+}
+
 function QueryStepRow({
   slug,
   step,
@@ -43,10 +62,17 @@ function QueryStepRow({
   onRemove: () => void;
 }): React.ReactElement {
   const { operations, isLoading } = useWorkflowOperations(slug, step.integrationId || null);
+  // A scope that is already set stays visible; an empty one hides behind "Advanced".
+  const [advancedOpen, setAdvancedOpen] = useState(Boolean(step.triggerSourceScope));
   return (
-    <div className="doc-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-      <Toggle checked={step.enabled} onChange={(v) => onChange({ ...step, enabled: v })} label={`Enable ${step.integrationId} step`} />
-      <select value={step.integrationId} onChange={(e) => onChange({ ...step, integrationId: e.target.value, operation: '' })}>
+    <div className="ss-step" data-testid="workflow-step">
+      <Toggle checked={step.enabled} onChange={(v) => onChange({ ...step, enabled: v })} label={`Enable ${step.integrationId || 'new'} step`} />
+      <select
+        className="ds-input ss-select"
+        aria-label="Integration"
+        value={step.integrationId}
+        onChange={(e) => onChange({ ...step, integrationId: e.target.value, operation: '' })}
+      >
         <option value="">Select an integration…</option>
         {integrationIds.map((id) => (
           <option key={id} value={id}>
@@ -54,7 +80,13 @@ function QueryStepRow({
           </option>
         ))}
       </select>
-      <select value={step.operation} onChange={(e) => onChange({ ...step, operation: e.target.value })} disabled={!step.integrationId}>
+      <select
+        className="ds-input ss-select"
+        aria-label="Operation"
+        value={step.operation}
+        onChange={(e) => onChange({ ...step, operation: e.target.value })}
+        disabled={!step.integrationId}
+      >
         <option value="">{isLoading ? 'Loading operations…' : 'Select an operation…'}</option>
         {operations.map((op) => (
           <option key={op.operation} value={op.operation} title={op.description}>
@@ -62,19 +94,27 @@ function QueryStepRow({
           </option>
         ))}
       </select>
-      {step.integrationId && !isLoading && operations.length === 0 && (
-        <span className="ds-muted small">not agent-readable today</span>
-      )}
-      <input
-        type="text"
-        placeholder="Trigger source scope (optional, e.g. pagerduty)"
-        value={step.triggerSourceScope ?? ''}
-        onChange={(e) => onChange({ ...step, triggerSourceScope: e.target.value || undefined })}
-        style={{ minWidth: 220 }}
-      />
       <Button variant="ghost" small onClick={onRemove}>
         Remove
       </Button>
+      {step.integrationId && !isLoading && operations.length === 0 && <span className="ss-state">Not agent-readable today</span>}
+      <details
+        className="ss-disclosure ss-step-scope"
+        open={advancedOpen}
+        onToggle={(e) => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}
+      >
+        <summary>Advanced</summary>
+        <div className="ss-disclosure-body">
+          <input
+            type="text"
+            className="ds-input"
+            aria-label="Trigger source scope"
+            placeholder="Only for incidents from this source, e.g. pagerduty"
+            value={step.triggerSourceScope ?? ''}
+            onChange={(e) => onChange({ ...step, triggerSourceScope: e.target.value || undefined })}
+          />
+        </div>
+      </details>
     </div>
   );
 }
@@ -94,67 +134,61 @@ function StageSection({
 }): React.ReactElement {
   const isLandfall = stage === 'landfall';
   const postmortemPrompt = isLandfall ? ((value as { postmortemPrompt?: boolean }).postmortemPrompt ?? true) : undefined;
+  const [open, setOpen] = useState(false);
+  const bodyId = `workflow-stage-${stage}-body`;
+  const hasBody = value.querySteps.length > 0 || isLandfall;
 
   return (
-    <div className="card" style={{ marginBottom: 16 }}>
-      <h2>{STAGE_LABEL[stage]}</h2>
-
-      <h3 style={{ fontSize: 13, marginTop: 12 }}>Query steps</h3>
-      <p className="muted small">Automatically queried when an incident reaches this stage.</p>
-      {value.querySteps.length === 0 ? (
-        <p className="muted small">No query steps configured.</p>
-      ) : (
-        value.querySteps.map((step, i) => (
-          <QueryStepRow
-            key={step.id}
-            slug={slug}
-            step={step}
-            integrationIds={integrationIds}
-            onChange={(next) => {
-              const querySteps = [...value.querySteps];
-              querySteps[i] = next;
-              onChange({ ...value, querySteps });
-            }}
-            onRemove={() => onChange({ ...value, querySteps: value.querySteps.filter((_, j) => j !== i) })}
-          />
-        ))
-      )}
-      <Button
-        variant="ghost"
-        small
-        onClick={() =>
-          onChange({
-            ...value,
-            querySteps: [...value.querySteps, { id: newStepId(), integrationId: '', operation: '', enabled: true }],
-          })
-        }
-      >
-        + Add query step
-      </Button>
-
-      <h3 style={{ fontSize: 13, marginTop: 16 }}>Action steps</h3>
-      <p className="muted small">
-        Suggests an action (e.g. opening a ticket) for a human to apply outside Landfall — never runs anything.
-        No ticketing integration is connected yet, so this isn't available to configure here.
-      </p>
-
-      {isLandfall && (
-        <>
-          <h3 style={{ fontSize: 13, marginTop: 16 }}>Closing steps</h3>
-          <div className="doc-row">
-            <Toggle
-              checked={postmortemPrompt ?? true}
-              onChange={(v) => onChange({ ...value, postmortemPrompt: v } as StageConfig)}
-              label="Surface the postmortem draft"
+    <section className="ss-stage" data-testid={`workflow-stage-${stage}`}>
+      <div className="ss-stage-head">
+        <button type="button" className="ss-stage-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((o) => !o)}>
+          <span className={`ss-chevron${open ? ' ss-chevron--open' : ''}`} aria-hidden="true" />
+          <span className="ss-stage-name">{STAGE_LABEL[stage]}</span>
+          <span className="ss-stage-count">{stepCountLabel(value.querySteps.length)}</span>
+        </button>
+        <Button
+          variant="ghost"
+          small
+          onClick={() => {
+            setOpen(true);
+            onChange({
+              ...value,
+              querySteps: [...value.querySteps, { id: newStepId(), integrationId: '', operation: '', enabled: true }],
+            });
+          }}
+        >
+          Add step
+        </Button>
+      </div>
+      {open && hasBody && (
+        <div className="ss-stage-body" id={bodyId}>
+          {value.querySteps.map((step, i) => (
+            <QueryStepRow
+              key={step.id}
+              slug={slug}
+              step={step}
+              integrationIds={integrationIds}
+              onChange={(next) => {
+                const querySteps = [...value.querySteps];
+                querySteps[i] = next;
+                onChange({ ...value, querySteps });
+              }}
+              onRemove={() => onChange({ ...value, querySteps: value.querySteps.filter((_, j) => j !== i) })}
             />
-            <span>Surface the postmortem draft when this stage is reached</span>
-          </div>
-          <p className="muted small">
-            Org memory updates automatically when this incident closes — nothing to configure here.
-          </p>
-        </>
+          ))}
+          {isLandfall && (
+            <div className="ss-closing">
+              <Toggle
+                checked={postmortemPrompt ?? true}
+                onChange={(v) => onChange({ ...value, postmortemPrompt: v } as StageConfig)}
+                label="Surface the postmortem draft"
+              />
+              <span>Surface the postmortem draft when this stage is reached</span>
+            </div>
+          )}
+        </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -169,34 +203,46 @@ export function WorkflowSettings({ slug }: { slug: string }): React.ReactElement
   if (error) return <ApiErrorNotice error={error} fallback="Could not load workflow configuration." what="workflow configuration" />;
 
   const integrationIds = providers.map((p) => p.id);
+  const dirty = isWorkflowDirty(draft, config);
 
   return (
-    <div>
-      <h1>Workflows</h1>
-      <p className="muted">
-        Configure what happens automatically at each stage of an incident's lifecycle — which
-        connected integrations get queried, optionally scoped to how the incident was triggered.
-      </p>
-      {STAGES.map((stage) => (
-        <StageSection
-          key={stage}
-          slug={slug}
-          stage={stage}
-          value={draft.stages[stage] ?? emptyStage()}
-          integrationIds={integrationIds}
-          onChange={(next) => setDraft({ ...draft, stages: { ...draft.stages, [stage]: next } })}
+    <div className="ss-stack" data-testid="workflow-settings">
+      <div className="card ss-card">
+        <SectionHeader
+          title="Workflows"
+          info={
+            <InfoTip label="About workflows">
+              What happens automatically at each stage of an incident. Each step queries a connected source when the incident reaches that stage.
+            </InfoTip>
+          }
         />
-      ))}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <Button variant="primary" busy={saving} onClick={() => void save(draft)}>
-          {saving ? 'Saving…' : 'Save'}
-        </Button>
-        {saveError instanceof Error && (
-          <span className="ds-danger" role="alert">
-            {saveError.message}
-          </span>
+        {STAGES.map((stage) => (
+          <StageSection
+            key={stage}
+            slug={slug}
+            stage={stage}
+            value={draft.stages[stage] ?? emptyStage()}
+            integrationIds={integrationIds}
+            onChange={(next) => setDraft({ ...draft, stages: { ...draft.stages, [stage]: next } })}
+          />
+        ))}
+        <p className="ss-footline">
+          No ticketing integration is connected yet.
+          <InfoTip label="About action steps">Actions are suggestions. A person applies them.</InfoTip>
+        </p>
+        {saveError != null && (
+          <div className="ss-notices">
+            <Notice tone="danger">{humanizeApiError(saveError, 'Could not save the workflows.')}</Notice>
+          </div>
         )}
       </div>
+      <SaveBar
+        dirty={dirty}
+        saving={saving}
+        message={saveError != null ? 'Not saved. Your changes are still here.' : undefined}
+        onSave={() => void save(draft).catch(() => undefined)}
+        onDiscard={() => setDraft(config)}
+      />
     </div>
   );
 }

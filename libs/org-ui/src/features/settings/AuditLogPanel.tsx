@@ -1,63 +1,164 @@
-// AuditLogPanel — Settings → Audit log (feature 20260904-091743, US3). Filters
-// live in the address so a view can be shared with another admin; the list is
-// newest first with "load more"; export is a server-produced CSV or JSON file
-// handed to the browser, and the export itself is recorded in the log.
+// AuditLogPanel: Settings, Records, Audit log (feature 20260904-091743, US3;
+// reworked by specs/20261018-ui-overhaul, FR-025, research R7, task T067).
+//
+// What changed from the raw table: each entry is a sentence (`describeAuditEntry`)
+// with the exact request in a tooltip; heartbeats, polls and widget refreshes are
+// hidden unless "Show routine activity" is on (the server filters them, `routine=hide`);
+// the filters apply as they change and live in the address, so a view can still be
+// shared; and there is one Export menu instead of two buttons. The page keeps its
+// shape: newest first, "Load more", and an export that is recorded in the log itself.
 import { orgHost } from '../../host';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Badge, Button } from '@landfall/warroom-ui';
-import { exportAudit, listAuditPage, type AuditExportFormat, type AuditFilter } from '../../api';
+import { Badge, Button, DataTable, EmptyState, InfoTip, Menu, Tooltip, type DataTableColumn } from '@landfall/warroom-ui';
+import { exportAudit, listAuditPage, type AuditExportFormat, type AuditFilter, type AuditLogEntry } from '../../api';
+import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
+import { SectionHeader } from '../shared/SectionHeader';
+import { SwitchField } from './SwitchField';
+import { auditRawLabel, describeAuditEntry, relativeWhen, whoLabel } from './auditDescribe';
+import './settings.css';
 
-export function readAuditFilterFromUrl(search: string = orgHost().readSearch()): AuditFilter {
+/** What the filter bar holds. `showRoutine` is the inverse of the server's `routine=hide`. */
+export interface AuditView {
+  from?: string;
+  to?: string;
+  actorId?: string;
+  /** "Denied only". */
+  denied: boolean;
+  incidentId?: string;
+  showRoutine: boolean;
+}
+
+export function readAuditViewFromUrl(search: string = orgHost().readSearch()): AuditView {
   const p = new URLSearchParams(search);
-  const outcome = p.get('outcome');
   return {
     from: p.get('from') || undefined,
     to: p.get('to') || undefined,
     actorId: p.get('actor') || undefined,
-    outcome: outcome === 'allowed' || outcome === 'denied' ? outcome : undefined,
+    denied: p.get('outcome') === 'denied',
     incidentId: p.get('incident') || undefined,
+    showRoutine: p.get('routine') === 'show',
   };
 }
 
-/** Write the filter into the address without a navigation (a `navigate()` would remount the page). */
-export function writeAuditFilterToUrl(filter: AuditFilter): void {
+/** Write the view into the address without a navigation (a `navigate()` would remount the page). */
+export function writeAuditViewToUrl(view: AuditView): void {
   // The host owns the address (P3b): the web rewrites the URL, the Edge
   // panel its destination state; `undefined` deletes a key.
   orgHost().writeQuery({
-    from: filter.from || undefined,
-    to: filter.to || undefined,
-    actor: filter.actorId || undefined,
-    outcome: filter.outcome || undefined,
-    incident: filter.incidentId || undefined,
+    from: view.from || undefined,
+    to: view.to || undefined,
+    actor: view.actorId || undefined,
+    outcome: view.denied ? 'denied' : undefined,
+    incident: view.incidentId || undefined,
+    routine: view.showRoutine ? 'show' : undefined,
   });
 }
 
-function fmt(iso?: string): string {
+/** The query the API takes for a view: routine traffic is hidden unless asked for. */
+export function auditFilterOf(view: AuditView): AuditFilter {
+  return {
+    from: view.from,
+    to: view.to,
+    actorId: view.actorId,
+    outcome: view.denied ? 'denied' : undefined,
+    incidentId: view.incidentId,
+    routine: view.showRoutine ? undefined : 'hide',
+  };
+}
+
+/** An ISO time as the `datetime-local` input wants it, in the reader's own zone. */
+export function isoToLocalInput(iso?: string): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The inverse: a `datetime-local` value (the reader's zone) as an ISO time; undefined for empty or unreadable. */
+export function localInputToIso(value: string): string | undefined {
+  if (!value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+/** How long typing in "Who" waits before the log is asked again. */
+const WHO_DEBOUNCE_MS = 350;
+
+interface Row extends AuditLogEntry {
+  rowKey: string;
+}
+
+function columns(nowMs: number): Array<DataTableColumn<Row>> {
+  return [
+    {
+      id: 'when',
+      header: 'When',
+      width: '120px',
+      cell: (r) => (
+        <Tooltip content={r.occurredAt ? new Date(r.occurredAt).toLocaleString() : 'Unknown time'}>
+          <time dateTime={r.occurredAt} className="st-when">
+            {relativeWhen(r.occurredAt, nowMs) || 'Unknown'}
+          </time>
+        </Tooltip>
+      ),
+    },
+    { id: 'who', header: 'Who', priority: 2, width: '200px', cell: (r) => <span className="st-who">{whoLabel(r)}</span> },
+    {
+      id: 'what',
+      header: 'What',
+      cell: (r) => (
+        <Tooltip content={auditRawLabel(r)}>
+          <span className="st-what">{describeAuditEntry(r)}</span>
+        </Tooltip>
+      ),
+    },
+    {
+      id: 'result',
+      header: 'Result',
+      width: '96px',
+      cell: (r) => (
+        <Badge small tone={r.outcome === 'denied' ? 'danger' : 'success'}>
+          {r.outcome === 'denied' ? 'Denied' : 'Allowed'}
+        </Badge>
+      ),
+    },
+  ];
 }
 
 export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
-  const [filter, setFilter] = useState<AuditFilter>(() => readAuditFilterFromUrl());
-  const [draft, setDraft] = useState<AuditFilter>(filter);
+  const [view, setView] = useState<AuditView>(() => readAuditViewFromUrl());
+  const [whoDraft, setWhoDraft] = useState(view.actorId ?? '');
   const [exporting, setExporting] = useState<AuditExportFormat | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
 
   useEffect(() => {
-    writeAuditFilterToUrl(filter);
-  }, [filter]);
+    writeAuditViewToUrl(view);
+  }, [view]);
 
+  // "Who" applies as it is typed, after a short pause, so each keystroke is not a request.
+  useEffect(() => {
+    const next = whoDraft.trim() || undefined;
+    if (next === view.actorId) return undefined;
+    const t = setTimeout(() => setView((v) => ({ ...v, actorId: next })), WHO_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [whoDraft, view.actorId]);
+
+  const filter = useMemo(() => auditFilterOf(view), [view]);
   const query = useInfiniteQuery({
     queryKey: ['audit-log', slug, filter],
     queryFn: ({ pageParam }: { pageParam: string | null }) => listAuditPage(slug, filter, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
   });
-  const rows = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const rows: Row[] = useMemo(
+    () => (query.data?.pages.flatMap((p) => p.items) ?? []).map((r, i) => ({ ...r, rowKey: r.id ?? `${r.occurredAt}-${r.action}-${i}` })),
+    [query.data],
+  );
 
   async function onExport(format: AuditExportFormat): Promise<void> {
+    if (exporting) return;
     setExporting(format);
     setExportNote(null);
     try {
@@ -70,7 +171,7 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setExportNote(capped ? 'The export hit its cap of 10,000 entries; narrow the filter for the rest.' : `Exported ${filename}.`);
+      setExportNote(capped ? 'The export hit its cap of 10,000 entries. Narrow the filter for the rest.' : `Exported ${filename}.`);
       void query.refetch();
     } catch (err) {
       setExportNote(err instanceof Error ? err.message : 'Export failed');
@@ -79,92 +180,92 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
     }
   }
 
+  const patch = (next: Partial<AuditView>): void => setView((v) => ({ ...v, ...next }));
+
   return (
-    <section className="card" data-testid="audit-log-panel" style={{ maxWidth: 'none' }}>
-      <h2>Audit log</h2>
-      <p className="muted small">
-        Every security-relevant action in this organization, newest first. Exports are recorded here too.
-      </p>
-      <form
-        className="od-filter-row"
-        // The global `form` rule stacks fields in a column; this one is a row.
-        style={{ display: 'flex', flexDirection: 'row', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          setFilter(draft);
-        }}
-      >
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
-          From
-          <input type="datetime-local" value={draft.from ? draft.from.slice(0, 16) : ''} onChange={(e) => setDraft({ ...draft, from: e.target.value ? new Date(e.target.value).toISOString() : undefined })} />
+    <section data-testid="audit-log-panel" className="st-section st-audit">
+      <SectionHeader
+        title="Audit log"
+        info={<InfoTip label="About the audit log">Security actions, newest first. Exports are logged.</InfoTip>}
+        action={
+          <Menu
+            label="Export the audit log"
+            triggerLabel="Export"
+            triggerClassName="ds-btn ds-btn--outline ds-btn--sm"
+            items={[
+              { id: 'csv', label: 'Export CSV', onSelect: () => void onExport('csv') },
+              { id: 'json', label: 'Export JSON', onSelect: () => void onExport('json') },
+            ]}
+          >
+            <span>{exporting ? 'Exporting…' : 'Export'}</span>
+            <span aria-hidden="true"> ▾</span>
+          </Menu>
+        }
+      />
+
+      <div className="st-filters" role="group" aria-label="Filter the audit log">
+        <div className="st-filter" role="group" aria-label="Date range">
+          <span className="st-filter-label">Date range</span>
+          <div className="st-range">
+            <input
+              type="datetime-local"
+              aria-label="From"
+              value={isoToLocalInput(view.from)}
+              onChange={(e) => patch({ from: localInputToIso(e.target.value) })}
+            />
+            <span className="st-range-to" aria-hidden="true">
+              to
+            </span>
+            <input
+              type="datetime-local"
+              aria-label="To"
+              value={isoToLocalInput(view.to)}
+              onChange={(e) => patch({ to: localInputToIso(e.target.value) })}
+            />
+          </div>
+        </div>
+        <label className="st-filter st-filter--who">
+          <span className="st-filter-label">Who</span>
+          <input type="text" value={whoDraft} placeholder="Person or agent id" onChange={(e) => setWhoDraft(e.target.value)} />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
-          To
-          <input type="datetime-local" value={draft.to ? draft.to.slice(0, 16) : ''} onChange={(e) => setDraft({ ...draft, to: e.target.value ? new Date(e.target.value).toISOString() : undefined })} />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
-          Actor id
-          <input type="text" value={draft.actorId ?? ''} placeholder="user or system id" onChange={(e) => setDraft({ ...draft, actorId: e.target.value || undefined })} />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
-          Outcome
-          <select value={draft.outcome ?? ''} onChange={(e) => setDraft({ ...draft, outcome: (e.target.value || undefined) as AuditFilter['outcome'] })}>
-            <option value="">any</option>
-            <option value="allowed">allowed</option>
-            <option value="denied">denied</option>
-          </select>
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 0 }}>
-          Incident id
-          <input type="text" value={draft.incidentId ?? ''} onChange={(e) => setDraft({ ...draft, incidentId: e.target.value || undefined })} />
-        </label>
-        <Button variant="primary" small type="submit">
-          Apply
-        </Button>
-        <Button variant="outline" small onClick={() => void onExport('csv')} busy={exporting !== null}>
-          {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
-        </Button>
-        <Button variant="outline" small onClick={() => void onExport('json')} busy={exporting !== null}>
-          {exporting === 'json' ? 'Exporting…' : 'Export JSON'}
-        </Button>
-      </form>
-      {exportNote && <p className="muted small" data-testid="audit-export-note">{exportNote}</p>}
-      {query.isError && <p className="error">{query.error instanceof Error ? query.error.message : 'Could not load the audit log'}</p>}
-      <div className="table-wrap">
-        <table className="od-table" data-testid="audit-log-table">
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Actor</th>
-              <th>Action</th>
-              <th>Target</th>
-              <th>Outcome</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id ?? `${r.occurredAt}-${r.action}`}>
-                <td className="mono">{fmt(r.occurredAt)}</td>
-                <td>
-                  {r.actorDisplayName ?? r.actorId} <span className="muted small">· {r.actorType}</span>
-                </td>
-                <td className="mono">{r.action}</td>
-                <td className="mono">{[r.targetType, r.targetId].filter(Boolean).join(' ')}{r.incidentId ? ` · incident ${r.incidentId.slice(0, 8)}` : ''}</td>
-                <td>
-                  <Badge small tone={r.outcome === 'denied' ? 'danger' : 'success'}>
-                    {r.outcome}
-                  </Badge>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <SwitchField label="Denied only" checked={view.denied} onChange={(denied) => patch({ denied })} />
+        <SwitchField
+          label="Show routine activity"
+          info={<InfoTip label="About routine activity">Heartbeats, polls and widget refreshes.</InfoTip>}
+          checked={view.showRoutine}
+          onChange={(showRoutine) => patch({ showRoutine })}
+        />
+        {view.incidentId && (
+          <Button variant="ghost" small onClick={() => patch({ incidentId: undefined })}>
+            {`Incident ${view.incidentId.slice(0, 8)}, clear`}
+          </Button>
+        )}
       </div>
-      {query.status === 'success' && rows.length === 0 && <p className="muted small">No entries match this filter.</p>}
+
+      {exportNote && (
+        <p className="st-note" data-testid="audit-export-note" role="status">
+          {exportNote}
+        </p>
+      )}
+      {query.isError && <ApiErrorNotice error={query.error} fallback="Could not load the audit log." what="the audit log" />}
+      {query.isLoading && <SkeletonLines count={4} />}
+      {!query.isLoading && !query.isError && (
+        <div data-testid="audit-log-table">
+          <DataTable
+            label="Audit log"
+            columns={columns(Date.now())}
+            rows={rows}
+            rowKey={(r) => r.rowKey}
+            empty={<EmptyState compact title="No entries match this filter." />}
+          />
+        </div>
+      )}
       {query.hasNextPage && (
-        <Button variant="outline" small onClick={() => void query.fetchNextPage()} busy={query.isFetchingNextPage}>
-          {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
-        </Button>
+        <div className="st-more">
+          <Button variant="outline" small onClick={() => void query.fetchNextPage()} busy={query.isFetchingNextPage}>
+            {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
+          </Button>
+        </div>
       )}
     </section>
   );

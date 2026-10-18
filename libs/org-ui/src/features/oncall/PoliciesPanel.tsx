@@ -1,9 +1,16 @@
 // PoliciesPanel — escalation policies (specs/20261017-130858-native-oncall, User
 // Story 3). A policy is ordered steps; each step pages some schedules and people,
 // then waits before the next. After the last step the whole policy can repeat.
-// Admin only. Pure: data and handlers in, markup out.
-import React from 'react';
-import { Button } from '@landfall/warroom-ui';
+// Admin only. Pure apart from the archive question: data and handlers in, markup out.
+//
+// specs/20261018-ui-overhaul (T059, FR-005, FR-019): the editor opens in a Drawer from
+// "New policy" or a row's Edit, not as an always-open form; the intro paragraph is an
+// InfoTip; a row's Archive is in its menu and asks first; an empty list is an
+// EmptyState. The approval is the status row the caller passes in `status`.
+import React, { useState } from 'react';
+import { Button, Drawer, EmptyState, InfoTip, Menu, Notice } from '@landfall/warroom-ui';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { SectionHeader } from '../shared/SectionHeader';
 import type { PolicyInput, PolicyStep, PolicyTarget, PolicyView, ScheduleSummary } from '../../api/nativeOnCall';
 import type { OrgMember } from '../../api';
 import type { ContactStatusItem } from '../../api/contact';
@@ -43,9 +50,7 @@ export interface PolicyEditorProps {
   schedules: readonly ScheduleSummary[];
   members: readonly OrgMember[];
   onChange: (p: PolicyInput) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  saving?: boolean;
+  /** A failure line from the last save. */
   notice?: string;
   /** Saving changes the default policy, so it ends the standing approval. */
   isDefault?: boolean;
@@ -152,8 +157,10 @@ function StepEditor({
   );
 }
 
+export const POLICIES_INFO = 'Who is paged, in order, with waits.';
+
 export function PolicyEditor(props: PolicyEditorProps): React.ReactElement {
-  const { policy, schedules, members, onChange, onSave, onCancel, saving, notice, isDefault, contactStatus } = props;
+  const { policy, schedules, members, onChange, notice, isDefault, contactStatus } = props;
   const errors = policyErrors(policy);
   return (
     <div className="oc-policy-editor" data-testid="oc-policy-editor">
@@ -193,7 +200,7 @@ export function PolicyEditor(props: PolicyEditorProps): React.ReactElement {
           onChange={(e) => onChange({ ...policy, repeat: e.target.value === '' ? Number.NaN : Number(e.target.value) })}
         />
       </label>
-      {isDefault && <p className="oc-warn">{REAPPROVAL_NOTE}</p>}
+      {isDefault && <Notice tone="warning">{REAPPROVAL_NOTE}</Notice>}
       {errors.length > 0 && (
         <ul className="oc-errors" role="alert">
           {errors.map((e) => (
@@ -201,20 +208,22 @@ export function PolicyEditor(props: PolicyEditorProps): React.ReactElement {
           ))}
         </ul>
       )}
-      {notice && (
-        <p className="oc-error" role="alert">
-          {notice}
-        </p>
-      )}
-      <div className="oc-actions">
-        <Button small variant="primary" disabled={errors.length > 0} busy={saving} onClick={onSave}>
-          {saving ? 'Saving…' : 'Save policy'}
-        </Button>
-        <Button small variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
+      {notice && <Notice tone="danger">{notice}</Notice>}
     </div>
+  );
+}
+
+/** The drawer's footer: Cancel and the one primary. Save is off until the policy is valid. */
+export function PolicyDrawerFooter({ policy, saving, onSave, onCancel }: { policy: PolicyInput; saving?: boolean; onSave: () => void; onCancel: () => void }): React.ReactElement {
+  return (
+    <>
+      <Button variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button variant="primary" disabled={policyErrors(policy).length > 0} busy={saving} onClick={onSave}>
+        {saving ? 'Saving…' : 'Save policy'}
+      </Button>
+    </>
   );
 }
 
@@ -234,57 +243,88 @@ export interface PoliciesPanelProps {
   saving?: boolean;
   notice?: string;
   contactStatus?: ReadonlyMap<string, ContactStatusItem>;
+  /** The approval status row, shown above the list. */
+  status?: React.ReactNode;
+}
+
+/** What the archive question says. Pure, so the consequence is pinned by a test. */
+export function archivePolicyMessage(name: string): string {
+  return `Archive ${name}? It will no longer be used for paging.`;
 }
 
 export function PoliciesPanel(props: PoliciesPanelProps): React.ReactElement {
-  const { policies, schedules, members, defaultPolicyId, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onArchive, saving, notice, contactStatus } = props;
+  const { policies, schedules, members, defaultPolicyId, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onArchive, saving, notice, contactStatus, status } = props;
+  const [archiving, setArchiving] = useState<PolicyView | null>(null);
+  const newButton = (
+    <Button small variant="primary" onClick={() => onEdit('new')}>
+      New policy
+    </Button>
+  );
   return (
     <section className="oc-section" aria-label="Escalation policies" data-testid="oc-policies">
-      <h3 className="oc-h3">Escalation policies</h3>
-      <p className="oc-intro">
-        A policy says who is paged first, how long to wait, and who is paged next. Each step can page schedules and people.
-      </p>
-      {policies.length === 0 && editingId !== 'new' && <p className="oc-hint">No policies yet.</p>}
-      <ul className="oc-policies">
-        {policies.map((p) => (
-          <li key={p.id} className="oc-policy" data-testid="oc-policy">
-            <div className="oc-policy-head">
-              <span className="oc-policy-name">{p.name}</span>
-              {p.id === defaultPolicyId && <span className="oc-tag">default</span>}
-              {editingId !== p.id && (
-                <>
-                  <Button small variant="ghost" onClick={() => onEdit(p.id)}>
-                    Edit
-                  </Button>
-                  <Button small variant="ghost" disabled={p.id === defaultPolicyId} title={p.id === defaultPolicyId ? 'Choose another default first.' : undefined} onClick={() => onArchive(p.id)}>
-                    Archive
-                  </Button>
-                </>
-              )}
-            </div>
-            {editingId === p.id && editing ? (
-              <PolicyEditor policy={editing} schedules={schedules} members={members} onChange={onChangeDraft} onSave={onSave} onCancel={onCancel} saving={saving} notice={notice} isDefault={p.id === defaultPolicyId} {...(contactStatus ? { contactStatus } : {})} />
-            ) : (
-              <>
-                <ul className="oc-steps-summary">
-                  {p.steps.map((s, i) => (
-                    <li key={i}>{stepSummary(s, i, schedules, members)}</li>
-                  ))}
-                </ul>
-                <span className="oc-hint">{repeatSummary(p.repeat)}</span>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      {editingId === 'new' && editing ? (
-        <PolicyEditor policy={editing} schedules={schedules} members={members} onChange={onChangeDraft} onSave={onSave} onCancel={onCancel} saving={saving} notice={notice} {...(contactStatus ? { contactStatus } : {})} />
+      {status}
+      {editing === null && notice && <Notice tone="danger">{notice}</Notice>}
+      <SectionHeader title="Policies" info={<InfoTip label="About escalation policies">{POLICIES_INFO}</InfoTip>} action={policies.length > 0 ? newButton : undefined} />
+      {policies.length === 0 ? (
+        <EmptyState compact title="No escalation policies yet" hint="A policy says who is paged, in what order." action={newButton} />
       ) : (
-        <div className="oc-actions">
-          <Button small variant="outline" onClick={() => onEdit('new')}>
-            New policy
-          </Button>
-        </div>
+        <ul className="oc-policies">
+          {policies.map((p) => (
+            <li key={p.id} className="oc-policy" data-testid="oc-policy">
+              <div className="oc-policy-head">
+                <span className="oc-policy-name">{p.name}</span>
+                {p.id === defaultPolicyId && <span className="oc-tag">default</span>}
+                <Button small variant="ghost" onClick={() => onEdit(p.id)}>
+                  Edit
+                </Button>
+                {p.id !== defaultPolicyId ? (
+                  <Menu label={`Actions for ${p.name}`} items={[{ id: 'archive', label: 'Archive', onSelect: () => setArchiving(p) }]} />
+                ) : (
+                  <span className="oc-menu-spacer" aria-hidden="true" />
+                )}
+              </div>
+              <ul className="oc-steps-summary">
+                {p.steps.map((s, i) => (
+                  <li key={i}>{stepSummary(s, i, schedules, members)}</li>
+                ))}
+              </ul>
+              <span className="oc-hint">{repeatSummary(p.repeat)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Drawer
+        open={editingId !== null && editing !== null}
+        onOpenChange={(open) => {
+          if (!open) onCancel();
+        }}
+        title={editingId === 'new' ? 'New policy' : 'Edit policy'}
+        size="lg"
+        footer={editing ? <PolicyDrawerFooter policy={editing} saving={saving} onSave={onSave} onCancel={onCancel} /> : undefined}
+      >
+        {editing && (
+          <PolicyEditor
+            policy={editing}
+            schedules={schedules}
+            members={members}
+            onChange={onChangeDraft}
+            notice={notice}
+            isDefault={editingId !== null && editingId !== 'new' && editingId === defaultPolicyId}
+            {...(contactStatus ? { contactStatus } : {})}
+          />
+        )}
+      </Drawer>
+      {archiving && (
+        <ConfirmDialog
+          title="Archive policy"
+          message={archivePolicyMessage(archiving.name)}
+          confirmLabel="Archive policy"
+          onConfirm={() => {
+            onArchive(archiving.id);
+            setArchiving(null);
+          }}
+          onCancel={() => setArchiving(null)}
+        />
       )}
     </section>
   );

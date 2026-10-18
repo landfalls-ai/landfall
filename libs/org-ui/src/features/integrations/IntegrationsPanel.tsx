@@ -1,166 +1,370 @@
-// IntegrationsPanel — feature 048 (task 6): the catalog + config-detail body
-// that used to be `pages/IntegrationsPage.tsx`'s whole page, extracted so it
-// can be mounted directly inside the org dashboard's own Integrations tab.
+// IntegrationsPanel: the one Integrations catalog (feature 048, task 6; rebuilt
+// by specs/20261018-ui-overhaul, T055 to T058, FR-005, FR-019, FR-023).
 //
-// Before this there were two surfaces for one concept: the dashboard tab
-// showed a lede, a button out to `?integrations=1`, and a partial
-// (configured-only) provider list, while the real catalog + config form lived
-// on that separate page. Now the dashboard tab IS the real surface — this
-// component — and `pages/IntegrationsPage.tsx` (`?integrations=1`) redirects
-// into it rather than rendering a second copy, so an email or in-app deep
-// link that predates this change still resolves.
-import React, { useState } from 'react';
-import { StatusDot } from '@landfall/warroom-ui';
+// It used to be three tabs (Integrations, Marketplace, Vendor Status Watch)
+// that each listed the same providers, a two-counter header and a setup form
+// that was always open. Now: a search box, a Status segment, a Type menu and
+// ONE count, over compact cards (logo, name, a status dot). Nothing is selected
+// on load; a click opens the provider's detail, docked at 420px when this area
+// is at least 1280px wide, a Drawer below that and a full-screen sheet on a
+// phone (`ProviderDetailHost`). A marketplace listing id IS the provider id, so
+// "Use in investigations" is a switch inside the detail, and Vendor Status Watch
+// is that provider's detail with its notification count as a card badge.
+// `?section=marketplace` opens the catalog unfiltered; `?section=vendor-status`
+// opens it with the Vendor Status Watch provider selected (IntegrationsTabs).
+//
+// The page this replaced lived at `pages/IntegrationsPage.tsx`, which now only
+// redirects here, so an old email or in-app link still resolves.
+import React, { useRef, useState } from 'react';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  InfoTip,
+  Menu,
+  StatusDot,
+  Tabs,
+  Tooltip,
+  useElementWidth,
+  type Tone,
+} from '@landfall/warroom-ui';
 import type { Provider } from '../../api';
+import { useMyRole } from '../../hooks/useMyRole';
+import { useMarketplace } from '../marketplace/useMarketplace';
+import { useVendorStatusMatches } from '../vendor-status/useVendorStatus';
+import { VendorStatusDetail } from '../vendor-status/VendorStatusDetail';
 import { useIntegrations } from './useIntegrations';
-import { ProviderDetail, capabilityLabel } from './ProviderDetail';
+import { ProviderDetail } from './ProviderDetail';
 import { GitHubConnection } from './GitHubConnection';
 import { BuzzConnection } from './BuzzConnection';
 import { KubernetesConnection } from './KubernetesConnection';
 import { AwsProviderDetail } from './AwsProviderDetail';
-import { groupIntegrations } from './integrationGroups';
 import { ProviderLogo } from './ProviderLogo';
+import { ProviderDetailHost, DOCK_FALLBACK_WIDTH, isDocked } from './ProviderDetailHost';
+import { UseInInvestigations } from './UseInInvestigations';
+import {
+  CARD_STATE_LABEL,
+  NO_FILTERS,
+  cardState,
+  catalogGroups,
+  connectedCount,
+  filtersActive,
+  hiddenSourceProviders,
+  typeOptions,
+  type CardState,
+  type CatalogFilters,
+  type StatusFilter,
+} from './catalogFilters';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import './integrations.css';
 
+/** Beside the count. The page-level intro paragraph this replaces said the same in 33 words. */
+export const CREDENTIAL_WALL_TIP = 'Reads use the credential wall. Landfall never changes your systems.';
+/** Beside the Chat heading: the other half of the old intro. */
+export const CHAT_TIP = "Nothing is sent without a person's approval.";
+
+const STATUS_ITEMS: Array<{ id: StatusFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'connected', label: 'Connected' },
+  { id: 'not-connected', label: 'Not connected' },
+];
+
+const STATE_TONE: Record<CardState, Tone> = {
+  hidden: 'neutral',
+  off: 'neutral',
+  connected: 'success',
+  failing: 'danger',
+};
+
 function CatalogCard({
   provider,
+  state,
   selected,
+  badge,
   onSelect,
+  buttonRef,
 }: {
   provider: Provider;
+  state: CardState;
   selected: boolean;
+  /** Unresolved notifications on this provider, shown as a count. */
+  badge?: number;
   onSelect: () => void;
+  buttonRef: (el: HTMLButtonElement | null) => void;
 }): React.ReactElement {
-  const connected = !!provider.configured;
+  const label = CARD_STATE_LABEL[state];
   return (
     <button
       type="button"
-      className={`integ-card${selected ? ' integ-card--selected' : ''}`}
+      ref={buttonRef}
+      className={`integ-card${selected ? ' integ-card--selected' : ''}${state === 'hidden' ? ' integ-card--off' : ''}`}
+      aria-pressed={selected}
       onClick={onSelect}
     >
-      <div className="integ-card-top">
-        <ProviderLogo id={provider.id} name={provider.name} />
-        <div style={{ minWidth: 0 }}>
-          <div className="integ-name">{provider.name}</div>
-          <div className="integ-kind">{provider.capabilities.map(capabilityLabel).join(' · ')}</div>
-        </div>
-      </div>
-      <div className="integ-card-bottom">
-        <span className={`integ-status${connected ? ' integ-status--on' : ''}`}>
-          <StatusDot tone={connected ? 'success' : 'neutral'} />
-          {connected ? 'Configured' : 'Not configured'}
-        </span>
-        {provider.lastHealthStatus && (
-          <span style={{ marginLeft: 'auto' }}>
-            {provider.lastHealthStatus === 'connected' ? '✓ healthy' : '✗ failing'}
+      <ProviderLogo id={provider.id} name={provider.name} />
+      <span className="integ-name">{provider.name}</span>
+      <span className="integ-card-end">
+        {badge ? (
+          <Badge tone="warning" small title={`${badge} need attention`}>
+            {badge}
+          </Badge>
+        ) : null}
+        {state === 'failing' && (
+          <span className="integ-failing" aria-hidden="true">
+            Failing
           </span>
         )}
-      </div>
+        <Tooltip content={label}>
+          <span className="integ-dot">
+            <StatusDot tone={STATE_TONE[state]} />
+          </span>
+        </Tooltip>
+        <span className="integ-sr">{label}</span>
+      </span>
     </button>
   );
 }
 
-export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElement {
+/** A source an administrator turned off: the card stays so the switch can turn it back on. */
+function HiddenSourceDetail({ provider }: { provider: Provider }): React.ReactElement {
+  return (
+    <aside className="integ-detail" data-testid="hidden-source-detail">
+      <div className="integ-detail-head">
+        <ProviderLogo id={provider.id} name={provider.name} large />
+        <div className="integ-detail-titles">
+          <div className="integ-detail-name">{provider.name}</div>
+          <div className="integ-detail-sub">Telemetry</div>
+        </div>
+      </div>
+      <EmptyState compact title="Hidden from investigations" hint="Turn it on above to connect it." />
+    </aside>
+  );
+}
+
+export interface IntegrationsPanelProps {
+  slug: string;
+  /** A provider to open on load, for a link such as `?section=vendor-status`. */
+  initialSelectedId?: string | null;
+  /** Told when the person (not a link) changes which provider is open. */
+  onSelectionChange?: (id: string | null) => void;
+}
+
+export function IntegrationsPanel({
+  slug,
+  initialSelectedId = null,
+  onSelectionChange,
+}: IntegrationsPanelProps): React.ReactElement {
   const { providers, isLoading, error, test, save, saving } = useIntegrations(slug);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const market = useMarketplace(slug);
+  const role = useMyRole(slug);
   // specs/20261018-ui-overhaul (R6): nothing is selected until a provider is
   // chosen. The old `?? providers[0]` fallback opened a setup form nobody asked
   // for on every visit, and on a phone it covered the catalog.
-  const selected = providers.find((p) => p.id === selectedId) ?? null;
-  const configured = providers.filter((p) => p.configured).length;
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
+  const [chosenByPerson, setChosenByPerson] = useState(false);
+  const [filters, setFilters] = useState<CatalogFilters>(NO_FILTERS);
+  const [rootRef, width] = useElementWidth<HTMLDivElement>(DOCK_FALLBACK_WIDTH);
+  const cards = useRef(new Map<string, HTMLButtonElement>());
+
+  const docked = isDocked(width);
+  const hasWatchCard = providers.some((p) => p.id === 'vendor-status');
+  const attention = useVendorStatusMatches(slug, { enabled: hasWatchCard });
+  const unresolved = attention.matches.length;
 
   if (error) {
     return <ApiErrorNotice error={error} fallback="Could not load your integrations." what="your integrations" />;
   }
 
-  return (
-    <div className="integ-root integ-root--embedded">
-      {!isLoading && (
-        <p className="integ-counter" style={{ marginBottom: 12 }}>
-          <b>{configured} configured</b> · {providers.length} available
-        </p>
-      )}
-      <div className="integ-body">
-        <div className="integ-catalog">
-          <div className="integ-catalog-inner">
-            <p className="integ-desc">
-              Connect the systems your agents investigate with. Reads go through the credential
-              wall, Landfall never changes your infrastructure, and nothing is sent out without a
-              person&apos;s approval.
-            </p>
-            {isLoading ? (
-              <SkeletonLines count={4} />
-            ) : providers.length === 0 ? (
-              <div className="integ-placeholder">No integrations available.</div>
-            ) : (
-              // Feature 20260818 (US1): grouped by capability shape instead of
-              // one flat grid, so an admin can tell at a glance what each
-              // connected system is for. Not a "data source vs trigger" split
-              // — no Capability value means "can open an incident" (see
-              // integrationGroups.ts's header comment) — so this groups by
-              // what the provider's capabilities actually say about it.
-              groupIntegrations(providers).map((group) => (
-                <div key={group.key} className="integ-group">
-                  <h2 className="integ-group-label">{group.label}</h2>
-                  <div className="integ-grid">
-                    {group.providers.map((p) => (
-                      <CatalogCard
-                        key={p.id}
-                        provider={p}
-                        selected={selected?.id === p.id}
-                        onSelect={() => setSelectedId((cur) => (cur === p.id ? null : p.id))}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-        {selected && selected.id === 'github' ? (
-          // GitHub has no key/secret to type into the generic form — it's a
-          // real GitHub-hosted install redirect (T013), so it gets its own
-          // detail pane rather than the schema-driven ProviderDetail every
-          // other provider uses (feature 20260818, T016).
-          <GitHubConnection provider={selected} slug={slug} />
-        ) : selected && selected.id === 'buzz' ? (
-          // Buzz (feature 20260905-104436-buzz-acp-integration): no credential is
-          // typed in — the bot identity is generated server-side — so the pane shows
-          // the public key, the Buzz-side admission commands and the standing approval.
-          <BuzzConnection slug={slug} />
-        ) : selected && selected.id === 'kubernetes' ? (
-          // Kubernetes (specs/20261003-020000-k8s-cluster-agent): no credential is typed in.
-          // The pane names clusters, mints the agent token and shows the install command once,
-          // and lists each cluster's agent state.
-          <KubernetesConnection slug={slug} />
-        ) : selected && selected.id === 'mysql' ? (
-          // MySQL (specs/20261003-030000-mysql-signals): the standalone MySQL agent, the same
-          // pane shape as a cluster: name it, mint its token, copy the run command; each
-          // database's state comes from the agent's heartbeat.
-          <KubernetesConnection slug={slug} kind="mysql" />
-        ) : selected && selected.id === 'aws' ? (
-          // AWS (604-aws-iam-onboarding): owns its own keys/role auth-mode
-          // picker and the guided IAM-role wizard — ProviderDetail itself
-          // stays untouched (FR-020) and still renders AWS's keys-mode path.
-          <AwsProviderDetail
-            slug={slug}
-            provider={selected}
-            onTest={(config) => test(selected.id, config)}
-            onSave={(config) => save(selected.id, config)}
-            saving={saving}
-          />
-        ) : (
-          selected && (
-            <ProviderDetail
-              provider={selected}
-              onTest={(config) => test(selected.id, config)}
-              onSave={(config) => save(selected.id, config)}
-              saving={saving}
+  // A source turned off has no provider row; its card is built from its listing.
+  const hidden = hiddenSourceProviders(providers, market.listings);
+  const hiddenIds = new Set(hidden.map((p) => p.id));
+  const catalog = [...providers, ...hidden];
+  const selected = catalog.find((p) => p.id === selectedId) ?? null;
+  const listing = selected ? market.listings.find((l) => l.id === selected.id) : undefined;
+  const groups = catalogGroups(catalog, filters);
+  const options = typeOptions(catalog);
+  const typeLabel = options.find((o) => o.id === filters.type)?.label ?? 'All';
+
+  const choose = (id: string | null): void => {
+    setSelectedId(id);
+    onSelectionChange?.(id);
+  };
+  const onSelect = (id: string): void => {
+    setChosenByPerson(true);
+    choose(selectedId === id ? null : id);
+  };
+  const onClose = (): void => {
+    const was = selectedId;
+    choose(null);
+    // The drawer hands focus back itself; the dock leaves the card to do it.
+    if (docked && was) window.setTimeout(() => cards.current.get(was)?.focus(), 0);
+  };
+
+  const detail = selected ? renderDetail(selected) : null;
+
+  function renderDetail(p: Provider): React.ReactElement {
+    if (hiddenIds.has(p.id)) return <HiddenSourceDetail provider={p} />;
+    if (p.id === 'github') {
+      // GitHub has no key/secret to type into the generic form: it's a real
+      // GitHub-hosted install redirect (T013), so it gets its own detail pane
+      // rather than the schema-driven ProviderDetail every other provider uses.
+      return <GitHubConnection provider={p} slug={slug} />;
+    }
+    // Buzz: no credential is typed in, the bot identity is generated server-side,
+    // so the pane shows the public key, the admission commands and the standing
+    // approval (20260905-104436-buzz-acp-integration).
+    if (p.id === 'buzz') return <BuzzConnection slug={slug} />;
+    // Kubernetes and MySQL (20261003-020000-k8s-cluster-agent, -030000-mysql-signals):
+    // no credential typed in; the pane names clusters, mints the agent token and
+    // shows the install command once.
+    if (p.id === 'kubernetes') return <KubernetesConnection slug={slug} />;
+    if (p.id === 'mysql') return <KubernetesConnection slug={slug} kind="mysql" />;
+    // Vendor Status Watch: public feeds, nothing to type; its own detail
+    // (20261018-ui-overhaul, T058).
+    if (p.id === 'vendor-status') return <VendorStatusDetail slug={slug} provider={p} />;
+    // AWS (604-aws-iam-onboarding): owns its keys/role picker and the guided
+    // IAM-role wizard; ProviderDetail still renders AWS's keys-mode path.
+    if (p.id === 'aws') {
+      return (
+        <AwsProviderDetail
+          slug={slug}
+          provider={p}
+          onTest={(config) => test(p.id, config)}
+          onSave={(config) => save(p.id, config)}
+          saving={saving}
+        />
+      );
+    }
+    return (
+      <ProviderDetail
+        provider={p}
+        onTest={(config) => test(p.id, config)}
+        onSave={(config) => save(p.id, config)}
+        saving={saving}
+      />
+    );
+  }
+
+  const host =
+    selected && detail ? (
+      <ProviderDetailHost
+        provider={selected}
+        docked={docked}
+        onClose={onClose}
+        focusOnOpen={chosenByPerson}
+        use={
+          listing ? (
+            <UseInInvestigations
+              key={listing.id}
+              listing={listing}
+              isAdmin={role.isAdmin}
+              busy={market.busyId === listing.id}
+              install={market.install}
+              uninstall={market.uninstall}
             />
-          )
+          ) : undefined
+        }
+      >
+        {detail}
+      </ProviderDetailHost>
+    ) : null;
+
+  return (
+    <div ref={rootRef} className={`integ-root integ-root--embedded${docked ? ' integ-root--docked' : ''}`}>
+      <div className="integ-toolbar">
+        <input
+          type="search"
+          className="ds-input integ-search"
+          placeholder="Search integrations"
+          aria-label="Search integrations"
+          value={filters.query}
+          onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+        />
+        <Tabs
+          variant="segmented"
+          aria-label="Status"
+          items={STATUS_ITEMS}
+          value={filters.status}
+          onChange={(id) => setFilters((f) => ({ ...f, status: id as StatusFilter }))}
+        />
+        <Menu
+          label="Filter by type"
+          triggerLabel={`Type: ${typeLabel}`}
+          triggerClassName="ds-btn ds-btn--outline integ-type"
+          items={[
+            { id: 'all', label: 'All types', onSelect: () => setFilters((f) => ({ ...f, type: 'all' })) },
+            ...options.map((o) => ({
+              id: o.id,
+              label: o.label,
+              onSelect: () => setFilters((f) => ({ ...f, type: o.id })),
+            })),
+          ]}
+        >
+          <span>Type: {typeLabel}</span>
+          <span aria-hidden="true"> ▾</span>
+        </Menu>
+        {!isLoading && (
+          <span className="integ-count">
+            <b>{connectedCount(providers)} connected</b>
+            <InfoTip label="About integrations" side="bottom">
+              {CREDENTIAL_WALL_TIP}
+            </InfoTip>
+          </span>
         )}
       </div>
+
+      <div className="integ-body">
+        <div className="integ-catalog">
+          {isLoading ? (
+            <SkeletonLines count={4} />
+          ) : catalog.length === 0 ? (
+            <EmptyState title="No integrations available" />
+          ) : groups.length === 0 ? (
+            <EmptyState
+              title="No integrations match"
+              hint="Try a different search, or clear the filters."
+              action={
+                filtersActive(filters) ? (
+                  <Button variant="outline" small onClick={() => setFilters(NO_FILTERS)}>
+                    Clear filters
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            // Feature 20260818 (US1): grouped by capability shape, not by "data
+            // source vs trigger" (no Capability value means "can open an
+            // incident"; see integrationGroups.ts), so an admin can tell at a
+            // glance what each connected system is for.
+            groups.map((group) => (
+              <div key={group.key} className="integ-group">
+                <div className="integ-label-row">
+                  <h2 className="integ-group-label">{group.label}</h2>
+                  {group.key === 'chat' && <InfoTip label="About chat integrations">{CHAT_TIP}</InfoTip>}
+                </div>
+                <div className="integ-grid">
+                  {group.providers.map((p) => (
+                    <CatalogCard
+                      key={p.id}
+                      provider={p}
+                      state={cardState(p, hiddenIds.has(p.id))}
+                      selected={selected?.id === p.id}
+                      badge={p.id === 'vendor-status' ? unresolved : undefined}
+                      onSelect={() => onSelect(p.id)}
+                      buttonRef={(el) => {
+                        if (el) cards.current.set(p.id, el);
+                        else cards.current.delete(p.id);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        {docked && host}
+      </div>
+      {!docked && host}
     </div>
   );
 }

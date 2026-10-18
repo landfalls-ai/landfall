@@ -151,8 +151,9 @@ function findInput(container: HostNode): HostNode {
 }
 
 function findDefaultButton(container: HostNode): HostNode {
-  const node = container.find((n) => n.nodeType === 1 && n.tagName === 'BUTTON');
-  if (!node) throw new Error('no <button> rendered');
+  // The info tip beside the title is a button too: the reset control is the one named for the default.
+  const node = container.find((n) => n.nodeType === 1 && n.tagName === 'BUTTON' && n.textContent === CHAT_QUESTION_GRACE_DEFAULT_LABEL);
+  if (!node) throw new Error('no reset <button> rendered');
   return node;
 }
 
@@ -239,19 +240,22 @@ describe('ChatQuestionGraceConfig helpers', () => {
 
   it('names the field and the default control as the spec does (FR-021)', () => {
     expect(CHAT_QUESTION_GRACE_LABEL).toBe('Reply to unanswered questions after');
-    expect(CHAT_QUESTION_GRACE_DEFAULT_LABEL).toBe('use default (20 s)');
+    expect(CHAT_QUESTION_GRACE_DEFAULT_LABEL).toBe('Use default (20 s)');
   });
 });
 
 // ---- first render -------------------------------------------------------------
 
 describe('ChatQuestionGraceConfig', () => {
-  it('renders the setting card with its title, description and loading state on first render', () => {
+  it('renders one compact row on first render: an h2, an info tip and the loading state (specs/20261018-ui-overhaul T064, T066)', () => {
     getMock.mockImplementation(() => new Promise(() => undefined));
     const html = renderToStaticMarkup(<ChatQuestionGraceConfig slug="acme" />);
     expect(html).toContain('data-testid="chat-question-grace-config"');
-    expect(html).toContain('Questions nobody answers');
-    expect(html).toContain('always answers when it is mentioned');
+    expect(html).toContain('<h2 class="sh-title">Unanswered questions</h2>');
+    expect(html).not.toContain('<h1');
+    expect(html).toContain('aria-label="About unanswered questions"');
+    // The paragraph moved into the info tip.
+    expect(html).not.toContain('always answers when it is mentioned');
     expect(html).toContain('Loading');
   });
 });
@@ -279,7 +283,7 @@ describe('ChatQuestionGraceConfig field', () => {
     expect(findInput(container).reactProps()['value']).toBe('');
     expect(findInput(container).getAttribute('placeholder')).toBe('20');
     expect(findInput(container).getAttribute('aria-label')).toBe(CHAT_QUESTION_GRACE_LABEL);
-    expect(statusText(container)).toBe('Default — 20 s');
+    expect(statusText(container)).toBe('Default: 20 s');
     // Already on the default: the reset control has nothing to do.
     expect(findDefaultButton(container).reactProps()['disabled']).toBe(true);
   });
@@ -289,7 +293,7 @@ describe('ChatQuestionGraceConfig field', () => {
     void _omit;
     getMock.mockResolvedValue(legacy as typeof SETTINGS);
     mounted = await mount();
-    expect(statusText(mounted.container)).toBe('Default — 20 s');
+    expect(statusText(mounted.container)).toBe('Default: 20 s');
   });
 
   it('typing 45 and leaving the field PATCHes { chatQuestionGraceMs: 45000 }, optimistically, then settles on the server value', async () => {
@@ -346,7 +350,7 @@ describe('ChatQuestionGraceConfig field', () => {
     await clickDefault(container);
 
     expect(setMock).toHaveBeenCalledWith('acme', { chatQuestionGraceMs: null });
-    expect(statusText(container)).toBe('Default — 20 s');
+    expect(statusText(container)).toBe('Default: 20 s');
     expect(findInput(container).reactProps()['value']).toBe('');
   });
 
