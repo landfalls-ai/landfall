@@ -2,7 +2,7 @@
 
 **Feature Branch**: `20261018-ui-overhaul`
 **Created**: 2026-10-18
-**Status**: Draft <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
+**Status**: Implemented (PRs #2394, #2396, #2398, #2397, #2400, #2399; phases 0 to 5, merged and deployed 2026-10-18; record in verification.md) <!-- Draft → Planned → Implemented (PR #N) → Superseded by <spec>. Update this
 line when the feature merges; a spec left at Draft after shipping is worse than no status at all,
 because it reads as unbuilt work. See specs/README.md. -->
 **Input**: User description: "Implement the whole-app design and UX review (artifact
