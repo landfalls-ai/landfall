@@ -10,7 +10,9 @@
     "@landfall/dashboard-engine": "workspace:*",
     "@landfall/observability": "workspace:*",
     "@landfall/signals": "workspace:*",
-    "helmet": "^8.0.0"
+    "helmet": "^8.0.0",
+    "libphonenumber-js": "1.13.14",
+    "wabt": "^1.0.39"
   },
   "devDependencies": {
     "@nestjs/testing": "^11.0.0",
