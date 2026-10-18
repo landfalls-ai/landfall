@@ -22,6 +22,10 @@ describe('<StageControl> (feature 20260818, incident-lifecycle-workflows)', () =
   it('an archived room offers nothing', () => {
     expect(renderToStaticMarkup(<StageControl stage="triggered" archived onAdvance={noop} />)).toBe('');
   });
+
+  it('a resolved room offers no stage advance either', () => {
+    expect(renderToStaticMarkup(<StageControl stage="triggered" ended onAdvance={noop} />)).toBe('');
+  });
   it('shows a conflict error verbatim', () => {
     const html = renderToStaticMarkup(
       <StageControl stage="triggered" error="changed by someone else, refreshed" onAdvance={noop} />,

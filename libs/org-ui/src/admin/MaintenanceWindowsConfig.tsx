@@ -19,6 +19,7 @@ import {
   type SuppressedTriggerView,
 } from '../api';
 import { humanizeApiError } from '../features/org/apiErrors';
+import { ConfirmAction } from '../features/shared/ConfirmAction';
 
 interface MaintenanceWindowsConfigProps {
   slug: string;
@@ -238,9 +239,12 @@ export function MaintenanceWindowsConfig({ slug }: MaintenanceWindowsConfigProps
               <Button variant="outline" small disabled={saving} onClick={() => void onToggleEnabled(w)}>
                 {w.enabled ? 'Disable' : 'Enable'}
               </Button>
-              <Button variant="danger" small disabled={saving} onClick={() => void onDelete(w)}>
-                Delete
-              </Button>
+              <ConfirmAction
+                label="Delete"
+                confirmLabel="Delete window"
+                disabled={saving}
+                onConfirm={() => onDelete(w)}
+              />
             </div>
           ))}
         {error && (

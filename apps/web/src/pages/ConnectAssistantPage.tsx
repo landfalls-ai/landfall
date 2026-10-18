@@ -47,6 +47,7 @@ import { postConsentDecision } from '../api/assistants';
 import { getMe, getMyOrganizations } from '../api/me';
 import { resolveOrgChoice, type OrgResolution as ResolvedOrgChoice } from './connect-assistant-resolution';
 import { Brand, Button } from '@landfall/warroom-ui';
+import { href } from '../app/routes';
 
 interface Props {
   /** The signed envelope from `GET /mcp/authorize`. Opaque to this page. */
@@ -225,7 +226,12 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
           Sign in to Landfall the way you normally do, and you will be returned to this screen to
           approve the connection.
         </p>
-        <Button onClick={() => window.location.assign('/')}>Sign in</Button>
+        {/* specs/20261018-ui-overhaul: carry this consent URL as `returnTo`, the
+            redirect CliAuthHandoff and RequireSession already use, so signing in
+            really does come back here (it went to `/` and dropped the request). */}
+        <Button onClick={() => window.location.assign(href.signIn(window.location.pathname + window.location.search))}>
+          Sign in
+        </Button>
       </Shell>
     );
   }

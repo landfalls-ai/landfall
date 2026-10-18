@@ -71,10 +71,13 @@
   line-height: 1.5;
 }
 
+/* `overflow-wrap`, not `word-break: break-all`: break-all split ordinary words
+   mid-word in every helper line ("ev erything", "immedia tely"); break-word
+   still breaks a long token (a URL, an id) that cannot fit on its own line. */
 .muted.small {
   font-size: 0.8rem;
   margin-top: 1rem;
-  word-break: break-all;
+  overflow-wrap: break-word;
 }
 
 form {
@@ -100,10 +103,12 @@ input {
   outline: none;
 }
 
-/* The 100% width above is for text fields; a checkbox stretched to fill its
-   container overlaps whatever sits beside it (the admission-gate table's
-   "locked" labels were painted over by exactly this). */
-input[type='checkbox'] {
+/* The 100% width above is for text fields; a checkbox or radio stretched to
+   fill its container overlaps whatever sits beside it (the admission-gate
+   table's "locked" labels were painted over by exactly this, and the
+   Governance and Maintenance radios floated away from their labels). */
+input[type='checkbox'],
+input[type='radio'] {
   width: auto;
 }
 

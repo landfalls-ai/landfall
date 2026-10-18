@@ -64,7 +64,10 @@ function CatalogCard({
 export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElement {
   const { providers, isLoading, error, test, save, saving } = useIntegrations(slug);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = providers.find((p) => p.id === selectedId) ?? providers[0] ?? null;
+  // specs/20261018-ui-overhaul (R6): nothing is selected until a provider is
+  // chosen. The old `?? providers[0]` fallback opened a setup form nobody asked
+  // for on every visit, and on a phone it covered the catalog.
+  const selected = providers.find((p) => p.id === selectedId) ?? null;
   const configured = providers.filter((p) => p.configured).length;
 
   if (error) {
@@ -106,7 +109,7 @@ export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElemen
                         key={p.id}
                         provider={p}
                         selected={selected?.id === p.id}
-                        onSelect={() => setSelectedId(p.id)}
+                        onSelect={() => setSelectedId((cur) => (cur === p.id ? null : p.id))}
                       />
                     ))}
                   </div>

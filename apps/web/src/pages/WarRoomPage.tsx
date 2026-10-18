@@ -566,6 +566,7 @@ export function WarRoomPage({
             <StageControl
               stage={meta.stage}
               archived={archived}
+              ended={closedLike}
               pending={stageCtl.pending}
               error={stageCtl.error}
               onAdvance={stageCtl.advance}

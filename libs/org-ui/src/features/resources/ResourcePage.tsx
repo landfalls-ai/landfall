@@ -134,7 +134,7 @@ export function ResourcePage({ slug, resourceKey }: ResourcePageProps): React.Re
           </section>
           <section className="rp-section" data-rp-section="memory">
             <a className="rp-memory" href={grandbo} onClick={(e) => handleLinkClick(e, grandbo)}>
-              Search the second brain for {parsed.id} →
+              Search the Company second brain for {parsed.id} →
             </a>
           </section>
         </>

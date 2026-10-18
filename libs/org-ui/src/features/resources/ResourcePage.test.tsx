@@ -44,7 +44,7 @@ describe('<ResourcePage>', () => {
     expect(html).toContain('data-rp-section="widgets"');
     expect(html).toContain('data-widget="w-5xx"');
     expect(html).toMatch(/warroom=1&amp;slug=acme&amp;incident=i41&amp;widget=w-5xx/);
-    expect(html).toContain('Search the second brain for E123ABC');
+    expect(html).toContain('Search the Company second brain for E123ABC');
   });
 
   it('shows empty lines when nothing referenced the entity', () => {

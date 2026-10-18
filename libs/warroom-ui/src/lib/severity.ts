@@ -20,6 +20,23 @@ export const SEVERITY_HINT: Record<IncidentSeverity, string> = {
   sev4: 'Low',
 };
 
+/**
+ * specs/20261018-ui-overhaul (FR-021): one severity order everywhere, SEV1 to
+ * SEV4, anything else after them in its original order. Case-insensitive,
+ * because projected values arrive as `sev3` and labels as `SEV3`. Home listed
+ * its counts as sev3, sev2, sev4 because it used `Object.keys` order.
+ */
+export function sortBySeverity<T extends string>(values: readonly T[]): T[] {
+  const rank = (v: string): number => {
+    const i = (INCIDENT_SEVERITIES as readonly string[]).indexOf(v.toLowerCase());
+    return i === -1 ? INCIDENT_SEVERITIES.length : i;
+  };
+  return values
+    .map((v, i) => ({ v, i }))
+    .sort((a, b) => rank(a.v) - rank(b.v) || a.i - b.i)
+    .map(({ v }) => v);
+}
+
 /** "SEV2", the way the header and the incident list already print it. */
 export function severityLabel(severity: string): string {
   return severity.toUpperCase();

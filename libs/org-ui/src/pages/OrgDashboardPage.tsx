@@ -46,7 +46,7 @@ import {
   finishDemo,
   type Incident,
 } from '../api';
-import { Badge, Button, LinkButton, severityTone, CategoryBadge, EntityChip, entityKeyOf } from '@landfall/warroom-ui';
+import { Badge, Button, LinkButton, severityTone, sortBySeverity, CategoryBadge, EntityChip, entityKeyOf } from '@landfall/warroom-ui';
 import { href, orgHost, readSection, setSection } from '../host';
 import { fmtDuration } from '@landfall/warroom-ui';
 import { alertSourceLabel } from '../lib/alertSourceLabel';
@@ -186,14 +186,22 @@ function Stat({
   );
 }
 
+/** Keep the selected tab visible when the tab row scrolls (narrow windows). */
+function scrollIntoViewOnMount(el: HTMLElement | null): void {
+  el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+
 function Breakdown({
   title,
   entries,
+  order,
 }: {
   title: string;
   entries: Record<string, number>;
+  /** Puts the keys in a meaningful order (severity: SEV1 to SEV4) instead of insertion order. */
+  order?: (keys: string[]) => string[];
 }): React.ReactElement {
-  const keys = Object.keys(entries);
+  const keys = order ? order(Object.keys(entries)) : Object.keys(entries);
   return (
     <div className="od-breakdown">
       <span className="ds-label" style={{ display: 'block', marginBottom: 8 }}>
@@ -591,7 +599,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                     </div>
                     <ExclusionNote excludedIncidentCount={metrics.excludedIncidentCount} />
                     <div className="od-cards" style={{ marginTop: 16 }}>
-                      <Breakdown title="By severity" entries={metrics.bySeverity} />
+                      <Breakdown title="By severity" entries={metrics.bySeverity} order={sortBySeverity} />
                       <Breakdown title="By status" entries={metrics.byStatus} />
                     </div>
                   </>
@@ -654,12 +662,13 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
             )}
             {tab === 'settings' && role.isAdmin && (
               <>
-                <nav className="od-tabs" style={{ marginBottom: 16 }}>
+                <nav className="od-tabs od-tabs--scroll" style={{ marginBottom: 16 }}>
                   {SETTINGS_SECTIONS.map((s) => (
                     <button
                       key={s.id}
                       type="button"
                       className={`od-tab${settingsSection === s.id ? ' od-tab--active' : ''}`}
+                      ref={settingsSection === s.id ? scrollIntoViewOnMount : undefined}
                       onClick={() => setSettingsSection(s.id)}
                     >
                       {s.label}

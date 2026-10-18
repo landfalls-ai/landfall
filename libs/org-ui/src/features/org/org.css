@@ -17,6 +17,16 @@
   gap: 4px;
   overflow-x: auto;
 }
+/* specs/20261018-ui-overhaul (stopgap before the settings section nav): nine
+   settings tabs need about 840px, so at 1024px the row scrolls and the last
+   tab disappeared with no cue. A thin scrollbar and a fade on the right edge
+   say there is more. */
+.od-tabs--scroll {
+  scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  padding-right: 32px;
+}
 .od-tab {
   font-family: var(--font-display);
   font-weight: 600;

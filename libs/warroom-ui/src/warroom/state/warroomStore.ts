@@ -16,8 +16,16 @@ let jumpNonce = 0;
 interface WarroomUiState {
   /** Right room panel collapsed to the 56px rail (persisted). */
   roomCollapsed: boolean;
-  /** Chat panel width in px when expanded (persisted; null = default flex). */
-  chatWidth: number | null;
+  /** Chat panel share of the room body (persisted; null = default flex). */
+  chatRatio: number | null;
+  /** A px width saved before the ratio existed; converted once `roomWidth` is known. */
+  legacyChatWidth: number | null;
+  /**
+   * The measured width of the room body (`.wr-body`), published by `RoomPanel`
+   * so every part of the room sizes against the same number in both hosts
+   * (the web app and the Edge panel). 0 until measured.
+   */
+  roomWidth: number;
   /** Presence/video strip visible. */
   videoOpen: boolean;
   /** 'all' or a humanActorId — narrows the stream to one member's trail. */
@@ -67,7 +75,8 @@ interface WarroomUiState {
    */
   hoverMs: number | null;
   toggleRoom: () => void;
-  setChatWidth: (width: number | null) => void;
+  setChatRatio: (ratio: number | null) => void;
+  setRoomWidth: (width: number) => void;
   toggleVideo: () => void;
   setSubTab: (subTab: string) => void;
   setCrewExpanded: (expanded: boolean) => void;
@@ -85,7 +94,9 @@ interface WarroomUiState {
 
 export const useWarroomStore = create<WarroomUiState>((set) => ({
   roomCollapsed: initialLayout.collapsed,
-  chatWidth: initialLayout.width,
+  chatRatio: initialLayout.ratio,
+  legacyChatWidth: initialLayout.ratio == null ? initialLayout.width : null,
+  roomWidth: 0,
   videoOpen: true,
   subTab: 'all',
   crewExpanded: false,
@@ -99,14 +110,15 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   toggleRoom: () =>
     set((s) => {
       const roomCollapsed = !s.roomCollapsed;
-      saveChatLayout({ width: s.chatWidth, collapsed: roomCollapsed });
+      saveChatLayout({ ratio: s.chatRatio, collapsed: roomCollapsed });
       return { roomCollapsed };
     }),
-  setChatWidth: (chatWidth) =>
+  setChatRatio: (chatRatio) =>
     set((s) => {
-      saveChatLayout({ width: chatWidth, collapsed: s.roomCollapsed });
-      return { chatWidth };
+      saveChatLayout({ ratio: chatRatio, collapsed: s.roomCollapsed });
+      return { chatRatio, legacyChatWidth: null };
     }),
+  setRoomWidth: (roomWidth) => set((s) => (s.roomWidth === roomWidth ? s : { roomWidth })),
   toggleVideo: () => set((s) => ({ videoOpen: !s.videoOpen })),
   setSubTab: (subTab) => set({ subTab }),
   setCrewExpanded: (crewExpanded) => set({ crewExpanded }),

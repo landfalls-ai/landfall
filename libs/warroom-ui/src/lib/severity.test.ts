@@ -6,7 +6,18 @@ import {
   severityChip,
   severityChipTitle,
   severityLabel,
+  sortBySeverity,
 } from './severity';
+
+describe('sortBySeverity (specs/20261018-ui-overhaul, FR-021)', () => {
+  it('orders SEV1 to SEV4 whatever the input order or case', () => {
+    expect(sortBySeverity(['sev3', 'SEV2', 'sev4', 'sev1'])).toEqual(['sev1', 'SEV2', 'sev3', 'sev4']);
+  });
+
+  it('puts unknown values last, in their original order', () => {
+    expect(sortBySeverity(['unknown', 'sev2', 'p1', 'sev1'])).toEqual(['sev1', 'sev2', 'unknown', 'p1']);
+  });
+});
 
 describe('severity helpers (2026-09-28, room copy and declare)', () => {
   it('lists sev1..sev4 with one plain word each', () => {
