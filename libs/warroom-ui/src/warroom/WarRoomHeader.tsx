@@ -10,29 +10,43 @@
 // OUT of the war room entirely into the persistent `AppRail` (mounted by
 // `WarRoomPage`), which is why this header no longer carries a brand mark or a
 // user icon — that would be a second copy of chrome the rail already owns.
-// Everything that is left is INCIDENT-scoped, and all of it is visible without
-// a click: severity, status, elapsed, presence, and the three ways to bring
-// someone else in, ending in the one primary action.
+// Everything that is left is INCIDENT-scoped.
 //
-// The side menu (`SideMenu.tsx`) that used to hold this content is deleted —
-// once its contents have a home, the drawer that existed only to hold them is
-// redundant, not replaced.
+// specs/20261018-ui-overhaul (T037, research R4, US3): the header is ONE row from
+// 828 px of header width up (the room beside an expanded rail at 1024 px):
+//
+//   [back] id · title  [state pill]  timer     [votes] [Resolve|Reopen] [Start investigation] [⋯]
+//
+// Severity, stage or status, classification and the LIVE marker are the one state
+// pill (`StatePill`). Start investigation is the only filled button, and its optional
+// "what do you suspect?" line opens in a popover instead of reflowing the row. Share,
+// Share with agent, Connect an assistant and Investigate again live in the ⋯ menu; the
+// people-popover in the chat bar carries the same share actions. The width the row is
+// measured against is the room's (`roomWidth` in the warroom store), so the same header
+// fits the web app and the Edge panel beside either rail. Narrower rows give up, in
+// order: the back link's word and the category chip, the votes chip's words, the timer
+// (into the pill's popover), and under 720 px everything but back, title, pill and ⋯.
 import React from 'react';
 import {
   AgentMark,
   Badge,
   Button,
   LinkButton,
-  StatusDot,
-  severityTone,
-  statusTone,
+  Menu,
+  Popover,
+  Tooltip,
+  type MenuItemSpec,
 } from '../ds';
 import { href } from '../navigation';
-import { fmtClock } from '../lib/format';
+import { fmtClock, fmtDuration, fmtTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { DIAGNOSIS_FOCUS_MAX } from '../api/warroom';
+import type { LifecycleStage } from '../api/incidents';
+import type { AlertRecovery } from '../lib/alertRecovery';
 import { CategoryBadge } from './CategoryBadge';
-import { severityChip, severityChipTitle, severityLabel } from '../lib/severity';
+import { StatePill } from './StatePill';
+import { headerDensity, type HeaderDensity } from './roomLayout';
+import { useWarroomStore } from './state/warroomStore';
 import './context.css';
 
 // --- "what do you suspect?" (feature 20260921-101054, FR-027, research R14)
@@ -43,6 +57,11 @@ import './context.css';
 // typed, immediately and without one when the field is empty. Escape closes
 // the field. The same control is the canvas empty state's call to action
 // (`CanvasPanel`), so the two never drift.
+//
+// specs/20261018-ui-overhaul: the HEADER no longer uses the inline form below (it
+// reflowed the row on the first press); it uses `StartInvestigationButton`, whose field
+// opens in a popover. `StartInvestigation` stays exported for the canvas empty state
+// until that duplicate is removed (T038).
 
 /** What `onStart` receives: `{ focus }` when a suspicion was typed, else nothing. */
 export interface StartInput {
@@ -118,6 +137,73 @@ export function StartInvestigation({ onStart, variant, label, title, small = fal
   );
 }
 
+/** The header's Start investigation: the primary button, with the optional "what do you suspect?" line in a popover. */
+export function StartInvestigationButton({
+  onStart,
+  label,
+  defaultOpen,
+}: {
+  onStart(input?: StartInput): void;
+  label: string;
+  /** Open on first render. For tests and screenshots. */
+  defaultOpen?: boolean;
+}): React.ReactElement {
+  const [open, setOpen] = React.useState(Boolean(defaultOpen));
+  const [focus, setFocus] = React.useState('');
+  const start = (): void => {
+    onStart(startInput(focus));
+    setFocus('');
+    setOpen(false);
+  };
+  return (
+    <Popover
+      label="Start investigation"
+      align="end"
+      open={open}
+      onOpenChange={setOpen}
+      className="wr-start-pop"
+      trigger={
+        <Button variant="primary" small>
+          {label}
+        </Button>
+      }
+    >
+      <form
+        className="wr-start-form"
+        data-testid="start-investigation"
+        onSubmit={(e) => {
+          e.preventDefault();
+          start();
+        }}
+      >
+        <label className="wr-start-label" htmlFor="wr-start-focus">
+          What do you suspect? (optional)
+        </label>
+        <input
+          id="wr-start-focus"
+          className="wr-start-focus"
+          type="text"
+          value={focus}
+          maxLength={DIAGNOSIS_FOCUS_MAX}
+          placeholder={START_FOCUS_PLACEHOLDER}
+          onChange={(e) => setFocus(e.target.value)}
+        />
+        <div className="wr-start-actions">
+          <Button variant="outline" small onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          {/* Not `type="submit"`: the web app styles every submit button as its big primary pill
+              (`apps/web/src/styles.css`). Enter in the field still starts: a form with one text
+              input submits implicitly. */}
+          <Button variant="primary" small onClick={start} title={focus.trim() ? 'Start, focused on what you typed' : 'Start now'}>
+            Start
+          </Button>
+        </div>
+      </form>
+    </Popover>
+  );
+}
+
 // N3 (senior design review): this interface used to be un-exported, despite
 // every other header prop type in this file (`ShareMenuProps`) being a
 // private implementation detail while THIS one is the public contract a page
@@ -134,7 +220,7 @@ export interface WarRoomHeaderProps {
    * title (feature 048, see `WarRoomPage`'s `displayId` derivation).
    */
   displayId: string | null;
-  /** Show the LIVE marker (an incident is being worked). */
+  /** The incident is being worked: the state pill shows its pulsing dot. */
   live?: boolean;
   /** #1132: the incident is archived — the primary CTA must not present
    * "Start investigation" as the obvious next step on a room that is done. */
@@ -154,8 +240,9 @@ export interface WarRoomHeaderProps {
    */
   proposedSeveritySource?: string | null;
   /**
-   * 2026-09-28: the severity control (`SeverityControl`). When given it IS
-   * the severity chip; without it the header shows a static chip.
+   * The severity control in its `layout="list"` form (`SeverityControl`). It
+   * lives in the state pill's popover (specs/20261018-ui-overhaul, T036); the pill
+   * itself shows the severity and needs no slot to do that.
    */
   severitySlot?: React.ReactNode;
   /**
@@ -167,6 +254,8 @@ export interface WarRoomHeaderProps {
   /** 2026-09-28: the declared description, as the title's hover text. */
   description?: string | null;
   status?: string | null;
+  /** The lifecycle stage ("Triggered"), which the pill shows while the incident is open. */
+  stage?: LifecycleStage | null;
   /** occurredAt of the first timeline event (detection time); elapsed is
    * computed from it with the same `useElapsed` hook the side menu used to
    * own. */
@@ -197,7 +286,8 @@ export interface WarRoomHeaderProps {
   /**
    * 639-incident-classification (FR-009): the incident's classification —
    * `security`/`infra`/`app` today, or `null`/undefined = unclassified.
-   * Rendered as a `CategoryBadge` alongside the severity/status badges.
+   * Shown as a chip beside the pill only when there is one (a suggestion or a
+   * confirmed value) and the header is wide; "Unclassified" is no longer a chip.
    */
   category?: string | null;
   /** `false`/undefined = `category` is only an unreviewed auto-suggestion;
@@ -221,16 +311,24 @@ export interface WarRoomHeaderProps {
   /** Reveal the panel holding the pending item. Absent ⇒ the badge is inert
    * (still informative, but not a lie about being clickable). */
   onOpenAttention?: () => void;
-  /** Feature 20260818 (lifecycle): the stage control, rendered next to the
-   * status pill (current stage + the one step forward). */
+  /** Feature 20260818 (lifecycle): the stage control in its `layout="list"`
+   * form, hosted by the state pill's popover (specs/20261018-ui-overhaul, T036). */
   stageSlot?: React.ReactNode;
   /** Feature 20260817-095429 (FR-007): the Resolve / Reopen control, the last
-   * item on the row (design revision 2026-09-03). Human-only; see ResolveControl. */
+   * button before the menu. Human-only; see ResolveControl. On a phone it moves
+   * into the state pill's popover. */
   resolveSlot?: React.ReactNode;
   /** 639-incident-classification (FR-011): the classification override
-   * control, rendered directly next to the `CategoryBadge` it changes — see
-   * `CategoryOverrideControl`. Human-only. */
+   * control in its `layout="list"` form, hosted by the state pill's popover.
+   * Human-only. */
   categorySlot?: React.ReactNode;
+  /** The alert recovered while the room stays open (`alertRecovery(events)`): one line in the pill's popover. */
+  recovered?: AlertRecovery | null;
+  /** The header's own width in CSS px. Defaults to the room's measured width (`roomWidth`
+   * in the warroom store); a test passes one to see a narrower row. */
+  width?: number;
+  /** Open the state pill's popover on first render. For tests and screenshots. */
+  statePillDefaultOpen?: boolean;
 }
 
 /** The count, capped so a pathological number cannot reflow the header. */
@@ -241,11 +339,13 @@ function votesLabel(n: number): string {
 /**
  * "⚠ n waiting on you" — the one piece of room chrome that says something is
  * waiting on YOU specifically. Rendered only when there is something to say.
+ * `short` keeps the count and drops the words, for a header with no room to spare.
  */
 function VotesNeededBadge({
   count,
   onOpen,
   items = [],
+  short = false,
 }: {
   count: number;
   onOpen?: () => void;
@@ -253,6 +353,7 @@ function VotesNeededBadge({
    * after the item someone remembers was admitted — the tooltip names the
    * items themselves. */
   items?: readonly string[];
+  short?: boolean;
 }): React.ReactElement | null {
   if (!Number.isFinite(count) || count <= 0) return null;
   const label = `${votesLabel(count)} item${count === 1 ? '' : 's'} waiting on you`;
@@ -267,85 +368,74 @@ function VotesNeededBadge({
       aria-label={label}
       title={title}
     >
-      <span aria-hidden="true">⚠</span> {votesLabel(count)} waiting on you
+      <span aria-hidden="true">⚠</span> {short ? votesLabel(count) : `${votesLabel(count)} waiting on you`}
     </button>
   );
 }
 
-interface ShareMenuProps {
+/**
+ * Everything the row has no button for: Investigate again once a run has ended, then the three
+ * ways to bring someone in (what the old `Share ▾` held). A phone's row also has no room for
+ * Start investigation, so it is the first item there. Pure, so a test can read the menu without
+ * opening it.
+ */
+export function headerMenuItems({
+  phone,
+  canStart,
+  canRetry,
+  onStart,
+  onShareIncident,
+  onShareAgent,
+  onConnectAssistant,
+}: {
+  phone: boolean;
+  canStart: boolean;
+  canRetry: boolean;
+  onStart(input?: StartInput): void;
   onShareIncident: () => void;
   onShareAgent: () => void;
   onConnectAssistant: () => void;
+}): MenuItemSpec[] {
+  const items: MenuItemSpec[] = [];
+  if (phone && canStart) items.push({ id: 'start', label: 'Start investigation', onSelect: () => onStart() });
+  if (canRetry) items.push({ id: 'investigate-again', label: 'Investigate again', onSelect: () => onStart() });
+  items.push(
+    { id: 'share', label: 'Share', onSelect: onShareIncident, separatorBefore: items.length > 0 },
+    { id: 'share-agent', label: 'Share with agent', onSelect: onShareAgent },
+    { id: 'connect-assistant', label: 'Connect an assistant', onSelect: onConnectAssistant },
+  );
+  return items;
 }
 
-/** `↗ Share`, `›_ Share with agent` and `⌁ Connect an assistant` collapsed into
- * one menu — three destinations for the same verb. Every existing handler
- * stays wired to the same dialogs; only the trigger changed. */
-function ShareMenu({ onShareIncident, onShareAgent, onConnectAssistant }: ShareMenuProps): React.ReactElement {
-  const [open, setOpen] = React.useState(false);
-  const rootRef = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    const onPointerDown = (e: MouseEvent): void => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onPointerDown);
-    };
-  }, [open]);
-
-  const choose = (action: () => void): void => {
-    setOpen(false);
-    action();
-  };
-
+/** The elapsed clock. `role="timer"` plus a label that says what it measures. */
+function Timer({ elapsed, ended, openedAt }: { elapsed: number; ended: boolean; openedAt?: string | null }): React.ReactElement {
+  const detected = fmtTime(openedAt);
+  const title = detected ? `Detected ${detected}${ended ? `, lasted ${fmtDuration(elapsed * 1000)}` : ''}` : undefined;
   return (
-    <div className="wr-sharemenu" ref={rootRef}>
-      <Button
-        variant="outline"
-        small
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        Share ▾
-      </Button>
-      {open && (
-        <div className="wr-sharemenu-list" role="menu" aria-label="Share this incident">
-          <button
-            type="button"
-            role="menuitem"
-            className="wr-sharemenu-item"
-            onClick={() => choose(onShareIncident)}
-          >
-            ↗ Share
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="wr-sharemenu-item"
-            onClick={() => choose(onShareAgent)}
-          >
-            ›_ Share with agent
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="wr-sharemenu-item"
-            onClick={() => choose(onConnectAssistant)}
-          >
-            ⌁ Connect an assistant
-          </button>
-        </div>
-      )}
-    </div>
+    <span className="wr-elapsed" role="timer" aria-label={ended ? 'Open for' : 'Elapsed'} title={title}>
+      {fmtClock(elapsed)}
+    </span>
+  );
+}
+
+/** The back link: its word from `wide`, an arrow with a tooltip below it. */
+function BackLink({ slug, withWord }: { slug: string; withWord: boolean }): React.ReactElement {
+  // Says "Incidents", goes to Incidents — this used to point at the bare
+  // org URL, which lands on the Overview tab.
+  const target = `${href.org(slug)}&tab=incidents`;
+  if (withWord) {
+    return (
+      <LinkButton href={target} variant="ghost" small>
+        ← Incidents
+      </LinkButton>
+    );
+  }
+  return (
+    <Tooltip content="Incidents" side="bottom">
+      <LinkButton href={target} variant="ghost" small aria-label="Incidents" className="wr-header-back">
+        <span aria-hidden="true">←</span>
+      </LinkButton>
+    </Tooltip>
   );
 }
 
@@ -362,6 +452,7 @@ export function WarRoomHeader({
   title = null,
   description = null,
   status,
+  stage = null,
   openedAt,
   endedAt = null,
   investigation,
@@ -379,25 +470,70 @@ export function WarRoomHeader({
   category = null,
   categoryConfirmed = false,
   categorySlot,
+  recovered = null,
+  width,
+  statePillDefaultOpen,
 }: WarRoomHeaderProps): React.ReactElement {
+  const roomWidth = useWarroomStore((s) => s.roomWidth);
+  const density: HeaderDensity = headerDensity(width ?? roomWidth);
+  const phone = density === 'phone';
   const elapsed = useElapsed(openedAt, endedAt);
-  const chip = severityChip(severity, proposedSeverity);
   const name = title?.trim() || null;
   const titleHover = displayId === null ? undefined : [displayId, name, description?.trim() || null].filter(Boolean).join(' · ');
 
+  const canStart = !archived && investigation === 'idle';
+  const canRetry = !archived && (investigation === 'concluded' || investigation === 'gaveup');
+
+  // The timer is in the row from `full`; narrower, it is the first line of the pill's popover.
+  const timer = elapsed !== null ? <Timer elapsed={elapsed} ended={Boolean(endedAt)} openedAt={openedAt} /> : null;
+  const timerInPopover = (density === 'compact' || phone) && timer;
+  // On a phone the popover also holds Resolve (the row has no room for it), first, where it
+  // needs no scrolling; its confirmation opens in flow inside the popover.
+  const popoverBefore =
+    timerInPopover || (phone && (selfMonitoring || resolveSlot)) ? (
+      <>
+        {timerInPopover && (
+          <p className="wr-state-note">
+            <span>{endedAt ? 'Open for' : 'Elapsed'}</span> {timer}
+          </p>
+        )}
+        {phone && selfMonitoring && (
+          <p className="wr-state-note">Self-monitoring: this incident is about Landfall&apos;s own infrastructure.</p>
+        )}
+        {phone && resolveSlot}
+      </>
+    ) : undefined;
+
+  const menuItems = headerMenuItems({ phone, canStart, canRetry, onStart, onShareIncident, onShareAgent, onConnectAssistant });
+
+  // Design revision 2026-09-03: the investigation is a BUTTON only when there is
+  // something to press. Idle offers the start; a run in progress and a concluded run
+  // are one muted status each; a run that gave up says so and its retry is in the
+  // menu. An archived room with nothing to show offers nothing here (#1132).
+  const investigationNode = phone ? null : canStart ? (
+    <StartInvestigationButton onStart={onStart} label="Start investigation" />
+  ) : investigation === 'running' ? (
+    <span className="wr-investigation" data-state="running" role="status">
+      <AgentMark /> Agent investigating…
+    </span>
+  ) : investigation === 'concluded' ? (
+    <span className="wr-investigation" data-state="concluded" role="status">
+      ✓ Investigation complete
+    </span>
+  ) : investigation === 'gaveup' ? (
+    <span
+      className="wr-investigation"
+      data-state="gaveup"
+      role="status"
+      title="The last run found no root cause. Add context in chat or connect more sources, then run it again from the menu."
+    >
+      No root cause found
+    </span>
+  ) : null;
+
   return (
-    <header className="wr-header">
-      {/* Says "Incidents", goes to Incidents — this used to point at the bare
-          org URL, which lands on the Overview tab. */}
-      <LinkButton href={`${href.org(slug)}&tab=incidents`} variant="ghost" small>
-        ← Incidents
-      </LinkButton>
-      <span className="ds-divider-v" />
-      {live && (
-        <span className="wr-live">
-          <span className="wr-live-dot" /> LIVE
-        </span>
-      )}
+    <header className="wr-header" data-density={density}>
+      <BackLink slug={slug} withWord={density === 'wide'} />
       <div className="wr-title" title={titleHover} aria-busy={displayId === null}>
         {displayId === null ? (
           <span className="wr-title-skeleton" role="status" aria-label="Loading incident" />
@@ -414,85 +550,40 @@ export function WarRoomHeader({
           </>
         )}
       </div>
-      {severitySlot ??
-        (chip && (
-          <span
-            className={`ds-badge wr-severity-chip${chip.proposed ? ' wr-severity-chip--proposed' : severityTone(chip.value) !== 'neutral' ? ` ds-badge--${severityTone(chip.value)}` : ''}`}
-            data-testid="severity-chip"
-            title={severityChipTitle(chip, proposedSeverityBasis, proposedSeveritySource)}
-          >
-            {severityLabel(chip.value)}
-            {chip.proposed ? ' proposed' : ''}
-          </span>
-        ))}
-      {status && (
-        <span className="wr-status-pill">
-          <StatusDot tone={statusTone(status)} /> {status}
-        </span>
-      )}
-      {stageSlot}
-      <CategoryBadge category={category} confirmed={categoryConfirmed} small />
-      {categorySlot}
-      {selfMonitoring && (
-        <Badge
-          small
-          tone="neutral"
-          title="This incident is about Landfall's own infrastructure, not a customer incident"
-        >
+      {selfMonitoring && !phone && (
+        <Badge small tone="neutral" title="This incident is about Landfall's own infrastructure, not a customer incident">
           Self-monitoring
         </Badge>
       )}
+      <StatePill
+        severity={severity}
+        proposedSeverity={proposedSeverity}
+        proposedSeverityBasis={proposedSeverityBasis}
+        proposedSeveritySource={proposedSeveritySource}
+        status={status}
+        stage={stage}
+        live={live}
+        archived={archived}
+        severitySlot={severitySlot}
+        stageSlot={stageSlot}
+        categorySlot={categorySlot}
+        recovered={recovered}
+        before={popoverBefore}
+        defaultOpen={statePillDefaultOpen}
+      />
+      {!timerInPopover && timer}
+      {density === 'wide' && category !== null && <CategoryBadge category={category} confirmed={categoryConfirmed} small />}
       <div className="wr-header-right">
-        <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} items={attentionItems} />
-        {/* 2026-09-13 (operator directive): no presence discs and no
-            microphone up here — who is in the room, who is speaking, and the
-            voice control all live on the roster line at the top of the chat
-            (CrewFilter), so the same people are not shown twice. */}
-        {elapsed !== null && (
-          <span className="wr-elapsed" title={endedAt ? 'How long the incident was open' : 'Elapsed since detection'} aria-label="Elapsed">
-            {fmtClock(elapsed)}
-          </span>
-        )}
-        <ShareMenu
-          onShareIncident={onShareIncident}
-          onShareAgent={onShareAgent}
-          onConnectAssistant={onConnectAssistant}
-        />
-        {/* Design revision 2026-09-03: the investigation is a BUTTON only when
-            there is something to press. Idle offers the start; a run in
-            progress and a concluded run are one muted status each (the
-            status pill and the canvas already carry the state); a gave-up run
-            offers the retry (#1304). An archived room with nothing to show
-            offers nothing here: its status pill says archived, and the canvas
-            empty state explains what to do instead (#1132). */}
-        {archived && investigation === 'idle' ? null : investigation === 'gaveup' ? (
-          <StartInvestigation
-            onStart={onStart}
-            variant="outline"
-            small
-            label="↻ Investigate again"
-            title="The last run ended without finding a root cause — add context in chat or connect more sources, then run it again"
-          />
-        ) : investigation === 'idle' ? (
-          <StartInvestigation onStart={onStart} variant="primary" label="▶ Start investigation" />
-        ) : (
-          <span className="wr-investigation" data-state={investigation} role="status">
-            {investigation === 'running' ? (
-              <>
-                <AgentMark /> Agent investigating…
-              </>
-            ) : (
-              '✓ Investigation complete'
-            )}
-          </span>
-        )}
-        {resolveSlot}
-        {startError && investigation === 'idle' && !archived && (
-          <span className="wr-start-error" role="alert">
-            {startError}
-          </span>
-        )}
+        {!phone && <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} items={attentionItems} short={density !== 'wide'} />}
+        {!phone && resolveSlot}
+        {investigationNode}
+        <Menu label="More actions" items={menuItems} triggerClassName="ds-iconbtn wr-header-more" />
       </div>
+      {startError && investigation === 'idle' && !archived && (
+        <span className="wr-start-error" role="alert">
+          {startError}
+        </span>
+      )}
     </header>
   );
 }

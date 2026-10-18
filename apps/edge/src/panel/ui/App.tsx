@@ -29,7 +29,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 
 import { TooltipRoot, type IncidentTab } from '@landfall/warroom-ui';
-import { CommsPage, OrgDashboardPage, PostmortemPage, StatusPage, ContactPrompt, YourSettingsPage, type DocFrameProps } from '@landfall/org-ui';
+import { CommsPage, OrgDashboardPage, PostmortemPage, ContactPrompt, YourSettingsPage, type DocFrameProps } from '@landfall/org-ui';
 
 import type { Aged, ComponentStatus } from '../../daemon/ipc/protocol';
 import type { TierId } from '../../daemon/harness/discover';
@@ -530,10 +530,14 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
             {inIncident && destination.page === 'incident' ? (
               destination.tab === 'postmortem' ? (
                 <PostmortemPage slug={destination.slug} incident={destination.incidentId} />
-              ) : destination.tab === 'comms' ? (
-                <CommsPage slug={destination.slug} incident={destination.incidentId} />
-              ) : destination.tab === 'status' ? (
-                <StatusPage slug={destination.slug} incident={destination.incidentId} />
+              ) : destination.tab === 'comms' || destination.tab === 'status' ? (
+                // T044: the retired Status tab is Comms on its Sent view. `status` can still arrive
+                // from an older stored destination; a `view` in the destination's query is the page's own choice.
+                <CommsPage
+                  slug={destination.slug}
+                  incident={destination.incidentId}
+                  initialView={destination.tab === 'status' || destination.query?.view === 'sent' ? 'sent' : undefined}
+                />
               ) : (
                 <IncidentPage
                   slug={destination.slug}

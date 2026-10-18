@@ -35,37 +35,44 @@
     left: 0;
     bottom: var(--phone-bar-h, 56px);
   }
+  /* specs/20261018-ui-overhaul (T034): inside a room the pane switch is the bottom
+     bar, in the app phone bar's place (`useInRoomClass` marks the page, `shell.css`
+     hides the bar), so the room fills the screen down to the switch. */
+  html.wr-in-room .wr-root {
+    bottom: 0;
+  }
 }
 
 /* ---- header ---- */
 /* 2026-09-21: same height and gutter as `.ds-page-header` (ds.css), so the
    incident header lands on the same baseline as every dashboard page's bar
-   and its content starts at the same x. Wraps (badges, controls) rather than
-   truncating, so `min-height` not `height`. */
+   and its content starts at the same x.
+
+   specs/20261018-ui-overhaul (T037): ONE row (FR-014). The title is the one item that
+   gives way (it truncates); everything else keeps its size, and `WarRoomHeader` leaves
+   items out by width (`data-density`) rather than letting them wrap. The only thing
+   that may hang below the row is a refused start, absolutely positioned. */
 .wr-header {
+  position: relative;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
+  flex-wrap: nowrap;
+  gap: 8px 12px;
   /* 20260921-101054 (FR-011, research R18): the header is a flex item of the
-     fixed-height `.wr-root` column with only a min-height, so when its
-     controls wrap to a second line the box shrinks back and that line paints
-     under `.wr-room`. Never let it shrink: the room below takes the rest. */
+     fixed-height `.wr-root` column with only a min-height; it never shrinks:
+     the room below takes the rest. */
   flex: none;
+  min-width: 0;
   min-height: var(--page-header-h);
   padding: 6px var(--page-pad-x);
   border-bottom: 1px solid var(--hair);
   background: var(--sf);
 }
-.wr-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  color: var(--t3);
+.wr-header > * {
+  flex: none;
+}
+.wr-header[data-density='phone'] {
+  gap: 8px;
 }
 .wr-live-dot {
   width: 6px;
@@ -108,7 +115,21 @@
 /* 2026-09-28 (room copy and declare): the incident's name beside its id. The
    id stays the bold part; the name is quieter and is the part that truncates. */
 .wr-title {
+  /* The one header item that gives way (T037): it takes its natural width and
+     truncates before anything else in the row moves. */
+  flex: 0 1 auto;
   max-width: min(520px, 50vw);
+}
+.wr-header[data-density='phone'] .wr-title {
+  flex: 1 1 0;
+  max-width: none;
+  font-size: 14px;
+}
+.wr-header-back {
+  min-width: 32px;
+  padding-left: 0;
+  padding-right: 0;
+  justify-content: center;
 }
 .wr-title-name {
   font-weight: 500;
@@ -189,23 +210,21 @@ button.wr-severity-chip:focus-visible {
   font-size: 11.5px;
   color: var(--rd);
 }
-.wr-status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--hair);
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  color: var(--t2);
-  white-space: nowrap;
-}
 .wr-header-right {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.wr-header-right > * {
+  flex: none;
+}
+.wr-header-more {
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  line-height: 1;
 }
 /* "⚠ votes needed (n)" — task #251. The one piece of header chrome that says
    something is waiting on YOU. Warning-toned rather than danger-toned on
@@ -216,11 +235,56 @@ button.wr-severity-chip:focus-visible {
    dual-connection gate not yet satisfied) — max-width so a long server
    sentence wraps under the button instead of blowing out the header row. */
 .wr-start-error {
-  flex-basis: 100%;
-  max-width: 320px;
-  margin-top: 6px;
+  /* Under the row, not in it: the header stays one row (T037). */
+  position: absolute;
+  top: 100%;
+  right: var(--page-pad-x);
+  z-index: 25;
+  max-width: min(320px, calc(100% - 2 * var(--page-pad-x)));
+  padding: 6px 10px;
+  border: 1px solid var(--warn, #b7791f);
+  border-radius: 8px;
+  background: var(--sf);
   font-size: 11.5px;
   color: var(--warn, #b7791f);
+}
+
+/* Start investigation's optional "what do you suspect?" line, in its popover (T037). */
+.ds-popover.wr-start-pop {
+  width: 320px;
+}
+.wr-start-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wr-start-label {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--t2);
+}
+.wr-start-pop .wr-start-focus {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+.wr-start-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* On a phone the pill's popover also holds Resolve: its confirmation then opens in flow
+   inside the popover instead of hanging below a button that has no room beside it. */
+.wr-state-pop .wr-resolve {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.wr-state-pop .wr-resolve-pop {
+  position: static;
+  min-width: 0;
+  box-shadow: none;
 }
 
 .wr-votes-needed {
@@ -347,45 +411,8 @@ button.wr-severity-chip:focus-visible {
   color: var(--t3);
 }
 
-/* Feature 048 — `Share ▾`, collapsing the former `↗ Share` / `›_ Share with
-   agent` / `⌁ Connect an assistant` trio into one menu (same handlers,
-   different trigger). */
-.wr-sharemenu {
-  position: relative;
-}
-.wr-sharemenu-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 30;
-  min-width: 210px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px;
-  border: 1px solid var(--hair);
-  border-radius: 10px;
-  background: var(--sf);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-.wr-sharemenu-item {
-  text-align: left;
-  background: none;
-  border: none;
-  border-radius: 7px;
-  padding: 8px 10px;
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--t1);
-  cursor: pointer;
-}
-.wr-sharemenu-item:hover {
-  background: var(--wl);
-}
-.wr-sharemenu-item:focus-visible {
-  outline: 2px solid var(--ac);
-  outline-offset: -2px;
-}
+/* Share, Share with agent and Connect an assistant are items of the header's ⋯ menu
+   (`ds/Menu`, T037); the former `Share ▾` menu and its styles are gone. */
 
 /* Secondary header items collapse first on narrow viewports; severity,
    status and the primary action (plain `.wr-header` children, not inside this
@@ -448,23 +475,6 @@ button.wr-severity-chip:focus-visible {
   background: var(--ac);
 }
 
-/* composer collapse affordance */
-.wr-collapse-btn {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  border: 1px solid var(--hair);
-  background: var(--wl);
-  color: var(--t2);
-  cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
-}
-.wr-collapse-btn:hover {
-  color: var(--t1);
-  border-color: var(--ac);
-}
 .wr-room--collapsed {
   flex: 0 0 56px;
   min-width: 56px;
@@ -1104,29 +1114,6 @@ a.wr-chip--cite:focus-visible {
   gap: 6px;
   margin-top: 8px;
 }
-/* Feature 20260818-202035 (US2, T014, FR-005): persistent chat-guidance line —
-   one line under the input (design revision 2026-09-03): a hint chip and a
-   short sentence, wrapping on narrow panels. */
-.wr-composer-guidance {
-  margin-top: 8px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--t3);
-}
-.wr-composer-guidance b {
-  color: var(--t2);
-}
-.wr-composer-guidance code {
-  font-family: inherit;
-  background: var(--wl);
-  border-radius: 4px;
-  padding: 1px 4px;
-}
-
 /* ---- canvas ---- */
 .wr-canvas {
   flex: 3 1 640px;
@@ -1149,6 +1136,9 @@ a.wr-chip--cite:focus-visible {
 .wr-canvas-sub {
   font-size: 11px;
   color: var(--t3);
+}
+.wr-recovered-notice {
+  flex-basis: 100%;
 }
 .wr-canvas-count {
   margin-left: auto;
@@ -1199,12 +1189,16 @@ a.wr-chip--cite:focus-visible {
   padding: 14px var(--page-pad-x) 26px; /* same gutter as the header/tab strip */
   display: flex;
   flex-wrap: wrap;
-  gap: 13px;
+  --wall-gap: 13px;
+  gap: var(--wall-gap);
   align-content: flex-start;
+  /* T040: a size container, so the cards' column counts follow the wall's own width
+     (`widgets/widgets.css`), which the chat column's width decides. */
+  container: wall / inline-size;
 }
 .wr-wall-empty {
   flex: 1;
-  min-height: 320px;
+  min-height: 160px;
   display: grid;
   place-items: center;
   color: var(--t3);
@@ -1410,12 +1404,6 @@ a.wr-chip--cite:focus-visible {
   gap: 8px;
   margin-top: 12px;
   justify-content: flex-end;
-}
-
-@media (max-width: 860px) {
-  .wr-room {
-    min-width: 300px;
-  }
 }
 
 /* feature 024 — guest marker on presence tiles / crew chips */
@@ -1925,14 +1913,6 @@ a.wr-chip--cite:focus-visible {
 .wg-card {
   position: relative;
 }
-.wg-card[data-span='2'] {
-  flex-grow: 2 !important;
-  flex-basis: 640px !important;
-}
-.wg-card[data-span='3'] {
-  flex-grow: 3 !important;
-  flex-basis: 100% !important;
-}
 .wg-card[data-custom-h='1'] .wg-body {
   overflow: auto;
 }
@@ -2024,31 +2004,47 @@ a.wr-chip--cite:focus-visible {
   font-size: 12.5px;
   color: var(--t2);
 }
-/* The canvas's own controls (density toggle, the hidden-widgets menu), right
-   aligned on a row of their own. `flex-basis: 100%` is load-bearing: `.wr-wall`
-   is the CARD flexbox, so anything dropped into it without this becomes a card-
-   shaped flex item stretched to the height of its tallest neighbour. */
-.wr-canvas-controlbar {
-  flex-basis: 100%;
-  display: flex;
+/* The canvas's ⋯ menu (T039, specs/20261018-ui-overhaul): density, Share arrangement and
+   the hidden widgets, folded into one menu at the tab strip's right end. It used to be a
+   row inside the wall (`.wr-canvas-controlbar`), which scrolled away with the cards. */
+.wr-canvas-menu {
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 0 2px;
-  margin-top: -4px;
+  flex: none;
 }
-.wr-density-toggle {
-  font-size: 11px;
+.wr-canvas-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 28px;
+  height: 28px;
+  justify-content: center;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--t2);
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  cursor: pointer;
 }
-.wr-hidden-trigger {
-  font-size: 11px;
+.wr-canvas-menu-btn:hover,
+.wr-canvas-menu-btn:focus-visible,
+.wr-canvas-menu-btn[aria-expanded='true'] {
+  color: var(--ac);
+  border-color: var(--ac);
+  outline: none;
+}
+.wr-canvas-menu-count {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--t3);
 }
 /* 20260921-190000: the shared canvas wall. */
-.wr-share-btn {
-  font-size: 11px;
-}
 .wr-layout-share-error {
-  font-size: 11px;
+  flex-basis: 100%;
+  font-size: 11.5px;
   color: var(--rd);
 }
 /* The offer a NEWER share puts in front of a viewer with their own arrangement
@@ -2080,21 +2076,99 @@ a.wr-chip--cite:focus-visible {
   border-color: var(--ac);
 }
 
-/* Feature 20260904-130050 — the canvas toolbar (window + live), one row above the wall. */
+/* Feature 20260904-130050 — the canvas time window and refresh. Since T039
+   (specs/20261018-ui-overhaul) this is one chip and a refresh icon in the tab strip's
+   trailing slot, with the controls in the chip's popover; nothing renders until a
+   live widget exists. */
 .wr-canvas-toolbar {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
   align-items: center;
-  gap: 8px 12px;
-  padding: 6px 2px 2px;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+  font-size: 12px;
+  color: var(--t2);
+}
+.wr-toolbar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  font: inherit;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--t1);
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wr-toolbar-chip:hover,
+.wr-toolbar-chip:focus-visible,
+.wr-toolbar-chip[aria-expanded='true'] {
+  border-color: var(--ac);
+  outline: none;
+}
+.wr-toolbar-chip > svg {
+  flex: none;
+  color: var(--t3);
+}
+.wr-toolbar-chip-window {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.wr-toolbar-chip-live {
+  flex: none;
+  font-weight: 500;
+  color: var(--t3);
+}
+.wr-toolbar-chip-live[data-live='true'] {
+  color: var(--gn);
+}
+.wr-toolbar-chip-caret {
+  flex: none;
+  font-size: 9px;
+  color: var(--t3);
+}
+.wr-toolbar-refresh[data-fetching='true'] .wr-toolbar-refresh-glyph {
+  animation: wr-toolbar-spin 0.9s linear infinite;
+}
+.wr-toolbar-refresh:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+@keyframes wr-toolbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-toolbar-refresh[data-fetching='true'] .wr-toolbar-refresh-glyph {
+    animation: none;
+  }
+}
+/* The popover body: window, optional custom range, the resolved window, Live, status. */
+.wr-toolbar-pop {
+  width: min(320px, calc(100vw - 16px));
+}
+.wr-toolbar-pop-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
   font-size: 12px;
   color: var(--t2);
 }
 .wr-toolbar-field {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .wr-toolbar-label {
   font-family: var(--font-display);
@@ -2116,9 +2190,11 @@ a.wr-chip--cite:focus-visible {
 }
 .wr-toolbar-input {
   border-radius: 8px;
+  min-width: 0;
 }
 .wr-toolbar-custom {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -2145,6 +2221,7 @@ a.wr-chip--cite:focus-visible {
   cursor: default;
 }
 .wr-toolbar-window {
+  align-self: flex-start;
   font-family: var(--mono);
   font-size: 11px;
   color: var(--t3);
@@ -2153,13 +2230,27 @@ a.wr-chip--cite:focus-visible {
   padding: 2px 9px;
 }
 .wr-toolbar-error {
+  flex-basis: 100%;
   color: var(--rd);
   font-size: 11px;
 }
 .wr-toolbar-status {
-  margin-left: auto;
   font-size: 11px;
   color: var(--t3);
+}
+/* Narrow canvases: the chip sheds words so the four tabs and the three controls share one
+   line (CanvasPanel sets `data-size` from the canvas's measured width; the strip is not
+   made a size container, which would re-anchor the popover's fixed positioning). The slim row
+   of one-pane mode holds no tabs, so it keeps the whole chip. */
+.wr-canvas[data-size='sm'] .wr-subtabs:not(.wr-subtabs--slim) .wr-toolbar-chip-live,
+.wr-canvas[data-size='xs'] .wr-subtabs:not(.wr-subtabs--slim) .wr-toolbar-chip-live {
+  display: none;
+}
+.wr-canvas[data-size='xs'] .wr-subtabs:not(.wr-subtabs--slim) .wr-toolbar-chip-window {
+  display: none;
+}
+.wr-canvas[data-size='xs'] .wr-subtabs:not(.wr-subtabs--slim) .wr-toolbar-chip {
+  padding: 0 8px;
 }
 
 /* ── 2026-09-13: a calmer conversation, a roster that fits, a room that shows
@@ -2337,27 +2428,44 @@ a.wr-chip--cite:focus-visible {
   color: var(--t2);
 }
 
-/* 2026-09-13: on a phone the room is the conversation first; the canvas
-   follows below it at full width instead of being squeezed into a 90px column. */
-@media (max-width: 700px) {
-  .wr-body {
-    flex-direction: column;
-  }
-  .wr-room {
-    flex: 0 0 55vh;
-    min-width: 0;
-    max-width: none;
-    width: 100%;
-    border-left: 0;
-    border-bottom: 1px solid var(--hair);
-  }
-  .wr-resizer {
-    display: none;
-  }
-  .wr-canvas {
-    flex: 1 1 auto;
-    min-height: 40vh;
-  }
+/* ---- one pane at a time (specs/20261018-ui-overhaul, T034, FR-003) ----
+   Below 880px of ROOM width (not window width: the rail takes some of the window), the
+   room shows the chat, the canvas or the context column, one at a time, and
+   `RoomPaneSwitch` moves between them. The hosts set `data-layout` from the room's
+   measured width and `data-pane` from the store; two-pane mode (880px and up) has none of
+   these rules. They replace the 860px minimum-width tweak and the 700px stack, which
+   stacked chat above canvas in a fixed layer that could not be scrolled to its end.
+
+   The pane that is not shown keeps its full size behind the visible one, hidden with
+   `visibility`, not `display: none`: a hidden chat keeps its scroll position and its
+   unsent text, and a hidden canvas keeps measuring itself, so its charts are not 0px wide
+   the moment it is shown. `visibility: hidden` also takes it out of the tab order and the
+   accessibility tree. */
+.wr-body[data-layout='one-pane'] {
+  position: relative;
+  flex-direction: column;
+}
+.wr-body[data-layout='one-pane'] > .wr-room,
+.wr-body[data-layout='one-pane'] > .wr-canvas {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  border-left: 0;
+}
+.wr-body[data-layout='one-pane'] .wr-resizer {
+  /* The chat is the whole pane here: there is no divider to drag. (RoomBar draws no collapse
+     button in this mode, and the canvas's tab strip is replaced by a slim row, so neither needs
+     a rule here.) */
+  display: none;
+}
+.wr-body[data-layout='one-pane'][data-pane='chat'] > .wr-canvas,
+.wr-body[data-layout='one-pane']:not([data-pane='chat']) > .wr-room {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* 2026-09-14: who is in the voice room, on the roster line; the one the
@@ -2373,35 +2481,13 @@ a.wr-chip--cite:focus-visible {
 }
 
 /* ---- compact wall (20260921-180000) --------------------------------------
-   The flex basis is an inline style set per widget type, so a variant has to
-   out-specify it. `!important` here follows the [data-span] rules above, which
-   exist for exactly the same reason and set the precedent in this file.
-
-   Widths only. A chart's HEIGHT feeds its SVG viewBox, so shrinking it in CSS
-   would scale the text down with it rather than re-laying out the chart; that
-   half is a prop the bodies read. */
+   Since T040 (specs/20261018-ui-overhaul) the compact density is one more column for the cards
+   that are not wide and that the viewer has not resized, set in `widgets/widgets.css` beside the
+   wall's other column rules (`--wg-bump`), so no rule here has to out-specify an inline basis. The
+   gap tightens here. A chart's HEIGHT feeds its SVG viewBox, so shrinking it in CSS would scale
+   the text down with it; that half is a prop the bodies read. */
 .wr-wall[data-density='compact'] {
-  gap: 8px;
-}
-/* A card the viewer explicitly resized keeps the size they chose: an explicit
-   choice outranks a global preference. BOTH dimensions count, and each is a
-   separate attribute — `data-span` for a horizontal drag, `data-custom-h` for a
-   vertical one — so a card dragged straight DOWN carries no span at all. Excluding
-   both here rather than overriding afterwards means the exempt card simply keeps
-   its own inline basis, and `.wg-card[data-span]`'s existing `!important` rules
-   above still size a spanned one. This is the same set `keepsOwnSize()` answers
-   true for, so the CSS and the predicate cannot disagree about what "resized" means. */
-.wr-wall[data-density='compact'] .wg-card:not([data-span]):not([data-custom-h]) {
-  flex-basis: 260px !important;
-}
-.wr-wall[data-density='compact'] .wg-card[data-widget-type='stat']:not([data-span]):not([data-custom-h]) {
-  flex-basis: 180px !important;
-}
-.wr-wall[data-density='compact'] .wg-card[data-widget-type='chart']:not([data-span]):not([data-custom-h]),
-.wr-wall[data-density='compact'] .wg-card[data-widget-type='geo']:not([data-span]):not([data-custom-h]),
-.wr-wall[data-density='compact'] .wg-card[data-widget-type='graph']:not([data-span]):not([data-custom-h]),
-.wr-wall[data-density='compact'] .wg-card[data-widget-type='events']:not([data-span]):not([data-custom-h]) {
-  flex-basis: 360px !important;
+  --wall-gap: 8px;
 }
 .wr-wall[data-density='compact'] .wg-card-head {
   padding-bottom: 2px;

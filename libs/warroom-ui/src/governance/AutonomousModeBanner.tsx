@@ -15,6 +15,12 @@
 // (vote on what is waiting, propose what you know) instead of an admin-only
 // "Autonomous mode" banner every admin saw first.
 //
+// specs/20261018-ui-overhaul (T045): the banner keeps its one visible fact, "Autonomous
+// mode is on", and its Turn off control; the explanation of what that means is an
+// InfoTip beside it (the mode's NAME and state must stay visible, FR-011, but the
+// paragraph is help). "Governance settings" gained a link to the organization's
+// Settings > Governance, where the room-wide options live.
+//
 // Enabling is the bar-WEAKENING direction (the same tier as an admin's direct
 // admission), so the "Turn on" control renders only for an org admin — a
 // non-admin would get a 403 from the server anyway; hiding it here just
@@ -23,7 +29,7 @@
 // viewer with vote permission can turn it back off.
 import React from 'react';
 
-import { Badge, Button } from '../ds';
+import { Badge, Button, InfoTip, LinkButton } from '../ds';
 
 export interface AutonomousModeBannerProps {
   isAutonomousModeOn: boolean;
@@ -53,9 +59,9 @@ export function AutonomousModeBanner({ isAutonomousModeOn, canVote = true, onDis
       <Badge small tone="warning" title="A person turned this on. It is never switched on by activity or silence.">
         ⚡ Autonomous mode is on
       </Badge>
-      <span className="ds-muted" style={{ fontSize: 12 }}>
+      <InfoTip label="About autonomous mode" side="bottom">
         {AUTONOMOUS_ON_TEXT}
-      </span>
+      </InfoTip>
       <Button variant="ghost" small disabled={!canVote} title={canVote ? 'Turn off autonomous mode' : undefined} onClick={onDisable}>
         Turn off
       </Button>
@@ -113,12 +119,33 @@ export function AutonomousModeSetting({ isAutonomousModeOn, viewerIsAdmin, canVo
  * admins only (a member has nothing to change here). Holds the switches that
  * change how the room's main context is decided, starting with autonomous mode.
  */
-export function GovernanceSettings({ viewerIsAdmin, children }: { viewerIsAdmin: boolean; children: React.ReactNode }): React.ReactElement | null {
+export function GovernanceSettings({
+  viewerIsAdmin,
+  settingsHref,
+  children,
+}: {
+  viewerIsAdmin: boolean;
+  /** Where the organization's Governance settings live (`Settings > Governance`); the link is absent without it. */
+  settingsHref?: string;
+  children: React.ReactNode;
+}): React.ReactElement | null {
   if (!viewerIsAdmin) return null;
   return (
     <details className="gov-settings" data-testid="governance-settings">
       <summary className="gov-settings-summary">Governance settings</summary>
-      <div className="gov-settings-body">{children}</div>
+      <div className="gov-settings-body">
+        {children}
+        {settingsHref && (
+          <LinkButton small variant="ghost" href={settingsHref} data-testid="governance-settings-link">
+            Open Governance in Settings
+          </LinkButton>
+        )}
+      </div>
     </details>
   );
+}
+
+/** Settings > Governance on this host, built the way the lib's own back link to the org dashboard is (`href.org()` plus `&tab=`). */
+export function governanceSettingsHref(orgHref: string): string {
+  return `${orgHref}${orgHref.includes('?') || orgHref.includes('//') ? '&' : '?'}tab=settings&section=governance`;
 }

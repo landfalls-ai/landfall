@@ -32,7 +32,8 @@ configureWarRoomUi({
     warroom: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'canvas' }),
     postmortem: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'postmortem' }),
     comms: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'comms' }),
-    status: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'status' }),
+    // The retired Status tab: Comms on its Sent view (specs/20261018-ui-overhaul, T044).
+    status: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'comms', query: { view: 'sent' } }),
     context: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'context' }),
   },
   transport: {

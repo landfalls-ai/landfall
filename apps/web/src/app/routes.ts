@@ -8,8 +8,9 @@
 //   ?integrations=1&slug=…        integrations settings
 //   ?security=1&slug=…            SSO + domain settings (043)
 //   ?postmortem=1&slug=…&incident=…  postmortem document
-//   ?comms=1&slug=…&incident=…       stakeholder comms
-//   ?status=1&slug=…&incident=…      exec status page
+//   ?comms=1&slug=…&incident=…       stakeholder comms (&view=sent opens its Sent view)
+//   ?status=1&slug=…&incident=…      the retired status page: Comms, on its Sent view
+//                                     (specs/20261018-ui-overhaul, T043/T044)
 //   ?connectAssistant=1&slug=…&req=… hosted-connector consent screen (042)
 //   /cli-auth?port=…&nonce=…         the CLI browser handoff (043)
 //   /auth/sso/complete?token=…       landing after a tenant-OIDC sign-in (043)
@@ -38,7 +39,10 @@ export type Route =
   // Feature 20260817-095429: `sub` (a humanActorId) selects a teammate's
   // sub-investigation so the view is linkable and survives a reload.
   | { kind: 'warroom'; slug: string; incident: string; sub: string | null }
-  | { kind: 'postmortem' | 'comms' | 'status' | 'context'; slug: string; incident: string }
+  | { kind: 'postmortem' | 'context'; slug: string; incident: string }
+  // specs/20261018-ui-overhaul (T044): the Status tab merged into Comms, so `?status=1` is this
+  // route on its Sent view and there is no `status` route kind any more.
+  | { kind: 'comms'; slug: string; incident: string; view: 'draft' | 'sent' }
   | { kind: 'integrations' | 'org' | 'security'; slug: string }
   /** Feature 20260904-091743: the member's own settings (profile, assistants, API keys). */
   | { kind: 'me'; slug: string; tab: string | null }
@@ -94,8 +98,9 @@ export function parseRoute(): Route {
   if (p.get('security')) return { kind: 'security', slug };
   if (p.get('org')) return { kind: 'org', slug };
   if (p.get('postmortem')) return { kind: 'postmortem', slug, incident };
-  if (p.get('comms')) return { kind: 'comms', slug, incident };
-  if (p.get('status')) return { kind: 'status', slug, incident };
+  if (p.get('comms')) return { kind: 'comms', slug, incident, view: p.get('view') === 'sent' ? 'sent' : 'draft' };
+  // An old Status link lands on Comms' Sent view, unless the address names a view itself.
+  if (p.get('status')) return { kind: 'comms', slug, incident, view: p.get('view') === 'draft' ? 'draft' : 'sent' };
   if (p.get('context')) return { kind: 'context', slug, incident };
   if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
   if (p.get('verifyEmail')) return { kind: 'verify-email', token: p.get('token') };
@@ -145,7 +150,8 @@ export const href = {
   security: (slug: string) => q({ security: '1', slug }),
   postmortem: (slug: string, incident: string) => q({ postmortem: '1', slug, incident }),
   comms: (slug: string, incident: string) => q({ comms: '1', slug, incident }),
-  status: (slug: string, incident: string) => q({ status: '1', slug, incident }),
+  // The retired Status tab: its address is Comms on the Sent view (the host contract keeps `status` for one release).
+  status: (slug: string, incident: string) => q({ comms: '1', slug, incident, view: 'sent' }),
   context: (slug: string, incident: string) => q({ context: '1', slug, incident }),
   connectAssistant: (slug: string, req: string) => q({ connectAssistant: '1', slug, req }),
   /**

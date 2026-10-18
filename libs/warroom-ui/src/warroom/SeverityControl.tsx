@@ -36,6 +36,12 @@ export interface SeverityControlProps {
   /** Already a human sentence (409 → "changed by someone else, refreshed"). */
   error?: string | null;
   onSetSeverity: (severity: string) => void;
+  /**
+   * `chip` (default): the chip is the control and opens the four levels.
+   * `list`: only the four levels, always showing, for the state pill's popover
+   * (specs/20261018-ui-overhaul, T036), which is where the chip's job moved.
+   */
+  layout?: 'chip' | 'list';
 }
 
 export function SeverityControl({
@@ -47,6 +53,7 @@ export function SeverityControl({
   pending = false,
   error,
   onSetSeverity,
+  layout = 'chip',
 }: SeverityControlProps): React.ReactElement | null {
   const [open, setOpen] = React.useState(false);
   const rootRef = React.useRef<HTMLSpanElement>(null);
@@ -67,6 +74,38 @@ export function SeverityControl({
       document.removeEventListener('mousedown', onPointerDown);
     };
   }, [open]);
+
+  if (layout === 'list') {
+    if (archived) return null;
+    return (
+      <div className="wr-pick-list" role="group" aria-label="Incident severity" data-testid="severity-list">
+        {INCIDENT_SEVERITIES.map((level) => {
+          const current = !!severity && level === severity;
+          const suggested = !severity && level === proposedSeverity;
+          return (
+            <button
+              key={level}
+              type="button"
+              className="wr-pick"
+              disabled={pending || current}
+              aria-current={current || undefined}
+              title={suggested ? severityChipTitle({ value: level, proposed: true }, proposedBasis, proposedSource) : undefined}
+              onClick={() => onSetSeverity(level)}
+            >
+              <b>{severityLabel(level)}</b> {SEVERITY_HINT[level]}
+              {current ? ' · current' : suggested ? ' · proposed' : ''}
+            </button>
+          );
+        })}
+        {pending && <span className="wr-pick-note">Saving…</span>}
+        {error && (
+          <span className="wr-severity-error" role="alert">
+            {error}
+          </span>
+        )}
+      </div>
+    );
+  }
 
   const tone = chip && !chip.proposed ? severityTone(chip.value) : 'neutral';
   const classes = ['ds-badge', 'wr-severity-chip'];

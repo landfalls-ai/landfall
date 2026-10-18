@@ -10,7 +10,9 @@ import {
   AutonomousModeBanner,
   AutonomousModeSetting,
   GovernanceSettings,
+  governanceSettingsHref,
 } from './AutonomousModeBanner';
+import { INFOTIP_MAX_WORDS, infoTipWordCount } from '../ds';
 
 const noop = (): void => undefined;
 const base = { onEnable: noop, onDisable: noop };
@@ -26,6 +28,15 @@ describe('<AutonomousModeBanner>', () => {
     expect(html).toContain('Autonomous mode is on');
     expect(html).toContain('A person turned this on');
     expect(html).toContain('Turn off');
+  });
+
+  // T045 (specs/20261018-ui-overhaul): the mode's name and state stay visible; the paragraph
+  // that explains it is an info tip beside it, and fits the tip's 40-word limit.
+  it('puts the explanation in an info tip, not in the line', () => {
+    const html = renderToStaticMarkup(<AutonomousModeBanner {...base} isAutonomousModeOn viewerIsAdmin={false} />);
+    expect(html).toContain('aria-label="About autonomous mode"');
+    expect(html).not.toContain('Agents are shown the plain observations');
+    expect(infoTipWordCount(AUTONOMOUS_ON_TEXT)).toBeLessThanOrEqual(INFOTIP_MAX_WORDS);
   });
 });
 
@@ -58,6 +69,23 @@ describe('<GovernanceSettings>', () => {
     expect(html).not.toContain(' open');
     expect(html).toContain('<summary class="gov-settings-summary">Governance settings</summary>');
     expect(renderToStaticMarkup(<GovernanceSettings viewerIsAdmin={false}>x</GovernanceSettings>)).toBe('');
+  });
+
+  it('links to the organization\'s Settings > Governance when it is told where that is (T045)', () => {
+    const html = renderToStaticMarkup(
+      <GovernanceSettings viewerIsAdmin settingsHref="/?org=1&slug=acme&tab=settings&section=governance">
+        <i>SETTING</i>
+      </GovernanceSettings>,
+    );
+    expect(html).toContain('data-testid="governance-settings-link"');
+    expect(html).toContain('href="/?org=1&amp;slug=acme&amp;tab=settings&amp;section=governance"');
+    expect(html).toContain('Open Governance in Settings');
+    expect(renderToStaticMarkup(<GovernanceSettings viewerIsAdmin>x</GovernanceSettings>)).not.toContain('governance-settings-link');
+  });
+
+  it('builds that address the way the lib builds its other org links', () => {
+    expect(governanceSettingsHref('/?org=1&slug=acme')).toBe('/?org=1&slug=acme&tab=settings&section=governance');
+    expect(governanceSettingsHref('landfall-edge://home')).toBe('landfall-edge://home&tab=settings&section=governance');
   });
 });
 

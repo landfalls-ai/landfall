@@ -77,12 +77,16 @@ test.describe('Alert dedup and recovery — repeats and a recovery on one room',
     await expect(page.getByRole('button', { name: /^Resolve$/ })).toBeVisible(); // still a human decision
   });
 
-  test('the Status page shows the recovery under the status and in the live feed', async ({ page }) => {
+  // specs/20261018-ui-overhaul (T043): the Status tab merged into Comms; the recovery line is a notice at
+  // the top of the canvas, and an old ?status=1 link lands on Comms' Sent view.
+  test('the canvas shows the recovery as a notice at its top, and an old Status link lands on Comms', async ({ page }) => {
     await stubApi(page);
     await signIn(page);
-    await page.goto(`/?status=1&slug=${SLUG}&incident=${INCIDENT}`);
+    await page.goto(`/?warroom=1&slug=${SLUG}&incident=${INCIDENT}`);
     await expect(page.getByTestId('alert-recovered-line')).toContainText('Datadog reports the alert recovered');
-    await expect(page.getByTestId('alert-recovered-line')).toContainText('room still open');
-    await expect(page.getByText(/Alert recovered: p99 back under 2s/)).toBeVisible();
+    await expect(page.getByTestId('alert-recovered-line')).toContainText('The room is still open.');
+    await page.goto(`/?status=1&slug=${SLUG}&incident=${INCIDENT}`);
+    await expect(page.getByTestId('comms-view-sent')).toBeVisible();
   });
+});
 });

@@ -12,11 +12,17 @@
 // face; every one of them is in the menu or the info view instead. The
 // `statusBadge` words survive as the dot's tooltip and accessible name
 // (`widgets/status.ts`).
+//
+// specs/20261018-ui-overhaul (T040, FR-017): the card writes its flex basis as the CSS
+// variable `--wg-flex` instead of an inline `flex`, so the wall's container queries
+// (`widgets.css`) can size it by the wall's width; a flagged or stale card wears a visible
+// tag, not only the dot's tooltip; an unreadable source reads "Source not read", the
+// reason and one "Try again" (asking Beacon is in the card's ⋯ menu).
 import React from 'react';
 import type { WidgetVM } from './types';
 import { DEFAULT_FLEX_BASIS, rendererFor } from './registry';
-import { StatusDot, entityKeyOf } from '../ds';
-import { agoLabel, sourceUnavailable, statusOf } from './status';
+import { InfoTip, StatusDot, entityKeyOf } from '../ds';
+import { agoLabel, isOutOfScopeReason, sourceUnavailable, statusOf, tagFor } from './status';
 import { EMPTY_ACTION_LABEL, emptyStateActions, type EmptyAction } from './emptyState';
 import { rangeChipLabel } from './viz/brush';
 
@@ -123,6 +129,31 @@ function emptyActions(w: WidgetVM, ix: WidgetInteractions): React.ReactElement |
   );
 }
 
+/**
+ * What a card says when its source could not be read (T040). Three lines, in this order:
+ * "Source not read", the reason, and ONE button (Try again). Asking Beacon why is in the
+ * card's ⋯ menu, not a second button here. The difference between "could not read" and "no
+ * activity" is an InfoTip, because it explains rather than gates. A source that is simply
+ * outside the room's scope is the EXPECTED kind of unreadable: a quiet row, no retry.
+ */
+function unreadBody(w: WidgetVM, ix: WidgetInteractions): React.ReactElement {
+  if (isOutOfScopeReason(w.error)) {
+    return <div className="wg-quiet wg-empty--scope">Not in scope for this investigation. A person in the room can add it.</div>;
+  }
+  return (
+    <div className="wg-unread wg-empty--unavailable">
+      <div className="wg-unread-head">
+        <b>Source not read</b>
+        <InfoTip label="About an unread source" side="bottom">
+          A source that could not be read is not the same as no activity. Try again, or ask Beacon why from this card&apos;s menu.
+        </InfoTip>
+      </div>
+      {w.error && <div className="wg-unread-reason">{w.error}</div>}
+      {emptyActions(w, ix)}
+    </div>
+  );
+}
+
 function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | null {
   if (w.status === 'pending') {
     // feature 024 (US5): a live "building" skeleton while the agent drafts the
@@ -136,24 +167,14 @@ function body(w: WidgetVM, ix: WidgetInteractions = {}): React.ReactElement | nu
     );
   }
   if (w.status === 'failed') {
-    return (
-      <div className="wg-failed">
-        ⚠ {w.error}
-        {emptyActions(w, ix)}
-      </div>
-    );
+    return <div className="wg-failed">{unreadBody(w, ix)}</div>;
   }
   if (w.status === 'no-data' && !w.data) {
     // 20260921-180000: the card's words and the dot's words come from the SAME
     // decision, so the two can never disagree about whether a source was unreachable
     // or a window was simply empty.
     if (sourceUnavailable(w)) {
-      return (
-        <div className="wg-empty wg-empty--unavailable">
-          The source could not be read{w.error ? `: ${w.error}` : ''}. That is not the same as no activity.
-          {emptyActions(w, ix)}
-        </div>
-      );
+      return <div className="wg-empty">{unreadBody(w, ix)}</div>;
     }
     return (
       <div className="wg-empty">
@@ -274,10 +295,12 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
   const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
   const HandleTag = 'button' as const;
   const zoomed = Boolean(widget.override);
+  const status = statusOf(widget, quarantined, now);
+  const tag = tagFor(status);
   return (
     <div
-      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}${fetching ? ' wg-card--fetching' : ''}${menuOpen ? ' wg-card--menu-open' : ''}${zoomed ? ' wg-card--zoomed' : ''}${dimmed ? ' wg-card--dimmed' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
-      style={{ flex: flexFor(widget.type), ...chromeStyle }}
+      className={`wg-card${failed ? ' wg-card--failed' : ''}${tag ? ` wg-card--${status.state}` : ''}${flash ? ' wg-card--flash' : ''}${fetching ? ' wg-card--fetching' : ''}${menuOpen ? ' wg-card--menu-open' : ''}${zoomed ? ' wg-card--zoomed' : ''}${dimmed ? ' wg-card--dimmed' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
+      style={{ '--wg-flex': flexFor(widget.type), ...chromeStyle } as React.CSSProperties}
       data-widget-id={widget.id}
       data-widget-type={widget.type}
       data-entity={widget.entity ? entityKeyOf(widget.entity) : undefined}
@@ -305,6 +328,11 @@ export function WidgetCard({ widget, flash, quarantinedSeqs, menu, menuOpen, foo
           </HandleTag>
         )}
         <span className="wg-title">{widget.title}</span>
+        {tag && (
+          <span className={`wg-tag wg-tag--${tag.tone}`} data-testid="widget-tag" title={tag.title}>
+            {tag.label}
+          </span>
+        )}
         {widget.override && (
           <>
             <span className="wg-range" title={`${widget.override.from} → ${widget.override.to}`}>

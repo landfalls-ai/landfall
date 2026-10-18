@@ -24,6 +24,12 @@ export interface CategoryOverrideControlProps {
   error?: string | null;
   onSetCategory: (category: string) => void;
   compact?: boolean;
+  /**
+   * `button` (default): a "Classify" / "Confirm" / "Reclassify" button that opens the choices.
+   * `list` (specs/20261018-ui-overhaul, T036): only the choices, always showing, for the
+   * state pill's popover.
+   */
+  layout?: 'button' | 'list';
 }
 
 export function CategoryOverrideControl({
@@ -34,6 +40,7 @@ export function CategoryOverrideControl({
   error,
   onSetCategory,
   compact = false,
+  layout = 'button',
 }: CategoryOverrideControlProps): React.ReactElement | null {
   const [open, setOpen] = React.useState(false);
   // Escape closes the list. It is marked `data-ds-layer` while open, so a Radix
@@ -47,6 +54,31 @@ export function CategoryOverrideControl({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open]);
   if (archived) return null;
+  if (layout === 'list') {
+    return (
+      <div className="wr-pick-list" role="group" aria-label="Incident classification" data-testid="category-list">
+        {INCIDENT_CATEGORY_OPTIONS.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="wr-pick"
+            disabled={pending}
+            aria-current={option === category ? 'true' : undefined}
+            onClick={() => onSetCategory(option)}
+          >
+            {incidentCategoryLabel(option)}
+            {option === category ? (confirmed ? ' · confirmed' : ' · suggested') : ''}
+          </button>
+        ))}
+        {pending && <span className="wr-pick-note">Saving…</span>}
+        {error && (
+          <span className="wr-category-override-error" role="alert">
+            {error}
+          </span>
+        )}
+      </div>
+    );
+  }
   const buttonLabel = category === null ? 'Classify' : confirmed ? 'Reclassify' : 'Confirm';
   return (
     <span className="wr-category-override" data-ds-layer={open ? '' : undefined}>

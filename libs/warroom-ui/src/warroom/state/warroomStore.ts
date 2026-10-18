@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import type { ContextItemRef } from '../../api/governance';
 import { loadChatLayout, saveChatLayout } from './chatLayout';
+import type { RoomPane } from '../roomLayout';
 
 const initialLayout = loadChatLayout();
 /** Monotonic across clears, so a repeat jump to the same seq is a new request. */
@@ -26,6 +27,13 @@ interface WarroomUiState {
    * (the web app and the Edge panel). 0 until measured.
    */
   roomWidth: number;
+  /**
+   * specs/20261018-ui-overhaul (T034): the pane shown while the room is one-pane
+   * (under 880 px of `roomWidth`). Not persisted: a room opens on the canvas when it
+   * has widgets and on the chat otherwise, which the host decides with `useRoomPane`.
+   * Two-pane mode ignores it.
+   */
+  roomPane: RoomPane;
   /** Presence/video strip visible. */
   videoOpen: boolean;
   /** 'all' or a humanActorId — narrows the stream to one member's trail. */
@@ -77,6 +85,7 @@ interface WarroomUiState {
   toggleRoom: () => void;
   setChatRatio: (ratio: number | null) => void;
   setRoomWidth: (width: number) => void;
+  setRoomPane: (pane: RoomPane) => void;
   toggleVideo: () => void;
   setSubTab: (subTab: string) => void;
   setCrewExpanded: (expanded: boolean) => void;
@@ -97,6 +106,7 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   chatRatio: initialLayout.ratio,
   legacyChatWidth: initialLayout.ratio == null ? initialLayout.width : null,
   roomWidth: 0,
+  roomPane: 'canvas',
   videoOpen: true,
   subTab: 'all',
   crewExpanded: false,
@@ -119,6 +129,7 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
       return { chatRatio, legacyChatWidth: null };
     }),
   setRoomWidth: (roomWidth) => set((s) => (s.roomWidth === roomWidth ? s : { roomWidth })),
+  setRoomPane: (roomPane) => set((s) => (s.roomPane === roomPane ? s : { roomPane })),
   toggleVideo: () => set((s) => ({ videoOpen: !s.videoOpen })),
   setSubTab: (subTab) => set({ subTab }),
   setCrewExpanded: (crewExpanded) => set({ crewExpanded }),

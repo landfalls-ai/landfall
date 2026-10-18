@@ -260,7 +260,8 @@ test('Apply this range to canvas: the toolbar shows the range and every widget r
   expect(batch.window).toEqual({ from: range.from, to: range.to });
   expect(batch.windows).toBeUndefined();
   await expect(card(page, 'w-5xx').locator('.wg-range')).toHaveCount(0);
-  // The toolbar's custom inputs hold the applied range (not stale text).
+  // The toolbar's custom inputs (in the time chip's popover) hold the applied range (not stale text).
+  await page.getByTestId('canvas-window-chip').click();
   const inputs = page.locator('.wr-toolbar-input');
   await expect(inputs).toHaveCount(2);
   await expect(inputs.first()).not.toHaveValue('');

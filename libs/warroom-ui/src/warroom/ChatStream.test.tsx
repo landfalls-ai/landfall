@@ -2,7 +2,7 @@
 // (FR-009, FR-010, FR-034; T019/T020). String-render (react-dom/server), no
 // jsdom. The zustand store renders with its defaults (subTab 'all').
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ChatStream, filterChatEvents } from './ChatStream';
+import { ChatStream, filterChatEvents, isStreamEmpty } from './ChatStream';
 import type { IncidentEvent } from '../api/incidents';
 
 const ev = (seq: number, type: string, payload: Record<string, unknown> = {}): IncidentEvent => ({
@@ -489,10 +489,10 @@ describe('ChatStream — suggestions recorded as applied outside Landfall', () =
 describe('ChatStream — a freshly declared room', () => {
   const declared = ev(0, 'incident.opened', { title: 'Checkout errors', severity: 'sev2', displayName: 'Dana' });
 
-  it('shows the declaration line and, below it, the empty-room hint', () => {
+  it('shows the declaration line and, below it, the empty-room line', () => {
     const html = render([declared], { investigation: 'idle' });
     expect(html).toContain('Dana declared this incident');
-    expect(html).toContain('Start investigation');
+    expect(html).toContain('No messages yet.');
     expect(html.indexOf('declared this incident')).toBeLessThan(html.indexOf('wr-empty-stream'));
   });
 
@@ -507,9 +507,34 @@ describe('ChatStream — a freshly declared room', () => {
     expect(html).not.toContain('declared this incident');
   });
 
-  it('the hint names Beacon and uses no dash-joined sentences', () => {
+  // T038 (specs/20261018-ui-overhaul): Start investigation is the header's, once. The chat
+  // used to carry "Press Start investigation to have Beacon look into it here" as a third copy.
+  it('does not repeat the Start investigation action or its instruction', () => {
     const html = render([], { investigation: 'idle' });
-    expect(html).toContain('to have Beacon look into it here');
+    expect(html).not.toContain('Start investigation');
+    expect(html).not.toContain('look into it here');
     expect(html).not.toContain('—');
+  });
+});
+
+// T042: the composer's "try" suggestion belongs to an empty stream, and the stream's own empty line
+// is the same decision.
+describe('isStreamEmpty', () => {
+  const declared = ev(0, 'incident.opened', { title: 'Checkout errors', severity: 'sev2', displayName: 'Dana' });
+
+  it('is empty with no events or only the declaration line', () => {
+    expect(isStreamEmpty([], 'all')).toBe(true);
+    expect(isStreamEmpty([declared], 'all')).toBe(true);
+  });
+
+  it('is not empty once anyone has said something', () => {
+    expect(isStreamEmpty([declared, chat(1, 'seeing 5xx on /pay')], 'all')).toBe(false);
+  });
+
+  it('agrees with what the stream renders', () => {
+    for (const events of [[declared], [declared, chat(1, 'hi')]]) {
+      const html = renderToStaticMarkup(<ChatStream events={events} investigation="idle" />);
+      expect(html.includes('wr-empty-stream')).toBe(isStreamEmpty(events, 'all'));
+    }
   });
 });

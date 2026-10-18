@@ -1,4 +1,4 @@
-/* Incident sub-tabs (Canvas / Postmortem / Comms / Status) — moved here from
+/* Incident sub-tabs (Canvas / Context / Postmortem / Comms) — moved here from
  * warroom.css when the strip became shared with the doc pages
  * (`IncidentSubTabs.tsx`). Class names kept so nothing else re-styles. */
 .wr-subtabs {
@@ -94,10 +94,43 @@
   line-height: 16px;
   text-align: center;
 }
+/* The Canvas tab's widget count: a quiet number, not an alert (Context's count is the one that warns). */
+.wr-subtab-num {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  color: var(--t2);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 14px;
+  text-align: center;
+}
 .wr-subtab-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--danger, #b42318);
   display: inline-block;
+}
+
+/* One-pane mode (the room is under 880px wide): the four tabs are `RoomPaneSwitch`'s, so the strip
+   is a slim row of the view's own controls (the time chip, the canvas menu, a document tab's
+   actions, a sub-investigation's back control), right aligned, and gone while it has none. */
+.wr-subtabs--slim {
+  height: auto;
+  min-height: 0;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.wr-subtabs--slim .wr-subtab-trailing {
+  margin-left: 0;
+  flex: 0 1 auto;
+}
+.wr-subtabs--slim:has(.wr-subtab-trailing:empty) {
+  display: none;
 }

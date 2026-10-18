@@ -9,7 +9,7 @@
 // system's `Menu` is wrapped (it still renders exactly as before) to keep the
 // `items` each menu was built with. Selecting an item runs the same
 // `onSelect` a click or a keypress would: the real card ⋯ menu, the real
-// "hidden (n)" control, the real CanvasPanel handler behind each.
+// ⋯ canvas options menu (T039: it holds the hidden widgets), the real CanvasPanel handler behind each.
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -89,7 +89,7 @@ describe('<CanvasPanel> hiding and showing cards on an untouched wall', () => {
   it('Show on one hidden card does the same', () => {
     saveHidden(hiddenKey(SLUG, INCIDENT, 'shared'), { v: 1, ids: ['b'] });
     renderPanel();
-    select('Hidden widgets', 'Show · Card b');
+    select('Canvas options', 'Show Card b');
     expect(storedAdoption()).toEqual(own(-1));
     expect(loadHidden(hiddenKey(SLUG, INCIDENT, 'shared')).ids).toEqual([]);
   });
@@ -97,7 +97,7 @@ describe('<CanvasPanel> hiding and showing cards on an untouched wall', () => {
   it('Show all does the same', () => {
     saveHidden(hiddenKey(SLUG, INCIDENT, 'shared'), { v: 1, ids: ['a', 'b'] });
     renderPanel();
-    select('Hidden widgets', 'Show all');
+    select('Canvas options', 'Show all 2 hidden widgets');
     expect(storedAdoption()).toEqual(own(-1));
     expect(loadHidden(hiddenKey(SLUG, INCIDENT, 'shared')).ids).toEqual([]);
   });

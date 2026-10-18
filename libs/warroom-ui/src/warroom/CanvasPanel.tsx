@@ -1,7 +1,15 @@
 // The right canvas column: the agent-built widget wall plus the hypothesis
 // card and the live agent-activity lane, all folded from real timeline events.
+//
+// specs/20261018-ui-overhaul (T038, T039, T043): the canvas stopped repeating
+// itself. The empty state is one line (Start investigation lives in the header
+// only), the helper byline is gone (the widget count is a badge on the Canvas
+// tab), the time window and refresh ride the tab strip as one chip (only once a
+// live widget exists), the density, share and hidden-widget controls fold into
+// one ⋯ menu, and the "alert recovered" line that lived on the retired Status
+// tab is a Notice at the top of the wall.
 import React, { useEffect } from 'react';
-import { AgentMark, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth } from '../ds';
+import { AgentMark, Card, Chip, SectionLabel, BackButton, Menu, Modal, SidePanel, useElementWidth, type MenuItemSpec } from '../ds';
 import { WidgetCard, WidgetBody, ArtifactCard, widgetEntityKeys, type WidgetVM, type ArtifactVM } from '../widgets';
 import { WidgetMenu } from '../widgets/WidgetMenu';
 import { WidgetInfoBody } from '../widgets/WidgetInfoPanel';
@@ -18,6 +26,7 @@ import { askBeaconAbout } from '../widgets/WidgetMenu';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 import { CanvasWall, type WallItem } from './CanvasWall';
 import { SuggestionsCard } from './SuggestionsCard';
+import { RecoveredAlertNotice } from './RecoveredAlertNotice';
 import { SUGGESTIONS_SECTION_ID } from './suggestions';
 import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import { StartInvestigation, type StartInput } from './WarRoomHeader';
@@ -41,20 +50,6 @@ function isPracticeMarkerPayload(payload: unknown): boolean {
  * panel shares the row and its width is the viewer's.
  */
 export const INFO_DOCK_MIN_WIDTH = 960;
-
-/**
- * 2026-09-28 (room copy and declare): the shared canvas's one-line byline
- * says WHO built what is on it. It used to read "✦ built by the agent" on
- * every canvas, which hid that Beacon builds some cards and people pin others
- * from their own agents' sub-investigations. `beacon` counts Beacon's own
- * widgets, `pinned` the ones a person pinned from a teammate's agent.
- */
-export function canvasByline(beacon: number, pinned: number): string {
-  if (beacon > 0 && pinned > 0) return `✦ Built by ${AGENT_NAME}, plus widgets people pinned from their agents`;
-  if (beacon > 0) return `✦ Built by ${AGENT_NAME} · ask in chat to reshape it`;
-  if (pinned > 0) return 'Widgets people pinned from their agents';
-  return `${AGENT_NAME}'s widgets and the ones people pin from their agents show up here`;
-}
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -269,8 +264,9 @@ interface CanvasPanelProps {
   onExitSub?: () => void;
   /** Feature 029: an extra panel (context vetting) shown atop the shared canvas. */
   extra?: React.ReactNode;
-  /** Feature 048 — the empty canvas becomes the primary "Start investigation"
-   * call to action, wired to the SAME handler/state as the header's button. */
+  /** Where the investigation stands. specs/20261018-ui-overhaul (T038): the empty
+   * canvas no longer offers "Start investigation" (the header holds the one copy);
+   * it still says a run is under way or ended, and offers the retry after a give-up. */
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   /** Feature 20260921-101054 (FR-027): `{ focus }` when a suspicion was
    * typed; a method signature so a `() => void` page handler still fits. */
@@ -280,6 +276,13 @@ interface CanvasPanelProps {
   archived?: boolean;
   /** #1031: mirrors WarRoomHeader's startError — same handler, same refusal. */
   startError?: string | null;
+  /**
+   * Show "Start investigation" in the empty canvas. Off everywhere by default: the
+   * header holds the one copy (FR-015). A host whose header has no room for it (a
+   * phone, where the header is a state pill and a menu) turns this on so the
+   * action is on the screen exactly once there too.
+   */
+  startInEmptyState?: boolean;
   /** #1033: seqs flagged wrong and quarantined (feature 029) — passed straight
    * through to WidgetCard so a widget echoing a debunked hypothesis/finding
    * stops claiming "signed ✓ · live". */
@@ -296,7 +299,9 @@ interface CanvasPanelProps {
   onMarkApplied?: MarkAppliedHandler;
   /** An unknown `?sub=` landed here: say so once (FR-013 edge case). */
   subNotice?: string | null;
-  /** 20260904-130050: the window + live control row, rendered first in the wall. */
+  /** 20260904-130050: the window + live control. Since specs/20261018-ui-overhaul (T039)
+   * it renders in the tab strip's trailing slot, not in the wall, and renders itself
+   * as nothing until a live widget exists. */
   toolbar?: React.ReactNode;
   /** 20260904-130050: a refresh cycle is in flight (query-backed cards dim). */
   fetching?: boolean;
@@ -330,25 +335,49 @@ interface CanvasPanelProps {
   readOnly?: boolean;
 }
 
-/** Feature 20260921-092354: the `hidden (n)` control beside the toolbar. */
-function HiddenControl({ hidden, titles, onShow, onShowAll }: { hidden: Set<string>; titles: Map<string, string>; onShow: (id: string) => void; onShowAll: () => void }): React.ReactElement | null {
-  const ids = [...hidden].filter((id) => titles.has(id));
-  if (ids.length === 0) return null;
+/**
+ * The canvas's ⋯ menu (specs/20261018-ui-overhaul, T039): the three controls that used
+ * to be a row of buttons inside the wall. Pure so the items can be asserted without
+ * opening a menu (this repo renders to strings and never clicks).
+ *
+ *  - density: one item that says what choosing it does,
+ *  - Share arrangement: absent for a viewer who may not write (not disabled, absent),
+ *  - hidden widgets: one "Show" item per hidden card, then "Show all" when there are several.
+ */
+export interface CanvasMenuInput {
+  density: CanvasDensity;
+  onDensity: () => void;
+  /** Absent for a read-only viewer. */
+  share?: { sharing: boolean; onShare: () => void };
+  hidden: ReadonlyArray<{ id: string; title: string }>;
+  onShow: (id: string) => void;
+  onShowAll: () => void;
+}
+
+export function canvasMenuItems({ density, onDensity, share, hidden, onShow, onShowAll }: CanvasMenuInput): MenuItemSpec[] {
+  const items: MenuItemSpec[] = [
+    { id: 'density', label: density === 'compact' ? 'Show the wall at full size' : 'Fit more cards on the wall', onSelect: onDensity },
+  ];
+  if (share) items.push({ id: 'share', label: share.sharing ? 'Sharing…' : 'Share arrangement', disabled: share.sharing, onSelect: share.onShare });
+  hidden.forEach((h, i) => items.push({ id: `show-${h.id}`, label: `Show ${h.title}`, separatorBefore: i === 0, onSelect: () => onShow(h.id) }));
+  if (hidden.length > 1) items.push({ id: 'show-all', label: `Show all ${hidden.length} hidden widgets`, onSelect: onShowAll });
+  return items;
+}
+
+function CanvasMenu({ items, hiddenCount }: { items: MenuItemSpec[]; hiddenCount: number }): React.ReactElement {
   return (
-    <div className="wr-hidden-control" data-testid="hidden-control">
+    <span className="wr-canvas-menu" data-testid={hiddenCount > 0 ? 'hidden-control' : 'canvas-menu'}>
       <Menu
-        label="Hidden widgets"
-        triggerLabel={`${ids.length} hidden widget${ids.length === 1 ? '' : 's'}`}
-        triggerClassName="wr-toolbar-btn wr-hidden-trigger"
-        triggerAttrs={{ 'data-hidden-count': String(ids.length) }}
-        items={[
-          ...ids.map((id) => ({ id: `show-${id}`, label: `Show · ${titles.get(id) ?? id}`, onSelect: () => onShow(id) })),
-          { id: 'show-all', label: 'Show all', separatorBefore: true, onSelect: onShowAll },
-        ]}
+        label="Canvas options"
+        triggerLabel={hiddenCount > 0 ? `Canvas options, ${hiddenCount} hidden widget${hiddenCount === 1 ? '' : 's'}` : 'Canvas options'}
+        triggerClassName="wr-canvas-menu-btn"
+        triggerAttrs={hiddenCount > 0 ? { 'data-hidden-count': String(hiddenCount) } : undefined}
+        items={items}
       >
-        hidden ({ids.length})
+        ⋯
+        {hiddenCount > 0 && <span className="wr-canvas-menu-count">{hiddenCount}</span>}
       </Menu>
-    </div>
+    </span>
   );
 }
 
@@ -365,6 +394,7 @@ export function CanvasPanel({
   onStart,
   archived = false,
   startError = null,
+  startInEmptyState = false,
   quarantinedSeqs,
   pinnedWidgets = [],
   onPin,
@@ -426,6 +456,9 @@ export function CanvasPanel({
   const detail = useWidgetDetail(slug, incident, infoWidget?.id ?? null, infoWidget?.moduleId);
   const [canvasRef, canvasWidth] = useElementWidth<HTMLElement>(0);
   const docked = canvasWidth >= INFO_DOCK_MIN_WIDTH;
+  // T039: the tab strip's controls shed words on a narrow canvas (see warroom.css, `data-size`).
+  // Unmeasured (0, a string render) draws the full chip.
+  const canvasSize = canvasWidth > 0 && canvasWidth < 520 ? 'xs' : canvasWidth > 0 && canvasWidth < 640 ? 'sm' : undefined;
   const infoTitleRef = React.useRef<HTMLHeadingElement>(null);
   // Focus restore happens OUTSIDE the state updater (updaters must stay pure;
   // Strict Mode double-invokes them).
@@ -584,20 +617,8 @@ export function CanvasPanel({
       : undefined;
   };
   const visible = (list: WidgetVM[]): WidgetVM[] => list.filter((w) => !hiddenApi.hidden.has(w.id));
-  const hiddenControl = (
-    <HiddenControl
-      hidden={hiddenApi.hidden}
-      titles={titles}
-      onShow={(id) => {
-        cardLayout.noteCurated();
-        hiddenApi.show(id);
-      }}
-      onShowAll={() => {
-        cardLayout.noteCurated();
-        hiddenApi.showAll();
-      }}
-    />
-  );
+  // The hidden widgets still on this canvas (an id whose widget left is stale), for the ⋯ menu.
+  const hiddenList = [...hiddenApi.hidden].filter((id) => titles.has(id)).map((id) => ({ id, title: titles.get(id) ?? id }));
   // 20260921-190000: the offer a NEWER share puts in front of a viewer who has
   // their own arrangement (`state/layoutAdoption.ts`'s `own` state) — never shown
   // to `unset`/`following` viewers, who adopt silently (`useSharedLayout.ts`).
@@ -612,40 +633,43 @@ export function CanvasPanel({
       </button>
     </div>
   ) : null;
-  // One right-aligned row for the canvas's own controls. It has to be a row of its
-  // own (`flex-basis: 100%`) because `.wr-wall` is the card flexbox: a bare button
-  // dropped in here becomes a flex ITEM and stretches to the height of the tallest
-  // card beside it, which is what the first screenshot pass caught.
+  // The canvas's own controls, folded into ONE ⋯ menu in the tab strip (T039). They used to be
+  // a row inside the wall, which scrolled away and, being a child of the card flexbox, stretched
+  // like a card. Outside the wall they stay reachable.
   //
   // `ids` is the wall's OWN sortable item set for whichever branch is calling this —
   // the same list `CanvasWall`'s `move` already prunes by — so "Share" publishes
   // exactly what this viewer's wall currently shows, artifacts included.
-  const renderCanvasControls = (ids: readonly string[]): React.ReactElement => (
-    <div className="wr-canvas-controlbar">
-      {/* 20260921-180000: the wall packed tighter, for the long incident that has
-          accumulated twenty cards. A preference, remembered for this viewer only
-          and across every room they open. */}
-      <button
-        type="button"
-        className="wr-toolbar-btn wr-density-toggle"
-        aria-pressed={density === 'compact'}
-        title={density === 'compact' ? 'Show the wall at full size' : 'Fit more cards on the wall'}
-        onClick={toggleDensity}
-      >
-        {density === 'compact' ? 'Comfortable' : 'Compact'}
-      </button>
-      {/* 20260921-190000: the panel's first write control, and the first to
-          consult `canWrite` — the server's own 403 is the real boundary either
-          way, but a doomed button is worse than none (FR-034). */}
-      {!isReadOnly && (
-        <button type="button" className="wr-toolbar-btn wr-share-btn" disabled={cardLayout.sharing} onClick={() => void cardLayout.share(ids)}>
-          {cardLayout.sharing ? 'Sharing…' : 'Share arrangement'}
-        </button>
-      )}
-      {!isReadOnly && cardLayout.error && <span className="wr-layout-share-error">{cardLayout.error}</span>}
-      {hiddenControl}
-    </div>
-  );
+  const renderCanvasMenu = (ids: readonly string[]): React.ReactElement | null => {
+    if (ids.length === 0 && hiddenList.length === 0) return null; // nothing to arrange
+    const items = canvasMenuItems({
+      density,
+      // 20260921-180000: the wall packed tighter, for the long incident that has
+      // accumulated twenty cards. A preference, remembered for this viewer only
+      // and across every room they open.
+      onDensity: toggleDensity,
+      // 20260921-190000: the panel's first write control, and the first to
+      // consult `canWrite` — the server's own 403 is the real boundary either
+      // way, but a doomed item is worse than none (FR-034).
+      share: isReadOnly ? undefined : { sharing: cardLayout.sharing, onShare: () => void cardLayout.share(ids) },
+      hidden: hiddenList,
+      onShow: (id) => {
+        cardLayout.noteCurated();
+        hiddenApi.show(id);
+      },
+      onShowAll: () => {
+        cardLayout.noteCurated();
+        hiddenApi.showAll();
+      },
+    });
+    return <CanvasMenu items={items} hiddenCount={hiddenList.length} />;
+  };
+  const layoutError =
+    !isReadOnly && cardLayout.error ? (
+      <div className="wr-layout-share-error" role="alert">
+        {cardLayout.error}
+      </div>
+    ) : null;
 
   // Sub-investigation mode (022): one member's dashboard + trail.
   if (sub) {
@@ -657,7 +681,7 @@ export function CanvasPanel({
     const others = otherInvestigators(events, sub.humanActorId);
     const subWallItems = [...visible(sub.widgets).map((w) => widgetItem(w, pinFor(w))), ...sub.artifacts.map(artifactItem)];
     return (
-      <main className="wr-canvas" ref={canvasRef}>
+      <main className="wr-canvas" ref={canvasRef} data-size={canvasSize}>
         {/* Design revision 2026-09-03: the sub-investigation's own line (who,
             artifact count, the back control) sits at the end of the tab strip
             rather than on a header row of its own. */}
@@ -676,6 +700,7 @@ export function CanvasPanel({
                   {sub.artifacts.length} artifact{sub.artifacts.length === 1 ? '' : 's'} shared
                 </span>
               )}
+              {renderCanvasMenu(subWallItems.map((i) => i.id))}
               {/* Feature 031 US4: the shared back control, always top-right. */}
               <BackButton onBack={onExitSub} label="Back to the shared canvas" />
             </>
@@ -689,7 +714,7 @@ export function CanvasPanel({
               items={subWallItems}
               before={
                 <>
-                  {renderCanvasControls(subWallItems.map((i) => i.id))}
+                  {layoutError}
                   {layoutOffer}
                   {sub.widgets.length === 0 ? (
                     <div className="wr-wall-empty">
@@ -726,27 +751,23 @@ export function CanvasPanel({
     ...artifacts.map(artifactItem),
   ];
   return (
-    <main className="wr-canvas" ref={canvasRef}>
-      {/* Design revision 2026-09-03: the canvas note and the widget count ride
-          the tab strip's right end; the canvas used to open with two header
-          rows of its own (this note, then the main-context line) under the
-          tabs. The main context now lives entirely on the Context tab, whose
-          tab badge and the header's "waiting on you" chip carry the signal. */}
+    <main className="wr-canvas" ref={canvasRef} data-size={canvasSize}>
+      {/* Design revision 2026-09-03 (and T039, specs/20261018-ui-overhaul): the tab
+          strip's right end carries the canvas's controls and nothing else: the
+          time window chip and refresh (rendered by the page's toolbar, which draws
+          nothing until a live widget exists) and the ⋯ menu. The widget count is
+          a badge on the Canvas tab; the helper byline is gone. The main context
+          lives entirely on the Context tab, whose badge and the header's "waiting
+          on you" chip carry the signal. */}
       <IncidentSubTabs
         slug={slug}
         incident={incident}
         active="canvas"
+        canvasCount={total}
         trailing={
           <>
-            <span className="wr-canvas-sub" data-testid="canvas-byline">
-              {canvasByline(widgets.length, pinnedWidgets.length)}
-            </span>
-            {hasContent && (
-              <span className="wr-canvas-count">
-                {total} widget{total === 1 ? '' : 's'}
-                {pinnedWidgets.length > 0 ? ` · ${pinnedWidgets.length} pinned` : ''}
-              </span>
-            )}
+            {toolbar}
+            {renderCanvasMenu(mainWallItems.map((i) => i.id))}
           </>
         }
       />
@@ -759,47 +780,34 @@ export function CanvasPanel({
         items={mainWallItems}
         before={
           <>
-            {toolbar}
-            {renderCanvasControls(mainWallItems.map((i) => i.id))}
+            <RecoveredAlertNotice events={events} open={!archived && (incidentOpen ?? true)} />
+            {layoutError}
             {layoutOffer}
             {extra}
             {!hasContent && (
               <div className="wr-wall-empty">
-                {/* Feature 048 — the empty canvas IS the onboarding surface: it used
-                    to just describe what would eventually happen while the one
-                    action that makes it happen sat in a collapsed drawer on the
-                    other side of the screen. Same handler as the header's button;
-                    once an investigation starts this becomes a status line instead
-                    of disappearing outright, so the empty wall still explains
-                    itself. */}
+                {/* T038: the empty canvas is one line. Starting the investigation is the
+                    header's job (FR-015: each action once on a screen); this surface used
+                    to repeat the button, its suspicion field and an instruction. */}
                 <div>
-                  <div className="wr-wall-empty-title">
-                    {/* 2026-09-28: a room whose only content is a suggestion
-                        (the Suggestions section below) has no widgets yet,
-                        which is not the same as nothing at all. */}
-                    {archived && investigation === 'idle'
-                      ? 'This incident is archived.'
-                      : events.some((e) => e.type === 'remediation.proposed' || e.type === 'edge.action.proposed')
-                        ? 'No widgets yet.'
-                        : 'Nothing here yet.'}
-                  </div>
                   {archived && investigation === 'idle' ? (
-                    // #1132: a skipped guided demo lands here — say what happened
-                    // and what to do next instead of offering a CTA on a closed room.
-                    <small>
-                      {events.some((e) => e.type === 'demo.marked' && isPracticeMarkerPayload(e.payload))
-                        ? 'This demo has ended. Start another from Demo on the Incidents page.'
-                        : events.some((e) => e.type === 'demo.marked')
-                          ? `The guided demo was skipped or finished. Replay it from Home to watch ${AGENT_NAME} investigate.`
-                          : 'Declare a new incident to start an investigation.'}
-                    </small>
+                    <>
+                      <div className="wr-wall-empty-title">This incident is archived.</div>
+                      {/* #1132: a skipped guided demo lands here — say what happened
+                          and what to do next instead of offering a CTA on a closed room. */}
+                      <small>
+                        {events.some((e) => e.type === 'demo.marked' && isPracticeMarkerPayload(e.payload))
+                          ? 'Demo ended. Start another from Demo on the Incidents page.'
+                          : events.some((e) => e.type === 'demo.marked')
+                            ? 'Demo ended. Replay it from Home.'
+                            : 'Declare a new incident to start an investigation.'}
+                      </small>
+                    </>
                   ) : (
-                    <small>Start the investigation and {AGENT_NAME} adds widgets here as it works.</small>
+                    <div className="wr-wall-empty-title">No widgets yet. {AGENT_NAME} adds them as it works.</div>
                   )}
-                  {investigation === 'idle' && !archived && (
+                  {investigation === 'idle' && !archived && startInEmptyState && (
                     <div className="wr-wall-empty-cta">
-                      {/* FR-027: the empty canvas has room for the suspicion
-                          line, so the field is open from the start here. */}
                       <StartInvestigation onStart={onStart} variant="primary" label="▶ Start investigation" defaultOpen />
                       {startError && (
                         <div className="wr-start-error" role="alert">
@@ -817,10 +825,11 @@ export function CanvasPanel({
                     <div className="wr-wall-empty-status">✓ Investigation complete</div>
                   )}
                   {investigation === 'gaveup' && (
-                    // #1304: honest ending + the retry the header also offers.
+                    // #1304: honest ending + the retry. The header offers it inside its ⋯
+                    // menu, so this is the visible copy, on the surface that is empty.
                     <div className="wr-wall-empty-cta">
                       <div className="wr-wall-empty-status">
-                        Investigation ended — no root cause found.
+                        Investigation ended. No root cause found.
                       </div>
                       <StartInvestigation onStart={onStart} variant="outline" label="↻ Investigate again" />
                     </div>

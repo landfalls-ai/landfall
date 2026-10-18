@@ -280,7 +280,7 @@ test('Hide is viewer-local and reversible; the status card cannot be hidden', as
   await expect(card(page, 'w-top')).toHaveCount(0);
   // Restore.
   await hidden.locator('button').click();
-  await page.getByRole('menuitem', { name: 'Show · Worst edges by 5xx' }).click();
+  await page.getByRole('menuitem', { name: 'Show Worst edges by 5xx' }).click();
   await expect(card(page, 'w-top')).toBeVisible();
   await expect(page.getByTestId('hidden-control')).toHaveCount(0);
   // The status card offers no Hide.

@@ -205,9 +205,11 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(quiet.locator('.wg-dot')).toHaveAttribute('aria-label', 'no data in this window');
 
       const out = card(page, 'w-out');
-      await expect(out.locator('.wg-empty--unavailable')).toContainText('The source could not be read');
+      // T040 (specs/20261018-ui-overhaul): "Source not read", the reason, and the distinction from
+      // "no activity" as an info tip rather than a second sentence on the card.
+      await expect(out.locator('.wg-empty--unavailable')).toContainText('Source not read');
       await expect(out.locator('.wg-empty--unavailable')).toContainText('AccessDenied: sts:AssumeRole');
-      await expect(out.locator('.wg-empty--unavailable')).toContainText('not the same as no activity');
+      await expect(out.getByRole('button', { name: 'About an unread source' })).toBeVisible();
       await expect(out.locator('.wg-dot')).toHaveAttribute('aria-label', /^source unavailable/);
       // One claim per card: the dot is still the only status element on the face.
       await expect(out.locator('.wg-dot')).toHaveCount(1);
@@ -223,9 +225,10 @@ for (const theme of ['light', 'dark'] as const) {
       // Narrowed window plus a read that succeeded: widening is a real question.
       await expect(offers(page, 'w-quiet').getByRole('button')).toHaveText(['Widen to the incident window', 'Ask Beacon why']);
       // A source that refused will not be reached by a wider window.
-      await expect(offers(page, 'w-out').getByRole('button')).toHaveText(['Try again', 'Ask Beacon why']);
+      // ...with ONE button; asking Beacon is in the card's ⋯ menu (T040).
+      await expect(offers(page, 'w-out').getByRole('button')).toHaveText(['Try again']);
       // A failure is not an empty window.
-      await expect(offers(page, 'w-fail').getByRole('button')).toHaveText(['Try again', 'Ask Beacon why']);
+      await expect(offers(page, 'w-fail').getByRole('button')).toHaveText(['Try again']);
       await expect(card(page, 'w-fail')).toContainText('the query timed out after 30s');
       await page.screenshot({ path: `${SHOTS}/canvas-polish-02-empty-actions-${theme}.png` });
 
@@ -245,21 +248,25 @@ for (const theme of ['light', 'dark'] as const) {
 
       const wall = page.locator('.wr-wall');
       await expect(wall).not.toHaveAttribute('data-density', 'compact');
-      const basis = (id: string) => card(page, id).evaluate((el) => getComputedStyle(el).flexBasis);
-      const comfortableUntouched = await basis('w-out');
-      const comfortableTall = await basis('w-fail');
+      // T040: compact is one more column for a card nobody resized (`--wg-bump`), not a fixed basis.
+      const bump = (id: string) => card(page, id).evaluate((el) => getComputedStyle(el).getPropertyValue('--wg-bump').trim());
+      const width = (id: string) => card(page, id).evaluate((el) => el.getBoundingClientRect().width);
+      const comfortableUntouched = await width('w-out');
+      const comfortableTall = await width('w-fail');
       await page.screenshot({ path: `${SHOTS}/canvas-polish-03-comfortable-${theme}.png` });
 
-      await page.getByRole('button', { name: 'Compact', exact: true }).click();
+      await page.getByRole('button', { name: 'Canvas options' }).click();
+      await page.getByRole('menuitem', { name: 'Fit more cards on the wall' }).click();
       await expect(wall).toHaveAttribute('data-density', 'compact');
       // An explicit choice outranks a global preference, in BOTH dimensions.
       await expect(card(page, 'w-5xx')).toHaveAttribute('data-span', '2');
       await expect(card(page, 'w-fail')).toHaveAttribute('data-custom-h', '1');
-      expect(await basis('w-5xx')).toBe('640px');
-      expect(await basis('w-fail')).toBe(comfortableTall);
+      expect(await bump('w-5xx')).toBe('0');
+      expect(await bump('w-fail')).toBe('0');
+      expect(await width('w-fail')).toBe(comfortableTall);
       // …and a card nobody touched does take the compact width.
-      expect(await basis('w-out')).toBe('260px');
-      expect(await basis('w-out')).not.toBe(comfortableUntouched);
+      expect(await bump('w-out')).toBe('1');
+      expect(await width('w-out')).toBeLessThan(comfortableUntouched);
       // The untouched chart's body shrinks too; the widened one keeps its height.
       // (Only the chart and topology bodies take `compact`: those are the two whose
       // height feeds an SVG viewBox, which is why this half is a prop and not CSS.)
@@ -271,7 +278,8 @@ for (const theme of ['light', 'dark'] as const) {
       expect(await page.evaluate(() => window.localStorage.getItem('landfall.warroom.canvasDensity'))).toBe('compact');
       await page.reload();
       await expect(page.locator('.wr-wall')).toHaveAttribute('data-density', 'compact');
-      await expect(page.getByRole('button', { name: 'Comfortable', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Canvas options' }).click();
+      await expect(page.getByRole('menuitem', { name: 'Show the wall at full size' })).toBeVisible();
     });
   });
 }
@@ -285,7 +293,8 @@ test('a card resized DURING a compact session stops being shrunk, without a remo
   await signIn(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openRoom(page);
-  await page.getByRole('button', { name: 'Compact', exact: true }).click();
+  await page.getByRole('button', { name: 'Canvas options' }).click();
+  await page.getByRole('menuitem', { name: 'Fit more cards on the wall' }).click();
   const cpu = card(page, 'w-cpu');
   await expect(cpu.locator('svg').first()).toHaveAttribute('height', '150');
 

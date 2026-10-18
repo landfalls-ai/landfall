@@ -59,7 +59,9 @@ export function routeFor(dest: Destination): string {
   }
 }
 
-const TABS: ReadonlySet<string> = new Set(['canvas', 'context', 'postmortem', 'comms', 'status']);
+// Four tabs (specs/20261018-ui-overhaul, T044): Status merged into Comms. A stored or pasted `status`
+// route is still understood and lands on Comms' Sent view (see `destinationFromRoute`).
+const TABS: ReadonlySet<string> = new Set(['canvas', 'context', 'postmortem', 'comms']);
 
 /** Parse a route produced by {@link routeFor}; `undefined` for anything else
  * (a real URL a teammate pasted, which opens externally). */
@@ -74,7 +76,10 @@ export function destinationFromRoute(route: string): Destination | undefined {
   const segments = pathPart.split('/').filter(Boolean);
   const q = new URLSearchParams(query);
   if (segments[0] === 'incident' && segments[1] && segments[2]) {
-    const tab = q.get('tab') ?? 'canvas';
+    const rawTab = q.get('tab') ?? 'canvas';
+    // The retired Status tab is Comms, on its Sent view (an explicit `view` still wins).
+    const tab = rawTab === 'status' ? 'comms' : rawTab;
+    if (rawTab === 'status' && !q.get('view')) q.set('view', 'sent');
     const sub = q.get('sub');
     q.delete('tab');
     q.delete('sub');

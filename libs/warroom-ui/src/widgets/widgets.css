@@ -9,6 +9,10 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  /* T040: the registry's own basis, written by WidgetCard as a variable (an inline `flex` could
+     not be overridden by the wall's container queries below). It applies wherever a card sits
+     outside a wall: the expand overlay, the MCP app. */
+  flex: var(--wg-flex, 1.5 1 340px);
   animation: wrIn 0.25s ease-out;
 }
 .wg-card--failed {
@@ -34,7 +38,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1 1 auto;
+  /* T040: a long title gives way to its own dot and menu on a narrow card, instead of taking the
+     whole line and pushing them onto a second one (the head wraps for the zoom chip). */
+  flex: 1 1 4ch;
   min-width: 0;
 }
 
@@ -312,6 +318,62 @@
   font-size: 12px;
   color: var(--rd);
 }
+/* T040: an unreadable source is three lines and one button. The border says it failed; the
+   words stay neutral so they read as information, not as an alarm inside an alarm. */
+.wg-unread {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--t1);
+}
+.wg-unread-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wg-unread-reason {
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+/* Expected, not a failure: the source is just not part of this investigation. */
+.wg-quiet {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--t3);
+}
+
+/* T040 (FR-017): a flagged or stale card says so in words on its face. */
+.wg-tag {
+  flex: none;
+  font-family: var(--font-body);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.wg-tag--danger {
+  color: var(--rd);
+  background: var(--rddim);
+  border-color: var(--rdbd);
+}
+.wg-tag--warning {
+  color: var(--am);
+  background: var(--amdim);
+  border-color: var(--ambd);
+}
+.wg-card--flagged {
+  border-color: var(--rdbd);
+  border-left-color: var(--rd);
+}
+.wg-card--stale {
+  border-left-color: var(--am);
+}
 .wg-truncated {
   font-size: 11px;
   color: var(--t3);
@@ -545,8 +607,23 @@
 
 /* logView */
 .wg-log {
-  max-height: 180px;
+  /* T040: was 180px, which clipped the Remediation card mid-line with no cue that it scrolled. */
+  max-height: min(40vh, 320px);
   overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+/* ...and the bottom edge fades while there is more below (useScrollFade). */
+.wg-log[data-scrollable='true'][data-at-end='false'] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+/* A sentence in a log view (status, remediation, a finding) is set in the UI font; a line
+   with a time or a level is log data and stays monospace. */
+.wg-log-line.wg-log-line--prose {
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 2px 0;
 }
 .wg-log-line {
   font-family: var(--mono);
@@ -1206,4 +1283,108 @@
   margin: 0;
   font-size: 11px;
   color: var(--t3);
+}
+
+/* ---- the wall sizes its cards by its own width (T040, specs/20261018-ui-overhaul) ------
+   `.wr-wall` is a size container (warroom.css), so a card's column count follows the room
+   the wall is actually given, not the window: the chat column is the viewer's to resize.
+   Each card carries a column count (`--wg-cols`) for its kind; its flex basis is one column's
+   share of the wall, less the gaps. The registry's own `--wg-flex` is the fallback outside a
+   wall. The table (wall inner width -> columns):
+
+     wall width      tile (stat)   table, logView, timeline, codeFinding   chart, geo, events, graph
+     to 440          1             1                                       1
+     441 to 760      2             2                                       1
+     761 to 1100     3             2                                       1
+     over 1100       4             3                                       2
+
+   `--wg-bump` is the compact density: one more column for the cards that are not wide and that
+   the viewer has not resized. `--wg-span` is the viewer's own resize (a card dragged wider). */
+.wg-card {
+  --wg-cols: 1;
+  --wg-bump: 0;
+  --wg-span: 1;
+}
+.wr-wall > .wg-card {
+  --wg-n: calc(var(--wg-cols) + var(--wg-bump));
+  --wg-col: calc((100% - (var(--wg-n) - 1) * var(--wall-gap, 13px)) / var(--wg-n));
+  flex: var(--wg-span) 1 min(100%, calc(var(--wg-span) * var(--wg-col) + (var(--wg-span) - 1) * var(--wall-gap, 13px)));
+}
+.wr-wall > .wg-card[data-span='2'] {
+  --wg-span: 2;
+}
+.wr-wall > .wg-card[data-span='3'] {
+  --wg-span: 3;
+}
+@container wall (min-width: 441px) and (max-width: 760px) {
+  .wg-card {
+    --wg-cols: 2;
+  }
+  .wg-card[data-widget-type='chart'],
+  .wg-card[data-widget-type='geo'],
+  .wg-card[data-widget-type='events'],
+  .wg-card[data-widget-type='graph'] {
+    --wg-cols: 1;
+  }
+}
+@container wall (min-width: 761px) and (max-width: 1100px) {
+  .wg-card {
+    --wg-cols: 2;
+  }
+  .wg-card[data-widget-type='stat'] {
+    --wg-cols: 3;
+  }
+  .wg-card[data-widget-type='chart'],
+  .wg-card[data-widget-type='geo'],
+  .wg-card[data-widget-type='events'],
+  .wg-card[data-widget-type='graph'] {
+    --wg-cols: 1;
+  }
+}
+@container wall (min-width: 1101px) {
+  .wg-card {
+    --wg-cols: 3;
+  }
+  .wg-card[data-widget-type='stat'] {
+    --wg-cols: 4;
+  }
+  .wg-card[data-widget-type='chart'],
+  .wg-card[data-widget-type='geo'],
+  .wg-card[data-widget-type='events'],
+  .wg-card[data-widget-type='graph'] {
+    --wg-cols: 2;
+  }
+}
+/* To 440: one column, and a chart or map is drawn compact with no resize grip (a corner a thumb
+   cannot hit on a 390px phone, and a span means nothing in one column). */
+@container wall (max-width: 440px) {
+  .wg-card .wg-resize {
+    display: none;
+  }
+}
+/* Compact density ("Fit more cards on the wall"): one more column for tiles and prose cards a
+   viewer has not resized; a wide card joins only when the wall is wide enough for three. */
+.wr-wall[data-density='compact'] > .wg-card:not([data-span]):not([data-custom-h]):not([data-widget-type='chart']):not([data-widget-type='geo']):not([data-widget-type='events']):not([data-widget-type='graph']) {
+  --wg-bump: 1;
+}
+@container wall (min-width: 1101px) {
+  .wr-wall[data-density='compact'] > .wg-card[data-widget-type='chart']:not([data-span]):not([data-custom-h]),
+  .wr-wall[data-density='compact'] > .wg-card[data-widget-type='geo']:not([data-span]):not([data-custom-h]),
+  .wr-wall[data-density='compact'] > .wg-card[data-widget-type='events']:not([data-span]):not([data-custom-h]),
+  .wr-wall[data-density='compact'] > .wg-card[data-widget-type='graph']:not([data-span]):not([data-custom-h]) {
+    --wg-bump: 1;
+  }
+}
+
+/* A body never makes its card wider than the column it was given (the review measured the wall at
+   733px inside a 644px column), and a drag handle that only appears on hover is always there on a
+   screen that cannot hover. */
+.wg-card .wg-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (hover: none) {
+  .wg-handle {
+    opacity: 1;
+  }
 }

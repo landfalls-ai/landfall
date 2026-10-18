@@ -6,7 +6,7 @@
 // the split row. Interactions run in the Playwright walkthrough.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { CanvasPanel } from './CanvasPanel';
+import { CanvasPanel, canvasMenuItems } from './CanvasPanel';
 import type { WidgetVM } from '../widgets/types';
 import { hiddenKey, saveHidden } from './state/canvasHidden';
 import { layoutKey, saveLayout } from './state/canvasLayout';
@@ -37,7 +37,7 @@ describe('<CanvasPanel> widget menus and hidden set', () => {
     expect(html).not.toContain('⤢ expand');
   });
 
-  it('a hidden widget leaves the wall and the hidden control counts it', () => {
+  it('a hidden widget leaves the wall and the ⋯ menu counts it (T039)', () => {
     saveHidden(hiddenKey(SLUG, INCIDENT, 'shared'), { v: 1, ids: ['b'] });
     const html = render([vm('a'), vm('b', 'Latency p99')]);
     expect(html).toContain('data-widget-id="a"');
@@ -49,6 +49,51 @@ describe('<CanvasPanel> widget menus and hidden set', () => {
 
   it('no hidden control when nothing is hidden', () => {
     expect(render([vm('a')])).not.toContain('data-testid="hidden-control"');
+  });
+
+  // T039 (specs/20261018-ui-overhaul): the canvas's own controls are ONE ⋯ menu in the tab strip.
+  it('the canvas options menu sits in the tab strip, not in the wall, and only when there is something to arrange', () => {
+    const html = render([vm('a')]);
+    expect(html).toContain('data-testid="canvas-menu"');
+    expect(html).toContain('aria-label="Canvas options"');
+    expect(html.indexOf('wr-subtabs')).toBeLessThan(html.indexOf('data-testid="canvas-menu"'));
+    expect(html.indexOf('data-testid="canvas-menu"')).toBeLessThan(html.indexOf('class="wr-wall"'));
+    expect(html).not.toContain('wr-canvas-controlbar');
+    expect(html).not.toContain('wr-density-toggle');
+    // An empty canvas has no wall to arrange, so no menu (and the toolbar draws nothing without a live widget).
+    expect(render([])).not.toContain('Canvas options');
+    expect(render([])).not.toContain('canvas-toolbar');
+  });
+
+  it('the tab strip carries tabs, the widget count and controls, and no helper sentence', () => {
+    const html = render([vm('a'), vm('b')]);
+    const strip = html.slice(html.indexOf('<nav class="wr-subtabs"'), html.indexOf('</nav>'));
+    expect(strip).toContain('data-testid="canvas-tab-count"');
+    expect(strip).not.toContain('Built by');
+    expect(strip).not.toContain('ask in chat to reshape it');
+    expect(strip).not.toContain('wr-canvas-sub');
+    // Four tabs (T044): Status merged into Comms.
+    expect((strip.match(/class="wr-subtab[ "]/g) ?? []).length).toBe(4);
+    expect(strip).not.toContain('>Status<');
+  });
+
+  it('draws the toolbar the page passes in the tab strip, once', () => {
+    const qc = new QueryClient();
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <CanvasPanel
+          slug={SLUG}
+          incident={INCIDENT}
+          widgets={[vm('a')]}
+          events={[]}
+          investigation="running"
+          onStart={() => undefined}
+          toolbar={<span data-testid="the-toolbar" />}
+        />
+      </QueryClientProvider>,
+    );
+    expect((html.match(/data-testid="the-toolbar"/g) ?? []).length).toBe(1);
+    expect(html.indexOf('data-testid="the-toolbar"')).toBeLessThan(html.indexOf('class="wr-wall"'));
   });
 
   it('the status and remediation cards ignore a saved hidden entry (FR-025)', () => {
@@ -88,11 +133,18 @@ describe('<CanvasPanel> Share control and canWrite (FR-034)', () => {
     );
   }
 
-  it('a writable viewer sees Share arrangement', () => {
-    expect(renderReadOnly([vm('a')], false)).toContain('Share arrangement');
+  // The menu renders its items only when open (a string render never opens it), so the Share
+  // decision is asserted on the items `canvasMenuItems` builds: the same list the menu shows.
+  const items = (share: { sharing: boolean; onShare: () => void } | undefined, hidden: Array<{ id: string; title: string }> = []) =>
+    canvasMenuItems({ density: 'comfortable', onDensity: () => undefined, share, hidden, onShow: () => undefined, onShowAll: () => undefined });
+
+  it('a writable viewer is offered Share arrangement in the canvas menu', () => {
+    expect(items({ sharing: false, onShare: () => undefined }).map((i) => i.label)).toContain('Share arrangement');
+    expect(renderReadOnly([vm('a')], false)).toContain('Canvas options');
   });
 
-  it('a read-only viewer sees no Share control at all — not disabled, absent', () => {
+  it('a read-only viewer is offered no Share item at all — not disabled, absent', () => {
+    expect(items(undefined).map((i) => i.id)).not.toContain('share');
     const html = renderReadOnly([vm('a')], true);
     expect(html).not.toContain('Share arrangement');
     expect(html).not.toContain('wr-share-btn');
@@ -147,6 +199,55 @@ describe('<CanvasPanel> a share already in the room, over a stored arrangement',
 // is where the "Record as applied" control lives now. It exists whenever the
 // room holds a suggestion, with or without Beacon's Remediation widget, and a
 // read-only viewer sees it without the control.
+describe('canvasMenuItems (T039)', () => {
+  const base = { density: 'comfortable' as const, onDensity: () => undefined, onShow: () => undefined, onShowAll: () => undefined };
+
+  it('names what the density item does in each state', () => {
+    expect(canvasMenuItems({ ...base, hidden: [] })[0].label).toBe('Fit more cards on the wall');
+    expect(canvasMenuItems({ ...base, density: 'compact', hidden: [] })[0].label).toBe('Show the wall at full size');
+  });
+
+  it('lists one Show item per hidden widget after a separator, and Show all when there are several', () => {
+    const one = canvasMenuItems({ ...base, hidden: [{ id: 'b', title: 'Latency p99' }] });
+    expect(one.map((i) => i.label)).toEqual(['Fit more cards on the wall', 'Show Latency p99']);
+    expect(one[1].separatorBefore).toBe(true);
+    const two = canvasMenuItems({ ...base, hidden: [{ id: 'b', title: 'B' }, { id: 'c', title: 'C' }] });
+    expect(two.map((i) => i.label)).toEqual(['Fit more cards on the wall', 'Show B', 'Show C', 'Show all 2 hidden widgets']);
+  });
+
+  it('disables Share while it is in flight and says so', () => {
+    const items = canvasMenuItems({ ...base, share: { sharing: true, onShare: () => undefined }, hidden: [] });
+    expect(items[1]).toMatchObject({ id: 'share', label: 'Sharing…', disabled: true });
+  });
+});
+
+// T043: the "alert recovered" line that lived on the retired Status tab is a notice at the top of the wall.
+describe('<CanvasPanel> recovered-alert notice', () => {
+  const recovered: IncidentEvent = { seq: 3, type: 'trigger.recovered', occurredAt: '2026-10-18T10:14:00Z', payload: { source: 'datadog' } };
+  function renderWith(events: IncidentEvent[], extra: Partial<Parameters<typeof CanvasPanel>[0]> = {}): string {
+    const qc = new QueryClient();
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <CanvasPanel slug={SLUG} incident={INCIDENT} widgets={[vm('a')]} events={events} investigation="running" onStart={() => undefined} {...extra} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('says the provider reported a recovery and that the room is still open', () => {
+    const html = renderWith([recovered]);
+    expect(html).toContain('data-testid="alert-recovered-line"');
+    expect(html).toContain('Datadog reports the alert recovered');
+    expect(html).toContain('The room is still open.');
+    expect(html.indexOf('alert-recovered-line')).toBeLessThan(html.indexOf('data-widget-id="a"'));
+  });
+
+  it('is gone when the alert fired again, when the room is closed, and when nothing recovered', () => {
+    expect(renderWith([recovered, { seq: 4, type: 'trigger.repeated', occurredAt: '2026-10-18T10:20:00Z', payload: {} }])).not.toContain('alert-recovered-line');
+    expect(renderWith([recovered], { incidentOpen: false })).not.toContain('alert-recovered-line');
+    expect(renderWith([])).not.toContain('alert-recovered-line');
+  });
+});
+
 describe('<CanvasPanel> Suggestions section', () => {
   const agentSuggestion = { seq: 4, type: 'edge.action.proposed', payload: { description: 'Drain the connection pool', humanActorId: 'u-2', displayName: 'Ravi IC' }, occurredAt: '2026-09-28T10:00:00Z' };
   function renderWith(opts: { widgets?: WidgetVM[]; readOnly?: boolean; onMarkApplied?: () => boolean }): string {

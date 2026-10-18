@@ -1,24 +1,28 @@
 // ContextHeader.tsx — one line above the ledger (spec 20260929-201526,
-// FR-021, FR-022): the counts, how many agents are up to date (opening the
-// roster), and "+ Propose" (opening the composer).
+// FR-021, FR-022): how many agents are up to date (opening the roster), and
+// "+ Propose" (opening the composer).
+//
+// specs/20261018-ui-overhaul (T045): it used to lead with a counts line ("3 in
+// context · 3 waiting · 1 removed · times in UTC"), which the filter chips just
+// below it repeat with the same numbers. The line is gone. "times in UTC" is a
+// tooltip on the ledger's time column (LedgerView), and "No agents joined" is the
+// room bar's people popover ("Nobody has joined yet"), so the sync pill appears
+// only when there is a roster to be up to date with.
 import React from 'react';
 
 import { Button } from '../ds';
 import type { ClaimClass } from '../api/admission';
-import type { GovernanceStatus, RosterEntry } from '../api/governance';
-import { relativeTime } from './format';
+import type { RosterEntry } from '../api/governance';
 import { ProposeForm } from './ProposeForm';
 import { PullRoster, syncSummary } from './PullRoster';
 
 export function ContextHeader({
-  status,
   roster,
   now,
   canPropose,
   onStage,
   initialOpen,
 }: {
-  status: GovernanceStatus;
   roster: RosterEntry[];
   now: string;
   canPropose: boolean;
@@ -33,32 +37,22 @@ export function ContextHeader({
   return (
     <>
       <div className="gov-head">
-        <div className="gov-status" data-testid="governance-status">
-          <span>
-            <b>{status.inContext}</b> in context · <b>{status.waiting}</b> waiting ·{' '}
-            <b>{status.removed}</b> removed
-          </span>
-          <span className="gov-utc">
-            {status.lastChangeAt ? `changed ${relativeTime(status.lastChangeAt, now)} · ` : ''}times
-            in UTC
-          </span>
-        </div>
         <span className="gov-head-actions">
-          <button
-            type="button"
-            className="gov-pill"
-            aria-expanded={open === 'roster'}
-            data-testid="sync-pill"
-            onClick={() => toggle('roster')}
-          >
-            <span
-              className={`gov-pill-dot${sync.total === 0 || sync.current < sync.total ? ' gov-pill-dot--behind' : ''}`}
-              aria-hidden="true"
-            />
-            {sync.total === 0
-              ? 'No agents joined'
-              : `${sync.current} of ${sync.total} agents up to date`}
-          </button>
+          {sync.total > 0 && (
+            <button
+              type="button"
+              className="gov-pill"
+              aria-expanded={open === 'roster'}
+              data-testid="sync-pill"
+              onClick={() => toggle('roster')}
+            >
+              <span
+                className={`gov-pill-dot${sync.current < sync.total ? ' gov-pill-dot--behind' : ''}`}
+                aria-hidden="true"
+              />
+              {`${sync.current} of ${sync.total} agents up to date`}
+            </button>
+          )}
           {canPropose && (
             <Button small aria-expanded={open === 'propose'} onClick={() => toggle('propose')}>
               + Propose

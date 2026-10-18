@@ -4,11 +4,24 @@
 // marked. Rows are memoised so a room with fifty items stays quick.
 import React from 'react';
 
+import { Tooltip } from '../ds';
 import { Actor } from './ActorMark';
 import { hhmm, type ItemView } from './itemView';
 import { ledgerKey } from './keyboard';
 import type { LedgerLine } from './ledger';
 import { StateShape, VoteTrail } from './marks';
+
+/** What the time column's tooltip says (T045): the header line "times in UTC" became this. */
+export const UTC_TIP = 'Times are in UTC';
+
+/** One time in the ledger's time column, naming its zone on hover (the row's own accessible name already says UTC). */
+function Time({ at }: { at: string }): React.ReactElement {
+  return (
+    <Tooltip content={UTC_TIP} side="top">
+      <span className="gov-time gov-time-tip">{hhmm(at)}</span>
+    </Tooltip>
+  );
+}
 
 interface RowProps {
   itemKey: string;
@@ -34,7 +47,7 @@ const LedgerRow = React.memo(function LedgerRow({ itemKey, at, statement, isProp
         aria-label={`${view.word}: ${statement}. ${view.summary} Proposed at ${hhmm(at)} UTC.`}
         onClick={() => onToggle(itemKey)}
       >
-        <span className="gov-time">{hhmm(at)}</span>
+        <Time at={at} />
         <StateShape state={view.state} />
         <span className="gov-row-main">
           <span className="gov-chev" aria-hidden="true">
@@ -125,7 +138,7 @@ export function Ledger({ lines, views, open, selectedKey, onToggle, onToggleAll,
               <li key={l.key} className="gov-line gov-line--divider" data-line="divider">
                 <div className="gov-divider">
                   <span>{l.label}</span>
-                  <span className="gov-time">{hhmm(l.at)}</span>
+                  <Time at={l.at} />
                 </div>
               </li>
             );
@@ -133,7 +146,7 @@ export function Ledger({ lines, views, open, selectedKey, onToggle, onToggleAll,
             return (
               <li key={l.key} className="gov-line gov-line--thin" data-line="pin">
                 <div className="gov-thin">
-                  <span className="gov-time">{hhmm(l.at)}</span>
+                  <Time at={l.at} />
                   <span className="gov-mark gov-mark--pin" aria-hidden="true" />
                   <span className="gov-thin-text">{l.label}</span>
                 </div>
@@ -143,7 +156,7 @@ export function Ledger({ lines, views, open, selectedKey, onToggle, onToggleAll,
             return (
               <li key={l.key} className="gov-line gov-line--thin" data-line="withdrawn">
                 <div className="gov-thin">
-                  <span className="gov-time">{hhmm(l.at)}</span>
+                  <Time at={l.at} />
                   <span className="gov-mark gov-mark--small" aria-hidden="true" />
                   <span className="gov-thin-text">
                     <Actor actor={l.by} small /> withdrew a finding. Its text is not kept.

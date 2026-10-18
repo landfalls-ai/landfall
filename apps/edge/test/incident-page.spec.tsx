@@ -22,7 +22,8 @@ configureWarRoomUi({
     warroom: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'canvas' }),
     postmortem: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'postmortem' }),
     comms: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'comms' }),
-    status: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'status' }),
+    // The retired Status tab: Comms on its Sent view (specs/20261018-ui-overhaul, T044).
+    status: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'comms', query: { view: 'sent' } }),
     context: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'context' }),
   },
   transport: {
@@ -60,14 +61,14 @@ describe('IncidentPage — the same room as the web (US2)', () => {
   });
 
   it('every tab switch renders the right pane', () => {
-    for (const tab of ['context', 'postmortem', 'comms', 'status'] as IncidentTab[]) {
+    for (const tab of ['context', 'postmortem', 'comms'] as IncidentTab[]) {
       const html = render({ tab, ...(tab === 'context' ? {} : { doc: { note: 'Draft', children: <p data-testid="doc-body">The document</p> } }) });
       expect(html).toContain(`data-testid="${tab}-tab"`);
       expect(html).toContain('data-tab="' + tab + '"');
       if (tab === 'context') {
         expect(html).not.toContain('Opens on the web');
       } else {
-        // A document view (Postmortem/Comms/Status — `@landfall/org-ui`'s
+        // A document view (Postmortem/Comms — `@landfall/org-ui`'s
         // pages through `OrgHost.docFrame`) renders in the column beside the
         // chat, its note on the tab strip.
         expect(html).toContain('data-testid="doc-body"');
@@ -80,8 +81,8 @@ describe('IncidentPage — the same room as the web (US2)', () => {
 
   it('the tab strip links every tab as an in-app route, never a real URL', () => {
     const html = render({ tab: 'context' });
-    // The active tab is a `<span aria-current>`, the other four are links.
-    for (const tab of ['canvas', 'postmortem', 'comms', 'status'] as const) {
+    // The active tab is a `<span aria-current>`, the other three are links (four tabs since T044: Status merged into Comms).
+    for (const tab of ['canvas', 'postmortem', 'comms'] as const) {
       expect(html).toContain(`href="${routeFor({ page: 'incident', slug: 'acme', incidentId: 'i1', tab }).replace(/&/g, '&amp;')}"`);
     }
     // The header's back link is `href.org()` plus the lib's own `&tab=` —

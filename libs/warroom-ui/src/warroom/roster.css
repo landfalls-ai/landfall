@@ -5,7 +5,8 @@
    strips that used to sit there (`.wr-roster` 92px + the top `.wr-ctxstrip`
    93px + `.wr-search` 33px + `.wr-crew` 43px = 261px of permanent chrome):
 
-     [stacked avatars +N] [✦ Beacon · idle] [◈ scope · 3] ⋯ [⌕] [filter ▾] [›]
+     [stacked avatars +N] [✦ Beacon · idle] [◈ scope · 3] ⋯ [⌕] [⋯] [›]
+     (since T042 the filter and the voice control sit in the last ⋯ menu)
 
    Every chip is a button that opens a popover; the popovers are the only
    place the detail lives now. Tokens only — every custom property here is
@@ -315,6 +316,46 @@
 }
 .wr-rb-dot--away {
   background: var(--t3);
+}
+/* On-call join states (the tones `joinDisplay` returns). */
+.wr-rb-dot--success {
+  background: var(--gn);
+}
+.wr-rb-dot--accent {
+  background: var(--ac);
+}
+.wr-rb-dot--warning {
+  background: var(--am);
+}
+.wr-rb-dot--neutral {
+  background: var(--t3);
+}
+
+/* T042: the "Invite" actions in the people popover (the header's old Share menu). */
+.wr-rb-invite {
+  align-self: stretch;
+  text-align: left;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--t1);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.wr-rb-invite:hover,
+.wr-rb-invite:focus-visible {
+  border-color: var(--acbd);
+  background: var(--acdim);
+  color: var(--ac);
+  outline: none;
+}
+
+/* T042: the ⋯ menu that holds the investigator filter and the voice control. */
+.wr-rb-more {
+  font-size: 16px;
+  letter-spacing: 0;
 }
 
 /* A source: memory, an integration, a repository. */

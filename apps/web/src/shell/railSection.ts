@@ -21,8 +21,9 @@ const TAB_SECTION: Record<string, RailSection> = {
 /**
  * The route is one of an incident's views (the war room and its siblings), where the canvas needs the
  * width and an automatic rail stays collapsed until 1600 px (specs/20261018-ui-overhaul, T031). The same
- * five kinds `railSectionFor` maps to Incidents, and the same five query parameters `railWidth.isRoomUrl`
- * reads at boot.
+ * four kinds `railSectionFor` maps to Incidents (Status merged into Comms, T044: `?status=1` parses as
+ * `comms`), and the query parameters `railWidth.isRoomUrl` reads at boot, which still name `status` so an
+ * old link counts as a room URL before it is parsed.
  */
 export function isRoomRoute(route: Route): boolean {
   switch (route.kind) {
@@ -30,7 +31,6 @@ export function isRoomRoute(route: Route): boolean {
     case 'context':
     case 'postmortem':
     case 'comms':
-    case 'status':
       return true;
     default:
       return false;

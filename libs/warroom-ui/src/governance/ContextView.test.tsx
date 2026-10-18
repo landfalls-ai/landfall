@@ -20,6 +20,7 @@ jest.mock('./useGovernance', () => ({
 
 import { useGovernance, type UseGovernance } from './useGovernance';
 import { ContextView } from './ContextView';
+import { UTC_TIP } from './LedgerView';
 import { markerFor } from './seen';
 import { NOW, view } from './fixtures';
 import type { IncidentEvent } from '../api/incidents';
@@ -99,11 +100,14 @@ function rowOf(html: string, key: string): string {
 beforeEach(() => mockedUseGovernance.mockReturnValue(hook()));
 
 describe('<ContextView> as a Ledger', () => {
-  it('leads with one header line: counts, how many agents are up to date, and Propose (FR-021)', () => {
+  it('leads with one header line: how many agents are up to date, and Propose (FR-021, T045)', () => {
     const html = render();
-    expect(html).toContain('data-testid="governance-status"');
-    expect(html).toMatch(/<b>3<\/b> in context · <b>3<\/b> waiting · <b>1<\/b> removed/);
-    expect(html).toContain('times in UTC');
+    // T045: the counts line repeated the filter chips below it, so it is gone; "times in UTC" is the time column's tooltip.
+    expect(html).not.toContain('data-testid="governance-status"');
+    expect(html).not.toMatch(/in context · <b>/);
+    expect(html).not.toContain('times in UTC');
+    expect(html).toContain('gov-time gov-time-tip'); // the tooltip's trigger; its words are UTC_TIP (closed at rest)
+    expect(UTC_TIP).toBe('Times are in UTC');
     // Dana is current, Vic is behind, Sam has no agent: 1 of 2.
     expect(html).toContain('1 of 2 agents up to date');
     expect(html).toContain('+ Propose');

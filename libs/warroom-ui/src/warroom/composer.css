@@ -1,7 +1,7 @@
 /* composer.css — the chat composer's own styles (feature 20260921-101054,
    US2, T027). Tokens only (ds/tokens.css), so both themes follow; the shell
-   rules `.wr-composer`, `.wr-composer-row`, `.wr-send`, `.wr-collapse-btn`
-   and `.wr-composer-guidance` stay in warroom.css — this file adds the
+   rules `.wr-composer`, `.wr-composer-row` and `.wr-send` stay in warroom.css
+   (the second collapse chevron and the guidance footer left in T042) — this file adds the
    multi-line box, the reply line, attachment chips, the mention popover and
    the inline error. */
 
@@ -180,4 +180,21 @@
   border-left: 2px solid var(--acbd);
   background: var(--acdim);
   border-radius: 0 8px 8px 0;
+}
+
+/* T042 (specs/20261018-ui-overhaul): the "try" suggestion, shown only while the stream is
+   empty, and the InfoTip beside "+" that replaced the two-line footer. */
+.wr-composer-try {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-composer-tip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
 }

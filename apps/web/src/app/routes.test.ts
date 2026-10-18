@@ -28,3 +28,24 @@ describe('parseRoute: external callbacks are matched by path first (2026-09-28)'
     expect(at('/?warroom=1&slug=acme&incident=i').kind).toBe('warroom');
   });
 });
+
+describe('parseRoute: the Status tab merged into Comms (T043/T044)', () => {
+  it('an old ?status=1 link lands on Comms, on its Sent view', () => {
+    expect(at('/?status=1&slug=acme&incident=inc-1')).toEqual({ kind: 'comms', slug: 'acme', incident: 'inc-1', view: 'sent' });
+  });
+
+  it('?comms=1 opens the Draft view unless the address names the Sent view', () => {
+    expect(at('/?comms=1&slug=acme&incident=inc-1')).toEqual({ kind: 'comms', slug: 'acme', incident: 'inc-1', view: 'draft' });
+    expect(at('/?comms=1&slug=acme&incident=inc-1&view=sent')).toEqual({ kind: 'comms', slug: 'acme', incident: 'inc-1', view: 'sent' });
+  });
+
+  it('an explicit view on an old status link wins, so a choice made on the page survives a reload', () => {
+    expect(at('/?status=1&slug=acme&incident=inc-1&view=draft')).toMatchObject({ kind: 'comms', view: 'draft' });
+  });
+
+  it('the host contract keeps href.status for one release and it builds the Comms Sent address', async () => {
+    const { href } = await import('./routes');
+    expect(href.status('acme', 'inc-1')).toBe('/?comms=1&slug=acme&incident=inc-1&view=sent');
+    expect(href.comms('acme', 'inc-1')).toBe('/?comms=1&slug=acme&incident=inc-1');
+  });
+});

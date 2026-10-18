@@ -36,7 +36,7 @@ import { projectAttachments } from '../lib/projections/attachments';
 import type { ConfirmMappingInput } from './cards/ChangeCard';
 import type { MarkAppliedHandler } from './hooks/useMarkApplied';
 import type { RelatedJudgeInput } from './cards/RelatedIncidentsCard';
-import { ChatStream, actorNames, authorNameOf } from './ChatStream';
+import { ChatStream, actorNames, authorNameOf, isStreamEmpty } from './ChatStream';
 import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
 import { CatchUpCard } from './CatchUpCard';
 import { ContextStrip } from './ContextStrip';
@@ -49,6 +49,11 @@ import { eventsKey, useIncidentHistory } from './hooks/useIncidentEvents';
 import { roomSourcesKey } from './hooks/useRoomSources';
 import { useWarroomStore } from './state/warroomStore';
 import { chatWidthForRatio, ratioForChatWidth } from './state/chatLayout';
+import { roomLayoutMode } from './roomLayout';
+
+// A layout effect where there is a DOM, so the room is measured before its first paint
+// and a phone never flashes the two-pane layout. A plain effect under string rendering.
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? React.useEffect : React.useLayoutEffect;
 
 export const STEER_RECORDED = 'steer.recorded';
 
@@ -220,6 +225,12 @@ interface RoomPanelProps {
   /** 2026-09-28: record a suggestion as applied outside Landfall from its
    * chat row (`useMarkApplied().record`). Dropped for a read-only viewer. */
   onMarkApplied?: MarkAppliedHandler;
+  /**
+   * specs/20261018-ui-overhaul (T037): the share actions the header's ⋯ menu also holds,
+   * handed to the chat bar's people popover, where "invite" belongs. Absent: the popover
+   * offers none.
+   */
+  shareActions?: { onShareIncident?: () => void; onShareAgent?: () => void; onConnectAssistant?: () => void };
 }
 
 export function RoomPanel({
@@ -250,6 +261,7 @@ export function RoomPanel({
   viewerId,
   onReviewStaged,
   onMarkApplied,
+  shareActions,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -258,13 +270,16 @@ export function RoomPanel({
   const setChatRatio = useWarroomStore((s) => s.setChatRatio);
   const roomWidth = useWarroomStore((s) => s.roomWidth);
   const setRoomWidth = useWarroomStore((s) => s.setRoomWidth);
+  // The panel's root: the section, or the collapsed rail button. Either way its parent is
+  // the host's `.wr-body`, which is what is measured.
   const sectionRef = React.useRef<HTMLElement>(null);
   const [dragging, setDragging] = React.useState(false);
   // specs/20261018-ui-overhaul (research R3): size against the ROOM BODY, the
   // host's `.wr-body` this panel sits in (the web's WarRoomPage and the Edge
   // panel's IncidentPage both render it), never the window: the window
-  // includes whichever rail the host draws.
-  React.useEffect(() => {
+  // includes whichever rail the host draws. Measured before paint, and also
+  // while the panel is collapsed, so the layout mode is right when it expands.
+  useIsomorphicLayoutEffect(() => {
     const body = sectionRef.current?.parentElement;
     if (!body || typeof ResizeObserver === 'undefined') return;
     setRoomWidth(body.getBoundingClientRect().width);
@@ -273,15 +288,25 @@ export function RoomPanel({
     });
     ro.observe(body);
     return () => ro.disconnect();
-  }, [collapsed, setRoomWidth]);
+  }, [setRoomWidth]);
   // A px width saved before ratios existed: convert it once the room is measured.
   React.useEffect(() => {
     if (chatRatio == null && legacyChatWidth != null && roomWidth > 0) {
       setChatRatio(ratioForChatWidth(legacyChatWidth, roomWidth));
     }
   }, [chatRatio, legacyChatWidth, roomWidth, setChatRatio]);
-  const chatWidth = chatWidthForRatio(chatRatio, roomWidth);
+  // One pane at a time below 880px (T034): the chat then fills the room, so the saved
+  // width is not applied and the panel cannot be collapsed away from the one pane that
+  // holds the message box. Hosts hide it with `.wr-body[data-pane]` when another pane shows.
+  const onePane = roomLayoutMode(roomWidth) === 'one-pane';
+  const chatWidth = onePane ? null : chatWidthForRatio(chatRatio, roomWidth);
   const isReadOnly = readOnly ?? warRoomHost().canWrite === false;
+  // T042: whether the room has said anything yet, for the composer's "try" suggestion.
+  const feedSubTab = useWarroomStore((s) => s.subTab);
+  const streamEmpty = React.useMemo(
+    () => isStreamEmpty(events, feedSubTab, admittedClaimSeqs, quarantinedSeqs),
+    [events, feedSubTab, admittedClaimSeqs, quarantinedSeqs],
+  );
   // FR-016: the viewer's own actorId, for the "mine" state on a pill.
   const viewer = React.useMemo(() => viewerId ?? tokenSubjectOf(warRoomHost().getAccessToken()) ?? undefined, [viewerId]);
   const mentionable = React.useMemo(() => mentionRoster(presence, viewer), [presence, viewer]);
@@ -397,9 +422,10 @@ export function RoomPanel({
     setDragging(false);
   };
 
-  if (collapsed) {
+  if (collapsed && !onePane) {
     return (
       <button
+        ref={sectionRef as React.RefObject<HTMLButtonElement>}
         type="button"
         className="wr-room wr-room--collapsed"
         onClick={toggleRoom}
@@ -442,6 +468,7 @@ export function RoomPanel({
         slug={slug}
         incident={incident}
         readOnly={isReadOnly}
+        shareActions={shareActions}
         attachments={attachments}
         onDetach={onDetach}
         pendingSeqs={detaching}
@@ -496,6 +523,8 @@ export function RoomPanel({
             onAttach={onAttach}
             error={roomError}
             sendError={sendError}
+            // T042: the "try" suggestion belongs to an empty stream only.
+            showTry={streamEmpty}
           />
         </div>
       )}

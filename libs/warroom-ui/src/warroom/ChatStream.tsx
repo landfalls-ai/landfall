@@ -109,6 +109,25 @@ function humanActorIdForSeq(events: readonly IncidentEvent[], seq: number | unde
   return source ? chatMessageHumanActorId(source) : '';
 }
 
+/**
+ * Is the stream empty: nothing in it but the room's own declaration line, and no widget being built
+ * (specs/20261018-ui-overhaul, T042). The composer's "try" suggestion shows only then, and the
+ * stream's own empty line uses the same decision, so the two cannot disagree about whether the room
+ * has said anything yet.
+ */
+export function isStreamEmpty(
+  events: IncidentEvent[],
+  subTab: string,
+  admittedClaimSeqs?: Set<number>,
+  quarantinedSeqs?: ReadonlySet<number>,
+): boolean {
+  const visible = filterChatEvents(events, subTab, admittedClaimSeqs, quarantinedSeqs);
+  const folded = foldedRunSeqs(visible, projectRuns(visible));
+  const shown = visible.filter((e) => !folded.has(e.seq ?? -1));
+  const build = deriveWidgetBuild(events, subTab);
+  return shown.every(isDeclarationRow) && build.building + build.added + build.failed === 0;
+}
+
 export function filterChatEvents(
   events: IncidentEvent[],
   subTab: string,
@@ -687,7 +706,7 @@ function ReactionPills({
 interface ChatStreamProps {
   events: IncidentEvent[];
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
-  /** #1132: archived room — the empty feed must not say "Press Start investigation". */
+  /** #1132: archived room — the empty feed says the room is archived. */
   archived?: boolean;
   /** 20260822-beacon-core-loop-hardening (Story 4): threaded into renderMessage's
    * RenderContext — gates the "not directed at Beacon" chat indicator. */
@@ -1298,14 +1317,11 @@ export function ChatStream({
           under that line (2026-09-28, room copy and declare). */}
       {chatEvents.every(isDeclarationRow) && !hasWidgetLine && (
         <div className="wr-empty-stream">
-          {archived && investigation === 'idle' ? (
-            <>This incident is archived. Nothing further will happen here.</>
-          ) : (
-            <>
-              Press <b>Start investigation</b> to have {AGENT_NAME} look into it here, or tell the room what you
-              see.
-            </>
-          )}
+          {/* specs/20261018-ui-overhaul (T038): this used to say "Press Start investigation to
+              have Beacon look into it here, or tell the room what you see", the third copy of an
+              action the header already holds. An empty room says it is empty; the composer's
+              placeholder and "try" suggestion are the prompt. */}
+          {archived && investigation === 'idle' ? <>This incident is archived. Nothing further will happen here.</> : <>No messages yet.</>}
         </div>
       )}
       <WidgetBuildIndicator events={events} subTab={subTab} onShow={onShowWidget} />

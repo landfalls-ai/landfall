@@ -12,35 +12,22 @@
   min-width: 0;
 }
 
-/* ---- header: summary, sync pill, propose ---- */
+/* ---- header: sync pill, propose ---- */
 .gov-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
 }
-.gov-status {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font-size: 13px;
-  color: var(--t2);
-}
-.gov-status b {
-  color: var(--t1);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.gov-status .gov-utc {
-  font-size: 11.5px;
-  color: var(--t3);
-}
 .gov-head-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+/* The ledger's time column carries "Times are in UTC" as a tooltip (T045). */
+.gov-time-tip {
+  cursor: help;
 }
 .gov-pill {
   display: inline-flex;
