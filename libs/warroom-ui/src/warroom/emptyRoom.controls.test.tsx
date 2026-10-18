@@ -185,6 +185,25 @@ describe('SC-005: an empty room shows at most 15 interactive controls', () => {
     expect(names(room(984, { voice: { joined: false, muted: false } })).filter((n) => /voice conversation|microphone/i.test(n))).toEqual([]);
   });
 
+  it('draws the search for a pinned attachment alone, and the empty room\'s count is unchanged without one', () => {
+    const attached: IncidentEvent = {
+      seq: 1,
+      type: 'context.attached',
+      actorId: 'u-me',
+      payload: { kind: 'repo', ref: { owner: 'acme', repo: 'checkout-api' }, label: 'acme/checkout-api', displayName: 'Me' },
+    };
+    for (const width of [984, 390]) {
+      const pinned = names(room(width, { events: [DECLARED, attached] }));
+      expect(pinned).toContain('button:Search the room');
+      // Nothing has been said, so the composer still offers its suggestion.
+      expect(pinned.some((n) => n.startsWith('button:try:'))).toBe(true);
+      // And without the attachment the bar is the empty room's: no search, 15 controls at 984 px and 14 at 390.
+      const empty = names(room(width));
+      expect(empty).not.toContain('button:Search the room');
+      expect(empty).toHaveLength(width === 984 ? 15 : 14);
+    }
+  });
+
   it('does not take any of it away from a room that has begun: search and the full composer come with the first message', () => {
     const started: IncidentEvent[] = [DECLARED, { seq: 1, type: 'chat.message', actorId: 'u-me', payload: { text: 'seeing 5xx on /pay', displayName: 'Me' } }];
     const list = names(room(984, { events: started }));

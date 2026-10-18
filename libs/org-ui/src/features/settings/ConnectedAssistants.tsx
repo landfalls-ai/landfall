@@ -17,9 +17,10 @@
 //
 // specs/20261018-ui-overhaul (T069, FR-024): one table, grouped by the name an app
 // gave itself ("Claude (5)"), with Access and Last used columns and a row menu
-// whose Revoke asks first, in a dialog that says it stops working immediately. A successful
-// revoke removes the row and its menu button, so focus moves to the next row's button instead
-// of falling to the page (`useFocusAfterRemoval`).
+// whose Revoke asks first, in a dialog that says it stops working immediately, waits for the call
+// and keeps a failure inside itself (`useConfirmedAction`). A successful revoke removes the row
+// and its menu button, so focus moves to the next row's button instead of falling to the page
+// (`useFocusAfterRemoval`).
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -32,6 +33,7 @@ import { Button, DataTable, EmptyState, InfoTip, Notice, type DataTableColumn, t
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../org/apiErrors';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useConfirmedAction } from '../shared/useConfirmedAction';
 import { accessLabel, groupAssistants, lastUsedLabel, scopeLabel, type AssistantRow } from './yourSettingsModel';
 import { useFocusAfterRemoval } from './useFocusAfterRemoval';
 import './yourSettings.css';
@@ -84,9 +86,8 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState<ConnectedAssistant | null>(null);
-  const [revoking, setRevoking] = useState(false);
   // A failed revoke is reported inside the dialog, which stays open, not above a table that may be off-screen.
-  const [revokeError, setRevokeError] = useState<string | null>(null);
+  const revocation = useConfirmedAction();
 
   const sectionRef = useRef<HTMLElement>(null);
   const tableRows = useMemo(() => groupAssistants(rows ?? []), [rows]);
@@ -106,23 +107,21 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
     void load();
   }, [load]);
 
-  async function revoke(a: ConnectedAssistant): Promise<void> {
-    setRevokeError(null);
-    setRevoking(true);
-    try {
-      await revokeAssistant(a.id);
-      await load();
-      refocusAfterRevoke(a.id);
-      setConfirming(null);
-    } catch (e) {
-      setRevokeError(humanizeApiError(e, 'Something went wrong.'));
-    } finally {
-      setRevoking(false);
-    }
-  }
+  const revoke = (a: ConnectedAssistant): void => {
+    void revocation
+      .run(async () => {
+        await revokeAssistant(a.id);
+        await load();
+      }, 'Something went wrong.')
+      .then((ok) => {
+        if (!ok) return;
+        refocusAfterRevoke(a.id);
+        setConfirming(null);
+      });
+  };
 
   const askToRevoke = (a: ConnectedAssistant | null): void => {
-    setRevokeError(null);
+    revocation.reset();
     setConfirming(a);
   };
 
@@ -173,9 +172,9 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
           title="Revoke access"
           message={revokeAssistantMessage(confirming)}
           confirmLabel="Revoke access"
-          busy={revoking}
-          error={revokeError}
-          onConfirm={() => void revoke(confirming)}
+          busy={revocation.busy}
+          error={revocation.error}
+          onConfirm={() => revoke(confirming)}
           onCancel={() => askToRevoke(null)}
         />
       )}

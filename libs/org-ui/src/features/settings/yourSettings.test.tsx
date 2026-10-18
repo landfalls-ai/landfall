@@ -24,10 +24,10 @@ jest.mock('@landfall/warroom-ui/src/api/assistants', () => ({
 jest.mock('../shared/ConfirmDialog', () => {
   const R = jest.requireActual<typeof import('react')>('react');
   return {
-    ConfirmDialog: (p: { message: string; confirmLabel: string; error?: string | null; onConfirm: () => void; onCancel: () => void }) =>
+    ConfirmDialog: (p: { message: string; confirmLabel: string; busy?: boolean; error?: string | null; onConfirm: () => void; onCancel: () => void }) =>
       R.createElement(
         'div',
-        { 'data-testid': 'confirm' },
+        { 'data-testid': 'confirm', 'data-busy': p.busy ? 'true' : 'false' },
         R.createElement('p', null, p.message),
         p.error ? R.createElement('p', { role: 'alert', 'data-testid': 'confirm-error' }, p.error) : null,
         R.createElement('button', { onClick: p.onCancel }, 'Cancel'),
@@ -46,7 +46,7 @@ import { listAssistants, revokeAssistant } from '@landfall/warroom-ui/src/api/as
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeySummary } from '../../api/apiKeys';
 import { getStoredChoice, setTheme } from '../../theme/theme';
 const { ConfirmDialog } = jest.requireActual<typeof import('../shared/ConfirmDialog')>('../shared/ConfirmDialog');
-import { buttonByText, byRole, byTag, byTestId, click, installHostGlobals, mountOn, unmount, type Mounted } from '../../testing/hostNode';
+import { buttonByText, byRole, byTag, byTestId, click, installHostGlobals, mountOn, settle, unmount, type Mounted } from '../../testing/hostNode';
 import { APPEARANCE_ITEMS, ProfilePanel, canSaveName, themeChoiceOf } from './ProfileSettings';
 import { ConnectedAssistants, revokeAssistantMessage } from './ConnectedAssistants';
 import { ApiKeys, NewKeyDialog, revokeKeyMessage } from './ApiKeys';
@@ -348,6 +348,21 @@ describe('Connected assistants', () => {
     expect(byTestId(c, 'confirm')).toBeNull();
   });
 
+  it('holds the question open and busy while the revoke is in flight, and closes it only once it resolves', async () => {
+    let release: () => void = () => undefined;
+    (revokeAssistant as jest.Mock).mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
+    mounted = await mountOn(<ConnectedAssistants slug="acme" />);
+    const c = mounted.container;
+    await click(menuTriggers(c)[0]);
+    await click(menuItems(c)[0]);
+    expect(byTestId(c, 'confirm')?.getAttribute('data-busy')).toBe('false');
+    await click(buttonByText(c, 'Revoke access'));
+    expect(byTestId(c, 'confirm')?.getAttribute('data-busy')).toBe('true');
+    await act(async () => release());
+    await settle();
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+
   it('cancelling after a failure forgets it', async () => {
     (revokeAssistant as jest.Mock).mockRejectedValueOnce(new Error('You do not have access to do that.'));
     mounted = await mountOn(<ConnectedAssistants slug="acme" />);
@@ -470,6 +485,21 @@ describe('API keys', () => {
     expect(byRole(c, 'alert')).toHaveLength(1);
     await click(buttonByText(c, 'Revoke key'));
     expect(revokeApiKey).toHaveBeenCalledTimes(2);
+    expect(byTestId(c, 'confirm')).toBeNull();
+  });
+
+  it('holds the question open and busy while the revoke is in flight, and closes it only once it resolves', async () => {
+    let release: () => void = () => undefined;
+    (revokeApiKey as jest.Mock).mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
+    mounted = await mountOn(<ApiKeys slug="acme" />);
+    const c = mounted.container;
+    await click(menuTriggers(c)[0]);
+    await click(menuItems(c)[0]);
+    expect(byTestId(c, 'confirm')?.getAttribute('data-busy')).toBe('false');
+    await click(buttonByText(c, 'Revoke key'));
+    expect(byTestId(c, 'confirm')?.getAttribute('data-busy')).toBe('true');
+    await act(async () => release());
+    await settle();
     expect(byTestId(c, 'confirm')).toBeNull();
   });
 

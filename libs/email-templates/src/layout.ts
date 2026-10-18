@@ -6,7 +6,8 @@
  * card holding the action, the "two landfalls" story strip, and the dark
  * footer. A person who has seen landfalls.ai should recognise the message
  * before reading a word of it — which is also the cheapest anti-phishing
- * signal a transactional email has.
+ * signal a transactional email has. Like the site since PR #2391 it is flat:
+ * a hairline round the canvas and under the nav bar, 12px corners, no shadow.
  *
  * Structure is tables, not divs, and every rule is inlined: Outlook renders
  * mail through Word, and Gmail's classic clients drop stylesheets. The one
@@ -14,23 +15,26 @@
  * stacking for narrow screens — and the layout is correct without it.
  */
 
-import { columns, escapeHtml, hardShadow, spacer } from './components';
+import { columns, escapeHtml, spacer } from './components';
 import { renderSprite, type Sprite } from './pixel-art';
 import { BEACON, MARK_ON_DEEP_SEA, MARK_ON_LIGHT } from './sprites';
 import {
   CANVAS_WIDTH,
   DEEP_SEA,
+  FONT_BODY,
   FONT_DISPLAY,
   FONT_MONO,
   FOAM,
   FOOTER_FAINT,
   FOOTER_MUTED,
+  HAIRLINE,
   HORIZON,
   INK,
   INK_MUTED,
   OPEN_WATER,
   PAPER,
   PAPER_MUTED,
+  RADIUS,
   SHORE,
   SIGNAL,
   SKY,
@@ -71,8 +75,8 @@ function brandLockup(sprite: Sprite, color: string, background: string): string 
     `<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse">` +
     `<tbody><tr>` +
     `<td valign="middle" style="padding-right:8px;font-size:0;line-height:0">${renderSprite(sprite, { scale: 2, background })}</td>` +
-    `<td valign="middle" style="font-family:${FONT_DISPLAY};font-size:16px;line-height:1;letter-spacing:0.02em;` +
-    `text-transform:uppercase;color:${color}">Landfall</td>` +
+    `<td valign="middle" style="font-family:${FONT_DISPLAY};font-size:16px;line-height:1;font-weight:600;` +
+    `color:${color}">Landfall</td>` +
     `</tr></tbody></table>`
   );
 }
@@ -86,17 +90,17 @@ function brandLockup(sprite: Sprite, color: string, background: string): string 
  */
 function storyStrip(): string {
   const cardHtml = (background: string, label: string, title: string, body: string): string =>
-    `<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;width:100%">` +
-    `<tbody><tr><td bgcolor="${background}" style="background-color:${background};border:2px solid ${INK};padding:16px">` +
-    `<p style="margin:0 0 8px;font-family:${FONT_DISPLAY};font-size:11px;line-height:1.4;letter-spacing:0.04em;text-transform:uppercase;color:${PAPER_MUTED}">${escapeHtml(label)}</p>` +
-    `<p style="margin:0 0 6px;font-family:${FONT_DISPLAY};font-size:14px;line-height:1.3;text-transform:uppercase;color:${PAPER}">${escapeHtml(title)}</p>` +
-    `<p style="margin:0;font-family:${FONT_MONO};font-size:12px;line-height:1.5;color:${PAPER_MUTED}">${escapeHtml(body)}</p>` +
+    `<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:separate;width:100%">` +
+    `<tbody><tr><td bgcolor="${background}" style="background-color:${background};border-radius:${RADIUS}px;padding:16px">` +
+    `<p style="margin:0 0 8px;font-family:${FONT_DISPLAY};font-size:11px;line-height:1.4;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:${PAPER_MUTED}">${escapeHtml(label)}</p>` +
+    `<p style="margin:0 0 6px;font-family:${FONT_DISPLAY};font-size:15px;line-height:1.3;font-weight:600;color:${PAPER}">${escapeHtml(title)}</p>` +
+    `<p style="margin:0;font-family:${FONT_BODY};font-size:13px;line-height:1.5;color:${PAPER_MUTED}">${escapeHtml(body)}</p>` +
     `</td></tr></tbody></table>`;
 
   return (
-    `<tr><td bgcolor="${SKY}" class="lf-pad" style="background-color:${SKY};border-top:2px solid ${INK};padding:24px">` +
-    `<p style="margin:0 0 6px;font-family:${FONT_DISPLAY};font-size:12px;line-height:1.4;letter-spacing:0.04em;text-transform:uppercase;color:${INK}">&#9656;&nbsp;The name</p>` +
-    `<p style="margin:0 0 16px;font-family:${FONT_MONO};font-size:12px;line-height:1.55;color:${INK_MUTED}">` +
+    `<tr><td bgcolor="${SKY}" class="lf-pad" style="background-color:${SKY};border-top:1px solid ${HAIRLINE};padding:24px">` +
+    `<p style="margin:0 0 6px;font-family:${FONT_DISPLAY};font-size:12px;line-height:1.4;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:${INK}">The name</p>` +
+    `<p style="margin:0 0 16px;font-family:${FONT_BODY};font-size:13px;line-height:1.55;color:${INK_MUTED}">` +
     `Landfall is the moment a storm hits the coast, and the moment a sailor first sights land after a long crossing. ` +
     `Impact and arrival. The product lives between those two beats.</p>` +
     columns([
@@ -123,22 +127,22 @@ export function renderEmail(shell: EmailShell): string {
   const heroBackground = shell.hero.background ?? OPEN_WATER;
 
   const heroCopy =
-    `<p style="margin:0 0 10px;font-family:${FONT_DISPLAY};font-size:12px;letter-spacing:0.04em;text-transform:uppercase;color:${FOAM}">&#9656;&nbsp;${escapeHtml(shell.hero.eyebrow)}</p>` +
-    `<h1 style="margin:0 0 14px;font-family:${FONT_DISPLAY};font-size:26px;line-height:1.18;font-weight:400;color:${PAPER}">${escapeHtml(shell.hero.heading)}</h1>` +
-    `<p style="margin:0;font-family:${FONT_MONO};font-size:13px;line-height:1.6;color:${PAPER_MUTED}">${escapeHtml(shell.hero.lead)}</p>` +
+    `<p style="margin:0 0 10px;font-family:${FONT_DISPLAY};font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:${FOAM}">${escapeHtml(shell.hero.eyebrow)}</p>` +
+    `<h1 style="margin:0 0 14px;font-family:${FONT_DISPLAY};font-size:26px;line-height:1.18;font-weight:600;letter-spacing:-0.01em;color:${PAPER}">${escapeHtml(shell.hero.heading)}</h1>` +
+    `<p style="margin:0;font-family:${FONT_BODY};font-size:14px;line-height:1.6;color:${PAPER_MUTED}">${escapeHtml(shell.hero.lead)}</p>` +
     (shell.hero.extra ? `${spacer(18)}${shell.hero.extra}` : '');
 
   const message =
-    `<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="${CANVAS_WIDTH}" ` +
-    // The canvas restores a sane text baseline: the hard-shadow wrapper zeroes
-    // font-size and line-height so its ink cell cannot grow a text line, and
-    // without this reset every descendant would inherit that and collapse
-    // stacked lines on top of each other.
-    `class="lf-canvas" style="border-collapse:collapse;width:${CANVAS_WIDTH}px;max-width:${CANVAS_WIDTH}px;` +
-    `border:2px solid ${INK};background-color:${PAPER};font-size:15px;line-height:1.6;color:${INK}">` +
+    `<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="${CANVAS_WIDTH}" align="center" ` +
+    // A hairline and 12px corners, like the site's cards. The radius needs
+    // `border-collapse:separate`, and `overflow:hidden` is what rounds the dark
+    // bands inside it. Outlook honours neither, so it draws a square frame, and
+    // the bands then simply reach the hairline.
+    `class="lf-canvas" style="border-collapse:separate;width:${CANVAS_WIDTH}px;max-width:${CANVAS_WIDTH}px;` +
+    `border:1px solid ${HAIRLINE};border-radius:${RADIUS}px;overflow:hidden;background-color:${PAPER};font-size:15px;line-height:1.6;color:${INK}">` +
     `<tbody>` +
     // ---- Nav bar
-    `<tr><td bgcolor="${HORIZON}" class="lf-pad" style="background-color:${HORIZON};border-bottom:2px solid ${INK};padding:16px 24px">` +
+    `<tr><td bgcolor="${HORIZON}" class="lf-pad" style="background-color:${HORIZON};border-bottom:1px solid ${HAIRLINE};padding:16px 24px">` +
     columns([
       brandLockup(MARK_ON_LIGHT, INK, HORIZON),
       `<p style="margin:0;font-family:${FONT_MONO};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;text-align:right;color:${INK_MUTED}">${escapeHtml(shell.navLabel)}</p>`,
@@ -159,14 +163,14 @@ export function renderEmail(shell: EmailShell): string {
     ) +
     `</td></tr>` +
     // ---- Message body
-    `<tr><td bgcolor="${PAPER}" class="lf-pad" style="background-color:${PAPER};border-top:2px solid ${INK};padding:28px 24px">${shell.body}</td></tr>` +
+    `<tr><td bgcolor="${PAPER}" class="lf-pad" style="background-color:${PAPER};padding:28px 24px">${shell.body}</td></tr>` +
     storyStrip() +
     // ---- Footer
-    `<tr><td bgcolor="${DEEP_SEA}" class="lf-pad" style="background-color:${DEEP_SEA};border-top:2px solid ${INK};padding:22px 24px">` +
+    `<tr><td bgcolor="${DEEP_SEA}" class="lf-pad" style="background-color:${DEEP_SEA};padding:22px 24px">` +
     brandLockup(MARK_ON_DEEP_SEA, PAPER, DEEP_SEA) +
-    `<p style="margin:12px 0 0;font-family:${FONT_MONO};font-size:11px;line-height:1.6;color:${FOOTER_MUTED}">` +
+    `<p style="margin:12px 0 0;font-family:${FONT_BODY};font-size:12px;line-height:1.6;color:${FOOTER_MUTED}">` +
     `Real-time incident management as a co-op voyage.</p>` +
-    `<p style="margin:8px 0 0;font-family:${FONT_MONO};font-size:11px;line-height:1.6;color:${FOOTER_FAINT}">${escapeHtml(shell.footerNote)}</p>` +
+    `<p style="margin:8px 0 0;font-family:${FONT_BODY};font-size:12px;line-height:1.6;color:${FOOTER_FAINT}">${escapeHtml(shell.footerNote)}</p>` +
     `</td></tr>` +
     `</tbody></table>`;
 
@@ -183,7 +187,6 @@ export function renderEmail(shell: EmailShell): string {
 <style>
   /* Progressive only. Gmail and Outlook drop most of this; the inlined
      styles above already carry the design. */
-  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Silkscreen&display=swap');
   body { margin: 0 !important; padding: 0 !important; width: 100% !important; }
   a { color: ${SIGNAL}; }
   @media only screen and (max-width: 620px) {
@@ -202,7 +205,7 @@ export function renderEmail(shell: EmailShell): string {
 <div style="display:none;font-size:1px;color:${HORIZON};line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden">${escapeHtml(shell.preheader)}&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;width:100%;background-color:${HORIZON}">
 <tbody><tr><td align="center" style="padding:28px 12px 36px">
-${hardShadow(message, { center: true })}
+${message}
 </td></tr></tbody></table>
 </body>
 </html>`;

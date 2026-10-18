@@ -16,6 +16,7 @@ import React, { useState } from 'react';
 import { Button } from '@landfall/warroom-ui';
 import { handleLinkClick, href } from '../../host';
 import { ApiErrorNotice, SkeletonLines, humanizeApiError } from '../org/apiErrors';
+import { ConfirmAction } from '../shared/ConfirmAction';
 import type { GrandboEntry, MemoryEntryDetail } from '../../api';
 import { useGrandboEntryDetail } from './useGrandbo';
 import {
@@ -96,7 +97,10 @@ export interface BeliefWhyViewProps {
   onDelete?: () => Promise<void>;
   /** Open another thought from a link. Without it a linked thought is plain text. */
   onOpenThought?: (entryId: string) => void;
-  /** Which admin form starts open. For tests; a person opens them with the buttons. */
+  /**
+   * Which admin form starts open. For tests; a person opens them with the buttons. `'delete'`
+   * starts with the delete question already asked.
+   */
   initialMode?: 'read' | 'correct' | 'retire' | 'delete';
   /** Leave out the title and summary: a list row above the panel already shows them. */
   hideClaim?: boolean;
@@ -125,7 +129,8 @@ export function BeliefWhyView({
 }: BeliefWhyViewProps): React.ReactElement {
   const entry = detail?.entry ?? listEntry;
   const l = learned(entry);
-  const [mode, setMode] = useState<'read' | 'correct' | 'retire' | 'delete'>(initialMode);
+  // Deleting is the shared two-step `ConfirmAction`, which keeps its own question, so it is not a mode.
+  const [mode, setMode] = useState<'read' | 'correct' | 'retire'>(initialMode === 'delete' ? 'read' : initialMode);
   const [title, setTitle] = useState(entry.title);
   const [summary, setSummary] = useState(entry.summary);
   const [reason, setReason] = useState('');
@@ -380,16 +385,6 @@ export function BeliefWhyView({
                 </Button>
               </div>
             </div>
-          ) : mode === 'delete' ? (
-            <div className="sb-actions">
-              <span className="sb-note">Delete this thought for good?</span>
-              <Button variant="danger" small busy={busy} onClick={() => run(async () => onDelete?.())}>
-                Confirm delete
-              </Button>
-              <Button variant="ghost" small disabled={busy} onClick={() => setMode('read')}>
-                Cancel
-              </Button>
-            </div>
           ) : (
             <div className="sb-actions">
               <Button
@@ -408,9 +403,14 @@ export function BeliefWhyView({
                   Retire
                 </Button>
               )}
-              <Button variant="ghost" small disabled={busy} onClick={() => setMode('delete')}>
-                Delete
-              </Button>
+              <ConfirmAction
+                label="Delete"
+                confirmLabel="Confirm delete"
+                consequence="Delete this thought for good?"
+                disabled={busy}
+                initiallyConfirming={initialMode === 'delete'}
+                onConfirm={() => run(async () => onDelete?.())}
+              />
             </div>
           )}
         </div>

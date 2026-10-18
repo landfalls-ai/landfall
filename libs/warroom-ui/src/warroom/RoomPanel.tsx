@@ -41,6 +41,7 @@ import { Composer, parseSteering, type ComposerReplyTo } from './Composer';
 import { CatchUpCard } from './CatchUpCard';
 import { ContextStrip } from './ContextStrip';
 import { RoomBar, mentionRoster } from './RoomBar';
+import { roomHasSearchableContent } from './RoomSearch';
 import { lastSeqOf, mergeEvents, nextExpectedSeq } from './hooks/eventsPolling';
 import { isSeqConflict, useAppendRoomEvent } from './hooks/useAppendRoomEvent';
 import type { ComposerSendInput } from './hooks/useComposer';
@@ -314,6 +315,9 @@ export function RoomPanel({
     [events, feedSubTab, admittedSet, quarantinedSet],
   );
   const streamEmpty = chatFold.empty;
+  // The server's search covers more than the stream shows (a pinned attachment, a note an agent shared
+  // before anyone spoke), so the bar's search follows what there is to find, not only the stream.
+  const hasSearchable = React.useMemo(() => roomHasSearchableContent(events), [events]);
   // FR-016: the viewer's own actorId, for the "mine" state on a pill.
   const viewer = React.useMemo(() => viewerId ?? tokenSubjectOf(warRoomHost().getAccessToken()) ?? undefined, [viewerId]);
   const mentionable = React.useMemo(() => mentionRoster(presence, viewer), [presence, viewer]);
@@ -476,9 +480,10 @@ export function RoomPanel({
         incident={incident}
         readOnly={isReadOnly}
         shareActions={shareActions}
-        // An empty room has nothing to search, so the bar draws no search until it has. (An investigator's
-        // trail with nothing in it is not an empty room: the search stays while a trail is selected.)
-        searchable={!streamEmpty || feedSubTab !== 'all'}
+        // An empty room has nothing to search, so the bar draws no search until it has: a chat line or anything
+        // else the server's search can find, such as a pinned attachment before the first message. (An
+        // investigator's trail with nothing in it is not an empty room: the search stays while a trail is selected.)
+        searchable={!streamEmpty || feedSubTab !== 'all' || hasSearchable}
         attachments={attachments}
         onDetach={onDetach}
         pendingSeqs={detaching}

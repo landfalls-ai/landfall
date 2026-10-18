@@ -23,7 +23,7 @@ import type { OrgMember } from '../../api';
 import type { ContactStatusItem } from '../../api/contact';
 import { ContactBadge } from '../contact/ContactBadge';
 import { REAPPROVAL_NOTE, blankStep, moveItem, policyErrors, removeAt, replaceAt } from './model';
-import { useConfirmedAction } from './useConfirmedAction';
+import { useConfirmedAction } from '../shared/useConfirmedAction';
 
 export function targetLabel(
   target: PolicyTarget,

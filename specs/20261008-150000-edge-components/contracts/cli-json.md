@@ -73,10 +73,12 @@ Records the position **as the person**: `POST /o/:slug/incidents/:id/claims/:seq
 ## 3. `landfall incidents` (G2)
 
 ```
-landfall incidents [--all]        # open incidents of the org the CLI is signed into; --all adds resolved in the last 24h
+landfall incidents [--status open|closed|all | --closed | --all] [--q <text>]
+# open incidents of the org the CLI is signed into (the default, sent as status=open);
+# --closed or --all for the other views; --q searches title, or number when all digits (at most 120 characters)
 ```
 ```json
-{"ok":true,"org":"acme","incidents":[
+{"ok":true,"org":"acme","status":"open","incidents":[
   {"incidentId":"…","displayId":"172","title":"orders-db-replica-lag","slug":"acme","severity":"sev1","status":"open",
    "openedAt":"2026-10-08T15:49:00Z","ageMs":180000,"joined":false,"roomKey":"",
    "webUrl":"https://app.landfalls.ai/o/acme/incidents/…"},
@@ -87,6 +89,7 @@ landfall incidents [--all]        # open incidents of the org the CLI is signed 
    "openedAt":"…","ageMs":120000,"joined":false,"roomKey":"","practice":true,"webUrl":"…"}
 ],"truncated":true}
 ```
+- Since landfall-cli #52 (2026-10-18) the view and the search are sent to the server (`GET /o/:slug/incidents?status=&q=`, `specs/20261018-ui-overhaul/contracts/api-query-params.md`) and applied again locally, so an older server that ignores them prints the same rows. Ended means the server's set (`resolved`, `closed`, `mitigated`, `recovered`, `done`, `archived`, any case). The answer echoes `status`, and `q` when searching. A bad flag (two views, an unknown status, a search over 120 characters) is `{"ok":false,"error":"…"}` with exit 0. `--all` used to mean open plus resolved in the last 24 hours; it now means every incident.
 - `severity` and `status` are lowercased. `ageMs` is omitted when the server sent no creation time.
 - `joined`/`roomKey` come from the daemon's `rooms` op. `here`, `hereCount` and `beacon` are present **only for rooms this checkout is in** (from the daemon, never one read per incident: that burst trips the deployed per-IP rate limit); `beacon` is omitted when the daemon has seen no run.
 - `practice: true` marks a simulated (synthetic) incident; omitted otherwise.

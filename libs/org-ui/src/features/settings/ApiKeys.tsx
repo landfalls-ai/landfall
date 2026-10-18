@@ -10,7 +10,8 @@
 // specs/20261018-ui-overhaul (T069, FR-024): the input has a real "Key name" label
 // and the button is "New key"; the keys are a table (Name, Last four, Last used)
 // with a row menu whose Revoke asks first; revoked keys stay out of the list
-// until "Show revoked" is on. A successful revoke removes the row's menu button, so focus moves
+// until "Show revoked" is on. The revoke question waits for the call and keeps a failure inside the
+// dialog (`useConfirmedAction`). A successful revoke removes the row's menu button, so focus moves
 // to the next row's button instead of falling to the page (`useFocusAfterRemoval`).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeySummary } from '../../api/apiKeys';
@@ -29,6 +30,7 @@ import {
   type MenuItemSpec,
 } from '@landfall/warroom-ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useConfirmedAction } from '../shared/useConfirmedAction';
 import { lastUsedLabel, revokedCount, visibleKeys } from './yourSettingsModel';
 import { useFocusAfterRemoval } from './useFocusAfterRemoval';
 import './yourSettings.css';
@@ -111,9 +113,8 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
   const [confirming, setConfirming] = useState<ApiKeySummary | null>(null);
-  const [revoking, setRevoking] = useState(false);
   // A failed revoke is reported inside the dialog, which stays open, not above a table that may be off-screen.
-  const [revokeError, setRevokeError] = useState<string | null>(null);
+  const revocation = useConfirmedAction();
 
   const sectionRef = useRef<HTMLElement>(null);
   const shown = useMemo(() => visibleKeys(rows ?? [], showRevoked), [rows, showRevoked]);
@@ -150,23 +151,21 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
     }
   }
 
-  async function revoke(k: ApiKeySummary): Promise<void> {
-    setRevokeError(null);
-    setRevoking(true);
-    try {
-      await revokeApiKey(slug, k.id);
-      await load();
-      refocusAfterRevoke(k.id);
-      setConfirming(null);
-    } catch (e) {
-      setRevokeError(humanizeApiError(e, 'Something went wrong.'));
-    } finally {
-      setRevoking(false);
-    }
-  }
+  const revoke = (k: ApiKeySummary): void => {
+    void revocation
+      .run(async () => {
+        await revokeApiKey(slug, k.id);
+        await load();
+      }, 'Something went wrong.')
+      .then((ok) => {
+        if (!ok) return;
+        refocusAfterRevoke(k.id);
+        setConfirming(null);
+      });
+  };
 
   const askToRevoke = (k: ApiKeySummary | null): void => {
-    setRevokeError(null);
+    revocation.reset();
     setConfirming(k);
   };
 
@@ -226,9 +225,9 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
           title="Revoke API key"
           message={revokeKeyMessage(confirming)}
           confirmLabel="Revoke key"
-          busy={revoking}
-          error={revokeError}
-          onConfirm={() => void revoke(confirming)}
+          busy={revocation.busy}
+          error={revocation.error}
+          onConfirm={() => revoke(confirming)}
           onCancel={() => askToRevoke(null)}
         />
       )}

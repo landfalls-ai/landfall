@@ -147,6 +147,22 @@ describe.each(ALL)('$name', ({ email, url }) => {
     expect(email.html).not.toContain('<svg');
   });
 
+  it('is flat like the site: a hairline, rounded corners, no shadow', () => {
+    // Marketing and the app went flat in PR #2391. The old shell drew a 2px ink
+    // border and a hard shadow, which in email was an ink-filled cell revealed
+    // by padding on the right and bottom, so there is no box-shadow to grep for.
+    expect(email.html).not.toContain('box-shadow');
+    expect(email.html).not.toContain('padding:0 4px 4px 0');
+    expect(email.html).not.toMatch(/\b[2-9]px solid/);
+    expect(email.html).toContain('border:1px solid #ebebeb');
+    expect(email.html).toContain('border-radius:12px');
+    // Outlook drops rgba() on a border and paints nothing, so every border
+    // colour is a six-digit hex.
+    for (const [, colour] of email.html.matchAll(/border(?:-top|-bottom)?:\s*\d+px solid ([^;"]+)/g)) {
+      expect(colour).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  });
+
   it('sets an explicit preheader so clients do not scrape one', () => {
     expect(email.html).toMatch(/max-height:0[^>]*>[^<]+/);
   });

@@ -107,6 +107,18 @@ fixed in one more PR (`review-fixes.md` is its pre-merge review, verdict merge).
   crashed the room; em dashes in integration help text; the web e2e suite (70 failing, 144 passing
   now).
 
+## Last open code items, closed the same day
+
+- Email layout is flat like marketing: a 1 px hairline (`HAIRLINE`, the app's `--hair` over white), 12 px
+  corners, no hard shadow cells, no 2 px ink borders; `templates.spec.ts` fails if one returns. Looked at
+  `incident-resolved`, `integration-stale`, `incident-invite` and `welcome` rendered at 760 px, and
+  `incident-invite` at 390.
+- One `useConfirmedAction` (`features/shared`) serves the on-call panels, Connected assistants and API
+  keys; the second brain's delete asks through the shared `ConfirmAction`.
+- The room bar's search follows what the server's search can find (`roomHasSearchableContent`), so a
+  pinned attachment before any message draws it. A room that has only been declared still draws none:
+  15 controls at 984 px and 14 at 390.
+
 Still open:
 
 - `landfall incidents` could pass `status=open` (a follow-up in `landfalls-ai/landfall-cli`, optional).
@@ -114,4 +126,3 @@ Still open:
 - Docs pictures that need live backends are not retaken: the Kubernetes and MySQL panels and room
   cards, the `test-connection-ok` and `*-configured` pictures of Grafana, Loki, Prometheus and
   Coralogix, and Edge's attach, Buzz, welcome and remove sheets.
-- The email layout keeps its borders and shadows while marketing went flat; only the palette moved.

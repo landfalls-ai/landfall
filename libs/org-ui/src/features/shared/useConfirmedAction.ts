@@ -4,8 +4,9 @@
 // rule, approve auto-paging) used to close the dialog and fire the mutation, so a failure showed up
 // as a page-level notice somewhere else. This keeps the dialog in charge: `run` awaits the action,
 // reports whether it succeeded, and holds the reason when it did not, so the caller closes the
-// dialog only on success and passes `busy` and `error` straight to `ConfirmDialog`. The same shape
-// Connected assistants and API keys use for a revoke (specs/20261018-ui-overhaul review of phase 4).
+// dialog only on success and passes `busy` and `error` straight to `ConfirmDialog`. One hook for
+// every confirm that does real work: the on-call panels, Connected assistants and API keys
+// (specs/20261018-ui-overhaul review of phase 4).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { humanizeApiError } from '../org/apiErrors';
 
