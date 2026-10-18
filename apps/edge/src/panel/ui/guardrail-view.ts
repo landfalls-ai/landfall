@@ -149,7 +149,7 @@ export function buildGuardrailView(input: GuardrailViewInput): GuardrailView {
       // would invite somebody to work around a guardrail that is in fact
       // refusing them, and a stale set may never relax.
       detail:
-        'Landfall is still refusing actions, using the last rules it received — they may not be your ' +
+        'Landfall is still refusing actions, using the last rules it received, which may not be your ' +
         'organization\'s current policy. Reconnect to refresh them.',
       limit: GUARDRAIL_LIMIT,
       ...(asOf ? { asOf } : {}),
@@ -168,7 +168,7 @@ export function buildGuardrailView(input: GuardrailViewInput): GuardrailView {
     detail:
       enforcement === 'blocking'
         ? 'Actions your organization prohibits during an incident are refused before they run.'
-        : 'Your organization\'s rules are current, but this harness cannot be blocked — see below.',
+        : 'Your organization\'s rules are current, but this harness cannot be blocked. See below.',
     limit: GUARDRAIL_LIMIT,
     ...(asOf ? { asOf } : {}),
     enforcement,
@@ -184,5 +184,5 @@ export function buildGuardrailView(input: GuardrailViewInput): GuardrailView {
  * record is what makes an advisory session worth attaching at.
  */
 export const ADVISORY_DETAIL =
-  'This harness\'s hooks cannot refuse a tool call, so Landfall records the decision and warns you — it does ' +
+  'This harness\'s hooks cannot refuse a tool call, so Landfall records the decision and warns you. It does ' +
   'not stop the action. Attach at the Full tier for a refusal that actually holds.';

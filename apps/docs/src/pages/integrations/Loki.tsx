@@ -130,14 +130,14 @@ export function LokiDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/loki/test-connection-ok.jpg"
-                  alt="Landfall's Integrations page scrolled to the Loki panel after Test connection, with a green connected mark and the line Loki reachable at http://loki:3100, while the Loki tile still reads Not configured."
+                  alt="Landfall's Integrations page scrolled to the buttons of the docked Loki panel after Test connection, with a green connected mark and the line Loki reachable at http://127.0.0.1:13100."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                Tested, not yet saved, so the Loki tile still reads Not configured. The address
-                http://loki:3100 comes from a test setup where Loki runs on the same private
-                network as Landfall; yours is your own server's base URL.
+                Tested, not yet saved. The address http://127.0.0.1:13100 comes from a local test
+                setup where Loki runs on the same machine as Landfall; yours is your own
+                server&apos;s base URL.
               </figcaption>
             </figure>
           </li>
@@ -146,7 +146,7 @@ export function LokiDoc(): React.ReactElement {
             <p>
               Save checks the server again before it stores anything. A Loki that cannot be reached,
               or that rejects the tenant ID or credentials, is refused and nothing is stored. Once
-              saved, the Loki tile reads Configured.
+              saved, the panel reads Connected and the Loki tile shows a green dot.
             </p>
             <figure>
               <div className="browser-frame">
@@ -158,13 +158,13 @@ export function LokiDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/loki/integrations-list-configured.jpg"
-                  alt="Landfall's Integrations page with the Loki tile and the Loki panel both reading Configured, and Base URL http://loki:3100 in the panel."
+                  alt="Landfall's Integrations page after saving Loki: the Loki tile with a green dot, and the docked Loki panel reading Connected with Base URL http://127.0.0.1:13100."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The tile and the panel read Configured. The base URL is from the same test setup as
-                the picture above.
+                The panel reads Connected and the tile&apos;s dot is green. The base URL is from the
+                same test setup as the picture above.
               </figcaption>
             </figure>
           </li>

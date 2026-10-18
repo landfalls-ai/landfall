@@ -119,10 +119,17 @@ fixed in one more PR (`review-fixes.md` is its pre-merge review, verdict merge).
   pinned attachment before any message draws it. A room that has only been declared still draws none:
   15 controls at 984 px and 14 at 390.
 
+- `landfall incidents --status open|closed|all` (`landfalls-ai/landfall-cli#52`); the room search
+  also matches an attachment's label, so a pinned file is found by the name a person gave it.
+- Email type follows the app: its fallback stack, sentence case for headings and buttons, no pixel
+  font and no web-font import.
+- The Edge panel was driven in a real window against a local Landfall, isolated from the installed
+  app, and eleven defects fixed (`verification-edge-live.md`, screenshots in `screenshots/edge-live/`).
+  The live-backend docs pictures were retaken: Edge's welcome, attach, Buzz and remove sheets, the
+  Kubernetes and MySQL panels and room cards, and Grafana, Loki and Prometheus `test-connection-ok`
+  and `*-configured`.
+
 Still open:
 
-- `landfall incidents` could pass `status=open` (a follow-up in `landfalls-ai/landfall-cli`, optional).
-- The Edge desktop panel has not been driven live in a real window (its build and suites are green).
-- Docs pictures that need live backends are not retaken: the Kubernetes and MySQL panels and room
-  cards, the `test-connection-ok` and `*-configured` pictures of Grafana, Loki, Prometheus and
-  Coralogix, and Edge's attach, Buzz, welcome and remove sheets.
+- Coralogix's `test-connection-ok` and `saved-configured` pictures need a real Coralogix account: the
+  adapter only calls `https://api.<domain>` in seven fixed regions, so there is no local stand-in.

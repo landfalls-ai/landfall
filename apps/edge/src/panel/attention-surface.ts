@@ -56,7 +56,7 @@ export function reduceAttention(
     const displayId = displayIdFor(vote.incidentId) ?? 'An incident';
     notifications.push({
       key,
-      title: `${displayId} — your vote is needed`,
+      title: `${displayId}: your vote is needed`,
       body: vote.statement,
       incidentId: vote.incidentId,
       slug: vote.slug,

@@ -31,6 +31,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { configureWarRoomUi } from '@landfall/warroom-ui';
+import { initTheme } from '@landfall/org-ui/src/theme/theme';
 import '@landfall/warroom-ui/src/ds/base.css';
 import '@landfall/warroom-ui/src/ds/tokens.css';
 import '@landfall/warroom-ui/src/ds/ds.css';
@@ -94,6 +95,12 @@ configureWarRoomUi({
     if (href) window.open(href, '_blank', 'noopener');
   },
 });
+
+// The person's Light / Dark / System choice (Your settings), applied before the
+// first render, as the web app's `main.tsx` does. Without it the choice took
+// effect only when it was made: every launch, and every signed-out screen,
+// followed the OS until Your settings was opened again (found live, 2026-10-18).
+initTheme();
 
 // The organization surface's host (`@landfall/org-ui`), configured before the
 // first render like the war-room host; `App.tsx` keeps its live bindings

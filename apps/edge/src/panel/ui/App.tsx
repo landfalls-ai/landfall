@@ -76,6 +76,7 @@ import { IncidentPage } from './pages/IncidentPage';
 import { destinationFromRoute, readLastDestination, routeFor, sameDestination, writeLastDestination, type Destination } from './navigation';
 import type { EdgeTransport, Freshness } from './transport';
 import { orgHostBindings } from './org-host';
+import { useRoomTopRef } from './room-top';
 
 /**
  * How often the panel re-reads the daemon.
@@ -364,6 +365,39 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
   );
   openIncidentRef.current = onOpenIncident;
 
+  // ⚠️ EVERY HOOK ABOVE THE FIRST-RUN RETURN BELOW. These two used to sit after
+  // it, so the render that finished the first run called two more hooks than
+  // the one before it and React threw #310: a fresh install went blank the
+  // moment Next was clicked (found live, 2026-10-18; `panel-app-hooks.spec.tsx`).
+  const canGoBack = backStack.length > 0;
+  // Where the war room's fixed layer starts: under the status bar (`room-top.ts`).
+  const statusBarRef = useRoomTopRef();
+  // Report where we are so the menu can enable/disable its items (T054).
+  useEffect(() => {
+    window.landfallEdgeNav?.report({
+      page: destination.page,
+      admin: isAdmin(orgSession),
+      signedIn: orgSession.signedIn,
+      canGoBack,
+    });
+  }, [destination.page, orgSession, canGoBack]);
+  // The org-ui host's live bindings (`org-host.ts`): the pages read the
+  // destination, the session and the web origin per call; `docFrame` wraps a
+  // document view in this incident page (P3c).
+  const patchQuery = useCallback((patch: Record<string, string | undefined>): void => {
+    setDestinationState((current) => {
+      const query = { ...(current.query ?? {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined || v === '') delete query[k];
+        else query[k] = v;
+      }
+      const next = { ...current, ...(Object.keys(query).length ? { query } : {}) } as Destination;
+      if (!Object.keys(query).length) delete (next as { query?: unknown }).query;
+      writeLastDestination(next);
+      return next;
+    });
+  }, []);
+
   if (!firstRunDone) {
     // ⚠️ THE WHOLE SCREEN, NOT AN OVERLAY. `FirstRun.tsx`'s own header says why
     // this is safe to gate on rather than incident state: it reads and writes
@@ -394,34 +428,8 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
   // `view-selection.ts` on 2026-09-14 so `org-picker-view.spec.tsx` can
   // drive it with fixture sessions — that file's header is the rule) ────
   const view = selectView({ orgSession, joined, destinationPage: destination.page });
-  const canGoBack = backStack.length > 0;
   const page = destination.page;
   const inIncident = destination.page === 'incident';
-  // Report where we are so the menu can enable/disable its items (T054).
-  useEffect(() => {
-    window.landfallEdgeNav?.report({
-      page: destination.page,
-      admin: isAdmin(orgSession),
-      signedIn: orgSession.signedIn,
-      canGoBack,
-    });
-  }, [destination.page, orgSession, canGoBack]);
-  // The org-ui host's live bindings (`org-host.ts`): the pages read the
-  // destination, the session and the web origin per call; `docFrame` wraps a
-  // document view in this incident page (P3c).
-  const patchQuery = useCallback((patch: Record<string, string | undefined>): void => {
-    setDestinationState((current) => {
-      const query = { ...(current.query ?? {}) };
-      for (const [k, v] of Object.entries(patch)) {
-        if (v === undefined || v === '') delete query[k];
-        else query[k] = v;
-      }
-      const next = { ...current, ...(Object.keys(query).length ? { query } : {}) } as Destination;
-      if (!Object.keys(query).length) delete (next as { query?: unknown }).query;
-      writeLastDestination(next);
-      return next;
-    });
-  }, []);
   const webBase = state.kind === 'connected' ? state.status.config?.webBase : undefined;
   const viewer = state.kind === 'connected' ? state.status.viewer : undefined;
   orgHostBindings.destination = destination;
@@ -493,7 +501,7 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
           which refused nothing. The daemon measures enforcement from the
           harness's own settings file; the panel renders it rather than assuming
           it. */}
-      <div className="edge-status-bar">
+      <div className="edge-status-bar" ref={statusBarRef}>
         <ConnectionState state={state} />
         <CliRoomsIndicator rooms={cliRooms} />
         <GuardrailIndicator
@@ -526,6 +534,11 @@ function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
             inRoom={inIncident}
           />
           <div
+            // One scroll pane per destination: the pane used to outlive the
+            // page, so a page opened after scrolling a long one started part
+            // way down, its first row under the header (found live,
+            // 2026-10-18). A filter or a search on the same page keeps it.
+            key={inIncident ? 'incident' : page}
             className={
               inIncident
                 ? 'edge-shell__content edge-shell__content--incident'

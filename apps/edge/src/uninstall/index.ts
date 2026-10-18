@@ -123,7 +123,7 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
       displayName: 'Change journal',
       status: 'left-in-place',
       detail:
-        `${unreadableLines} unreadable journal line(s) were skipped — any change they recorded ` +
+        `${unreadableLines} unreadable journal line(s) were skipped. Any change they recorded ` +
         'is still identifiable by its inline marker but was not reversed automatically',
     });
   }
@@ -135,7 +135,7 @@ export function runUninstall(options: UninstallOptions = {}): UninstallResult {
       status: 'failed',
       detail:
         `${unsupported.length} record(s) were written by a NEWER Landfall Edge and cannot be ` +
-        'interpreted by this build — run the uninstaller shipped with that version',
+        'interpreted by this build. Run the uninstaller shipped with that version',
     });
   }
 
@@ -366,7 +366,7 @@ function conflictDetail(registrations: readonly ClassifiedRegistration[]): strin
   const parts: string[] = [];
   if (cliOwned > 0) {
     parts.push(
-      `${cliOwned} registration(s) belong to the landfall CLI, not to Landfall Edge — never removed by this tool`,
+      `${cliOwned} registration(s) belong to the landfall CLI, not to Landfall Edge, and never removed by this tool`,
     );
   }
   const handEdited = untouched.length - cliOwned;

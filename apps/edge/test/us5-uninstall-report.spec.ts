@@ -36,7 +36,7 @@ const removed: UninstallOutcome = {
 const leftInPlace: UninstallOutcome = {
   displayName: '.cursor/mcp.json',
   status: 'left-in-place',
-  detail: '1 registration(s) belong to the landfall CLI, not to Landfall Edge — never removed by this tool',
+  detail: '1 registration(s) belong to the landfall CLI, not to Landfall Edge, and never removed by this tool',
   path: '/tmp/home/.cursor/mcp.json',
 };
 const notInstalled: UninstallOutcome = { displayName: '.codex/config.toml', status: 'not-installed' };
@@ -77,7 +77,7 @@ describe('the human line', () => {
   it('is `<name>: <status> — <detail> (<path>)`, the CLI\'s shape', () => {
     expect(formatOutcomeLine(leftInPlace)).toBe(
       '.cursor/mcp.json: left-in-place — 1 registration(s) belong to the landfall CLI, ' +
-        'not to Landfall Edge — never removed by this tool (/tmp/home/.cursor/mcp.json)',
+        'not to Landfall Edge, and never removed by this tool (/tmp/home/.cursor/mcp.json)',
     );
   });
 

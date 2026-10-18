@@ -87,7 +87,7 @@ export function componentStatuses(probes: ComponentProbes): ComponentStatus[] {
       kind: 'third-party',
       displayName: descriptor.displayName,
       state: harness?.installed ? 'present' : 'absent',
-      ...(harness?.installed ? {} : { reason: obtain ? `Not installed — get it from ${obtain.vendor}` : 'Not installed' }),
+      ...(harness?.installed ? {} : { reason: obtain ? `Not installed. Get it from ${obtain.vendor}` : 'Not installed' }),
       ...(obtain ? { obtainFrom: obtain.url } : {}),
     });
   }
@@ -99,7 +99,7 @@ export function componentStatuses(probes: ComponentProbes): ComponentStatus[] {
     displayName: 'Buzz Desktop',
     state: buzz.installed ? 'present' : 'absent',
     ...(buzz.cli ? { path: buzz.cli } : {}),
-    ...(buzz.installed ? {} : { reason: buzz.reason === 'cli-failed' ? 'installed, but its CLI does not run' : `Not installed — get it from ${OBTAIN_FROM.buzz!.vendor}` }),
+    ...(buzz.installed ? {} : { reason: buzz.reason === 'cli-failed' ? 'installed, but its CLI does not run' : `Not installed. Get it from ${OBTAIN_FROM.buzz!.vendor}` }),
     obtainFrom: OBTAIN_FROM.buzz!.url,
   });
 

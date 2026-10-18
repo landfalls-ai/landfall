@@ -1489,7 +1489,7 @@ export class EdgeDaemon {
         detail:
           detection.reason === 'cli-failed'
             ? `Buzz Desktop is installed but its buzz command did not run: ${detection.detail ?? 'unknown error'}`
-            : 'Buzz Desktop is not installed — get it from Buzz (https://buzz.app)',
+            : 'Buzz Desktop is not installed. Get it from Buzz (https://buzz.app)',
       };
     }
 
@@ -1865,6 +1865,13 @@ export class EdgeDaemon {
           const entries = this.store.entriesSince(room.snapshot.incidentId, Number.isFinite(sinceSeq) ? sinceSeq : -1);
           const lastSyncedAtMs = room.snapshot.lastSyncedAtMs;
           const now = (this.options.now?.() ?? new Date()).getTime();
+          // With the room's socket up the mirror IS the live room: every event
+          // is pushed into it as it lands, so a quiet room is current, not
+          // old. Its age only means something while push is down. Reporting
+          // the time since the last event put "Stale · 2m ago" on every quiet,
+          // connected room (found live 2026-10-18,
+          // specs/20261018-ui-overhaul/verification-edge-live.md).
+          const live = room.live.connectionState.connected;
           return {
             events: entries.map((entry) => ({
               seq: entry.seq,
@@ -1874,7 +1881,7 @@ export class EdgeDaemon {
               payload: entry.payload,
               occurredAt: entry.createdAt,
             })),
-            freshnessMs: lastSyncedAtMs === undefined ? Number.MAX_SAFE_INTEGER : Math.max(0, now - lastSyncedAtMs),
+            freshnessMs: live ? 0 : lastSyncedAtMs === undefined ? Number.MAX_SAFE_INTEGER : Math.max(0, now - lastSyncedAtMs),
           };
         },
         log: (message) => this.options.log?.(message),

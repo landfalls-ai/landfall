@@ -235,7 +235,7 @@ describe('`components` and `installComponent` (data-model §7)', () => {
     expect(byId.get('landfall-cli')).toMatchObject({ kind: 'installable', state: 'absent' });
     expect(byId.get('updater')).toMatchObject({ kind: 'bundled', state: 'absent' });
     expect(byId.get('harness:cursor')).toMatchObject({ kind: 'third-party', state: 'present', obtainFrom: 'https://cursor.com' });
-    expect(byId.get('harness:claude-code')).toMatchObject({ kind: 'third-party', state: 'absent', reason: 'Not installed — get it from Anthropic' });
+    expect(byId.get('harness:claude-code')).toMatchObject({ kind: 'third-party', state: 'absent', reason: 'Not installed. Get it from Anthropic' });
     expect(byId.get('buzz-desktop')).toMatchObject({ kind: 'third-party', state: 'absent', obtainFrom: 'https://buzz.app' });
     // Every third-party piece says where to get it; nothing is a dead end.
     for (const c of list.filter((c) => c.kind === 'third-party')) expect(c.obtainFrom).toMatch(/^https:\/\//);

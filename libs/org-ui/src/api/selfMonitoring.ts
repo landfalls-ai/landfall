@@ -1,7 +1,7 @@
 // Self-monitoring coverage API client (feature 040) — contracts/coverage-api.md.
 // Read-only, member-scoped: "is Landfall able to tell us when it alerts on
 // itself?" — deliberately NOT a health check (see `SelfMonitoringCoverage`).
-import { authHeaders, orgPath, parseError } from '@landfall/warroom-ui';
+import { fetchJson, orgPath } from '@landfall/warroom-ui';
 
 export interface SelfMonitoringAllowlistedAlarm {
   alarmName: string;
@@ -44,7 +44,6 @@ export interface SelfMonitoringCoverage {
  * coverage signal available" rather than surfacing an error.
  */
 export async function getSelfMonitoringCoverage(slug: string): Promise<SelfMonitoringCoverage> {
-  const res = await fetch(`${orgPath(slug)}/self-monitoring/coverage`, { headers: authHeaders() });
-  if (!res.ok) throw new Error(await parseError(res));
-  return (await res.json()) as SelfMonitoringCoverage;
+  // Through the host transport (the Edge panel's CSP refuses a bare `fetch`).
+  return fetchJson<SelfMonitoringCoverage>(`${orgPath(slug)}/self-monitoring/coverage`);
 }

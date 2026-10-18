@@ -112,6 +112,14 @@ describe('IncidentPage — the same room as the web (US2)', () => {
     expect(down).toContain('Stale ·');
   });
 
+  it('a followed room is mirror-served even when live: a current mirror read shows no badge', () => {
+    // The daemon reports 0 while the room's socket is up (found live 2026-10-18:
+    // every quiet, connected room read "Stale · 2m ago").
+    expect(render({ freshness: { servedFrom: 'mirror', freshnessMs: 0, daemonDown: false } })).not.toContain('Stale ·');
+    expect(render({ freshness: { servedFrom: 'mirror', freshnessMs: 3_000, daemonDown: false } })).not.toContain('Stale ·');
+    expect(render({ freshness: { servedFrom: 'mirror', freshnessMs: 12_000, daemonDown: false } })).toContain('Stale ·');
+  });
+
   it('never reads window.location and never names a token', () => {
     const { readFileSync } = jest.requireActual<typeof import('node:fs')>('node:fs');
     const source = readFileSync(require.resolve('../src/panel/ui/pages/IncidentPage.tsx'), 'utf8');

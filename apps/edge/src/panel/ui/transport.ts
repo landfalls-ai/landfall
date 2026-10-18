@@ -44,6 +44,17 @@ export interface Freshness {
   daemonDown: boolean;
 }
 
+/** A mirror-served read younger than this is current: the daemon reports 0
+ * while the room's socket is up, and a working poll refreshes the mirror every
+ * 4 s (`DISCONNECTED_POLL_INTERVAL_MS`), so only a read past two missed polls
+ * and change is old enough to call stale. */
+export const MIRROR_STALE_AFTER_MS = 10_000;
+
+/** Whether the header shows the stale badge for this provenance. */
+export function isStale(freshness: Freshness): boolean {
+  return freshness.daemonDown || (freshness.servedFrom === 'mirror' && freshness.freshnessMs >= MIRROR_STALE_AFTER_MS);
+}
+
 type Listener = () => void;
 
 export interface EdgeTransport extends WarRoomTransport {

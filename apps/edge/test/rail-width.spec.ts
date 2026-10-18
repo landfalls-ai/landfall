@@ -18,6 +18,7 @@ import {
   contentWidth,
   resolveRailExpanded,
 } from '../src/panel/ui/rail-width';
+import { ROOM_TOP_VAR, roomTop } from '../src/panel/ui/room-top';
 
 describe('resolveRailExpanded', () => {
   it('lets the person decide: an explicit choice wins at any width, in or out of a room', () => {
@@ -84,10 +85,50 @@ describe('panel.css keeps an organization page flush', () => {
     expect(css).toMatch(/\.edge-shell__content--org\s*\{\s*max-width:\s*none;\s*\}/);
   });
 
+  it('lets the page grow with its content, so the room kept for the contact banner is below the last row', () => {
+    const rule = /\.edge-shell__content--org \.shell-main\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/flex:\s*0 0 auto;/);
+  });
+
+  it('contains absolutely positioned page helpers in the scrolling pane, not the window', () => {
+    const rule = /\n\.edge-shell__content\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/overflow-y:\s*auto;/);
+    expect(rule).toMatch(/position:\s*relative;/);
+  });
+
+  it('never pads the window itself for the contact banner (the pane keeps that room)', () => {
+    expect(css).toMatch(/html\.ct-has-banner body\s*\{\s*padding-bottom:\s*0;\s*\}/);
+  });
+
+  it('starts the war room under the status bar, which App.tsx measures', () => {
+    expect(css).toMatch(/\.edge-panel \.wr-root\s*\{\s*top:\s*var\(--edge-room-top, 0px\);\s*\}/);
+    const app = readFileSync(join(__dirname, '../src/panel/ui/App.tsx'), 'utf8');
+    expect(app).toContain('<div className="edge-status-bar" ref={statusBarRef}>');
+  });
+
+  it('gives each destination its own scroll pane, so a page never opens part way down', () => {
+    const app = readFileSync(join(__dirname, '../src/panel/ui/App.tsx'), 'utf8');
+    expect(app).toContain("key={inIncident ? 'incident' : page}");
+  });
+
   it('App.tsx applies both modifiers to organization pages only', () => {
     const app = readFileSync(join(__dirname, '../src/panel/ui/App.tsx'), 'utf8');
     expect(app).toContain("'edge-panel edge-panel--flush'");
     expect(app).toContain("'edge-shell edge-shell--flush'");
     expect(app).toMatch(/flushOrgPage = view === 'shell' && !inIncident && ORG_PAGES\.has\(page\)/);
+  });
+});
+
+describe('roomTop', () => {
+  // `room-top.ts`: the room's top edge is the status bar's bottom plus the panel's gap.
+  it('is the status bar bottom plus the gap, rounded, and never negative', () => {
+    expect(roomTop(48, 12)).toBe(60);
+    expect(roomTop(47.6, 12)).toBe(60);
+    expect(roomTop(-5, 0)).toBe(0);
+    expect(roomTop(48, Number.NaN)).toBe(48);
+  });
+
+  it('is published under the name panel.css reads', () => {
+    expect(ROOM_TOP_VAR).toBe('--edge-room-top');
   });
 });

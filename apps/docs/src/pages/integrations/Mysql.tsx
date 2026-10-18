@@ -111,14 +111,14 @@ export function MysqlDoc(): React.ReactElement {
                 </div>
                 <img
                   src="/images/mysql/run-command.png"
-                  alt="The MySQL agents panel right after adding orders-prod-eu: Run the agent with the database user SQL, a Docker command and an Or Kubernetes helm command, each with a Copy button, then the agent orders prod Connected and orders-prod-eu Waiting for the agent."
+                  alt="The MySQL agents panel right after adding orders-prod-eu, reading 1 of 2 connected: Run the agent with the database user SQL, a Docker command and an Or Kubernetes helm command, each with a Copy button, and I have copied it."
                   loading="lazy"
                 />
               </div>
               <figcaption>
-                The token lines and token endings are blurred. This picture was taken before the image
-                and chart moved to public.ecr.aws, so its commands name an older registry. The commands
-                Landfall shows now are the ones in step 3.
+                Taken against a local test server, so the API address and the token are blurred, and the
+                commands carry an allow-insecure line that a connection to Landfall over HTTPS does not
+                need. The agent names are examples.
               </figcaption>
             </figure>
           </li>
@@ -197,12 +197,13 @@ GRANT SELECT ON shop.flyway_schema_history TO 'landfall'@'%';`}
             </div>
             <img
               src="/images/mysql/agent-connected.png"
-              alt="The MySQL agents panel reading 1 of 1 connected: the agent orders prod Connected, last heard from 4 s ago, agent 0.1.0, with its database orders-prod Connected, and Rotate token, Revoke token, Re-bind to a new agent and Remove."
+              alt="The MySQL agents panel reading 1 of 1 connected: the agent orders prod Connected, last heard from 3 s ago, agent 0.1.0, with its database orders-prod Connected, the token ending and the agent it is bound to, and Rotate token, Revoke token, Re-bind to a new agent and Remove."
               loading="lazy"
             />
           </div>
           <figcaption>
-            A test agent with one database. The token ending and the agent it is bound to are blurred.
+            A test agent with one database. The token ending and the agent it is bound to are example
+            values.
           </figcaption>
         </figure>
 
@@ -226,7 +227,7 @@ GRANT SELECT ON shop.flyway_schema_history TO 'landfall'@'%';`}
             </div>
             <img
               src="/images/mysql/room-card.png"
-              alt="A war room's chat: a test account declared the incident checkout 500s: Unknown column in orders at SEV2, then two rows from the same account, MySQL orders prod is part of this investigation and Cluster orbstack is part of this investigation, each with a Remove from investigation button."
+              alt="A war room's chat: Sam Rivera declared the incident checkout 500s: Unknown column in orders at SEV2, then two rows from Sam Rivera, MySQL orders prod is part of this investigation and Cluster staging-us is part of this investigation, each with a Remove from investigation button."
               loading="lazy"
             />
           </div>
