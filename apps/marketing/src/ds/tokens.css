@@ -1,53 +1,49 @@
 /*
- * Landfall marketing tokens — "Storm to Shore" pixel/nautical brand system.
- * Sourced verbatim from the Landfall Design Language v2.0 doc (palette is
- * IBM Carbon; do not freehand new hex values — extend from Carbon's scale
- * if a new tint is ever needed).
+ * Landfall marketing tokens. Colour, type and shape come from the app's own
+ * token file (libs/warroom-ui/src/ds/tokens.css, imported before this one in
+ * main.tsx and entry-prerender.tsx), so the landing page and the product read
+ * as one brand. The old "Storm to Shore" names stay as aliases onto the app
+ * palette so landing.css keeps working; new rules should use the app tokens
+ * (--t1, --sf, --hair, --ac2 ...) directly.
  *
- * This is a DIFFERENT system from apps/web/src/ds (the war-room product UI,
- * a monochrome editorial look). The two are intentionally distinct: the
- * product UI stays quiet and functional for live incident work; this system
- * is the public brand voice — playful world, calm copy.
+ * The pixel art (Beacon, the voyage animation) stays as the one brand moment;
+ * the page chrome around it is the product's.
  */
-
 :root {
-  /* ---- Sea: ground & interaction ---- */
-  --deep-sea: #001141;
-  --open-water: #001d6c;
-  --current: #0043ce;
-  --signal: #0f62fe;
+  /* ---- Sea: the dark bands (app near-black) ---- */
+  --deep-sea: #141414;
+  --open-water: #141414;
+  --current: var(--t1);
+  --signal: var(--ac2);
 
-  /* ---- Sky: surfaces & light ---- */
-  --haze: #a6c8ff;
-  --sky: #d0e2ff;
-  --horizon: #edf5ff;
-  --dawn: #ffd9be;
+  /* ---- Sky: light surfaces ---- */
+  --haze: #e4e4e4;
+  --sky: var(--sf2);
+  --horizon: var(--bg);
+  --dawn: var(--sf2);
 
-  /* ---- Shore: the calm & the signals ---- */
-  --shore: #007d79;
-  /* Carbon teal 70. The darker end of a teal ground, so paper text on it
-   * clears WCAG AA (6.98:1); paper on --shallows is only 2.11:1. */
-  --harbor: #005d5d;
-  --shallows: #08bdba;
-  --foam: #3ddbd9;
-  --storm: #da1e28; /* error */
-  --watch: #f1c21b; /* warning */
-  --all-clear: #24a148; /* success */
+  /* ---- Shore: kept neutral, status colours are the app's ---- */
+  --shore: #141414;
+  --harbor: #141414;
+  --shallows: #9a9a9a;
+  --foam: #d9d9d9;
+  --storm: var(--rd);
+  --watch: #ffffff; /* focus ring on the dark bands */
+  --all-clear: var(--gn);
 
   /* ---- Ink ---- */
-  --ink: #04122e; /* near-black navy, sprite outlines + dark text on light */
-  --paper: #eef4ff; /* off-white, sprite highlight + light text on dark */
+  --ink: var(--t1);
+  --paper: var(--sf);
 
-  /* ---- Type ---- */
-  --font-pixel: 'Press Start 2P', monospace; /* wordmark + short badge labels only */
-  --font-display: 'Silkscreen', monospace; /* headings, HUD labels */
-  --font-body: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace; /* data: metrics, ids, timestamps */
+  /* ---- Type: the app's faces ---- */
+  --font-pixel: var(--font-display);
+  --font-mono: var(--mono);
 
-  /* ---- Motion (verbatim from the design doc) ---- */
-  --ease-sprite: steps(3); /* 80-160ms, pixel cadence */
-  --ease-ui: cubic-bezier(0.2, 0, 0.38, 0.9); /* 70-240ms, productive UI */
-  --ease-camera: cubic-bezier(0.4, 0.14, 0.3, 1); /* 400-700ms, camera/brand */
+  /* ---- Motion ---- */
+  --ease-sprite: steps(3);
+  --ease-ui: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --ease-camera: cubic-bezier(0.4, 0.14, 0.3, 1);
 
-  color-scheme: dark light;
+  --lf-radius: 12px;
+  --lf-radius-sm: 8px;
 }

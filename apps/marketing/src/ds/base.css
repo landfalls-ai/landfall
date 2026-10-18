@@ -31,8 +31,9 @@ h4,
 h5 {
   font-family: var(--font-display);
   margin: 0;
-  text-transform: uppercase;
-  letter-spacing: 0.01em;
+  text-transform: none;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 a {
@@ -118,6 +119,7 @@ svg {
   pointer-events: none;
   background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 2px, rgba(0, 0, 0, 0) 2px 4px);
   mix-blend-mode: multiply;
+  display: none; /* CRT scanlines belonged to the pixel system */
 }
 
 /* Custom scrollbars. */
@@ -131,7 +133,7 @@ svg {
 }
 *::-webkit-scrollbar-thumb {
   background: var(--current);
-  border-radius: 0;
+  border-radius: var(--lf-radius);
 }
 *::-webkit-scrollbar-track {
   background: transparent;

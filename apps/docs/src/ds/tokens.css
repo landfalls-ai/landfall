@@ -1,63 +1,23 @@
 /*
- * Landfall Docs tokens — the marketing site's "Storm to Shore" pixel/nautical
- * brand system, reused verbatim (apps/marketing/src/ds/tokens.css is the
- * source of truth; do not freehand new hex values here — extend from
- * marketing's Carbon-sourced scale if a new tint is ever needed).
- *
- * Docs content stays plain reference prose (steps, tables, screenshots) —
- * only the shell's look and feel (color, type, hard-edge shape language)
- * matches the landing page. A few docs-only semantic aliases are layered on
- * at the bottom so component rules in base.css read naturally.
+ * Landfall Docs tokens. Colour, type and theme come from the app's own token
+ * file (libs/warroom-ui/src/ds/tokens.css, imported before this one in
+ * main.tsx), so docs and the product share one palette and one dark mode.
+ * This file only adds the few docs-specific aliases the shell reads.
  */
-
 :root {
-  /* ---- Sea: ground & interaction ---- */
-  --deep-sea: #001141;
-  --open-water: #001d6c;
-  --current: #0043ce;
-  --signal: #0f62fe;
-
-  /* ---- Sky: surfaces & light ---- */
-  --haze: #a6c8ff;
-  --sky: #d0e2ff;
-  --horizon: #edf5ff;
-  --dawn: #ffd9be;
-
-  /* ---- Shore: the calm & the signals ---- */
-  --shore: #007d79;
-  --shallows: #08bdba;
-  --foam: #3ddbd9;
-  --storm: #da1e28; /* error */
-  --watch: #f1c21b; /* warning */
-  --all-clear: #24a148; /* success */
-
-  /* ---- Ink ---- */
-  --ink: #04122e;
-  --paper: #eef4ff;
-
-  /* ---- Type ---- */
-  --font-pixel: 'Press Start 2P', monospace; /* wordmark + short badge labels only */
-  --font-display: 'Silkscreen', monospace; /* headings, HUD labels */
-  --font-body: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
-
-  color-scheme: light;
-
-  /* ---- Docs-only semantic aliases (shell chrome, not brand primitives) ---- */
-  --bg: var(--horizon);
-  --surface: var(--paper);
-  --surface-2: var(--sky);
-  --ink-muted: #33406e;
-  --ink-faint: #5a6a9c;
-  --border: var(--ink);
-  --accent: var(--signal);
-  --accent-ink: var(--current);
-  --accent-soft: var(--sky);
-  --warn-soft: var(--dawn);
-  --code-bg: var(--deep-sea);
-  --code-ink: var(--paper);
-  --code-faint: #7e93cf;
-  --code-accent: var(--foam);
-  --shadow-hard: 4px 4px 0 var(--ink);
-  --shadow-hard-sm: 3px 3px 0 var(--ink);
+  --docs-radius: 12px;
+  --docs-radius-sm: 8px;
+  --docs-measure: 760px;
+  --docs-code-bg: #141414;
+  --docs-code-ink: #f2f2f2;
+  --docs-code-faint: #8a8a8a;
+  --docs-code-accent: #8cc9a0;
+}
+:root[data-theme='dark'] {
+  --docs-code-bg: #0a0a0a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --docs-code-bg: #0a0a0a;
+  }
 }

@@ -24,14 +24,13 @@
   color: var(--paper);
   font-family: var(--font-display);
   font-size: 13px;
-  text-transform: uppercase;
+  text-transform: none;
 }
 .lf-skip:focus {
   top: 12px;
 }
 
 /* Focus ring color on the dark grounds (see base.css). */
-.lf-hero :focus-visible,
 .lf-section--sea :focus-visible,
 .lf-section--voyage :focus-visible,
 .lf-cta :focus-visible,
@@ -45,7 +44,7 @@
   top: 0;
   z-index: 10;
   background: var(--horizon);
-  border-bottom: 2px solid var(--ink);
+  border-bottom: 1px solid var(--hair);
 }
 .lf-nav-row {
   display: flex;
@@ -62,7 +61,7 @@
 .lf-nav-links a:not(.lf-btn) {
   font-family: var(--font-display);
   font-size: 12px;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.02em;
   color: var(--ink);
 }
@@ -83,13 +82,13 @@
   justify-content: center;
   width: 44px;
   height: 40px;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--hair);
   background: var(--paper);
   color: var(--ink);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 2px 2px 0 var(--ink);
+  box-shadow: none;
 }
 .lf-mobile-nav {
   display: none;
@@ -98,8 +97,8 @@
   left: 0;
   right: 0;
   background: var(--horizon);
-  border-bottom: 2px solid var(--ink);
-  box-shadow: 0 6px 0 rgba(4, 18, 46, 0.18);
+  border-bottom: 1px solid var(--hair);
+  box-shadow: 0 6px 0 rgba(20, 20, 20, 0.18);
   padding: 16px 24px 26px;
   max-height: calc(100vh - 68px);
   overflow-y: auto;
@@ -109,7 +108,7 @@
   font-family: var(--font-display);
   font-size: 11px;
   letter-spacing: 0.05em;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--current);
   margin: 16px 0 4px;
 }
@@ -126,10 +125,10 @@
   min-height: 44px;
   font-family: var(--font-display);
   font-size: 13px;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.02em;
   color: var(--ink);
-  border-bottom: 1px solid rgba(4, 18, 46, 0.12);
+  border-bottom: 1px solid rgba(20, 20, 20, 0.12);
 }
 .lf-mobile-nav nav a:last-child {
   border-bottom: none;
@@ -142,9 +141,10 @@
 .lf-hero {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(180deg, var(--deep-sea) 0%, var(--open-water) 60%, var(--current) 100%);
-  color: var(--paper);
-  padding: 64px 0 60px;
+  background: var(--bg);
+  color: var(--t1);
+  padding: 72px 0 64px;
+  border-bottom: 1px solid var(--hair);
 }
 .lf-hero-grid {
   position: relative;
@@ -164,12 +164,12 @@
   text-transform: none;
   font-size: 17px;
   line-height: 1.6;
-  color: rgba(4, 18, 46, 0.78);
+  color: var(--t2);
   max-width: 50ch;
   margin: 0 0 28px;
 }
 .lf-lead--onDark {
-  color: rgba(238, 244, 255, 0.85);
+  color: rgba(255, 255, 255, 0.85);
 }
 .lf-lead--wide {
   max-width: 62ch;
@@ -189,7 +189,7 @@
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
-  color: rgba(238, 244, 255, 0.8);
+  color: var(--t2);
   max-width: 56ch;
 }
 .lf-hero-note + .lf-hero-note {
@@ -211,8 +211,9 @@
   display: block;
   width: 100%;
   height: auto;
-  border: 2px solid var(--paper);
-  box-shadow: 6px 6px 0 rgba(4, 18, 46, 0.55);
+  border: 1px solid var(--hair);
+  border-radius: var(--lf-radius);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
 }
 .lf-bob {
   animation: lf-bob 3.2s var(--ease-camera) infinite;
@@ -253,12 +254,12 @@
   text-transform: none;
   font-size: 16px;
   line-height: 1.65;
-  color: rgba(4, 18, 46, 0.78);
+  color: rgba(20, 20, 20, 0.78);
   max-width: 62ch;
   margin: 0 0 36px;
 }
 .lf-intro--onDark {
-  color: rgba(238, 244, 255, 0.85);
+  color: rgba(255, 255, 255, 0.85);
 }
 
 /* ---- Grids ---- */
@@ -288,7 +289,7 @@
   display: block;
   font-family: var(--font-mono);
   font-size: 11px;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.08em;
   color: var(--current);
   margin-bottom: 10px;
@@ -309,14 +310,14 @@
 .lf-vet-note {
   margin: 32px 0 0;
   padding-top: 24px;
-  border-top: 2px solid var(--ink);
+  border-top: 1px solid var(--hair);
   max-width: 62ch;
 }
 .lf-card-title {
   font-family: var(--font-display);
   font-size: 16px;
   margin: 0 0 10px;
-  text-transform: uppercase;
+  text-transform: none;
 }
 .lf-card-title--onDark {
   color: var(--paper);
@@ -326,11 +327,11 @@
   text-transform: none;
   font-size: 14px;
   line-height: 1.6;
-  color: rgba(4, 18, 46, 0.75);
+  color: rgba(20, 20, 20, 0.75);
   margin: 0;
 }
 .lf-card-body--onDark {
-  color: rgba(238, 244, 255, 0.82);
+  color: rgba(255, 255, 255, 0.82);
 }
 
 /* ---- Illustrated figures ----
@@ -341,7 +342,7 @@
  * border, no radius) so they sit in the design system rather than beside it. */
 .lf-figure {
   margin: 0;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--hair);
   background: var(--paper);
   display: flex;
   flex-direction: column;
@@ -353,18 +354,18 @@
   image-rendering: pixelated;
 }
 .lf-figure figcaption {
-  border-top: 2px solid var(--ink);
+  border-top: 1px solid var(--hair);
   padding: 14px 16px;
   font-family: var(--font-body);
   font-size: 14px;
   line-height: 1.55;
-  color: rgba(4, 18, 46, 0.78);
+  color: rgba(20, 20, 20, 0.78);
 }
 .lf-fig-label {
   display: block;
   font-family: var(--font-mono);
   font-size: 11px;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.08em;
   margin-bottom: 6px;
 }
@@ -387,7 +388,7 @@
 .lf-figure--shot {
   margin: 32px 0 0;
   max-width: 960px;
-  box-shadow: 4px 4px 0 var(--ink);
+  box-shadow: none;
 }
 .lf-figure--shot img {
   image-rendering: auto;
@@ -432,13 +433,13 @@
 .lf-transcript-label {
   font-family: var(--font-mono);
   font-size: 11px;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.08em;
-  color: rgba(238, 244, 255, 0.85);
+  color: rgba(255, 255, 255, 0.85);
 }
 .lf-transcript {
-  border: 2px solid rgba(238, 244, 255, 0.35);
-  background: rgba(4, 18, 46, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 20, 20, 0.28);
   padding: 12px 16px;
   display: flex;
   flex-direction: column;
@@ -448,7 +449,7 @@
   margin: 0;
 }
 .lf-transcript-who {
-  color: rgba(238, 244, 255, 0.8);
+  color: rgba(255, 255, 255, 0.8);
 }
 
 /* ---- Four stages ---- */
@@ -456,7 +457,7 @@
   position: relative;
   margin: 8px auto 36px;
   max-width: 760px;
-  border: 2px solid rgba(238, 244, 255, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.35);
   background: var(--ink);
   line-height: 0;
 }
@@ -472,13 +473,13 @@
   right: 8px;
   bottom: 8px;
   padding: 7px 10px;
-  border: 1px solid rgba(238, 244, 255, 0.6);
-  background: rgba(4, 18, 46, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: rgba(20, 20, 20, 0.8);
   color: var(--paper);
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.2;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.06em;
   cursor: pointer;
 }
@@ -493,8 +494,8 @@
   flex-direction: column;
   gap: 10px;
   padding: 22px;
-  border: 2px solid rgba(238, 244, 255, 0.35);
-  background: rgba(4, 18, 46, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 20, 20, 0.18);
 }
 .lf-stage-head {
   display: flex;
@@ -510,7 +511,7 @@
   margin-bottom: 4px;
   font-family: var(--font-mono);
   font-size: 11px;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.08em;
   color: var(--foam);
 }
@@ -534,7 +535,7 @@
   text-transform: none;
   font-size: 15px;
   line-height: 1.65;
-  color: rgba(4, 18, 46, 0.78);
+  color: rgba(20, 20, 20, 0.78);
   max-width: 46ch;
   margin: 0;
 }
@@ -560,12 +561,12 @@
   margin: 18px 0 0;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: rgba(238, 244, 255, 0.85);
+  color: rgba(255, 255, 255, 0.85);
 }
 .lf-text-link {
   color: var(--paper);
   text-decoration: underline;
-  text-decoration-color: rgba(238, 244, 255, 0.5);
+  text-decoration-color: rgba(255, 255, 255, 0.5);
   text-underline-offset: 3px;
 }
 .lf-text-link:hover {
@@ -573,8 +574,8 @@
   text-decoration-color: var(--foam);
 }
 .lf-code {
-  border: 2px solid rgba(238, 244, 255, 0.35);
-  background: rgba(4, 18, 46, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 20, 20, 0.45);
   padding: 20px 22px;
   display: flex;
   flex-direction: column;
@@ -593,7 +594,7 @@
 }
 /* 0.75, not 0.55: the comments were 3.77:1 at the section's darker end. */
 .lf-code-comment {
-  color: rgba(238, 244, 255, 0.75);
+  color: rgba(255, 255, 255, 0.75);
 }
 .lf-code-comment::before {
   content: '';
@@ -647,7 +648,7 @@
   row-gap: 4px;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: rgba(238, 244, 255, 0.7);
+  color: rgba(255, 255, 255, 0.7);
 }
 .lf-footer-line {
   flex: 1 1 320px;
@@ -665,7 +666,7 @@
   padding: 0 6px;
   color: var(--paper);
   text-decoration: underline;
-  text-decoration-color: rgba(238, 244, 255, 0.4);
+  text-decoration-color: rgba(255, 255, 255, 0.4);
   text-underline-offset: 3px;
 }
 .lf-footer-contact a {

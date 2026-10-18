@@ -468,11 +468,11 @@ export function App(): React.ReactElement {
         <section className="lf-hero lf-scan" id="hero">
           <div className="lf-container lf-hero-grid">
             <div>
-              <div className="lf-eyebrow lf-eyebrow--onDark">
+              <div className="lf-eyebrow">
                 For on-call, SRE, NOC and SOC teams
               </div>
               <h1 className="lf-h1">Five channels. Five harnesses. Zero shared context.</h1>
-              <p className="lf-lead lf-lead--onDark">
+              <p className="lf-lead">
                 The shared context layer for live incidents. Each responder&apos;s favorite harness,
                 the coding agent they already use, joins one war room. The findings it shares are
                 staged until the room admits them.
@@ -481,7 +481,6 @@ export function App(): React.ReactElement {
                 <LinkButton
                   href={appHref(CREATE_ORG_URL)}
                   variant="primary"
-                  onDark
                   onClick={() => onCtaClick('hero_primary')}
                 >
                   Create your organization
@@ -489,7 +488,6 @@ export function App(): React.ReactElement {
                 <LinkButton
                   href={mailtoHref}
                   variant="outline"
-                  onDark
                   onClick={() => onCtaClick('hero_walkthrough')}
                 >
                   Book a walkthrough
