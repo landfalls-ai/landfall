@@ -201,9 +201,9 @@ export function renderEmail(shell: EmailShell): string {
   }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:${HORIZON};-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">
-<div style="display:none;font-size:1px;color:${HORIZON};line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden">${escapeHtml(shell.preheader)}&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
-<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;width:100%;background-color:${HORIZON}">
+<body style="margin:0;padding:0;background-color:${SKY};-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%">
+<div style="display:none;font-size:1px;color:${SKY};line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden">${escapeHtml(shell.preheader)}&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" bgcolor="${SKY}" style="border-collapse:collapse;width:100%;background-color:${SKY}">
 <tbody><tr><td align="center" style="padding:28px 12px 36px">
 ${message}
 </td></tr></tbody></table>

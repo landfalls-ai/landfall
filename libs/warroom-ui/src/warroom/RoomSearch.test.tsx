@@ -93,6 +93,8 @@ describe('roomHasSearchableContent', () => {
     expect(roomHasSearchableContent([declared, { seq: 1, type: 'chat.message', payload: { text: 'seeing 5xx on /pay' } }])).toBe(true);
     expect(roomHasSearchableContent([declared, { seq: 1, type: 'edge.finding', payload: { statement: 'the pool is exhausted' } }])).toBe(true);
     expect(roomHasSearchableContent([declared, { seq: 1, type: 'agent.widget.created', payload: { description: 'p99 by route' } }])).toBe(true);
+    // `label` is one of the server's prose fields too (room-state.port.ts SEARCH_TEXT_FIELDS).
+    expect(roomHasSearchableContent([declared, { seq: 1, type: 'edge.note', payload: { label: 'checkout pool' } }])).toBe(true);
   });
 
   it('is true for a shared file, which the server finds by its name', () => {

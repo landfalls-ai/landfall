@@ -3,7 +3,16 @@
 // text, reflecting the STORED value, while every other field stays an input.
 // Rendered with react-dom/server (no jsdom here).
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ProviderDetail, SAVE_TIP, SECRET_FIELD_HINT, TEST_TIP, savedValuesOf } from './ProviderDetail';
+import {
+  ProviderDetail,
+  SAVE_TIP,
+  SECRET_FIELD_HINT,
+  STORED_SECRET_HINT,
+  TEST_TIP,
+  savedValuesOf,
+  storedSecretKeysOf,
+  testConfigOf,
+} from './ProviderDetail';
 import { URL_FORMAT_HINT } from './fieldHelp';
 import type { Provider } from '../../api';
 
@@ -182,9 +191,15 @@ describe('ProviderDetail: a configured provider shows its saved non-secret value
     expect(html).toMatch(/<option value="eu" selected="">eu<\/option>/);
   });
 
-  it('leaves a secret blank, with the vault line, even when the listing names it', () => {
+  it('leaves a stored secret blank and says Save drops it unless it is typed again', () => {
     expect(html).toMatch(/<input[^>]*type="password"[^>]*value=""/);
-    expect(html).toContain(SECRET_FIELD_HINT);
+    expect(html).toContain(STORED_SECRET_HINT);
+    expect(html).not.toContain(SECRET_FIELD_HINT);
+  });
+
+  it('keeps the plain vault line on a secret the connection does not store', () => {
+    expect(render({ ...grafana, configured: true, secretKeys: [], nonSecrets: saved })).toContain(SECRET_FIELD_HINT);
+    expect(render(grafana)).toContain(SECRET_FIELD_HINT);
   });
 
   it('never reads a secret field from the stored values, even one stored under its key', () => {
@@ -247,5 +262,50 @@ describe('savedValuesOf', () => {
     const b = savedValuesOf({ ...prometheus, nonSecrets: { baseUrl: 'https://b.test' } });
     expect(a).toEqual({ baseUrl: 'https://a.test' });
     expect(b).toEqual({ baseUrl: 'https://b.test' });
+  });
+});
+
+// Fable pre-merge review, finding 1: the prefilled form must not make Test probe without the stored
+// secret. An untouched configured form sends `{}`, which the server reads as "check what is stored"
+// (feature 081); sending the saved non-secrets alone would fail, record a failed check on a working
+// connection, and could email the admins.
+describe('testConfigOf', () => {
+  const configured: Provider = { ...grafana, configured: true, secretKeys: ['apiToken'], nonSecrets: saved };
+
+  it('asks the server to check what is stored when nothing was changed', () => {
+    expect(testConfigOf(configured, savedValuesOf(configured))).toEqual({});
+    expect(testConfigOf(configured, { ...savedValuesOf(configured), apiToken: '' })).toEqual({});
+  });
+
+  it('tests what was typed once a secret is typed or a value changes', () => {
+    const typed = { ...savedValuesOf(configured), apiToken: 'glsa_new' };
+    expect(testConfigOf(configured, typed)).toEqual(typed);
+    const moved = { ...savedValuesOf(configured), baseUrl: 'https://grafana2.acme.test' };
+    expect(testConfigOf(configured, moved)).toEqual(moved);
+    const cleared = { ...savedValuesOf(configured), orgId: '' };
+    expect(testConfigOf(configured, cleared)).toEqual(cleared);
+  });
+
+  it('always tests what was typed before the provider is connected', () => {
+    expect(testConfigOf(grafana, {})).toEqual({});
+    expect(testConfigOf(grafana, { baseUrl: 'https://g.test' })).toEqual({ baseUrl: 'https://g.test' });
+  });
+});
+
+describe('storedSecretKeysOf', () => {
+  it('names the secrets of the connection the form saves to, and none before it is connected', () => {
+    expect(storedSecretKeysOf({ ...grafana, configured: true, secretKeys: ['apiToken'] })).toEqual(['apiToken']);
+    expect(storedSecretKeysOf({ ...grafana, secretKeys: ['apiToken'] })).toEqual([]);
+    const conn = (connectionId: string, secretKeys: string[]) => ({
+      integrationId: 'grafana',
+      connectionId,
+      nonSecrets: {},
+      secretKeys,
+      configuredAt: '2026-10-18T00:00:00Z',
+    });
+    expect(
+      storedSecretKeysOf({ ...grafana, configured: true, connections: [conn('eu-west', ['x']), conn('default', ['apiToken'])] }),
+    ).toEqual(['apiToken']);
+    expect(storedSecretKeysOf({ ...grafana, configured: true, connections: [conn('eu-west', ['apiToken'])] })).toEqual([]);
   });
 });

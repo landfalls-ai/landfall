@@ -21,7 +21,14 @@ import { projectThreads } from '../lib/projections/threads';
 import { lastSeenKey, writeLastSeen } from '../lib/projections/unread';
 import type { IncidentEvent } from '../api/incidents';
 
-const at = (offsetMin: number, base = Date.now()): string => new Date(base + offsetMin * 60_000).toISOString();
+// Local noon today, not "now": a fixture a few minutes long that started at 23:55 crossed midnight and
+// drew a day separator in the middle of a thread, which changed how many replies folded (seen 2026-10-18).
+const NOON_TODAY = ((): number => {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  return d.getTime();
+})();
+const at = (offsetMin: number, base = NOON_TODAY): string => new Date(base + offsetMin * 60_000).toISOString();
 
 const chat = (seq: number, text: string, extra: Partial<IncidentEvent> & { payload?: Record<string, unknown> } = {}): IncidentEvent => ({
   seq,

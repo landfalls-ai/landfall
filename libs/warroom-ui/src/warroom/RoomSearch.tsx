@@ -19,21 +19,24 @@ export const SEARCH_DEBOUNCE_MS = 300;
 export const MAX_HITS = 10;
 
 /** The payload fields the server's search reads as prose (`SEARCH_TEXT_FIELDS` in core-api's room-state.port.ts). */
-const SEARCH_PROSE_FIELDS = ['text', 'statement', 'description'] as const;
+const SEARCH_PROSE_FIELDS = ['text', 'statement', 'description', 'label'] as const;
 
 /**
  * Whether the room has anything for the search to find beyond its declaration line, which is when
  * the room bar draws the search button. The server's search is wider than the chat stream: it
- * matches any event's prose (`text`, `statement`, `description`), a shared file's name and
+ * matches any event's prose (`text`, `statement`, `description`, `label`), a shared file's name and
  * excerpt, and every event's type and author, so a room can have something to find before it has
  * one chat row. A pinned attachment is the common case (`context.attached` is a ledger item, not a
  * stream row), a finding or a note an agent shared before anyone spoke is another. The room's own
  * declaration is not counted, so a room that has only just been declared still draws no search.
+ * Attachments count while they are pinned (`projectAttachments`): one that was removed stops drawing
+ * the button even though its event, and the label on it, are still in the timeline.
  */
 export function roomHasSearchableContent(events: readonly IncidentEvent[]): boolean {
   if (projectAttachments(events).length > 0) return true;
   return events.some((e) => {
     if (isDeclarationRow(e)) return false;
+    if (e.type === 'context.attached') return false;
     if (e.type === 'artifact.shared') return true;
     const payload = e.payload ?? {};
     return SEARCH_PROSE_FIELDS.some((field) => {

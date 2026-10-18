@@ -156,6 +156,9 @@ describe.each(ALL)('$name', ({ email, url }) => {
     expect(email.html).not.toMatch(/\b[2-9]px solid/);
     expect(email.html).toContain('border:1px solid #ebebeb');
     expect(email.html).toContain('border-radius:12px');
+    // The white message sits on the site's light page colour, so it still reads
+    // as a card where a client drops the hairline or the corners (Outlook).
+    expect(email.html).toMatch(/<body style="[^"]*background-color:#fafafa/);
     // Outlook drops rgba() on a border and paints nothing, so every border
     // colour is a six-digit hex.
     for (const [, colour] of email.html.matchAll(/border(?:-top|-bottom)?:\s*\d+px solid ([^;"]+)/g)) {

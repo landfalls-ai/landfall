@@ -13,7 +13,11 @@
 // Reopening a configured provider shows its saved NON-secret values (base URL,
 // region, workspace) instead of an empty box (live Edge run, 2026-10-18). Secrets
 // stay blank: the listing never carries one, and saving replaces the whole
-// connection, so every required secret is typed again exactly as before.
+// connection, so every required secret is typed again exactly as before. A
+// stored secret's field says so, since a blank one is dropped on Save. Test on a
+// form nobody has changed asks the server to check what is stored (`{}`, feature
+// 081); sending the prefilled values without their secret would probe with no
+// credential and record a failed check on a working connection.
 import { warRoomHost } from '@landfall/warroom-ui';
 import React, { useState } from 'react';
 import { Button, Field, InfoTip, LinkButton, SectionLabel, StatusDot, Tooltip } from '@landfall/warroom-ui';
@@ -38,23 +42,50 @@ export function capabilityLabel(c: string): string {
 
 /** The line kept visible under every secret field. */
 export const SECRET_FIELD_HINT = 'Stored in the vault. Never shown again.';
+/** Under a secret the connection already stores: Save replaces the whole connection. */
+export const STORED_SECRET_HINT = 'Saved in the vault. Type it again to keep it when you save.';
 export const TEST_TIP = 'Checks the credentials live. Saves nothing.';
 export const SAVE_TIP = 'Secrets go to the vault. Agents read through the credential wall.';
 
 /** The connection this form saves to: `configureProvider` names none, and the server reads that as `default`. */
 const FORM_CONNECTION_ID = 'default';
 
+/** The saved connection the form edits: `default`, or nothing when the provider has connections but none
+ * is `default`. A listing that predates `connections` has only the provider-level summary. */
+function formConnectionOf(provider: Provider): { nonSecrets?: Record<string, string>; secretKeys?: string[] } | undefined {
+  const connections = provider.connections ?? [];
+  if (connections.length === 0) return { nonSecrets: provider.nonSecrets, secretKeys: provider.secretKeys };
+  return connections.find((c) => c.connectionId === FORM_CONNECTION_ID);
+}
+
+/** The secret keys the form's connection already stores (names only; the values never leave the server). */
+export function storedSecretKeysOf(provider: Provider): string[] {
+  return provider.configured ? (formConnectionOf(provider)?.secretKeys ?? []) : [];
+}
+
+/**
+ * What Test sends. A configured provider whose form nobody has changed (every value as saved, no secret
+ * typed) sends `{}`, which the server reads as "check what is stored"; anything typed is tested as typed.
+ */
+export function testConfigOf(provider: Provider, values: Record<string, string>): Record<string, string> {
+  if (!provider.configured) return values;
+  const secretTyped = provider.configSchema.fields.some((f) => f.type === 'secret' && (values[f.key] ?? '') !== '');
+  if (secretTyped) return values;
+  const saved = savedValuesOf(provider);
+  const keys = new Set([...Object.keys(saved), ...Object.keys(values)]);
+  for (const k of keys) if ((values[k] ?? '') !== (saved[k] ?? '')) return values;
+  return {};
+}
+
 /**
  * What the form starts with: the saved values of every field that is not a secret. They come from the
- * listing's `nonSecrets` (the connection the form saves to, `default`; a provider whose listing predates
- * `connections` falls back to its first). A field the schema marks `secret` is never read, even if a
+ * listing's `nonSecrets` for the connection the form saves to (`default`); a provider with connections
+ * but no `default` starts empty, and a listing that predates `connections` uses its summary. A field the schema marks `secret` is never read, even if a
  * stored value sits under its key, so nothing secret can reach an input. A `select` keeps only a saved
  * option it still offers, and a `boolean` the saved on or off.
  */
 export function savedValuesOf(provider: Provider): Record<string, string> {
-  const connections = provider.connections ?? [];
-  const saved: Record<string, unknown> =
-    (connections.length > 0 ? connections.find((c) => c.connectionId === FORM_CONNECTION_ID)?.nonSecrets : provider.nonSecrets) ?? {};
+  const saved: Record<string, unknown> = formConnectionOf(provider)?.nonSecrets ?? {};
   const values: Record<string, string> = {};
   for (const f of provider.configSchema.fields) {
     if (f.type === 'secret') continue;
@@ -95,7 +126,7 @@ export function ProviderDetail({
   const test = async (): Promise<void> => {
     setHealth({ ok: false, status: 'failed', testing: true });
     try {
-      setHealth({ ...(await onTest(values)), testing: false });
+      setHealth({ ...(await onTest(testConfigOf(provider, values))), testing: false });
     } catch (e) {
       setHealth({ ok: false, status: 'failed', detail: (e as Error).message, testing: false });
     }
@@ -150,6 +181,9 @@ export function ProviderDetail({
   };
 
   const connected = provider.configured || saved;
+  const storedSecrets = new Set(storedSecretKeysOf(provider));
+  const secretHint = (f: ConfigField): string =>
+    storedSecrets.has(f.key) && (values[f.key] ?? '') === '' ? STORED_SECRET_HINT : SECRET_FIELD_HINT;
 
   return (
     <aside className="integ-detail" key={provider.id}>
@@ -208,7 +242,7 @@ export function ProviderDetail({
                 label={f.label}
                 required={f.required}
                 info={info(f)}
-                hint={f.type === 'secret' ? SECRET_FIELD_HINT : formatHintOf(f)}
+                hint={f.type === 'secret' ? secretHint(f) : formatHintOf(f)}
               >
                 {control(f)}
               </Field>
