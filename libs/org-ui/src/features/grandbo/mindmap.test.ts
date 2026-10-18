@@ -1,7 +1,7 @@
 // mindmap.test.ts: the second brain's map is drawn entirely from what these two
 // functions return, so the tree and the layout are pinned here.
 import type { GrandboEntry } from '../../api';
-import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, incidentNames, layoutMindMap, linkPath, listGroupLabel, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
+import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, incidentNames, isMachineSubjectKey, layoutMindMap, linkPath, listGroupLabel, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
 
 let n = 0;
 function entry(over: Partial<GrandboEntry>): GrandboEntry {
@@ -332,5 +332,36 @@ describe('listGroupLabel (the list names a subject the way the map does)', () =>
     expect(listGroupLabel(byHand, new Map([[INCIDENT_A.incidentId, 'Landfall 166']]))).toBe('Other: release-process');
     // The map keeps the subject's own name for it too.
     expect(subjectLabel(byHand)).toBe('release-process');
+  });
+});
+
+describe('the map and the list agree on what a subject is called', () => {
+  const UUID = '01a0fca6-72c8-73c3-99f5-f74fefc9bcf6';
+  const keys = [`incident-${UUID}`, 'hypothesis-seq-27', 'incident-review', 'release-process'];
+
+  it('only the learning pass\'s own keys count as machine-made', () => {
+    expect(keys.map(isMachineSubjectKey)).toEqual([true, true, false, false]);
+  });
+
+  it.each(keys)('%s reads the same in both, with and without a source incident', (key) => {
+    for (const sourceIncidents of [[], [INCIDENT_A]]) {
+      const e = entry({ subjectType: 'other', subjectKey: key, sourceIncidents });
+      const list = listGroupLabel(e);
+      if (sourceIncidents.length > 0) {
+        // The list heading carries the kind word for a person's name ("Other: incident-review");
+        // the map shows the bare name. Either way both name the same thing.
+        expect(list === subjectLabel(e) || list === `Other: ${subjectLabel(e)}`).toBe(true);
+      } else if (isMachineSubjectKey(key)) {
+        expect(list).toBe('From an incident');
+      } else {
+        expect(list).toBe(`Other: ${key}`);
+      }
+    }
+  });
+
+  it('a hand-typed incident-review with a source keeps its own name on both', () => {
+    const e = entry({ subjectType: 'other', subjectKey: 'incident-review', sourceIncidents: [INCIDENT_A] });
+    expect(subjectLabel(e)).toBe('incident-review');
+    expect(listGroupLabel(e)).toBe('Other: incident-review');
   });
 });

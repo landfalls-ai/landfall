@@ -131,6 +131,12 @@ export function NavRail({ destination, onNavigate, onOpenExternal, session, onOp
   useLayoutEffect(() => {
     document.documentElement.style.setProperty('--rail-width', `${contentLeft(expanded)}px`);
   }, [expanded]);
+  useLayoutEffect(
+    () => () => {
+      document.documentElement.style.removeProperty('--rail-width');
+    },
+    [],
+  );
   const toggle = (): void => {
     // The toggle flips what is showing now, whoever decided it, and from then on it is the person's.
     writeRailExpanded(!expanded);

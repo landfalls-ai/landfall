@@ -37,6 +37,8 @@ export const SHORE = '#141414';
 export const SHALLOWS = '#9a9a9a';
 export const FOAM = '#d9d9d9';
 export const STORM = '#c0271e';
+// Mirrors the marketing `--watch` token, which is white in the monochrome palette. It is not a
+// warning colour any more: a caution uses `WARN`.
 export const WATCH = '#ffffff';
 export const ALL_CLEAR = '#2e7d46';
 
@@ -70,7 +72,7 @@ export const FONT_MONO = `'IBM Plex Mono', 'Courier New', monospace`;
  * `PAPER_MUTED`, `FOOTER_MUTED` and `FOOTER_FAINT` are white at 0.85, 0.7 and
  * 0.55 opacity (landing.css `.lf-lead--onDark` and the footer) blended over
  * the dark band, written as hex because Outlook's renderer drops `rgba()` on
- * text. Against `DEEP_SEA` their contrast is 13.4, 9.8 and 6.2 to 1.
+ * text. Against `DEEP_SEA` their contrast is 13.4, 9.4 and 6.2 to 1.
  */
 export const INK_MUTED = '#5a5a5a';
 export const PAPER_MUTED = '#dcdcdc';
