@@ -228,7 +228,7 @@ export function IdentityProviderSettings({ slug, initialProvider }: Props): Reac
         className="st-form"
         onSubmit={(e) => e.preventDefault()}
         onKeyDown={enterRuns(() => {
-          if (canSubmit) void saveConfiguration();
+          if (canSubmit && !busy) void saveConfiguration();
         })}
       >
         <Field label="Provider name">

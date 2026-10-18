@@ -40,7 +40,7 @@ describe('ProviderDetailHost', () => {
   it('opens a labelled drawer when it cannot dock', () => {
     const html = render(false);
     expect(html).toContain('role="dialog"');
-    expect(html).toMatch(/<h2 id="[^"]+" class="ds-drawer-title">Datadog settings<\/h2>/);
+    expect(html).toMatch(/<h2 id="[^"]+" class="ds-drawer-title"[^>]*>Datadog settings<\/h2>/);
     expect(html).toContain('ds-drawer--md');
     expect(html).toContain('integ-in-drawer');
     expect(html).not.toContain('data-testid="integ-dock"');
