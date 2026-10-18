@@ -125,7 +125,8 @@ export function ArtifactCard({ artifact, chrome }: ArtifactCardProps): React.Rea
   return (
     <div
       className={`wg-card${chromeClass ? ` ${chromeClass}` : ''}`}
-      style={{ flex: '1.5 1 340px', ...chromeStyle }}
+      // T040: the basis is a variable, so the wall's container queries can size the card.
+      style={{ '--wg-flex': '1.5 1 340px', ...chromeStyle } as React.CSSProperties}
       data-artifact-id={artifact.artifactId}
       ref={chromeRef}
       {...chromeData}

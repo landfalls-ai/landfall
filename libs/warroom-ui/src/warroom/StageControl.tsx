@@ -8,6 +8,9 @@ import React from 'react';
 import { Button } from '../ds';
 import type { LifecycleStage } from '../api/incidents';
 
+/** The four stages in the order an incident moves through them. */
+export const STAGES: readonly LifecycleStage[] = ['triggered', 'converging', 'mitigating', 'landfall'];
+
 const NEXT_STAGE: Record<LifecycleStage, LifecycleStage | null> = {
   triggered: 'converging',
   converging: 'mitigating',
@@ -17,7 +20,7 @@ const NEXT_STAGE: Record<LifecycleStage, LifecycleStage | null> = {
 
 // Design revision 2026-09-03: the current stage reads as a state
 // ("Mitigating"), the step forward as a destination ("→ Landfall").
-const STAGE_LABEL: Record<LifecycleStage, string> = {
+export const STAGE_LABEL: Record<LifecycleStage, string> = {
   triggered: 'Triggered',
   converging: 'Converging',
   mitigating: 'Mitigating',
@@ -35,6 +38,14 @@ export interface StageControlProps {
   error?: string | null;
   onAdvance: (stage: LifecycleStage) => void;
   compact?: boolean;
+  /**
+   * `inline` (default): the current stage and one button to the next.
+   * `list` (specs/20261018-ui-overhaul, T036): the four stages as a list for the state
+   * pill's popover. Forward only, one step at a time: `WorkflowStepRunnerService`
+   * reacts to every `stage.changed`, so a list that skipped ahead or went back would
+   * run stage workflows out of order. Only the NEXT stage is enabled.
+   */
+  layout?: 'inline' | 'list';
 }
 
 export function StageControl({
@@ -45,10 +56,41 @@ export function StageControl({
   error,
   onAdvance,
   compact = false,
+  layout = 'inline',
 }: StageControlProps): React.ReactElement | null {
   if (archived || ended) return null;
   const current: LifecycleStage = stage ?? 'triggered';
   const next = NEXT_STAGE[current];
+  if (layout === 'list') {
+    const at = STAGES.indexOf(current);
+    return (
+      <div className="wr-pick-list" role="group" aria-label="Incident stage" data-testid="stage-list">
+        {STAGES.map((s, i) => {
+          const isCurrent = i === at;
+          const isNext = s === next;
+          return (
+            <button
+              key={s}
+              type="button"
+              className="wr-pick"
+              disabled={pending || !isNext}
+              aria-current={isCurrent ? 'step' : undefined}
+              title={isNext ? `Advance to ${STAGE_LABEL[s]}` : isCurrent ? undefined : 'Stages move forward one step at a time'}
+              onClick={() => onAdvance(s)}
+            >
+              {isNext && pending ? 'Advancing…' : STAGE_LABEL[s]}
+              {isCurrent ? ' · current' : ''}
+            </button>
+          );
+        })}
+        {error && (
+          <span className="wr-stage-error" role="alert">
+            {error}
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <span className="wr-stage">
       <span className="wr-stage-current">{STAGE_LABEL[current]}</span>

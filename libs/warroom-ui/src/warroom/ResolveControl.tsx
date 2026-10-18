@@ -50,7 +50,10 @@ export function ResolveControl({
     <span className="wr-resolve" data-ds-layer={open && !ended ? '' : undefined}>
       {ended ? (
         <Button variant="outline" small={compact} busy={pending} onClick={onReopen} title="Reopen this incident">
-          {pending ? 'Reopening…' : '↺ Reopen'}
+          <span className="wr-act-label">{pending ? 'Reopening…' : '↺ Reopen'}</span>
+          <span className="wr-act-icon" aria-hidden="true">
+            ↺
+          </span>
         </Button>
       ) : (
         <Button
@@ -60,7 +63,10 @@ export function ResolveControl({
           onClick={() => setOpen((v) => !v)}
           title="Mark this incident resolved"
         >
-          {pending ? 'Resolving…' : 'Resolve'}
+          <span className="wr-act-label">{pending ? 'Resolving…' : 'Resolve'}</span>
+          <span className="wr-act-icon" aria-hidden="true">
+            ✓
+          </span>
         </Button>
       )}
       {error && <span className="wr-resolve-error" role="alert">{error}</span>}

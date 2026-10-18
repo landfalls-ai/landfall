@@ -196,7 +196,8 @@ for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(ROOM);
       await expect(card(page, 'edge-widget-1')).toBeVisible();
-      await page.getByRole('button', { name: 'Share arrangement' }).click();
+      await page.getByRole('button', { name: 'Canvas options' }).click();
+      await page.getByRole('menuitem', { name: 'Share arrangement' }).click();
       await expect.poll(() => stubbed.posted.length).toBe(1);
       expect(stubbed.posted[0]).toMatchObject({ type: 'canvas.layout.saved' });
       const payload = stubbed.posted[0].payload as { scope: string; layout: { order: string[] } };
@@ -223,7 +224,8 @@ test('a real 403 surfaces its own message, not the generic fallback', async ({ p
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(ROOM);
   await expect(card(page, 'edge-widget-1')).toBeVisible();
-  await page.getByRole('button', { name: 'Share arrangement' }).click();
+  await page.getByRole('button', { name: 'Canvas options' }).click();
+  await page.getByRole('menuitem', { name: 'Share arrangement' }).click();
   const error = page.locator('.wr-layout-share-error');
   await expect(error).toBeVisible();
   await expect(error).toHaveText('human-only event type');

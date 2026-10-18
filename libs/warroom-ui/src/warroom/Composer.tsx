@@ -18,9 +18,13 @@
 //   - FR-034: `readOnly` renders nothing (RoomPanel already skips it; the
 //     component is safe on its own too).
 //
-// Guidance line (FR-021's addressing policy replaces feature 20260818-202035's
+// Guidance (FR-021's addressing policy replaces feature 20260818-202035's
 // "Beacon answers every message here"): mention @Beacon to ask; a question no
-// one answers gets a reply; past incidents live in Org Memory, not here.
+// one answers gets a reply; past incidents live in the Company second brain.
+// specs/20261018-ui-overhaul (T042): that sentence used to be a two-line footer
+// under every composer; it is an InfoTip beside the + button now, the "try"
+// suggestion shows only while the stream is empty, the second collapse chevron
+// is gone (the room bar holds the one), and the placeholder fits a phone.
 //
 // Feature 20260921-101054 (US3, T039/T049):
 //   - FR-022: a `+` control opens the attach menu — Repository, Component,
@@ -32,7 +36,7 @@
 //     check / start with) so `RoomPanel` can record `steer.recorded`
 //     alongside the message. The composer itself renders nothing extra.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Chip } from '../ds';
+import { Button, Chip, InfoTip, Tooltip } from '../ds';
 import { shareArtifact } from '../api/artifacts';
 import type { ContextAttachInput } from '../api/warroom';
 import { useWarroomStore } from './state/warroomStore';
@@ -344,7 +348,18 @@ interface ComposerProps {
   /** The send path's own error (`useComposer().error`): shown inline, and a
    * send that ends with it puts its text back. */
   sendError?: string | null;
+  /**
+   * Show the "try" suggestion. It belongs to an EMPTY stream only (T042): once the room has
+   * talked, a canned question under the box is noise. The caller knows the stream; absent
+   * means hidden.
+   */
+  showTry?: boolean;
 }
+
+/** The composer's placeholder: short enough for a 390px phone (T042). */
+export const COMPOSER_PLACEHOLDER = 'Message the room, @ to mention';
+/** What the InfoTip beside "+" says (T042); the sentence that used to sit under the box. */
+export const COMPOSER_TIP = '@Beacon answers when asked or when a question goes unanswered. Past incidents live in the Company second brain.';
 
 /** Rows for the textarea: one per line of the draft, clamped to the max (FR-013). */
 export function rowsFor(draft: string, max: number = COMPOSER_MAX_ROWS): number {
@@ -477,6 +492,7 @@ export function Composer({
   onAttach,
   error,
   sendError,
+  showTry = false,
 }: ComposerProps): React.ReactElement | null {
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
@@ -493,7 +509,6 @@ export function Composer({
   const wasSending = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachRef = useRef<HTMLDivElement>(null);
-  const toggleRoom = useWarroomStore((s) => s.toggleRoom);
   // Feature 20260921-092354 (FR-022): a widget's "Ask Beacon about this widget"
   // places a reference here without sending. Consumed on MOUNT as well as on
   // change: when the chat was collapsed this component did not exist, so the
@@ -738,20 +753,27 @@ export function Composer({
         <div className="wr-composer-row">
           {context && onAttach && (
             <div className="wr-attach" ref={attachRef}>
-              <button
-                type="button"
-                className="wr-attach-btn"
-                aria-label="Add context"
-                aria-haspopup="menu"
-                aria-expanded={attachOpen}
-                title="Add a repository, component, source, time window, artifact or past incident to the incident's context"
-                onClick={() => setAttachOpen((v) => !v)}
-              >
-                +
-              </button>
+              <Tooltip content="Add context" side="top">
+                <button
+                  type="button"
+                  className="wr-attach-btn"
+                  aria-label="Add context"
+                  aria-haspopup="menu"
+                  aria-expanded={attachOpen}
+                  onClick={() => setAttachOpen((v) => !v)}
+                >
+                  +
+                </button>
+              </Tooltip>
               {attachOpen && <AttachMenu context={context} onAttach={onAttach} onClose={() => setAttachOpen(false)} />}
             </div>
           )}
+          {/* T042: the addressing policy, one tap away instead of a footer under every message. */}
+          <span className="wr-composer-tip">
+            <InfoTip label="About messaging the room" side="top">
+              {COMPOSER_TIP}
+            </InfoTip>
+          </span>
           <textarea
             ref={textareaRef}
             className="wr-textarea"
@@ -767,21 +789,12 @@ export function Composer({
             placeholder={
               attachments.length > 0
                 ? 'Add a caption, or just send'
-                : 'Tell the room, @Beacon to ask, or reshape the canvas…'
+                : COMPOSER_PLACEHOLDER
             }
             aria-label="Message"
           />
           <button type="button" className="wr-send" onClick={submit} disabled={!canSend} title="Send (Enter)">
             ↑
-          </button>
-          <button
-            type="button"
-            className="wr-collapse-btn"
-            onClick={toggleRoom}
-            title="Collapse the chat panel"
-            aria-label="Collapse the chat panel"
-          >
-            ›
           </button>
         </div>
       </div>
@@ -790,15 +803,13 @@ export function Composer({
           {inlineError}
         </div>
       )}
-      <div className="wr-composer-guidance">
-        <Chip dashed onClick={() => setDraft(HINT)}>
-          try: "{HINT}"
-        </Chip>
-        <span>
-          Mention <b>@Beacon</b> to ask; a question no one answers gets a reply; past incidents live in the{' '}
-          <b>Company second brain</b>, not here.
-        </span>
-      </div>
+      {showTry && (
+        <div className="wr-composer-try">
+          <Chip dashed onClick={() => setDraft(HINT)}>
+            try: "{HINT}"
+          </Chip>
+        </div>
+      )}
     </div>
   );
 }

@@ -47,7 +47,8 @@ configureWarRoomUi({
       q(sub ? { warroom: '1', slug, incident, sub } : { warroom: '1', slug, incident }),
     postmortem: (slug, incident) => q({ postmortem: '1', slug, incident }),
     comms: (slug, incident) => q({ comms: '1', slug, incident }),
-    status: (slug, incident) => q({ status: '1', slug, incident }),
+    // The retired Status tab: Comms on its Sent view (specs/20261018-ui-overhaul, T044).
+    status: (slug, incident) => q({ comms: '1', slug, incident, view: 'sent' }),
     context: (slug, incident) => q({ context: '1', slug, incident }),
   },
 });
@@ -66,7 +67,8 @@ configureOrgUi({
     warroom: (slug, incident, sub) => q(sub ? { warroom: '1', slug, incident, sub } : { warroom: '1', slug, incident }),
     postmortem: (slug, incident) => q({ postmortem: '1', slug, incident }),
     comms: (slug, incident) => q({ comms: '1', slug, incident }),
-    status: (slug, incident) => q({ status: '1', slug, incident }),
+    // The retired Status tab: Comms on its Sent view (specs/20261018-ui-overhaul, T044).
+    status: (slug, incident) => q({ comms: '1', slug, incident, view: 'sent' }),
     context: (slug, incident) => q({ context: '1', slug, incident }),
     incidents: (slug) => q({ org: '1', slug, tab: 'incidents' }),
     integrations: (slug, section) => q({ org: '1', slug, tab: 'integrations', section }),

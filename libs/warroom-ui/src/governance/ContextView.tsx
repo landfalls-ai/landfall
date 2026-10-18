@@ -25,7 +25,8 @@ import { useAttention } from '../warroom/hooks/useAttention';
 import { useIncidentEvents } from '../warroom/hooks/useIncidentEvents';
 import { vettingKey } from '../warroom/hooks/useVetting';
 import { vettingRefetchInterval, VETTING_STALE_MS } from '../warroom/vettingRealtime';
-import { AutonomousModeBanner, AutonomousModeSetting, GovernanceSettings } from './AutonomousModeBanner';
+import { href } from '../navigation';
+import { AutonomousModeBanner, AutonomousModeSetting, GovernanceSettings, governanceSettingsHref } from './AutonomousModeBanner';
 import { ContextHeader } from './ContextHeader';
 import { refKey } from './format';
 import { ItemPanel } from './ItemPanel';
@@ -284,7 +285,7 @@ export function ContextView({
 
   return (
     <div data-testid="context-view" className="gov-view">
-      <ContextHeader status={view.status} roster={view.roster} now={nowIso} canPropose onStage={gov.stage} />
+      <ContextHeader roster={view.roster} now={nowIso} canPropose onStage={gov.stage} />
       {notice && (
         <p data-testid="gate-notice" className="gov-gate-notice">
           {notice}
@@ -343,7 +344,7 @@ export function ContextView({
         emptyText={filter === 'all' ? undefined : 'Nothing here with this filter.'}
       />
 
-      <GovernanceSettings viewerIsAdmin={viewerIsAdmin}>
+      <GovernanceSettings viewerIsAdmin={viewerIsAdmin} settingsHref={governanceSettingsHref(href.org(slug))}>
         <AutonomousModeSetting
           isAutonomousModeOn={admission.isAutonomousModeOn}
           viewerIsAdmin={viewerIsAdmin}

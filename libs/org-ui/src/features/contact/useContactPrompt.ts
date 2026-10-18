@@ -59,6 +59,7 @@ export function resetContactReminderDismissals(storage: DismissStorage | null = 
 }
 
 /** Route kinds that are a live room: the reminder never shows over them. */
+// `status` stays for one release: an old link or a stored route may still name the retired Status tab (T044).
 const LIVE_ROOM_ROUTE_KINDS: ReadonlySet<string> = new Set(['warroom', 'context', 'postmortem', 'comms', 'status', 'incident']);
 export function contactReminderAllowedOnRoute(kind: string): boolean {
   return !LIVE_ROOM_ROUTE_KINDS.has(kind);

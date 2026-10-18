@@ -37,21 +37,22 @@ export interface EmptyStateInput {
  * The shape of the rule: widening answers "maybe I am looking at the wrong minutes",
  * which is only a question when the window is narrowed AND the read succeeded. A source
  * that could not be read will not be reached by a wider window, so that card is offered
- * a retry instead. Asking Beacon is always sensible, because "why is this empty" is a
- * real question whatever the reason.
+ * a retry instead. On an EMPTY card, asking Beacon is always sensible, because "why is this
+ * empty" is a real question; on an unreadable one it lives in the card's menu.
  */
 export function emptyStateActions(input: EmptyStateInput): EmptyAction[] {
   const out: EmptyAction[] = [];
+  // specs/20261018-ui-overhaul (T040): a card that could not be read offers ONE button, "Try
+  // again". "Ask Beacon why" is in the card's ⋯ menu (`WidgetMenu`), which every card has, so a
+  // second button here only repeated it.
   if (input.status === 'failed') {
     // A failure is not an empty window. Widening it would change nothing about why it
     // failed, so it is never offered here.
     if (input.canRefresh) out.push('refresh');
-    if (input.canAsk) out.push('ask-beacon');
     return out;
   }
   if (input.unavailable) {
     if (input.canRefresh) out.push('refresh');
-    if (input.canAsk) out.push('ask-beacon');
     return out;
   }
   if (input.canWiden && input.wideningWidens) out.push('widen');

@@ -3,7 +3,7 @@
 // whether or not Beacon ever ran, with the one "Record as applied" control.
 // String-render (this repo installs no jsdom).
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SuggestionsCard, SuggestionRows } from './SuggestionsCard';
+import { SuggestionsCard, SuggestionRows, isPlaceholderValue, suggestionMeta } from './SuggestionsCard';
 import { SUGGESTIONS_SECTION_ID, type Suggestion } from './suggestions';
 import type { IncidentEvent } from '../api/incidents';
 
@@ -68,7 +68,7 @@ describe('SuggestionsCard', () => {
     expect(html).toContain('Blast radius: all origin traffic');
     expect(html).toContain('Undo: redeploy');
     expect(controls(html)).toBe(3);
-    expect(html).toContain('Landfall does not apply fixes. When one is applied outside Landfall, record what was done here.');
+    expect(html).toContain('Landfall never applies fixes. Apply it yourself, then record it here.');
     expect(html).not.toMatch(/Approve|Run now|Execute|dry-run|Mark applied externally/);
     expect(html).not.toContain('—');
   });
@@ -134,14 +134,66 @@ describe('SuggestionsCard', () => {
         dryRunPreview: '(no action)',
       }),
     ]);
-    expect(html).toContain('nothing evidence-backed to suggest yet');
+    // T041: the description says it; the card no longer adds a state label, a blast radius or an undo.
+    expect(html).toContain('Root cause undetermined');
+    expect(html).not.toContain('nothing evidence-backed');
+    expect(html).not.toContain('Blast radius');
+    expect(html).not.toContain('Undo');
     expect(controls(html)).toBe(0);
     expect(html).not.toContain('not applied yet');
+    // ...but the suggest-only line stays whenever the card shows (FR-011).
+    expect(html).toContain('Landfall never applies fixes.');
+  });
+
+  it('hides "n/a" blast radius and undo on a no-action suggestion and on a placeholder value (T041)', () => {
+    const noAction = ev(1, 'remediation.proposed', {
+      remediationId: 'rem-mit',
+      version: 'v1',
+      track: 'production-mitigation',
+      kind: 'none',
+      insufficientEvidence: true,
+      description: 'Root cause undetermined',
+      dryRunPreview: '(no action)',
+      blastRadius: 'n/a (no action proposed)',
+      undo: 'n/a (nothing was changed)',
+    });
+    const html = render([noAction]);
+    expect(html).not.toContain('n/a');
+    expect(html).not.toContain('wg-suggestion-meta');
+    // A real action with a placeholder blast radius shows only the part that says something.
+    const partly = ev(2, 'remediation.proposed', {
+      remediationId: 'rem-fast',
+      version: 'v1',
+      track: 'fast-stabilization',
+      kind: 'action',
+      description: 'Roll the origin back',
+      dryRunPreview: 'origin',
+      blastRadius: 'n/a',
+      undo: 'redeploy the previous version',
+    });
+    const partlyHtml = render([partly]);
+    expect(partlyHtml).not.toContain('Blast radius');
+    expect(partlyHtml).toContain('Undo: redeploy the previous version');
   });
 
   it('glows when a chat row points at it', () => {
     expect(render([agent], { flash: true })).toContain('wr-suggestions--flash');
     expect(render([agent])).not.toContain('wr-suggestions--flash');
+  });
+});
+
+describe('suggestionMeta / isPlaceholderValue', () => {
+  it('reads a placeholder as no statement', () => {
+    for (const v of ['n/a', 'N/A (no action)', 'none', '-', '', undefined, '  ']) expect(isPlaceholderValue(v)).toBe(true);
+    for (const v of ['all origin traffic', 'redeploy', 'none of the traffic, a restart is safe']) expect(isPlaceholderValue(v)).toBe(false);
+  });
+
+  it('a no-action suggestion states neither', () => {
+    expect(suggestionMeta({ state: 'no-action', blastRadius: 'all traffic', undo: 'redeploy' })).toEqual([]);
+    expect(suggestionMeta({ state: 'open', blastRadius: 'all traffic', undo: 'redeploy' })).toEqual([
+      { label: 'Blast radius', value: 'all traffic' },
+      { label: 'Undo', value: 'redeploy' },
+    ]);
   });
 });
 

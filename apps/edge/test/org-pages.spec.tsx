@@ -26,7 +26,8 @@ configureWarRoomUi({
     warroom: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'canvas' }),
     postmortem: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'postmortem' }),
     comms: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'comms' }),
-    status: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'status' }),
+    // The retired Status tab: Comms on its Sent view (specs/20261018-ui-overhaul, T044).
+    status: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'comms', query: { view: 'sent' } }),
     context: (slug, incident) => routeFor({ page: 'incident', slug, incidentId: incident, tab: 'context' }),
   },
   transport: {
@@ -156,5 +157,24 @@ describe('the organization pages inside Edge (US5)', () => {
     expect(destinationFromRoute(h.me(SLUG, 'api-keys'))).toEqual({ page: 'me', query: { tab: 'api-keys' } });
     // specs/20261017-oncall-contact-details (S2): the Contact tab.
     expect(destinationFromRoute(h.me(SLUG, 'contact'))).toEqual({ page: 'me', query: { tab: 'contact' } });
+  });
+
+  // specs/20261018-ui-overhaul (T044): the Status tab merged into Comms. The host contract keeps
+  // `href.status` for one release, and a stored or pasted `status` route still parses, both landing
+  // on Comms' Sent view.
+  it('the retired Status route lands on Comms, on its Sent view', () => {
+    const { orgHost } = jest.requireActual<typeof import('@landfall/org-ui')>('@landfall/org-ui');
+    const sent = { page: 'incident', slug: SLUG, incidentId: 'inc-1', tab: 'comms', query: { view: 'sent' } };
+    expect(destinationFromRoute(orgHost().href.status(SLUG, 'inc-1'))).toEqual(sent);
+    expect(destinationFromRoute(routeFor({ page: 'incident', slug: SLUG, incidentId: 'inc-1', tab: 'status' }))).toEqual(sent);
+    // Comms itself opens on the Draft view, and an explicit view is kept.
+    expect(destinationFromRoute(orgHost().href.comms(SLUG, 'inc-1'))).toEqual({ page: 'incident', slug: SLUG, incidentId: 'inc-1', tab: 'comms' });
+    expect(destinationFromRoute(routeFor({ page: 'incident', slug: SLUG, incidentId: 'inc-1', tab: 'status', query: { view: 'draft' } }))).toEqual({
+      page: 'incident',
+      slug: SLUG,
+      incidentId: 'inc-1',
+      tab: 'comms',
+      query: { view: 'draft' },
+    });
   });
 });

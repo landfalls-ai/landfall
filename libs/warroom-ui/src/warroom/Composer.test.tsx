@@ -8,6 +8,8 @@ import {
   ATTACH_MENU_MAX,
   AttachMenu,
   COMPOSER_MAX_ROWS,
+  COMPOSER_PLACEHOLDER,
+  COMPOSER_TIP,
   Composer,
   HINT,
   PASTE_MAX_BYTES,
@@ -25,6 +27,7 @@ import {
   windowPreset,
 } from './Composer';
 import { buildContextEntities, type ContextEntities } from './hooks/useContextEntities';
+import { INFOTIP_MAX_WORDS, infoTipWordCount } from '../ds';
 
 const noop = (): void => undefined;
 
@@ -51,22 +54,39 @@ const context: ContextEntities = buildContextEntities({
 });
 
 describe('<Composer>', () => {
-  it('is a textarea with the send and collapse controls', () => {
+  it('is a textarea with the send control and no second collapse chevron (T042)', () => {
     const html = renderToStaticMarkup(<Composer onSend={noop} sending={false} />);
     expect(html).toContain('<textarea');
     expect(html).not.toContain('<input');
     expect(html).toContain('rows="1"');
     expect(html).toContain('class="wr-send"');
-    expect(html).toContain('Collapse the chat panel');
+    // The room bar holds the one collapse control.
+    expect(html).not.toContain('Collapse the chat panel');
+    expect(html).not.toContain('wr-collapse-btn');
   });
 
-  it('keeps the try-chip and states the new addressing policy (FR-021 copy)', () => {
+  it('a short placeholder that fits a phone (T042)', () => {
     const html = renderToStaticMarkup(<Composer onSend={noop} sending={false} />);
-    expect(html).toContain(`try: &quot;${HINT}&quot;`);
-    expect(html).toContain('Mention <b>@Beacon</b> to ask');
-    expect(html).toContain('a question no one answers gets a reply');
-    expect(html).toContain('<b>Company second brain</b>, not here');
-    expect(html).not.toContain('answers every message');
+    expect(COMPOSER_PLACEHOLDER).toBe('Message the room, @ to mention');
+    expect(html).toContain(`placeholder="${COMPOSER_PLACEHOLDER}"`);
+    expect(html).not.toContain('reshape the canvas');
+  });
+
+  it('shows the try suggestion only while the stream is empty (T042)', () => {
+    const empty = renderToStaticMarkup(<Composer onSend={noop} sending={false} showTry />);
+    expect(empty).toContain(`try: &quot;${HINT}&quot;`);
+    const busy = renderToStaticMarkup(<Composer onSend={noop} sending={false} />);
+    expect(busy).not.toContain('try:');
+  });
+
+  it('the addressing policy is an InfoTip beside the box, not a footer (FR-021 copy, T042)', () => {
+    const html = renderToStaticMarkup(<Composer onSend={noop} sending={false} />);
+    expect(html).toContain('aria-label="About messaging the room"');
+    expect(html).not.toContain('wr-composer-guidance');
+    expect(html).not.toContain('Mention <b>@Beacon</b>');
+    expect(COMPOSER_TIP).toBe('@Beacon answers when asked or when a question goes unanswered. Past incidents live in the Company second brain.');
+    expect(infoTipWordCount(COMPOSER_TIP)).toBeLessThanOrEqual(INFOTIP_MAX_WORDS);
+    expect(COMPOSER_TIP).not.toContain('answers every message');
   });
 
   it('renders nothing for a read-only viewer (FR-034)', () => {

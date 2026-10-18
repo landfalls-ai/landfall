@@ -1,0 +1,109 @@
+/* RoomPaneSwitch (specs/20261018-ui-overhaul, T034): the segmented control that moves
+   between panes while the room is one-pane. A child of `.wr-root` (a flex column), so
+   `order` places it: under the header by default, at the bottom of the screen on a phone.
+   Tokens only; the 720px edge repeats BREAKPOINTS.phone. */
+
+.wr-paneswitch {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-1);
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: var(--sp-1) var(--page-pad-x);
+  background: var(--sf);
+  border-bottom: 1px solid var(--hair);
+}
+
+.wr-pane-seg {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 0 var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--t2);
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.wr-pane-seg:hover {
+  color: var(--t1);
+  background: var(--wl);
+}
+.wr-pane-seg:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.wr-pane-seg--active {
+  background: var(--acdim);
+  border-color: var(--acbd);
+  color: var(--ac);
+}
+
+.wr-pane-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--warn);
+  color: var(--on-ac);
+  font-size: var(--fs-11);
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* More: Postmortem and Comms. */
+.ds-popover.wr-pane-more {
+  min-width: 180px;
+  padding: var(--sp-1);
+}
+.wr-pane-more-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wr-pane-more-item {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 var(--sp-3);
+  border-radius: 8px;
+  color: var(--t1);
+  font-size: var(--fs-13);
+  text-decoration: none;
+}
+.wr-pane-more-item:hover {
+  background: var(--acdim);
+  color: var(--ac);
+}
+.wr-pane-more-item[aria-current='page'] {
+  font-weight: 700;
+}
+.wr-pane-more-item:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+
+/* On a phone the switch is the bottom bar, in the app bar's place. */
+@media (max-width: 719.98px) {
+  .wr-paneswitch {
+    order: 2;
+    padding: var(--sp-1) var(--sp-2) calc(var(--sp-1) + env(safe-area-inset-bottom, 0px));
+    border-bottom: 0;
+    border-top: 1px solid var(--hair);
+  }
+}

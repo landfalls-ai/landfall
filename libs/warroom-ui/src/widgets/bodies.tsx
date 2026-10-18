@@ -15,6 +15,7 @@ import { Sparkline } from './viz/Sparkline';
 import { TimeSeriesChart, fmtValue } from './viz/TimeSeriesChart';
 import { WorldMap } from './viz/WorldMap';
 import { useMeasure } from './viz/useMeasure';
+import { useScrollFade } from './useScrollFade';
 import { GRAPH_FALLBACK_WIDTH, layoutGraph } from './viz/graphLayout';
 import { DENSITY_CHART_HEIGHT, DENSITY_GRAPH_HEIGHT } from '../warroom/state/canvasDensity';
 import { BRUSH_MIN_MS } from './viz/brush';
@@ -226,9 +227,11 @@ export function TableBody({ data }: { data: Record<string, unknown> | null }): R
 export function LogViewBody({ data }: { data: Record<string, unknown> | null }): React.ReactElement {
   const log = data as LogViewData | null;
   const lines = Array.isArray(log?.lines) ? log.lines.slice(0, 200) : [];
+  // T040: capped at min(40vh, 320px); the bottom edge fades while there is more to scroll to.
+  const fade = useScrollFade<HTMLDivElement>();
   if (!lines.length) return <div className="wg-empty">—</div>;
   return (
-    <div className="wg-log">
+    <div className="wg-log" ref={fade.ref} onScroll={fade.onScroll} data-scrollable={fade.scrollable ? 'true' : 'false'} data-at-end={fade.atEnd ? 'true' : 'false'}>
       {lines.map((l, i) => {
         const msg = String(l.message);
         // feature 027: the dual-track remediation widget uses a `## ` prefix to mark
@@ -247,8 +250,12 @@ export function LogViewBody({ data }: { data: Record<string, unknown> | null }):
           );
         }
         const tone = l.level ? toneFromLevel(l.level) : undefined;
+        // T040: a line with neither a time nor a level is a sentence (the status and
+        // remediation cards, a finding), set in the UI font. A line that carries either is
+        // log data, which stays monospace.
+        const prose = !l.t && !l.level;
         return (
-          <div key={i} className="wg-log-line">
+          <div key={i} className={`wg-log-line${prose ? ' wg-log-line--prose' : ''}`}>
             {(l.t || l.level) && (
               <span className="wg-log-meta">
                 {tone && <span className="wg-log-level" style={{ background: toneColor(tone) }} title={String(l.level)} />}

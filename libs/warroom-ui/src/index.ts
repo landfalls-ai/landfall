@@ -54,7 +54,7 @@ export * from './widgets';
 export { overlayFindingCount } from './widgets/statusOverlay';
 
 // ---- shared incident chrome ----------------------------------------------
-export { IncidentSubTabs, type IncidentTab } from './shared/IncidentSubTabs';
+export { IncidentSubTabs, tabFor, type IncidentTab } from './shared/IncidentSubTabs';
 
 // ---- helpers -------------------------------------------------------------
 export * from './lib/attribution';
@@ -96,6 +96,25 @@ export {
 // ---- the war room itself -------------------------------------------------
 export { WarRoomHeader } from './warroom/WarRoomHeader';
 export type { StartInput } from './warroom/WarRoomHeader';
+// specs/20261018-ui-overhaul (T034, T036, T037): the room's state pill, its pane switch for
+// narrow rooms and the pure layout decisions the two hosts share.
+export { StatePill, statePillText, type StatePillProps } from './warroom/StatePill';
+export { RoomPaneSwitch, type RoomPaneSwitchProps } from './warroom/RoomPaneSwitch';
+export {
+  roomLayoutMode,
+  headerDensity,
+  paneForView,
+  switchSegment,
+  defaultRoomPane,
+  TWO_PANE_MIN_ROOM_WIDTH,
+  HEADER_ONE_ROW_MIN_WIDTH,
+  type RoomLayoutMode,
+  type RoomPane,
+  type PaneSegment,
+  type HeaderDensity,
+} from './warroom/roomLayout';
+export { useRoomPane, useInRoomClass, IN_ROOM_CLASS } from './warroom/hooks/useRoomPane';
+export { alertRecovery, alertRecoveryText, type AlertRecovery } from './lib/alertRecovery';
 export { RoomPanel } from './warroom/RoomPanel';
 export { providerLabel } from './warroom/messageRenderers';
 // The restricted Markdown renderer (no innerHTML), for a host that renders a
@@ -114,6 +133,10 @@ export {
 export { CanvasPanel } from './warroom/CanvasPanel';
 export { VettingPanel } from './warroom/VettingPanel';
 export { OnCallPanel } from './warroom/OnCallPanel';
+// specs/20261018-ui-overhaul (T043): the join-state words (moved from org-ui with the Status tab) and the
+// "alert recovered" line, for a host that draws it somewhere other than the canvas.
+export { joinDisplay, type JoinDisplay } from './warroom/onCallJoin';
+export { RecoveredAlertNotice, recoveredAlert, recoveredAlertText, type RecoveredAlert } from './warroom/RecoveredAlertNotice';
 export { BusinessImpactPanel } from './warroom/BusinessImpactPanel';
 export { PagingActionsPanel } from './warroom/PagingActionsPanel';
 export { StageControl } from './warroom/StageControl';

@@ -187,6 +187,9 @@ export interface WarRoomRoutes {
   warroom(slug: string, incident: string, sub?: string | null): string;
   postmortem(slug: string, incident: string): string;
   comms(slug: string, incident: string): string;
+  /** Kept for one release (specs/20261018-ui-overhaul, T044): the Status tab merged into
+   * Comms, so a host answers this with Comms' Sent view and the lib's own `href.status`
+   * builds the plain Comms href. Remove with the alias. */
   status(slug: string, incident: string): string;
   /** Main-Context Governance (feature 20260903-101046): the incident's Context view. */
   context(slug: string, incident: string): string;

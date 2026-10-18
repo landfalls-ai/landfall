@@ -60,6 +60,38 @@ export function sourceUnavailable(w: WidgetVM): boolean {
   return Array.isArray(calls) && calls.some((c) => c?.partial === true);
 }
 
+/**
+ * Is this the EXPECTED kind of unreadable: the source is connected but not part of this
+ * investigation (the room attached other sources, or the cluster is not involved)? That is
+ * not a failure to chase, so the card says it quietly and offers no retry.
+ *
+ * Matches the reason's words, which the platform writes itself (the refusals in
+ * `libs/mcp-gateway/src/types.ts`: `outside-room-scope`, `cluster-not-involved`), and which
+ * a person can fix by adding the source to the room. A reason that does not read this way
+ * is treated as a real failure, which is the safe direction.
+ */
+export function isOutOfScopeReason(reason: string | undefined): boolean {
+  if (!reason) return false;
+  return /not part of this investigation|outside[- ](?:the )?room[- ]scope|cluster[- ]not[- ]involved|not attached to this (?:room|investigation)/i.test(reason);
+}
+
+/**
+ * The visible tag a card wears when its data cannot be taken at face value (FR-017). `live`
+ * and `snapshot` stay dot-only; a flagged or stale card says so in words on the face, not
+ * only in the dot's tooltip. `title` carries the full sentence the dot already uses.
+ */
+export interface WidgetTag {
+  label: string;
+  tone: 'danger' | 'warning';
+  title: string;
+}
+
+export function tagFor(status: WidgetStatus): WidgetTag | null {
+  if (status.state === 'flagged') return { label: 'Flagged wrong', tone: 'danger', title: status.label };
+  if (status.state === 'stale') return { label: 'Stale', tone: 'warning', title: status.label };
+  return null;
+}
+
 export function statusOf(w: WidgetVM, quarantined: boolean, now: number = Date.now()): WidgetStatus {
   // #1033: content quoting a hypothesis/finding since flagged wrong and
   // quarantined must stop claiming "live" — checked before anything else.

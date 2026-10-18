@@ -533,6 +533,17 @@
   .ct-has-banner .shell .shell-main {
     padding-bottom: calc(var(--phone-bar-h) + 80px);
   }
+
+  /* Inside a war room the room's own pane switch (libs/warroom-ui RoomPaneSwitch) is the
+     bottom bar, so the app's bar steps aside and the page keeps no room for it
+     (specs/20261018-ui-overhaul, T034). `useInRoomClass` sets the class on <html> while a
+     room is mounted; the way out of the room is its back link. */
+  html.wr-in-room .rail--phone {
+    display: none;
+  }
+  html.wr-in-room .shell-main {
+    padding-bottom: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

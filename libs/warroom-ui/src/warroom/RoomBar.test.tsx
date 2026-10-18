@@ -25,6 +25,9 @@ import {
   clusterAvatars,
   foldAgents,
   foldPeople,
+  inviteItems,
+  joinStatesPolling,
+  roomBarMenuItems,
   scopeChipText,
   scopeSources,
 } from './RoomBar';
@@ -135,15 +138,27 @@ describe('scopeSources / scopeChipText', () => {
 });
 
 describe('<RoomBar> — one row, chips only', () => {
-  it('renders exactly one bar with the avatar cluster, Beacon, scope, search, filter and collapse', () => {
+  it('renders exactly one bar with the avatar cluster, Beacon, scope, search, one more menu and collapse', () => {
     const html = render({ attachments });
     expect((html.match(/data-testid="room-bar"/g) ?? []).length).toBe(1);
     expect(html).toContain('data-testid="room-bar-people"');
     expect(html).toContain('data-testid="room-bar-beacon"');
     expect(html).toContain('data-testid="room-bar-scope"');
     expect(html).toContain('data-testid="room-bar-search-open"');
-    expect(html).toContain('investigator filter'); // the compact CrewFilter
+    // T042: the filter and the voice control are in the ⋯ menu, not two more buttons on the bar.
+    expect(html).toContain('data-testid="room-bar-more"');
+    expect(html).toContain('aria-label="More room options"');
+    expect(html).not.toContain('investigator filter');
+    expect(html).not.toContain('Join the voice conversation');
     expect(html).toContain('Collapse the war-room panel');
+  });
+
+  it('shows the microphone on the bar only while a voice session exists (T042)', () => {
+    const idle = render({ onVoice: () => undefined });
+    expect(idle).not.toContain('wr-crew-voice-btn');
+    const joined = render({ onVoice: () => undefined, voiceJoined: true, voiceMicMuted: true });
+    expect(joined).toContain('wr-crew-voice-btn');
+    expect(joined).toContain('Muted · click to unmute');
   });
 
   it('is no longer four stacked strips: no roster row, no top context strip, no search row', () => {
@@ -212,7 +227,8 @@ describe('<RoomBar> — the popovers', () => {
     expect(html).not.toContain('crew-filter-pop');
     // ...and every trigger says so, for a keyboard/screen-reader user.
     expect((html.match(/aria-expanded="false"/g) ?? []).length).toBeGreaterThanOrEqual(4);
-    expect((html.match(/aria-haspopup="dialog"/g) ?? []).length).toBeGreaterThanOrEqual(4);
+    expect((html.match(/aria-haspopup="dialog"/g) ?? []).length).toBeGreaterThanOrEqual(3);
+    expect(html).toContain('aria-haspopup="menu"');
   });
 
   it('puts the listening toggle in the Beacon popover, not on the bar itself', () => {
@@ -231,6 +247,41 @@ describe('<RoomBar> — the popovers', () => {
     expect(html).toContain('wr-rb-dot--away');
     expect(html).toContain('Maya K&#x27;s Claude Code');
     expect(html).toContain('title="Maya K&#x27;s Claude Code · via Claude Code"');
+  });
+
+  it('the people popover carries the on-call roster with each responder\'s joined state (T043)', () => {
+    const html = renderToStaticMarkup(
+      <PeoplePopover
+        people={foldPeople(presence)}
+        agents={[]}
+        onCall={[
+          { responderId: 'r1', displayName: 'Dana Ops', role: 'primary', join: 'joined-present', initials: 'DO' },
+          { responderId: 'r2', displayName: 'Omer L', role: 'secondary', join: 'acknowledged', initials: 'OL' },
+          { responderId: 'r3', displayName: 'Ravi', role: 'other', join: 'not-joined', initials: 'RA' },
+        ]}
+      />,
+    );
+    expect(html).toContain('On call');
+    expect(html).toContain('Dana Ops');
+    expect(html).toContain('primary · joined');
+    expect(html).toContain('secondary · acknowledged'); // never read as "not joined" (#453)
+    expect(html).toContain('other · not joined');
+    expect(renderToStaticMarkup(<PeoplePopover people={[]} agents={[]} />)).not.toContain('On call');
+  });
+
+  it('the people popover offers the header\'s share actions as Invite, only the wired ones (T042)', () => {
+    const none = renderToStaticMarkup(<PeoplePopover people={[]} agents={[]} />);
+    expect(none).not.toContain('Invite');
+    const html = renderToStaticMarkup(
+      <PeoplePopover people={[]} agents={[]} invite={{ onShareIncident: () => undefined, onConnectAssistant: () => undefined }} />,
+    );
+    expect(html).toContain('>Invite<');
+    expect(html).toContain('data-invite="share-incident"');
+    expect(html).toContain('Share this incident');
+    expect(html).toContain('Connect an assistant');
+    expect(html).not.toContain('Share with agent');
+    expect(inviteItems(undefined)).toEqual([]);
+    expect(inviteItems({ onShareAgent: () => undefined }).map((i) => i.id)).toEqual(['share-agent']);
   });
 
   it('the people popover says so when the room is empty', () => {
@@ -299,6 +350,43 @@ describe('<RoomBar> — the popovers', () => {
     expect(html).toMatch(/<button type="button" class="wr-rb-people"/);
     expect(html).toMatch(/<button type="button" class="wr-rb-chip wr-rb-beacon/);
     expect(html).toMatch(/<button type="button" class="wr-rb-chip wr-rb-scope/);
+  });
+});
+
+describe('roomBarMenuItems (T042)', () => {
+  const base = { canFilter: true, filterOpen: false, onFilter: () => undefined, canVoice: true, voiceJoined: false, voiceMicMuted: false, onVoice: () => undefined };
+
+  it('offers the filter and the way into the voice conversation', () => {
+    expect(roomBarMenuItems(base).map((i) => [i.id, i.label])).toEqual([
+      ['filter', 'Filter by investigator'],
+      ['voice', 'Join the voice conversation'],
+    ]);
+  });
+
+  it('names what the voice item does in each state, and the filter item when it is open', () => {
+    expect(roomBarMenuItems({ ...base, voiceJoined: true })[1].label).toBe('Mute my microphone');
+    expect(roomBarMenuItems({ ...base, voiceJoined: true, voiceMicMuted: true })[1].label).toBe('Unmute my microphone');
+    expect(roomBarMenuItems({ ...base, filterOpen: true })[0].label).toBe('Hide the investigator filter');
+  });
+
+  it('drops what does not apply: nobody to filter to, no voice', () => {
+    expect(roomBarMenuItems({ ...base, canFilter: false, canVoice: false })).toEqual([]);
+    expect(roomBarMenuItems({ ...base, canVoice: false }).map((i) => i.id)).toEqual(['filter']);
+  });
+});
+
+describe('joinStatesPolling (on-call join states are read only while the People popover is open)', () => {
+  it('asks for nothing while the popover is closed, so a room nobody inspects makes no requests', () => {
+    expect(joinStatesPolling(false, false)).toEqual({ enabled: false, refetchInterval: false });
+  });
+
+  it('fetches and polls every five seconds while it is open', () => {
+    expect(joinStatesPolling(true, false)).toEqual({ enabled: true, refetchInterval: 5000 });
+  });
+
+  it('never asks for a viewer who may not write, open or not (the endpoint refuses a guest)', () => {
+    expect(joinStatesPolling(true, true)).toEqual({ enabled: false, refetchInterval: false });
+    expect(joinStatesPolling(false, true)).toEqual({ enabled: false, refetchInterval: false });
   });
 });
 

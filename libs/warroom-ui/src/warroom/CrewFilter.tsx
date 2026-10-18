@@ -56,6 +56,14 @@ interface CrewFilterProps {
    * note — and moves all of it into a popover anchored to the toggle, closed
    * by Escape or an outside click like the bar's other popovers. */
   compact?: boolean;
+  /**
+   * specs/20261018-ui-overhaul (T042): the room bar folds the Filter toggle and the voice
+   * control into its ⋯ menu. In this mode the control draws only what must stay on the bar:
+   * who is in the voice room, the one who is speaking, the microphone WHILE joined (so a
+   * muted microphone is one click from unmuting), the selected investigator, and the chips'
+   * popover once the menu opens it. Implies `compact`.
+   */
+  viaMenu?: boolean;
 }
 
 /** A translucent tint of a participant hue, safe for a `var()` colour. */
@@ -86,8 +94,10 @@ export function CrewFilter({
   voiceMicMuted = false,
   voiceParticipants = [],
   speakingIdentities = [],
-  compact = false,
+  compact: compactProp = false,
+  viaMenu = false,
 }: CrewFilterProps): React.ReactElement | null {
+  const compact = compactProp || viaMenu;
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   const expanded = useWarroomStore((s) => s.crewExpanded);
@@ -224,23 +234,25 @@ export function CrewFilter({
       ref={compact ? dismissRef : undefined}
     >
       <div className="wr-crew-head">
-        <button
-          type="button"
-          className="wr-crew-toggle"
-          onClick={() => setExpanded(!expanded)}
-          aria-expanded={expanded}
-          aria-haspopup={compact ? 'dialog' : undefined}
-          aria-label={expanded ? 'Collapse the investigator filter' : 'Expand the investigator filter'}
-          title={expanded ? 'Collapse the investigator filter' : "Filter the feed to one investigator's trail"}
-        >
-          <span className="wr-crew-icon" aria-hidden="true">
-            👥
-          </span>
-          <span className="wr-crew-count">{countLabel}</span>
-          <span className="wr-crew-caret" aria-hidden="true">
-            {expanded ? '▾' : '▸'}
-          </span>
-        </button>
+        {!viaMenu && (
+          <button
+            type="button"
+            className="wr-crew-toggle"
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            aria-haspopup={compact ? 'dialog' : undefined}
+            aria-label={expanded ? 'Collapse the investigator filter' : 'Expand the investigator filter'}
+            title={expanded ? 'Collapse the investigator filter' : "Filter the feed to one investigator's trail"}
+          >
+            <span className="wr-crew-icon" aria-hidden="true">
+              👥
+            </span>
+            <span className="wr-crew-count">{countLabel}</span>
+            <span className="wr-crew-caret" aria-hidden="true">
+              {expanded ? '▾' : '▸'}
+            </span>
+          </button>
+        )}
         {voiceParticipants.length > 0 && (
           <span
             className="wr-crew-voice-people"
@@ -283,7 +295,7 @@ export function CrewFilter({
             <span className="wr-crew-speaking-name">{participantName(speaker)}</span>
           </span>
         )}
-        {onVoice && (
+        {onVoice && (!viaMenu || voiceJoined) && (
           <span className="wr-mic-wrap wr-crew-voice">
             <button
               type="button"

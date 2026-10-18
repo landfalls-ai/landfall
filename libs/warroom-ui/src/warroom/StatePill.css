@@ -1,0 +1,179 @@
+/* StatePill (specs/20261018-ui-overhaul, T036): the one pill that says how bad the
+   incident is and where it stands, and the popover behind it. Tokens only. */
+
+.wr-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--sf);
+  color: var(--t1);
+  font-family: var(--font-display);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wr-state-pill:hover,
+.wr-state-pill[data-state='open'] {
+  border-color: var(--acbd);
+}
+.wr-state-pill:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.wr-state-pill[data-ended='true'] {
+  color: var(--t2);
+}
+/* A phone's pill: a dot and the short severity, so the title keeps the row. */
+.wr-state-pill--compact {
+  gap: 5px;
+  padding: 3px 8px;
+}
+/* A pill with no popover behind it (an archived room): a label, not a control. */
+.wr-state-pill--static,
+.wr-state-pill--static:hover {
+  border-color: var(--hair);
+  cursor: default;
+}
+
+/* The live dot: the old LIVE marker, inside the pill. */
+.wr-state-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--rd);
+  animation: wrPulse 1.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-state-dot {
+    animation: none;
+  }
+}
+
+.wr-state-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.wr-state-sev--danger {
+  color: var(--rd);
+}
+.wr-state-sev--warning {
+  color: var(--warn);
+}
+.wr-state-sev--muted,
+.wr-state-sev--unset {
+  color: var(--t3);
+}
+.wr-state-sev--proposed {
+  color: var(--t2);
+  font-style: italic;
+}
+.wr-state-sep {
+  color: var(--t3);
+  font-weight: 400;
+}
+.wr-state-word {
+  color: var(--t2);
+}
+.wr-state-caret {
+  width: 0;
+  height: 0;
+  margin-left: 2px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--t3);
+}
+
+/* ---- the popover ---- */
+.ds-popover.wr-state-pop {
+  width: 280px;
+  padding: 12px;
+}
+.wr-state-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wr-state-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wr-state-h {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-state-note {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--t2);
+}
+.wr-state-recovered .ds-dot {
+  transform: translateY(-1px);
+}
+
+/* The choices the controls render in their list layout (severity, stage, classification). */
+.wr-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wr-pick {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-13);
+  color: var(--t1);
+  text-align: left;
+  cursor: pointer;
+}
+.wr-pick:hover:not(:disabled) {
+  background: var(--wl);
+}
+.wr-pick:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+}
+.wr-pick:disabled {
+  cursor: default;
+  color: var(--t3);
+}
+.wr-pick[aria-current] {
+  background: var(--acdim);
+  color: var(--t1);
+}
+.wr-pick-note {
+  padding: 2px 10px;
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+
+@media (pointer: coarse) {
+  .wr-pick {
+    min-height: 44px;
+  }
+}

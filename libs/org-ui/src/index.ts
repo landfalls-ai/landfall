@@ -24,7 +24,7 @@ export { contactReminderAllowedOnRoute } from './features/contact/useContactProm
 export { ContactStep } from './features/contact/ContactStep';
 export { SecuritySettingsPage } from './pages/SecuritySettingsPage';
 export { PostmortemPage } from './pages/PostmortemPage';
-export { CommsPage } from './pages/CommsPage';
+export { CommsPage, commsViewPatch } from './pages/CommsPage';
 export { StatusPage } from './pages/StatusPage';
 export * from './pages/onCallJoinDisplay';
 export * from './features/org/apiErrors';

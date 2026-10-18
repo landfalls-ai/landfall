@@ -49,7 +49,9 @@ describe('widget renderer registry (pluggable-core US5)', () => {
     expect(direct.length).toBeGreaterThan(0);
     const card = renderToStaticMarkup(<WidgetCard widget={vm(t, WIDGET_CATALOG[t].example)} />);
     expect(card).toContain(`data-widget-type="${t}"`);
-    expect(card).toContain(`flex:${flexFor(t)}`);
+    // T040: the basis rides a CSS variable (an inline `flex` could not be sized by the wall's container queries).
+    expect(card).toContain(`--wg-flex:${flexFor(t)}`);
+    expect(card).not.toMatch(/style="[^"]*[^-]flex:/);
     expect(stripIds(card)).toContain(stripIds(direct));
     expect(card).not.toContain('Unknown widget type');
   });

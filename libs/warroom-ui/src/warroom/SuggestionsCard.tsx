@@ -13,6 +13,11 @@
 //
 // Landfall never approves or runs a remediation (constitution v2.0.0,
 // Principle V): a person applies it somewhere else and records that here.
+//
+// specs/20261018-ui-overhaul (T041, FR-011): a no-action suggestion ("Root cause
+// undetermined") no longer prints "Blast radius: n/a ... Undo: n/a" or "nothing
+// evidence-backed to suggest yet" (the Remediation widget says the same words), but
+// the suggest-only line stays whenever the card shows, shortened.
 import React, { useMemo } from 'react';
 import { Card, SectionLabel } from '../ds';
 import type { IncidentEvent } from '../api/incidents';
@@ -52,12 +57,36 @@ export function AppliedLine({ applied }: { applied: AppliedExternally }): React.
   );
 }
 
+/**
+ * "n/a", "N/A (no action)", a bare "none": the engine's way of saying a field does not
+ * apply. A person reads the words, not the placeholder, so a value that is only that is not
+ * shown. A sentence that merely starts with "none" is a statement and stays.
+ */
+export function isPlaceholderValue(value: string | undefined): boolean {
+  const t = (value ?? '').trim();
+  return t === '' || /^(?:n\/a|not applicable)\b/i.test(t) || /^(?:none|nil|-+)\.?$/i.test(t);
+}
+
+/**
+ * The "Blast radius" and "Undo" lines a suggestion carries, or none. A suggestion with no
+ * action to apply has neither to state, and a placeholder value is not a statement.
+ */
+export function suggestionMeta(s: Pick<Suggestion, 'state' | 'blastRadius' | 'undo'>): Array<{ label: string; value: string }> {
+  if (s.state === 'no-action') return [];
+  const out: Array<{ label: string; value: string }> = [];
+  if (!isPlaceholderValue(s.blastRadius)) out.push({ label: 'Blast radius', value: s.blastRadius as string });
+  if (!isPlaceholderValue(s.undo)) out.push({ label: 'Undo', value: s.undo as string });
+  return out;
+}
+
 function stateLabel(s: Suggestion): React.ReactNode {
   switch (s.state) {
     case 'applied-externally':
       return s.applied ? <AppliedLine applied={s.applied} /> : <span className="wr-suggestion-applied">✓ Applied outside Landfall</span>;
     case 'no-action':
-      return <span className="ds-muted">nothing evidence-backed to suggest yet</span>;
+      // The description already says there is nothing to apply, and the Remediation widget
+      // says it again; a state label here was the third copy.
+      return null;
     case 'executed':
       return <span className="ds-muted">executed (older record)</span>;
     case 'failed':
@@ -78,6 +107,7 @@ function SuggestionRow({
   onMarkApplied?: MarkAppliedHandler;
 }): React.ReactElement {
   const form = useApplyForm();
+  const meta = suggestionMeta(s);
   const submit = (record: AppliedRecord): Promise<boolean> | boolean | void =>
     onMarkApplied?.({ sourceSeq: s.seq, ...(s.remediationId ? { remediationId: s.remediationId } : {}), ...record });
   return (
@@ -91,11 +121,14 @@ function SuggestionRow({
           {s.at && fmtTime(s.at) ? ` · ${fmtTime(s.at)}` : ''}
         </span>
       </div>
-      {(s.blastRadius || s.undo) && (
+      {meta.length > 0 && (
         <div className="wg-suggestion-meta ds-muted">
-          {s.blastRadius ? <>Blast radius: {s.blastRadius}</> : null}
-          {s.blastRadius && s.undo ? ' · ' : ''}
-          {s.undo ? <>Undo: {s.undo}</> : null}
+          {meta.map((m, i) => (
+            <React.Fragment key={m.label}>
+              {i > 0 ? ' · ' : ''}
+              {m.label}: {m.value}
+            </React.Fragment>
+          ))}
         </div>
       )}
       <div className="wg-suggestion-state">
@@ -138,6 +171,9 @@ export function SuggestionRows({ suggestions, incidentOpen = true, onMarkApplied
   );
 }
 
+/** The suggest-only line (constitution v2.0.0): Landfall never applies a fix; a person does and records it. */
+export const SUGGEST_ONLY_LINE = 'Landfall never applies fixes. Apply it yourself, then record it here.';
+
 export interface SuggestionsCardProps {
   events: IncidentEvent[];
   incidentOpen?: boolean;
@@ -164,9 +200,8 @@ export function SuggestionsCard({ events, incidentOpen = true, onMarkApplied, fl
         <SectionLabel>
           Suggestions{open > 0 ? ` · ${open} not applied yet` : ''}
         </SectionLabel>
-        <div className="wr-suggestions-hint ds-muted">
-          Landfall does not apply fixes. When one is applied outside Landfall, record what was done here.
-        </div>
+        {/* FR-011 / FR-032: the suggest-only label stays visible whenever a suggestion exists. */}
+        <div className="wr-suggestions-hint ds-muted">{SUGGEST_ONLY_LINE}</div>
         <SuggestionRows suggestions={suggestions} incidentOpen={incidentOpen} onMarkApplied={onMarkApplied} />
       </Card>
     </div>

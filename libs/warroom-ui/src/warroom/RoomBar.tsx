@@ -10,7 +10,14 @@
 // conversation is the hero and everything else is its output, so the reference
 // becomes glanceable and on demand:
 //
-//   [stacked avatars +N] [✦ Beacon · idle] [◈ scope · 3] ⋯ [⌕] [filter ▾] [›]
+//   [stacked avatars +N] [✦ Beacon · idle] [◈ scope · 3] ⋯ [⌕] [⋯] [›]
+//
+// specs/20261018-ui-overhaul (T042): the bar keeps people, Beacon, scope and
+// search. The investigator FILTER and the VOICE control fold into one ⋯ menu
+// (voice stays on the bar only while a session exists, because a muted red
+// microphone was the loudest item in the row); the people popover gains an
+// "Invite" section (the header's share actions, passed by RoomPanel) and the
+// on-call join state that lived on the retired Status tab.
 //
 //   avatars  people and external agents folded by `foldPeople`/`foldAgents`,
 //            overlapped, four at most, then "+N"; the popover lists everyone.
@@ -42,9 +49,10 @@
 // themes. (The strip this replaces reached for `var(--font-mono)`, which does
 // not exist; `--mono` is the real token.)
 import React from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { IconButton } from '../ds';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { IconButton, Menu, type MenuItemSpec } from '../ds';
 import { appendIncidentEvent, type IncidentEvent } from '../api/incidents';
+import { getOnCallJoinStates, type OnCallJoinState } from '../api/oncall';
 import type { Activity, Presence } from '../api/warroom';
 import { warRoomHost } from '../host';
 import { AGENT_NAME, initials, participantName } from '../lib/format';
@@ -54,6 +62,9 @@ import { BEACON_LISTENING_CHANGED, projectListening } from '../lib/projections/l
 import { agentColor } from './agentColor';
 import { ContextStrip, attachmentLabel } from './ContextStrip';
 import { CrewFilter } from './CrewFilter';
+import { joinDisplay } from './onCallJoin';
+import { projectInvestigators } from './investigators';
+import { roomLayoutMode } from './roomLayout';
 import { RoomSearch } from './RoomSearch';
 import { useDismiss } from './hooks/useDismiss';
 import { eventsKey } from './hooks/useIncidentEvents';
@@ -232,6 +243,47 @@ export function scopeChipText(
   return { text: label, pinned: label !== '', count };
 }
 
+/**
+ * The ⋯ menu's items (T042). Pure so they can be asserted without opening a menu.
+ *
+ *  - Filter: narrows the feed to one investigator's trail; its chips open in a popover. Only
+ *    when there is someone to filter to.
+ *  - Voice: joins the voice conversation, or toggles this viewer's own microphone once
+ *    joined. Always reachable here, so folding the microphone off the bar loses nothing.
+ */
+export interface RoomBarMenuInput {
+  canFilter: boolean;
+  filterOpen: boolean;
+  onFilter: () => void;
+  canVoice: boolean;
+  voiceJoined: boolean;
+  voiceMicMuted: boolean;
+  onVoice: () => void;
+}
+
+export function roomBarMenuItems(i: RoomBarMenuInput): MenuItemSpec[] {
+  const items: MenuItemSpec[] = [];
+  if (i.canFilter) items.push({ id: 'filter', label: i.filterOpen ? 'Hide the investigator filter' : 'Filter by investigator', onSelect: i.onFilter });
+  if (i.canVoice) {
+    items.push({
+      id: 'voice',
+      label: !i.voiceJoined ? 'Join the voice conversation' : i.voiceMicMuted ? 'Unmute my microphone' : 'Mute my microphone',
+      onSelect: i.onVoice,
+    });
+  }
+  return items;
+}
+
+/**
+ * When the on-call roster's join states are read: only while the People popover (the one place they
+ * show) is open, polling then, and never for a viewer who may not write (a guest's share link is
+ * refused by the endpoint's member permission). Closed, nothing is requested.
+ */
+export function joinStatesPolling(open: boolean, readOnly: boolean): { enabled: boolean; refetchInterval: number | false } {
+  const enabled = open && !readOnly;
+  return { enabled, refetchInterval: enabled ? 5000 : false };
+}
+
 function nextSeq(events: readonly IncidentEvent[]): number {
   let max = -1;
   for (const e of events) if (typeof e.seq === 'number' && e.seq > max) max = e.seq;
@@ -276,15 +328,39 @@ function useListeningToggle(
 // the state and the hooks; these keep the markup.
 // ---------------------------------------------------------------------------
 
+/** The share actions the people popover offers as its "Invite" section. */
+export interface InviteActions {
+  onShareIncident?: () => void;
+  onShareAgent?: () => void;
+  onConnectAssistant?: () => void;
+}
+
+/** The invite items, in the order the header's old Share menu listed them; only the wired ones. */
+export function inviteItems(invite: InviteActions | undefined): Array<{ id: string; label: string; run: () => void }> {
+  if (!invite) return [];
+  const out: Array<{ id: string; label: string; run: () => void }> = [];
+  if (invite.onShareIncident) out.push({ id: 'share-incident', label: 'Share this incident', run: invite.onShareIncident });
+  if (invite.onShareAgent) out.push({ id: 'share-agent', label: 'Share with agent', run: invite.onShareAgent });
+  if (invite.onConnectAssistant) out.push({ id: 'connect-assistant', label: 'Connect an assistant', run: invite.onConnectAssistant });
+  return out;
+}
+
 /** Everyone in the room: people with a presence dot, then each external agent
- * named after its owner and the host it runs in. */
+ * named after its owner and the host it runs in. Then, when there are any, the
+ * on-call roster with each responder's joined state (the one fact the retired
+ * Status tab held that nothing else did) and the invite actions (T042). */
 export function PeoplePopover({
   people,
   agents,
+  onCall = [],
+  invite,
 }: {
   people: readonly RosterPerson[];
   agents: readonly RosterAgent[];
+  onCall?: readonly OnCallJoinState[];
+  invite?: InviteActions;
 }): React.ReactElement {
+  const invites = inviteItems(invite);
   return (
     <div className="wr-rb-pop" role="dialog" aria-label="Who is in the room" data-testid="room-bar-people-pop">
       <div className="wr-rb-pop-head">In the room</div>
@@ -309,6 +385,39 @@ export function PeoplePopover({
           <span className="wr-rb-row-meta">agent</span>
         </div>
       ))}
+      {onCall.length > 0 && (
+        <>
+          <div className="wr-rb-pop-head">On call</div>
+          {onCall.map((r) => {
+            // Exhaustive over JoinStatus (#453): see onCallJoin.ts.
+            const { tone, label } = joinDisplay(r.join);
+            return (
+              <div key={r.responderId} className="wr-rb-row" data-testid="room-bar-oncall-row" data-join={r.join}>
+                <span className="wr-rb-av" aria-hidden="true">
+                  {r.initials}
+                </span>
+                <span className={`wr-rb-dot wr-rb-dot--${tone}`} aria-hidden="true" />
+                <span className="wr-rb-row-name" title={`${r.displayName} · ${r.role}`}>
+                  {r.displayName}
+                </span>
+                <span className="wr-rb-row-meta">
+                  {r.role} · {label}
+                </span>
+              </div>
+            );
+          })}
+        </>
+      )}
+      {invites.length > 0 && (
+        <>
+          <div className="wr-rb-pop-head">Invite</div>
+          {invites.map((i) => (
+            <button key={i.id} type="button" className="wr-rb-invite" data-invite={i.id} onClick={i.run}>
+              {i.label}
+            </button>
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -423,6 +532,9 @@ export interface RoomBarProps {
    * not one control that changes the room. Defaults to the host's
    * `canWrite === false`. */
   readOnly?: boolean;
+  /** specs/20261018-ui-overhaul (T037): the share actions the header's ⋯ menu also holds,
+   * for the people popover's invite. Passed through by `RoomPanel`; absent offers none. */
+  shareActions?: { onShareIncident?: () => void; onShareAgent?: () => void; onConnectAssistant?: () => void };
   /** FR-023: the room's attachments, folded by the panel. */
   attachments?: readonly RoomAttachment[];
   onDetach?: (attachedSeq: number) => void;
@@ -446,6 +558,7 @@ export function RoomBar({
   slug,
   incident,
   readOnly,
+  shareActions,
   attachments = [],
   onDetach,
   pendingSeqs,
@@ -458,6 +571,9 @@ export function RoomBar({
   speakingIdentities,
 }: RoomBarProps): React.ReactElement {
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
+  // One pane at a time below 880px of room width: the chat is then the whole pane, so there is
+  // nothing to collapse it to and the collapse control is not drawn (T037, the layout's one-pane rule).
+  const onePane = roomLayoutMode(useWarroomStore((s) => s.roomWidth)) === 'one-pane';
   const isReadOnly = readOnly ?? warRoomHost().canWrite === false;
 
   const [pop, setPop] = React.useState<OpenPop>(null);
@@ -482,6 +598,36 @@ export function RoomBar({
   const scope = scopeChipText(attachments, sourceItems.length);
 
   const peopleTitle = cluster.total === 1 ? '1 in the room' : `${cluster.total} in the room`;
+
+  // The on-call roster with each responder's joined state: it lived on the Status tab, which merged
+  // into Comms (T043). Fetched when the People popover opens and polled only while it is open (the
+  // Status page polled it only while its tab was), so a room nobody inspects asks for nothing.
+  const { data: onCall } = useQuery({
+    queryKey: ['oncall-join-states', slug, incident],
+    queryFn: () => getOnCallJoinStates(slug, incident),
+    ...joinStatesPolling(pop === 'people', isReadOnly),
+  });
+  // A viewer who may not write is offered no invite (FR-034); `shareActions` is also absent in a host that has none.
+  const invite = isReadOnly ? undefined : shareActions;
+
+  // T042: Filter and voice are one ⋯ menu. The filter's chips still open in a popover (CrewFilter, `viaMenu`);
+  // voice stays on the bar only while a session exists, so an unjoined room shows no microphone at all.
+  const setCrewExpanded = useWarroomStore((s) => s.setCrewExpanded);
+  const crewExpanded = useWarroomStore((s) => s.crewExpanded);
+  const roster = React.useMemo(() => projectInvestigators(events, presence, Date.now()), [events, presence]);
+  const moreItems = React.useMemo(
+    () =>
+      roomBarMenuItems({
+        canFilter: roster.length > 0 || summary.length > 0,
+        filterOpen: crewExpanded,
+        onFilter: () => setCrewExpanded(!crewExpanded),
+        canVoice: Boolean(onVoice),
+        voiceJoined,
+        voiceMicMuted,
+        onVoice: onVoice ?? (() => undefined),
+      }),
+    [roster.length, summary.length, crewExpanded, setCrewExpanded, onVoice, voiceJoined, voiceMicMuted],
+  );
 
   return (
     <div className="wr-roombar" role="group" aria-label="Room" data-testid="room-bar" data-searching={searching ? 'true' : undefined}>
@@ -519,7 +665,23 @@ export function RoomBar({
               </span>
               <span className="wr-rb-num">{cluster.total}</span>
             </button>
-            {pop === 'people' && <PeoplePopover people={people} agents={agents} />}
+            {pop === 'people' && (
+              <PeoplePopover
+                people={people}
+                agents={agents}
+                onCall={onCall ?? []}
+                invite={
+                  invite
+                    ? {
+                        // Choosing an invite closes the popover first, so the dialog it opens is not behind it.
+                        onShareIncident: invite.onShareIncident && (() => { closePop(); invite.onShareIncident?.(); }),
+                        onShareAgent: invite.onShareAgent && (() => { closePop(); invite.onShareAgent?.(); }),
+                        onConnectAssistant: invite.onConnectAssistant && (() => { closePop(); invite.onConnectAssistant?.(); }),
+                      }
+                    : undefined
+                }
+              />
+            )}
           </BarSlot>
 
           {/* Beacon: state, the live step on one line, the listening toggle. */}
@@ -609,6 +771,7 @@ export function RoomBar({
             </button>
             <CrewFilter
               compact
+              viaMenu
               presence={presence}
               summary={summary}
               events={events}
@@ -619,11 +782,21 @@ export function RoomBar({
               voiceParticipants={voiceParticipants}
               speakingIdentities={speakingIdentities}
             />
+            {moreItems.length > 0 && (
+              <Menu
+                label="More room options"
+                items={moreItems}
+                triggerClassName="wr-rb-icon wr-rb-more"
+                triggerAttrs={{ 'data-testid': 'room-bar-more' }}
+              />
+            )}
           </>
         )}
-        <IconButton label="Collapse the war-room panel" onClick={toggleRoom}>
-          ›
-        </IconButton>
+        {!onePane && (
+          <IconButton label="Collapse the war-room panel" onClick={toggleRoom}>
+            ›
+          </IconButton>
+        )}
       </span>
     </div>
   );

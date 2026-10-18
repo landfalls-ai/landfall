@@ -347,14 +347,6 @@ export function TimelineSection({ entries }: { entries: readonly TimelineRow[] }
   );
 }
 
-/**
- * 2026-09-28 (room copy and declare): the tab strip's note. It used to credit
- * a "Scribe Agent", as if an agent wrote the postmortem on its own; it is a
- * draft built from the room's timeline that people edit and save. No agent
- * mark, as on the Comms and Status tabs: no agent writes this draft.
- */
-export const POSTMORTEM_NOTE = 'A draft built from the timeline · edit it before you share it';
-
 export function PostmortemPage({
   slug,
   incident,
@@ -399,7 +391,6 @@ export function PostmortemPage({
       slug={slug}
       incident={incident}
       tab="postmortem"
-      note={POSTMORTEM_NOTE}
       actions={
         <>
           <Button small onClick={() => exportFile.mutate()} disabled={!post} busy={exportFile.isPending}>

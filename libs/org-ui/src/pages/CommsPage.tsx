@@ -10,7 +10,17 @@
 // its display id, never the raw incident id the dry-run adapter's output
 // carries. The approval gate itself is unchanged: one click by a person
 // drafts, approves and sends, through the same three calls as before.
-import React, { useState } from 'react';
+//
+// specs/20261018-ui-overhaul (T043, FR-018): the Status tab merged into this one.
+// The tab has two views, Draft and Sent. The draft card carries a "Not sent" chip
+// that becomes "Sent" once its text was delivered or recorded, which is how the
+// approval gate stays explicit now that the helper sentence under the tab strip
+// is gone. The Sent view holds what the Status tab's "Updates" list held (the
+// updates a person approved), then anything that was not sent (failed,
+// approved but unsent). The duplicate incident-title heading and the centred
+// footer paragraph are gone; "No channel connected, so this is recorded in the
+// room and not delivered." stays visible.
+import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   approveCommsMessage,
@@ -22,21 +32,77 @@ import {
   type CommsSendResult,
   type OutboundMessage,
 } from '../api';
-import { Badge, Button, Card, SectionLabel, severityTone, type Tone } from '@landfall/warroom-ui';
+import { Badge, Button, Card, Chip, InfoTip, SectionLabel, Tabs, type Tone } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '@landfall/warroom-ui';
 import { contactChoiceNote } from '../features/contact/model';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { commsKindLabel } from '../lib/plainLabels';
+import { orgHost } from '../host';
 import { useOrgName } from '../hooks/useOrgName';
 
+/** The two views of the Comms tab. `'sent'` is where an old Status link lands. */
+export type CommsView = 'draft' | 'sent';
+
+/** "1 update approved" / "3 updates approved". */
+export function updatesApprovedLabel(n: number): string {
+  return `${n} ${n === 1 ? 'update' : 'updates'} approved`;
+}
+
 /**
- * 2026-09-28 (room copy and declare, with comms copy): the tab strip's note.
- * It used to say "Drafted by the Comms Agent · approval-gated"; the plain
- * version says where the draft comes from (the room's current state: title,
- * severity, status and admitted findings) and what the gate means to the
- * reader. No agent mark: no agent writes this draft.
+ * Whether the text on screen has gone out. The gate is explicit: a draft is "Not sent" until a
+ * message with exactly this text went through the send step, delivered or (with no channel
+ * connected) recorded in the room. The text is the key because an approval is bound to exactly
+ * the text approved (version-mismatch otherwise): an edited or regenerated draft is a new
+ * message and starts again as "Not sent".
  */
-export const COMMS_NOTE = "Drafted from the room's current state · nothing is sent until a person approves it";
+export function draftSentState(
+  text: string,
+  messages: ReadonlyArray<Pick<OutboundMessage, 'body' | 'status' | 'simulated'>> | undefined,
+): { sent: boolean; simulated: boolean } {
+  const body = text.trim();
+  if (!body) return { sent: false, simulated: false };
+  const match = (messages ?? []).find((m) => m.status === 'sent' && m.body.trim() === body);
+  return match ? { sent: true, simulated: Boolean(match.simulated) } : { sent: false, simulated: false };
+}
+
+/**
+ * The Updates list: every approved update, newest first. An update is several
+ * lines (headline, status, cause, next update), so its body keeps its line
+ * breaks, as it does in the draft's ledger; a collapsed span read every update
+ * as one run-on line. (Moved here from the retired Status page, T043.)
+ */
+export function StatusUpdates({
+  sent,
+}: {
+  sent: ReadonlyArray<Pick<OutboundMessage, 'messageId' | 'kind' | 'body' | 'approvedByName' | 'simulated'>>;
+}): React.ReactElement {
+  return (
+    <div>
+      <div className="doc-section-title">Updates</div>
+      {sent.length > 0 ? (
+        <div className="doc-rows">
+          {[...sent].reverse().map((m) => (
+            <div key={m.messageId} className="doc-row">
+              <span className="doc-row-time">{commsKindLabel(m.kind)}</span>
+              <span style={{ flex: 1, minWidth: 220 }}>
+                <span className="doc-prose" data-testid="status-update-body" style={{ display: 'block', whiteSpace: 'pre-line' }}>
+                  {m.body}
+                </span>
+                <span className="sp-update-attr" style={{ display: 'block' }}>
+                  {m.approvedByName ? `Approved by ${m.approvedByName}` : 'Approved'}
+                  {m.simulated ? ' · recorded in the room, not delivered' : ''}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="doc-prose">No updates yet. An update shows here once a person approves it in the Draft view.</p>
+      )}
+    </div>
+  );
+}
 
 /** The channel the tab drafts to when the server does not name one. */
 export const DEFAULT_COMMS_CHANNEL = '#incidents';
@@ -94,6 +160,8 @@ export interface CommsComposerProps {
   pending: boolean;
   delivery?: CommsDelivery;
   result?: { ok: boolean; text: string } | null;
+  /** Whether this exact text has gone out (see `draftSentState`). Absent: not sent. */
+  sentState?: { sent: boolean; simulated: boolean };
   onChange: (text: string) => void;
   onReset: () => void;
   onApprove: () => void;
@@ -107,18 +175,27 @@ export function CommsComposer({
   pending,
   delivery,
   result,
+  sentState,
   onChange,
   onReset,
   onApprove,
 }: CommsComposerProps): React.ReactElement {
   const note = deliveryNote(delivery);
+  const sent = sentState?.sent === true;
   return (
     <Card className="doc-exec">
-      <SectionLabel>Status update draft</SectionLabel>
-      <p className="doc-send-note" style={{ marginTop: 4 }}>
-        Built from the incident&apos;s title, severity, status and the findings the room has admitted. Edit it before you
-        approve it.
-      </p>
+      <div className="comms-draft-head">
+        <SectionLabel>Status update draft</SectionLabel>
+        <InfoTip label="About the status update draft" side="bottom">
+          Built from the room&apos;s admitted findings. Edit before approving.
+        </InfoTip>
+        {/* The approval gate as a state (FR-018): nothing is "Sent" until a person approved this text and it went through the send step. */}
+        <Chip tone={sent ? 'success' : 'neutral'} title={sent ? (sentState?.simulated ? 'Approved and recorded in the room, not delivered' : 'Approved and delivered') : 'A person has not approved this text yet'}>
+          <span data-testid="comms-sent-chip" data-sent={sent ? 'true' : 'false'}>
+            {sent ? 'Sent' : 'Not sent'}
+          </span>
+        </Chip>
+      </div>
       <textarea
         className="ds-textarea comms-draft-input"
         aria-label="Status update text"
@@ -157,10 +234,10 @@ export function CommsComposer({
 }
 
 /** The outbound ledger: every update drafted in this room and what became of it. */
-export function CommsLedger({ messages }: { messages: OutboundMessage[] | undefined }): React.ReactElement {
+export function CommsLedger({ messages, heading = 'Outbound messages' }: { messages: OutboundMessage[] | undefined; heading?: string }): React.ReactElement {
   return (
     <div>
-      <div className="doc-section-title">Outbound messages</div>
+      <div className="doc-section-title">{heading}</div>
       {messages && messages.length > 0 ? (
         <div className="doc-rows">
           {messages.map((m) => {
@@ -194,9 +271,12 @@ export function CommsLedger({ messages }: { messages: OutboundMessage[] | undefi
 export function CommsPage({
   slug,
   incident,
+  initialView,
 }: {
   slug: string;
   incident: string;
+  /** Which view opens. `'sent'` is where an old Status link lands; absent reads `?view=` and defaults to the draft. */
+  initialView?: CommsView;
 }): React.ReactElement {
   const meta = useIncidentMeta(slug, incident);
   const orgName = useOrgName(slug);
@@ -210,6 +290,20 @@ export function CommsPage({
   // The person's edit, or null while the box follows the latest draft. Kept
   // apart from the draft so the 15-second refresh never overwrites typing.
   const [edited, setEdited] = useState<string | null>(null);
+  // Draft or Sent. The address carries it (`&view=sent`) so a reload and a pasted link keep it;
+  // a route that names a view (the old Status link) wins when it changes.
+  const [view, setViewState] = useState<CommsView>(() => initialView ?? readView());
+  useEffect(() => {
+    if (initialView) setViewState(initialView);
+  }, [initialView]);
+  const setView = (next: CommsView): void => {
+    setViewState(next);
+    try {
+      orgHost().writeQuery(commsViewPatch(next, Boolean(orgHost().readQuery('status'))));
+    } catch {
+      /* a host with no address keeps the choice in state only */
+    }
+  };
 
   const { data: draft } = useQuery({
     queryKey: ['comms-draft', slug, incident],
@@ -224,6 +318,11 @@ export function CommsPage({
 
   const channel = draft?.delivery?.channel ?? DEFAULT_COMMS_CHANNEL;
   const text = edited ?? draft?.text ?? '';
+  // 2026-09-28 (comms copy): an update counts once a person approved it and it went through the
+  // send step, delivered or (with no channel connected) recorded in the room. A failed send is
+  // not an update anyone received.
+  const sentMessages = (messages ?? []).filter((m) => m.status === 'sent');
+  const unsentMessages = (messages ?? []).filter((m) => m.status !== 'sent');
 
   const sendChain = useMutation({
     // The approval is bound to exactly the text on screen: it is drafted as
@@ -245,42 +344,65 @@ export function CommsPage({
   });
 
   return (
-    <DocShell
-      slug={slug}
-      incident={incident}
-      tab="comms"
-      note={COMMS_NOTE}
-    >
-      <div className="doc-badges">
-        <Badge tone="accent">Stakeholder comms</Badge>
-        {meta.severity && <Badge tone={severityTone(meta.severity)}>{meta.severity.toUpperCase()}</Badge>}
-        <span className="doc-id">{displayId}</span>
-      </div>
-      <h1 className="doc-title">
-        {meta.title ?? displayId}
-      </h1>
-
-      <CommsComposer
-        text={text}
-        loading={!draft}
-        edited={edited !== null && edited !== draft?.text}
-        pending={sendChain.isPending}
-        delivery={draft?.delivery}
-        result={result}
-        onChange={(t) => {
-          setEdited(t);
-          setResult(null);
-        }}
-        onReset={() => setEdited(null)}
-        onApprove={() => sendChain.mutate(text)}
+    <DocShell slug={slug} incident={incident} tab="comms">
+      {/* One title: the room header holds the incident's name, so this page does not repeat it
+          (T043). The two views are a segmented switch, the Sent count a badge on it. */}
+      <Tabs
+        variant="segmented"
+        aria-label="Comms views"
+        idPrefix="comms"
+        items={[
+          { id: 'draft', label: 'Draft' },
+          { id: 'sent', label: 'Sent', badge: sentMessages.length > 0 ? sentMessages.length : undefined },
+        ]}
+        value={view}
+        onChange={(id) => setView(id === 'sent' ? 'sent' : 'draft')}
       />
 
-      <CommsLedger messages={messages} />
-
-      <div className="doc-footer-note">
-        The draft follows the room as it changes until you edit it. Nothing is posted anywhere until a person approves
-        it.
-      </div>
+      {view === 'draft' ? (
+        <div role="tabpanel" id="comms-panel-draft" aria-labelledby="comms-tab-draft" data-testid="comms-view-draft" className="comms-view">
+          <CommsComposer
+            text={text}
+            loading={!draft}
+            edited={edited !== null && edited !== draft?.text}
+            pending={sendChain.isPending}
+            delivery={draft?.delivery}
+            result={result}
+            sentState={draftSentState(text, messages)}
+            onChange={(t) => {
+              setEdited(t);
+              setResult(null);
+            }}
+            onReset={() => setEdited(null)}
+            onApprove={() => sendChain.mutate(text)}
+          />
+        </div>
+      ) : (
+        <div role="tabpanel" id="comms-panel-sent" aria-labelledby="comms-tab-sent" data-testid="comms-view-sent" className="comms-view">
+          {sentMessages.length > 0 && <p className="doc-send-note">{updatesApprovedLabel(sentMessages.length)}</p>}
+          <StatusUpdates sent={sentMessages} />
+          {unsentMessages.length > 0 && <CommsLedger messages={unsentMessages} heading="Not sent" />}
+        </div>
+      )}
     </DocShell>
   );
+}
+
+/**
+ * The address patch for choosing a view. The view is always written, Draft included: an old
+ * `?status=1` address means Sent when it names no view, so dropping the key for Draft lost the choice
+ * on reload. That retired alias is rewritten to the Comms address the first time a view is chosen
+ * (`onStatusAlias`: only the web address carries it; the panel keeps its destination as state).
+ */
+export function commsViewPatch(next: CommsView, onStatusAlias: boolean): Record<string, string | undefined> {
+  return onStatusAlias ? { view: next, status: undefined, comms: '1' } : { view: next };
+}
+
+/** The view the address names (`&view=sent`), else the draft. */
+function readView(): CommsView {
+  try {
+    return orgHost().readQuery('view') === 'sent' ? 'sent' : 'draft';
+  } catch {
+    return 'draft';
+  }
 }

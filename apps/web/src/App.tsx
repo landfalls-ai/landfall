@@ -19,7 +19,6 @@ import { ContactPrompt, contactReminderAllowedOnRoute } from '@landfall/org-ui';
 import { WarRoomPage } from './pages/WarRoomPage';
 import { PostmortemPage } from './pages/PostmortemPage';
 import { CommsPage } from './pages/CommsPage';
-import { StatusPage } from './pages/StatusPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { OrgDashboardPage } from './pages/OrgDashboardPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
@@ -157,22 +156,20 @@ function orgShellPage(route: Route): {
 } | null {
   switch (route.kind) {
     // Every tab of an incident is a view OF one war room (design revision
-    // 2026-09-03), so all five render the same `WarRoomPage`, keyed by the
+    // 2026-09-03), so all four render the same `WarRoomPage`, keyed by the
     // incident rather than the URL: a tab switch changes its `view` and
     // `docPage` and never remounts it (2026-09-27, see docTrailingSlot.ts).
     case 'warroom':
     case 'context':
     case 'postmortem':
-    case 'comms':
-    case 'status': {
+    case 'comms': {
       const { slug, incident } = route;
       const docPage =
         route.kind === 'postmortem' ? (
           <PostmortemPage slug={slug} incident={incident} />
         ) : route.kind === 'comms' ? (
-          <CommsPage slug={slug} incident={incident} />
-        ) : route.kind === 'status' ? (
-          <StatusPage slug={slug} incident={incident} />
+          // T044: an old `?status=1` link is parsed into this route on its Sent view.
+          <CommsPage slug={slug} incident={incident} initialView={route.view} />
         ) : undefined;
       return {
         page: (

@@ -29,6 +29,7 @@ import {
   OnCallPanel,
   PagingActionsPanel,
   ResolveControl,
+  RoomPaneSwitch,
   RoomPanel,
   SeverityControl,
   ShareIncidentDialog,
@@ -40,6 +41,7 @@ import {
   incidentEndedAt,
   incidentsApi,
   isEndedStatus,
+  alertRecovery,
   overlayFindingCount,
   pinnedWidgetSeqs,
   projectArtifacts,
@@ -50,6 +52,9 @@ import {
   useAdmission,
   useAdvanceStage,
   useAttention,
+  useInRoomClass,
+  useRoomPane,
+  roomLayoutMode,
   useCanvasView,
   useCategoryOverride,
   useComposer,
@@ -135,6 +140,12 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
+  // specs/20261018-ui-overhaul (T034): the same one-pane decision as the web host, from the
+  // width `RoomPanel` measures on `.wr-body` (the panel has its own rail, so never the window).
+  const roomWidth = useWarroomStore((s) => s.roomWidth);
+  const roomPane = useWarroomStore((s) => s.roomPane);
+  const layoutMode = roomLayoutMode(roomWidth);
+  useInRoomClass();
   const showWidget = React.useCallback(
     (widgetId: string) => {
       flashWidget(widgetId);
@@ -199,6 +210,8 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
   const widgets = liveWidgets.widgets
     .filter((w) => w.status === 'rendered' || w.status === 'pending' || w.status === 'no-data' || (w.status === 'failed' && Boolean(w.moduleId)))
     .map((w) => overlayFindingCount(w, findingCount));
+  // T034: which pane a narrow room opens on (the canvas once it has widgets, else the chat).
+  useRoomPane(incident, tab, events.length > 0, widgets.length);
   const canvasToolbar = (
     <CanvasToolbar
       view={canvasView.view}
@@ -287,8 +300,11 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         proposedSeveritySource={meta.alertSource}
         title={meta.title}
         description={meta.description}
+        stage={meta.stage}
+        recovered={alertRecovery(events)}
         severitySlot={
           <SeverityControl
+            layout="list"
             severity={meta.severity}
             proposedSeverity={meta.proposedSeverity}
             proposedBasis={meta.proposedSeverityBasis}
@@ -315,7 +331,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         attentionItems={attention.votesAwaited.map((v) => v.statement)}
         onOpenAttention={onOpenAttention}
         stageSlot={
-          <StageControl stage={meta.stage} archived={archived} ended={closedLike} pending={stageCtl.pending} error={stageCtl.error} onAdvance={stageCtl.advance} compact />
+          <StageControl layout="list" stage={meta.stage} archived={archived} ended={closedLike} pending={stageCtl.pending} error={stageCtl.error} onAdvance={stageCtl.advance} compact />
         }
         resolveSlot={
           <ResolveControl
@@ -330,6 +346,7 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
         }
         categorySlot={
           <CategoryOverrideControl
+            layout="list"
             category={meta.category}
             confirmed={meta.categoryConfirmed}
             archived={archived}
@@ -347,7 +364,8 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
       </div>
       {/* panel-navigation §5: chat, claims and the timeline are content the
           room wrote, never this page's chrome — `no-prose.spec.tsx` skips it. */}
-      <div className="wr-body" data-content="">
+      <RoomPaneSwitch slug={slug} incident={incident} view={tab} waiting={attention.counts.total} />
+      <div className="wr-body" data-content="" data-layout={layoutMode} data-pane={roomPane}>
         <RoomPanel
           slug={slug}
           incident={incident}
@@ -381,6 +399,11 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
             onNavigateTab('context');
           }}
           onMarkApplied={markApplied.record}
+          shareActions={{
+            onShareIncident: () => setShareIncidentOpen(true),
+            onShareAgent: () => setShareOpen(true),
+            onConnectAssistant: () => setConnectAssistantOpen(true),
+          }}
         />
         {tab !== 'canvas' ? (
           <main className="wr-canvas" data-testid={`${tab}-tab`}>
@@ -388,6 +411,9 @@ export function IncidentPage({ slug, incidentId: incident, tab, sub: initialSub,
               slug={slug}
               incident={incident}
               active={tab}
+              // The same count the canvas view puts on its own tab, so the badge does not vanish
+              // on the other three views.
+              canvasCount={widgets.length + pinnedWidgets.length}
               trailing={
                 doc && (doc.note || doc.actions) ? (
                   <>

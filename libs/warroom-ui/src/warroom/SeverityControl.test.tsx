@@ -75,3 +75,37 @@ describe('<SeverityControl>', () => {
     expect(pending).toContain('disabled');
   });
 });
+
+// specs/20261018-ui-overhaul (T036): the state pill's popover shows the four levels as a list.
+describe('<SeverityControl layout="list">', () => {
+  it('lists the four levels with no chip and no menu to open', () => {
+    const html = renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" onSetSeverity={noop} />);
+    expect(html).toContain('role="group"');
+    expect(html).toContain('aria-label="Incident severity"');
+    for (const level of ['SEV1', 'SEV2', 'SEV3', 'SEV4']) expect(html).toContain(`<b>${level}</b>`);
+    expect(html).not.toContain('aria-haspopup');
+    expect(html).not.toContain('severity-chip');
+  });
+
+  it('marks the current level, disabled, and offers the other three', () => {
+    const html = renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" onSetSeverity={noop} />);
+    expect(html).toContain('Major · current');
+    expect(html).toMatch(/aria-current="true"/);
+    expect(html.split('disabled').length - 1).toBe(1);
+  });
+
+  it("marks a trigger's proposal as proposed while nobody has set a severity", () => {
+    const html = renderToStaticMarkup(
+      <SeverityControl layout="list" severity={null} proposedSeverity="sev3" proposedBasis="datadog priority=P3" onSetSeverity={noop} />,
+    );
+    expect(html).toContain('Minor · proposed');
+    expect(html).toContain('datadog priority=P3');
+  });
+
+  it('shows a conflict error verbatim and "Saving…" while pending, and nothing for an archived room', () => {
+    const err = renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" error="changed by someone else, refreshed" onSetSeverity={noop} />);
+    expect(err).toContain('changed by someone else, refreshed');
+    expect(renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" pending onSetSeverity={noop} />)).toContain('Saving…');
+    expect(renderToStaticMarkup(<SeverityControl layout="list" severity="sev2" archived onSetSeverity={noop} />)).toBe('');
+  });
+});

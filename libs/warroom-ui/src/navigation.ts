@@ -29,7 +29,10 @@ export const href: WarRoomRoutes = {
   warroom: (slug, incident, sub) => warRoomHost().href.warroom(slug, incident, sub),
   postmortem: (slug, incident) => warRoomHost().href.postmortem(slug, incident),
   comms: (slug, incident) => warRoomHost().href.comms(slug, incident),
-  status: (slug, incident) => warRoomHost().href.status(slug, incident),
+  // specs/20261018-ui-overhaul (T044, contracts/routes-and-aliases.md): the Status tab
+  // merged into Comms. `status` stays in the host contract for one release so Edge and
+  // the Jest setups keep compiling, and its href is the Comms href.
+  status: (slug, incident) => warRoomHost().href.comms(slug, incident),
   context: (slug, incident) => warRoomHost().href.context(slug, incident),
 };
 

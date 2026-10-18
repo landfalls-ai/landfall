@@ -20,6 +20,7 @@ jest.mock('./useGovernance', () => ({
 
 import { useGovernance, type UseGovernance } from './useGovernance';
 import { ContextView } from './ContextView';
+import { TIME_COLUMN_HEADER } from './LedgerView';
 import { markerFor } from './seen';
 import { NOW, view } from './fixtures';
 import type { IncidentEvent } from '../api/incidents';
@@ -99,11 +100,18 @@ function rowOf(html: string, key: string): string {
 beforeEach(() => mockedUseGovernance.mockReturnValue(hook()));
 
 describe('<ContextView> as a Ledger', () => {
-  it('leads with one header line: counts, how many agents are up to date, and Propose (FR-021)', () => {
+  it('leads with one header line: how many agents are up to date, and Propose (FR-021, T045)', () => {
     const html = render();
-    expect(html).toContain('data-testid="governance-status"');
-    expect(html).toMatch(/<b>3<\/b> in context · <b>3<\/b> waiting · <b>1<\/b> removed/);
-    expect(html).toContain('times in UTC');
+    // T045: the counts line repeated the filter chips below it, so it is gone; the zone is the time column's
+    // visible header (a tooltip is unreachable by keyboard and touch), and no tooltip repeats it.
+    expect(html).not.toContain('data-testid="governance-status"');
+    expect(html).not.toMatch(/in context · <b>/);
+    expect(html).not.toContain('times in UTC');
+    expect(html).not.toContain('Times are in UTC');
+    expect(html).not.toContain('gov-time-tip');
+    expect(TIME_COLUMN_HEADER).toBe('Time (UTC)');
+    expect(html).toContain(`data-testid="context-timeline-head">${TIME_COLUMN_HEADER}<`);
+    expect(html.indexOf('context-timeline-head')).toBeLessThan(html.indexOf('data-testid="context-timeline"'));
     // Dana is current, Vic is behind, Sam has no agent: 1 of 2.
     expect(html).toContain('1 of 2 agents up to date');
     expect(html).toContain('+ Propose');

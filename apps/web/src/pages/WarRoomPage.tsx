@@ -38,6 +38,8 @@ import {
 import { overlayFindingCount } from '@landfall/warroom-ui';
 import { countFindings } from '@landfall/warroom-ui';
 import { WarRoomHeader, type StartInput } from '@landfall/warroom-ui';
+// specs/20261018-ui-overhaul (T034, T036, T037): the room's pane switch and the helpers shared with the Edge host.
+import { RoomPaneSwitch, alertRecovery, roomLayoutMode, useInRoomClass, useRoomPane } from '@landfall/warroom-ui';
 import { itemParam, parseItemParam, type ContextItemRef } from '@landfall/warroom-ui';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { tokenSubject } from '../lib/tokenSubject';
@@ -162,6 +164,13 @@ export function WarRoomPage({
   };
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
+  // specs/20261018-ui-overhaul (T034): below 880px of room width the room shows one pane at
+  // a time. `RoomPanel` measures `.wr-body` and publishes the width; the page reads it, so
+  // this host and the Edge panel's decide the same way.
+  const roomWidth = useWarroomStore((s) => s.roomWidth);
+  const roomPane = useWarroomStore((s) => s.roomPane);
+  const layoutMode = roomLayoutMode(roomWidth);
+  useInRoomClass();
   // 20260903-223324 (US2): the chat's widget-build indicator's "show". The
   // Context tab unmounts the canvas, so return to it first; the store keeps the
   // flash target across the route change and CanvasPanel flashes on mount.
@@ -328,6 +337,8 @@ export function WarRoomPage({
         (w.status === 'failed' && Boolean(w.moduleId)),
     )
     .map((w) => overlayFindingCount(w, findingCount));
+  // T034: which pane a narrow room opens on (the canvas once it has widgets, else the chat).
+  useRoomPane(incident, view, events.length > 0, widgets.length);
   // Feature 20260921-092354 (FR-021): resolve a linked widget once, after load.
   React.useEffect(() => {
     if (!pendingWidget || events.length === 0) return;
@@ -535,8 +546,11 @@ export function WarRoomPage({
           proposedSeveritySource={meta.alertSource}
           title={meta.title}
           description={meta.description}
+          stage={meta.stage}
+          recovered={alertRecovery(events)}
           severitySlot={
             <SeverityControl
+              layout="list"
               severity={meta.severity}
               proposedSeverity={meta.proposedSeverity}
               proposedBasis={meta.proposedSeverityBasis}
@@ -564,6 +578,7 @@ export function WarRoomPage({
           onOpenAttention={onOpenAttention}
           stageSlot={
             <StageControl
+              layout="list"
               stage={meta.stage}
               archived={archived}
               ended={closedLike}
@@ -586,6 +601,7 @@ export function WarRoomPage({
           }
           categorySlot={
             <CategoryOverrideControl
+              layout="list"
               category={meta.category}
               confirmed={meta.categoryConfirmed}
               archived={archived}
@@ -596,7 +612,8 @@ export function WarRoomPage({
             />
           }
         />
-        <div className="wr-body">
+        <RoomPaneSwitch slug={slug} incident={incident} view={view} waiting={attention.counts.total} />
+        <div className="wr-body" data-layout={layoutMode} data-pane={roomPane}>
           <RoomPanel
             slug={slug}
             incident={incident}
@@ -631,6 +648,11 @@ export function WarRoomPage({
             // click already does.
             onReviewStaged={reviewStaged}
             onMarkApplied={markApplied.record}
+            shareActions={{
+              onShareIncident: () => setShareIncidentOpen(true),
+              onShareAgent: () => setShareOpen(true),
+              onConnectAssistant: () => setConnectAssistantOpen(true),
+            }}
           />
           {view !== 'canvas' ? (
             <main className="wr-canvas" data-testid={`${view}-tab`}>
@@ -638,6 +660,9 @@ export function WarRoomPage({
                 slug={slug}
                 incident={incident}
                 active={view}
+                // The same count the canvas view puts on its own tab, so the badge does not vanish
+                // on the other three views.
+                canvasCount={widgets.length + pinnedWidgets.length}
                 trailingRef={docPage ? setDocTrailingSlot : undefined}
                 trailing={
                   doc && (doc.note || doc.actions) ? (
