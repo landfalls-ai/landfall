@@ -19,13 +19,17 @@
 //   - configured, `authMode === 'role'`: <AwsRoleWizard mode="connected">
 //     (status + the Story 5 diagnostic), never the setup steps again.
 import React, { useState } from 'react';
-import { Button, SectionLabel } from '@landfall/warroom-ui';
+import { Button, InfoTip, SectionLabel } from '@landfall/warroom-ui';
 import type { Health, Provider } from '../../api';
 import { ProviderDetail, capabilityLabel } from './ProviderDetail';
 import { AwsRoleWizard } from './AwsRoleWizard';
 import { ProviderLogo } from './ProviderLogo';
 
 type AuthModeChoice = 'keys' | 'role';
+
+/** The picker's explanation, in an InfoTip beside its label. */
+export const AWS_AUTH_TIP =
+  'IAM role recommended: short-lived credentials only, and Landfall walks you through a least-privilege policy for it. Static access keys are the fastest way in.';
 
 interface AwsProviderDetailProps {
   slug: string;
@@ -64,13 +68,12 @@ export function AwsProviderDetail({ slug, provider, onTest, onSave, saving }: Aw
       </div>
 
       <div className="integ-section">
-        <SectionLabel>How do you want to authenticate?</SectionLabel>
-        <p style={{ margin: '8px 0 14px', color: 'var(--ds-text-secondary, #666)' }}>
-          Static access keys are the fastest way in. An IAM role never leaves a long-lived key in Landfall&apos;s
-          hands (short-lived credentials only) and is the form most enterprise customers require; Landfall
-          walks you through generating a least-privilege policy for it.
-        </p>
-        <div className="integ-actions" style={{ marginTop: 0 }}>
+        {/* specs/20261018-ui-overhaul (T056): the three-line paragraph is an InfoTip. */}
+        <div className="integ-label-row">
+          <SectionLabel>How do you want to authenticate?</SectionLabel>
+          <InfoTip label="About AWS authentication">{AWS_AUTH_TIP}</InfoTip>
+        </div>
+        <div className="integ-actions" style={{ marginTop: 12 }}>
           <Button variant="outline" onClick={() => setPickedMode('keys')}>
             Static access keys
           </Button>

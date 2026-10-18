@@ -29,6 +29,8 @@ export interface AuditFilter {
   actorId?: string;
   outcome?: 'allowed' | 'denied';
   incidentId?: string;
+  /** specs/20261018-ui-overhaul (R7): leave out heartbeats, polls and widget refreshes. */
+  routine?: 'hide';
 }
 
 export type AuditExportFormat = 'csv' | 'json';
@@ -44,6 +46,7 @@ function filterParams(filter: AuditFilter): URLSearchParams {
   if (filter.actorId) usp.set('actorId', filter.actorId);
   if (filter.outcome) usp.set('outcome', filter.outcome);
   if (filter.incidentId) usp.set('incidentId', filter.incidentId);
+  if (filter.routine) usp.set('routine', filter.routine);
   return usp;
 }
 

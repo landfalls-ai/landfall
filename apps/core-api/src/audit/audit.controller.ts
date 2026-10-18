@@ -38,9 +38,10 @@ export class AuditController {
     @Query('to') to?: string,
     @Query('limit') limit?: string,
     @Query('cursor') cursor?: string,
+    @Query('routine') routine?: string,
   ): Promise<AuditLogEntry[] | AuditLogPage> {
     const userId = await this.resolve(req);
-    const filter = this.filter({ actorId, actorType, incidentId, outcome, from, to });
+    const filter = this.filter({ actorId, actorType, incidentId, outcome, from, to, routine });
     if (limit === undefined && cursor === undefined) {
       return this.audit.query(userId, slug, filter);
     }
@@ -65,11 +66,12 @@ export class AuditController {
     @Query('outcome') outcome?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('routine') routine?: string,
   ): Promise<string> {
     const fmt = format === 'json' ? 'json' : format === 'csv' || format === undefined ? 'csv' : null;
     if (!fmt) throw new BadRequestException('format must be csv or json');
     const userId = await this.resolve(req);
-    const { rows, capped } = await this.audit.exportRows(userId, slug, this.filter({ actorId, actorType, incidentId, outcome, from, to }), fmt);
+    const { rows, capped } = await this.audit.exportRows(userId, slug, this.filter({ actorId, actorType, incidentId, outcome, from, to, routine }), fmt);
     const date = new Date().toISOString().slice(0, 10);
     response.setHeader('Content-Type', fmt === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8');
     response.setHeader('Content-Disposition', `attachment; filename="audit-${slug}-${date}.${fmt}"`);
@@ -83,15 +85,28 @@ export class AuditController {
     return userId;
   }
 
-  private filter(q: { actorId?: string; actorType?: string; incidentId?: string; outcome?: string; from?: string; to?: string }): AuditQueryFilter {
+  private filter(q: {
+    actorId?: string;
+    actorType?: string;
+    incidentId?: string;
+    outcome?: string;
+    from?: string;
+    to?: string;
+    routine?: string;
+  }): AuditQueryFilter {
     if (q.outcome !== undefined && q.outcome !== '' && q.outcome !== 'allowed' && q.outcome !== 'denied') {
       throw new BadRequestException('outcome must be allowed or denied');
+    }
+    // specs/20261018-ui-overhaul (R7): optional; absent keeps every row, as before.
+    if (q.routine !== undefined && q.routine !== '' && q.routine !== 'hide') {
+      throw new BadRequestException('routine must be hide');
     }
     return {
       actorId: q.actorId || undefined,
       actorType: q.actorType || undefined,
       incidentId: q.incidentId || undefined,
       outcome: q.outcome === 'allowed' || q.outcome === 'denied' ? q.outcome : undefined,
+      routine: q.routine === 'hide' ? 'hide' : undefined,
       from: this.audit.parseDate(q.from || undefined, 'from'),
       to: this.audit.parseDate(q.to || undefined, 'to'),
     };

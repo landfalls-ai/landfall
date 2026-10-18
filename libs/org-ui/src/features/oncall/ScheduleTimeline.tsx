@@ -5,7 +5,7 @@
 // override for that window. The geometry lives in timeline.ts.
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button } from '@landfall/warroom-ui';
+import { Button, Notice } from '@landfall/warroom-ui';
 import { getTimeline, type TimelineSeg, type TimelineView } from '../../api/nativeOnCall';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import type { ContactStatusItem } from '../../api/contact';
@@ -246,6 +246,11 @@ export function ScheduleTimeline(props: ScheduleTimelineProps): React.ReactEleme
   );
 }
 
+/** "Times in Europe/London", plus a pointer to the viewer's own zone when it differs. */
+export function zoneCaption(scheduleZone: string, viewerZone: string): string {
+  return viewerZone !== scheduleZone ? `Times in ${scheduleZone}. Shift details also show ${viewerZone}.` : `Times in ${scheduleZone}`;
+}
+
 export interface ScheduleTimelineSectionProps {
   slug: string;
   scheduleId: string;
@@ -283,24 +288,19 @@ export function ScheduleTimelineSection(props: ScheduleTimelineSectionProps): Re
   return (
     <section className="oc-section oc-section--wide" aria-label="Schedule timeline" data-testid="oc-schedule-timeline">
       <div className="oc-row oc-tl-title">
-        <h3 className="oc-h3">Schedule</h3>
+        <span className="oc-hint" data-testid="oc-tl-zone">
+          {zoneCaption(scheduleZone, viewerZone)}
+        </span>
         <Button small variant="ghost" onClick={() => setAsList(!asList)}>
           {asList ? 'Calendar view' : 'List view'}
         </Button>
       </div>
-      <p className="oc-intro">
-        Times are in {scheduleZone}
-        {viewerZone !== scheduleZone ? `, with your time (${viewerZone}) in the details` : ''}. Click a shift for who and when.
-      </p>
-      {gaps > 0 && (
-        <p className="oc-warn" role="status">
-          {gaps === 1 ? '1 gap' : `${gaps} gaps`} where nobody is on call.
-        </p>
-      )}
+      {gaps > 0 && <Notice tone="warning">{gaps === 1 ? '1 gap' : `${gaps} gaps`} where nobody is on call.</Notice>}
       {q.data ? (
         asList ? (
           <ShiftsList
             title="Shifts in this range"
+            quiet
             segments={q.data.final}
             scheduleZone={q.data.timeZone}
             viewerZone={viewerZone}

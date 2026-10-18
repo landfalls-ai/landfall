@@ -4,37 +4,20 @@
 .ct-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--sp-4);
   max-width: 560px;
+}
+/* The form spaces its fields with `gap`; the design system's own sibling margin would double it. */
+.ct-form > .ds-field + .ds-field {
+  margin-top: 0;
+}
+.ct-form .ds-field > .ds-notice {
+  margin-top: var(--sp-2);
 }
 .ct-q {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  color: var(--t1);
-}
-.ct-order {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ct-order-item {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-.ct-order-rank {
-  width: 18px;
-  color: var(--t3);
-  text-align: right;
-}
-.ct-order-name {
-  min-width: 120px;
   color: var(--t1);
 }
 .ct-order-more {
@@ -157,4 +140,24 @@
 }
 .oc-people--grid .oc-person-name {
   min-width: 0;
+}
+
+/* specs/20261018-ui-overhaul (FR-001): on a phone the five columns do not fit, so each
+ * person becomes a wrapping row: the name, then their buttons beneath it. */
+@media (max-width: 640px) {
+  .oc-people.oc-people--grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .oc-people.oc-people--grid > .oc-person {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+  .oc-people--grid .oc-person-name {
+    flex: 1 1 100%;
+  }
 }

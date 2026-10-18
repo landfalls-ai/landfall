@@ -40,7 +40,11 @@ const FRAMES = [
 ];
 
 const KB = 1024;
-const MAX_KB = 400;
+// SC-004 of specs/20260921-160000-mcp-apps-server, revised to 450 KB by
+// specs/20261018-ui-overhaul: every card's tips and menus now use the shared,
+// keyboard- and touch-reachable overlay layer (Radix tooltip and popover), which
+// took the canvas frame from about 320 KB to 410 KB. The typefaces stay out.
+const MAX_KB = 450;
 
 // FR-002 / SC-003, asserted at BUILD time as well as in the drift test, so a bad
 // bundle never reaches a committed artifact in the first place.

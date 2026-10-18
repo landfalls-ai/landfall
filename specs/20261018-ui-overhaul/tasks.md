@@ -139,7 +139,7 @@ from `cdd592e0`; re-read before editing, other merges may have moved them.
 ### Integrations
 
 - [ ] T055 [US5] `libs/org-ui/src/features/integrations/IntegrationsTabs.tsx` and `IntegrationsPanel.tsx`: one catalog (search, Status filter, Type menu, one count with an InfoTip), compact cards (logo, name, status dot), `section=marketplace` and `section=vendor-status` route into it; intro paragraph into an InfoTip
-- [ ] T056 [US5] Provider detail (`ProviderDetail.tsx`, `AwsProviderDetail.tsx`, `GitHubConnection.tsx` and siblings): docked from 1280 px, `Drawer` below, sheet under 720; field help from placeholders into label InfoTips; footer jargon into InfoTips on Test and Save; "Stored in the vault. Shown once." kept visible under secret fields
+- [ ] T056 [US5] Provider detail (`ProviderDetail.tsx`, `AwsProviderDetail.tsx`, `GitHubConnection.tsx` and siblings): docked when its area is at least 1100 px wide (revised from 1280 after review), `Drawer` below, sheet under 720; field help from placeholders into label InfoTips; footer jargon into InfoTips on Test and Save; "Stored in the vault. Shown once." kept visible under secret fields
 - [ ] T057 [US5] Marketplace in the detail: a "Use in investigations" switch for providers with a listing (`listing.id === provider.id`), admins only, disable confirmation carrying the consequence, `UninstallRefused` shown inline; verify no listing lacks a card; update `MarketplacePanelView.test.tsx` and tests containing "Marketplace"
 - [ ] T058 [P] [US5] Vendor Status Watch as the provider's detail (`features/vendor-status/*`): one not-entitled banner without a hardcoded address, compact table, notification badge on the card; update tests containing "Vendor Status Watch is not turned on"
 

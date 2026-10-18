@@ -8,16 +8,23 @@
 // audited as `governance.settings.changed` by the same route the other
 // governance settings use. Optimistic update with revert on failure, the
 // `AdminAdmitConfig` pattern.
+//
+// specs/20261018-ui-overhaul (T064, T066, FR-019): this is chat behaviour, not governance, so it
+// now renders inside Agent instructions. One compact row: an `h2`, an InfoTip that carries the
+// paragraph, and the field.
 import React, { useCallback, useEffect, useState } from 'react';
+import { Button, InfoTip, Notice } from '@landfall/warroom-ui';
 import { DEFAULT_CHAT_QUESTION_GRACE_MS, getGovernanceSettings, setGovernanceSettings } from '../api';
 import { humanizeApiError } from '../features/org/apiErrors';
+import { SectionHeader } from '../features/shared/SectionHeader';
+import '../features/shared/settings-sections.css';
 
 interface ChatQuestionGraceConfigProps {
   slug: string;
 }
 
 export const CHAT_QUESTION_GRACE_LABEL = 'Reply to unanswered questions after';
-export const CHAT_QUESTION_GRACE_DEFAULT_LABEL = `use default (${DEFAULT_CHAT_QUESTION_GRACE_MS / 1000} s)`;
+export const CHAT_QUESTION_GRACE_DEFAULT_LABEL = `Use default (${DEFAULT_CHAT_QUESTION_GRACE_MS / 1000} s)`;
 export const CHAT_QUESTION_GRACE_MIN_S = 0;
 export const CHAT_QUESTION_GRACE_MAX_S = 600;
 
@@ -95,23 +102,24 @@ export function ChatQuestionGraceConfig({ slug }: ChatQuestionGraceConfigProps):
   const effectiveS = (graceMs ?? DEFAULT_CHAT_QUESTION_GRACE_MS) / 1000;
 
   return (
-    <div className="card" data-testid="chat-question-grace-config">
-      <h1>Questions nobody answers</h1>
-      <p className="muted">
-        The investigator always answers when it is mentioned. A question addressed to the room gets
-        its answer only if no teammate replies within this window; plain conversation between
-        teammates never gets one. Each change is audited.
-      </p>
+    <div className="card ss-card ss-card--row" data-testid="chat-question-grace-config">
+      <SectionHeader
+        title="Unanswered questions"
+        info={
+          <InfoTip label="About unanswered questions">
+            The investigator always answers when mentioned. A question to the room gets an answer only if no teammate replies in time. Plain conversation never gets one. Each change is audited.
+          </InfoTip>
+        }
+      />
       {loading ? (
-        <p className="muted small">Loading…</p>
+        <p className="ss-form-line">Loading…</p>
       ) : (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div className="ss-grace">
           <label htmlFor="chat-question-grace-seconds">{CHAT_QUESTION_GRACE_LABEL}</label>
           <input
             id="chat-question-grace-seconds"
             type="number"
-            className="ds-input"
-            style={{ width: 80 }}
+            className="ds-input ss-grace-input"
             min={CHAT_QUESTION_GRACE_MIN_S}
             max={CHAT_QUESTION_GRACE_MAX_S}
             step={1}
@@ -128,19 +136,19 @@ export function ChatQuestionGraceConfig({ slug }: ChatQuestionGraceConfigProps):
               }
             }}
           />
-          <span className="muted small">seconds</span>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={saving || graceMs === null} onClick={() => void save(null)}>
+          <span className="ss-state">seconds</span>
+          <Button variant="outline" small disabled={saving || graceMs === null} onClick={() => void save(null)}>
             {CHAT_QUESTION_GRACE_DEFAULT_LABEL}
-          </button>
-          <span className="muted small" data-testid="chat-question-grace-status">
-            {graceMs === null ? `Default — ${effectiveS} s` : `${effectiveS} s`}
+          </Button>
+          <span className="ss-state" data-testid="chat-question-grace-status">
+            {graceMs === null ? `Default: ${effectiveS} s` : `${effectiveS} s`}
           </span>
         </div>
       )}
       {error && (
-        <p className="error small" role="alert">
-          {error}
-        </p>
+        <div className="ss-notices">
+          <Notice tone="danger">{error}</Notice>
+        </div>
       )}
     </div>
   );

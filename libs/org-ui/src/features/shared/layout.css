@@ -200,6 +200,19 @@
     padding-bottom: 10px;
   }
 }
+/* The on-call contact banner (contact.css) is fixed at the bottom, one layer above this bar, and
+ * would cover Save or Discard. While it shows (`ct-has-banner` on <html>), stick above it. The
+ * shell publishes the banner's measured height as `--ct-banner-h`; the fallback is its single-row
+ * height. The banner sits 16px off the bottom (8px above the phone bar under 720px, see shell.css),
+ * so the offset adds that margin. Two classes, so these win over the rules above in any load order. */
+.ct-has-banner .sb-bar {
+  bottom: calc(var(--ct-banner-h, 72px) + 16px);
+}
+@media (max-width: 719.98px) {
+  .ct-has-banner .sb-bar {
+    bottom: calc(var(--phone-bar-h, 56px) + var(--ct-banner-h, 72px) + 16px);
+  }
+}
 .sb-message {
   margin: 0;
   min-width: 0;

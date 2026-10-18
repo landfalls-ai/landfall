@@ -12,7 +12,12 @@
 //     setting inside that same application would be useless.
 //
 // The application's name is rendered as SELF-DECLARED here for the same reason
-// it is on the consent screen: it is attacker-supplied text in both places.
+// it is on the consent screen: it is attacker-supplied text in both places. The
+// column header says so once, so the rows do not repeat "An app calling itself".
+//
+// specs/20261018-ui-overhaul (T069, FR-024): one table, grouped by the name an app
+// gave itself ("Claude (5)"), with Access and Last used columns and a row menu
+// whose Revoke asks first, in a dialog that says it stops working immediately.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -21,18 +26,64 @@ import {
   revokeAssistant,
   type ConnectedAssistant,
 } from '@landfall/warroom-ui/src/api/assistants';
+import { Button, DataTable, EmptyState, InfoTip, Notice, type DataTableColumn, type MenuItemSpec } from '@landfall/warroom-ui';
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../org/apiErrors';
-import { ConfirmAction } from '../shared/ConfirmAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { accessLabel, groupAssistants, lastUsedLabel, scopeLabel, type AssistantRow } from './yourSettingsModel';
+import './yourSettings.css';
 
 interface Props {
   slug: string;
 }
 
+/** The message the revoke dialog shows. Pure, so the consequence is pinned by a test. */
+export function revokeAssistantMessage(a: Pick<ConnectedAssistant, 'clientNameAsDeclared'>): string {
+  return `Revoke access for ${a.clientNameAsDeclared}? It stops working immediately.`;
+}
+
+const COLUMNS: ReadonlyArray<DataTableColumn<AssistantRow>> = [
+  {
+    id: 'app',
+    header: 'Name (self-declared)',
+    cell: (row) =>
+      row.kind === 'group' ? (
+        <span className="ys-group-name" data-testid="assistant-group">
+          {row.name} ({row.count})
+        </span>
+      ) : (
+        <span className={row.showName ? 'ys-name' : 'ys-name ys-name--child'}>
+          {row.showName ? (
+            <span>{row.assistant.clientNameAsDeclared}</span>
+          ) : (
+            <span className="ds-table-sr">{row.assistant.clientNameAsDeclared}, </span>
+          )}
+          <span className="ys-name-sub">{scopeLabel(row.assistant)}</span>
+        </span>
+      ),
+  },
+  {
+    id: 'access',
+    header: 'Access',
+    priority: 2,
+    cell: (row) => (row.kind === 'group' ? row.access : accessLabel(row.assistant.scopes)),
+  },
+  {
+    id: 'used',
+    header: 'Last used',
+    priority: 2,
+    cell: (row) => lastUsedLabel(row.kind === 'group' ? row.lastUsedAt : row.assistant.lastUsedAt),
+  },
+];
+
 export function ConnectedAssistants({ slug }: Props): React.ReactElement {
   const [rows, setRows] = useState<ConnectedAssistant[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState<ConnectedAssistant | null>(null);
+  const [revoking, setRevoking] = useState(false);
+  // A failed revoke is reported inside the dialog, which stays open, not above a table that may be off-screen.
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -46,36 +97,42 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
     void load();
   }, [load]);
 
-  async function revoke(id: string): Promise<void> {
-    setError(null);
+  async function revoke(a: ConnectedAssistant): Promise<void> {
+    setRevokeError(null);
+    setRevoking(true);
     try {
-      await revokeAssistant(id);
+      await revokeAssistant(a.id);
       await load();
+      setConfirming(null);
     } catch (e) {
-      setError(humanizeApiError(e, 'Something went wrong.'));
+      setRevokeError(humanizeApiError(e, 'Something went wrong.'));
+    } finally {
+      setRevoking(false);
     }
   }
 
+  const askToRevoke = (a: ConnectedAssistant | null): void => {
+    setRevokeError(null);
+    setConfirming(a);
+  };
+
   const url = connectorUrlFor(slug);
+  const rowActions = (row: AssistantRow): MenuItemSpec[] =>
+    row.kind === 'item' ? [{ id: 'revoke', label: 'Revoke', onSelect: () => askToRevoke(row.assistant) }] : [];
 
   return (
-    // #988: was the design-system `Card`/`SectionLabel` (936px, all-caps
-    // label) — the one card in this tab that didn't match every sibling
-    // Settings card's `.card`/`<h1>` treatment (640px). `Card` itself is
-    // untouched; it's the shared canvas/widget idiom used elsewhere in the
-    // app, not a Settings-specific one.
-    <div className="card">
-      <h1>Connected assistants</h1>
-
-      <p className="muted">
-        Add this URL to Claude to get a read-only view of your incidents. You will be asked to sign in and approve the connection.
-      </p>
-
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <code style={{ flex: 1, overflowX: 'auto' }}>{url}</code>
-        <button
-          type="button"
-          className="link"
+    // #988: the one card in this tab that did not match every sibling Settings card's `.card` treatment.
+    <section className="card ys-card" data-testid="connected-assistants">
+      <div className="ys-field-head">
+        <span className="ys-locked-label">Connector URL</span>
+        <InfoTip label="How to connect an assistant">Add this URL in Claude, then sign in and approve.</InfoTip>
+      </div>
+      <div className="ys-url">
+        <code>{url}</code>
+        <Button
+          variant="outline"
+          small
+          aria-label="Copy connector URL"
           onClick={() => {
             void navigator.clipboard?.writeText(url);
             setCopied(true);
@@ -83,42 +140,35 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
           }}
         >
           {copied ? 'Copied' : 'Copy'}
-        </button>
+        </Button>
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && <Notice tone="danger">{error}</Notice>}
 
-      {rows === null && <p className="muted small">Loading…</p>}
+      {rows === null && !error && <p className="ys-loading">Loading…</p>}
 
-      {rows !== null && rows.length === 0 && (
-        <p className="muted small">No assistant is connected to your account.</p>
+      {rows !== null && (
+        <DataTable
+          label="Connected assistants"
+          columns={COLUMNS}
+          rows={groupAssistants(rows)}
+          rowKey={(row) => row.key}
+          rowActions={rowActions}
+          empty={<EmptyState compact title="No assistants connected" hint="Add the URL above in Claude to connect one." />}
+        />
       )}
 
-      {rows !== null && rows.length > 0 && (
-        <ul style={{ listStyle: 'none', padding: 0 }}>
-          {rows.map((a) => (
-            <li key={a.id} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-              <div style={{ flex: 1 }}>
-                {/* SELF-DECLARED, and it must read that way. */}
-                <div>
-                  An app calling itself <strong>{a.clientNameAsDeclared}</strong>
-                </div>
-                <div className="muted small">
-                  {a.incident ? `${a.incident} only` : a.organization} ·{' '}
-                  {a.scopes.includes('mcp:ack') ? 'read + acknowledge' : 'read only'} ·{' '}
-                  {a.lastUsedAt ? `last used ${new Date(a.lastUsedAt).toLocaleString()}` : 'never used'}
-                </div>
-              </div>
-              <ConfirmAction
-                label="Revoke"
-                confirmLabel="Revoke access"
-                consequence="It stops working immediately."
-                onConfirm={() => revoke(a.id)}
-              />
-            </li>
-          ))}
-        </ul>
+      {confirming && (
+        <ConfirmDialog
+          title="Revoke access"
+          message={revokeAssistantMessage(confirming)}
+          confirmLabel="Revoke access"
+          busy={revoking}
+          error={revokeError}
+          onConfirm={() => void revoke(confirming)}
+          onCancel={() => askToRevoke(null)}
+        />
       )}
-    </div>
+    </section>
   );
 }

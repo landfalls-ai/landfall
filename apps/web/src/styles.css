@@ -226,7 +226,9 @@ input:focus {
   padding-left: 0.15rem;
 }
 
-button[type='submit'],
+/* A design-system button (`ds-btn`) carries its own look, so the legacy
+ * submit pill skips it; `:where` keeps this rule's specificity unchanged. */
+button[type='submit']:not(:where(.ds-btn)),
 .button {
   margin-top: 1.25rem;
   padding: 0.75rem 1.25rem;
@@ -243,7 +245,7 @@ button[type='submit'],
   display: inline-block;
 }
 
-button[type='submit']:hover:not(:disabled),
+button[type='submit']:not(:where(.ds-btn)):hover:not(:disabled),
 .button:hover {
   background: var(--accent-hover);
 }
@@ -252,7 +254,7 @@ button[type='submit']:hover:not(:disabled),
  * dashed outline, muted text. A faded primary used to look like a grey
  * secondary pill. The outline is drawn inside the pill so the button does not
  * change size when it becomes disabled. */
-button[type='submit']:disabled:not([aria-busy='true']),
+button[type='submit']:not(:where(.ds-btn)):disabled:not([aria-busy='true']),
 .button:disabled:not([aria-busy='true']) {
   background: transparent;
   color: var(--muted);
@@ -331,7 +333,7 @@ button[type='submit']:disabled[aria-busy='true'],
 
 .button-row .button,
 .button-row .button-secondary,
-.button-row button[type='submit'] {
+.button-row button[type='submit']:not(:where(.ds-btn)) {
   margin-top: 0;
 }
 

@@ -7,16 +7,31 @@
 // not a field here (research D2's "Repo selection" note) — this pane only
 // ever DISPLAYS what was granted, plus the two things that ARE this app's
 // own config: the service→repo mapping and the incident-trigger rule (T034).
+//
+// specs/20261018-ui-overhaul (T056, FR-004): the grey explanatory paragraphs are
+// InfoTips beside their section labels; only a consequence stays visible
+// (deploy-critical workflows) plus one read-only line at the foot.
 import { orgHost } from '../../host';
 import { warRoomHost } from '@landfall/warroom-ui';
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AgentMark, Button, LinkButton, SectionLabel, StatusDot, Toggle } from '@landfall/warroom-ui';
+import { AgentMark, Button, InfoTip, LinkButton, SectionLabel, StatusDot, Toggle } from '@landfall/warroom-ui';
 import type { Provider } from '../../api';
 import { getGithubInstallUrl, listAuditPage, patchConnectionConfig, removeConnection } from '../../api';
 import { filterGithubAuditEntries } from './githubAuditFilter';
 
 const CONNECTION_ID = 'default';
+
+// The explanations that used to be grey paragraphs. Each is under 40 words.
+export const GITHUB_CONNECT_TIP =
+  "Installs Landfall's GitHub App on your organization. You choose which repositories it can see on GitHub's own install screen, so there is nothing to set up first.";
+export const GITHUB_MAPPING_TIP =
+  'Lets Beacon go straight to the right repository for an alerting service. An unmapped service still works: the agent falls back to repository search.';
+export const GITHUB_TRIGGER_TIP = 'Which GitHub events open a Landfall incident directly.';
+export const GITHUB_ACTIVITY_TIP =
+  "The agent's reads through this connection and any incident it opened, taken from your audit log and filtered to GitHub.";
+export const GITHUB_READS_TIP =
+  'As soon as GitHub is connected, Beacon can search code and read files, commits, pull requests, diffs and blame for every repository GitHub granted. The App has no write scope.';
 
 interface RepoMapping {
   service: string;
@@ -163,14 +178,12 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
 
         {!connected ? (
           <>
-            <p style={{ margin: '4px 0 12px', color: 'var(--ds-text-secondary, #666)' }}>
-              Installs Landfall's one platform-level GitHub App on your organization. You choose
-              which repositories it can see on GitHub's own install screen — nothing to configure
-              here beforehand.
-            </p>
-            <Button variant="primary" onClick={() => void connect()} busy={connecting}>
-              {connecting ? 'Redirecting to GitHub…' : 'Connect GitHub'}
-            </Button>
+            <div className="integ-actions" style={{ marginTop: 4 }}>
+              <Button variant="primary" onClick={() => void connect()} busy={connecting}>
+                {connecting ? 'Redirecting to GitHub…' : 'Connect GitHub'}
+              </Button>
+              <InfoTip label="About connecting GitHub">{GITHUB_CONNECT_TIP}</InfoTip>
+            </div>
             {connectError && (
               <div className="integ-health integ-health--bad" style={{ marginTop: 8 }}>
                 {connectError}
@@ -192,7 +205,7 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
                 <tr>
                   <th>Repository access</th>
                   <td>
-                    Set on GitHub — manage it from your organization's App settings, not here.
+                    Set on GitHub. Manage it from your organization's App settings.
                   </td>
                 </tr>
               </tbody>
@@ -204,82 +217,87 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
       {connected && (
         <>
           <div className="integ-section">
-            <SectionLabel>Service → repository mapping</SectionLabel>
-            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
-              Lets Beacon jump straight to the right repository for an alerting service, instead
-              of searching for it. An unmapped service still works — the agent falls back to
-              repository search.
-            </p>
-            {repoMappings.map((m, i) => {
-              // Feature 20260818-202035 (US5, T037, FR-015/SC-008): an
-              // unconfirmed automatic mapping MUST never look like a
-              // human-confirmed one — a distinct badge + inline Confirm
-              // action, never silently indistinguishable.
-              const pending = m.provenance === 'automatic' && m.status === 'pending-confirmation';
-              const confirmedAuto = m.provenance === 'automatic' && m.status !== 'pending-confirmation';
-              return (
-                <div
-                  key={i}
-                  className="integ-form"
-                  style={{
-                    gridTemplateColumns: pending ? '1fr 1fr 1fr auto auto' : '1fr 1fr 1fr auto',
-                    marginBottom: 6,
-                    alignItems: 'center',
-                  }}
-                >
-                  <input
-                    className="ds-input"
-                    placeholder="service name"
-                    value={m.service}
-                    onChange={(e) =>
-                      setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.target.value } : r)))
-                    }
-                  />
-                  <input
-                    className="ds-input"
-                    placeholder="owner"
-                    value={m.owner}
-                    onChange={(e) =>
-                      setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
-                    }
-                  />
-                  <div>
-                    <input
-                      className="ds-input"
-                      placeholder="repo"
-                      value={m.repo}
-                      onChange={(e) =>
-                        setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
-                      }
-                    />
-                    {confirmedAuto && (
-                      <div style={{ fontSize: 11, color: 'var(--ds-text-secondary, #666)', marginTop: 2 }}>
-                        auto-mapped{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
-                      </div>
-                    )}
-                    {pending && (
-                      <div style={{ fontSize: 11, color: 'var(--ds-warning, #b45309)', marginTop: 2 }}>
-                        ⚑ needs confirmation{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
-                      </div>
-                    )}
+            <div className="integ-label-row">
+              <SectionLabel>Service → repository mapping</SectionLabel>
+              <InfoTip label="About repository mapping">{GITHUB_MAPPING_TIP}</InfoTip>
+            </div>
+            <div className="integ-rows">
+              {repoMappings.map((m, i) => {
+                // Feature 20260818-202035 (US5, T037, FR-015/SC-008): an
+                // unconfirmed automatic mapping MUST never look like a
+                // human-confirmed one — a distinct badge + inline Confirm
+                // action, never silently indistinguishable.
+                const pending = m.provenance === 'automatic' && m.status === 'pending-confirmation';
+                const confirmedAuto = m.provenance === 'automatic' && m.status !== 'pending-confirmation';
+                return (
+                  <div key={i} className="integ-row">
+                    <label className="integ-cell">
+                      <span className="integ-cell-label">Service name</span>
+                      <input
+                        className="ds-input"
+                        value={m.service}
+                        onChange={(e) =>
+                          setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.target.value } : r)))
+                        }
+                      />
+                    </label>
+                    <label className="integ-cell">
+                      <span className="integ-cell-label">Owner</span>
+                      <input
+                        className="ds-input"
+                        value={m.owner}
+                        onChange={(e) =>
+                          setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
+                        }
+                      />
+                    </label>
+                    <div className="integ-cell">
+                      <label className="integ-cell">
+                        <span className="integ-cell-label">Repository</span>
+                        <input
+                          className="ds-input"
+                          value={m.repo}
+                          onChange={(e) =>
+                            setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
+                          }
+                        />
+                      </label>
+                      {confirmedAuto && (
+                        <div style={{ fontSize: 11, color: 'var(--ds-text-secondary, #666)', marginTop: 2 }}>
+                          auto-mapped{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
+                        </div>
+                      )}
+                      {pending && (
+                        <div style={{ fontSize: 11, color: 'var(--ds-warning, #b45309)', marginTop: 2 }}>
+                          ⚑ needs confirmation{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
+                        </div>
+                      )}
+                    </div>
+                    <div className="integ-row-actions">
+                      {pending && (
+                        <Button
+                          variant="outline"
+                          small
+                          onClick={() =>
+                            setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, status: 'confirmed' } : r)))
+                          }
+                        >
+                          Confirm
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        small
+                        aria-label={`Remove the mapping for ${m.service || 'this service'}`}
+                        onClick={() => setRepoMappings((rows) => rows.filter((_, j) => j !== i))}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   </div>
-                  {pending && (
-                    <Button
-                      variant="outline"
-                      small
-                      onClick={() =>
-                        setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, status: 'confirmed' } : r)))
-                      }
-                    >
-                      Confirm
-                    </Button>
-                  )}
-                  <Button variant="ghost" small onClick={() => setRepoMappings((rows) => rows.filter((_, j) => j !== i))}>
-                    Remove
-                  </Button>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
             <Button
               variant="outline"
               small
@@ -290,14 +308,12 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
           </div>
 
           <div className="integ-section">
-            <SectionLabel>Incident triggering</SectionLabel>
-            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
-              Which GitHub events open a Landfall incident directly. See{' '}
-              <a href={`${docsBase()}/triggering/github`} target="_blank" rel="noopener">
-                Triggering Integrations → GitHub
-              </a>{' '}
-              for exactly what each does.
-            </p>
+            <div className="integ-label-row">
+              <SectionLabel>Incident triggering</SectionLabel>
+              <InfoTip label="About incident triggering" learnMore={`${docsBase()}/triggering/github`}>
+                {GITHUB_TRIGGER_TIP}
+              </InfoTip>
+            </div>
             {EVENT_TYPES.map((et) => (
               <label key={et.key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                 <Toggle
@@ -314,43 +330,56 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
             {enabledEventTypes.has('workflow_run_failed') && (
               <div style={{ marginTop: 8 }}>
                 <SectionLabel>Deploy-critical workflows</SectionLabel>
-                <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
-                  Only a failed run of a workflow listed here opens an incident — an unlisted
-                  workflow can fail as often as it likes without one.
-                </p>
-                {deployCritical.map((w, i) => (
-                  <div key={i} className="integ-form" style={{ gridTemplateColumns: '1fr 1fr 1fr auto', marginBottom: 6 }}>
-                    <input
-                      className="ds-input"
-                      placeholder="owner"
-                      value={w.owner}
-                      onChange={(e) =>
-                        setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
-                      }
-                    />
-                    <input
-                      className="ds-input"
-                      placeholder="repo"
-                      value={w.repo}
-                      onChange={(e) =>
-                        setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
-                      }
-                    />
-                    <input
-                      className="ds-input"
-                      placeholder=".github/workflows/deploy.yml"
-                      value={w.workflowFile}
-                      onChange={(e) =>
-                        setDeployCritical((rows) =>
-                          rows.map((r, j) => (j === i ? { ...r, workflowFile: e.target.value } : r)),
-                        )
-                      }
-                    />
-                    <Button variant="ghost" small onClick={() => setDeployCritical((rows) => rows.filter((_, j) => j !== i))}>
-                      Remove
-                    </Button>
-                  </div>
-                ))}
+                <p className="integ-hint">Only a failed run of a listed workflow opens an incident.</p>
+                <div className="integ-rows">
+                  {deployCritical.map((w, i) => (
+                    <div key={i} className="integ-row">
+                      <label className="integ-cell">
+                        <span className="integ-cell-label">Owner</span>
+                        <input
+                          className="ds-input"
+                          value={w.owner}
+                          onChange={(e) =>
+                            setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
+                          }
+                        />
+                      </label>
+                      <label className="integ-cell">
+                        <span className="integ-cell-label">Repository</span>
+                        <input
+                          className="ds-input"
+                          value={w.repo}
+                          onChange={(e) =>
+                            setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
+                          }
+                        />
+                      </label>
+                      <label className="integ-cell">
+                        <span className="integ-cell-label">Workflow file</span>
+                        <input
+                          className="ds-input"
+                          placeholder=".github/workflows/deploy.yml"
+                          value={w.workflowFile}
+                          onChange={(e) =>
+                            setDeployCritical((rows) =>
+                              rows.map((r, j) => (j === i ? { ...r, workflowFile: e.target.value } : r)),
+                            )
+                          }
+                        />
+                      </label>
+                      <div className="integ-row-actions">
+                        <Button
+                          variant="ghost"
+                          small
+                          aria-label={`Remove the workflow ${w.workflowFile || 'row'}`}
+                          onClick={() => setDeployCritical((rows) => rows.filter((_, j) => j !== i))}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 <Button
                   variant="outline"
                   small
@@ -363,11 +392,10 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
           </div>
 
           <div className="integ-section">
-            <SectionLabel>Recent activity</SectionLabel>
-            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
-              The agent's actual reads through this connection, and any incident this connection
-              opened — from your organization's own audit log, filtered to GitHub.
-            </p>
+            <div className="integ-label-row">
+              <SectionLabel>Recent activity</SectionLabel>
+              <InfoTip label="About recent activity">{GITHUB_ACTIVITY_TIP}</InfoTip>
+            </div>
             {auditQuery.isLoading ? (
               <div style={{ fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>Loading…</div>
             ) : githubAuditEntries.length === 0 ? (
@@ -398,7 +426,7 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
             )}
           </div>
 
-          <div className="integ-actions">
+          <div className="integ-actions integ-actions--footer">
             <Button variant="primary" onClick={() => void saveMutation.mutateAsync()} busy={saveMutation.isPending}>
               {saveMutation.isPending ? 'Saving…' : 'Save mapping & triggers'}
             </Button>
@@ -418,9 +446,10 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
       )}
 
       <div className="integ-note">
-        <AgentMark /> The moment this connection exists, Beacon automatically gains code search,
-        file/commit/PR reads, diff, and blame for every repository GitHub granted — no separate
-        switch. The App has no write scope at all: nothing here can push, merge, or comment.
+        <AgentMark /> Read-only. Nothing here can push, merge or comment.
+        <InfoTip label="About what Beacon can read" side="top">
+          {GITHUB_READS_TIP}
+        </InfoTip>
       </div>
     </aside>
   );

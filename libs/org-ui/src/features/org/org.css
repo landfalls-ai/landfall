@@ -17,16 +17,6 @@
   gap: 4px;
   overflow-x: auto;
 }
-/* specs/20261018-ui-overhaul (stopgap before the settings section nav): nine
-   settings tabs need about 840px, so at 1024px the row scrolls and the last
-   tab disappeared with no cue. A thin scrollbar and a fade on the right edge
-   say there is more. */
-.od-tabs--scroll {
-  scrollbar-width: thin;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-  padding-right: 32px;
-}
 .od-tab {
   font-family: var(--font-display);
   font-weight: 600;
@@ -57,9 +47,17 @@
 /* The settings/admin cards were sized for the 400px auth column
    (`styles.css`'s `.card`); in a fluid body they need a ceiling of their own —
    a settings form stretched across a 1600px viewport is harder to scan than
-   one at a readable width. `--form-max` is that ceiling. */
+   one at a readable width. `--form-max` is that ceiling.
+   specs/20261018-ui-overhaul (T060): inside the Settings layout the ceiling is
+   gone. A section takes the width the layout gives it (a members or audit table
+   uses all of it) and only its form controls keep a reading width (`.st-form`).
+   The clamp stays for the pages that are not in that layout yet: Your settings
+   and the standalone Security page. */
 .od-main .card {
   max-width: var(--form-max);
+}
+.od-main .sl-content .card {
+  max-width: none;
 }
 /* #988: stacked Settings cards had 0px gaps between them — every card's own
    border was the only thing separating one section from the next (e.g.
@@ -329,20 +327,6 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--t3);
-}
-
-/* The demo gate on Settings → Members (048). The invite form is withheld until
-   the guided demo is finished or skipped; both exits live HERE, at the point of
-   blocking, rather than the control simply vanishing with the explanation
-   somewhere else. */
-.od-gate {
-  max-width: 460px;
-}
-.od-gate-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-  flex-wrap: wrap;
 }
 
 /* The guided demo's one-line strip on Home (specs/20261018-ui-overhaul, T051):

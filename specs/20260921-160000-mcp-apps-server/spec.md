@@ -150,3 +150,6 @@ organisation should know that.
 - **SC-004**: The built document is under 400 KB. That is an asserted number, not a sentiment. The bundled typefaces are
   deliberately not shipped (1.6 MB of them); the cards use a system stack and the spec says so
   rather than claiming pixel parity with the canvas.
+  *Revised 2026-10-18 by specs/20261018-ui-overhaul: the bound is 450 KB. Every card's tips and
+  menus now use the shared overlay layer (Radix tooltip and popover), reachable by keyboard and
+  touch, which took the canvas frame to 410 KB. The typefaces still stay out.*

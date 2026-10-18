@@ -1,9 +1,20 @@
 // RoutingRulesPanel — which alerts page which policy (specs/20261017-oncall-routing-autopage,
 // plan finding 18). An ordered list, first match wins, with a catch-all pinned last,
 // an editor, and a "Test rules" dry run. Admins edit; members see it read-only.
-// Pure apart from the tester's sample alert: data and handlers in, markup out.
+// Pure apart from the tester's sample alert and the delete question: data and
+// handlers in, markup out.
+//
+// specs/20261018-ui-overhaul (T059, FR-005, FR-011, FR-019): the editor and the test
+// form open in Drawers (from "New rule" or a row's Edit, and from "Test rules"), so
+// neither is on the page until asked for. A row is a switch, Edit and a menu (Move up,
+// Move down, Delete, which asks first); "Add a catch-all" is a menu item beside New
+// rule. The intro paragraph is an InfoTip. What stays visible: "Nothing is paged." in
+// the test drawer, and "Saving a rule pauses auto-paging until re-approved." with the
+// editor's Save.
 import React, { useState } from 'react';
-import { Button } from '@landfall/warroom-ui';
+import { Button, Drawer, EmptyState, Field, InfoTip, Menu, Notice, Toggle, type MenuItemSpec } from '@landfall/warroom-ui';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { SectionHeader } from '../shared/SectionHeader';
 import type {
   PolicyView,
   RoutingRuleInput,
@@ -13,7 +24,7 @@ import type {
   RoutingSeverity,
 } from '../../api/nativeOnCall';
 import { RestrictionRow } from './LayersEditor';
-import { blankRestriction, removeAt, replaceAt } from './model';
+import { RULE_SAVE_NOTE, blankRestriction, removeAt, replaceAt } from './model';
 import {
   ROUTING_CATEGORIES,
   ROUTING_SEVERITIES,
@@ -66,14 +77,15 @@ export interface RuleEditorProps {
   zones: readonly string[];
   defaultZone: string;
   onChange: (r: RoutingRuleInput) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  saving?: boolean;
+  /** A failure line from the last save. */
   notice?: string;
 }
 
+export const RULES_INFO = 'First matching rule wins. The catch-all takes the rest.';
+export const PAGERDUTY_INFO = 'Landfall never writes to PagerDuty.';
+
 export function RuleEditor(props: RuleEditorProps): React.ReactElement {
-  const { rule, isCatchAll, policies, pagerDutySource, zones, defaultZone, onChange, onSave, onCancel, saving, notice } = props;
+  const { rule, isCatchAll, policies, pagerDutySource, zones, defaultZone, onChange, notice } = props;
   const errors = ruleErrors(rule, isCatchAll);
   const c = rule.conditions;
   const setC = (patch: Partial<typeof c>): void => onChange({ ...rule, conditions: { ...c, ...patch } });
@@ -155,14 +167,15 @@ export function RuleEditor(props: RuleEditorProps): React.ReactElement {
           </label>
         )}
         {provider === 'pagerduty' ? (
-          <label className="oc-field oc-field--grow">
-            <span className="oc-label">PagerDuty escalation policy id</span>
-            <input
-              className="oc-input"
-              value={rule.action.policy.id}
-              onChange={(e) => onChange({ ...rule, action: { ...rule.action, policy: { provider: 'pagerduty', id: e.target.value } } })}
-            />
-          </label>
+          <div className="oc-field oc-field--grow">
+            <Field label="PagerDuty escalation policy id" info={<InfoTip label="About PagerDuty policies">{PAGERDUTY_INFO}</InfoTip>}>
+              <input
+                className="oc-input"
+                value={rule.action.policy.id}
+                onChange={(e) => onChange({ ...rule, action: { ...rule.action, policy: { provider: 'pagerduty', id: e.target.value } } })}
+              />
+            </Field>
+          </div>
         ) : (
           <label className="oc-field oc-field--grow">
             <span className="oc-label">Page this policy</span>
@@ -191,9 +204,6 @@ export function RuleEditor(props: RuleEditorProps): React.ReactElement {
           </select>
         </label>
       </div>
-      {provider === 'pagerduty' && (
-        <p className="oc-hint">Landfall pages by Slack or email and never writes anything to PagerDuty. The id only names which policy's people to page.</p>
-      )}
 
       <fieldset className="oc-rule-conditions oc-rule-hours">
         <legend className="oc-label">Support hours</legend>
@@ -258,21 +268,23 @@ export function RuleEditor(props: RuleEditorProps): React.ReactElement {
           ))}
         </ul>
       )}
-      {notice && (
-        <p className="oc-error" role="alert">
-          {notice}
-        </p>
-      )}
-      <p className="oc-warn">Changing a rule ends the auto-paging approval until an admin approves the new rules.</p>
-      <div className="oc-actions">
-        <Button small variant="primary" disabled={errors.length > 0} busy={saving} onClick={onSave}>
-          {saving ? 'Saving…' : 'Save rule'}
-        </Button>
-        <Button small variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
+      {notice && <Notice tone="danger">{notice}</Notice>}
+      <Notice tone="warning">{RULE_SAVE_NOTE}</Notice>
     </div>
+  );
+}
+
+/** The drawer's footer: Cancel and the one primary. Save is off until the rule is valid. */
+export function RuleDrawerFooter({ rule, isCatchAll, saving, onSave, onCancel }: { rule: RoutingRuleInput; isCatchAll: boolean; saving?: boolean; onSave: () => void; onCancel: () => void }): React.ReactElement {
+  return (
+    <>
+      <Button variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button variant="primary" disabled={ruleErrors(rule, isCatchAll).length > 0} busy={saving} onClick={onSave}>
+        {saving ? 'Saving…' : 'Save rule'}
+      </Button>
+    </>
   );
 }
 
@@ -284,7 +296,7 @@ export interface RuleTesterProps {
   notice?: string;
 }
 
-/** Pick the fields of a sample alert and see which rule it would reach. Pages no one. */
+/** Pick the fields of a sample alert and see which rule it would reach. Pages no one: the drawer that holds it says so. */
 export function RuleTester({ policies, result, onTest, testing, notice }: RuleTesterProps): React.ReactElement {
   const [source, setSource] = useState<string>(ROUTING_SOURCES[0] ?? 'datadog');
   const [severity, setSeverity] = useState<RoutingSeverity | ''>('');
@@ -303,9 +315,7 @@ export function RuleTester({ policies, result, onTest, testing, notice }: RuleTe
       ...(tagKey.trim() ? { tags: { [tagKey.trim()]: tagValue.trim() } } : {}),
     });
   return (
-    <div className="oc-approval oc-card" data-testid="oc-rule-tester">
-      <h4 className="oc-h4">Test rules</h4>
-      <p className="oc-hint">Describe a sample alert to see which rule it would reach. Nothing is paged.</p>
+    <div className="oc-rule-tester" data-testid="oc-rule-tester">
       <div className="oc-row">
         <label className="oc-field">
           <span className="oc-label">Source</span>
@@ -359,15 +369,11 @@ export function RuleTester({ policies, result, onTest, testing, notice }: RuleTe
         </label>
       </div>
       <div className="oc-actions">
-        <Button small variant="outline" busy={testing} onClick={run}>
-          {testing ? 'Testing…' : 'Test rules'}
+        <Button small variant="primary" busy={testing} onClick={run}>
+          {testing ? 'Testing…' : 'Run test'}
         </Button>
       </div>
-      {notice && (
-        <p className="oc-error" role="alert">
-          {notice}
-        </p>
-      )}
+      {notice && <Notice tone="danger">{notice}</Notice>}
       {result && (
         <p className="oc-test-result" role="status" data-testid="oc-test-result">
           {testResultSentence(result, policies)}
@@ -376,6 +382,8 @@ export function RuleTester({ policies, result, onTest, testing, notice }: RuleTe
     </div>
   );
 }
+
+export const TEST_DRAWER_DESCRIPTION = 'Describe a sample alert. Nothing is paged.';
 
 export interface RoutingRulesPanelProps {
   rules: readonly RoutingRuleView[];
@@ -399,101 +407,132 @@ export interface RoutingRulesPanelProps {
   onTest: (alert: RoutingTestAlert) => void;
   testing?: boolean;
   testNotice?: string;
+  /** Whether the "Test rules" drawer is open. Closed by default: the form is not on the page until asked for. */
+  testOpen?: boolean;
+  onTestOpenChange?: (open: boolean) => void;
+  /** The auto-paging approval status row, shown above the list. */
+  status?: React.ReactNode;
+}
+
+/** What the delete question says. Pure, so the consequence is pinned by a test. */
+export function deleteRuleMessage(name: string): string {
+  return `Delete ${name}? Its alerts go to the next matching rule.`;
+}
+
+/** The items of a rule row's menu: Move up, Move down (only where there is room to move), Delete last. A catch-all has none. */
+export function ruleMenuItems(rule: Pick<RoutingRuleView, 'id' | 'name' | 'isCatchAll'>, index: number, count: number, handlers: { onMove: (id: string, dir: -1 | 1) => void; onDelete: () => void }): MenuItemSpec[] {
+  if (rule.isCatchAll) return [];
+  return [
+    { id: 'up', label: 'Move up', disabled: index === 0, onSelect: () => handlers.onMove(rule.id, -1) },
+    { id: 'down', label: 'Move down', disabled: index === count - 1, onSelect: () => handlers.onMove(rule.id, 1) },
+    { id: 'delete', label: 'Delete', separatorBefore: true, onSelect: handlers.onDelete },
+  ];
 }
 
 export function RoutingRulesPanel(props: RoutingRulesPanelProps): React.ReactElement {
-  const { rules, policies, isAdmin, pagerDutySource, zones, defaultZone, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onDelete, onToggle, onMove, saving, notice } = props;
+  const { rules, policies, isAdmin, pagerDutySource, zones, defaultZone, editing, editingId, onEdit, onChangeDraft, onSave, onCancel, onDelete, onToggle, onMove, saving, notice, status } = props;
+  const [deleting, setDeleting] = useState<RoutingRuleView | null>(null);
   const ordered = rules.filter((r) => !r.isCatchAll).sort((a, b) => a.position - b.position);
   const catchAll = rules.find((r) => r.isCatchAll) ?? null;
-  const editor = (isCatchAll: boolean): React.ReactElement | null =>
-    editing ? (
-      <RuleEditor
-        rule={editing}
-        isCatchAll={isCatchAll}
-        policies={policies}
-        pagerDutySource={pagerDutySource}
-        zones={zones}
-        defaultZone={defaultZone}
-        onChange={onChangeDraft}
-        onSave={onSave}
-        onCancel={onCancel}
-        saving={saving}
-        notice={notice}
-      />
-    ) : null;
-  const card = (r: RoutingRuleView, index: number): React.ReactElement => (
-    <li key={r.id} className="oc-policy" data-testid={r.isCatchAll ? 'oc-rule-catchall' : 'oc-rule'}>
-      <div className="oc-policy-head">
-        {!r.isCatchAll && <span className="oc-rank">{index + 1}</span>}
-        <span className="oc-policy-name">{r.name}</span>
-        {r.isCatchAll && <span className="oc-tag">catch-all</span>}
-        {!r.enabled && <span className="oc-tag">off</span>}
-        {isAdmin && editingId !== r.id && (
-          <>
-            {!r.isCatchAll && (
-              <>
-                <Button small variant="outline" aria-label={`Move ${r.name} up`} disabled={index === 0} onClick={() => onMove(r.id, -1)}>
-                  Up
-                </Button>
-                <Button small variant="outline" aria-label={`Move ${r.name} down`} disabled={index === ordered.length - 1} onClick={() => onMove(r.id, 1)}>
-                  Down
-                </Button>
-              </>
-            )}
-            <label className="oc-day">
-              <input type="checkbox" checked={r.enabled} aria-label={`Rule ${r.name} enabled`} onChange={() => onToggle(r.id, !r.enabled)} />
-              On
-            </label>
-            <Button small variant="ghost" onClick={() => onEdit(r.id)}>
-              Edit
-            </Button>
-            {!r.isCatchAll && (
-              <Button small variant="ghost" onClick={() => onDelete(r.id)}>
-                Delete
+  const editingIsCatchAll = editingId === 'new-catchall' || (editingId !== null && editingId !== 'new' && rules.some((r) => r.id === editingId && r.isCatchAll));
+  const card = (r: RoutingRuleView, index: number): React.ReactElement => {
+    const menu = isAdmin ? ruleMenuItems(r, index, ordered.length, { onMove, onDelete: () => setDeleting(r) }) : [];
+    return (
+      <li key={r.id} className="oc-policy" data-testid={r.isCatchAll ? 'oc-rule-catchall' : 'oc-rule'}>
+        <div className="oc-policy-head">
+          {!r.isCatchAll && <span className="oc-rank">{index + 1}</span>}
+          <span className="oc-policy-name">{r.name}</span>
+          {r.isCatchAll && <span className="oc-tag">catch-all</span>}
+          {!isAdmin && !r.enabled && <span className="oc-tag">off</span>}
+          {isAdmin && (
+            <>
+              <Toggle checked={r.enabled} onChange={(next) => onToggle(r.id, next)} label={`Rule ${r.name} enabled`} />
+              <Button small variant="ghost" onClick={() => onEdit(r.id)}>
+                Edit
               </Button>
-            )}
-          </>
-        )}
-      </div>
-      {editingId === r.id && editing ? (
-        editor(r.isCatchAll)
-      ) : (
+              {menu.length > 0 ? <Menu label={`Actions for ${r.name}`} items={menu} /> : <span className="oc-menu-spacer" aria-hidden="true" />}
+            </>
+          )}
+        </div>
         <ul className="oc-steps-summary">
           <li>{conditionSummary(r.conditions)}</li>
           <li>{actionSummary(r, policies)}</li>
           <li>Hours: {hoursSummary(r.supportHours)}</li>
         </ul>
-      )}
-    </li>
+      </li>
+    );
+  };
+  const newButton = (
+    <Button small variant="primary" onClick={() => onEdit('new')}>
+      New rule
+    </Button>
   );
+  const hasRules = ordered.length > 0 || catchAll !== null;
+  const action = isAdmin ? (
+    <>
+      {hasRules && (
+        <Button small variant="outline" onClick={() => props.onTestOpenChange?.(true)}>
+          Test rules
+        </Button>
+      )}
+      {hasRules && newButton}
+      {!catchAll && <Menu label="More rule actions" items={[{ id: 'catch-all', label: 'Add a catch-all', onSelect: () => onEdit('new-catchall') }]} />}
+    </>
+  ) : undefined;
   return (
     <section className="oc-section" aria-label="Routing rules" data-testid="oc-routing">
-      <h3 className="oc-h3">Routing rules</h3>
-      <p className="oc-intro">
-        Rules decide which policy an alert pages. The first rule that matches wins, so order matters. The catch-all at the end handles everything else. Rules page automatically only after an admin approves them.
-      </p>
-      {ordered.length === 0 && !catchAll && editingId == null && <p className="oc-hint">No rules yet. Alerts page no one automatically.</p>}
-      <ul className="oc-policies">
-        {ordered.map(card)}
-        {catchAll && card(catchAll, ordered.length)}
-      </ul>
-      {editingId === 'new' || editingId === 'new-catchall' ? (
-        editor(editingId === 'new-catchall')
+      {status}
+      {editing === null && notice && <Notice tone="danger">{notice}</Notice>}
+      <SectionHeader title="Rules" info={<InfoTip label="About routing rules">{RULES_INFO}</InfoTip>} action={action} />
+      {!hasRules ? (
+        <EmptyState compact title="No routing rules yet" hint="Alerts page no one automatically." action={isAdmin ? newButton : undefined} />
       ) : (
-        isAdmin && (
-          <div className="oc-actions">
-            <Button small variant="outline" onClick={() => onEdit('new')}>
-              New rule
-            </Button>
-            {!catchAll && (
-              <Button small variant="outline" onClick={() => onEdit('new-catchall')}>
-                Add a catch-all
-              </Button>
-            )}
-          </div>
-        )
+        <ul className="oc-policies">
+          {ordered.map(card)}
+          {catchAll && card(catchAll, ordered.length)}
+        </ul>
       )}
-      {isAdmin && <RuleTester policies={policies} result={props.testResult} onTest={props.onTest} testing={props.testing} notice={props.testNotice} />}
+      {isAdmin && (
+        <>
+          <Drawer
+            open={editingId !== null && editing !== null}
+            onOpenChange={(open) => {
+              if (!open) onCancel();
+            }}
+            title={editingId === 'new' ? 'New rule' : editingId === 'new-catchall' ? 'New catch-all' : editingIsCatchAll ? 'Edit catch-all' : 'Edit rule'}
+            size="lg"
+            footer={editing ? <RuleDrawerFooter rule={editing} isCatchAll={editingIsCatchAll} saving={saving} onSave={onSave} onCancel={onCancel} /> : undefined}
+          >
+            {editing && (
+              <RuleEditor
+                rule={editing}
+                isCatchAll={editingIsCatchAll}
+                policies={policies}
+                pagerDutySource={pagerDutySource}
+                zones={zones}
+                defaultZone={defaultZone}
+                onChange={onChangeDraft}
+                notice={notice}
+              />
+            )}
+          </Drawer>
+          <Drawer open={Boolean(props.testOpen)} onOpenChange={(open) => props.onTestOpenChange?.(open)} title="Test rules" description={TEST_DRAWER_DESCRIPTION} size="md">
+            <RuleTester policies={policies} result={props.testResult} onTest={props.onTest} testing={props.testing} notice={props.testNotice} />
+          </Drawer>
+        </>
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete rule"
+          message={deleteRuleMessage(deleting.name)}
+          confirmLabel="Delete rule"
+          onConfirm={() => {
+            onDelete(deleting.id);
+            setDeleting(null);
+          }}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
     </section>
   );
 }

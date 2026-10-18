@@ -40,6 +40,8 @@ export type OrgSettingsSection =
   | 'beacon'
   /** Feature 20260921-101054 (FR-025): the instructions document. */
   | 'instructions'
+  /** specs/20261018-ui-overhaul (T060): Agent instructions, which `beacon` and `instructions` now alias. */
+  | 'agent'
   | 'audit';
 export type YourSettingsTab = 'profile' | 'contact' | 'assistants' | 'api-keys';
 

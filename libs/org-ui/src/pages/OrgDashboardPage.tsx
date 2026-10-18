@@ -28,6 +28,10 @@
 // - "Settings" gained real sub-sections (General/Members/Security & SSO/
 //   Integrations/Billing) wiring in components that were previously built but
 //   reachable from nowhere in the navigation.
+//   specs/20261018-ui-overhaul (T060) regrouped them: a grouped `SettingsLayout`
+//   (People and access, Incidents, Agents, Records) replaced the row of tabs, and
+//   the sections and the old names that still open them live in
+//   `settingsSections.ts`.
 // - "Declare incident" is a persistent, primary, top-right action — the
 //   product's entire purpose is spinning up a war room, and until this there
 //   was nothing on this screen that started one.
@@ -49,9 +53,9 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { finishDemo, getDemoStatus } from '../api';
-import { Button, LinkButton, Notice } from '@landfall/warroom-ui';
+import { Notice } from '@landfall/warroom-ui';
 import { href, orgHost, readSection, setSection } from '../host';
-import { Invitations } from '../members/Invitations';
+import { MembersPanel } from '../members/MembersPanel';
 import { SloPanel } from '../features/org/SloPanel';
 import { OverviewKpis } from '../features/org/OverviewKpis';
 import { OverviewPanels } from '../features/org/OverviewPanels';
@@ -64,11 +68,10 @@ import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 import { IntegrationsTabs } from '../features/integrations/IntegrationsTabs';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
 import { SettingsManagedByAdmins } from '../features/settings/SettingsManagedByAdmins';
-import { InstructionsSettings } from '../features/settings/InstructionsSettings';
+import { AgentInstructionsSettings } from '../features/settings/AgentInstructionsSettings';
 import { AuditLogPanel } from '../features/settings/AuditLogPanel';
 import { useMyRole } from '../hooks/useMyRole';
 import { useOrgName } from '../hooks/useOrgName';
-import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { GrandboPage, SecondBrainTitleInfo } from '../features/grandbo/GrandboPage';
 // specs/20260825-architecture-map (epic #2027): the map view + upload flow —
 // a dedicated top-level tab (mirrors Grandbo's own precedent immediately
@@ -80,12 +83,12 @@ import { OnCallTab } from '../features/oncall/OnCallTab';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { RetractionDeliveryConfig } from '../admin/RetractionDeliveryConfig';
 import { AdminAdmitConfig } from '../admin/AdminAdmitConfig';
-import { ChatQuestionGraceConfig } from '../admin/ChatQuestionGraceConfig';
 import { MaintenanceWindowsConfig } from '../admin/MaintenanceWindowsConfig';
-import { BeaconSettings } from '../admin/BeaconSettings';
 import { WorkflowSettings } from '../features/workflows/WorkflowSettings';
 import { useOrgOverview } from '../features/org/useOrgOverview';
 import { PageHeader } from '../features/shared/PageHeader';
+import { SettingsLayout } from '../features/shared/SettingsLayout';
+import { resolveSettingsSection, settingsGroups, type SettingsSection } from './settingsSections';
 import '../features/org/org.css';
 
 type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | 'architecture' | 'resources' | 'oncall';
@@ -115,66 +118,23 @@ const TAB_TITLE: Record<Tab, string> = {
 
 /** Feature 20260904-091743: the settings section lives in the address (`&section=`)
  * so an audit-log view can be shared; written with `replaceState`, never a
- * navigation (which would remount the page). */
+ * navigation (which would remount the page). specs/20261018-ui-overhaul (T060):
+ * old section names resolve through `resolveSettingsSection` (`general` opens
+ * Sign-in and SSO, `beacon` and `instructions` open Agent instructions, and no
+ * section opens Members). */
 function readSectionFromUrl(): SettingsSection {
   // The host owns the address (P3b): `&section=` on the web, the destination
   // state in the Edge panel.
-  const requested = readSection();
-  return SETTINGS_SECTIONS.some((s) => s.id === requested) ? (requested as SettingsSection) : 'general';
+  return resolveSettingsSection(readSection());
 }
 function writeSectionToUrl(section: SettingsSection): void {
-  setSection(section === 'general' ? undefined : section);
+  setSection(section);
 }
 
 /** `?tab=` on the web (read by the host's page wrapper), a destination in
  * the Edge panel — either way the page receives it as a prop. */
 export function coerceTab(requested: string | null | undefined): Tab {
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
-}
-
-type SettingsSection = 'general' | 'members' | 'security' | 'workflows' | 'beacon' | 'instructions' | 'governance' | 'audit' | 'maintenance-windows';
-const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
-  { id: 'general', label: 'General' },
-  { id: 'members', label: 'Members' },
-  { id: 'security', label: 'Security & SSO' },
-  // 2026-10-06 (operator decision, plan language D4): no Billing entry. It
-  // offered a self-serve plan switch with no price behind it, which nobody can
-  // buy. The component (`billing/Billing.tsx`) and the billing routes are kept;
-  // only this entry and its render line are gone, so `&section=billing` now
-  // lands on General like any unknown section.
-  // specs/20260910-222116-maintenance-suppression-windows (epic #201, S2): a section of this
-  // existing settings tab, not a page of its own — the same mechanism every other admin config
-  // surface on this page uses.
-  { id: 'maintenance-windows', label: 'Maintenance windows' },
-  // Feature 20260903-101046 (Main-Context Governance): the admission gate's
-  // mode and the retraction delivery mode are one governance decision, so they
-  // live together here rather than under General.
-  { id: 'governance', label: 'Governance' },
-  // Feature 20260818 (incident-lifecycle-workflows, User Story 5): admin
-  // configuration, same shape as Security/Billing above — not a rail-level
-  // destination (research.md R7's settings-vs-rail distinction).
-  { id: 'workflows', label: 'Workflows' },
-  // Feature 20260819 (Org-Editable Agent Definitions): a dedicated
-  // destination for Beacon's default/custom instructions, not nested inside
-  // General — a first-class, discoverable settings area, matching the
-  // original ask ("org ability to control its agents definitions").
-  { id: 'beacon', label: 'Beacon' },
-  // Feature 20260921-101054 (FR-025): the organization's instructions
-  // document — the standing guidance every agent receives, with per-component
-  // sections and a version history. Admins write; members read it at this
-  // address (and from the roster's Sources group).
-  { id: 'instructions', label: 'Investigation' },
-  // Feature 20260904-091743: the organization's audit log with export, for
-  // owners and admins (the whole settings area is theirs now).
-  { id: 'audit', label: 'Audit log' },
-  // Feature 054's "memory" tab lived here (Story 6). Grandbo epic (FR-003):
-  // relocated to its own top-level `grandbo` tab — this content has exactly
-  // one home now, not two.
-];
-
-/** Keep the selected tab visible when the tab row scrolls (narrow windows). */
-function scrollIntoViewOnMount(el: HTMLElement | null): void {
-  el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
 export type OrgDashboardTab = Tab;
@@ -323,80 +283,50 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
               <>
                 <SettingsManagedByAdmins slug={slug} orgName={orgName} />
                 {/* FR-025: the one settings document a member may READ. */}
-                {settingsSection === 'instructions' && <InstructionsSettings slug={slug} isAdmin={false} />}
+                {settingsSection === 'agent' && <AgentInstructionsSettings slug={slug} isAdmin={false} />}
               </>
             )}
             {tab === 'settings' && role.isAdmin && (
-              <>
-                <nav className="od-tabs od-tabs--scroll" style={{ marginBottom: 16 }}>
-                  {SETTINGS_SECTIONS.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className={`od-tab${settingsSection === s.id ? ' od-tab--active' : ''}`}
-                      ref={settingsSection === s.id ? scrollIntoViewOnMount : undefined}
-                      onClick={() => setSettingsSection(s.id)}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </nav>
-
-                {settingsSection === 'general' && <GuestJoinConfig slug={slug} />}
+              <SettingsLayout
+                groups={settingsGroups((section) => href.settings(slug, section))}
+                active={settingsSection}
+                onSelect={(id) => setSettingsSection(id as SettingsSection)}
+              >
+                {settingsSection === 'members' && (
+                  <MembersPanel
+                    slug={slug}
+                    inviteGate={
+                      inviteGated
+                        ? {
+                            // 048: this used to read "Finish (or skip) the guided demo to invite
+                            // your team." (a control hidden, with the reason living somewhere else
+                            // and no way to act on it from here). The panel gives the reason and
+                            // puts both exits at the point of blocking. `finishDemo(…,'skipped')`
+                            // is the same call the wizard's own skip button makes.
+                            // #1241: the tour lives in the demo incident's own war room now, so
+                            // go straight there rather than to Home hoping an overlay appears.
+                            tourHref: demoQuery.data?.incidentId ? href.warroom(slug, demoQuery.data.incidentId) : href.org(slug),
+                            canSkip: Boolean(demoQuery.data?.incidentId),
+                            skipping: skipDemo.isPending,
+                            onSkip: () => skipDemo.mutate(),
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+                {settingsSection === 'security' && <SecurityPanel slug={slug} />}
+                {settingsSection === 'workflows' && <WorkflowSettings slug={slug} />}
+                {settingsSection === 'maintenance-windows' && <MaintenanceWindowsConfig slug={slug} />}
                 {settingsSection === 'governance' && (
                   <>
                     <AdmissionPolicyConfig slug={slug} />
                     <AdminAdmitConfig slug={slug} />
                     <RetractionDeliveryConfig slug={slug} />
-                    <ChatQuestionGraceConfig slug={slug} />
                   </>
                 )}
-                {settingsSection === 'members' &&
-                  (inviteGated ? (
-                    /* 048: this used to read "Finish (or skip) the guided demo
-                       to invite your team." — a control hidden, with the
-                       explanation for the hiding living somewhere else and no
-                       way to act on it from here. Give the reason, and put both
-                       exits at the point of blocking. `finishDemo(…,'skipped')`
-                       is the same call the wizard's own skip button makes. */
-                    <div className="od-gate">
-                      <p className="od-muted">
-                        Take the tour first, so you know what you are inviting people
-                        to.
-                      </p>
-                      <div className="od-gate-actions">
-                        {/* #1241: the tour lives in the demo incident's own
-                            war room now — go straight there rather than to
-                            Home hoping an overlay appears. */}
-                        <LinkButton
-                          variant="primary"
-                          href={
-                            demoQuery.data?.incidentId
-                              ? href.warroom(slug, demoQuery.data.incidentId)
-                              : href.org(slug)
-                          }
-                        >
-                          Start the tour
-                        </LinkButton>
-                        <Button
-                          variant="outline"
-                          disabled={!demoQuery.data?.incidentId} busy={skipDemo.isPending}
-                          onClick={() => skipDemo.mutate()}
-                        >
-                          {skipDemo.isPending ? 'Skipping…' : 'Skip'}
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <Invitations slug={slug} />
-                  ))}
-                {settingsSection === 'security' && <SecurityPanel slug={slug} />}
-                {settingsSection === 'workflows' && <WorkflowSettings slug={slug} />}
-                {settingsSection === 'beacon' && <BeaconSettings slug={slug} />}
-                {settingsSection === 'instructions' && <InstructionsSettings slug={slug} isAdmin />}
+                {settingsSection === 'agent' && <AgentInstructionsSettings slug={slug} isAdmin />}
                 {settingsSection === 'audit' && <AuditLogPanel slug={slug} />}
-                {settingsSection === 'maintenance-windows' && <MaintenanceWindowsConfig slug={slug} />}
-              </>
+              </SettingsLayout>
             )}
           </div>
         </div>

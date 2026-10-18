@@ -127,17 +127,44 @@ describe('the organization pages inside Edge (US5)', () => {
     expect(admin).toContain('Members');
   });
 
+  it('an admin gets the grouped settings navigation, whose links are in-app destinations (specs/20261018-ui-overhaul T060)', () => {
+    const admin = render(<OrgDashboardPage slug={SLUG} tab="settings" />, seeded('admin'));
+    expect(admin).toContain('aria-label="Settings sections"');
+    expect(admin).not.toContain('od-tabs');
+    for (const group of ['People and access', 'Incidents', 'Agents', 'Records']) expect(admin).toContain(group);
+    // No section in the destination opens Members.
+    expect(admin).toMatch(/<a class="sl-item sl-item--active"[^>]*aria-current="page"[^>]*>Members<\/a>/);
+    const hrefs = [...admin.matchAll(/<a class="sl-item[^"]*" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+    expect(hrefs).toHaveLength(7);
+    expect(hrefs.map((h) => (destinationFromRoute(h) as { query?: { section?: string } }).query?.section)).toEqual([
+      'members',
+      'security',
+      'workflows',
+      'maintenance-windows',
+      'governance',
+      'agent',
+      'audit',
+    ]);
+  });
+
   it('the settings section comes from the destination query (the host seam), not the URL', () => {
     orgHostBindings.destination = { page: 'settings', query: { section: 'audit' } };
     const html = render(<OrgDashboardPage slug={SLUG} tab="settings" />, seeded('admin'));
-    expect(html).toMatch(/od-tab od-tab--active[^>]*>Audit log</);
+    expect(html).toMatch(/<a class="sl-item sl-item--active"[^>]*aria-current="page"[^>]*>Audit log<\/a>/);
+  });
+
+  it('an old settings section name in the destination lands on its new home', () => {
+    orgHostBindings.destination = { page: 'settings', query: { section: 'general' } };
+    const html = render(<OrgDashboardPage slug={SLUG} tab="settings" />, seeded('admin'));
+    expect(html).toMatch(/<a class="sl-item sl-item--active"[^>]*aria-current="page"[^>]*>Sign-in and SSO<\/a>/);
   });
 
   it('Integrations, Grandbo and Architecture render their tab', () => {
     for (const tab of ['integrations', 'grandbo', 'architecture'] as const) {
       const html = render(<OrgDashboardPage slug={SLUG} tab={tab} />, seeded('admin'));
       expect(html).toContain('od-root');
-      expect(html).toContain(tab === 'integrations' ? 'Integrations sections' : tab === 'grandbo' ? 'Company second brain' : 'Architecture');
+      // The Integrations tab is the one catalog now (no tab row), so it is found by its search box.
+      expect(html).toContain(tab === 'integrations' ? 'Search integrations' : tab === 'grandbo' ? 'Company second brain' : 'Architecture');
     }
   });
 

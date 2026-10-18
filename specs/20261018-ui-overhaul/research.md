@@ -144,7 +144,7 @@ release as an alias that builds the Comms href, so Edge and both Jest setups kee
 
 **Decision**: one catalog with search, a Status filter (All, Connected, Not connected) and a Type
 menu; nothing preselected (`IntegrationsPanel.tsx:65` falls back to `providers[0]` today, SR-18). The
-provider detail docks from 1280 px, is a Drawer below and a full-screen sheet under 720.
+provider detail docks when its area is at least 1100 px wide (a 1366 window with the rail expanded), is a Drawer below and a full-screen sheet under 720. (Revised after the phase 4 review: the first threshold, 1280 px measured on the area, needed a 1524 px window.)
 
 Marketplace mapping (SR-12): a marketplace listing id **is** an integration provider id
 (`marketplace.service.ts:118-137` builds listings with `id: p.id` from the registered adapters;

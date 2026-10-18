@@ -1,46 +1,68 @@
-// DomainClaims — feature 043, task T054.
+// DomainClaims: feature 043, task T054; reworked by specs/20261018-ui-overhaul (T062).
 //
 // Claim an email domain, publish a DNS TXT record, verify it.
 //
-// The screen exists because a verified domain is the trust anchor for two
-// things that are unsafe without it: routing a person to an organization's
-// provider by their email domain, and auto-linking a provider identity to an
-// existing Landfall account. Both are stated in the copy, because an admin who
-// does not know what a claim is FOR will not understand why it needs a DNS
-// change.
+// The block exists because a verified domain is the trust anchor for two things
+// that are unsafe without it: routing a person to an organization's provider by
+// their email domain, and auto-linking a provider identity to an existing
+// Landfall account. The paragraph that said so is the InfoTip on the title now,
+// and the block is closed until a domain has been claimed.
 //
 // One thing this screen never does: name the organization that already holds a
 // domain. A conflict says "already verified by another organization" and stops
-// (FR-012) — otherwise anyone could enumerate which companies use Landfall by
+// (FR-012), otherwise anyone could enumerate which companies use Landfall by
 // trying to claim their domains.
-
 import React, { useEffect, useState } from 'react';
-import {
-  claimDomain,
-  listDomainClaims,
-  revokeDomain,
-  verifyDomain,
-  type DomainClaimView,
-} from '../../api';
+import { Badge, Button, Field, InfoTip, Menu, Notice, type MenuItemSpec } from '@landfall/warroom-ui';
+import { claimDomain, listDomainClaims, revokeDomain, verifyDomain, type DomainClaimView } from '../../api';
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../org/apiErrors';
+import { Disclosure, useDisclosureState } from './Disclosure';
+import { enterRuns } from './formKeys';
+import './settings.css';
 
 interface Props {
   slug: string;
+  /** Render with these claims and skip the first read. For string-render tests. */
+  initialClaims?: DomainClaimView[];
 }
 
 const STATUS_COPY: Record<DomainClaimView['status'], string> = {
   pending: 'Waiting for the DNS record',
   verified: 'Verified',
-  lapsed: 'The DNS record disappeared — routing is paused',
+  lapsed: 'The DNS record disappeared. Routing is paused',
 };
 
-export function DomainClaims({ slug }: Props): React.ReactElement {
-  const [claims, setClaims] = useState<DomainClaimView[]>([]);
+const STATUS_TONE: Record<DomainClaimView['status'], 'accent' | 'success' | 'warning'> = {
+  pending: 'accent',
+  verified: 'success',
+  lapsed: 'warning',
+};
+
+/** The row's right-hand word: "None", "1 verified", "2 domains". */
+export function domainsMeta(claims: readonly DomainClaimView[]): string {
+  if (claims.length === 0) return 'None';
+  const verified = claims.filter((c) => c.status === 'verified').length;
+  if (verified === claims.length) return `${verified} verified`;
+  return `${claims.length} domain${claims.length === 1 ? '' : 's'}`;
+}
+
+/**
+ * A claim's row menu. Remove is `disabled` while any request runs (the Menu lists enabled items
+ * only, as the row's Verify button is disabled the same way), and the handler checks the flag too.
+ */
+export function domainMenuItems(busy: boolean, onRemove: () => void): MenuItemSpec[] {
+  return [{ id: 'remove', label: 'Remove domain', disabled: busy, onSelect: () => (busy ? undefined : onRemove()) }];
+}
+
+export function DomainClaims({ slug, initialClaims }: Props): React.ReactElement {
+  const seeded = initialClaims !== undefined;
+  const [claims, setClaims] = useState<DomainClaimView[]>(initialClaims ?? []);
   const [domain, setDomain] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [open, setOpen] = useDisclosureState(claims.length > 0);
 
   async function refresh(): Promise<void> {
     try {
@@ -51,8 +73,8 @@ export function DomainClaims({ slug }: Props): React.ReactElement {
   }
 
   useEffect(() => {
-    void refresh();
-  }, [slug]);
+    if (!seeded) void refresh();
+  }, [slug, seeded]);
 
   async function run(label: string, action: () => Promise<unknown>): Promise<void> {
     setError(null);
@@ -69,76 +91,68 @@ export function DomainClaims({ slug }: Props): React.ReactElement {
     }
   }
 
+  const claim = (): void => {
+    if (busy || !domain.trim()) return;
+    void run('Domain claimed. Publish the DNS record below, then verify.', async () => {
+      await claimDomain(slug, domain.trim());
+      setDomain('');
+    });
+  };
+
   return (
-    <section className="card">
-      <h2>Email domains</h2>
-      <p>
-        Proving you own a domain lets people at that domain be routed to your provider when they
-        sign in, and lets their existing Landfall account be linked automatically. Until a domain
-        is verified, neither happens — your people can still sign in through your organization&apos;s
-        own sign-in address.
-      </p>
+    <Disclosure
+      title="Email domains"
+      info={<InfoTip label="About email domains">Verified domains route sign-ins and link accounts.</InfoTip>}
+      meta={domainsMeta(claims)}
+      open={open}
+      onToggle={setOpen}
+      testId="domains-panel"
+    >
+      <form className="st-inline-add" onSubmit={(e) => e.preventDefault()} onKeyDown={enterRuns(claim)}>
+        <Field label="Domain">
+          <input placeholder="your-company.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
+        </Field>
+        <Button variant="primary" disabled={!domain.trim()} busy={busy} onClick={claim}>
+          Claim this domain
+        </Button>
+      </form>
+      {error && <Notice tone="danger">{error}</Notice>}
+      {notice && !error && (
+        <p className="st-note" role="status">
+          {notice}
+        </p>
+      )}
 
-      <label htmlFor="domain-input">Domain</label>
-      <input
-        id="domain-input"
-        placeholder="your-company.com"
-        value={domain}
-        onChange={(e) => setDomain(e.target.value)}
-      />
-      {error && <p className="error">{error}</p>}
-      {notice && <p className="notice">{notice}</p>}
-      {/* #988: was a bare, classless `<button type="button">` — unstyled
-          browser default, not a deliberate "quiet" treatment. */}
-      <button
-        type="button"
-        className="button"
-        disabled={busy || !domain.trim()} aria-busy={busy || undefined}
-        onClick={() =>
-          void run('Domain claimed — publish the DNS record below, then verify.', async () => {
-            await claimDomain(slug, domain.trim());
-            setDomain('');
-          })
-        }
-      >
-        Claim this domain
-      </button>
-
-      <ul className="domain-list">
-        {claims.map((claim) => (
-          <li key={claim.domain}>
-            <p>
-              <strong>{claim.domain}</strong> — {STATUS_COPY[claim.status]}
-              {claim.verifiedAt ? ` (${new Date(claim.verifiedAt).toLocaleDateString()})` : ''}
-            </p>
-            {claim.status !== 'verified' && (
-              <p className="hint">
-                Publish a <code>TXT</code> record at <code>{claim.recordName}</code> with the value{' '}
-                <code>{claim.recordValue}</code>. DNS changes can take a few minutes to propagate.
-              </p>
-            )}
-            <button
-              type="button"
-              className="button-secondary"
-              disabled={busy}
-              onClick={() => void run(`Checked ${claim.domain}.`, () => verifyDomain(slug, claim.domain))}
-            >
-              {claim.status === 'verified' ? 'Re-check' : 'Verify now'}
-            </button>
-            <button
-              type="button"
-              className="button-secondary danger"
-              disabled={busy}
-              title="Stops routing and auto-linking for this domain. Nobody is signed out."
-              onClick={() =>
-                void run(`Removed ${claim.domain}.`, () => revokeDomain(slug, claim.domain))
-              }
-            >
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+      {claims.length > 0 && (
+        <ul className="st-claims">
+          {claims.map((c) => (
+            <li key={c.domain} className="st-claim">
+              <div className="st-claim-head">
+                <span className="st-claim-domain">{c.domain}</span>
+                <Badge small tone={STATUS_TONE[c.status]}>
+                  {STATUS_COPY[c.status]}
+                </Badge>
+                {c.verifiedAt && <span className="st-claim-date">{new Date(c.verifiedAt).toLocaleDateString()}</span>}
+                <div className="st-claim-actions">
+                  <Button variant="outline" small disabled={busy} onClick={() => void run(`Checked ${c.domain}.`, () => verifyDomain(slug, c.domain))}>
+                    {c.status === 'verified' ? 'Re-check' : 'Verify now'}
+                  </Button>
+                  <Menu
+                    label={`Actions for ${c.domain}`}
+                    items={domainMenuItems(busy, () => void run(`Removed ${c.domain}.`, () => revokeDomain(slug, c.domain)))}
+                  />
+                </div>
+              </div>
+              {c.status !== 'verified' && (
+                <Notice tone="info">
+                  Publish a <code className="st-inline-code">TXT</code> record at <code className="st-inline-code">{c.recordName}</code> with the value{' '}
+                  <code className="st-inline-code">{c.recordValue}</code>. DNS changes can take a few minutes to propagate.
+                </Notice>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Disclosure>
   );
 }

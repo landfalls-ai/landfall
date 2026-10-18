@@ -2,8 +2,15 @@
 // User Stories 1 and 2). The first layer has the highest precedence; the order is
 // changed with up and down buttons. Pure: layers and handlers in, markup out.
 // People are shown by name; ids only travel in the data.
+//
+// specs/20261018-ui-overhaul (T059, FR-005): the intro paragraph is an InfoTip beside the
+// heading; "Saving can change who is on call right now." is a one-line Notice at the foot
+// of the form, where the person decides. The page shows the saved layers as a short list
+// with an Edit layers button; the editor itself opens in a Drawer, with Cancel and Save
+// layers in its footer.
 import React from 'react';
-import { Button } from '@landfall/warroom-ui';
+import { Button, Drawer, EmptyState, InfoTip, Notice } from '@landfall/warroom-ui';
+import { SectionHeader } from '../shared/SectionHeader';
 import type { LayerInput, RestrictionWindow, ShiftKind } from '../../api/nativeOnCall';
 import type { OrgMember } from '../../api';
 import type { ContactStatusItem } from '../../api/contact';
@@ -21,16 +28,13 @@ import {
 } from './model';
 
 export const FORMER_MEMBER = 'Former member';
-export const LAYERS_INTRO =
-  'Layers stack from top to bottom. Where two layers cover the same time, the higher one wins, and a gap in one falls through to the next.';
+export const LAYERS_INTRO = 'Higher layer wins. Gaps fall through.';
 
-export interface LayersEditorProps {
+export interface LayersFormProps {
   layers: readonly LayerInput[];
   zone: string;
   members: readonly OrgMember[];
   onChange: (layers: LayerInput[]) => void;
-  onSave: () => void;
-  saving?: boolean;
   /** A failure line from the last save. */
   notice?: string;
   /** Someone in the saved layers is no longer in the organization. */
@@ -41,6 +45,17 @@ export interface LayersEditorProps {
   contactStatus?: ReadonlyMap<string, ContactStatusItem>;
   /** Set for admins: shows the audited click-to-reveal next to a flagged name. */
   revealSlug?: string;
+}
+
+export interface LayersEditorProps extends LayersFormProps {
+  /** The saved layers, which the page lists while the drawer edits `layers`. Defaults to `layers`. */
+  saved?: readonly LayerInput[];
+  onSave: () => void;
+  saving?: boolean;
+  /** Whether the editor drawer is open. */
+  open?: boolean;
+  /** Opens and closes the drawer. Without it there is no drawer, and the editor is the form alone. */
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function memberName(members: readonly OrgMember[], id: string): string {
@@ -256,18 +271,22 @@ function LayerCard({
   );
 }
 
-export function LayersEditor({ layers, zone, members, onChange, onSave, saving, notice, hasMemberIssues, nowMs, contactStatus, revealSlug }: LayersEditorProps): React.ReactElement {
+/** One saved layer in a line: when it rotates, who is in it, and whether it only covers some times. */
+export function layerSummary(layer: LayerInput, members: readonly OrgMember[]): string {
+  const shift = layer.shift.kind === 'hours' ? `Every ${layer.shift.hours ?? '?'} hours` : SHIFT_LABEL[layer.shift.kind];
+  const people = layer.memberUserIds.map((id) => memberName(members, id)).join(', ') || 'Nobody';
+  return `${shift}, handoff ${layer.handoffTime}. ${people}.${layer.restrictions.length > 0 ? ' Some times only.' : ''}`;
+}
+
+/** The editor's body, in the drawer: the layers, the reasons the save is off, a save failure and the consequence of saving. */
+export function LayersForm({ layers, zone, members, onChange, notice, hasMemberIssues, nowMs, contactStatus, revealSlug }: LayersFormProps): React.ReactElement {
   const errors = allLayerErrors(layers);
   return (
-    <section className="oc-section" aria-label="Layers" data-testid="oc-layers">
-      <h3 className="oc-h3">Layers</h3>
-      <p className="oc-intro">{LAYERS_INTRO}</p>
+    <div className="oc-form" data-testid="oc-layers-form">
       {hasMemberIssues && (
-        <p className="oc-warn" role="alert">
-          Someone in these layers is no longer in the organization. Remove them so their shifts are covered.
-        </p>
+        <Notice tone="warning">Someone in these layers is no longer in the organization. Remove them so their shifts are covered.</Notice>
       )}
-      {layers.length === 0 && <p className="oc-hint">No layers yet. Without one, nobody is on call.</p>}
+      {layers.length === 0 && <EmptyState compact title="No layers yet" hint="Without one, nobody is on call." />}
       <ol className="oc-layers">
         {layers.map((layer, i) => (
           <LayerCard
@@ -290,7 +309,6 @@ export function LayersEditor({ layers, zone, members, onChange, onSave, saving, 
           Add a layer
         </Button>
       </div>
-      <p className="oc-warn">{SAVE_WARNING}</p>
       {errors.length > 0 && (
         <ul className="oc-errors" role="alert">
           {errors.map((e) => (
@@ -298,16 +316,67 @@ export function LayersEditor({ layers, zone, members, onChange, onSave, saving, 
           ))}
         </ul>
       )}
-      {notice && (
-        <p className="oc-error" role="alert">
-          {notice}
-        </p>
+      {notice && <Notice tone="danger">{notice}</Notice>}
+      <Notice tone="warning">{SAVE_WARNING}</Notice>
+    </div>
+  );
+}
+
+/** The drawer's footer: Cancel and the one primary. Save is off until the layers are valid. */
+export function LayersDrawerFooter({ layers, saving, onSave, onCancel }: { layers: readonly LayerInput[]; saving?: boolean; onSave: () => void; onCancel: () => void }): React.ReactElement {
+  return (
+    <>
+      <Button variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button variant="primary" disabled={allLayerErrors(layers).length > 0} busy={saving} onClick={onSave}>
+        {saving ? 'Saving…' : 'Save layers'}
+      </Button>
+    </>
+  );
+}
+
+export function LayersEditor({ saved, onSave, saving, open = false, onOpenChange, ...form }: LayersEditorProps): React.ReactElement {
+  // A host with no drawer to open (the contact badge tests place the form themselves) gets the form alone.
+  if (!onOpenChange) return <LayersForm {...form} />;
+  const { layers, members, hasMemberIssues } = form;
+  const savedLayers = saved ?? layers;
+  return (
+    <section className="oc-section" aria-label="Layers" data-testid="oc-layers">
+      <SectionHeader
+        title="Layers"
+        info={<InfoTip label="About layers">{LAYERS_INTRO}</InfoTip>}
+        action={
+          <Button small variant="outline" onClick={() => onOpenChange(true)}>
+            Edit layers
+          </Button>
+        }
+      />
+      {hasMemberIssues && (
+        <Notice tone="warning">Someone in these layers is no longer in the organization. Remove them so their shifts are covered.</Notice>
       )}
-      <div className="oc-actions">
-        <Button small variant="primary" disabled={errors.length > 0} busy={saving} onClick={onSave}>
-          {saving ? 'Saving…' : 'Save layers'}
-        </Button>
-      </div>
+      {savedLayers.length === 0 ? (
+        <EmptyState compact title="No layers yet" hint="Without one, nobody is on call." />
+      ) : (
+        <ol className="oc-layers">
+          {savedLayers.map((layer, i) => (
+            <li key={layer.id ?? `saved-${i}`} className="oc-layer-line" data-testid="oc-layer-line">
+              <span className="oc-rank">{i === 0 ? 'Highest precedence' : `Precedence ${i + 1}`}</span>
+              <span className="oc-layer-name">{layer.name}</span>
+              <span className="oc-hint">{layerSummary(layer, members)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <Drawer
+        open={open}
+        onOpenChange={onOpenChange}
+        title="Edit layers"
+        size="lg"
+        footer={<LayersDrawerFooter layers={layers} saving={saving} onSave={onSave} onCancel={() => onOpenChange(false)} />}
+      >
+        <LayersForm {...form} />
+      </Drawer>
     </section>
   );
 }

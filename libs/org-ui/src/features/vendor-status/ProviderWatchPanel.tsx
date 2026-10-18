@@ -1,128 +1,210 @@
 // ProviderWatchPanel — specs/20260825-vendor-status-watch (epic #2029), T036.
 //
-// FR-002/FR-010: which providers are watched and at what response level. FR-011: the form
-// defaults to 'notify', never a silently-applied server default — a row is written only once an
-// admin actually submits, matching contracts/http-api.md's own wording ("absent configuration
-// means no row exists at all"). S5: the health indicator surfaces a blind watch rather than
-// hiding it.
+// FR-002/FR-010: which providers are watched and at what response level. FR-011: a
+// watch is written only once an administrator turns it on, at 'notify', never as a
+// silently applied server default. S5/FR-003: a blind watch is shown as blind.
+//
+// specs/20261018-ui-overhaul (T058, FR-019, FR-023): this is now the body of the
+// Vendor Status Watch provider's detail in the Integrations catalog. The "not
+// turned on" sentence used to print on every row and named a personal address; it
+// is one banner now, with no address. Each vendor is a compact row (name, state,
+// Watch switch); the response level is one select shown only while watching, and
+// the Update and Stop watching buttons are gone: the switch starts and stops a
+// watch and the select saves on change. `ProviderWatchView` is presentational so
+// it renders under react-dom/server in the unit tests.
 import React, { useState } from 'react';
-import { StatusDot } from '@landfall/warroom-ui';
-import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
+import { InfoTip, Notice, SectionLabel, StatusDot, Toggle, Tooltip } from '@landfall/warroom-ui';
+import { humanizeApiError, ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
+import { useMyRole } from '../../hooks/useMyRole';
 import { useVendorStatusProviders } from './useVendorStatus';
 import type { VendorStatusProvider, VendorStatusProviderView } from '../../api';
 
 /**
- * Shown on a provider row the organization is not entitled to watch.
- * 2026-10-06 (operator decision, plan language D4): no paid plan can be
- * bought, so the copy names none; it says the watch is not on yet and who
- * turns it on.
+ * Shown once when the organization is not entitled to watch vendors. 2026-10-06
+ * (operator decision, plan language D4): no paid plan can be bought, so the copy
+ * names none. No address either: the page has no request flow to link to yet.
  */
-export const VENDOR_STATUS_WATCH_NOT_TURNED_ON =
-  'Vendor Status Watch is not turned on for your organization yet. Write to jhonny@landfalls.ai to turn it on.';
+export const VENDOR_STATUS_WATCH_NOT_TURNED_ON = 'Not turned on for your organization.';
 
-function HealthBadge({ health }: { health: VendorStatusProviderView['health'] }): React.ReactElement {
-  // FR-003: a watch that has gone blind MUST NOT appear healthy.
+export const WATCH_TIP = 'Matches vendor outages to your Architecture Map.';
+
+export type ResponseInput = { responseLevel: 'notify' | 'auto-incident'; severityThreshold?: string; enabled: boolean };
+
+export const RESPONSE_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: 'notify', label: 'Notify only' },
+  { id: 'auto:critical', label: 'Open incident: critical' },
+  { id: 'auto:major', label: 'Open incident: major and above' },
+  { id: 'auto:minor', label: 'Open incident: minor and above' },
+];
+
+/** The select's value for a stored subscription. */
+export function responseValue(sub: VendorStatusProviderView['subscription']): string {
+  if (!sub || sub.responseLevel === 'notify') return 'notify';
+  const known = ['critical', 'major', 'minor'];
+  return `auto:${known.includes(sub.severityThreshold ?? '') ? sub.severityThreshold : 'major'}`;
+}
+
+/** The request body for a select value. */
+export function responseInput(value: string): ResponseInput {
+  if (value.startsWith('auto:')) {
+    return { responseLevel: 'auto-incident', severityThreshold: value.slice('auto:'.length), enabled: true };
+  }
+  return { responseLevel: 'notify', enabled: true };
+}
+
+function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString();
+}
+
+function shortDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+}
+
+/** FR-003: a watch that has gone blind MUST NOT appear healthy. It stays visible, in the danger colour. */
+export function HealthLine({ health }: { health: VendorStatusProviderView['health'] }): React.ReactElement {
   if (health.blindSince) {
     return (
-      <span>
-        <StatusDot tone="danger" /> Blind since {new Date(health.blindSince).toLocaleString()}
+      <span className="integ-vs-state integ-vs-state--blind">
+        <StatusDot tone="danger" /> Blind since {shortDate(health.blindSince)}
       </span>
     );
   }
   if (!health.lastSuccessAt) {
     return (
-      <span>
+      <span className="integ-vs-state">
         <StatusDot tone="neutral" /> Not yet polled
       </span>
     );
   }
   return (
-    <span>
-      <StatusDot tone="success" /> Last read {new Date(health.lastSuccessAt).toLocaleString()}
+    <span className="integ-vs-state">
+      <StatusDot tone="success" /> Last read {shortDateTime(health.lastSuccessAt)}
     </span>
   );
 }
 
-function ProviderRow({
-  view,
-  onSave,
-  onUnsubscribe,
-  saving,
-}: {
-  view: VendorStatusProviderView;
-  onSave: (input: { responseLevel: 'notify' | 'auto-incident'; severityThreshold?: string; enabled?: boolean }) => Promise<void>;
-  onUnsubscribe: () => Promise<void>;
+export interface ProviderWatchViewProps {
+  views: VendorStatusProviderView[];
+  isLoading: boolean;
+  isAdmin: boolean;
   saving: boolean;
-}): React.ReactElement {
-  // FR-011: the form's own default is 'notify' — never applied until submitted.
-  const [responseLevel, setResponseLevel] = useState<'notify' | 'auto-incident'>(view.subscription?.responseLevel ?? 'notify');
-  const [severityThreshold, setSeverityThreshold] = useState(view.subscription?.severityThreshold ?? 'major');
+  /** A failed write, already worded. */
+  error: string | null;
+  onWatch: (view: VendorStatusProviderView, on: boolean) => void;
+  onResponse: (view: VendorStatusProviderView, value: string) => void;
+}
+
+export function ProviderWatchView({
+  views,
+  isLoading,
+  isAdmin,
+  saving,
+  error,
+  onWatch,
+  onResponse,
+}: ProviderWatchViewProps): React.ReactElement {
+  // Entitlement is the organization's, so one banner covers every vendor.
+  const entitled = views.some((v) => v.entitled);
+  const lockedReason = !entitled ? 'Not turned on' : !isAdmin ? 'Admins only' : null;
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 0', borderBottom: '1px solid var(--border, #e5e5e5)' }}>
-      <div style={{ minWidth: 140 }}>
-        <div style={{ fontWeight: 600 }}>{view.displayName}</div>
-        <HealthBadge health={view.health} />
+    <section className="integ-section" data-testid="vendor-watch">
+      <div className="integ-label-row">
+        <SectionLabel>Watched vendors</SectionLabel>
+        <InfoTip label="About Vendor Status Watch">{WATCH_TIP}</InfoTip>
       </div>
-      {!view.entitled ? (
-        <span style={{ color: 'var(--muted, #888)' }}>{VENDOR_STATUS_WATCH_NOT_TURNED_ON}</span>
-      ) : (
-        <>
-          <select value={responseLevel} onChange={(e) => setResponseLevel(e.target.value as 'notify' | 'auto-incident')}>
-            <option value="notify">Notify only</option>
-            <option value="auto-incident">Open incident automatically</option>
-          </select>
-          {responseLevel === 'auto-incident' && (
-            <select value={severityThreshold} onChange={(e) => setSeverityThreshold(e.target.value)}>
-              <option value="critical">critical and above</option>
-              <option value="major">major and above</option>
-              <option value="minor">minor and above</option>
-            </select>
-          )}
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => onSave({ responseLevel, ...(responseLevel === 'auto-incident' ? { severityThreshold } : {}), enabled: true })}
-          >
-            {view.subscription ? 'Update' : 'Watch'}
-          </button>
-          {view.subscription?.enabled && (
-            <button type="button" disabled={saving} onClick={() => onUnsubscribe()}>
-              Stop watching
-            </button>
-          )}
-        </>
+      {!isLoading && views.length > 0 && !entitled && (
+        <Notice tone="info">{VENDOR_STATUS_WATCH_NOT_TURNED_ON}</Notice>
       )}
-    </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+      {isLoading ? (
+        <SkeletonLines count={4} />
+      ) : (
+        <ul className="integ-vs-list">
+          {views.map((view) => {
+            const watching = view.subscription?.enabled === true;
+            const toggle = (
+              <Toggle
+                checked={watching}
+                disabled={lockedReason !== null || saving}
+                label={`Watch ${view.displayName}`}
+                onChange={(on) => onWatch(view, on)}
+              />
+            );
+            return (
+              <li key={view.provider} className="integ-vs-row" data-provider={view.provider}>
+                <div className="integ-vs-main">
+                  <span className="integ-vs-name">{view.displayName}</span>
+                  <HealthLine health={view.health} />
+                </div>
+                {watching && (
+                  <select
+                    className="ds-select integ-vs-response"
+                    aria-label={`Response for ${view.displayName}`}
+                    value={responseValue(view.subscription)}
+                    disabled={lockedReason !== null || saving}
+                    onChange={(e) => onResponse(view, e.target.value)}
+                  >
+                    {RESPONSE_OPTIONS.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {lockedReason ? (
+                  // A disabled button takes no pointer events, so the tooltip hangs off a wrapper.
+                  <Tooltip content={lockedReason}>
+                    <span className="integ-use-locked" tabIndex={0}>
+                      {toggle}
+                    </span>
+                  </Tooltip>
+                ) : (
+                  toggle
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
 export function ProviderWatchPanel({ slug }: { slug: string }): React.ReactElement {
   const { providers, isLoading, error, save, saving, unsubscribe } = useVendorStatusProviders(slug);
+  const role = useMyRole(slug);
+  const [writeError, setWriteError] = useState<string | null>(null);
 
   if (error) {
     return <ApiErrorNotice error={error} fallback="Could not load the vendor status watch." what="the vendor status watch" />;
   }
 
+  const run = async (action: () => Promise<void>): Promise<void> => {
+    setWriteError(null);
+    try {
+      await action();
+    } catch (e) {
+      setWriteError(humanizeApiError(e, 'Could not update this watch.'));
+    }
+  };
+
   return (
-    <div>
-      <p style={{ marginBottom: 12 }}>
-        Watch a third party's own published status and, when it intersects something your Architecture Map says you
-        depend on, tell you, naming the affected dependency and never just the vendor's name.
-      </p>
-      {isLoading ? (
-        <SkeletonLines count={4} />
-      ) : (
-        providers.map((view) => (
-          <ProviderRow
-            key={view.provider}
-            view={view}
-            saving={saving}
-            onSave={(input) => save(view.provider as VendorStatusProvider, input)}
-            onUnsubscribe={() => unsubscribe(view.provider as VendorStatusProvider)}
-          />
-        ))
-      )}
-    </div>
+    <ProviderWatchView
+      views={providers}
+      isLoading={isLoading}
+      isAdmin={role.isAdmin}
+      saving={saving}
+      error={writeError}
+      // FR-011: turning a watch on writes 'notify'; a stronger response is a later, explicit choice.
+      onWatch={(view, on) =>
+        void run(() =>
+          on
+            ? save(view.provider as VendorStatusProvider, { responseLevel: 'notify', enabled: true })
+            : unsubscribe(view.provider as VendorStatusProvider),
+        )
+      }
+      onResponse={(view, value) => void run(() => save(view.provider as VendorStatusProvider, responseInput(value)))}
+    />
   );
 }

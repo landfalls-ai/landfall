@@ -1,0 +1,85 @@
+/* SortableList (specs/20261018-ui-overhaul, T070). Tokens only. The grip is the
+ * drag handle and the keyboard activator, so it keeps `touch-action: none` (a
+ * finger drag must not scroll the page) and a visible focus ring. */
+.ds-sortable {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.ds-sortable-hint {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  color: var(--t3);
+}
+.ds-sortable-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1);
+  font-size: var(--fs-13);
+  color: var(--t1);
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  touch-action: manipulation;
+}
+.ds-sortable-row--dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--wl);
+  border-color: var(--bd);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.ds-sortable-grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  color: var(--t3);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+}
+.ds-sortable-grip:hover {
+  color: var(--t1);
+  background: var(--acdim);
+}
+.ds-sortable-grip:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 1px;
+  color: var(--t1);
+}
+.ds-sortable-grip:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.ds-sortable-row--dragging .ds-sortable-grip {
+  cursor: grabbing;
+}
+.ds-sortable-rank {
+  flex: none;
+  min-width: 18px;
+  color: var(--t3);
+  text-align: right;
+}
+.ds-sortable-label {
+  min-width: 0;
+  color: var(--t1);
+}
+@media (pointer: coarse) {
+  .ds-sortable-grip {
+    width: 44px;
+    height: 44px;
+  }
+}

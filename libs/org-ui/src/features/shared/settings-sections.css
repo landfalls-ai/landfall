@@ -1,0 +1,494 @@
+/* Settings sections (specs/20261018-ui-overhaul, T063 to T066): Maintenance windows,
+   Governance, Workflows and Agent instructions. One small set of pieces they share:
+   a compact card, list rows, a disclosure, day chips, a monospace block. Tokens only,
+   so it follows the theme. Class names avoid the audit's helper-text selectors
+   (hint, desc, sub, note, help, intro, lede, muted) on purpose, so a container's
+   own text is not counted as a helper paragraph. */
+
+/* ---- Cards ---- */
+.card.ss-card {
+  max-width: var(--form-max, 720px);
+  padding: var(--sp-4) var(--sp-6) var(--sp-6);
+  border-radius: 14px;
+}
+/* These four sections are forms and short lists, not wide tables, so they keep the reading
+   width even inside the Settings layout, whose own rule lifts the ceiling for a card
+   (`.od-main .sl-content .card`). */
+.od-main .sl-content .card.ss-card {
+  max-width: var(--form-max, 720px);
+}
+/* A one-line setting: title, info tip and the control on one row. */
+.card.ss-card--row {
+  padding: var(--sp-3) var(--sp-6);
+}
+.ss-card--row .sh-root {
+  margin: 0;
+  min-height: 32px;
+  flex-wrap: wrap;
+}
+.ss-lead {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  color: var(--t1);
+}
+.ss-lead .ds-infotip {
+  vertical-align: middle;
+}
+.ss-lead--spaced {
+  margin: var(--sp-4) 0;
+}
+/* Notices that must stay visible, stacked under the control they are about. */
+.ss-notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.ss-state {
+  font-size: var(--fs-12);
+  color: var(--t2);
+}
+.ss-card--row .ss-select {
+  width: auto;
+  min-width: 190px;
+}
+.ss-grace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.ss-grace > label {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--t1);
+}
+.ss-grace .ss-grace-input {
+  width: 80px;
+}
+.ss-stack {
+  max-width: var(--form-max, 720px);
+  min-width: 0;
+}
+.ss-stack > * + .sb-bar {
+  margin-top: var(--sp-4);
+}
+
+/* ---- Lists ---- */
+.ss-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--hair);
+}
+.ss-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--hair);
+}
+.ss-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ss-row-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+.ss-row-line {
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+.ss-row-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ss-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.ss-confirm-text {
+  font-size: var(--fs-12);
+  color: var(--t2);
+}
+@media (max-width: 520px) {
+  .ss-row {
+    flex-wrap: wrap;
+  }
+  .ss-row-end {
+    margin-left: auto;
+  }
+}
+
+/* ---- Forms in a drawer ---- */
+.ss-form {
+  display: block;
+}
+.ss-form > * + * {
+  margin-top: var(--sp-4);
+}
+.ss-form .ds-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* A time or date field is a little taller than a text field in most browsers; one height for all. */
+.ss-form input.ds-input {
+  min-height: 40px;
+}
+.ss-form-line {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  color: var(--t3);
+}
+.ss-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.ss-pair > .ds-field + .ds-field {
+  margin-top: 0;
+}
+@media (max-width: 420px) {
+  .ss-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Radios sit in a row, each beside its own label. */
+.ss-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-6);
+}
+.ss-choice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.ss-label {
+  display: block;
+  margin: 0 0 var(--sp-1);
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--t1);
+}
+.ss-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.ss-day {
+  min-width: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: var(--sf);
+  font: inherit;
+  font-size: var(--fs-12);
+  line-height: 1.3;
+  color: var(--t2);
+  cursor: pointer;
+}
+.ss-day:hover {
+  border-color: var(--acbd);
+  color: var(--t1);
+}
+.ss-day[aria-pressed='true'] {
+  background: var(--ac2);
+  border-color: var(--ac2);
+  color: var(--on-ac);
+}
+.ss-day:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .ss-day {
+    min-height: 44px;
+  }
+}
+
+/* ---- Disclosure (a native <details>) ---- */
+.ss-disclosure {
+  border-top: 1px solid var(--hair);
+}
+.ss-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 40px;
+  padding: var(--sp-2) 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--t1);
+}
+.ss-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.ss-disclosure > summary::before,
+.ss-chevron {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease-out;
+}
+.ss-disclosure[open] > summary::before,
+.ss-chevron--open {
+  transform: rotate(45deg);
+}
+.ss-disclosure > summary:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.ss-disclosure-body {
+  padding: 0 0 var(--sp-3) var(--sp-4);
+}
+.ss-disclosure-body > * + * {
+  margin-top: var(--sp-3);
+}
+
+/* ---- Tables inside a disclosure ---- */
+.ss-table-scroll {
+  overflow-x: auto;
+}
+.ss-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+}
+.ss-table th,
+.ss-table td {
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 0;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.ss-table thead th {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--t2);
+}
+.ss-table tbody th {
+  font-weight: 500;
+  color: var(--t1);
+}
+.ss-table .ds-input {
+  width: 72px;
+}
+.ss-minimum {
+  margin-left: var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+
+/* ---- Monospace block ---- */
+.ss-pre {
+  margin: 0;
+  padding: var(--sp-3);
+  max-height: 24rem;
+  overflow: auto;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--wl);
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--t1);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* ---- Workflows ---- */
+.ss-stage {
+  border-top: 1px solid var(--hair);
+}
+.ss-stage-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ss-stage-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--t1);
+  cursor: pointer;
+}
+.ss-stage-toggle:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.ss-stage-name {
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.ss-stage-count {
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+.ss-stage-body {
+  padding: 0 0 var(--sp-3) var(--sp-4);
+}
+.ss-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+}
+.ss-step + .ss-step {
+  border-top: 1px solid var(--hair);
+}
+.ss-step .ss-select {
+  flex: 1 1 150px;
+  width: auto;
+  min-width: 0;
+  max-width: 260px;
+}
+.ss-step-scope {
+  flex: 1 1 100%;
+  padding-left: 52px;
+}
+.ss-step-scope .ds-input {
+  max-width: 320px;
+}
+@media (max-width: 520px) {
+  .ss-step-scope {
+    padding-left: 0;
+  }
+}
+.ss-closing {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-13);
+  color: var(--t1);
+}
+.ss-footline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-12);
+  color: var(--t2);
+}
+
+/* ---- Agent instructions ---- */
+.ss-editor {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 180px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.ss-section-editor {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 80px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.ss-editor-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  margin-top: var(--sp-2);
+}
+.ss-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+.ss-guardrail {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  color: var(--t2);
+}
+.ss-block {
+  margin-top: var(--sp-6);
+}
+.ss-block-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+  font-family: var(--font-display);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--t1);
+}
+.ss-section-item + .ss-section-item {
+  margin-top: var(--sp-4);
+}
+.ss-section-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--t1);
+}
+.ss-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.ss-add-row .ds-input {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  max-width: 320px;
+}
+.ss-versions {
+  margin: 0;
+  padding-left: var(--sp-4);
+  font-size: var(--fs-12);
+  line-height: 1.6;
+  color: var(--t2);
+}

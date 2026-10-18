@@ -47,8 +47,13 @@ export function useVendorStatusProviders(slug: string): {
   };
 }
 
-/** FR-012: the "notified matches" inbox — one action to declare the incident. */
-export function useVendorStatusMatches(slug: string): {
+/**
+ * FR-012: the "notified matches" inbox — one action to declare the incident.
+ * `enabled: false` (specs/20261018-ui-overhaul, T058) lets the catalog ask for
+ * the unresolved count behind the card badge only when the Vendor Status Watch
+ * card exists, and share this query's cache with the detail it opens.
+ */
+export function useVendorStatusMatches(slug: string, options: { enabled?: boolean } = {}): {
   matches: VendorStatusMatchView[];
   isLoading: boolean;
   error: unknown;
@@ -59,6 +64,7 @@ export function useVendorStatusMatches(slug: string): {
   const { data, isLoading, error } = useQuery({
     queryKey: ['vendor-status-matches', slug],
     queryFn: () => listVendorStatusMatches(slug, 'notified'),
+    enabled: options.enabled ?? true,
   });
 
   const declareMutation = useMutation({

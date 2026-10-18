@@ -1,100 +1,137 @@
-/* Integrations — master/detail per the design mockup. */
+/* Integrations: one catalog, compact cards, a detail docked at 420px or in a
+   drawer (specs/20261018-ui-overhaul, T055 to T058, FR-005, FR-023). Tokens
+   only. The first rules style the catalog; the middle ones the shared detail
+   pieces every provider pane uses; the last ones the "Use in investigations"
+   row and Vendor Status Watch. */
 
 .integ-root {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
+  position: relative;
+  min-width: 0;
   color: var(--t1);
 }
-.integ-header {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 11px 20px;
-  border-bottom: 1px solid var(--hair);
-  background: var(--sf);
-}
-.integ-counter {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--t3);
-}
-.integ-counter b {
-  color: var(--gn);
-}
-.integ-body {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
+.integ-root--embedded {
+  min-height: 60vh;
 }
 
-/* catalog (left) */
-.integ-catalog {
-  flex: 1 1 520px;
-  overflow-y: auto;
-  padding: 22px 26px 32px;
+/* toolbar: search, Status segment, Type menu, one count */
+.integ-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+.integ-search {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 320px;
+}
+.integ-type {
+  white-space: nowrap;
+}
+.integ-count {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+.integ-count b {
+  color: var(--gn);
+  font-weight: 600;
+}
+@media (max-width: 719.98px) {
+  .integ-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .integ-count {
+    margin-left: 0;
+  }
+}
+
+.integ-body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
   min-width: 0;
 }
-.integ-catalog-inner {
-  max-width: 920px;
-  margin: 0 auto;
+.integ-catalog {
+  flex: 1 1 0;
+  min-width: 0;
 }
-.integ-title {
+
+/* catalog: a heading and a grid per capability group */
+.integ-group + .integ-group {
+  margin-top: var(--sp-6);
+}
+.integ-label-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-bottom: var(--sp-2);
+}
+.integ-group-label {
+  margin: 0;
   font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 26px;
-  margin-bottom: 4px;
-}
-.integ-desc {
-  font-size: 14px;
+  font-weight: 600;
+  font-size: var(--fs-13);
   color: var(--t2);
-  margin: 0 0 18px;
 }
 .integ-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--sp-3);
 }
-/* Feature 20260818 (US1) — one heading + grid per capability-shape group
- * (context sources / paging & on-call / chat / source control), replacing
- * the single flat grid. */
-.integ-group + .integ-group {
-  margin-top: 22px;
+@media (max-width: 479.98px) {
+  .integ-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-2);
+  }
 }
-.integ-group-label {
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--t2);
-  margin: 0 0 10px;
-}
+
+/* compact card: logo, name, status dot */
 .integ-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 10px 12px;
   background: var(--sf);
   border: 1px solid var(--hair);
-  border-radius: 14px;
-  padding: 14px 15px;
-  cursor: pointer;
+  border-radius: 12px;
+  color: inherit;
+  font: inherit;
   text-align: left;
-  transition: border-color 120ms, transform 120ms;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  cursor: pointer;
+  transition: border-color 120ms;
 }
 .integ-card:hover {
   border-color: var(--acbd);
-  transform: translateY(-1px);
+}
+.integ-card:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
 }
 .integ-card--selected {
   border-color: var(--acbd);
   box-shadow: 0 0 0 3px var(--acdim);
 }
-.integ-card-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
+/* A source turned off for investigations: still there, quieter. */
+.integ-card--off {
+  opacity: 0.7;
+}
+.integ-card .integ-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.integ-card .integ-logo-mark {
+  width: 18px;
+  height: 18px;
 }
 .integ-logo {
   flex: none;
@@ -135,28 +172,49 @@
   width: 26px;
   height: 26px;
 }
+/* The name wraps between words, at most two lines, never inside a word. */
 .integ-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: normal;
+  word-break: normal;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--fs-13);
+  line-height: 1.25;
 }
-.integ-kind {
-  font-size: 11px;
-  color: var(--t3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.integ-card-bottom {
-  display: flex;
+.integ-card-end {
+  flex: none;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 11.5px;
-  color: var(--t3);
+  gap: var(--sp-1);
 }
+.integ-failing {
+  color: var(--rd);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+.integ-dot {
+  display: inline-flex;
+  padding: 6px 4px;
+}
+.integ-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* status word, in a detail head */
 .integ-status {
   display: inline-flex;
   align-items: center;
@@ -165,16 +223,44 @@
 .integ-status--on {
   color: var(--gn);
 }
+.integ-status--head {
+  margin-left: auto;
+  flex: none;
+  font-size: 11.5px;
+}
 
-/* detail (right) */
-.integ-detail {
-  flex: 0 0 400px;
-  min-width: 360px;
-  border-left: 1px solid var(--hair);
-  background: var(--sf);
+/* the detail: docked beside the catalog, or inside the drawer */
+.integ-dock {
+  flex: 0 0 420px;
+  width: 420px;
+  position: sticky;
+  top: var(--sp-4);
+  max-height: calc(100vh - 2 * var(--sp-4));
   overflow-y: auto;
-  padding: 22px 20px 32px;
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  outline: none;
   animation: wrIn 0.2s ease-out;
+}
+.integ-dock-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4) 0;
+}
+.integ-dock-use {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.integ-dock-use:empty {
+  flex-grow: 1;
+}
+.integ-detail {
+  min-width: 0;
+}
+.integ-dock .integ-detail {
+  padding: var(--sp-2) var(--sp-4) var(--sp-6);
 }
 .integ-detail-head {
   display: flex;
@@ -182,10 +268,15 @@
   gap: 12px;
   margin-bottom: 8px;
 }
+.integ-detail-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .integ-detail-name {
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 18px;
+  overflow-wrap: normal;
 }
 .integ-detail-sub {
   font-size: 12px;
@@ -205,6 +296,13 @@
   gap: 10px;
   margin-top: 8px;
 }
+/* The generic form is a stack of Fields, which space themselves. */
+.integ-form--fields {
+  display: block;
+}
+.integ-form--fields > * + * {
+  margin-top: var(--sp-4);
+}
 .integ-check {
   display: flex;
   align-items: flex-start;
@@ -222,21 +320,6 @@
   color: var(--t3);
   line-height: 1.4;
 }
-.integ-scopes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.integ-scope {
-  font-family: var(--mono);
-  font-size: 11px;
-  background: var(--wl);
-  border: 1px solid var(--hair);
-  border-radius: 6px;
-  padding: 2px 8px;
-  color: var(--t2);
-}
 .integ-actions {
   display: flex;
   gap: 8px;
@@ -248,6 +331,10 @@
   font-size: 12px;
   font-weight: 600;
 }
+.integ-health--detail {
+  margin-top: 8px;
+  font-weight: 400;
+}
 .integ-health--ok {
   color: var(--gn);
 }
@@ -255,60 +342,217 @@
   color: var(--rd);
 }
 .integ-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
   margin-top: 18px;
   font-size: 12px;
   line-height: 1.55;
   color: var(--t2);
 }
-.integ-placeholder {
+.integ-hint {
+  margin: var(--sp-1) 0 var(--sp-2);
+  font-size: var(--fs-12);
   color: var(--t3);
-  font-size: 13px;
-  text-align: center;
-  margin-top: 60px;
 }
 
-/* specs/20261018-ui-overhaul (R6): below 900px the detail stacks above the
-   catalog instead of squeezing it to a sliver beside a fixed-width pane (at
-   390px the catalog's intro was a 20px column). A drawer replaces this later. */
-@media (max-width: 900px) {
-  .integ-body {
-    flex-direction: column-reverse;
-  }
-  .integ-detail {
-    flex: none;
-    min-width: 0;
-    border-left: 0;
+/* In the drawer the body already pads; the save row stays in reach while a
+   long form scrolls, which is what a full-screen sheet on a phone needs. Only
+   the detail's own footer (`integ-actions--footer`: Test and Save, Save mapping
+   and Disconnect) sticks; the mode picker, the connect row, the wizard and a
+   cluster's token buttons are ordinary rows that stay where they are. */
+.integ-in-drawer .integ-detail {
+  padding: 0;
+}
+.integ-in-drawer .integ-actions--footer {
+  position: sticky;
+  /* The drawer body pads 16px; a sticky offset is measured inside that padding,
+     so the negative offset puts the bar flush with the drawer's own edge. */
+  bottom: calc(var(--sp-4) * -1);
+  z-index: 1;
+  margin: var(--sp-4) -20px 0;
+  padding: var(--sp-3) 20px calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
+  background: var(--sf);
+  border-top: 1px solid var(--hair);
+}
+
+/* "Use in investigations" (T057) */
+.integ-use {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--wl);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+}
+.integ-in-drawer .integ-use {
+  margin-bottom: var(--sp-3);
+}
+.integ-use-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.integ-use-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.integ-use-label {
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.integ-use-kinds {
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+.integ-use-locked {
+  display: inline-flex;
+  border-radius: 999px;
+}
+.integ-use-locked:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.integ-use-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.integ-use-ask {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: var(--fs-13);
+}
+.integ-use-buttons {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* Vendor Status Watch (T058): needs attention, then a compact list of vendors */
+.integ-vs-list,
+.integ-vs-matches {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+}
+.integ-vs-matches {
+  display: grid;
+  gap: var(--sp-3);
+}
+.integ-vs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--hair);
+}
+.integ-vs-row:last-child {
+  border-bottom: 0;
+}
+.integ-vs-main {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.integ-vs-name {
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.integ-vs-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+/* A blind watch must not look healthy: it stays red and bold. */
+.integ-vs-state--blind {
+  color: var(--rd);
+  font-weight: 600;
+}
+.integ-vs-response {
+  flex: 0 1 190px;
+  min-width: 0;
+}
+.integ-vs-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  font-size: var(--fs-13);
+}
+.integ-vs-match-body {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.integ-vs-match-title {
+  font-weight: 600;
+}
+.integ-vs-match-meta {
+  font-weight: 400;
+  color: var(--t3);
+}
+.integ-vs-match-why {
+  font-size: var(--fs-12);
+  color: var(--t2);
+}
+
+/* GitHub repository and workflow rows: a labelled field per column while the
+   pane is wide, one field per line when it is not (the 390px sheet, the 420px
+   dock). The pane's own width decides, not the window's, hence the container. */
+.integ-rows {
+  container: integ-rows / inline-size;
+  margin-bottom: var(--sp-2);
+}
+.integ-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: var(--sp-2);
+  align-items: end;
+  margin-bottom: var(--sp-3);
+}
+.integ-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.integ-cell-label {
+  font-size: var(--fs-12);
+  color: var(--t3);
+}
+.integ-cell .ds-input {
+  min-width: 0;
+}
+.integ-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+@container integ-rows (max-width: 559.98px) {
+  .integ-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: var(--sp-3);
     border-bottom: 1px solid var(--hair);
   }
-}
-
-/* Feature 048 (task 6) — mounted inline inside the org dashboard's Integrations
- * tab rather than as its own full-viewport page: drop the fixed positioning
- * and let it size to its parent's normal-flow layout instead. `IntegrationsPage`
- * (`?integrations=1`) no longer renders this markup at all (it redirects), so
- * the original fixed-viewport rules above stay dead code only long enough to
- * be deleted in a follow-up — not worth the churn here. */
-.integ-root--embedded {
-  position: static;
-  inset: auto;
-  background: transparent;
-  min-height: 60vh;
-}
-.integ-root--embedded .integ-body {
-  min-height: 60vh;
-}
-.integ-root--embedded .integ-catalog {
-  padding: 0 0 24px;
-  overflow-y: visible;
-}
-.integ-root--embedded .integ-catalog-inner {
-  max-width: none;
-  margin: 0;
-}
-.integ-root--embedded .integ-detail {
-  border-radius: 14px;
-  border: 1px solid var(--hair);
-  margin-left: 16px;
+  .integ-row-actions {
+    justify-content: flex-start;
+  }
 }
 
 /* Kubernetes clusters pane (specs/20261003-020000-k8s-cluster-agent) */

@@ -1,7 +1,7 @@
 // AdminAdmitConfig.test.tsx — feature 20260904-095747 T025 (D2 / FR-009).
 //
 // Jest + `renderToStaticMarkup`, no jsdom, `../api` mocked wholesale — the
-// convention `RetractionDeliveryConfig.test.tsx` and `BeaconSettings.test.tsx`
+// convention `RetractionDeliveryConfig.test.tsx` and `AgentInstructionsSettings.test.tsx`
 // state. The first render is asserted as a string; the label the spec names
 // is asserted directly so the setting is findable by the words the docs and
 // the 409 message use.
@@ -203,12 +203,15 @@ beforeEach(() => {
 // ---- first render (T025) -----------------------------------------------------
 
 describe('AdminAdmitConfig', () => {
-  it('renders the setting card with its title, description and loading state on first render', () => {
+  it('renders one compact row on first render: the setting as its own title, an info tip, and the loading state (specs/20261018-ui-overhaul T064)', () => {
     getMock.mockImplementation(() => new Promise(() => undefined));
     const html = renderToStaticMarkup(<AdminAdmitConfig slug="acme" />);
     expect(html).toContain('data-testid="admin-admit-config"');
-    expect(html).toContain('Direct admission by admins');
-    expect(html).toContain('Members never see it either way');
+    expect(html).toContain(`<h2 class="sh-title">${ADMIN_ADMIT_LABEL}</h2>`);
+    expect(html).not.toContain('<h1');
+    // The paragraph that restated the title is an info tip now.
+    expect(html).toContain('aria-label="About direct admission"');
+    expect(html).not.toContain('Members never see it either way');
     expect(html).toContain('Loading');
   });
 
@@ -239,7 +242,7 @@ describe('AdminAdmitConfig toggle', () => {
     expect(getMock).toHaveBeenCalledWith('acme');
     expect(sw.getAttribute('aria-checked')).toBe('true');
     expect(sw.getAttribute('aria-label')).toBe(ADMIN_ADMIT_LABEL);
-    expect(mounted.container.textContent).toContain('On — admins can admit a waiting item with a reason');
+    expect(mounted.container.textContent).toContain('On: admins can admit a waiting item with a reason');
   });
 
   it('clicking the switch PATCHes { adminAdmitEnabled: false }, flips optimistically, and settles on the server value', async () => {
@@ -258,7 +261,7 @@ describe('AdminAdmitConfig toggle', () => {
     // and disabled so a second click cannot race the first.
     expect(findSwitch(container).getAttribute('aria-checked')).toBe('false');
     expect(findSwitch(container).getAttribute('disabled')).toBe('');
-    expect(container.textContent).toContain('Off — items enter only by the room’s vote');
+    expect(container.textContent).toContain('Off: items enter only by the room’s vote');
     expect(findAlert(container)).toBeNull();
 
     await act(async () => {
@@ -283,7 +286,7 @@ describe('AdminAdmitConfig toggle', () => {
     // Reverted: on again, re-enabled, and the refusal is shown as an alert.
     expect(findSwitch(container).getAttribute('aria-checked')).toBe('true');
     expect(findSwitch(container).getAttribute('disabled')).toBeNull();
-    expect(container.textContent).toContain('On — admins can admit a waiting item with a reason');
+    expect(container.textContent).toContain('On: admins can admit a waiting item with a reason');
     const alert = findAlert(container);
     expect(alert).not.toBeNull();
     expect(alert!.textContent).toContain('You must be an organization admin to change governance settings.');
