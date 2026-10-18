@@ -289,7 +289,7 @@ test.describe('feature 048 — visual tour', () => {
     await signIn(page);
     await page.goto(`/o/${SLUG}`);
     await expect(page.getByRole('navigation', { name: 'Landfall' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
   });
 
   test('10 — an emailed share link lands on the join page, not the picker', async ({ page }) => {

@@ -1,3 +1,5 @@
+import { ENDED_INCIDENT_STATUSES } from '@landfall/contracts';
+import { isEndedStatus } from '@landfall/warroom-ui';
 import type { GrandboEntry, Improvement, Incident } from '../../api';
 import { ageLabel, isOpenIncident, leadingImprovements, openIncidents, recentlySettled, summarizeBrain } from './overviewModel';
 
@@ -9,6 +11,24 @@ const imp = (id: string, priority: Improvement['priority'], status: Improvement[
 
 const entry = (id: string, o: Partial<GrandboEntry>): GrandboEntry =>
   ({ id, title: id, summary: '', status: 'active', updatedAt: '2026-01-01T00:00:00Z', ...o }) as GrandboEntry;
+
+describe('one ended-status list (specs/20261018-ui-overhaul, research R8)', () => {
+  // Home, the incident list's Closed view and the room clock must agree on
+  // what "ended" means; the room clock keeps its own copy in warroom-ui, which
+  // stays free of @landfall/contracts, so this pins the two together.
+  it('Home and the room clock agree for every listed status and casing', () => {
+    for (const s of ENDED_INCIDENT_STATUSES) {
+      for (const v of [s, s.toUpperCase(), s[0].toUpperCase() + s.slice(1)]) {
+        expect(isOpenIncident({ status: v })).toBe(false);
+        expect(isEndedStatus(v)).toBe(true);
+      }
+    }
+    for (const v of [null, 'open', 'investigating', 'unresolved', 'triggered']) {
+      expect(isOpenIncident({ status: v })).toBe(true);
+      expect(isEndedStatus(v)).toBe(false);
+    }
+  });
+});
 
 describe('incidents', () => {
   it('treats resolved, closed, mitigated and recovered as settled; null status as open', () => {

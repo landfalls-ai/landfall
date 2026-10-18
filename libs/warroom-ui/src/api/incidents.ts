@@ -157,11 +157,15 @@ export interface IncidentPage {
 
 export async function listIncidents(
   slug: string,
-  opts?: { limit?: number; cursor?: string },
+  opts?: { limit?: number; cursor?: string; status?: 'open' | 'closed' | 'all'; q?: string },
 ): Promise<IncidentPage> {
   const params = new URLSearchParams();
   if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
   if (opts?.cursor !== undefined) params.set('cursor', opts.cursor);
+  // specs/20261018-ui-overhaul (R8): server-side Open / Closed / All and search;
+  // `all` is the server's default, so it is not sent.
+  if (opts?.status && opts.status !== 'all') params.set('status', opts.status);
+  if (opts?.q?.trim()) params.set('q', opts.q.trim());
   const qs = params.toString();
   return fetchJson(`${orgPath(slug)}/incidents${qs ? `?${qs}` : ''}`);
 }

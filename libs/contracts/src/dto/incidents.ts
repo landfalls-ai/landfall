@@ -256,6 +256,24 @@ export const IncidentStateSchema = z.object({
 export type IncidentState = z.infer<typeof IncidentStateSchema>;
 
 /**
+ * specs/20261018-ui-overhaul (research R8, senior review finding 4): the ONE
+ * list of statuses that mean an incident has ended. The org-metrics resolved
+ * set (`libs/org-metrics` `DEFAULT_RESOLVED_STATUSES`) plus `archived`, which
+ * is exactly the room clock's set (`libs/warroom-ui/src/lib/incidentEnd.ts`).
+ * The incident list's Closed view, Home's open count and the clock all use it,
+ * so they cannot disagree. Compare lower-cased: `status` is a free string
+ * written verbatim from `status.changed`. Not the server's
+ * `TERMINAL_INCIDENT_STATUSES` (resolved, closed), which answers a narrower
+ * on-call question and deliberately leaves `archived` out.
+ */
+export const ENDED_INCIDENT_STATUSES = ['resolved', 'closed', 'mitigated', 'recovered', 'done', 'archived'] as const;
+
+/** Has an incident with this projected status ended? Null or absent is open. */
+export function isEndedIncidentStatus(status: string | null | undefined): boolean {
+  return status != null && (ENDED_INCIDENT_STATUSES as readonly string[]).includes(status.toLowerCase());
+}
+
+/**
  * Query params for `GET /o/:slug/incidents` (feature 047, GitHub issue #122).
  * `limit` defaults to 50 and must be an integer in [1, 200] — out of range or
  * non-integer is a 400, never a silently substituted size (FR-020); there is
@@ -266,6 +284,17 @@ export type IncidentState = z.infer<typeof IncidentStateSchema>;
 export const ListIncidentsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
   cursor: z.string().min(1).optional(),
+  /**
+   * specs/20261018-ui-overhaul (research R8): the incident list's Open / Closed
+   * / All view. `closed` = a status in {@link ENDED_INCIDENT_STATUSES}
+   * (case-insensitive), `open` = no status or any other. Absent = all, as before.
+   */
+  status: z.enum(['open', 'closed', 'all']).optional(),
+  /**
+   * Title contains (case-insensitive), or the incident number when all digits.
+   * Empty or whitespace-only means no search, not a 400.
+   */
+  q: z.string().trim().max(120).optional().transform((s) => s || undefined),
 });
 export type ListIncidentsQuery = z.infer<typeof ListIncidentsQuerySchema>;
 

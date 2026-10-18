@@ -2,16 +2,18 @@
 // open incident, which improvements lead, and how the second brain's thoughts
 // roll up into a few numbers and a short "what we learned" list. No React and
 // no I/O, so the rules are tested without a render.
+import { isEndedIncidentStatus } from '@landfall/contracts';
 import type { Improvement, Incident, Maturity, OverviewMemoryEntry, Priority } from '../../api';
 
-/** The same words the incident list already uses to colour a status green, plus
- * `archived`: an archived incident is finished (the org metrics count it as not
- * open), and listing it under "Happening now" put four rows next to a stat that
- * said 2 open (seen on production, 2026-10-17, 13 of 32 incidents were archived). */
-const SETTLED_STATUS = /resolv|closed|mitigat|recover|archiv/i;
-
+/** Open = not ended. specs/20261018-ui-overhaul (research R8): the one shared
+ * list (`ENDED_INCIDENT_STATUSES`: resolved, closed, mitigated, recovered,
+ * done, archived) that the incident list's Closed view and the room clock also
+ * use. This was a substring regex, so "unresolved" read as settled and "done"
+ * as open; archived stays finished, as it was (production 2026-10-17: 13 of 32
+ * incidents archived, and listing them under "Happening now" contradicted the
+ * open count). */
 export function isOpenIncident(incident: Pick<Incident, 'status'>): boolean {
-  return !(incident.status && SETTLED_STATUS.test(incident.status));
+  return !isEndedIncidentStatus(incident.status);
 }
 
 /** "SEV-1", "sev2" and "P3" all carry their rank as a digit; anything else sorts last. */

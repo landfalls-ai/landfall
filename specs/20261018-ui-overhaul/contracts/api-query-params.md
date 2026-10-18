@@ -12,7 +12,7 @@ export const ListIncidentsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
   cursor: z.string().min(1).optional(),
   status: z.enum(['open', 'closed', 'all']).optional(),
-  q: z.string().trim().min(1).max(120).optional(),
+  q: z.string().trim().max(120).optional().transform((s) => s || undefined),
 });
 ```
 
@@ -23,7 +23,9 @@ org-metrics resolved set plus archived, identical to the room clock's set in
 string written verbatim from `status.changed`:
 - `status=closed`: `OR` of `{ status: { equals: s, mode: 'insensitive' } }` for each ended status.
 - `status=open`: `status is null`, or `AND` of `NOT { status: { equals: s, mode: 'insensitive' } }`.
-- `q`: `title ILIKE %q%`, or `number = q` when `q` is all digits.
+- `q`: `title ILIKE %q%`, or `number = q` when `q` is all digits and fits the INT4 column (0 to 2,147,483,647;
+  a longer digit string searches the title alone, since Prisma throws on an out-of-range integer). An empty or
+  whitespace-only `q` means no search, not a 400.
 - Combined with the existing tenant predicate and `number < cursor`. `nextCursor` is computed as today
   from the filtered page.
 

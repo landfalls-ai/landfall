@@ -63,6 +63,7 @@ import {
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { errorMessage } from '../common/error-message';
 import { APPLIED_CHECK_EVENT_TYPES, appliedSourceSeq, checkAppliedExternallySource } from './applied-externally';
+import { incidentListWhere, type IncidentListStatusFilter } from './incident-list-filter';
 
 /** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
 const METRICS_BACKFILL_BATCH_SIZE = 50;
@@ -859,7 +860,7 @@ export class IncidentsService {
    */
   async listIncidents(
     slug: string,
-    opts: { limit: number; cursorNumber?: number },
+    opts: { limit: number; cursorNumber?: number; status?: IncidentListStatusFilter; q?: string },
   ): Promise<{ items: IncidentView[]; nextCursor: string | null }> {
     const org = await this.resolveOrg(slug);
     const { rows, markerRows } = await withTenant(this.prisma, org.id, async (tx) => {
@@ -869,10 +870,9 @@ export class IncidentsService {
         // only environment this is verified against, this filter IS the
         // isolation boundary (specs/OPEN-WORK.md; same posture as feature
         // 042's incident-reader.ts).
-        where: {
-          tenantId: org.id,
-          ...(opts.cursorNumber !== undefined ? { number: { lt: opts.cursorNumber } } : {}),
-        },
+        // specs/20261018-ui-overhaul (R8): the optional Open / Closed / All view
+        // and search narrow this same predicate (incident-list-filter.ts).
+        where: incidentListWhere(org.id, opts),
         select: {
           id: true,
           createdAt: true,

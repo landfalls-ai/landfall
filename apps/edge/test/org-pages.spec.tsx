@@ -6,6 +6,9 @@
 // network. What is asserted is that each destination renders its page, that
 // a non-admin gets the managed-by-admins text on Settings, and that the
 // Incidents list is one page with "Load more".
+// specs/20261018-ui-overhaul (T051, T052): Home leads with Open, MTTR and MTTA
+// (no Resolved tile); the Incidents list is a table whose title links into the
+// in-app incident destination, keyed by its view (`open`, no search).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -57,7 +60,8 @@ function seeded(role: string, incidents = 0): QueryClient {
     memory: [],
     unavailable: [],
   });
-  client.setQueryData(['org-incidents', SLUG], {
+  // The list's key carries its view (Open by default, no search): `['org-incidents', slug, filter, q]`.
+  client.setQueryData(['org-incidents', SLUG, 'open', ''], {
     pages: [
       {
         items: Array.from({ length: incidents }, (_, i) => ({
@@ -93,15 +97,19 @@ describe('the organization pages inside Edge (US5)', () => {
     const html = render(<OrgDashboardPage slug={SLUG} tab="overview" />, seeded('member'));
     expect(html).toContain('od-root');
     expect(html).toContain('MTTR');
-    expect(html).toContain('Resolved');
+    expect(html).toContain('MTTA');
+    expect(html).toContain('>Open<');
+    // The Resolved and Total tiles and the breakdowns are gone from Home.
+    expect(html).not.toContain('>Resolved<');
+    expect(html).not.toContain('>Total<');
   });
 
   it('Incidents renders one page of rows and "Load more", never more than one page', () => {
     const html = render(<OrgDashboardPage slug={SLUG} tab="incidents" />, seeded('member', 3));
-    expect((html.match(/class="od-row"/g) ?? []).length).toBe(3);
+    expect((html.match(/<tr class="ds-table-row/g) ?? []).length).toBe(3);
     expect(html).toContain('Load more');
     // Rows link to in-app incident destinations, never a real URL.
-    const link = /class="od-row" href="([^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&');
+    const link = /class="od-inc-link" href="([^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&');
     expect(link).toBeDefined();
     expect(destinationFromRoute(link!)).toEqual({ page: 'incident', slug: SLUG, incidentId: 'inc-0', tab: 'canvas' });
   });
