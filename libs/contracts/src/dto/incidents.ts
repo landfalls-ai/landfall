@@ -290,8 +290,11 @@ export const ListIncidentsQuerySchema = z.object({
    * (case-insensitive), `open` = no status or any other. Absent = all, as before.
    */
   status: z.enum(['open', 'closed', 'all']).optional(),
-  /** Title contains (case-insensitive), or the incident number when all digits. */
-  q: z.string().trim().min(1).max(120).optional(),
+  /**
+   * Title contains (case-insensitive), or the incident number when all digits.
+   * Empty or whitespace-only means no search, not a 400.
+   */
+  q: z.string().trim().max(120).optional().transform((s) => s || undefined),
 });
 export type ListIncidentsQuery = z.infer<typeof ListIncidentsQuerySchema>;
 

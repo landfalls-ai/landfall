@@ -34,6 +34,17 @@ describe('incidentListWhere (specs/20261018-ui-overhaul, research R8)', () => {
     ]);
   });
 
+  it('adds the number arm only when the digits fit the INT4 column', () => {
+    const titleOnly = (q: string) => [{ title: { contains: q, mode: 'insensitive' } }];
+    expect(incidentListWhere('t1', { q: '2147483647' }).AND).toEqual([
+      { OR: [{ title: { contains: '2147483647', mode: 'insensitive' } }, { number: 2147483647 }] },
+    ]);
+    // one past INT4, 11 digits, and 20 digits (past Number.MAX_SAFE_INTEGER): title only
+    for (const q of ['2147483648', '99999999999', '12345678901234567890']) {
+      expect(incidentListWhere('t1', { q }).AND).toEqual(titleOnly(q));
+    }
+  });
+
   it('keeps the tenant predicate top-level and combines every filter with the cursor', () => {
     const where = incidentListWhere('t1', { cursorNumber: 12, status: 'closed', q: 'db' });
     expect(where.tenantId).toBe('t1');

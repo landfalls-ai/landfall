@@ -14,6 +14,9 @@ export interface IncidentListFilterOptions {
   q?: string;
 }
 
+/** `Incident.number` is a Postgres INT4; a larger value makes Prisma throw, which would be a 500. */
+const MAX_INCIDENT_NUMBER = 2_147_483_647;
+
 /** `status` equals one of the ended statuses, ignoring case (it is free text from `status.changed`). */
 const endedConditions = (): Prisma.IncidentWhereInput[] =>
   ENDED_INCIDENT_STATUSES.map((s) => ({ status: { equals: s, mode: 'insensitive' } }));
@@ -30,7 +33,11 @@ export function incidentListWhere(tenantId: string, opts: IncidentListFilterOpti
   const q = opts.q?.trim();
   if (q) {
     const byTitle: Prisma.IncidentWhereInput = { title: { contains: q, mode: 'insensitive' } };
-    and.push(/^\d+$/.test(q) ? { OR: [byTitle, { number: Number(q) }] } : byTitle);
+    // All digits also matches the incident number, but only when it fits the
+    // column: a pasted order id or timestamp searches the title alone.
+    const n = /^\d+$/.test(q) ? Number(q) : NaN;
+    const fits = Number.isSafeInteger(n) && n >= 0 && n <= MAX_INCIDENT_NUMBER;
+    and.push(fits ? { OR: [byTitle, { number: n }] } : byTitle);
   }
   return {
     // The explicit tenantId predicate is the isolation boundary on dev, where

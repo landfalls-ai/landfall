@@ -99,8 +99,20 @@ describe('<IncidentsTab> rows', () => {
     const html = render([
       incident({ id: 'a', createdAt: new Date(Date.now() - 3 * HOUR - 60_000).toISOString() }),
     ]);
-    expect(html).toMatch(/<time class="od-inc-age" [dD]ate[tT]ime="[^"]+"[^>]*>3h<\/time>/);
-    expect(html).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{4}/);
+    expect(html).toMatch(/<time class="od-inc-age" [dD]ate[tT]ime="[^"]+"[^>]*>3h<span class="ds-table-sr">/);
+    // Seen, the age is the only text; the date is for a screen reader, in hidden text.
+    const seen = html.replace(/<span class="ds-table-sr">[^<]*<\/span>/g, '');
+    expect(seen).toMatch(/<time[^>]*>3h<\/time>/);
+    expect(seen).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{4}/);
+  });
+
+  it('gives a screen reader the full date, not only a hover tooltip on a <time> that takes no focus', () => {
+    const createdAt = new Date(Date.now() - 3 * HOUR).toISOString();
+    const html = render([incident({ id: 'a', createdAt })]);
+    const full = new Date(createdAt).toLocaleString();
+    expect(html).toContain(`<span class="ds-table-sr">, ${full}</span>`);
+    // `dateTime` stays on the element.
+    expect(html).toContain(`dateTime="${createdAt}"`);
   });
 
   it('prints the entity under the title only when it differs from it, without a kind label', () => {
@@ -147,9 +159,11 @@ describe('<IncidentsTab> rows', () => {
     ]);
     expect(html).toContain('Suggested: Infrastructure');
     expect(html).toContain('Security');
+    // A screen reader hears the word (visually hidden text); `aria-label` on a role-less span is ignored.
     expect(html).toMatch(
-      /<span class="od-muted" title="Unclassified\.[^"]*" aria-label="Unclassified">–<\/span>/,
+      /<span class="od-muted" title="Unclassified\.[^"]*"><span aria-hidden="true">–<\/span><span class="ds-table-sr">Unclassified<\/span><\/span>/,
     );
+    expect(html).not.toContain('aria-label="Unclassified"');
     // The unclassified state is not a chip on the row.
     expect(html).not.toMatch(/ds-badge[^>]*>Unclassified</);
   });
@@ -184,6 +198,8 @@ describe('<IncidentsTab> filters', () => {
     expect(html).toMatch(/aria-selected="false"[^>]*>[\s\S]*?All</);
     expect(html).toContain('placeholder="Search title or number"');
     expect(html).toContain('type="search"');
+    // The same length the server accepts, so a long paste is clipped, not a failed list.
+    expect(html).toContain('maxLength="120"');
   });
 
   it('reads the view and the search from the address, so a reload keeps them', () => {
@@ -194,6 +210,12 @@ describe('<IncidentsTab> filters', () => {
     expect(html).toMatch(/aria-selected="true"[^>]*>[\s\S]*?Closed</);
     expect(html).toContain('value="checkout"');
     expect(html).toContain('Checkout errors');
+  });
+
+  it('clips a search from a hand-edited address to what the server accepts', () => {
+    const html = render([], { q: 'a'.repeat(200) });
+    expect(html).toContain(`value="${'a'.repeat(120)}"`);
+    expect(html).not.toContain('a'.repeat(121));
   });
 
   it('treats an address it does not know as the default view', () => {

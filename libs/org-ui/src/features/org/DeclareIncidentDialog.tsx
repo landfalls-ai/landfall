@@ -17,7 +17,7 @@
 // instead), and the description sits behind an "Add details" button, so the
 // first view is two fields. Expanding is one way: a typed description is never
 // hidden again while it is still going to be sent.
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Button,
   Field,
@@ -81,6 +81,14 @@ export function DeclareIncidentDialog({
   const [description, setDescription] = useState(initial?.description ?? '');
   // The description starts folded away unless one was handed in.
   const [detailsOpen, setDetailsOpen] = useState(Boolean(initial?.description));
+  // "Add details" unmounts itself, so focus would fall to the dialog. When the
+  // click revealed the field, move focus into it; a description handed in
+  // through `initial` must not take focus from the name.
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const revealedByClick = useRef(false);
+  useEffect(() => {
+    if (detailsOpen && revealedByClick.current) descriptionRef.current?.focus();
+  }, [detailsOpen]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const check = declareInput({ title, severity, description });
@@ -161,6 +169,7 @@ export function DeclareIncidentDialog({
         {detailsOpen ? (
           <Field label="What you see so far">
             <textarea
+              ref={descriptionRef}
               className="ds-textarea"
               name="description"
               rows={3}
@@ -175,9 +184,11 @@ export function DeclareIncidentDialog({
           <button
             type="button"
             className="od-declare-more"
-            aria-expanded="false"
             disabled={submitting}
-            onClick={() => setDetailsOpen(true)}
+            onClick={() => {
+              revealedByClick.current = true;
+              setDetailsOpen(true);
+            }}
           >
             <span aria-hidden="true">+ </span>Add details
           </button>

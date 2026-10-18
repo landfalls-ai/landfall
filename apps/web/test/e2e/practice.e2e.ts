@@ -420,7 +420,7 @@ test.describe('Demo sandbox: from the Incidents tab to a demo room', () => {
     await stubApi(page, { incidents: false });
     await signIn(page);
     await page.goto(INCIDENTS);
-    await expect(page.getByTestId('incidents-empty')).toContainText('No incidents yet.');
+    await expect(page.getByTestId('incidents-empty')).toContainText('No open incidents');
     await page.getByTestId('practice-empty-prompt').getByRole('button', { name: 'See the demo scenarios' }).click();
     await expect(page.getByRole('dialog', { name: 'Demo' })).toHaveCount(1);
   });
@@ -429,7 +429,7 @@ test.describe('Demo sandbox: from the Incidents tab to a demo room', () => {
     const stub = await stubApi(page, { enabled: false, incidents: false });
     await signIn(page);
     await page.goto(INCIDENTS);
-    await expect(page.getByTestId('incidents-empty')).toContainText('No incidents yet.');
+    await expect(page.getByTestId('incidents-empty')).toContainText('No open incidents');
     await expect(page.getByRole('button', { name: /Declare incident/ })).toBeVisible();
     await expect(page.getByTestId('practice-demo-button')).toHaveCount(0);
     await expect(page.getByTestId('practice-empty-prompt')).toHaveCount(0);

@@ -78,6 +78,11 @@ describe('incidents list (feature 019c) integration', () => {
     expect((await get(`q=${checkout.number}`)).items.map((i) => i.title)).toContain('Checkout 5xx');
     expect((await get('status=open&q=checkout')).items).toHaveLength(0);
     await request(server).get(`/o/${slug}/incidents?status=bogus`).set(auth()).expect(400);
+    // An all-digit search past INT4 searches the title alone: a 200, not a Prisma 500.
+    expect((await get('q=99999999999')).items).toHaveLength(0);
+    // Empty and whitespace-only q mean no search.
+    expect((await get('q=')).items).toHaveLength(2);
+    expect((await get('q=%20')).items).toHaveLength(2);
   }, 60_000);
 
   it('requires authentication (401 without a token)', async () => {

@@ -68,6 +68,9 @@ import {
 /** How long typing pauses before the search goes to the server and the address. */
 export const INCIDENT_SEARCH_DEBOUNCE_MS = 300;
 
+/** The server rejects a longer `q` (`ListIncidentsQuerySchema`), so the box stops at the same length. */
+export const INCIDENT_SEARCH_MAX = 120;
+
 /** `lastSweepAt`/`lastGapDetectedAt` as a short local clock time, or a fallback. */
 function fmtSweepTime(iso: string | null): string {
   if (!iso) return 'since this replica started';
@@ -277,13 +280,19 @@ function incidentColumns(slug: string): DataTableColumn<Incident>[] {
       priority: 2,
       width: '72px',
       align: 'end',
-      cell: (i) => (
-        <Tooltip content={new Date(i.createdAt).toLocaleString()}>
-          <time className="od-inc-age" dateTime={i.createdAt}>
-            {shortAge(i.createdAt)}
-          </time>
-        </Tooltip>
-      ),
+      // The full date is a hover tooltip for the pointer and visually hidden text for everyone
+      // else (a `<time>` takes no focus, and `dateTime` is not read aloud); no new tab stop.
+      cell: (i) => {
+        const full = new Date(i.createdAt).toLocaleString();
+        return (
+          <Tooltip content={full}>
+            <time className="od-inc-age" dateTime={i.createdAt}>
+              {shortAge(i.createdAt)}
+              <span className="ds-table-sr">{`, ${full}`}</span>
+            </time>
+          </Tooltip>
+        );
+      },
     },
     {
       id: 'category',
@@ -292,11 +301,13 @@ function incidentColumns(slug: string): DataTableColumn<Incident>[] {
       width: '150px',
       // 639-incident-classification (FR-009, FR-010): a category is always shown, in one of
       // three states. Unclassified is a quiet dash, not a chip on every row; it still says
-      // what it means to a reader who hovers and to a screen reader.
+      // what it means to a reader who hovers, and the word is there for a screen reader
+      // (`aria-label` on a role-less span is ignored, so it is visually hidden text).
       cell: (i) =>
         i.category === null || i.category === undefined ? (
-          <span className="od-muted" title={UNCLASSIFIED_TITLE} aria-label="Unclassified">
-            –
+          <span className="od-muted" title={UNCLASSIFIED_TITLE}>
+            <span aria-hidden="true">–</span>
+            <span className="ds-table-sr">Unclassified</span>
           </span>
         ) : (
           <CategoryBadge small category={i.category} confirmed={i.categoryConfirmed === true} />
@@ -347,7 +358,9 @@ export function IncidentsTab({
   const [filter, setFilter] = React.useState<IncidentFilter>(() =>
     parseIncidentFilter(orgHost().readQuery('filter')),
   );
-  const [search, setSearch] = React.useState(() => orgHost().readQuery('q') ?? '');
+  const [search, setSearch] = React.useState(() =>
+    (orgHost().readQuery('q') ?? '').slice(0, INCIDENT_SEARCH_MAX),
+  );
   const q = useDebounced(search.trim(), INCIDENT_SEARCH_DEBOUNCE_MS);
 
   // Keep the address in step with the view, only when it differs (the host's
@@ -377,7 +390,9 @@ export function IncidentsTab({
 
   // The whole row opens the room, not just the title: a click on blank space in a row
   // follows that row's title link. Anything with a behaviour of its own (a link, a
-  // button) keeps it, and a drag that selected text is not a click.
+  // button) keeps it, and a drag that selected text is not a click. This is not
+  // `DataTable.onRowClick`: that wraps the first cell in a button, and this cell holds two
+  // links (title, entity), which would nest interactive content.
   const onRowClick = (e: React.MouseEvent<HTMLDivElement>): void => {
     const target = e.target as HTMLElement;
     if (
@@ -410,6 +425,7 @@ export function IncidentsTab({
           name="q"
           placeholder="Search title or number"
           aria-label="Search incidents"
+          maxLength={INCIDENT_SEARCH_MAX}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />

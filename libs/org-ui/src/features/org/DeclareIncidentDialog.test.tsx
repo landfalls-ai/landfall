@@ -67,7 +67,8 @@ describe('<DeclareIncidentDialog>', () => {
   it('keeps the description behind "Add details" until it is asked for', () => {
     const folded = renderToStaticMarkup(<DeclareIncidentDialog slug="acme" onClose={noop} />);
     expect(folded).toContain('Add details');
-    expect(folded).toContain('aria-expanded="false"');
+    // The button goes away once the field is shown, so it is not a toggle and carries no aria-expanded.
+    expect(/<button[^>]*od-declare-more[^>]*>/.exec(folded)?.[0]).not.toContain('aria-expanded');
     expect(folded).not.toContain('name="description"');
     const open = renderToStaticMarkup(
       <DeclareIncidentDialog slug="acme" onClose={noop} initial={{ description: '5xx on /pay' }} />,
