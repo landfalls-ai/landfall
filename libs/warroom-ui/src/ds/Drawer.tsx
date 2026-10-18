@@ -30,7 +30,7 @@
 // key first and the drawer yields (`yieldEscapeToInnerLayer`, see `layers.ts`).
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { yieldEscapeToInnerLayer } from './layers';
+import { escapeThisLayer } from './layers';
 import { useReturnFocus } from './returnFocus';
 
 export type DrawerSize = 'sm' | 'md' | 'lg';
@@ -68,7 +68,7 @@ export function Drawer({ open, onOpenChange, title, description, size = 'md', fo
         className={`ds-drawer ds-drawer--${size}`}
         onOpenAutoFocus={(e) => focusTitleInstead(e, titleRef.current)}
         onCloseAutoFocus={returnFocus}
-        onEscapeKeyDown={yieldEscapeToInnerLayer}
+        onEscapeKeyDown={escapeThisLayer}
       >
         <div className="ds-drawer-head">
           <div className="ds-drawer-heading">

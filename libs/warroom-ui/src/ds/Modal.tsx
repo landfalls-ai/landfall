@@ -31,7 +31,7 @@
 // key first and the Modal yields (`yieldEscapeToInnerLayer`, see `layers.ts`).
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { yieldEscapeToInnerLayer } from './layers';
+import { escapeThisLayer } from './layers';
 import { useReturnFocus } from './returnFocus';
 
 type ModalNaming =
@@ -59,7 +59,7 @@ export function Modal({ title, label, onClose, width, children }: ModalProps): R
           style={width ? { maxWidth: width } : undefined}
           aria-modal="true"
           onCloseAutoFocus={returnFocus}
-          onEscapeKeyDown={yieldEscapeToInnerLayer}
+          onEscapeKeyDown={escapeThisLayer}
           {...labelProps}
         >
           {hasTitle ? (

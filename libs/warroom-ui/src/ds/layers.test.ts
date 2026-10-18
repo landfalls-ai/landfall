@@ -1,6 +1,6 @@
 // layers.ts: which Escape presses a Radix layer yields. No jsdom in this repo, so
 // the predicate is tested with stand-ins for elements that answer `closest`.
-import { INNER_LAYER_SELECTOR, isInsideInnerLayer, yieldEscapeToInnerLayer } from './layers';
+import { INNER_LAYER_SELECTOR, escapeThisLayer, isInsideInnerLayer, yieldEscapeToInnerLayer } from './layers';
 
 /** An element stand-in whose `closest` matches when the selector lists `hit`. */
 function element(hit: string | null): EventTarget {
@@ -16,15 +16,22 @@ function element(hit: string | null): EventTarget {
   } as unknown as EventTarget;
 }
 
-function escapeEvent(target: EventTarget | null): KeyboardEvent & { prevented: boolean } {
+function escapeEvent(target: EventTarget | null): KeyboardEvent & { prevented: boolean; stopped: boolean } {
   const ev = {
     target,
     prevented: false,
+    stopped: false,
+    get defaultPrevented(): boolean {
+      return this.prevented;
+    },
     preventDefault(): void {
       this.prevented = true;
     },
+    stopPropagation(): void {
+      this.stopped = true;
+    },
   };
-  return ev as unknown as KeyboardEvent & { prevented: boolean };
+  return ev as unknown as KeyboardEvent & { prevented: boolean; stopped: boolean };
 }
 
 describe('isInsideInnerLayer', () => {
@@ -61,5 +68,21 @@ describe('yieldEscapeToInnerLayer', () => {
     const none = escapeEvent(null);
     yieldEscapeToInnerLayer(none);
     expect(none.prevented).toBe(false);
+  });
+});
+
+describe('escapeThisLayer', () => {
+  it('closes this layer and stops the key, so a hand-rolled dialog around a tip stays open', () => {
+    const ev = escapeEvent(element(null));
+    expect(escapeThisLayer(ev)).toBe(true);
+    expect(ev.prevented).toBe(false);
+    expect(ev.stopped).toBe(true);
+  });
+
+  it('yields to an inner layer and lets the key reach it', () => {
+    const ev = escapeEvent(element('[data-ds-layer]'));
+    expect(escapeThisLayer(ev)).toBe(false);
+    expect(ev.prevented).toBe(true);
+    expect(ev.stopped).toBe(false);
   });
 });
