@@ -26,6 +26,7 @@ import { authenticationRefused } from '../onboarding/session-auth.guard';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { CliRefreshService } from './cli-refresh.service';
+import type { HandoffClient } from './cli-handoff-client';
 import { OidcClientFactory } from './oidc-client.factory';
 import { IdentityResolverService, type RefusalReason } from './identity-resolver.service';
 import { SignInStateStore, type SignInMode } from './sign-in-state.store';
@@ -374,6 +375,9 @@ export class TenantAuthService {
     // the minted CLI session honestly carries `amr: 'api_key'` rather than
     // being forced into one of the three original values.
     inheritedAmr?: 'pwd' | 'tenant_oidc' | 'keycloak' | 'api_key';
+    // Which app asked, for the audit row's wording only (cli-handoff-client.ts).
+    // Absent means the CLI. Never read for an authorization decision.
+    client?: HandoffClient;
   }): Promise<{
     accessToken: string;
     // Feature 104: minted alongside the access token, from the very first
@@ -424,7 +428,7 @@ export class TenantAuthService {
         targetType: 'user',
         targetId: params.userId,
         outcome: 'allowed',
-        metadata: { orgSlug },
+        metadata: { orgSlug, ...(params.client ? { client: params.client } : {}) },
       })
       .catch(() => undefined);
 

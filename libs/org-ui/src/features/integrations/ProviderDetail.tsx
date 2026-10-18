@@ -9,6 +9,11 @@
 // paragraph is gone: "Checks the credentials live. Saves nothing." is a tooltip
 // on Test connection, the vault line sits under every secret field, and the
 // "Scopes / capabilities" chips (which repeated the header) are removed.
+//
+// Reopening a configured provider shows its saved NON-secret values (base URL,
+// region, workspace) instead of an empty box (live Edge run, 2026-10-18). Secrets
+// stay blank: the listing never carries one, and saving replaces the whole
+// connection, so every required secret is typed again exactly as before.
 import { warRoomHost } from '@landfall/warroom-ui';
 import React, { useState } from 'react';
 import { Button, Field, InfoTip, LinkButton, SectionLabel, StatusDot, Tooltip } from '@landfall/warroom-ui';
@@ -36,6 +41,38 @@ export const SECRET_FIELD_HINT = 'Stored in the vault. Never shown again.';
 export const TEST_TIP = 'Checks the credentials live. Saves nothing.';
 export const SAVE_TIP = 'Secrets go to the vault. Agents read through the credential wall.';
 
+/** The connection this form saves to: `configureProvider` names none, and the server reads that as `default`. */
+const FORM_CONNECTION_ID = 'default';
+
+/**
+ * What the form starts with: the saved values of every field that is not a secret. They come from the
+ * listing's `nonSecrets` (the connection the form saves to, `default`; a provider whose listing predates
+ * `connections` falls back to its first). A field the schema marks `secret` is never read, even if a
+ * stored value sits under its key, so nothing secret can reach an input. A `select` keeps only a saved
+ * option it still offers, and a `boolean` the saved on or off.
+ */
+export function savedValuesOf(provider: Provider): Record<string, string> {
+  const connections = provider.connections ?? [];
+  const saved: Record<string, unknown> =
+    (connections.length > 0 ? connections.find((c) => c.connectionId === FORM_CONNECTION_ID)?.nonSecrets : provider.nonSecrets) ?? {};
+  const values: Record<string, string> = {};
+  for (const f of provider.configSchema.fields) {
+    if (f.type === 'secret') continue;
+    const v = saved[f.key];
+    if (v === undefined || v === null) continue;
+    if (f.type === 'boolean') {
+      values[f.key] = isChecked(v) ? 'true' : 'false';
+      continue;
+    }
+    if (typeof v !== 'string' && typeof v !== 'number') continue;
+    const text = String(v);
+    if (text === '') continue;
+    if (f.type === 'select' && !(f.options ?? []).includes(text)) continue;
+    values[f.key] = text;
+  }
+  return values;
+}
+
 interface ProviderDetailProps {
   provider: Provider;
   onTest: (config: Record<string, string>) => Promise<Health>;
@@ -49,7 +86,7 @@ export function ProviderDetail({
   onSave,
   saving,
 }: ProviderDetailProps): React.ReactElement {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() => savedValuesOf(provider));
   const [health, setHealth] = useState<(Health & { testing?: boolean }) | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -149,14 +186,15 @@ export function ProviderDetail({
           {provider.configSchema.fields.map((f) =>
             f.type === 'boolean' ? (
               // A checkbox setting, e.g. the self-hosted providers' "allow plain http
-              // to a private address". Unlike text fields it shows the STORED value,
-              // since an unchecked box would otherwise misstate a setting that is on.
+              // to a private address". It shows the STORED value (the form starts from
+              // `savedValuesOf`), since an unchecked box would otherwise misstate a setting
+              // that is on, and saving sends it back rather than dropping it.
               // The whole integrations surface is admin-only (the listing route is
               // admin-gated), so only an org admin ever sees or changes it.
               <label key={f.key} className="integ-check">
                 <input
                   type="checkbox"
-                  checked={isChecked(values[f.key] ?? provider.nonSecrets?.[f.key])}
+                  checked={isChecked(values[f.key])}
                   onChange={(e) => setField(f.key, e.target.checked ? 'true' : 'false')}
                 />
                 <span>

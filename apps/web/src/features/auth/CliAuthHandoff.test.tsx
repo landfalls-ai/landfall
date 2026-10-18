@@ -270,7 +270,8 @@ describe('CliAuthHandoff: confirm before connecting', () => {
     const connect = handlerOf(byTestId(container, 'cli-auth-connect'));
     await press(connect);
     expect(handoffMock).toHaveBeenCalledTimes(1);
-    expect(handoffMock).toHaveBeenCalledWith(45678, 'acme', 'n-123');
+    // A CLI link names no client; the fourth argument is the Edge label and stays unset.
+    expect(handoffMock).toHaveBeenCalledWith(45678, 'acme', 'n-123', undefined);
     expect(fetchMock).toHaveBeenCalledWith(
       'http://localhost:45678/callback',
       expect.objectContaining({ method: 'POST' }),
@@ -337,5 +338,69 @@ describe('CliAuthHandoff: confirm before connecting', () => {
     expect(container.textContent).toContain('This link is malformed.');
     expect(meMock).not.toHaveBeenCalled();
     expect(handoffMock).not.toHaveBeenCalled();
+  });
+});
+
+// specs/20261018-ui-overhaul (live Edge run): Landfall Edge signs in through the same
+// page and used to be told to connect "the command line" and return to "your
+// terminal". `client=edge` on the link names it; the CLI's own words do not change.
+describe('CliAuthHandoff: which app is being connected', () => {
+  beforeEach(() => {
+    // Edge sends the nonce and the client, and no loopback port.
+    setLocation('?nonce=n-edge&client=edge');
+  });
+
+  it('names Landfall Edge on the confirm card and says nothing of the command line', async () => {
+    const container = await mount();
+    const text = container.textContent;
+    expect(text).toContain('Connect Landfall Edge?');
+    expect(text).toContain('This signs Landfall Edge on this computer in as dana@acme.test in Acme Corp.');
+    expect(text).not.toContain('command line');
+    expect(text).not.toContain('CLI');
+    expect(text).not.toContain('terminal');
+  });
+
+  it('hands off once with the Edge label, no port, then says to return to Landfall Edge', async () => {
+    const container = await mount();
+    await click(byTestId(container, 'cli-auth-connect'));
+    expect(handoffMock).toHaveBeenCalledTimes(1);
+    expect(handoffMock).toHaveBeenCalledWith(undefined, undefined, 'n-edge', 'edge');
+    // No port, so no push to a loopback listener: the app polls for the grant.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Landfall Edge connected');
+    expect(container.textContent).toContain('You can close this tab and return to Landfall Edge.');
+    expect(container.textContent).not.toContain('terminal');
+  });
+
+  it('says Connecting Landfall Edge while it works', async () => {
+    handoffMock.mockReturnValue(new Promise(() => undefined) as never);
+    const container = await mount();
+    await click(byTestId(container, 'cli-auth-connect'));
+    expect(container.textContent).toContain('Connecting Landfall Edge…');
+    expect(container.textContent).not.toContain('command line');
+  });
+
+  it('keeps the label through a sign-in on the way: the return link still says edge', async () => {
+    (getRefreshToken as jest.Mock).mockReturnValue('refresh-token');
+    const container = await mount();
+    await click(byTestId(container, 'cli-auth-switch'));
+    expect(win.location.href).toContain(`returnTo=${encodeURIComponent('/cli-auth?nonce=n-edge&client=edge')}`);
+  });
+
+  it('tells a malformed Edge link to start again from Landfall Edge, not to run landfall login', async () => {
+    setLocation('?client=edge');
+    const container = await mount();
+    expect(container.textContent).toContain('This link is malformed. Start the sign-in again from Landfall Edge.');
+    expect(container.textContent).not.toContain('landfall login');
+    expect(handoffMock).not.toHaveBeenCalled();
+  });
+
+  it('treats any other client value as the CLI, with the CLI words and no label sent', async () => {
+    setLocation('?nonce=n-123&port=45678&org=acme&client=desktop');
+    const container = await mount();
+    expect(container.textContent).toContain('Connect the command line?');
+    await click(byTestId(container, 'cli-auth-connect'));
+    expect(handoffMock).toHaveBeenCalledWith(45678, 'acme', 'n-123', undefined);
+    expect(container.textContent).toContain('You can close this tab and return to your terminal.');
   });
 });

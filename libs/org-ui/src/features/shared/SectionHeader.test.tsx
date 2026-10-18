@@ -33,5 +33,24 @@ describe('SectionHeader', () => {
     const html = renderToStaticMarkup(<SectionHeader title="Audit log" />);
     expect(html).not.toContain('sh-info');
     expect(html).not.toContain('sh-action');
+    expect(html).not.toContain('sh-meta');
+  });
+
+  it('puts the meta right after the heading, before the help and the action', () => {
+    const html = renderToStaticMarkup(
+      <SectionHeader title="Members (1)" meta="2 invited" info={<span data-testid="tip">tip</span>} action={<button type="button">Invite</button>} />,
+    );
+    expect(html).toContain('<span class="sh-meta">2 invited</span>');
+    const title = html.indexOf('</h2>');
+    const meta = html.indexOf('sh-meta');
+    const info = html.indexOf('data-testid="tip"');
+    expect(meta).toBeGreaterThan(title);
+    expect(info).toBeGreaterThan(meta);
+    // The heading itself stays the count alone.
+    expect(html).toContain('<h2 class="sh-title">Members (1)</h2>');
+  });
+
+  it('draws no empty meta wrapper for an empty string', () => {
+    expect(renderToStaticMarkup(<SectionHeader title="Members (2)" meta="" />)).not.toContain('sh-meta');
   });
 });

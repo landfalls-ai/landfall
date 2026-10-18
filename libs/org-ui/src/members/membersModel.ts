@@ -63,6 +63,19 @@ export function buildPeopleRows(members: readonly OrgMember[], invitations: read
   return [...people, ...invited];
 }
 
+/**
+ * What the heading's count leaves out: "Members (1)" counts the people who have joined, and the table
+ * also lists those invited. "2 invited", "1 invite expired", or both; empty when there are none.
+ */
+export function invitationsMeta(rows: readonly PersonRow[]): string {
+  const invited = rows.filter((r) => r.status === 'invited').length;
+  const expired = rows.filter((r) => r.status === 'expired').length;
+  const parts: string[] = [];
+  if (invited > 0) parts.push(`${invited} invited`);
+  if (expired > 0) parts.push(`${expired} ${expired === 1 ? 'invite' : 'invites'} expired`);
+  return parts.join(', ');
+}
+
 export function statusLabel(status: PersonStatus): string {
   if (status === 'active') return 'Active';
   if (status === 'invited') return 'Invited';

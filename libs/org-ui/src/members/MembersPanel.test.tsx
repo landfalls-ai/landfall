@@ -46,6 +46,24 @@ describe('MembersPanel: people first', () => {
     for (const header of ['Name', 'Role', 'Status', 'On-call contact']) expect(html).toContain(`>${header}</th>`);
   });
 
+  // Live Edge run: "Members (1)" with two invitations listed beneath, and nothing saying why.
+  it('counts the people who have joined and says how many more are invited', () => {
+    const html = render(<MembersPanel slug={SLUG} />, seeded({ members: [members[0]!], invitations: [
+      { id: 'i1', email: 'one@example.com', role: 'viewer', status: 'pending', expiresAt: '2026-11-01T00:00:00.000Z' },
+      { id: 'i2', email: 'two@example.com', role: 'viewer', status: 'pending', expiresAt: '2026-11-01T00:00:00.000Z' },
+    ] }));
+    expect(html).toContain('<h2 class="sh-title">Members (1)</h2>');
+    expect(html).toContain('<span class="sh-meta">2 invited</span>');
+    expect(html).toContain('one@example.com');
+    expect(html).toContain('two@example.com');
+  });
+
+  it('adds no meta when nobody is invited', () => {
+    const html = render(<MembersPanel slug={SLUG} />, seeded({ invitations: [] }));
+    expect(html).toContain('<h2 class="sh-title">Members (2)</h2>');
+    expect(html).not.toContain('sh-meta');
+  });
+
   it('shows roles by their labels and the on-call contact state by what an admin may know', () => {
     const html = render(<MembersPanel slug={SLUG} />);
     expect(html).toContain('>Owner<');

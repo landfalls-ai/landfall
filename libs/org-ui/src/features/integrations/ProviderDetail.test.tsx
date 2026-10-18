@@ -3,7 +3,7 @@
 // text, reflecting the STORED value, while every other field stays an input.
 // Rendered with react-dom/server (no jsdom here).
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ProviderDetail, SAVE_TIP, SECRET_FIELD_HINT, TEST_TIP } from './ProviderDetail';
+import { ProviderDetail, SAVE_TIP, SECRET_FIELD_HINT, TEST_TIP, savedValuesOf } from './ProviderDetail';
 import { URL_FORMAT_HINT } from './fieldHelp';
 import type { Provider } from '../../api';
 
@@ -152,5 +152,100 @@ describe('ProviderDetail: required formats stay visible', () => {
   it('adds no hint to a text field whose help names no format', () => {
     expect(html.match(/ds-field-hint/g)).toHaveLength(3);
     expect(html).not.toContain('Where follow-ups are created, such as OPS</p>');
+  });
+});
+
+// Live Edge run (2026-10-18): reopening a configured provider showed only the placeholder, so a
+// saved base URL could not be seen. The form now starts from the saved NON-secret values; secrets
+// stay blank because the listing never carries one and saving still wants each typed again.
+const grafana: Provider = {
+  id: 'grafana',
+  name: 'Grafana',
+  capabilities: ['telemetry'],
+  configSchema: {
+    fields: [
+      { key: 'baseUrl', label: 'Base URL', type: 'url', required: true, help: 'e.g. https://grafana.example.com' },
+      { key: 'apiToken', label: 'API token', type: 'secret', required: true },
+      { key: 'orgId', label: 'Organization ID', type: 'text', required: false },
+      { key: 'region', label: 'Region', type: 'select', required: false, options: ['us', 'eu'] },
+    ],
+  },
+};
+const saved = { baseUrl: 'https://grafana.acme.test', orgId: '7', region: 'eu' };
+
+describe('ProviderDetail: a configured provider shows its saved non-secret values', () => {
+  const html = render({ ...grafana, configured: true, secretKeys: ['apiToken'], nonSecrets: saved });
+
+  it('fills the base URL and the other plain fields, not just the placeholder', () => {
+    expect(html).toContain('value="https://grafana.acme.test"');
+    expect(html).toContain('value="7"');
+    expect(html).toMatch(/<option value="eu" selected="">eu<\/option>/);
+  });
+
+  it('leaves a secret blank, with the vault line, even when the listing names it', () => {
+    expect(html).toMatch(/<input[^>]*type="password"[^>]*value=""/);
+    expect(html).toContain(SECRET_FIELD_HINT);
+  });
+
+  it('never reads a secret field from the stored values, even one stored under its key', () => {
+    const leaky = render({ ...grafana, configured: true, nonSecrets: { ...saved, apiToken: 'glsa_SHOULD_NEVER_BE_SHOWN' } });
+    expect(leaky).not.toContain('glsa_SHOULD_NEVER_BE_SHOWN');
+    expect(savedValuesOf({ ...grafana, nonSecrets: { ...saved, apiToken: 'x' } })).not.toHaveProperty('apiToken');
+  });
+
+  it('starts empty for a provider that is not connected yet, with the example as the placeholder', () => {
+    const fresh = render(grafana);
+    expect(fresh).not.toContain('value="https://grafana.acme.test"');
+    expect(fresh).toContain('placeholder="https://grafana.example.com"');
+  });
+});
+
+describe('savedValuesOf', () => {
+  it('keeps only fields the schema has, as strings', () => {
+    expect(savedValuesOf({ ...grafana, nonSecrets: { ...saved, somethingElse: 'x', verifiedAt: '2026-10-01' } })).toEqual({
+      baseUrl: 'https://grafana.acme.test',
+      orgId: '7',
+      region: 'eu',
+    });
+    // A stored number reads as its text; an empty or missing value is not a value.
+    expect(savedValuesOf({ ...grafana, nonSecrets: { orgId: 7 as unknown as string, baseUrl: '' } })).toEqual({ orgId: '7' });
+    expect(savedValuesOf(grafana)).toEqual({});
+  });
+
+  it('drops a saved select value the field no longer offers', () => {
+    expect(savedValuesOf({ ...grafana, nonSecrets: { region: 'ap' } })).toEqual({});
+  });
+
+  it('keeps a saved on or off for a checkbox, so saving sends it back rather than dropping it', () => {
+    expect(savedValuesOf({ ...prometheus, nonSecrets: { baseUrl: 'http://10.0.1.60:9090', allowPlainHttpPrivate: 'true' } })).toEqual({
+      baseUrl: 'http://10.0.1.60:9090',
+      allowPlainHttpPrivate: 'true',
+    });
+    expect(savedValuesOf({ ...prometheus, nonSecrets: { allowPlainHttpPrivate: 'false' } })).toEqual({ allowPlainHttpPrivate: 'false' });
+  });
+
+  it('reads the connection the form saves to, not whichever was configured first', () => {
+    const connection = (connectionId: string, baseUrl: string) => ({
+      integrationId: 'grafana',
+      connectionId,
+      nonSecrets: { baseUrl },
+      secretKeys: ['apiToken'],
+      configuredAt: '2026-10-01T00:00:00Z',
+    });
+    const two: Provider = {
+      ...grafana,
+      nonSecrets: { baseUrl: 'https://eu-west.test' },
+      connections: [connection('eu-west', 'https://eu-west.test'), connection('default', 'https://grafana.acme.test')],
+    };
+    expect(savedValuesOf(two)).toEqual({ baseUrl: 'https://grafana.acme.test' });
+    // With no default connection, saving would create one: nothing of another connection is carried over.
+    expect(savedValuesOf({ ...two, connections: [connection('eu-west', 'https://eu-west.test')] })).toEqual({});
+  });
+
+  it('gives each provider its own values, so one provider never shows another one', () => {
+    const a = savedValuesOf({ ...grafana, nonSecrets: { baseUrl: 'https://a.test' } });
+    const b = savedValuesOf({ ...prometheus, nonSecrets: { baseUrl: 'https://b.test' } });
+    expect(a).toEqual({ baseUrl: 'https://a.test' });
+    expect(b).toEqual({ baseUrl: 'https://b.test' });
   });
 });

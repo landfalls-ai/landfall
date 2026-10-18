@@ -30,6 +30,8 @@ describe('describeAuditEntry: requests the interceptor records', () => {
     ],
     ['a declared incident', http('POST', '/o/acme/incidents'), 'Declared an incident'],
     ['a sign-in', http('POST', '/auth/login'), 'Signed in'],
+    ['a browser handoff', http('POST', '/auth/cli-handoff'), 'Signed in from a desktop or terminal app'],
+    ['a handoff poll', http('POST', '/auth/cli-handoff/poll'), 'Signed in from a desktop or terminal app'],
     ['an agent joining', http('POST', `/o/acme/incidents/${INCIDENT}/edge/join`), 'Joined a war room through an agent'],
     ['an agent leaving', http('POST', `/o/acme/incidents/${INCIDENT}/edge/leave`), 'Left a war room through an agent'],
     ['a presence heartbeat', http('POST', `/o/acme/incidents/${INCIDENT}/edge/presence/heartbeat`), 'Kept presence in a war room'],
@@ -207,6 +209,24 @@ describe('describeAuditEntry: explicit actions', () => {
     expect(describeAuditEntry({ action: 'tenant_idp.secret_rotated' })).toBe('Rotated the identity provider secret');
     expect(describeAuditEntry({ action: 'memory.vault.exported' })).toBe('Downloaded the Company second brain');
     expect(describeAuditEntry({ action: 'member.contact.viewed' })).toBe("Viewed someone's on-call contact details");
+  });
+
+  // The live Edge run read "Signed in the command line" and two raw "Auth cli handoff" rows.
+  it('names Landfall Edge on the handoff row when the row says it was Edge', () => {
+    expect(describeAuditEntry({ action: 'auth.cli_handoff', targetType: 'user', metadata: { orgSlug: 'acme', client: 'edge' }, outcome: 'allowed' })).toBe(
+      'Signed in from Landfall Edge',
+    );
+  });
+
+  it('stays neutral on a handoff row that cannot say which app, and never calls it the command line', () => {
+    const neutral = 'Signed in from a desktop or terminal app';
+    expect(describeAuditEntry({ action: 'auth.cli_handoff', metadata: { orgSlug: 'acme' } })).toBe(neutral);
+    expect(describeAuditEntry({ action: 'auth.cli_handoff' })).toBe(neutral);
+    // A client this code does not know is not trusted to name itself.
+    expect(describeAuditEntry({ action: 'auth.cli_handoff', metadata: { client: '<b>edge</b>' } })).toBe(neutral);
+    for (const entry of [http('POST', '/auth/cli-handoff'), { action: 'auth.cli_handoff' } as AuditLogEntry]) {
+      expect(describeAuditEntry(entry)).not.toMatch(/command line|cli handoff/i);
+    }
   });
 
   it('humanises an action it does not know', () => {

@@ -142,18 +142,49 @@ toggled.
     `daemon/guardrails/hook-gate.ts`, `daemon/acp/capabilities.ts`, `daemon/main.ts`,
     `uninstall/index.ts`), with the tests that quote them updated.
 
-## Found and left (not Edge code, or by design)
+## Found and left (not Edge code, or by design), and what became of each
 
-- The browser page Edge's sign-in opens says "Connect the command line?" and "return to your
-  terminal", and the audit log records the sign-in as "Signed in the command line" plus two raw
-  "Auth cli handoff" rows: the Edge handoff reuses the CLI's wording (apps/web, core-api).
-- Home's Happening now lists the synthetic guided-demo incident while OPEN counts 0 (org-ui
-  overview, by the server's own `excludedIncidentCount`).
-- Members (1) counts members while the list also shows two invitations (org-ui).
-- A provider form does not show its saved base URL when reopened, only the placeholder: the form
-  starts empty by design since feature 012 (org-ui `ProviderDetail.tsx`).
-- Below 720 px the room covers the Edge rail (the web's phone layout, where ← goes back); the rail
-  stays from 720 px.
+Four of the six were fixed afterwards, with a unit test each. A line "Fixed" names where.
+
+- **Fixed.** The browser page Edge's sign-in opens said "Connect the command line?" and "return to
+  your terminal", and the audit log recorded the sign-in as "Signed in the command line" plus two raw
+  "Auth cli handoff" rows. Edge now adds `client=edge` to the link (`apps/edge/src/daemon/control-plane/auth.ts:151`)
+  and to its poll body (`:191`); the page names Landfall Edge for it and keeps the CLI's words for
+  everything else (`apps/web/src/features/auth/CliAuthHandoff.tsx:88`, `:111`); the web client sends the
+  same word to the handoff (`libs/org-ui/src/api/tenant-idp.ts`, `cliHandoff`'s `client`). core-api
+  allow-lists it to the exact word `edge` (`apps/core-api/src/tenant-idp/cli-handoff-client.ts`), passes
+  it from both routes (`cli-handoff.controller.ts:74`, `:133`) and records it in the service's audit
+  row (`tenant-auth.service.ts:431`). It is a label only: no audience, lifetime or pin reads it. The
+  log reads "Signed in from Landfall Edge" on that row and "Signed in from a desktop or terminal app"
+  everywhere else, including the interceptor's two request rows, which carry no body and so cannot say
+  which app it was (`libs/org-ui/src/features/settings/auditDescribe.ts:76`, `:242`, `:486`). Tests:
+  `apps/web/src/features/auth/CliAuthHandoff.test.tsx`, `apps/edge/test/control-plane-auth.spec.ts`,
+  `apps/core-api/src/tenant-idp/cli-handoff-client.spec.ts`, `auditDescribe.test.ts`. Two rows per
+  sign-in are still written (the request row and the service's row, and one more for the poll); only
+  their words changed.
+- **Fixed.** Home's Happening now listed the synthetic guided-demo incident while OPEN counted 0. The
+  server leaves a demo out of the metrics (`isSyntheticIncident`), so the panel now does the same: a
+  `synthetic` incident is not listed as open and does not date "the latest incident"
+  (`libs/org-ui/src/features/org/overviewModel.ts:25`). The demo in progress has its own strip on Home
+  and the Incidents tab still lists it with its Demo pill. A self-monitoring incident is still listed:
+  it is excluded from the metrics only, because it really happened, and the note beside the figures
+  already says so. Tests: `overviewModel.test.ts`, `OverviewPanels.test.tsx`.
+- **Fixed.** Members (1) counted members while the list also showed two invitations. The heading keeps
+  the count of people who have joined and a quiet "2 invited" (or "1 invite expired") follows it
+  (`libs/org-ui/src/members/MembersPanel.tsx:144`, `membersModel.ts` `invitationsMeta`, a new `meta`
+  slot on `SectionHeader`). Tests: `MembersPanel.test.tsx`, `membersModel.test.ts`,
+  `SectionHeader.test.tsx`.
+- **Fixed, for the non-secret fields.** A provider form did not show its saved base URL when reopened.
+  The listing already returns `nonSecrets`, so the form now starts from the saved value of every field
+  the schema does not mark `secret` (`libs/org-ui/src/features/integrations/ProviderDetail.tsx:54`,
+  `savedValuesOf`), from the `default` connection the form saves to. Secrets stay blank: the listing
+  never carries one, and saving replaces the whole connection and requires each required secret again
+  (`IntegrationsService.configure`), so Save behaves as before. A checkbox now also sends its saved
+  state back instead of dropping it on a re-save. `key={p.id}` is unchanged. Tests:
+  `ProviderDetail.test.tsx`. Left for a decision: keeping a saved secret when it is not retyped needs
+  a server-side merge, which is a product choice and not part of this fix.
+- **By design, left.** Below 720 px the room covers the Edge rail (the web's phone layout, where ←
+  goes back); the rail stays from 720 px.
 - Every daemon restart registered a new edge agent in the room, so the People popover listed stale
   "Landfall Edge agent" rows until presence expired (a test artifact of restarting the daemon).
 

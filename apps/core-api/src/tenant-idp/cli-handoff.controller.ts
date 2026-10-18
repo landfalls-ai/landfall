@@ -35,6 +35,7 @@ import { MeService } from '../onboarding/me.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { TenantAuthService } from './tenant-auth.service';
 import { CliHandoffGrantService } from './cli-handoff-grant.service';
+import { handoffClientOf } from './cli-handoff-client';
 
 @Controller()
 export class CliHandoffController {
@@ -55,7 +56,7 @@ export class CliHandoffController {
   @UseGuards(SessionAuthGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async cliHandoff(
-    @Body() body: { port?: unknown; orgSlug?: unknown; nonce?: unknown },
+    @Body() body: { port?: unknown; orgSlug?: unknown; nonce?: unknown; client?: unknown },
     @Req() req: SessionRequest,
   ) {
     const userId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
@@ -69,6 +70,8 @@ export class CliHandoffController {
       port: body.port,
       inheritedTid: req.user!.tid,
       inheritedAmr: req.user!.amr,
+      // Wording only (cli-handoff-client.ts): it names the app in the audit row.
+      client: handoffClientOf(body.client),
     });
 
     // 2026-08-17 analytics fix: `landfall login` is the CLI-adoption signal
@@ -109,7 +112,7 @@ export class CliHandoffController {
   @Post('auth/cli-handoff/poll')
   @HttpCode(200)
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
-  async pollCliHandoff(@Body() body: { nonce?: unknown }) {
+  async pollCliHandoff(@Body() body: { nonce?: unknown; client?: unknown }) {
     if (typeof body.nonce !== 'string' || body.nonce.length === 0) {
       throw new HttpException({ error: 'not_found' }, HttpStatus.NOT_FOUND);
     }
@@ -126,6 +129,8 @@ export class CliHandoffController {
       orgSlug: claims.orgSlug ?? undefined,
       inheritedTid: claims.inheritedTid,
       inheritedAmr: claims.inheritedAmr,
+      // The poller says which app it is; the grant row is not widened for a label.
+      client: handoffClientOf(body.client),
     });
   }
 }

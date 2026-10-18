@@ -68,6 +68,14 @@ interface Rule {
 
 const S = '[^/]+';
 
+/**
+ * The browser handoff is how the `landfall` CLI and Landfall Edge sign in. A row that cannot say which
+ * (the interceptor's request rows carry no body, and the CLI sends no client) reads like this rather
+ * than naming the command line for an app that was not one.
+ */
+const HANDOFF_SENTENCE = 'Signed in from a desktop or terminal app';
+const HANDOFF_EDGE_SENTENCE = 'Signed in from Landfall Edge';
+
 /** Request rules, most specific first within a family. */
 const RULES: readonly Rule[] = [
   // --- incidents ---
@@ -231,7 +239,7 @@ const RULES: readonly Rule[] = [
   { method: 'POST', path: /^\/auth\/(session|cli|edge)-refresh$/, say: () => 'Refreshed a session' },
   { method: 'POST', path: /^\/auth\/(cli|edge)-logout$/, say: () => 'Signed out of an app' },
   { method: 'POST', path: /^\/auth\/session-revoke$/, say: () => 'Ended a session' },
-  { method: 'POST', path: /^\/auth\/cli-handoff(\/poll)?$/, say: () => 'Signed in the command line' },
+  { method: 'POST', path: /^\/auth\/cli-handoff(\/poll)?$/, say: () => HANDOFF_SENTENCE },
   { method: 'POST', path: /^\/auth\/password-reset(\/confirm)?$/, say: () => 'Reset a password' },
   { method: 'POST', path: /^\/auth\/verify-email(\/resend)?$/, say: () => 'Verified an email address' },
   { method: 'POST', path: /^\/mcp\/authorize\/decision$/, say: () => "Decided on an assistant's access request" },
@@ -472,6 +480,11 @@ function sentenceFor(entry: AuditLogEntry): { text: string; claimsAction: boolea
       if (m) return { text: rule.say(m, entry), claimsAction: !rule.refused };
     }
     return { text: `${method} ${tidyPath(entry.targetId) || '(no path)'}`, claimsAction: false };
+  }
+
+  // The service's own row for a handoff names the app when the app said which (`metadata.client`).
+  if (action === 'auth.cli_handoff') {
+    return { text: entry.metadata?.client === 'edge' ? HANDOFF_EDGE_SENTENCE : HANDOFF_SENTENCE, claimsAction: true };
   }
 
   const fixed = ACTION_SENTENCES[action];

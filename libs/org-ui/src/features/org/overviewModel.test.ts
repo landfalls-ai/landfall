@@ -55,6 +55,31 @@ describe('incidents', () => {
     expect(recentlySettled(items, 10).map((i) => i.id)).toEqual(['old']);
   });
 
+  // Live Edge run: Happening now listed the guided demo while Open said 0. The metrics
+  // leave a demo out (isSyntheticIncident), so the panels do too.
+  it('leaves a demo room out of happening now, as the Open figure does', () => {
+    const demo = { ...inc('demo', 'investigating', 'SEV-2', '2026-10-06T00:00:00Z'), synthetic: true } as Incident;
+    const items = [demo, inc('live', 'open', 'SEV-3', '2026-10-05T00:00:00Z')];
+    expect(openIncidents(items, 10).map((i) => i.id)).toEqual(['live']);
+    expect(openIncidents([demo], 10)).toEqual([]);
+  });
+
+  it('does not let a settled demo date "the latest incident" either', () => {
+    const demo = { ...inc('demo', 'resolved', null, '2026-10-06T00:00:00Z'), synthetic: true } as Incident;
+    const real = inc('real', 'resolved', null, '2026-09-01T00:00:00Z');
+    expect(recentlySettled([demo, real], 5).map((i) => i.id)).toEqual(['real']);
+  });
+
+  it('keeps a self-monitoring incident, which is left out of the metrics only and really happened', () => {
+    const selfmon = { ...inc('selfmon', 'open', 'SEV-2', '2026-10-06T00:00:00Z'), selfMonitoring: true } as Incident;
+    expect(openIncidents([selfmon], 10).map((i) => i.id)).toEqual(['selfmon']);
+  });
+
+  it('treats an explicit synthetic: false as a real incident', () => {
+    const real = { ...inc('real', 'open', null, '2026-10-06T00:00:00Z'), synthetic: false } as Incident;
+    expect(openIncidents([real], 10).map((i) => i.id)).toEqual(['real']);
+  });
+
   it('lists settled incidents newest first', () => {
     const items = [inc('a', 'resolved', null, '2026-10-01T00:00:00Z'), inc('b', 'closed', null, '2026-10-03T00:00:00Z'), inc('c', 'open', null, '2026-10-05T00:00:00Z')];
     expect(recentlySettled(items, 5).map((i) => i.id)).toEqual(['b', 'a']);

@@ -2,7 +2,7 @@
 import type { Invitation, OrgMember } from '../api';
 import type { ContactStatusItem } from '../api/contact';
 import { NO_CONTACT_BADGE, PHONE_FIRST_BADGE } from '../features/contact/model';
-import { INVITE_EMAIL_ERROR, INVITE_ROLES, ROLE_HELP, buildPeopleRows, contactLabel, inviteRoleOf, isPlausibleEmail, statusLabel } from './membersModel';
+import { INVITE_EMAIL_ERROR, INVITE_ROLES, ROLE_HELP, buildPeopleRows, contactLabel, invitationsMeta, inviteRoleOf, isPlausibleEmail, statusLabel } from './membersModel';
 
 const member = (userId: string, displayName: string, role = 'responder'): OrgMember => ({ userId, displayName, role });
 const invitation = (id: string, email: string, status: string, role = 'viewer'): Invitation => ({
@@ -57,6 +57,26 @@ describe('buildPeopleRows', () => {
 
   it('is empty when there is nothing', () => {
     expect(buildPeopleRows([], [])).toEqual([]);
+  });
+});
+
+describe('invitationsMeta', () => {
+  const rows = (members: OrgMember[], invitations: Invitation[]) => buildPeopleRows(members, invitations);
+
+  it('says how many are invited, which the Members count leaves out', () => {
+    expect(invitationsMeta(rows([member('u1', 'Ada Example')], [invitation('i1', 'a@example.com', 'pending'), invitation('i2', 'b@example.com', 'pending')]))).toBe('2 invited');
+    expect(invitationsMeta(rows([], [invitation('i1', 'a@example.com', 'pending')]))).toBe('1 invited');
+  });
+
+  it('says how many invites have run out, singular and plural, and both when both are there', () => {
+    expect(invitationsMeta(rows([], [invitation('i1', 'a@example.com', 'expired')]))).toBe('1 invite expired');
+    expect(invitationsMeta(rows([], [invitation('i1', 'a@example.com', 'expired'), invitation('i2', 'b@example.com', 'expired')]))).toBe('2 invites expired');
+    expect(invitationsMeta(rows([], [invitation('i1', 'a@example.com', 'pending'), invitation('i2', 'b@example.com', 'expired')]))).toBe('1 invited, 1 invite expired');
+  });
+
+  it('is empty with no one invited, and leaves accepted and revoked invitations out as the table does', () => {
+    expect(invitationsMeta(rows([member('u1', 'Ada Example')], []))).toBe('');
+    expect(invitationsMeta(rows([], [invitation('i1', 'a@example.com', 'accepted'), invitation('i2', 'b@example.com', 'revoked')]))).toBe('');
   });
 });
 

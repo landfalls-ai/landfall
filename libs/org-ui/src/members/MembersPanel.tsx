@@ -41,6 +41,7 @@ import {
   INVITE_EMAIL_ERROR,
   buildPeopleRows,
   contactLabel,
+  invitationsMeta,
   inviteRoleOf,
   isPlausibleEmail,
   statusLabel,
@@ -139,6 +140,8 @@ export function MembersPanel({ slug, inviteGate, initialInviteOpen = false }: Me
   const rows = buildPeopleRows(membersQuery.data ?? [], invitationsQuery.data ?? []);
   const activeCount = rows.filter((r) => r.status === 'active').length;
   const title = membersQuery.data ? `Members (${activeCount})` : 'Members';
+  // The count is the people who have joined; the table also lists the invited, so the heading says so.
+  const meta = membersQuery.data ? invitationsMeta(rows) : '';
 
   const columns: Array<DataTableColumn<PersonRow>> = [
     { id: 'name', header: 'Name', cell: (r) => <span className="st-person">{r.name}</span> },
@@ -188,6 +191,7 @@ export function MembersPanel({ slug, inviteGate, initialInviteOpen = false }: Me
     <section className="st-section" data-testid="members-panel">
       <SectionHeader
         title={title}
+        meta={meta}
         action={
           inviteGate ? null : (
             <Button variant="primary" small onClick={() => setInviteOpen(true)}>

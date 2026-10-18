@@ -8,6 +8,8 @@ import './layout.css';
 
 interface SectionHeaderProps {
   title: React.ReactNode;
+  /** A quiet word or two after the title: what the count in it leaves out ("2 invited"). */
+  meta?: React.ReactNode;
   /** Help beside the title, typically an InfoTip. */
   info?: React.ReactNode;
   /** One action pinned to the right end. */
@@ -16,12 +18,13 @@ interface SectionHeaderProps {
   id?: string;
 }
 
-export function SectionHeader({ title, info, action, id }: SectionHeaderProps): React.ReactElement {
+export function SectionHeader({ title, meta, info, action, id }: SectionHeaderProps): React.ReactElement {
   return (
     <div className="sh-root">
       <h2 className="sh-title" id={id}>
         {title}
       </h2>
+      {meta !== undefined && meta !== null && meta !== '' && <span className="sh-meta">{meta}</span>}
       {info !== undefined && info !== null && <span className="sh-info">{info}</span>}
       {action !== undefined && action !== null && <div className="sh-action">{action}</div>}
     </div>
