@@ -619,7 +619,7 @@ export function App(): React.ReactElement {
             <figure className="lf-figure lf-figure--shot lf-figure--wide">
               <img
                 src={canvasShot}
-                alt="A Landfall war room on its Canvas tab during a checkout 5xx incident: a live 5xx rate stat and chart, a world map of error rate by region, a table of the top error endpoints, a timeline of deploys and config changes, an error log stream and a flagged config line."
+                alt="A Landfall war room on its Canvas tab during a checkout 5xx incident: a live 5xx rate stat and chart, a world map of error rate by region, a table of the top error endpoints, a timeline of deploys and config changes, an error log stream and a flagged config line, with the room's chat beside it where two responders and Beacon work through the cause."
                 width={1600}
                 height={1150}
                 loading="lazy"
