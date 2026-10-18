@@ -10,7 +10,7 @@ jest.mock('../../host', () => ({
 
 import type { ContactStatusItem, MyContact } from '../../api/contact';
 import { fieldErrorsFromIssues } from '../../api/contact';
-import { ContactForm } from './ContactForm';
+import { CONTACT_ORDER_LABEL, ContactForm } from './ContactForm';
 import { ContactStep } from './ContactStep';
 import { ContactBanner, REMINDER_TEXT } from './ContactPrompt';
 import { ContactBadge } from './ContactBadge';
@@ -378,17 +378,17 @@ describe('<ContactForm collapseOrder>', () => {
     expect(html).toContain('Change order');
     expect(html).toContain(METHOD_LABEL[draft.order[0]] + ', then ' + METHOD_LABEL[draft.order[1]]);
     // the controls are still there for whoever opens it
-    expect(html.indexOf('Change order')).toBeLessThan(html.indexOf('aria-label="Contact order"'));
-    expect(html).toContain('aria-label="Contact order"');
+    expect(html.indexOf('Change order')).toBeLessThan(html.indexOf('class="ds-sortable"'));
+    expect(html).toContain(`aria-label="${CONTACT_ORDER_LABEL}"`);
     // what must stay in view stays outside the disclosure
-    expect(html.indexOf('</details>')).toBeLessThan(html.indexOf('Calls and texts are not sent yet'));
+    expect(html.indexOf('</details>')).toBeLessThan(html.indexOf(PHONE_NOT_YET_NOTE));
   });
 
   it('leaves the list open for Your settings (the default)', () => {
     const html = renderToStaticMarkup(<ContactForm draft={draft} zones={ZONES} onChange={noop} />);
     expect(html).not.toContain('ct-order-more');
     expect(html).not.toContain('Change order');
-    expect(html).toContain('aria-label="Contact order"');
+    expect(html).toContain('class="ds-sortable"');
   });
 });
 
