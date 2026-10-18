@@ -6,9 +6,11 @@
 //
 // ── FEATURE 045 CHANGED THE ENTRY, AND THE PRECEDENCE ─────────────────────
 //
-// 1. SIGNED OUT, the first question is now "which organization?" (`OrgPicker`),
-//    and only then "which credential?" (`OrgAuthGate`) — chosen by the server's
-//    branch resolver, never guessed here.
+// 1. SIGNED OUT, the first question was "which organization?" (an org picker),
+//    and only then "which credential?" (an auth gate), chosen by the server's
+//    branch resolver, never guessed here. Both screens were replaced by the
+//    one-screen credential-first sign-in below and deleted from the tree
+//    (specs/20261018-ui-overhaul T078); `git log` has them.
 //
 // 2. SIGNED IN, the picker is not shown AT ALL (FR-023). A valid session is
 //    already pinned to one organization, so it IS the answer to "which
@@ -277,25 +279,9 @@ export function OnboardingFlow(): React.ReactElement {
         // lost for placement, because `login` now pins the session to the
         // caller's organization when they belong to exactly one, so
         // `resolveDestination` above lands them in it with no picker.
-        if (notice) {
-          // A failed/cancelled provider round trip still needs somewhere to say
-          // so; it used to land on the picker.
-          return (
-            <>
-              <div className="card">
-                <p className="error">{notice}</p>
-              </div>
-              <LoginForm
-                onSignedIn={() => {
-                  setStep('loading');
-                  void resolveDestination();
-                }}
-                onSwitchToRegister={() => setAuthMode('register')}
-                onForgotPassword={() => setAuthMode('reset')}
-              />
-            </>
-          );
-        }
+        // A failed/cancelled provider round trip needs somewhere to say so. It
+        // shares the form's one error line (specs/20261018-ui-overhaul T078)
+        // instead of a card of its own above the form.
         return (
           <LoginForm
             onSignedIn={() => {
@@ -304,6 +290,7 @@ export function OnboardingFlow(): React.ReactElement {
             }}
             onSwitchToRegister={() => setAuthMode('register')}
             onForgotPassword={() => setAuthMode('reset')}
+            notice={notice}
           />
         );
     }

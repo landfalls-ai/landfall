@@ -183,6 +183,9 @@ async function stubApi(page: Page): Promise<Stub> {
       return route.fulfill({ status: 204, body: '' });
     }
     if (p === `${map}/picture`) return json(PICTURE);
+    // The one Architecture page (specs/20261018-ui-overhaul) also reads the map and its sources.
+    if (p === map) return json({ elements: [], relationships: [], conflicts: [] });
+    if (p === `${map}/sources`) return json([]);
     if (p.startsWith(`${map}/relationships/`) && p.endsWith('/why')) {
       stub.whyReads.push(p);
       return json(WHY_EDGE);
@@ -815,11 +818,13 @@ test.describe('screenshots of the second brain (SECOND_BRAIN_SCREENS=1)', () => 
       await expect(page.getByTestId('thought-row').first()).toBeVisible();
       await shot('list');
 
-      await page.goto(brain('&view=architecture'));
+      // The graph moved to the Architecture page (specs/20261018-ui-overhaul, T075); its side panel is
+      // docked from 1280 px and a drawer below that, and carries the same why content.
+      await page.goto(`/?org=1&slug=${SLUG}&tab=architecture&view=graph`);
       const edge = page.getByRole('button', { name: /^checkout-api depends on payments-db\./ });
       await edge.focus();
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('complementary', { name: 'Why the brain believes this' }).getByText('How it changed')).toBeVisible();
+      await expect(page.getByTestId('architecture-panel').getByText('How it changed')).toBeVisible();
       await page.mouse.move(0, 0);
       await shot('architecture-edge');
 

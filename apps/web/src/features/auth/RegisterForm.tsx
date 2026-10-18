@@ -53,7 +53,6 @@ export function RegisterForm({
   return (
     <div className="card">
       <h1>Create your account</h1>
-      <p className="muted">Next, you&apos;ll name your organization.</p>
       <form onSubmit={onSubmit}>
         <label htmlFor="register-email">Email</label>
         <input
@@ -94,17 +93,15 @@ export function RegisterForm({
         >
           {status === 'loading' ? 'Creating account…' : 'Create account'}
         </button>
-        <p className="field-hint">
-          What we collect is in our{' '}
-          <a href={`${DOCS_BASE}/privacy`} target="_blank" rel="noreferrer">
-            privacy notice
-          </a>
-          .
-        </p>
       </form>
-      <button type="button" className="link" onClick={onSwitchToLogin}>
-        Already have an account? Sign in
-      </button>
+      <div className="auth-footer">
+        <button type="button" className="link" onClick={onSwitchToLogin}>
+          Sign in
+        </button>
+        <a className="link" href={`${DOCS_BASE}/privacy`} target="_blank" rel="noreferrer">
+          Privacy notice
+        </a>
+      </div>
     </div>
   );
 }

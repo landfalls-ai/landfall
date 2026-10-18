@@ -1,20 +1,26 @@
-// PostmortemPage — the read-only postmortem draft (feature 008) as a full
-// document page per the design: badges, title, meta strip, exec summary,
-// root cause, participants, remediation ledger, voice summary, save bar.
-// Every section renders only what the projection actually contains.
+// PostmortemPage: the read-only postmortem draft (feature 008) as a document in
+// the room's Postmortem tab.
+//
+// specs/20261018-ui-overhaul T077 (FR-009, FR-010, FR-011, FR-019): the room's own
+// header already shows the incident's title, severity and status, so this page
+// no longer prints them again, nor a strip note, nor a centred footer. The record
+// is grouped by what a reader needs first: Summary (always open: the summary,
+// root cause, established findings, learning review, follow-ups, suggested fixes
+// and business impact), Record (collapsed: timeline, people, lines of
+// investigation, what was ruled out, widgets, files, on-call, voice) and
+// Governance trail (collapsed: decisions, wrong context, claims that were not
+// admitted, shared context, pinned rows). Section subtitles are one InfoTip per
+// group. Every section still renders only what the projection actually contains.
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { exportPostmortem, getPostmortem, savePostmortem, type Postmortem } from '../api';
-import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '@landfall/warroom-ui';
+import { AgentMark, Badge, Button, Card, InfoTip, SectionLabel, Tooltip, Well } from '@landfall/warroom-ui';
 import { FindingText, isRichFinding } from '@landfall/warroom-ui';
 import { DocShell } from '../features/shared/DocShell';
-import { useIncidentMeta } from '@landfall/warroom-ui';
 import { participantName } from '@landfall/warroom-ui';
-import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { groupParticipantsByHuman } from '../lib/groupParticipants';
 import { friendlyTime } from '../lib/friendlyTime';
 import { mainContextStateLabel } from '../lib/plainLabels';
-import { useOrgName } from '../hooks/useOrgName';
 import { useViewOnce } from '../hooks/useViewOnce';
 import { LearningReviewSection } from '../features/grandbo/LearningReviewSection';
 import { FollowUpsSection } from '../features/follow-ups/FollowUpsSection';
@@ -110,12 +116,7 @@ export function EstablishedFindingsSections({
         </div>
       )}
       <div>
-        <div className="doc-section-title">
-          Established findings{' '}
-          <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-            · admitted to the shared context
-          </span>
-        </div>
+        <div className="doc-section-title">Established findings</div>
         <div className="doc-rows">
           {/* 2026-09-28 readable record: the seq stays out of the text (it is
               on the row's tooltip, for whoever needs to find it on the
@@ -186,7 +187,7 @@ export function RemediationLedgerSection({ remediations }: { remediations: reado
       <div className="doc-section-title">
         Remediation ledger{' '}
         <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-          · suggested in the room, applied by people outside Landfall
+          · suggested here, applied outside Landfall
         </span>
       </div>
       <div className="doc-rows">
@@ -347,6 +348,594 @@ export function TimelineSection({ entries }: { entries: readonly TimelineRow[] }
   );
 }
 
+
+// ── Counters and group summaries (specs/20261018-ui-overhaul T077) ─────────
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function peopleIn(post: Pick<Postmortem, 'participants'>): number {
+  // 2026-09-13: people, not sessions. The record keeps one section per agent
+  // session, so three sessions of one person counted as three participants.
+  return new Set(post.participants.map((pt) => pt.humanActorId)).size;
+}
+
+/** The one counters line under the tab strip: "3 participants · 2 suggested fixes · 1 widget built". */
+export function postmortemCounters(post: Pick<Postmortem, 'participants' | 'remediations' | 'widgets'>): string {
+  return [
+    plural(peopleIn(post), 'participant'),
+    plural(post.remediations.length, 'suggested fix', 'suggested fixes'),
+    plural(post.widgets.length, 'widget built', 'widgets built'),
+  ].join(' · ');
+}
+
+/** What the collapsed Record group holds, as a count line ("12 timeline entries · 3 people"). Empty parts are left out. */
+export function recordCounts(post: Postmortem): string {
+  const parts: string[] = [];
+  if (post.timeline.length > 0) parts.push(plural(post.timeline.length, 'timeline entry', 'timeline entries'));
+  if (post.participants.length > 0) parts.push(plural(peopleIn(post), 'person', 'people'));
+  const lines = post.ownership?.entries.length ?? 0;
+  if (lines > 0) parts.push(plural(lines, 'line of investigation', 'lines of investigation'));
+  const ruledOut = post.ruledOut?.entries.length ?? 0;
+  if (ruledOut > 0) parts.push(`${ruledOut} ruled out`);
+  return parts.join(' · ');
+}
+
+/** What the collapsed Governance trail group holds, as a count line. Empty parts are left out. */
+export function governanceCounts(post: Postmortem): string {
+  const parts: string[] = [];
+  const decisions = post.decisions?.entries.length ?? 0;
+  if (decisions > 0) parts.push(plural(decisions, 'decision'));
+  const flagged = post.wrongContext?.entries.length ?? 0;
+  if (flagged > 0) parts.push(`${flagged} flagged`);
+  const notAdmitted = post.consideredNotAdmitted?.entries.length ?? 0;
+  if (notAdmitted > 0) parts.push(`${notAdmitted} not admitted`);
+  const shared = post.mainContext?.entries.length ?? 0;
+  if (shared > 0) parts.push(plural(shared, 'shared context item'));
+  const pinned = post.pinned?.entries.length ?? 0;
+  if (pinned > 0) parts.push(`${pinned} pinned`);
+  return parts.join(' · ');
+}
+
+/** Whether the Record group has anything to hold. */
+export function hasRecord(post: Postmortem): boolean {
+  return (
+    post.timeline.length > 0 ||
+    post.participants.length > 0 ||
+    Boolean(post.ownership) ||
+    Boolean(post.ruledOut) ||
+    post.widgets.length > 0 ||
+    post.artifacts.length > 0 ||
+    Boolean(post.onCall) ||
+    Boolean(post.voice && post.voice.segmentCount > 0)
+  );
+}
+
+/** Whether the Governance trail group has anything to hold. */
+export function hasGovernance(post: Postmortem): boolean {
+  return (
+    Boolean(post.decisions) ||
+    Boolean(post.wrongContext) ||
+    Boolean(post.consideredNotAdmitted) ||
+    Boolean(post.mainContext) ||
+    Boolean(post.pinned && post.pinned.entries.length > 0)
+  );
+}
+
+export const SUMMARY_INFO = 'Established findings are claims the room admitted to the shared context. A root cause appears once one was admitted.';
+export const RECORD_INFO = 'The timeline, who was chasing which line of investigation, and the lines the room ruled out.';
+export const GOVERNANCE_INFO = 'Every proposal and vote, context the room flagged, claims that never earned shared context, and rows it pinned.';
+export const REDACTION_INFO = "Removed under the same ruleset applied to live capture on every investigator's machine.";
+
+/** A collapsed group of the record: a one-line summary with counts, the group's InfoTip beside it. */
+function Group({
+  id,
+  title,
+  counts,
+  info,
+  children,
+}: {
+  id: string;
+  title: string;
+  counts: string;
+  info: string;
+  children: React.ReactNode;
+}): React.ReactElement {
+  // The InfoTip sits beside the <details>, not inside its <summary>: a click in
+  // the open bubble would otherwise fold the group.
+  return (
+    <div className="pm-group" data-testid={`pm-group-${id}`}>
+      <details className="pm-group-details">
+        <summary className="pm-group-summary">
+          <span className="pm-group-title">{title}</span>
+          {counts && <span className="pm-group-counts">{counts}</span>}
+        </summary>
+        <div className="pm-group-body">{children}</div>
+      </details>
+      <span className="pm-group-info">
+        <InfoTip label={`About ${title}`}>{info}</InfoTip>
+      </span>
+    </div>
+  );
+}
+
+function ParticipantsSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.participants.length > 0)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">Participants</div>
+      <div className="doc-rows">
+        {/* 2026-09-13: one row per PERSON, their agent sessions listed
+            beside the name, contributions summed — the record's per-session
+            sections were rendering (and keying) one row per session. */}
+        {groupParticipantsByHuman(post.participants).map((pt) => (
+          <div key={pt.humanActorId} className="doc-row">
+            <b>{participantName(pt)}{pt.kind === 'guest' ? ' (guest)' : ''}</b>
+            {pt.agentLabels.length > 0 && <span className="ds-mono ds-muted">· {pt.agentLabels.join(', ')}</span>}
+            <span className="ds-muted">{pt.contributions} contribution(s)</span>
+            <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{pt.items.join('; ')}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function VoiceSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.voice && post.voice.segmentCount > 0)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Voice summary{' '}
+        <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+          · {post.voice.segmentCount} segments · {Math.round(post.voice.totalTalkMs / 1000)}s ·{' '}
+          {post.voice.languages.join('/')}
+        </span>
+      </div>
+      {post.voice.speakers.map((sp) => (
+        <div key={sp.speaker} className="doc-prose">
+          <b>{sp.speaker}</b> — {sp.utterances} utterance(s), {Math.round(sp.talkMs / 1000)}s
+        </div>
+      ))}
+      <Well style={{ marginTop: 8, maxHeight: 180, overflowY: 'auto' }}>
+        {post.voice.digest.map((d, i) => (
+          <div key={i} className="wr-voice-line">
+            {d}
+          </div>
+        ))}
+      </Well>
+    </div>
+  );
+}
+
+function DecisionsSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.decisions)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Decisions
+      </div>
+      {post.decisions.entries.length === 0 ? (
+        <p className="doc-prose">{post.decisions.note ?? 'No proposals were opened.'}</p>
+      ) : (
+        post.decisions.entries.map((d) => (
+          <Card key={d.proposalId} style={{ marginTop: 8 }}>
+            <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <b style={{ flex: 1, minWidth: 200 }}>{d.statement}</b>
+              <Badge
+                small
+                tone={d.verdict === 'accepted' ? 'success' : d.verdict === 'rejected' ? 'danger' : 'neutral'}
+              >
+                {d.verdict}
+              </Badge>
+              <span className="ds-mono ds-muted">{d.subject}</span>
+            </div>
+            <div className="ds-muted" style={{ fontSize: 12 }}>
+              opened by {d.openedBy} ({d.openedByKind})
+              {d.snapshot
+                ? ` · decided against ${d.snapshot.joinedHumanCount} joined human(s); ${d.snapshot.required} needed; ${d.snapshot.humanFor} for / ${d.snapshot.humanAgainst} against`
+                : ''}
+            </div>
+            {d.snapshotConsistent === false && (
+              <p className="doc-prose" style={{ color: 'var(--rd)' }}>
+                The recorded verdict does not match a replay of its own snapshot (replay says
+                {' '}{d.verdictReproduced}). This is a finding.
+              </p>
+            )}
+            {d.excludedNonHumanVotes > 0 && (
+              <p className="doc-prose" style={{ color: 'var(--rd)' }}>
+                {d.excludedNonHumanVotes} vote(s) cast under an agent actor were excluded from the tally.
+              </p>
+            )}
+
+            <SectionLabel>Human votes — the people who decided</SectionLabel>
+            {d.humanVotes.length === 0 ? (
+              <p className="doc-prose">No human votes were cast.</p>
+            ) : (
+              <div className="doc-rows">
+                {d.humanVotes.map((v) => (
+                  <div key={`${d.proposalId}-v-${v.seq}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    <b>{v.voter}</b>
+                    <span className="ds-muted">{v.voterKind}</span>
+                    <Badge small tone={v.position === 'support' ? 'success' : 'danger'}>
+                      {v.position}
+                    </Badge>
+                    {v.castVia && <span className="ds-mono ds-muted">via {v.castVia}</span>}
+                    {v.reason && (
+                      <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{v.reason}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <SectionLabel>Agent signals — evidence only, never counted</SectionLabel>
+            {d.agentSignals.length === 0 ? (
+              <p className="doc-prose">No agent signals were filed.</p>
+            ) : (
+              <div className="doc-rows">
+                {d.agentSignals.map((sig) => (
+                  <div key={`${d.proposalId}-s-${sig.seq}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    <AgentMark />
+                    <b>{sig.agent}</b>
+                    {/* neutral whichever way it points — see the comment above */}
+                    <Badge small tone="neutral">
+                      {sig.position} · {Math.round(sig.confidence * 100)}%
+                    </Badge>
+                    {sig.examinedArtifacts.length > 0 && (
+                      <span className="ds-mono ds-muted">examined {sig.examinedArtifacts.join(', ')}</span>
+                    )}
+                    {sig.reason && (
+                      <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{sig.reason}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        ))
+      )}
+    </div>
+  );
+}
+
+function RuledOutSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.ruledOut)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Ruled out
+      </div>
+      {post.ruledOut.entries.length === 0 ? (
+        <p className="doc-prose">{post.ruledOut.note ?? 'Nothing was ruled out.'}</p>
+      ) : (
+        <div className="doc-rows">
+          {post.ruledOut.entries.map((r) => (
+            <div key={r.lineKey} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <span style={{ flex: 1, minWidth: 200 }}>
+                <b>{r.statement}</b>
+                <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                  ruled out by {r.ruledOutBy} ({r.basis}) ·{' '}
+                  {r.pursued
+                    ? `pursued from #${r.pursued.fromSeq} to #${r.pursued.toSeq}`
+                    : 'never claimed by anyone'}
+                  {r.reclaimedAtSeq != null ? ` · claimed again at #${r.reclaimedAtSeq}` : ''}
+                </span>
+              </span>
+              <span className="ds-mono ds-muted">{r.lineKey}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OwnershipSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.ownership)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Lines of investigation
+      </div>
+      {post.ownership.entries.length === 0 ? (
+        <p className="doc-prose">{post.ownership.note ?? 'No lines of investigation were claimed.'}</p>
+      ) : (
+        <>
+          <div className="doc-rows">
+            {post.ownership.entries.map((o) => (
+              <div key={o.claimId} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <span style={{ flex: 1, minWidth: 200 }}>
+                  <b>{o.label}</b>
+                  <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                    {o.holder} ({o.holderKind}) · #{o.window.fromSeq}
+                    {o.window.open ? ' → still held at close' : ` → #${o.window.toSeq}`}
+                    {o.transferredTo ? ` · handed to ${o.transferredTo}` : ''}
+                  </span>
+                </span>
+                <Badge small tone={o.outcome === 'lease-expired' ? 'danger' : 'neutral'}>
+                  {o.outcome}
+                </Badge>
+              </div>
+            ))}
+          </div>
+          {post.ownership.leaseExpiredCount > 0 && (
+            <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
+              {post.ownership.leaseExpiredCount} line(s) were released because a presence lease expired,
+              not by a hand-off.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ArtifactsSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.artifacts.length > 0)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">Shared artifacts</div>
+      <div className="doc-rows">
+        {post.artifacts.map((a) => (
+          <div key={a.artifactId} className="doc-row">
+            <span style={{ flex: 1, minWidth: 200 }}>{a.filename}</span>
+            <span className="ds-mono ds-muted">{a.contentType}</span>
+            <span className="ds-muted">shared by {a.sharer.displayName}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function OnCallSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.onCall)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        On-call{' '}
+        <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+          · {post.onCall.outcome} · {post.onCall.pagedCount} paged ·{' '}
+          {post.onCall.channelMirrored} message(s) mirrored
+        </span>
+      </div>
+      <div className="doc-rows">
+        {post.onCall.responders.map((r) => (
+          <div key={r.responderId} className="doc-row">
+            <b>{r.displayName}</b>
+            <span className="ds-muted">{r.role}</span>
+            <Badge small tone={r.paged ? 'accent' : 'neutral'}>{r.paged ? 'paged' : 'not paged'}</Badge>
+            <Badge small tone={r.engaged ? 'success' : 'neutral'}>
+              {r.engaged ? 'engaged' : 'did not engage'}
+            </Badge>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function WrongContextSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.wrongContext)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Wrong-context review
+      </div>
+      {post.wrongContext.entries.length === 0 ? (
+        <p className="doc-prose">{post.wrongContext.note ?? 'No context was flagged.'}</p>
+      ) : (
+        <div className="doc-rows">
+          {post.wrongContext.entries.map((e) => (
+            <div key={e.targetSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <span style={{ flex: 1, minWidth: 200 }}>
+                <b>#{e.targetSeq}</b> “{e.what}”
+                <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                  posted by {e.postedBy} · {e.rejectionReason}
+                </span>
+              </span>
+              <Badge
+                small
+                tone={e.outcome === 'quarantined' ? 'danger' : e.outcome === 'restored' ? 'success' : 'neutral'}
+              >
+                {e.outcome}
+                {e.contested ? ' · contested' : ''}
+              </Badge>
+              <span className="ds-mono ds-muted">{e.voteOutcome}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NotAdmittedSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.consideredNotAdmitted)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Considered, not admitted{' '}
+        <span className="pm-not-findings">NOT findings</span>
+      </div>
+      {post.consideredNotAdmitted.entries.length === 0 ? (
+        <p className="doc-prose">{post.consideredNotAdmitted.note ?? 'No claims were left unadmitted.'}</p>
+      ) : (
+        <div
+          className="doc-rows"
+          style={{ border: '1px dashed var(--bd)', borderRadius: 6, padding: 8, opacity: 0.85 }}
+        >
+          {post.consideredNotAdmitted.entries.map((e) => (
+            <div key={e.claimSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <span style={{ flex: 1, minWidth: 200 }}>
+                <b>#{e.claimSeq}</b> “{e.statement}”
+                <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                  {e.authoredBy} · {e.class}
+                  {e.finalShortfall ? ` · ${e.finalShortfall.text}` : ''}
+                </span>
+              </span>
+              <Badge small tone="neutral">
+                not admitted · {e.finalLevel}
+              </Badge>
+            </div>
+          ))}
+        </div>
+      )}
+      {post.consideredNotAdmitted.withdrawnCount > 0 && (
+        <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
+          {post.consideredNotAdmitted.withdrawnCount} further claim
+          {post.consideredNotAdmitted.withdrawnCount === 1 ? ' was' : 's were'} withdrawn by their author; the
+          content is not reproduced here.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SharedContextSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.mainContext)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Shared context
+      </div>
+      {post.mainContext.entries.length === 0 ? (
+        <p className="doc-prose">{post.mainContext.note ?? 'No item entered the shared context.'}</p>
+      ) : (
+        post.mainContext.entries.map((e, i) => (
+          <Card key={`mc-${i}`} style={{ marginTop: 8 }}>
+            <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <b style={{ flex: 1, minWidth: 200 }}>{e.statement}</b>
+              <Badge small tone="neutral">
+                {e.kind}
+              </Badge>
+              <Badge
+                small
+                tone={e.finalState === 'in-context' ? 'success' : e.finalState === 'removed' || e.finalState === 'rejected' ? 'danger' : 'neutral'}
+              >
+                {mainContextStateLabel(e.finalState)}
+              </Badge>
+            </div>
+            <div className="ds-muted" style={{ fontSize: 12 }}>
+              proposed by {e.proposedBy} ({e.proposedByKind}) at {e.proposedAt}
+            </div>
+
+            <SectionLabel>Entry</SectionLabel>
+            {e.entry ? (
+              <div className="doc-rows">
+                <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <span>entered at {e.entry.at}</span>
+                  <span className="ds-mono ds-muted">{e.entry.reason}</span>
+                  {e.entry.overriddenBy && <span className="ds-muted">overridden by {e.entry.overriddenBy}</span>}
+                </div>
+                {e.entry.votedBy.length === 0 ? (
+                  <div className="doc-row ds-muted">No votes were recorded.</div>
+                ) : (
+                  e.entry.votedBy.map((v, j) => (
+                    <div key={`mc-${i}-v-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <b>{v.by}</b>
+                      <span className="ds-muted">{v.kind}</span>
+                      <Badge small tone={v.position === 'support' ? 'success' : 'danger'}>
+                        {v.position}
+                      </Badge>
+                      {v.reason && <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{v.reason}</span>}
+                    </div>
+                  ))
+                )}
+                {e.entry.verifiedBy.length > 0 && (
+                  <div className="doc-row ds-muted" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    verified: {e.entry.verifiedBy.map((v) => `${v.outcome} at ${v.at}`).join('; ')}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="doc-prose">Never entered the shared context.</p>
+            )}
+
+            <SectionLabel>Pulled by</SectionLabel>
+            {e.pulledBy.length === 0 ? (
+              <p className="doc-prose">No member's agent pulled this item.</p>
+            ) : (
+              <div className="doc-rows">
+                {e.pulledBy.map((p, j) => (
+                  <div key={`mc-${i}-p-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    <b>{p.by}</b>
+                    <span className="ds-mono ds-muted">via {p.channel}</span>
+                    <span className="ds-muted">{p.at}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {e.removals.length > 0 && (
+              <>
+                <SectionLabel>Removals</SectionLabel>
+                <div className="doc-rows">
+                  {e.removals.map((r, j) => (
+                    <div key={`mc-${i}-r-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <span>
+                        removed at {r.at} — flagged by <b>{r.flaggedBy}</b>: {r.reason}
+                      </span>
+                      <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                        voted out by{' '}
+                        {r.votedOutBy.length === 0
+                          ? 'no one'
+                          : r.votedOutBy.map((v) => `${v.by} (${v.kind})${v.reason ? ` — ${v.reason}` : ''}`).join('; ')}
+                      </span>
+                      {r.restored && (
+                        <span className="ds-muted" style={{ flexBasis: '100%' }}>
+                          restored by {r.restored.by} at {r.restored.at}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </Card>
+        ))
+      )}
+      {post.mainContext.withdrawnCount > 0 && (
+        <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
+          {post.mainContext.withdrawnCount} item{post.mainContext.withdrawnCount === 1 ? ' was' : 's were'} withdrawn
+          by their author; the content is not reproduced here.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PinnedSection({ post }: { post: Postmortem }): React.ReactElement | null {
+  if (!(post.pinned && post.pinned.entries.length > 0)) return null;
+  return (
+    <div>
+      <div className="doc-section-title">
+        Pinned
+      </div>
+      <div className="doc-rows">
+        {post.pinned.entries.map((p) => (
+          <div key={p.targetSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <span style={{ flex: 1, minWidth: 200 }}>
+              <b>#{p.targetSeq}</b> “{p.text}”
+              <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                {p.author ? `${p.author} · ` : ''}pinned by {p.pinnedBy}
+                {p.pinnedAt ? ` at ${p.pinnedAt}` : ''}
+              </span>
+            </span>
+            {p.gated && (
+              <Badge small tone="neutral">
+                gated
+              </Badge>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function PostmortemPage({
   slug,
   incident,
@@ -354,8 +943,6 @@ export function PostmortemPage({
   slug: string;
   incident: string;
 }): React.ReactElement {
-  const meta = useIncidentMeta(slug, incident);
-  const orgName = useOrgName(slug);
   const queryClient = useQueryClient();
   const { data: post } = useQuery({
     queryKey: ['postmortem', slug, incident],
@@ -379,13 +966,6 @@ export function PostmortemPage({
   // carries no properties — see the canon for why.
   useViewOnce('postmortem', incident, Boolean(post));
 
-  // Feature 031: human-readable id, never the raw uuid. Feature 048: fall back
-  // through the REAL org name — this passed `null` unconditionally, so a failed
-  // or slow meta fetch rendered the literal placeholder "Incident" as if it
-  // were the incident's name.
-  const displayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
-  const title = meta.title ?? displayId;
-
   return (
     <DocShell
       slug={slug}
@@ -393,645 +973,152 @@ export function PostmortemPage({
       tab="postmortem"
       actions={
         <>
-          <Button small onClick={() => exportFile.mutate()} disabled={!post} busy={exportFile.isPending}>
-            {exportFile.isSuccess ? '✓ Shared to room' : exportFile.isPending ? 'Exporting…' : 'Export to file'}
-          </Button>
+          <Tooltip content="Share a copy into the room">
+            <Button small onClick={() => exportFile.mutate()} disabled={!post} busy={exportFile.isPending}>
+              {exportFile.isSuccess ? '✓ Shared to room' : exportFile.isPending ? 'Exporting…' : 'Export to file'}
+            </Button>
+          </Tooltip>
+          <Badge tone="accent">Draft</Badge>
           <Button variant="primary" small onClick={() => save.mutate()} busy={save.isPending}>
             {save.isSuccess ? '✓ Draft saved' : save.isPending ? 'Saving…' : 'Save draft'}
           </Button>
         </>
       }
     >
-      <div className="doc-badges">
-        <Badge tone="accent">Draft · review before publishing</Badge>
-        {meta.severity && <Badge tone={severityTone(meta.severity)}>{meta.severity.toUpperCase()}</Badge>}
-        {meta.status && <Badge>{meta.status}</Badge>}
-        <span className="doc-id">{displayId}</span>
-      </div>
-      <h1 className="doc-title">{title}</h1>
-
       {/*
-        FR-009's counted-and-surfaced discipline, at the record's own redaction
-        boundary (T187/T188). The reader is TOLD that values were removed and how
-        many, so an over-aggressive detector is visible rather than a mystery
-        about why a teammate's finding reads oddly. What was removed is never
-        shown, and never will be.
+        The counters share one line with the redaction count. FR-009's
+        counted-and-surfaced discipline, at the record's own redaction boundary
+        (T187/T188): the reader is TOLD that values were removed and how many, so
+        an over-aggressive detector is visible rather than a mystery about why a
+        teammate's finding reads oddly. What was removed is never shown.
       */}
-      {post?.redaction?.redacted && (
-        <p className="ds-muted" style={{ fontSize: 12, marginTop: -4 }}>
-          {post.redaction.redactionCount} value(s) were redacted from this record before it was served,
-          under the same ruleset applied to live capture on every investigator's machine.
-        </p>
-      )}
-
-      <div className="doc-meta">
-        {meta.severity && (
-          <div className="doc-meta-cell">
-            <SectionLabel>Severity</SectionLabel>
-            <div className="doc-meta-value doc-meta-value--warning">{meta.severity.toUpperCase()}</div>
-          </div>
-        )}
-        {meta.status && (
-          <div className="doc-meta-cell">
-            <SectionLabel>Status</SectionLabel>
-            <div className="doc-meta-value">{meta.status}</div>
-          </div>
-        )}
-        <div className="doc-meta-cell">
-          <SectionLabel>Participants</SectionLabel>
-          {/* 2026-09-13: people, not sessions — the record keeps one section
-              per agent session, so three sessions of one person counted as
-              three participants (a room of three humans read "10"). */}
-          <div className="doc-meta-value">{post ? new Set(post.participants.map((pt) => pt.humanActorId)).size : '—'}</div>
-        </div>
-        <div className="doc-meta-cell">
-          <SectionLabel>Suggested fixes</SectionLabel>
-          <div className="doc-meta-value">{post?.remediations.length ?? '—'}</div>
-        </div>
-        <div className="doc-meta-cell">
-          <SectionLabel>Widgets built</SectionLabel>
-          <div className="doc-meta-value">{post?.widgets.length ?? '—'}</div>
-        </div>
-      </div>
-
-      {post?.summary && (
-        <Card className="doc-exec">
-          <SectionLabel>Executive summary</SectionLabel>
-          <p className="doc-prose" style={{ marginTop: 6, marginBottom: 0 }}>
-            {post.summary}
-          </p>
-        </Card>
-      )}
-
-      {post?.rootCause && (
-        <div>
-          <div className="doc-section-title">
-            {/* #1301: an unsupported hypothesis never headlines as "Root cause". */}
-            {post.rootCause.unsupported ? 'Leading hypothesis — unsupported' : 'Root cause'}
-          </div>
-          <p className="doc-prose">
-            {post.rootCause.statement}
-            {post.rootCause.unsupported ? (
-              <span className="ds-mono" style={{ color: 'var(--rd)' }}>
-                {' '}
-                (unsupported — cited evidence was denied
-                {post.rootCause.evidenceDenied?.length
-                  ? `: ${post.rootCause.evidenceDenied.join(', ')}`
-                  : ''}
-                )
-              </span>
-            ) : (
-              post.rootCause.confidence != null && (
-                <span className="ds-mono" style={{ color: 'var(--ac)' }}>
-                  {' '}
-                  ({Math.round(post.rootCause.confidence * 100)}% confidence)
-                </span>
-              )
-            )}
-          </p>
-        </div>
-      )}
-
-      {post && <EstablishedFindingsSections post={post} />}
-
-      {/*
-        Feature 20261002-second-brain-learning-cycle (FR-024): what the second
-        brain learned from this incident, read from the learning pass that runs
-        when it is resolved. Its own read, so the draft above never waits on it
-        and a failure there leaves the record standing.
-      */}
-      <LearningReviewSection slug={slug} incident={incident} />
-
-      {/* Feature 20261017-120818-jira-follow-ups: what somebody does next, and
-          the Jira ticket for each. Mounted whether or not the incident is
-          resolved: follow-ups are worth capturing while it is still open. */}
-      <FollowUpsSection slug={slug} incident={incident} />
-
-      {post && post.participants.length > 0 && (
-        <div>
-          <div className="doc-section-title">Participants</div>
-          <div className="doc-rows">
-            {/* 2026-09-13: one row per PERSON, their agent sessions listed
-                beside the name, contributions summed — the record's per-session
-                sections were rendering (and keying) one row per session. */}
-            {groupParticipantsByHuman(post.participants).map((pt) => (
-              <div key={pt.humanActorId} className="doc-row">
-                <b>{participantName(pt)}{pt.kind === 'guest' ? ' (guest)' : ''}</b>
-                {pt.agentLabels.length > 0 && <span className="ds-mono ds-muted">· {pt.agentLabels.join(', ')}</span>}
-                <span className="ds-muted">{pt.contributions} contribution(s)</span>
-                <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{pt.items.join('; ')}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {post && <RemediationLedgerSection remediations={post.remediations} />}
-
-      {post && <WidgetsBuiltSection widgets={post.widgets} />}
-
-      {post?.voice && post.voice.segmentCount > 0 && (
-        <div>
-          <div className="doc-section-title">
-            Voice summary{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · {post.voice.segmentCount} segments · {Math.round(post.voice.totalTalkMs / 1000)}s ·{' '}
-              {post.voice.languages.join('/')}
+      {post && (
+        <div className="pm-meta">
+          <span className="pm-counters">{postmortemCounters(post)}</span>
+          {post.redaction?.redacted && (
+            <span className="pm-redacted">
+              {plural(post.redaction.redactionCount, 'value was', 'values were')} redacted from this record
+              <InfoTip label="About redaction">{REDACTION_INFO}</InfoTip>
             </span>
-          </div>
-          {post.voice.speakers.map((sp) => (
-            <div key={sp.speaker} className="doc-prose">
-              <b>{sp.speaker}</b> — {sp.utterances} utterance(s), {Math.round(sp.talkMs / 1000)}s
-            </div>
-          ))}
-          <Well style={{ marginTop: 8, maxHeight: 180, overflowY: 'auto' }}>
-            {post.voice.digest.map((d, i) => (
-              <div key={i} className="wr-voice-line">
-                {d}
-              </div>
-            ))}
-          </Well>
-        </div>
-      )}
-
-      {/*
-        Landfall Edge T181 (US7 AS2, FR-050). The structural separation between a
-        human vote and an agent signal is preserved VISUALLY as well, and that is
-        a requirement rather than styling: a green agent signal beside a green
-        human vote is false consensus DRAWN rather than counted — the FR-025
-        failure in a form no counting rule can catch. Every agent signal is toned
-        `neutral` whichever way it points, exactly as T111 already requires of the
-        live proposal surface.
-      */}
-      {post?.decisions && (
-        <div>
-          <div className="doc-section-title">
-            Decisions{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · every proposal, who voted, and what the agents supplied as evidence
-            </span>
-          </div>
-          {post.decisions.entries.length === 0 ? (
-            <p className="doc-prose">{post.decisions.note ?? 'No proposals were opened.'}</p>
-          ) : (
-            post.decisions.entries.map((d) => (
-              <Card key={d.proposalId} style={{ marginTop: 8 }}>
-                <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  <b style={{ flex: 1, minWidth: 200 }}>{d.statement}</b>
-                  <Badge
-                    small
-                    tone={d.verdict === 'accepted' ? 'success' : d.verdict === 'rejected' ? 'danger' : 'neutral'}
-                  >
-                    {d.verdict}
-                  </Badge>
-                  <span className="ds-mono ds-muted">{d.subject}</span>
-                </div>
-                <div className="ds-muted" style={{ fontSize: 12 }}>
-                  opened by {d.openedBy} ({d.openedByKind})
-                  {d.snapshot
-                    ? ` · decided against ${d.snapshot.joinedHumanCount} joined human(s); ${d.snapshot.required} needed; ${d.snapshot.humanFor} for / ${d.snapshot.humanAgainst} against`
-                    : ''}
-                </div>
-                {d.snapshotConsistent === false && (
-                  <p className="doc-prose" style={{ color: 'var(--rd)' }}>
-                    The recorded verdict does not match a replay of its own snapshot (replay says
-                    {' '}{d.verdictReproduced}). This is a finding.
-                  </p>
-                )}
-                {d.excludedNonHumanVotes > 0 && (
-                  <p className="doc-prose" style={{ color: 'var(--rd)' }}>
-                    {d.excludedNonHumanVotes} vote(s) cast under an agent actor were excluded from the tally.
-                  </p>
-                )}
-
-                <SectionLabel>Human votes — the people who decided</SectionLabel>
-                {d.humanVotes.length === 0 ? (
-                  <p className="doc-prose">No human votes were cast.</p>
-                ) : (
-                  <div className="doc-rows">
-                    {d.humanVotes.map((v) => (
-                      <div key={`${d.proposalId}-v-${v.seq}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                        <b>{v.voter}</b>
-                        <span className="ds-muted">{v.voterKind}</span>
-                        <Badge small tone={v.position === 'support' ? 'success' : 'danger'}>
-                          {v.position}
-                        </Badge>
-                        {v.castVia && <span className="ds-mono ds-muted">via {v.castVia}</span>}
-                        {v.reason && (
-                          <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{v.reason}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <SectionLabel>Agent signals — evidence only, never counted</SectionLabel>
-                {d.agentSignals.length === 0 ? (
-                  <p className="doc-prose">No agent signals were filed.</p>
-                ) : (
-                  <div className="doc-rows">
-                    {d.agentSignals.map((sig) => (
-                      <div key={`${d.proposalId}-s-${sig.seq}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                        <AgentMark />
-                        <b>{sig.agent}</b>
-                        {/* neutral whichever way it points — see the comment above */}
-                        <Badge small tone="neutral">
-                          {sig.position} · {Math.round(sig.confidence * 100)}%
-                        </Badge>
-                        {sig.examinedArtifacts.length > 0 && (
-                          <span className="ds-mono ds-muted">examined {sig.examinedArtifacts.join(', ')}</span>
-                        )}
-                        {sig.reason && (
-                          <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{sig.reason}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Card>
-            ))
           )}
         </div>
       )}
 
-      {/* Landfall Edge T182 (US7 AS3, FR-006): what was ruled out, and the window
-          during which each line was still an open line of investigation. */}
-      {post?.ruledOut && (
-        <div>
-          <div className="doc-section-title">
-            Ruled out{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · lines the room actively disproved, and when they were live
-            </span>
-          </div>
-          {post.ruledOut.entries.length === 0 ? (
-            <p className="doc-prose">{post.ruledOut.note ?? 'Nothing was ruled out.'}</p>
-          ) : (
-            <div className="doc-rows">
-              {post.ruledOut.entries.map((r) => (
-                <div key={r.lineKey} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  <span style={{ flex: 1, minWidth: 200 }}>
-                    <b>{r.statement}</b>
-                    <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
-                      ruled out by {r.ruledOutBy} ({r.basis}) ·{' '}
-                      {r.pursued
-                        ? `pursued from #${r.pursued.fromSeq} to #${r.pursued.toSeq}`
-                        : 'never claimed by anyone'}
-                      {r.reclaimedAtSeq != null ? ` · claimed again at #${r.reclaimedAtSeq}` : ''}
-                    </span>
+      <section className="pm-summary" aria-labelledby="pm-summary-title">
+        <div className="pm-summary-head">
+          <h2 className="pm-group-title" id="pm-summary-title">
+            Summary
+          </h2>
+          <InfoTip label="About the summary">{SUMMARY_INFO}</InfoTip>
+        </div>
+        <div className="pm-group-body pm-group-body--open">
+          {post?.summary && (
+            <Card className="doc-exec">
+              <p className="doc-prose" style={{ margin: 0 }}>
+                {post.summary}
+              </p>
+            </Card>
+          )}
+
+          {post?.rootCause && (
+            <div>
+              <div className="doc-section-title">
+                {/* #1301: an unsupported hypothesis never headlines as "Root cause". */}
+                {post.rootCause.unsupported ? 'Leading hypothesis — unsupported' : 'Root cause'}
+              </div>
+              <p className="doc-prose">
+                {post.rootCause.statement}
+                {post.rootCause.unsupported ? (
+                  <span className="ds-mono" style={{ color: 'var(--rd)' }}>
+                    {' '}
+                    (unsupported — cited evidence was denied
+                    {post.rootCause.evidenceDenied?.length
+                      ? `: ${post.rootCause.evidenceDenied.join(', ')}`
+                      : ''}
+                    )
                   </span>
-                  <span className="ds-mono ds-muted">{r.lineKey}</span>
-                </div>
-              ))}
+                ) : (
+                  post.rootCause.confidence != null && (
+                    <span className="ds-mono" style={{ color: 'var(--ac)' }}>
+                      {' '}
+                      ({Math.round(post.rootCause.confidence * 100)}% confidence)
+                    </span>
+                  )
+                )}
+              </p>
             </div>
           )}
+
+          {post && <EstablishedFindingsSections post={post} />}
+
+          {/*
+            Feature 20261002-second-brain-learning-cycle (FR-024): what the second
+            brain learned from this incident, read from the learning pass that runs
+            when it is resolved. Its own read, so the draft above never waits on it
+            and a failure there leaves the record standing.
+          */}
+          <LearningReviewSection slug={slug} incident={incident} />
+
+          {/* Feature 20261017-120818-jira-follow-ups: what somebody does next, and
+              the Jira ticket for each. Mounted whether or not the incident is
+              resolved: follow-ups are worth capturing while it is still open. */}
+          <FollowUpsSection slug={slug} incident={incident} />
+
+          {/* The suggest-only label stays visible: these were suggested here and
+              applied by people outside Landfall. */}
+          {post && <RemediationLedgerSection remediations={post.remediations} />}
+
+          {post?.businessImpact && <BusinessImpactRecordView section={post.businessImpact} />}
+
+          {!post && <div className="doc-prose">Loading the postmortem draft…</div>}
         </div>
+      </section>
+
+      {post && hasRecord(post) && (
+        <Group id="record" title="Record" counts={recordCounts(post)} info={RECORD_INFO}>
+          {/* US7 AS1's timeline. Projected since feature 008 and, like the lines
+              and ruled-out sections, never rendered until the mirror was removed. */}
+          <TimelineSection entries={post.timeline} />
+          <ParticipantsSection post={post} />
+          {/* Landfall Edge T183 (US7 AS3, FR-006): who owned which line, for how long,
+              and whether it ended in a hand-off or an expired presence lease. */}
+          <OwnershipSection post={post} />
+          {/* Landfall Edge T182 (US7 AS3, FR-006): what was ruled out, and the window
+              during which each line was still an open line of investigation. */}
+          <RuledOutSection post={post} />
+          <WidgetsBuiltSection widgets={post.widgets} />
+          {/* Feature 113 and feature 028, projected since they shipped and never
+              rendered until the hand-maintained api mirror was removed (T189). */}
+          <ArtifactsSection post={post} />
+          <OnCallSection post={post} />
+          <VoiceSection post={post} />
+        </Group>
       )}
 
-      {/* Landfall Edge T183 (US7 AS3, FR-006): who owned which line, for how long,
-          and whether it ended in a hand-off or an expired presence lease. */}
-      {post?.ownership && (
-        <div>
-          <div className="doc-section-title">
-            Lines of investigation{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · who was chasing what, and when
-            </span>
-          </div>
-          {post.ownership.entries.length === 0 ? (
-            <p className="doc-prose">{post.ownership.note ?? 'No lines of investigation were claimed.'}</p>
-          ) : (
-            <>
-              <div className="doc-rows">
-                {post.ownership.entries.map((o) => (
-                  <div key={o.claimId} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                    <span style={{ flex: 1, minWidth: 200 }}>
-                      <b>{o.label}</b>
-                      <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
-                        {o.holder} ({o.holderKind}) · #{o.window.fromSeq}
-                        {o.window.open ? ' → still held at close' : ` → #${o.window.toSeq}`}
-                        {o.transferredTo ? ` · handed to ${o.transferredTo}` : ''}
-                      </span>
-                    </span>
-                    <Badge small tone={o.outcome === 'lease-expired' ? 'danger' : 'neutral'}>
-                      {o.outcome}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-              {post.ownership.leaseExpiredCount > 0 && (
-                <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
-                  {post.ownership.leaseExpiredCount} line(s) were released because a presence lease expired,
-                  not by a hand-off.
-                </p>
-              )}
-            </>
-          )}
-        </div>
+      {post && hasGovernance(post) && (
+        <Group id="governance" title="Governance trail" counts={governanceCounts(post)} info={GOVERNANCE_INFO}>
+          {/*
+            Landfall Edge T181 (US7 AS2, FR-050). The structural separation between a
+            human vote and an agent signal is preserved VISUALLY as well, and that is
+            a requirement rather than styling: a green agent signal beside a green
+            human vote is false consensus DRAWN rather than counted. Every agent
+            signal is toned `neutral` whichever way it points.
+          */}
+          <DecisionsSection post={post} />
+          <WrongContextSection post={post} />
+          {/* feature 034: the SEGREGATED "considered, not admitted" appendix, styled
+              apart from the findings and labelled NOT findings: these claims FAILED
+              to earn shared context and are never fed to an agent. Rejection is not
+              deletion: a near-miss is exactly what a postmortem should look at. */}
+          <NotAdmittedSection post={post} />
+          {/* Shared-context governance T071 (FR-026): every item ever proposed for
+              the shared context, with its entry, pull and removal trails. Names only. */}
+          <SharedContextSection post={post} />
+          {/* Research R15 / war-room-chat-context: rows the room pinned and never
+              un-pinned. Rendered only when non-empty. */}
+          <PinnedSection post={post} />
+        </Group>
       )}
-
-      {/*
-        Feature 113 and feature 028, PROJECTED SINCE THEY SHIPPED AND NEVER
-        RENDERED — the drift the hand-maintained api mirror caused, now that the
-        page reads the server's own declaration (T189). Rendering them is the
-        rest of that fix, not new scope.
-      */}
-      {post && post.artifacts.length > 0 && (
-        <div>
-          <div className="doc-section-title">Shared artifacts</div>
-          <div className="doc-rows">
-            {post.artifacts.map((a) => (
-              <div key={a.artifactId} className="doc-row">
-                <span style={{ flex: 1, minWidth: 200 }}>{a.filename}</span>
-                <span className="ds-mono ds-muted">{a.contentType}</span>
-                <span className="ds-muted">shared by {a.sharer.displayName}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {post?.businessImpact && <BusinessImpactRecordView section={post.businessImpact} />}
-
-      {post?.onCall && (
-        <div>
-          <div className="doc-section-title">
-            On-call{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · {post.onCall.outcome} · {post.onCall.pagedCount} paged ·{' '}
-              {post.onCall.channelMirrored} message(s) mirrored
-            </span>
-          </div>
-          <div className="doc-rows">
-            {post.onCall.responders.map((r) => (
-              <div key={r.responderId} className="doc-row">
-                <b>{r.displayName}</b>
-                <span className="ds-muted">{r.role}</span>
-                <Badge small tone={r.paged ? 'accent' : 'neutral'}>{r.paged ? 'paged' : 'not paged'}</Badge>
-                <Badge small tone={r.engaged ? 'success' : 'neutral'}>
-                  {r.engaged ? 'engaged' : 'did not engage'}
-                </Badge>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* US7 AS1's timeline. Projected since feature 008 and, like the two
-          sections above, never rendered until the mirror was removed. */}
-      {post && <TimelineSection entries={post.timeline} />}
-
-      {post?.wrongContext && (
-        <div>
-          <div className="doc-section-title">
-            Wrong-context review{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · flagged / down-voted context and how the room ruled
-            </span>
-          </div>
-          {post.wrongContext.entries.length === 0 ? (
-            <p className="doc-prose">{post.wrongContext.note ?? 'No context was flagged.'}</p>
-          ) : (
-            <div className="doc-rows">
-              {post.wrongContext.entries.map((e) => (
-                <div key={e.targetSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  <span style={{ flex: 1, minWidth: 200 }}>
-                    <b>#{e.targetSeq}</b> “{e.what}”
-                    <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
-                      posted by {e.postedBy} · {e.rejectionReason}
-                    </span>
-                  </span>
-                  <Badge
-                    small
-                    tone={e.outcome === 'quarantined' ? 'danger' : e.outcome === 'restored' ? 'success' : 'neutral'}
-                  >
-                    {e.outcome}
-                    {e.contested ? ' · contested' : ''}
-                  </Badge>
-                  <span className="ds-mono ds-muted">{e.voteOutcome}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/*
-        feature 034: the SEGREGATED "considered, not admitted" appendix. Styled
-        deliberately apart from the findings — muted, dashed, and labeled with
-        what it is — because these claims FAILED to earn shared context. It must
-        never be readable as an accepted finding, and it is never fed to an agent.
-        It is here because rejection is not deletion: a near-miss is exactly what
-        a postmortem should be looking at.
-      */}
-      {post?.consideredNotAdmitted && (
-        <div>
-          <div className="doc-section-title">
-            Considered, not admitted{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · claims the room examined that never earned shared context — NOT findings
-            </span>
-          </div>
-          {post.consideredNotAdmitted.entries.length === 0 ? (
-            <p className="doc-prose">{post.consideredNotAdmitted.note ?? 'No claims were left unadmitted.'}</p>
-          ) : (
-            <div
-              className="doc-rows"
-              style={{ border: '1px dashed var(--bd)', borderRadius: 6, padding: 8, opacity: 0.85 }}
-            >
-              {post.consideredNotAdmitted.entries.map((e) => (
-                <div key={e.claimSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  <span style={{ flex: 1, minWidth: 200 }}>
-                    <b>#{e.claimSeq}</b> “{e.statement}”
-                    <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
-                      {e.authoredBy} · {e.class}
-                      {e.finalShortfall ? ` · ${e.finalShortfall.text}` : ''}
-                    </span>
-                  </span>
-                  <Badge small tone="neutral">
-                    not admitted · {e.finalLevel}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          )}
-          {post.consideredNotAdmitted.withdrawnCount > 0 && (
-            <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
-              {post.consideredNotAdmitted.withdrawnCount} further claim
-              {post.consideredNotAdmitted.withdrawnCount === 1 ? ' was' : 's were'} withdrawn by their author; the
-              content is not reproduced here.
-            </p>
-          )}
-        </div>
-      )}
-
-      {/*
-        Shared-context governance T071 (FR-026): the Main Context — every item
-        that was ever proposed for it, with its entry trail (who voted it in and
-        why, what verified it), its pull list (whose agent read it, through which
-        channel) and its removal trail (who flagged it, who voted it out and why,
-        whether it was restored). Same fold as the live governance widget, so the
-        record and the room never disagree. Names only, never a raw id.
-      */}
-      {post?.mainContext && (
-        <div>
-          <div className="doc-section-title">
-            Shared context{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · every item proposed for the shared context: how it entered, who pulled it, how it left
-            </span>
-          </div>
-          {post.mainContext.entries.length === 0 ? (
-            <p className="doc-prose">{post.mainContext.note ?? 'No item entered the shared context.'}</p>
-          ) : (
-            post.mainContext.entries.map((e, i) => (
-              <Card key={`mc-${i}`} style={{ marginTop: 8 }}>
-                <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  <b style={{ flex: 1, minWidth: 200 }}>{e.statement}</b>
-                  <Badge small tone="neutral">
-                    {e.kind}
-                  </Badge>
-                  <Badge
-                    small
-                    tone={e.finalState === 'in-context' ? 'success' : e.finalState === 'removed' || e.finalState === 'rejected' ? 'danger' : 'neutral'}
-                  >
-                    {mainContextStateLabel(e.finalState)}
-                  </Badge>
-                </div>
-                <div className="ds-muted" style={{ fontSize: 12 }}>
-                  proposed by {e.proposedBy} ({e.proposedByKind}) at {e.proposedAt}
-                </div>
-
-                <SectionLabel>Entry</SectionLabel>
-                {e.entry ? (
-                  <div className="doc-rows">
-                    <div className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                      <span>entered at {e.entry.at}</span>
-                      <span className="ds-mono ds-muted">{e.entry.reason}</span>
-                      {e.entry.overriddenBy && <span className="ds-muted">overridden by {e.entry.overriddenBy}</span>}
-                    </div>
-                    {e.entry.votedBy.length === 0 ? (
-                      <div className="doc-row ds-muted">No votes were recorded.</div>
-                    ) : (
-                      e.entry.votedBy.map((v, j) => (
-                        <div key={`mc-${i}-v-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                          <b>{v.by}</b>
-                          <span className="ds-muted">{v.kind}</span>
-                          <Badge small tone={v.position === 'support' ? 'success' : 'danger'}>
-                            {v.position}
-                          </Badge>
-                          {v.reason && <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{v.reason}</span>}
-                        </div>
-                      ))
-                    )}
-                    {e.entry.verifiedBy.length > 0 && (
-                      <div className="doc-row ds-muted" style={{ flexWrap: 'wrap', gap: 6 }}>
-                        verified: {e.entry.verifiedBy.map((v) => `${v.outcome} at ${v.at}`).join('; ')}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="doc-prose">Never entered the shared context.</p>
-                )}
-
-                <SectionLabel>Pulled by</SectionLabel>
-                {e.pulledBy.length === 0 ? (
-                  <p className="doc-prose">No member's agent pulled this item.</p>
-                ) : (
-                  <div className="doc-rows">
-                    {e.pulledBy.map((p, j) => (
-                      <div key={`mc-${i}-p-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                        <b>{p.by}</b>
-                        <span className="ds-mono ds-muted">via {p.channel}</span>
-                        <span className="ds-muted">{p.at}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {e.removals.length > 0 && (
-                  <>
-                    <SectionLabel>Removals</SectionLabel>
-                    <div className="doc-rows">
-                      {e.removals.map((r, j) => (
-                        <div key={`mc-${i}-r-${j}`} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                          <span>
-                            removed at {r.at} — flagged by <b>{r.flaggedBy}</b>: {r.reason}
-                          </span>
-                          <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
-                            voted out by{' '}
-                            {r.votedOutBy.length === 0
-                              ? 'no one'
-                              : r.votedOutBy.map((v) => `${v.by} (${v.kind})${v.reason ? ` — ${v.reason}` : ''}`).join('; ')}
-                          </span>
-                          {r.restored && (
-                            <span className="ds-muted" style={{ flexBasis: '100%' }}>
-                              restored by {r.restored.by} at {r.restored.at}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </Card>
-            ))
-          )}
-          {post.mainContext.withdrawnCount > 0 && (
-            <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
-              {post.mainContext.withdrawnCount} item{post.mainContext.withdrawnCount === 1 ? ' was' : 's were'} withdrawn
-              by their author; the content is not reproduced here.
-            </p>
-          )}
-        </div>
-      )}
-
-      {/*
-        Research R15 / feature 20260921-101054-war-room-chat-context: rows the
-        room pinned and never later un-pinned. Rendered only when non-empty —
-        unlike the sections above this carries no `note` for the empty case,
-        because "nobody pinned anything" isn't a distinct kind of incident
-        worth a sentence of its own. A gated row (a still-staged claim the
-        room never admitted) already carries the neutral placeholder text
-        from the server; this page renders it exactly as given, same as every
-        other section here never re-derives what the draft says.
-      */}
-      {post?.pinned && post.pinned.entries.length > 0 && (
-        <div>
-          <div className="doc-section-title">
-            Pinned{' '}
-            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
-              · rows the room marked worth keeping
-            </span>
-          </div>
-          <div className="doc-rows">
-            {post.pinned.entries.map((p) => (
-              <div key={p.targetSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                <span style={{ flex: 1, minWidth: 200 }}>
-                  <b>#{p.targetSeq}</b> “{p.text}”
-                  <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
-                    {p.author ? `${p.author} · ` : ''}pinned by {p.pinnedBy}
-                    {p.pinnedAt ? ` at ${p.pinnedAt}` : ''}
-                  </span>
-                </span>
-                {p.gated && (
-                  <Badge small tone="neutral">
-                    gated
-                  </Badge>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {!post && <div className="doc-prose">Loading the postmortem draft…</div>}
-
-      <div className="doc-footer-note">
-        Generated from the structured incident timeline. This live view is the record of reference;
-        “Export to file” shares a copy into the room as an ordinary artifact, carrying the same
-        redaction. ✎
-      </div>
     </DocShell>
   );
 }

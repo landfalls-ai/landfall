@@ -67,7 +67,6 @@ export function CreateOrg({ onCreated }: CreateOrgProps): React.ReactElement {
   return (
     <div className="card">
       <h1>Create your organization</h1>
-      <p className="muted">This is where your team&apos;s work will live.</p>
       <form onSubmit={onSubmit}>
         <label htmlFor="org-name">Organization name</label>
         <input
@@ -112,8 +111,8 @@ export function CreateOrg({ onCreated }: CreateOrgProps): React.ReactElement {
           </div>
         )}
         {slug !== '' && !slugValid && (
-          <p className="error">
-            Use 2–63 characters: lowercase letters, numbers, and hyphens.
+          <p className="error" role="alert">
+            Use 2 to 63 characters: lowercase letters, numbers and hyphens.
           </p>
         )}
 

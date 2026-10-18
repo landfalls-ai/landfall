@@ -27,9 +27,16 @@ export interface ContactFormProps {
   notice?: string;
   /** Messages the server returned for named fields. They win over the quick checks. */
   serverErrors?: ContactFieldErrors;
+  /**
+   * specs/20261018-ui-overhaul T078: show the reach-me-by order as one line with
+   * a "Change order" disclosure instead of the Up and Down list. The invitation
+   * step sets it, because a new member is shown the defaults first. Your
+   * settings leaves it off.
+   */
+  collapseOrder?: boolean;
 }
 
-export function ContactForm({ draft, zones, onChange, disabled, notice, serverErrors }: ContactFormProps): React.ReactElement {
+export function ContactForm({ draft, zones, onChange, disabled, notice, serverErrors, collapseOrder }: ContactFormProps): React.ReactElement {
   const errors = { ...draftFieldErrors(draft), ...(serverErrors ?? {}) };
   const fieldError = (f: keyof ContactFieldErrors): React.ReactElement | null =>
     errors[f] ? (
@@ -38,6 +45,22 @@ export function ContactForm({ draft, zones, onChange, disabled, notice, serverEr
       </span>
     ) : null;
   const zoneOptions = zones.includes(draft.timeZone) || draft.timeZone === '' ? zones : [draft.timeZone, ...zones];
+  const orderList = (
+    <ol className="ct-order" aria-label="Contact order">
+      {draft.order.map((m: ContactMethod, i) => (
+        <li key={m} className="ct-order-item">
+          <span className="ct-order-rank">{i + 1}.</span>
+          <span className="ct-order-name">{METHOD_LABEL[m]}</span>
+          <Button small variant="outline" aria-label={`Move ${METHOD_LABEL[m]} earlier`} disabled={disabled || i === 0} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, -1) })}>
+            Up
+          </Button>
+          <Button small variant="outline" aria-label={`Move ${METHOD_LABEL[m]} later`} disabled={disabled || i === draft.order.length - 1} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, 1) })}>
+            Down
+          </Button>
+        </li>
+      ))}
+    </ol>
+  );
   return (
     <div className="ct-form" data-testid="contact-form">
       <p className="ct-q">{CONTACT_QUESTION}</p>
@@ -72,20 +95,17 @@ export function ContactForm({ draft, zones, onChange, disabled, notice, serverEr
 
       <div className="oc-field">
         <span className="oc-label">Reach me by, in this order</span>
-        <ol className="ct-order" aria-label="Contact order">
-          {draft.order.map((m: ContactMethod, i) => (
-            <li key={m} className="ct-order-item">
-              <span className="ct-order-rank">{i + 1}.</span>
-              <span className="ct-order-name">{METHOD_LABEL[m]}</span>
-              <Button small variant="outline" aria-label={`Move ${METHOD_LABEL[m]} earlier`} disabled={disabled || i === 0} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, -1) })}>
-                Up
-              </Button>
-              <Button small variant="outline" aria-label={`Move ${METHOD_LABEL[m]} later`} disabled={disabled || i === draft.order.length - 1} onClick={() => onChange({ ...draft, order: moveItem(draft.order, i, 1) })}>
-                Down
-              </Button>
-            </li>
-          ))}
-        </ol>
+        {collapseOrder ? (
+          <details className="ct-order-more">
+            <summary className="ct-order-summary">
+              <span>{draft.order.map((m: ContactMethod) => METHOD_LABEL[m]).join(', then ')}</span>
+              <span className="ct-order-change">Change order</span>
+            </summary>
+            {orderList}
+          </details>
+        ) : (
+          orderList
+        )}
         <span className="oc-hint">{PHONE_NOT_YET_NOTE}</span>
         {fieldError('order')}
         {phoneFirstWithoutNumber(draft) && <span className="oc-warn">Phone is first, but no number is entered yet.</span>}

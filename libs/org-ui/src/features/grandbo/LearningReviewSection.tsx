@@ -41,7 +41,8 @@ import {
 } from './belief';
 import './second-brain.css';
 
-export const REVIEW_NONE = 'This incident has not been resolved yet. The second brain learns from it once it is.';
+// specs/20261018-ui-overhaul T077: one short line, the room is already known not to be resolved.
+export const REVIEW_NONE = 'Learns once resolved.';
 export const REVIEW_PENDING = 'The second brain is still learning from this incident. It usually takes a couple of minutes; this section fills in by itself.';
 /** Asked for a while and still not done: a quiet line and a way to ask again. */
 export const REVIEW_STALLED = 'The second brain has not finished learning from this incident yet.';
@@ -151,7 +152,8 @@ function ReviewBody({ slug, review }: { slug: string; review: LearningReview }):
   const other = review.lessons.filter((l) => !known.has(l.lens));
   const elements = review.architecture?.elements ?? [];
   const relationships = review.architecture?.relationships ?? [];
-  const toPicture = withQuery(href.grandbo(slug), { view: 'architecture' });
+  // specs/20261018-ui-overhaul (T075): the architecture picture is on the Architecture page now.
+  const toPicture = href.architecture(slug);
   const toImprovements = withQuery(href.grandbo(slug), { view: 'improvements' });
   const newOrKnown = (isNew: boolean): React.ReactElement =>
     isNew ? (

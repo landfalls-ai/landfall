@@ -9,9 +9,12 @@ const MIN_PASSWORD_LENGTH = 12;
 export function ResetPasswordConfirmForm({
   token,
   onReset,
+  onRequestNewLink,
 }: {
   token: string;
   onReset: (result: VerifyResponse) => void;
+  /** specs/20261018-ui-overhaul T078: where a failed attempt goes next. */
+  onRequestNewLink?: () => void;
 }): React.ReactElement {
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading'>('idle');
@@ -43,11 +46,21 @@ export function ResetPasswordConfirmForm({
           required
           autoFocus
           minLength={MIN_PASSWORD_LENGTH}
-          placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+          autoComplete="new-password"
+          aria-describedby="new-password-hint"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        {error && <p className="error">{error}</p>}
+        {/* A visible hint, not a placeholder: a placeholder is gone the moment
+            someone types, which is when the rule matters (as on the register form). */}
+        <p id="new-password-hint" className="field-hint">
+          At least {MIN_PASSWORD_LENGTH} characters.
+        </p>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
         <button
           type="submit"
           disabled={status === 'loading' || password.length < MIN_PASSWORD_LENGTH}
@@ -56,6 +69,14 @@ export function ResetPasswordConfirmForm({
           {status === 'loading' ? 'Saving…' : 'Set new password'}
         </button>
       </form>
+      {/* A failed attempt is usually a spent or replaced link: one way forward. */}
+      {error && onRequestNewLink && (
+        <div className="auth-footer">
+          <button type="button" className="link" onClick={onRequestNewLink}>
+            Request a new link
+          </button>
+        </div>
+      )}
     </div>
   );
 }

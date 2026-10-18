@@ -11,7 +11,6 @@ import { Button, isSafeHref } from '@landfall/warroom-ui';
 import { VaultPageNotFoundError, type VaultPage, type VaultPageRef, type VaultPropertyValue } from '../../../api';
 import { handleLinkClick, href } from '../../../host';
 import { ApiErrorNotice, SkeletonLines } from '../../org/apiErrors';
-import { withQuery } from '../belief';
 import { fragmentAnchorId, kindLabel } from './vaultModel';
 import { renderWikiMarkdown, renderWikiText, type WikiLinkContext } from './wikiMarkdown';
 
@@ -106,7 +105,7 @@ export function fileNote(path: string): { name: string; note: string; architectu
   if (ext === 'canvas') {
     return {
       name: 'Canvas',
-      note: 'This file is a canvas for Obsidian: the architecture drawn as cards and arrows. Here you see its text. The Architecture view shows the same picture.',
+      note: 'This file is a canvas for Obsidian: the architecture drawn as cards and arrows. Here you see its text. The Architecture page shows the same picture.',
       architecture: true,
     };
   }
@@ -132,7 +131,7 @@ export interface WikiPageViewProps {
   ctx: Omit<WikiLinkContext, 'currentPath'>;
   /** Opens the why panel of a lesson's thought. */
   onOpenWhy?: (entryId: string) => void;
-  /** Switches to the Architecture view (offered on the canvas file). */
+  /** Goes to the Architecture page (offered on the canvas file). */
   onOpenArchitecture?: () => void;
 }
 
@@ -216,7 +215,8 @@ export function WikiPageView({ slug, path, fragment, page, isLoading = false, er
   const markdown = isMarkdownPath(page.path);
   const file = markdown ? null : fileNote(page.path);
   const room = page.incidentId ? href.warroom(slug, page.incidentId) : undefined;
-  const architecture = withQuery(href.grandbo(slug), { view: 'architecture' });
+  // specs/20261018-ui-overhaul: the picture lives on the Architecture page now.
+  const architecture = href.architecture(slug);
 
   return (
     <article className="wk-page" data-testid="wiki-page" data-path={page.path}>
@@ -250,12 +250,12 @@ export function WikiPageView({ slug, path, fragment, page, isLoading = false, er
       {markdown ? (
         <>
           <PropertiesTable properties={page.properties} ctx={linkCtx} />
-          <div className="wk-body" data-testid="wiki-body">
+          <div className="wk-body" data-testid="wiki-body" data-content="user">
             {renderWikiMarkdown(page.markdown, { ...linkCtx, title: page.title, targetId: fragmentAnchorId(fragment) }) ?? <p className="sb-note">This page has no text yet.</p>}
           </div>
         </>
       ) : (
-        <div className="wk-body" data-testid="wiki-body">
+        <div className="wk-body" data-testid="wiki-body" data-content="user">
           <p className="wk-file-note">{file?.note}</p>
           {file?.architecture && onOpenArchitecture && (
             <p className="sb-note">
@@ -268,7 +268,7 @@ export function WikiPageView({ slug, path, fragment, page, isLoading = false, er
                   onOpenArchitecture();
                 }}
               >
-                Open the Architecture view
+                Open the Architecture page
               </a>
             </p>
           )}

@@ -52,7 +52,12 @@
 // `/me` first and asks: it names the email and organization being connected,
 // warns when the link's `?org=` differs from the session's own organization,
 // and runs `cliHandoff` only when the person presses Connect. Cancel never
-// calls it; "Not you?" signs this browser out and comes back here.
+// calls it; "Switch account" signs this browser out and comes back here.
+//
+// specs/20261018-ui-overhaul T078/T079 (FR-031): the confirm card is the whole
+// first screen under the wordmark (#2391 already took the mascot and the
+// punchline off this page). Connect is the one button; Switch account and
+// Cancel are links. While it works the title is the one sentence.
 import React, { useEffect, useRef, useState } from 'react';
 import {
   cliHandoff,
@@ -257,7 +262,7 @@ export function CliAuthHandoff(): React.ReactElement {
                 data-testid="cli-auth-switch"
                 onClick={() => void switchAccount()}
               >
-                Not you? Switch account
+                Switch account
               </button>
               <button type="button" className="link" data-testid="cli-auth-cancel" onClick={cancel}>
                 Cancel
@@ -273,12 +278,10 @@ export function CliAuthHandoff(): React.ReactElement {
               {phase === 'cancelled' && 'Not connected'}
               {phase === 'error' && 'Could not connect'}
             </h1>
-            <p>
-              {message ||
-                (phase === 'loading'
-                  ? 'Looking up which account this browser is signed in as.'
-                  : 'Handing your session to the Landfall CLI.')}
-            </p>
+            {/* specs/20261018-ui-overhaul T078: while it is working, the title is
+                the one sentence; the two filler lines under it said the same.
+                The outcome lines ("You can close this tab ...") stay. */}
+            {message ? <p>{message}</p> : null}
           </>
         )}
       </div>

@@ -37,6 +37,33 @@
   min-width: 120px;
   color: var(--t1);
 }
+.ct-order-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ct-order-summary {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--t1);
+  cursor: pointer;
+  list-style: none;
+}
+.ct-order-summary::-webkit-details-marker {
+  display: none;
+}
+.ct-order-change {
+  color: var(--t2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ct-order-more[open] > .ct-order-summary .ct-order-change {
+  display: none;
+}
 .ct-badge {
   display: inline-block;
   margin-left: 8px;

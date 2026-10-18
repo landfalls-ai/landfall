@@ -195,5 +195,5 @@ test('a resource page opened without a key explains itself', async ({ page }) =>
   await signIn(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/?org=1&slug=${SLUG}&tab=resources`);
-  await expect(page.getByText(/reached from an entity/)).toBeVisible();
+  await expect(page.getByText(/Open one from an entity chip/)).toBeVisible();
 });

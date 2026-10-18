@@ -5,6 +5,10 @@
 // the queries are answered from a seeded QueryClient. Clicks and keys are
 // driven by the Playwright spec; here the address is set the way a link sets
 // it, through the host's query seam.
+//
+// specs/20261018-ui-overhaul (T073): one search ("Find a page"), tree titles on one
+// line with a tooltip, the links and the local graph folded behind a "Links"
+// toggle, no card around the page. Tooltips and InfoTips render closed here.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { VaultPageNotFoundError, type VaultPage, type VaultTree } from '../../../api';
@@ -61,7 +65,7 @@ interface Seed {
   query?: { entry?: string; incident?: string };
 }
 
-function view(address: string | undefined, seed: Seed = {}, props: { initialSwitcher?: boolean } = {}): string {
+function view(address: string | undefined, seed: Seed = {}, props: { initialSwitcher?: boolean; initialLinks?: boolean } = {}): string {
   orgHost().writeQuery({ view: 'wiki', page: address, entry: seed.query?.entry, incident: seed.query?.incident });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } });
   if (seed.tree) client.setQueryData(['vault-tree', 'acme'], seed.tree);
@@ -80,19 +84,9 @@ function view(address: string | undefined, seed: Seed = {}, props: { initialSwit
 }
 
 describe('<WikiTree>', () => {
-  const tree = (filter = '', current: string | null = P_POOL, open: string[] = ['lessons']): string =>
+  const tree = (current: string | null = P_POOL, open: string[] = ['lessons']): string =>
     renderToStaticMarkup(
-      <WikiTree
-        id="t"
-        model={buildWikiTree(VAULT_PAGES, filter)}
-        currentPath={current}
-        openFolders={new Set(open)}
-        onToggleFolder={() => undefined}
-        filter={filter}
-        onFilter={() => undefined}
-        hrefFor={hrefFor}
-        onOpen={() => undefined}
-      />,
+      <WikiTree id="t" model={buildWikiTree(VAULT_PAGES, '')} currentPath={current} openFolders={new Set(open)} onToggleFolder={() => undefined} hrefFor={hrefFor} onOpen={() => undefined} />,
     );
 
   it('lists the top-level pages first and each folder with its count', () => {
@@ -123,17 +117,22 @@ describe('<WikiTree>', () => {
     expect(renderToStaticMarkup(<MaturityMark maturity="nonsense" />)).toBe('');
     expect(renderToStaticMarkup(<MaturityMark />)).toBe('');
     // Only lessons carry one.
-    expect((tree('', P_POOL, ['lessons', 'resources', 'incidents']).match(/wk-mark /g) ?? []).length).toBe(4);
+    expect((tree(P_POOL, ['lessons', 'resources', 'incidents']).match(/wk-mark /g) ?? []).length).toBe(4);
   });
 
-  it('while a filter is typed every folder with a match is open and the count says how many pages match', () => {
-    const html = tree('canary');
-    expect(html).toContain('<p class="wk-tree-count" role="status">4 of 26 pages</p>');
-    expect(html).toContain('wk-folder-head--fixed');
-    expect(html).not.toContain('aria-expanded');
-    expect(html).toContain('>Make the canary gate read per-region error rates<');
-    expect(html).not.toContain('>Start here<');
-    expect(tree('zzz')).toContain('No page matches.');
+  it('has no filter box: "Find a page" is the one search', () => {
+    const html = tree();
+    expect(html).not.toContain('type="search"');
+    expect(html).not.toContain('Filter pages');
+    expect(html).not.toContain('wk-tree-filter');
+  });
+
+  it('keeps each title on one line, the whole title in a tooltip rather than a native title', () => {
+    const html = tree();
+    expect(html).not.toMatch(/<a [^>]*title=/);
+    expect(html).toContain('<span class="wk-tree-title">');
+    // The row is the tooltip's trigger.
+    expect(html).toMatch(/<a [^>]*data-wiki-path="[^"]*" data-state="closed"/);
   });
 
   it('every row is a real link to its page', () => {
@@ -249,7 +248,9 @@ describe('<WikiPageView>', () => {
     expect(base).not.toContain('wiki-properties');
     const canvas = pageHtml(CANVAS_PAGE);
     expect(canvas).toContain('This file is a canvas for Obsidian');
-    expect(canvas).toContain('>Open the Architecture view</a>');
+    expect(canvas).toContain('>Open the Architecture page</a>');
+    expect(canvas).toContain('href="/?org=1&amp;slug=acme&amp;tab=architecture"');
+    expect(canvas).toContain('The Architecture page shows the same picture.');
     expect(canvas).toContain('&quot;fromNode&quot;: &quot;checkout-api&quot;');
     expect(fileNote('.obsidian/types.json').note).toContain('the type of each property');
     expect(fileNote('x.bin').name).toBe('File');
@@ -352,16 +353,51 @@ describe('<WikiView>', () => {
     expect(html).toContain(`data-wiki-path="${P_INDEX}">index</a> lists every page.`);
   });
 
-  it('the page the address names is shown, with its folder open, its links and its graph', () => {
+  it('the page the address names is shown, with its folder open and its search in the toolbar', () => {
     const html = view(P_POOL, { tree: VAULT_TREE, pages: { [P_POOL]: POOL_PAGE } });
     expect(html).toContain(`data-path="${P_POOL}"`);
     expect(html).toContain('aria-label="Pages of the wiki"');
-    expect(html).toContain('aria-label="Links of this page"');
-    expect(html).toContain(`aria-label="Local graph: ${POOL.title} and 8 linked pages"`);
     expect(html).toMatch(/>Find a page<kbd>(Ctrl|Cmd) K<\/kbd><\/button>/);
-    expect(html).toMatch(/The wiki is written by the learning pass\. This copy is from [^<]*2026\./);
+    // The small print about the copy is an InfoTip, not a line.
+    expect(html).toContain('aria-label="About this copy of the wiki"');
+    expect(html).not.toContain('The wiki is written by the learning pass');
     // The address also opens the folder the page is in.
     expect(view(P_CHECKOUT, { tree: VAULT_TREE, pages: { [P_CHECKOUT]: fixturePage(P_CHECKOUT) as VaultPage } })).toContain('>payments-db</span>');
+  });
+
+  it('what links to and from the page, and its graph, fold behind a Links toggle', () => {
+    const closed = view(P_POOL, { tree: VAULT_TREE, pages: { [P_POOL]: POOL_PAGE } });
+    expect(closed).toMatch(/aria-pressed="false"[^>]*>Links<\/button>/);
+    expect(closed).not.toContain('aria-label="Links of this page"');
+    expect(closed).not.toContain('Local graph');
+    expect(closed).not.toContain('wk-cols--links');
+    const open = view(P_POOL, { tree: VAULT_TREE, pages: { [P_POOL]: POOL_PAGE } }, { initialLinks: true });
+    expect(open).toMatch(/aria-pressed="true"[^>]*>Links<\/button>/);
+    expect(open).toContain('wk-cols wk-cols--links');
+    expect(open).toContain('aria-label="Links of this page"');
+    expect(open).toContain(`aria-label="Local graph: ${POOL.title} and 8 linked pages"`);
+  });
+
+  it('the page is not a card, and its text is the user\'s content', () => {
+    const html = view(P_POOL, { tree: VAULT_TREE, pages: { [P_POOL]: POOL_PAGE } });
+    expect(html).toContain('data-testid="wiki-body" data-content="user"');
+  });
+
+  it('draws its controls in the page toolbar when given one, outside its own box, and in its own row when not', () => {
+    const seed = { tree: VAULT_TREE, pages: { [P_POOL]: POOL_PAGE } };
+    orgHost().writeQuery({ view: 'wiki', page: P_POOL });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } });
+    client.setQueryData(['vault-tree', 'acme'], seed.tree);
+    client.setQueryData(['vault-page', 'acme', P_POOL], POOL_PAGE);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <WikiView slug="acme" toolbar={(controls) => <div className="the-toolbar">{controls}</div>} />
+      </QueryClientProvider>,
+    );
+    orgHost().writeQuery({ view: undefined, page: undefined });
+    expect(html).toContain('<div class="the-toolbar">');
+    expect(html.indexOf('Find a page')).toBeLessThan(html.indexOf('data-testid="wiki-view"'));
+    expect(view(P_POOL, seed)).toContain('<div class="wk-controls">');
   });
 
   it('a block in the address is the target on the page', () => {
@@ -387,7 +423,7 @@ describe('<WikiView>', () => {
   it('a file that is not Markdown is shown as text, from the same view', () => {
     const html = view(P_BASE, { tree: VAULT_TREE, pages: { [P_BASE]: BASE_PAGE } });
     expect(html).toContain('This file is a table view for Obsidian.');
-    expect(view(P_CANVAS, { tree: VAULT_TREE, pages: { [P_CANVAS]: CANVAS_PAGE } })).toContain('>Open the Architecture view</a>');
+    expect(view(P_CANVAS, { tree: VAULT_TREE, pages: { [P_CANVAS]: CANVAS_PAGE } })).toContain('>Open the Architecture page</a>');
   });
 
   it('while the tree loads both columns are skeletons, and nothing is drawn from a page that arrived first', () => {

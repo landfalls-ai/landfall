@@ -3,6 +3,12 @@
 //
 // ⚠️ THIS IS A PHISHING SURFACE, and it is designed as one.
 //
+// specs/20261018-ui-overhaul T079: ONE 480px card, no card inside it. Fact rows
+// (Delivers to in the warning colour, Covers, Can), the acknowledgement box off
+// by default with an InfoTip, one safety line with its full list in an InfoTip,
+// and Approve and Decline stuck to the bottom of the card. "Unverified app."
+// stays in view.
+//
 // Any application on the internet can register itself with Landfall and pick
 // its own `client_name`. A manager who taps a link in a message can arrive here
 // looking at an application calling itself "Claude" that is nothing of the
@@ -46,7 +52,7 @@ import { getAccessToken } from '../api';
 import { postConsentDecision } from '../api/assistants';
 import { getMe, getMyOrganizations } from '../api/me';
 import { resolveOrgChoice, type OrgResolution as ResolvedOrgChoice } from './connect-assistant-resolution';
-import { Brand, Button } from '@landfall/warroom-ui';
+import { Brand, Button, InfoTip, Notice } from '@landfall/warroom-ui';
 import { href } from '../app/routes';
 
 interface Props {
@@ -101,19 +107,30 @@ function preview(req: string | null): EnvelopePreview | null {
   }
 }
 
-/** Plain-language descriptions. A manager should not have to read a scope string. */
-const SCOPE_TEXT: Record<string, { title: string; detail: string }> = {
+/**
+ * Plain-language descriptions. A manager should not have to read a scope string.
+ * `detail` is what the InfoTip beside each capability says (specs/20261018-ui-overhaul
+ * T079: the visible screen names the capability, the tip lists what it covers).
+ */
+const SCOPE_TEXT: Record<string, { title: string; short: string; detail: string }> = {
   'mcp:read': {
     title: 'Read your incidents',
-    detail:
-      'List ongoing incidents, read their status and investigation, get a manager brief, and see what is waiting on a decision.',
+    short: 'Read incidents',
+    detail: 'Lists incidents, status, investigation and brief.',
   },
   'mcp:ack': {
     title: 'Record that you have seen an incident',
-    detail:
-      'Post an acknowledgement to the war room under your name. It changes nothing else — not severity, not lifecycle, not any approval.',
+    short: 'Record that you have seen an incident',
+    detail: 'Post an acknowledgement under your name. Changes nothing else.',
   },
 };
+
+/** What this connection can never do. One visible line says it briefly; this is the full list. */
+export const SAFETY_LINE = 'Read-only. It cannot run, approve, page or message anyone.';
+/** The same line once the acknowledgement box is ticked: that one capability writes. */
+export const SAFETY_LINE_WITH_ACK = 'Read-only apart from the acknowledgement. It cannot run, approve, page or message anyone.';
+export const SAFETY_DETAIL =
+  'This connection can never approve a fix, run anything, change a severity, page anyone, or message a stakeholder. You can revoke it from Landfall at any time.';
 
 /**
  * Feature 086's org-resolution outcome, in the order it is attempted.
@@ -222,10 +239,6 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
     return (
       <Shell>
         <h1>Sign in to connect your assistant</h1>
-        <p className="muted">
-          Sign in to Landfall the way you normally do, and you will be returned to this screen to
-          approve the connection.
-        </p>
         {/* specs/20261018-ui-overhaul: carry this consent URL as `returnTo`, the
             redirect CliAuthHandoff and RequireSession already use, so signing in
             really does come back here (it went to `/` and dropped the request). */}
@@ -274,28 +287,25 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
   }
 
   return (
-    <Shell>
+    <Shell wide>
       <h1>Connect an assistant{orgLabel ? ` to ${orgLabel}` : ''}</h1>
 
-      {/* The attacker-controlled part, framed as attacker-controlled. */}
-      <div className="card" style={{ borderLeft: '3px solid var(--warn, #d08700)' }}>
-        <p style={{ margin: 0 }}>
-          <strong>An app that calls itself an assistant</strong> is asking for access.
-        </p>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          Landfall cannot verify who wrote this app or what it is called. What it{' '}
-          <em>can</em> tell you is where your access would be delivered:{' '}
-          <strong>{env.redirectHost}</strong>. If you do not recognise that, decline.
-        </p>
-      </div>
+      {/* The attacker-controlled part, framed as attacker-controlled. The name an
+          app gives itself is never shown; the address it delivers to is the one
+          thing it cannot fake, so that is the row in the warning colour below. */}
+      <Notice tone="warning">
+        Unverified app. Decline if you do not recognise the address.{' '}
+        <InfoTip label="About unverified apps">
+          Landfall cannot verify who wrote this app or what it is called. The address it delivers
+          to is the one thing it cannot fake.
+        </InfoTip>
+      </Notice>
 
       {resolution.kind === 'picker' && (
-        <div className="card">
-          <p style={{ marginTop: 0 }}>
-            <strong>Which organization?</strong> You belong to more than one.
-          </p>
+        <fieldset className="consent-picker">
+          <legend>Which organization?</legend>
           {resolution.options.map((o) => (
-            <label key={o.slug} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0' }}>
+            <label key={o.slug}>
               <input
                 type="radio"
                 name="org"
@@ -306,28 +316,33 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
               <span>{o.name}</span>
             </label>
           ))}
-        </div>
+        </fieldset>
       )}
 
-      <p>
-        This connection would cover{' '}
-        <strong>
-          {env.incidentNumber === undefined
-            ? `every incident in ${orgLabel ?? 'the organization you pick'}`
-            : `one incident only (${orgLabel} ${env.incidentNumber})`}
-        </strong>
-        .
-      </p>
-
-      <ul style={{ listStyle: 'none', padding: 0 }}>
-        <li>
-          <strong>{SCOPE_TEXT['mcp:read'].title}</strong>
-          <div className="muted">{SCOPE_TEXT['mcp:read'].detail}</div>
-        </li>
-      </ul>
+      <dl className="consent-facts">
+        <div className="consent-fact consent-fact--warn">
+          <dt>Delivers to</dt>
+          <dd>{env.redirectHost}</dd>
+        </div>
+        <div className="consent-fact">
+          <dt>Covers</dt>
+          <dd>
+            {env.incidentNumber === undefined
+              ? `Every incident in ${orgLabel ?? 'the organization you pick'}`
+              : `One incident only (${orgLabel} ${env.incidentNumber})`}
+          </dd>
+        </div>
+        <div className="consent-fact">
+          <dt>Can</dt>
+          <dd>
+            {SCOPE_TEXT['mcp:read'].short}{' '}
+            <InfoTip label="What reading covers">{SCOPE_TEXT['mcp:read'].detail}</InfoTip>
+          </dd>
+        </div>
+      </dl>
 
       {offersAck && (
-        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        <label className="consent-ack">
           {/* DEFAULT UNCHECKED. The one capability that writes is never granted
               by momentum — the manager has to reach for it. */}
           <input
@@ -335,21 +350,25 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
             checked={grantAck}
             onChange={(e) => setGrantAck(e.target.checked)}
           />
-          <span>
-            <strong>{SCOPE_TEXT['mcp:ack'].title}</strong>
-            <div className="muted">{SCOPE_TEXT['mcp:ack'].detail}</div>
-          </span>
+          <span>{SCOPE_TEXT['mcp:ack'].title}</span>
+          <InfoTip label="What recording that you have seen an incident does">
+            {SCOPE_TEXT['mcp:ack'].detail}
+          </InfoTip>
         </label>
       )}
 
-      <p className="muted">
-        This connection can never approve a fix, run anything, change a severity, page anyone, or
-        message a stakeholder. You can revoke it from Landfall at any time.
+      <p className="consent-safety">
+        <span>{grantAck && offersAck ? SAFETY_LINE_WITH_ACK : SAFETY_LINE}</span>
+        <InfoTip label="What this connection can never do">{SAFETY_DETAIL}</InfoTip>
       </p>
 
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
 
-      <div style={{ display: 'flex', gap: 12 }}>
+      <div className="consent-actions">
         <Button onClick={() => void decide(true)} disabled={!resolvedSlug} busy={busy}>
           Approve
         </Button>
@@ -361,13 +380,20 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }): React.ReactElement {
+function Shell({
+  children,
+  wide,
+}: {
+  children: React.ReactNode;
+  /** The consent card: 480px instead of the 400px column. */
+  wide?: boolean;
+}): React.ReactElement {
   return (
     <main className="app">
       <div className="brand">
         <Brand size={22} />
       </div>
-      <div className="card">{children}</div>
+      <div className={wide ? 'card card--wide' : 'card'}>{children}</div>
     </main>
   );
 }

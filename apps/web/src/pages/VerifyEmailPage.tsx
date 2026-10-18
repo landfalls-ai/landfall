@@ -1,6 +1,9 @@
 // Reached via the emailed confirmation link (?verifyEmail=1&token=…). Confirms the address and says so,
 // then offers a way back in. Needs no session: the link's token is the credential. When the link is no longer
 // valid (used, expired, or replaced by a newer one) a signed-in person can ask for another from here.
+//
+// specs/20261018-ui-overhaul T078 (FR-031): one action per state. Confirmed: Continue. Failed and signed
+// in: Send me a new link. Failed and signed out: Sign in. Nothing else competes with it.
 import React, { useEffect, useState } from 'react';
 import { Brand } from '@landfall/warroom-ui';
 import { confirmEmailVerification, getAccessToken, resendEmailVerification } from '../api';
@@ -44,35 +47,27 @@ export function VerifyEmailPage({ token }: { token: string | null }): React.Reac
         {state === 'done' && (
           <>
             <h1>Email address confirmed</h1>
-            <p>The AI investigators are now available in your incidents.</p>
-            <p>
-              <a href={window.location.pathname}>Continue to Landfall</a>
-            </p>
+            <a className="button" href={window.location.pathname}>
+              Continue
+            </a>
           </>
         )}
         {state === 'failed' && (
           <>
             <h1>We could not confirm this address</h1>
             <p className="error">{message}</p>
-            {signedIn ? (
-              <>
-                {resend === 'sent' ? (
-                  <p>We sent a new link. It replaces any earlier one, so use the newest email.</p>
-                ) : (
-                  <p>
-                    <button type="button" onClick={() => void onResend()} disabled={resend === 'sending'}>
-                      {resend === 'sending' ? 'Sending' : 'Send me a new link'}
-                    </button>
-                  </p>
-                )}
-                {resend === 'failed' && resendError && <p className="error">{resendError}</p>}
-              </>
+            {resend === 'failed' && resendError && <p className="error">{resendError}</p>}
+            {!signedIn ? (
+              <a className="button" href={window.location.pathname}>
+                Sign in
+              </a>
+            ) : resend === 'sent' ? (
+              <p role="status">We sent a new link. It replaces any earlier one, so use the newest email.</p>
             ) : (
-              <p>Sign in, and you can ask for a new link from here.</p>
+              <button type="button" className="button" onClick={() => void onResend()} disabled={resend === 'sending'}>
+                {resend === 'sending' ? 'Sending' : 'Send me a new link'}
+              </button>
             )}
-            <p>
-              <a href={window.location.pathname}>Back to Landfall</a>
-            </p>
           </>
         )}
       </div>

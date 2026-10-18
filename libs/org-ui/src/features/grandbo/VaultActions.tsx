@@ -10,9 +10,15 @@
 // Both are read-only. The connector address is the one Connected assistants
 // shows (`connectorUrlFor`), so there is one source for it. The views are pure
 // for the string-rendered tests; the hook and the dialog hold the state.
+//
+// UI overhaul (specs/20261018-ui-overhaul, T073): a finished download is a short
+// toast-like line with a "Steps" popover, no longer a "What to do next" block that
+// pushed the page down; a failed one is a notice that stays in sight. The Connect
+// dialog opens on the address and Copy, with the instructions in three tabs
+// ("Claude app", "Claude Code", "Other") and what a client can do as an InfoTip.
 import React, { useCallback, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, warRoomHost } from '@landfall/warroom-ui';
+import { Button, InfoTip, Notice, Popover, Tabs, tabId, tabPanelId, warRoomHost } from '@landfall/warroom-ui';
 import { connectorUrlFor } from '@landfall/warroom-ui/src/api/assistants';
 import { VaultArchiveTooLargeError, downloadVaultArchive, getConnectorStatus, type ConnectorStatus } from '../../api';
 import { handleLinkClick, href, orgHost } from '../../host';
@@ -74,56 +80,68 @@ export interface DownloadNoteProps {
   onOpenInBrowser?: () => void;
 }
 
-/** What the page says under the toolbar after a download: what to do next, or what went wrong. */
+/** What to do with the archive, in order. Shown in the "Steps" popover after a download. */
+export function DownloadSteps(): React.ReactElement {
+  return (
+    <>
+      <ol className="sb-vault-steps">
+        <li>Unpack the archive by opening it in Finder or File Explorer.</li>
+        <li>In Obsidian, choose "Open folder as vault" and pick the unpacked folder.</li>
+        <li>Start at the page called "Start here".</li>
+      </ol>
+      <p className="sb-note">
+        Your own notes go in the <span className="sb-vault-file">notes/</span> folder. Download again any time to refresh the generated folders.
+      </p>
+    </>
+  );
+}
+
+/**
+ * What the page says after a download. A saved archive is a toast-like line at the
+ * foot of the window, so nothing moves; a failure stays in the page, under the
+ * toolbar, with what to do about it.
+ */
 export function DownloadNote({ state, onDismiss, onRetry, onOpenInBrowser }: DownloadNoteProps): React.ReactElement | null {
   if (state.status === 'idle' || state.status === 'working') return null;
   if (state.status === 'done') {
     return (
-      <div className="sb-vault-note" role="status" data-testid="vault-download-note">
-        <h2 className="sb-vault-note-title">What to do next</h2>
-        <p className="sb-note">
-          Saved <span className="sb-vault-file">{state.filename}</span>.
-        </p>
-        <ol className="sb-vault-steps">
-          <li>Unpack the archive by opening it in Finder or File Explorer.</li>
-          <li>In Obsidian, choose "Open folder as vault" and pick the unpacked folder.</li>
-          <li>Start at the page called "Start here".</li>
-        </ol>
-        <p className="sb-note">
-          Your own notes go in the <span className="sb-vault-file">notes/</span> folder. Download again any time to refresh the generated folders.
-        </p>
-        <div className="sb-actions">
-          <Button small variant="ghost" onClick={onDismiss}>
-            Dismiss
-          </Button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="sb-vault-note sb-vault-note--failed" role="alert" data-testid="vault-download-note">
-      <h2 className="sb-vault-note-title">The download did not work</h2>
-      {state.status === 'too-large' ? (
-        <p className="sb-note">The archive is too large to save from the desktop app. Open Landfall in your browser and choose Download for Obsidian there.</p>
-      ) : (
-        <p className="sb-note">{state.message} Nothing was saved.</p>
-      )}
-      <div className="sb-actions">
-        {state.status === 'too-large'
-          ? onOpenInBrowser && (
-              <Button small onClick={onOpenInBrowser}>
-                Open Landfall in the browser
-              </Button>
-            )
-          : onRetry && (
-              <Button small onClick={onRetry}>
-                Try again
-              </Button>
-            )}
+      <div className="sb-toast" role="status" data-testid="vault-download-note">
+        <span className="sb-toast-text">
+          Saved <span className="sb-vault-file">{state.filename}</span>
+        </span>
+        <Popover label="What to do with the archive" side="top" align="end" trigger={<Button small variant="ghost">Steps</Button>}>
+          <DownloadSteps />
+        </Popover>
         <Button small variant="ghost" onClick={onDismiss}>
           Dismiss
         </Button>
       </div>
+    );
+  }
+  return (
+    <div className="sb-vault-failed" data-testid="vault-download-note">
+      <Notice tone="danger">
+        <strong>The download did not work.</strong>{' '}
+        {state.status === 'too-large'
+          ? 'The archive is too large to save from the desktop app. Open Landfall in your browser and choose Download for Obsidian there.'
+          : `${state.message} Nothing was saved.`}
+        <span className="sb-actions sb-vault-failed-actions">
+          {state.status === 'too-large'
+            ? onOpenInBrowser && (
+                <Button small onClick={onOpenInBrowser}>
+                  Open Landfall in the browser
+                </Button>
+              )
+            : onRetry && (
+                <Button small onClick={onRetry}>
+                  Try again
+                </Button>
+              )}
+          <Button small variant="ghost" onClick={onDismiss}>
+            Dismiss
+          </Button>
+        </span>
+      </Notice>
     </div>
   );
 }
@@ -155,11 +173,13 @@ function docsBase(): string {
 
 export const CONNECTOR_DOC_PATH = '/integrations/manager-connector#second-brain';
 
-function CopyButton({ text, label }: { text: string; label: string }): React.ReactElement {
+function CopyButton({ text, label, autoFocus }: { text: string; label: string; autoFocus?: boolean }): React.ReactElement {
   const [copied, setCopied] = useState(false);
   return (
     <Button
       small
+      // The dialog opens with the focus here, not on the InfoTip above (focus would open it).
+      data-autofocus={autoFocus ? '' : undefined}
       aria-label={copied ? `${label}: copied` : label}
       onClick={() => {
         // Without a clipboard the text stays selectable by hand.
@@ -176,6 +196,18 @@ function CopyButton({ text, label }: { text: string; label: string }): React.Rea
   );
 }
 
+/** The instruction tabs of the Connect dialog, in the order they appear. */
+export type ConnectTab = 'app' | 'code' | 'other';
+
+export const CONNECT_TABS: ReadonlyArray<{ id: ConnectTab; label: string }> = [
+  { id: 'app', label: 'Claude app' },
+  { id: 'code', label: 'Claude Code' },
+  { id: 'other', label: 'Other' },
+];
+
+/** What a connected client can do. An InfoTip says it; it is not a list on the dialog. */
+export const CONNECT_CAN_DO = 'Read-only: index, search, pages, recent changes.';
+
 export interface ConnectBrainViewProps {
   slug: string;
   /** Null when this app does not know the connector address. */
@@ -185,10 +217,13 @@ export interface ConnectBrainViewProps {
   introId: string;
   onClose: () => void;
   onOpenInBrowser?: () => void;
+  /** For tests and screenshots: the instruction tab that starts selected. */
+  initialTab?: ConnectTab;
 }
 
 /** The inside of the Connect dialog, as a function of its props. */
-export function ConnectBrainView({ slug, address, status = 'unknown', titleId, introId, onClose, onOpenInBrowser }: ConnectBrainViewProps): React.ReactElement {
+export function ConnectBrainView({ slug, address, status = 'unknown', titleId, introId, onClose, onOpenInBrowser, initialTab = 'app' }: ConnectBrainViewProps): React.ReactElement {
+  const [tab, setTab] = useState<ConnectTab>(initialTab);
   const settings = href.me(slug, 'assistants');
   const docs = `${docsBase()}${CONNECTOR_DOC_PATH}`;
   return (
@@ -196,8 +231,9 @@ export function ConnectBrainView({ slug, address, status = 'unknown', titleId, i
       <h2 className="ds-modal-title" id={titleId}>
         Connect to the Company second brain
       </h2>
-      <p className="sb-guide-text" id={introId}>
-        An assistant or a coding agent can read the Company second brain from wherever you work. The connection reads the brain and cannot change it.
+      <p className="sb-guide-text sb-connect-intro" id={introId}>
+        The connection reads the Company second brain and cannot change it.
+        <InfoTip label="What a connected client can do">{CONNECT_CAN_DO}</InfoTip>
       </p>
 
       {status === 'off' && (
@@ -206,22 +242,12 @@ export function ConnectBrainView({ slug, address, status = 'unknown', titleId, i
         </p>
       )}
 
-      <section className="sb-connect-section" aria-label="What a connected client can do">
-        <h3 className="sb-why-heading">What a connected client can do</h3>
-        <ul className="sb-connect-list">
-          <li>Read the index of every page.</li>
-          <li>Search the brain.</li>
-          <li>Read any page with the evidence it quotes.</li>
-          <li>See what changed recently.</li>
-        </ul>
-      </section>
-
-      <section className="sb-connect-section" aria-label="Connector address">
+      <section className="sb-connect-section sb-connect-section--first" aria-label="Connector address">
         <h3 className="sb-why-heading">Connector address</h3>
         {address ? (
           <div className="sb-connect-copy">
             <code data-testid="connector-address">{address}</code>
-            <CopyButton text={address} label="Copy the connector address" />
+            <CopyButton text={address} label="Copy the connector address" autoFocus />
           </div>
         ) : (
           <>
@@ -237,50 +263,50 @@ export function ConnectBrainView({ slug, address, status = 'unknown', titleId, i
         )}
       </section>
 
-      <section className="sb-connect-section" aria-label="In your assistant">
-        <h3 className="sb-why-heading">In your assistant (Claude)</h3>
-        <ol className="sb-vault-steps">
-          <li>Open the assistant's connector settings and add a custom connector.</li>
-          <li>Paste the connector address.</li>
-          <li>Sign in to Landfall and approve the connection.</li>
-        </ol>
-      </section>
+      <Tabs variant="line" aria-label="Where to connect" idPrefix="sb-connect" value={tab} onChange={(id) => setTab(id as ConnectTab)} items={CONNECT_TABS.map((t) => ({ id: t.id, label: t.label }))} />
+      <div className="sb-connect-panel" role="tabpanel" id={tabPanelId('sb-connect', tab)} aria-labelledby={tabId('sb-connect', tab)}>
+        {tab === 'app' && (
+          <ol className="sb-vault-steps">
+            <li>Open the assistant's connector settings and add a custom connector.</li>
+            <li>Paste the connector address.</li>
+            <li>Sign in to Landfall and approve the connection.</li>
+          </ol>
+        )}
+        {tab === 'code' && (
+          <ol className="sb-vault-steps">
+            <li>
+              Run this command:
+              <div className="sb-connect-copy">
+                <code data-testid="connector-command">{claudeCodeCommand(address ?? '<address>')}</code>
+                {address && <CopyButton text={claudeCodeCommand(address)} label="Copy the command" />}
+              </div>
+            </li>
+            <li>Sign in to Landfall and approve the connection when the agent asks.</li>
+          </ol>
+        )}
+        {tab === 'other' && <p className="sb-note">Other agents that support remote MCP servers take the same address.</p>}
+      </div>
 
-      <section className="sb-connect-section" aria-label="In your coding agent">
-        <h3 className="sb-why-heading">In your coding agent</h3>
-        <ol className="sb-vault-steps">
-          <li>
-            In Claude Code, run this command:
-            <div className="sb-connect-copy">
-              <code data-testid="connector-command">{claudeCodeCommand(address ?? '<address>')}</code>
-              {address && <CopyButton text={claudeCodeCommand(address)} label="Copy the command" />}
-            </div>
-          </li>
-          <li>Sign in to Landfall and approve the connection when the agent asks.</li>
-        </ol>
-        <p className="sb-note">Other agents that support remote MCP servers take the same address.</p>
-      </section>
-
-      <p className="sb-note">
-        Connections are reviewed and revoked in{' '}
-        <a
-          className="sb-link"
-          href={settings}
-          onClick={(e) => {
-            handleLinkClick(e, settings);
-            if (e.defaultPrevented) onClose();
-          }}
-        >
-          Connected assistants
-        </a>
-        . The steps with pictures are in{' '}
-        <a className="sb-link" href={docs} target="_blank" rel="noopener noreferrer">
-          the connector guide
-        </a>
-        .
-      </p>
-      <div className="sb-actions sb-connect-foot">
-        <Button variant="primary" small onClick={onClose}>
+      <div className="sb-connect-foot">
+        <p className="sb-note">
+          Review or revoke connections in{' '}
+          <a
+            className="sb-link"
+            href={settings}
+            onClick={(e) => {
+              handleLinkClick(e, settings);
+              if (e.defaultPrevented) onClose();
+            }}
+          >
+            Connected assistants
+          </a>
+          . Steps with pictures:{' '}
+          <a className="sb-link" href={docs} target="_blank" rel="noopener noreferrer">
+            the connector guide
+          </a>
+          .
+        </p>
+        <Button variant="primary" small onClick={onClose} data-autofocus={address ? undefined : ''}>
           Done
         </Button>
       </div>

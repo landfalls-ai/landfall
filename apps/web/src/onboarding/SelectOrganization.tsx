@@ -3,7 +3,12 @@
 // so returning users (and anyone who was invited before or after their own
 // sign-up) land somewhere useful instead of only ever being offered "create
 // a new organization".
+//
+// specs/20261018-ui-overhaul T078: no subtitle under the title (it restated
+// it). Each row is the organization's name with the person's role as a small
+// tag; the address ("acme") is in a tooltip, not printed under every name.
 import React from 'react';
+import { Tooltip } from '@landfall/warroom-ui';
 import type { MyOrganization } from '../api';
 
 interface SelectOrganizationProps {
@@ -20,26 +25,24 @@ export function SelectOrganization({
   return (
     <div className="card">
       <h1>Choose an organization</h1>
-      <p className="muted">Pick an organization to continue, or create a new one.</p>
       <ul className="org-select-list">
         {organizations.map((org) => (
           <li key={org.slug}>
-            <button
-              type="button"
-              className="org-select-item"
-              onClick={() => onSelect(org.slug)}
-            >
-              <span className="org-select-name">{org.name}</span>
-              <span className="org-select-meta">
-                {org.slug}
-                {org.role ? ` · ${org.role}` : ''}
-              </span>
-            </button>
+            <Tooltip content={`Address: ${org.slug}`} side="right">
+              <button
+                type="button"
+                className="org-select-item"
+                onClick={() => onSelect(org.slug)}
+              >
+                <span className="org-select-name">{org.name}</span>
+                {org.role ? <span className="org-select-role">{org.role}</span> : null}
+              </button>
+            </Tooltip>
           </li>
         ))}
       </ul>
       <button type="button" className="link" onClick={onCreateNew}>
-        + Create a new organization
+        + New organization
       </button>
     </div>
   );

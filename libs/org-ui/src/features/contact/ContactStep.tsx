@@ -2,6 +2,8 @@
 // (specs/20261017-oncall-contact-details, FR-003, S1). Shown after the password
 // step. "Save" stores the details; "Not now" records a skip so the reminder
 // banner is not shown straight after. Either way `onDone` moves on.
+// `collapseOrder` (specs/20261018-ui-overhaul T078) hides the order controls
+// behind "Change order" for a new member.
 import React, { useMemo, useState } from 'react';
 import { Button } from '@landfall/warroom-ui';
 import { ContactValidationError, saveMyContact, skipMyContact, type ContactFieldErrors } from '../../api/contact';
@@ -10,7 +12,7 @@ import { supportedZones, viewerZone } from '../oncall/zones';
 import { ContactForm } from './ContactForm';
 import { draftErrors, draftFrom, toInput, type ContactDraft } from './model';
 
-export function ContactStep({ slug, onDone }: { slug: string; onDone: () => void }): React.ReactElement {
+export function ContactStep({ slug, onDone, collapseOrder }: { slug: string; onDone: () => void; collapseOrder?: boolean }): React.ReactElement {
   const zones = useMemo(() => supportedZones(), []);
   const [draft, setDraft] = useState<ContactDraft>(() => draftFrom(null, viewerZone()));
   const [busy, setBusy] = useState<'save' | 'skip' | null>(null);
@@ -46,7 +48,7 @@ export function ContactStep({ slug, onDone }: { slug: string; onDone: () => void
 
   return (
     <div className="ct-step" data-testid="contact-step">
-      <ContactForm draft={draft} zones={zones} disabled={busy !== null} {...(error ? { notice: error } : {})} {...(serverErrors ? { serverErrors } : {})} onChange={(next) => { setDraft(next); setServerErrors(undefined); }} />
+      <ContactForm draft={draft} zones={zones} disabled={busy !== null} {...(collapseOrder ? { collapseOrder } : {})} {...(error ? { notice: error } : {})} {...(serverErrors ? { serverErrors } : {})} onChange={(next) => { setDraft(next); setServerErrors(undefined); }} />
       <div style={{ display: 'flex', flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         <Button variant="primary" disabled={(busy !== null && busy !== 'save') || draftErrors(draft).length > 0} busy={busy === 'save'} onClick={() => void save()}>
           {busy === 'save' ? 'Saving…' : 'Save'}

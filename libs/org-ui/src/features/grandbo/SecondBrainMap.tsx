@@ -6,11 +6,17 @@
 //
 // Everything about WHAT is drawn and WHERE comes from `mindmap.ts` (pure, tested).
 // This file is the SVG and the interaction: focus, paging, selection, keyboard.
+//
+// specs/20261018-ui-overhaul (T073): the map takes the page's full width. What
+// the permanent "How to read this" column used to say is the `MapLegend` popover
+// in the bar above the map, and a label keeps 28 characters before it is cut (the
+// whole text stays in the node's title).
 import React from 'react';
+import { Button, Popover } from '@landfall/warroom-ui';
 import { orgHost } from '../../host';
 import type { GrandboEntry } from '../../api';
 import { MATURITY_LABEL } from './belief';
-import { ROOT_ID, findNode, layoutMindMap, linkPath, pageCount, pathTo, type MapNode, type PlacedNode } from './mindmap';
+import { CATEGORY_LABEL, CATEGORY_ORDER, findNode, layoutMindMap, linkPath, pageCount, pathTo, type MapNode, type PlacedNode } from './mindmap';
 
 function nodeTitle(node: MapNode): string {
   if (node.kind === 'more') return node.label;
@@ -36,6 +42,52 @@ function nodeClass(p: PlacedNode, selectedEntryId: string | null): string {
   return classes.join(' ');
 }
 
+/** The one line that says what a node's outline means. */
+export const MAP_KEY_LINE = 'Dotted: one incident. Heavy: established. Red: contradicted.';
+
+export interface MapLegendProps {
+  /** The thoughts on the map, for the group counts. */
+  entries: readonly GrandboEntry[];
+  /** Retired thoughts left off the map. */
+  retired: number;
+  /** For tests and screenshots. */
+  defaultOpen?: boolean;
+}
+
+/** A popover in the map's bar: what an outline means, what each colour groups, how to move. */
+export function MapLegend({ entries, retired, defaultOpen }: MapLegendProps): React.ReactElement {
+  return (
+    <Popover
+      label="Map legend"
+      align="end"
+      className="sb-legend-pop"
+      defaultOpen={defaultOpen}
+      trigger={
+        <Button small variant="ghost">
+          Legend
+        </Button>
+      }
+    >
+      <p className="sb-guide-text">{MAP_KEY_LINE}</p>
+      <ul className="sb-legend">
+        {CATEGORY_ORDER.filter((c) => entries.some((e) => e.subjectType === c)).map((c) => (
+          <li key={c}>
+            <span className={`sb-legend-dot sb-legend-dot--${c}`} aria-hidden="true" />
+            {CATEGORY_LABEL[c]}
+            <span className="sb-legend-count">{entries.filter((e) => e.subjectType === c).length}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="sb-guide-text">Click a branch to go deeper. Click the centre to go back up.</p>
+      {retired > 0 && (
+        <p className="sb-guide-text">
+          {retired} retired {retired === 1 ? 'thought is' : 'thoughts are'} left off the map; the list can show {retired === 1 ? 'it' : 'them'}.
+        </p>
+      )}
+    </Popover>
+  );
+}
+
 export interface SecondBrainMapProps {
   slug: string;
   root: MapNode;
@@ -43,9 +95,11 @@ export interface SecondBrainMapProps {
   onFocus: (id: string) => void;
   selectedEntryId: string | null;
   onSelect: (entry: GrandboEntry | null) => void;
+  /** Placed at the end of the bar above the map (the page passes its `MapLegend`). */
+  legend?: React.ReactNode;
 }
 
-export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, onSelect }: SecondBrainMapProps): React.ReactElement {
+export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, onSelect, legend }: SecondBrainMapProps): React.ReactElement {
   const focus = findNode(root, focusId) ?? root;
   const [page, setPage] = React.useState(0);
   // A new focus starts on its first page.
@@ -106,9 +160,14 @@ export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, 
             )}
           </React.Fragment>
         ))}
-        {pages > 1 && (
-          <span className="sb-trail-page">
-            page {(page % pages) + 1} of {pages}
+        {(pages > 1 || legend) && (
+          <span className="sb-trail-end">
+            {pages > 1 && (
+              <span className="sb-trail-page">
+                page {(page % pages) + 1} of {pages}
+              </span>
+            )}
+            {legend}
           </span>
         )}
       </nav>
@@ -164,9 +223,6 @@ export function SecondBrainMap({ slug, root, focusId, onFocus, selectedEntryId, 
           })}
         </svg>
       </div>
-      {focus.id !== ROOT_ID && (
-        <p className="sb-map-hint">Click a branch to go deeper. Click the centre to go back up.</p>
-      )}
     </div>
   );
 }
