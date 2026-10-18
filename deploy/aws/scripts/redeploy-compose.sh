@@ -79,6 +79,12 @@ done
 
 echo "SSM command status: ${STATUS}"
 if [ "$STATUS" != "Success" ]; then
+  # Both streams: `docker compose` writes its progress to stderr, and the staged rollout says which
+  # service failed, and prints its last log lines, on stdout. Printing only stderr hid why
+  # sandbox-worker crash-looped on 2026-10-18 (#2404). SSM returns the first 24,000 characters of each.
+  echo "--- stdout ---"
+  aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --region "$REGION" --query StandardOutputContent --output text
+  echo "--- stderr ---"
   aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --region "$REGION" --query StandardErrorContent --output text
   exit 1
 fi
