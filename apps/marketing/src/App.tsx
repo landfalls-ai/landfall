@@ -426,8 +426,8 @@ export function App(): React.ReactElement {
                 className="lf-shot"
                 src={heroShot}
                 alt="The Landfall war room canvas during an incident: live stat, chart, region map, table, timeline and log widgets built by the room, with the room's chat beside them."
-                width={1404}
-                height={748}
+                width={1400}
+                height={1061}
                 decoding="async"
               />
             </div>
