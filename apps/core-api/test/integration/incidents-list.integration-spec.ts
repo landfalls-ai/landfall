@@ -65,6 +65,21 @@ describe('incidents list (feature 019c) integration', () => {
     expect(list[0].number).toBeGreaterThanOrEqual(list[1].number);
   }, 60_000);
 
+  // specs/20261018-ui-overhaul (research R8): server-side Open / Closed / All and search.
+  it('filters by open/closed and searches the title or number', async () => {
+    type Page = { items: Array<{ title: string | null; status: string | null; number: number }> };
+    const get = async (qs: string): Promise<Page> =>
+      (await request(server).get(`/o/${slug}/incidents?${qs}`).set(auth()).expect(200)).body as Page;
+    expect((await get('status=closed')).items.map((i) => i.title)).toEqual(['Checkout 5xx']);
+    expect((await get('status=open')).items.map((i) => i.title)).toEqual(['Latency spike']);
+    expect((await get('status=all')).items).toHaveLength(2);
+    expect((await get('q=latency')).items.map((i) => i.title)).toEqual(['Latency spike']);
+    const checkout = (await get('q=checkout')).items[0];
+    expect((await get(`q=${checkout.number}`)).items.map((i) => i.title)).toContain('Checkout 5xx');
+    expect((await get('status=open&q=checkout')).items).toHaveLength(0);
+    await request(server).get(`/o/${slug}/incidents?status=bogus`).set(auth()).expect(400);
+  }, 60_000);
+
   it('requires authentication (401 without a token)', async () => {
     await request(server).get(`/o/${slug}/incidents`).expect(401);
   });

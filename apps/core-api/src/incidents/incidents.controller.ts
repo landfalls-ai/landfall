@@ -113,6 +113,8 @@ export class IncidentsController {
     return this.incidents.listIncidents(slug, {
       limit: query.limit ?? DEFAULT_PAGE_SIZE,
       cursorNumber,
+      status: query.status,
+      q: query.q,
     });
   }
 
