@@ -43,9 +43,7 @@ interface OrgAuthGateProps {
 }
 
 export type OrgAuthState =
-  | { status: 'loading' }
-  | { status: 'ready'; methods: OrgAuthMethodView[] }
-  | { status: 'error' };
+  { status: 'loading' } | { status: 'ready'; methods: OrgAuthMethodView[] } | { status: 'error' };
 
 /**
  * The fetching wrapper. Its only job is to resolve the branch and hand it to

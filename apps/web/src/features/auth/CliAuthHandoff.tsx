@@ -65,6 +65,7 @@ import {
   type MeProfile,
 } from '../../api';
 import { AuthBrandHeader } from './AuthBrandHeader';
+import { AuthDetails, AuthStatus } from './AuthResult';
 import { href } from '../../app/routes';
 import { isSessionExpired } from '../org/apiErrors';
 
@@ -230,18 +231,25 @@ export function CliAuthHandoff(): React.ReactElement {
               This signs the landfall CLI on this computer in as <strong>{email}</strong>
               {sessionOrg ? (
                 <>
-                  {' '}in <strong>{sessionOrg.name}</strong>
+                  {' '}
+                  in <strong>{sessionOrg.name}</strong>
                 </>
               ) : null}
               .
             </p>
             {orgMismatch && sessionOrg ? (
               <p className="error" role="alert" data-testid="cli-auth-org-mismatch">
-                This link asks for the organization {requestedOrg}, but this browser is signed in
-                to {sessionOrg.name} ({sessionOrg.slug}). Connect only if that is what you meant,
-                or switch account.
+                This link asks for the organization {requestedOrg}, but this browser is signed in to{' '}
+                {sessionOrg.name} ({sessionOrg.slug}). Connect only if that is what you meant, or
+                switch account.
               </p>
             ) : null}
+            <AuthDetails
+              rows={[
+                ['account', email],
+                ...(sessionOrg ? ([['organization', sessionOrg.name]] as const) : []),
+              ]}
+            />
             <button
               type="button"
               className="button"
@@ -266,6 +274,7 @@ export function CliAuthHandoff(): React.ReactElement {
           </>
         ) : (
           <>
+            {phase === 'done' && <AuthStatus />}
             <h1>
               {phase === 'loading' && 'Checking your account…'}
               {phase === 'working' && 'Connecting your command line…'}
@@ -279,6 +288,15 @@ export function CliAuthHandoff(): React.ReactElement {
                   ? 'Looking up which account this browser is signed in as.'
                   : 'Handing your session to the Landfall CLI.')}
             </p>
+            {phase === 'done' && (
+              <AuthDetails
+                rows={[
+                  ['status', 'connected'],
+                  ['account', email],
+                  ...(sessionOrg ? ([['organization', sessionOrg.name]] as const) : []),
+                ]}
+              />
+            )}
           </>
         )}
       </div>
