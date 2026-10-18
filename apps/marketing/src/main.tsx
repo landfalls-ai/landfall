@@ -2,6 +2,8 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { initAnalytics } from './analytics/client';
+import '../../../libs/warroom-ui/src/ds/tokens.css';
+import '../../../libs/warroom-ui/src/ds/fonts.css';
 import './ds/tokens.css';
 import './ds/base.css';
 import './ds/ds.css';

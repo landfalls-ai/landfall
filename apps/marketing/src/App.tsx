@@ -27,16 +27,12 @@ import {
   PRODUCT_SHOT_ALT,
   PRODUCT_SHOT_CAPTION,
 } from './product-shot';
-import beaconMascot from './assets/sprites/beacon-mascot.svg';
-import iconStorm from './assets/sprites/icon-storm.svg';
-import iconShip from './assets/sprites/icon-ship.svg';
-import iconSun from './assets/sprites/icon-sun.svg';
-import voyageWebm from './assets/voyage-storm-to-shore.webm';
-import voyageMp4 from './assets/voyage-storm-to-shore.mp4';
-import voyageStill from './assets/voyage-storm-to-shore-still.png';
-import mapFragmented from './assets/figures-catalogue/map-fragmented.svg';
-import mapTogether from './assets/figures-catalogue/map-together.svg';
-import grandbo from './assets/figures-catalogue/grandbo.svg';
+import canvasShot from './assets/product/dashboard-canvas.jpg';
+import heroShot from './assets/product/dashboard-hero.jpg';
+import claudeCodeShot from './assets/product/claude-code-console.webp';
+import brainWikiShot from './assets/product/second-brain-wiki.jpg';
+import brainGraphShot from './assets/product/second-brain-graph.jpg';
+import claudeDesktopShot from './assets/product/claude-desktop-mod.webp';
 
 /** The sections the `landing.section_viewed` funnel step tracks
  * (data-model.md section 5), in DOM order. Each must carry a matching `id` in
@@ -52,6 +48,7 @@ export const SECTION_IDS: LandingSection[] = [
   'problem',
   'byoa',
   'vetting',
+  'surfaces',
   'voyage',
   'memory',
   'status',
@@ -81,25 +78,21 @@ const CREATE_ORG_URL = withSearchParam(APP_URL, 'start', 'create');
 const STAGES = [
   {
     n: '01',
-    icon: iconStorm,
     title: 'Triggered',
     body: "An alert opens one room with its context. A person can page on-call with its link, and no update goes to Slack or Teams without a person's approval.",
   },
   {
     n: '02',
-    icon: iconShip,
     title: 'Converge',
     body: "Responders open the link, and each one's harness joins. What a harness finds is staged until the room admits it. Beacon narrates what the telemetry shows and charts it.",
   },
   {
     n: '03',
-    icon: beaconMascot,
     title: 'Mitigate',
     body: 'The crew fixes it in their own tools. Beacon suggests a fix and what it would touch; Landfall never runs a change. Managers read status from the room.',
   },
   {
     n: '04',
-    icon: iconSun,
     title: 'Landfall',
     body: 'All-clear. The postmortem is already drafted, its root cause taken from admitted findings only. Then the second brain learns from them.',
   },
@@ -160,94 +153,6 @@ const FEATURES = [
     body: 'AWS through a read-only role in your own account, no keys handed over, plus Datadog, Coralogix, Grafana, Prometheus, Loki, Azure, GCP, Sentry and GitHub. Kubernetes and MySQL through a small read-only agent that only connects out. For security: GuardDuty, Security Hub, AWS WAF and Cortex XDR. Keys you add stay in a secrets manager, and agents and widgets read through a proxy that never hands them one.',
   },
 ];
-
-/** The voyage loop: a WebM with an MP4 fallback and a still poster, replacing
- * a 705 KB GIF that looped forever. It never autoplays: playback starts from
- * an effect, only while it is on screen, never under prefers-reduced-motion,
- * and the button below it pauses and resumes it. Without JavaScript the
- * poster is what shows. */
-function VoyageAnimation(): React.ReactElement {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const userPaused = useRef(false);
-  const [playing, setPlaying] = useState(false);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return undefined;
-    // React does not reliably reflect `muted` onto a hydrated element, and a
-    // browser only allows script-started playback of a muted video.
-    video.muted = true;
-    const reduce =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) return undefined;
-    const play = (): void => {
-      if (userPaused.current) return;
-      video.play().then(
-        () => setPlaying(true),
-        () => setPlaying(false),
-      );
-    };
-    if (typeof IntersectionObserver === 'undefined') {
-      play();
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            play();
-          } else if (!video.paused) {
-            video.pause();
-            setPlaying(false);
-          }
-        }
-      },
-      { threshold: 0.25 },
-    );
-    observer.observe(video);
-    return () => observer.disconnect();
-  }, []);
-
-  const toggle = (): void => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (video.paused) {
-      userPaused.current = false;
-      video.muted = true;
-      video.play().then(
-        () => setPlaying(true),
-        () => setPlaying(false),
-      );
-    } else {
-      userPaused.current = true;
-      video.pause();
-      setPlaying(false);
-    }
-  };
-
-  return (
-    <div className="lf-voyage-anim">
-      <video
-        ref={videoRef}
-        muted
-        loop
-        playsInline
-        preload="none"
-        poster={voyageStill}
-        width={640}
-        height={360}
-        aria-label="Pixel-art loop of the four stages: a ship rides out a lightning storm, crosses open water as the sky clears, follows Beacon's lighthouse beam, and arrives at a calm island shore under a smiling sun."
-      >
-        <source src={voyageWebm} type="video/webm" />
-        <source src={voyageMp4} type="video/mp4" />
-      </video>
-      <button type="button" className="lf-anim-toggle" onClick={toggle}>
-        {playing ? 'Pause animation' : 'Play animation'}
-      </button>
-    </div>
-  );
-}
 
 interface VisitState {
   /** False on the prerender and the first client render, so hydration stays
@@ -468,11 +373,11 @@ export function App(): React.ReactElement {
         <section className="lf-hero lf-scan" id="hero">
           <div className="lf-container lf-hero-grid">
             <div>
-              <div className="lf-eyebrow lf-eyebrow--onDark">
+              <div className="lf-eyebrow">
                 For on-call, SRE, NOC and SOC teams
               </div>
               <h1 className="lf-h1">Five channels. Five harnesses. Zero shared context.</h1>
-              <p className="lf-lead lf-lead--onDark">
+              <p className="lf-lead">
                 The shared context layer for live incidents. Each responder&apos;s favorite harness,
                 the coding agent they already use, joins one war room. The findings it shares are
                 staged until the room admits them.
@@ -481,7 +386,6 @@ export function App(): React.ReactElement {
                 <LinkButton
                   href={appHref(CREATE_ORG_URL)}
                   variant="primary"
-                  onDark
                   onClick={() => onCtaClick('hero_primary')}
                 >
                   Create your organization
@@ -489,7 +393,6 @@ export function App(): React.ReactElement {
                 <LinkButton
                   href={mailtoHref}
                   variant="outline"
-                  onDark
                   onClick={() => onCtaClick('hero_walkthrough')}
                 >
                   Book a walkthrough
@@ -502,22 +405,14 @@ export function App(): React.ReactElement {
               </p>
             </div>
             <div className="lf-hero-visual">
-              {PRODUCT_SHOT_URL ? (
-                <img
-                  className="lf-shot"
-                  src={PRODUCT_SHOT_URL}
-                  alt=""
-                  width={PRODUCT_SHOT_SIZE.width}
-                  height={PRODUCT_SHOT_SIZE.height}
-                  decoding="async"
-                />
-              ) : (
-                <img
-                  src={beaconMascot}
-                  alt="Beacon, Landfall's pixel lighthouse mascot"
-                  className="lf-bob lf-hero-mascot"
-                />
-              )}
+              <img
+                className="lf-shot"
+                src={heroShot}
+                alt="The Landfall war room canvas during an incident: live stat, chart, region map, table, timeline and log widgets built by the room, with the room's chat beside them."
+                width={1404}
+                height={748}
+                decoding="async"
+              />
             </div>
           </div>
         </section>
@@ -532,37 +427,6 @@ export function App(): React.ReactElement {
               <em>their agents</em> too. Each harness investigates in its own private context, and
               what it learns reaches the others as a pasted dump, a screenshot or a DM.
             </p>
-
-            <div className="lf-figure-pair">
-              <figure className="lf-figure">
-                <img
-                  src={mapFragmented}
-                  alt="A pixel-art sea chart with five differently colored ships on tangled, crossing dotted routes, all heading for the same marked island with no coordination between them."
-                  width={168}
-                  height={120}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  <span className="lf-fig-label lf-fig-label--now">Today</span>
-                  Five responders, five private harness sessions. Nobody sees the other four.
-                </figcaption>
-              </figure>
-              <figure className="lf-figure">
-                <img
-                  src={mapTogether}
-                  alt="The same pixel-art sea chart redrawn: the five colors are now crew aboard a single ship following one clear route to the marked island."
-                  width={168}
-                  height={120}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  <span className="lf-fig-label lf-fig-label--next">With Landfall</span>
-                  One war room. Every person and every agent on the same live context.
-                </figcaption>
-              </figure>
-            </div>
 
             <div className="lf-grid lf-grid-4">
               <Card raised>
@@ -707,7 +571,7 @@ export function App(): React.ReactElement {
                 </Card>
               ))}
             </div>
-            {PRODUCT_SHOT_URL ? (
+            {PRODUCT_SHOT_URL && (
               <figure className="lf-figure lf-figure--shot">
                 <img
                   src={PRODUCT_SHOT_URL}
@@ -718,23 +582,6 @@ export function App(): React.ReactElement {
                   decoding="async"
                 />
                 <figcaption>{PRODUCT_SHOT_CAPTION}</figcaption>
-              </figure>
-            ) : (
-              // Until the screenshot is committed (product-shot.ts), the slot
-              // shows the shared chart, with a caption that claims nothing
-              // about the product's screens.
-              <figure className="lf-figure lf-figure--shot lf-figure--placeholder">
-                <img
-                  src={mapTogether}
-                  alt="A pixel-art sea chart: five colors as crew aboard a single ship, on one route to the marked island."
-                  width={168}
-                  height={120}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption>
-                  One room, one route: the whole crew works from the same live context.
-                </figcaption>
               </figure>
             )}
             <div className="lf-mid-cta">
@@ -749,17 +596,78 @@ export function App(): React.ReactElement {
           </div>
         </section>
 
+        {/* ---- Where it shows up: the canvas, the Claude Code mod, the Claude desktop app ----
+            Real captures from the docs site (privacy-cleaned there). */}
+        <section className="lf-section lf-section--sky" id="surfaces">
+          <div className="lf-container">
+            <div className="lf-eyebrow">Where you work</div>
+            <h2 className="lf-h2 lf-h2--wide">
+              The same room on the canvas, in your terminal and in Claude.
+            </h2>
+            <p className="lf-intro">
+              The canvas builds itself from what the room finds. The Landfall mod puts the same room
+              next to your prompt in Claude Code and in the Claude desktop app, so you do not leave
+              your harness to follow it.
+            </p>
+            <figure className="lf-figure lf-figure--shot lf-figure--wide">
+              <img
+                src={canvasShot}
+                alt="A Landfall war room on its Canvas tab during a checkout 5xx incident: a live 5xx rate stat and chart, a world map of error rate by region, a table of the top error endpoints, a timeline of deploys and config changes, an error log stream and a flagged config line, with the room's chat beside it where two responders and Beacon work through the cause."
+                width={1600}
+                height={1150}
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>
+                <span className="lf-fig-label">The dynamic canvas</span>
+                A dashboard the room builds from findings as they land: a stat, a chart, a map, a table,
+                a timeline, a log stream and a flagged line of config. Anyone can reshape it by
+                asking in the chat.
+              </figcaption>
+            </figure>
+            <figure className="lf-figure lf-figure--shot lf-figure--wide">
+              <img
+                src={claudeCodeShot}
+                alt="Claude Code in a terminal with the Landfall mod, running /landfall: the console panel beside the conversation shows the room's status, a vote waiting on you, who is here and what each person's agent is doing, the shared wall of widgets and the latest events. A band above the prompt and a status line below it show the same room."
+                width={1408}
+                height={979}
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>
+                <span className="lf-fig-label">Claude Code mod</span>
+                Run /landfall and the investigation opens beside your conversation: your vote, who is
+                here and what their agents are doing, the shared wall and the latest events. The band
+                and status line stay under the prompt.
+              </figcaption>
+            </figure>
+            <figure className="lf-figure lf-figure--shot lf-figure--wide lf-figure--desktop">
+              <img
+                src={claudeDesktopShot}
+                alt="The Claude desktop app on its Code tab with the Landfall mod: the room band above the prompt, and the room's shared wall beside the conversation with a 5xx chart, healthy origins, logs and a topology of the services."
+                width={1600}
+                height={1202}
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>
+                <span className="lf-fig-label">Claude desktop mod</span>
+                The room band above the prompt, and the room&apos;s wall of widgets beside the
+                conversation.
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
         {/* ---- How it works: four stages ---- */}
         <section className="lf-section lf-section--sea" id="voyage">
           <div className="lf-container">
             <div className="lf-eyebrow lf-eyebrow--onDark">How it works</div>
             <h2 className="lf-h2 lf-h2--onDark">One room, alert to postmortem.</h2>
-            <VoyageAnimation />
             <div className="lf-grid lf-grid-4 lf-stage-grid">
               {STAGES.map((s) => (
                 <div className="lf-stage" key={s.n}>
                   <div className="lf-stage-head">
-                    <img src={s.icon} alt="" className="lf-stage-icon" />
                     <div>
                       <span className="lf-stage-n">Stage {s.n}</span>
                       <h3 className="lf-card-title lf-card-title--onDark">{s.title}</h3>
@@ -787,16 +695,6 @@ export function App(): React.ReactElement {
                   manager brief and any assistant you connect read the same brain.
                 </p>
               </div>
-              <div className="lf-memory-portrait">
-                <img
-                  src={grandbo}
-                  alt="Pixel-art illustration of a grandmother in a tactical vest, arms folded."
-                  width={44}
-                  height={78}
-                  loading="lazy"
-                  decoding="async"
-                />
-              </div>
             </div>
             <div className="lf-grid lf-grid-3">
               {MEMORY_STEPS.map((m) => (
@@ -808,6 +706,38 @@ export function App(): React.ReactElement {
                   <p className="lf-card-body">{m.body}</p>
                 </Card>
               ))}
+            </div>
+            <div className="lf-figure-pair lf-figure-pair--shots lf-figure-pair--brain">
+              <figure className="lf-figure">
+                <img
+                  src={brainWikiShot}
+                  alt="The Wiki view of the company second brain: a lesson page about a zero connection pool crash-looping checkout-api, with its properties, maturity, evidence count and the pages that link to it."
+                  width={1084}
+                  height={885}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <figcaption>
+                  <span className="lf-fig-label">The wiki</span>
+                  A lesson the learning pass wrote after a resolved incident, with its maturity, its
+                  evidence and the pages that link to it.
+                </figcaption>
+              </figure>
+              <figure className="lf-figure">
+                <img
+                  src={brainGraphShot}
+                  alt="The company second brain opened as an Obsidian vault: a graph of linked pages for lessons, incidents, resources and improvements around checkout-api and search-cluster."
+                  width={1500}
+                  height={1000}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <figcaption>
+                  <span className="lf-fig-label">In Obsidian</span>
+                  The same brain downloaded as a vault: lessons, incidents, resources and
+                  improvements as a linked graph you can browse and search.
+                </figcaption>
+              </figure>
             </div>
           </div>
         </section>

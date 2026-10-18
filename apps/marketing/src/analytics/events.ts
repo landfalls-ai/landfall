@@ -99,6 +99,7 @@ export type LandingSection =
   | 'problem'
   | 'byoa'
   | 'vetting'
+  | 'surfaces'
   | 'voyage'
   | 'memory'
   | 'status'
