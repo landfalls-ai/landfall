@@ -20,7 +20,7 @@ from `cdd592e0`; re-read before editing, other merges may have moved them.
 ## Phase 1: Setup
 
 - [x] T001 Commit the measurement script already in the worktree: `apps/web/scripts/ui-audit/audit.mjs`, `measure.mjs`, `routes.json` (research R11), and record the local baseline numbers in `specs/20261018-ui-overhaul/screenshots/baseline/report.json`
-- [ ] T002 Add `@radix-ui/react-tooltip@1.2.16`, `@radix-ui/react-popover@1.1.23`, `@radix-ui/react-dialog@1.1.23` (exact versions) to `libs/warroom-ui/package.json` and `apps/web/package.json`; `pnpm install`; confirm `pnpm-lock.yaml` resolves only those versions (lands with PR 2)
+- [x] T002 Add `@radix-ui/react-tooltip@1.2.16`, `@radix-ui/react-popover@1.1.23`, `@radix-ui/react-dialog@1.1.23` (exact versions) to `libs/warroom-ui/package.json` and `apps/web/package.json`; `pnpm install`; confirm `pnpm-lock.yaml` resolves only those versions (lands with PR 2)
 
 ---
 
@@ -52,31 +52,31 @@ from `cdd592e0`; re-read before editing, other merges may have moved them.
 
 ### Components (`libs/warroom-ui/src/ds/`, exported from `ds/index.ts`)
 
-- [ ] T015 Convert `Button`, `LinkButton` and `IconButton` in `libs/warroom-ui/src/ds/Button.tsx` to `React.forwardRef` with the same props; make `IconButton`'s `label` required (sets `aria-label` and a Tooltip); replace the faded disabled style in `ds.css` (lines 43-46) and the global submit rule in `apps/web/src/styles.css` with a dashed-outline disabled style; update the one `IconButton` call site in `libs/warroom-ui/src/warroom/RoomBar.tsx`; add a test that a ref reaches the DOM element
-- [ ] T016 [P] Add `libs/warroom-ui/src/ds/breakpoints.ts` (phone 720, compact 1280, regular 1600) with `isPhone/isCompact` helpers and a test
-- [ ] T017 [P] Add `libs/warroom-ui/src/ds/Tooltip.tsx` (Radix Tooltip, content in place, self-providing when no `TooltipRoot` context is present) and `TooltipRoot`; string-render tests: standalone render does not throw, `defaultOpen` content appears with `role="tooltip"`
-- [ ] T018 [P] Add `libs/warroom-ui/src/ds/Popover.tsx` (Radix Popover, content in place, `data-explains` on content, `label` for the trigger) with tests
-- [ ] T019 Add `libs/warroom-ui/src/ds/InfoTip.tsx` on Popover: 16 px "i" button with 24 px hit area (44 px under `pointer: coarse`), hover-intent open (300 ms, mouse only), focus open, click pins, Esc closes and returns focus, hoverable content, `learnMore` link, `data-explains`; tests for markup (`aria-label`, `aria-expanded`) and the pure hover-intent reducer
-- [ ] T020 [P] Add `libs/warroom-ui/src/ds/Drawer.tsx` (Radix Dialog in place, end placement, sizes sm 420/md 520/lg 720, sticky footer, full-screen sheet under 720 px) with tests
-- [ ] T021 Rebuild `libs/warroom-ui/src/ds/Modal.tsx` on Radix Dialog rendered in place (focus trap, focus return, Esc and overlay close, `label` when `title` is not a string) keeping today's props; update call sites lacking a string title: `ScimSettings`, `ApiKeys`, `DeclareIncidentDialog`, `UploadArchitectureDocModal`, `AgentShareDialog`, `CanvasPanel`, `ShareIncidentDialog`, `CardActions`, `ConnectAssistantAction`, `apps/web/src/shell/OrgSwitcher.tsx`, `apps/edge/src/panel/ui/.../Settings.tsx` and `AttachSheet.tsx`; keep `DeclareIncidentDialog.test.tsx` and `AgentShareDialog.test.tsx` green
-- [ ] T022 [P] Add `libs/warroom-ui/src/ds/Tabs.tsx` (line and segmented variants, link mode with `aria-current`, tablist mode with roving tabindex, `overflow="scroll"` with edge fades and active-into-view, `overflow="more"` into a Menu); unit-test the pure `nextTabIndex` and render both modes
-- [ ] T023 [P] Add `libs/warroom-ui/src/ds/EmptyState.tsx` (title, hint at most 120 characters enforced by a test, action, compact) with tests
-- [ ] T024 [P] Add `libs/warroom-ui/src/ds/Field.tsx`, `Choice.tsx` (control and label on a `20px 1fr` grid) and `Notice.tsx` (icon plus one line, info/warning/danger) with tests
-- [ ] T025 [P] Add `libs/warroom-ui/src/ds/DataTable.tsx` (columns with priority 1-3, row click, row actions in a `Menu` in the last column always visible on coarse pointers, empty state, container queries hiding priority-3 under 640 px and stacking under 480 px, own horizontal scroll) with tests
-- [ ] T026 [P] Extend `libs/warroom-ui/src/lib/severity.ts` with a tone per level (SEV1 red filled, SEV2 amber filled, SEV3 outline, SEV4 dim) and `sortBySeverity`; make `ds/Badge.tsx` `severityTone` use it; add the amber `--warn` token pair to `tokens.css`; update Badge/severity tests
-- [ ] T027 [P] Add the type scale (11/12/13/15/18/28), spacing and `--page-max: 1600px` tokens to `libs/warroom-ui/src/ds/tokens.css` and document them in its header comment
+- [x] T015 Convert `Button`, `LinkButton` and `IconButton` in `libs/warroom-ui/src/ds/Button.tsx` to `React.forwardRef` with the same props; make `IconButton`'s `label` required (sets `aria-label` and a Tooltip); replace the faded disabled style in `ds.css` (lines 43-46) and the global submit rule in `apps/web/src/styles.css` with a dashed-outline disabled style; update the one `IconButton` call site in `libs/warroom-ui/src/warroom/RoomBar.tsx`; add a test that a ref reaches the DOM element
+- [x] T016 [P] Add `libs/warroom-ui/src/ds/breakpoints.ts` (phone 720, compact 1280, regular 1600) with `isPhone/isCompact` helpers and a test
+- [x] T017 [P] Add `libs/warroom-ui/src/ds/Tooltip.tsx` (Radix Tooltip, content in place, self-providing when no `TooltipRoot` context is present) and `TooltipRoot`; string-render tests: standalone render does not throw, `defaultOpen` content appears with `role="tooltip"`
+- [x] T018 [P] Add `libs/warroom-ui/src/ds/Popover.tsx` (Radix Popover, content in place, `data-explains` on content, `label` for the trigger) with tests
+- [x] T019 Add `libs/warroom-ui/src/ds/InfoTip.tsx` on Popover: 16 px "i" button with 24 px hit area (44 px under `pointer: coarse`), hover-intent open (300 ms, mouse only), focus open, click pins, Esc closes and returns focus, hoverable content, `learnMore` link, `data-explains`; tests for markup (`aria-label`, `aria-expanded`) and the pure hover-intent reducer
+- [x] T020 [P] Add `libs/warroom-ui/src/ds/Drawer.tsx` (Radix Dialog in place, end placement, sizes sm 420/md 520/lg 720, sticky footer, full-screen sheet under 720 px) with tests
+- [x] T021 Rebuild `libs/warroom-ui/src/ds/Modal.tsx` on Radix Dialog rendered in place (focus trap, focus return, Esc and overlay close, `label` when `title` is not a string) keeping today's props; update call sites lacking a string title: `ScimSettings`, `ApiKeys`, `DeclareIncidentDialog`, `UploadArchitectureDocModal`, `AgentShareDialog`, `CanvasPanel`, `ShareIncidentDialog`, `CardActions`, `ConnectAssistantAction`, `apps/web/src/shell/OrgSwitcher.tsx`, `apps/edge/src/panel/ui/.../Settings.tsx` and `AttachSheet.tsx`; keep `DeclareIncidentDialog.test.tsx` and `AgentShareDialog.test.tsx` green
+- [x] T022 [P] Add `libs/warroom-ui/src/ds/Tabs.tsx` (line and segmented variants, link mode with `aria-current`, tablist mode with roving tabindex, `overflow="scroll"` with edge fades and active-into-view, `overflow="more"` into a Menu); unit-test the pure `nextTabIndex` and render both modes
+- [x] T023 [P] Add `libs/warroom-ui/src/ds/EmptyState.tsx` (title, hint at most 120 characters enforced by a test, action, compact) with tests
+- [x] T024 [P] Add `libs/warroom-ui/src/ds/Field.tsx`, `Choice.tsx` (control and label on a `20px 1fr` grid) and `Notice.tsx` (icon plus one line, info/warning/danger) with tests
+- [x] T025 [P] Add `libs/warroom-ui/src/ds/DataTable.tsx` (columns with priority 1-3, row click, row actions in a `Menu` in the last column always visible on coarse pointers, empty state, container queries hiding priority-3 under 640 px and stacking under 480 px, own horizontal scroll) with tests
+- [x] T026 [P] Extend `libs/warroom-ui/src/lib/severity.ts` with a tone per level (SEV1 red filled, SEV2 amber filled, SEV3 outline, SEV4 dim) and `sortBySeverity`; make `ds/Badge.tsx` `severityTone` use it; add the amber `--warn` token pair to `tokens.css`; update Badge/severity tests
+- [x] T027 [P] Add the type scale (11/12/13/15/18/28), spacing and `--page-max: 1600px` tokens to `libs/warroom-ui/src/ds/tokens.css` and document them in its header comment
 
 ### Org layouts (`libs/org-ui/src/features/shared/`)
 
-- [ ] T028 Extend `PageHeader.tsx` to v2 (`info`, `primary`, `secondary` as a two-item tuple, `overflow` Menu items; keep `actions` as a pass-through) and add `SectionHeader.tsx` (h2, InfoTip, one action); update its three call sites only where needed; tests
-- [ ] T029 [P] Add `SettingsLayout.tsx` (grouped section nav, menu button under 960 px of content) and `SaveBar.tsx` (sticky, shown only when dirty) with tests
+- [x] T028 Extend `PageHeader.tsx` to v2 (`info`, `primary`, `secondary` as a two-item tuple, `overflow` Menu items; keep `actions` as a pass-through) and add `SectionHeader.tsx` (h2, InfoTip, one action); update its three call sites only where needed; tests
+- [x] T029 [P] Add `SettingsLayout.tsx` (grouped section nav, menu button under 960 px of content) and `SaveBar.tsx` (sticky, shown only when dirty) with tests
 
 ### Shell (`apps/web/src/shell/`)
 
-- [ ] T030 Rewrite `railWidth.ts`: modes `auto | expanded | collapsed` on the existing `landfall.railExpanded` key (`'1'`, `'0'`, `'auto'`), pure `resolveRailExpanded(stored, viewportWidth, inRoom)`, boot-time room sniff from `location.search` (`warroom`, `context`, `postmortem`, `comms`, `status`) used by `apps/web/src/main.tsx:31`; unit tests for the resolution table in data-model.md
-- [ ] T031 Update `AppRail.tsx`: `inRoom` prop derived in `apps/web/src/App.tsx` (line 241) from the route, a `matchMedia` listener for 720/1280/1600 px, groups (Operate, Know, Admin), an avatar `Menu` (Your settings, theme, switch organization, sign out), icon-rail labels as Tooltips, and under 720 px a phone bar of Home, Incidents, On-call and More (a bottom-sheet Drawer with the rest); mount `TooltipRoot` in `apps/web/src/App.tsx` and `apps/edge/src/panel/ui/App.tsx`
-- [ ] T032 Update `shell.css` for the phone bar (48 px targets, `100dvh`, `.shell-main` bottom padding, `.wr-root` bottom offset in `libs/warroom-ui/src/warroom/warroom.css:29-33`) and rewrite `AppRail.test.tsx` (lines 26-39, 82, 88) plus the two tests asserting "Collapse sidebar"
-- [ ] T033 Verify Phase 1: affected lint/typecheck/test, `edge:test`, `edge:build`, audit at 390/1024/1366/1440 into `screenshots/phase-1/`, quickstart §4 walk; open PR 2
+- [x] T030 Rewrite `railWidth.ts`: modes `auto | expanded | collapsed` on the existing `landfall.railExpanded` key (`'1'`, `'0'`, `'auto'`), pure `resolveRailExpanded(stored, viewportWidth, inRoom)`, boot-time room sniff from `location.search` (`warroom`, `context`, `postmortem`, `comms`, `status`) used by `apps/web/src/main.tsx:31`; unit tests for the resolution table in data-model.md
+- [x] T031 Update `AppRail.tsx`: `inRoom` prop derived in `apps/web/src/App.tsx` (line 241) from the route, a `matchMedia` listener for 720/1280/1600 px, groups (Operate, Know, Admin), an avatar `Menu` (Your settings, theme, switch organization, sign out), icon-rail labels as Tooltips, and under 720 px a phone bar of Home, Incidents, On-call and More (a bottom-sheet Drawer with the rest); mount `TooltipRoot` in `apps/web/src/App.tsx` and `apps/edge/src/panel/ui/App.tsx`
+- [x] T032 Update `shell.css` for the phone bar (48 px targets, `100dvh`, `.shell-main` bottom padding, `.wr-root` bottom offset in `libs/warroom-ui/src/warroom/warroom.css:29-33`) and rewrite `AppRail.test.tsx` (lines 26-39, 82, 88) plus the two tests asserting "Collapse sidebar"
+- [x] T033 Verify Phase 1: affected lint/typecheck/test, `edge:test`, `edge:build`, audit at 390/1024/1366/1440 into `screenshots/phase-1/`, quickstart §4 walk; open PR 2
 
 ---
 

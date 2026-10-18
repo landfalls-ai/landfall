@@ -277,7 +277,7 @@ function SetupWizard({
         {startMutation.isError ? (
           <>
             <p className="integ-health integ-health--bad">{(startMutation.error as Error).message}</p>
-            <Button variant="outline" onClick={() => startMutation.mutate()} disabled={startMutation.isPending}>
+            <Button variant="outline" onClick={() => startMutation.mutate()} busy={startMutation.isPending}>
               Retry
             </Button>
           </>
@@ -319,7 +319,7 @@ function SetupWizard({
           Generated for this connection. Never type or invent your own. It goes into the trust policy below.
         </p>
         <CopyField label="External ID" value={draft.externalId} />
-        <Button variant="ghost" small onClick={() => void abandonMutation.mutate()} disabled={abandonMutation.isPending}>
+        <Button variant="ghost" small onClick={() => void abandonMutation.mutate()} busy={abandonMutation.isPending}>
           {abandonMutation.isPending ? 'Starting over…' : 'Start over (generate a new external id)'}
         </Button>
       </div>
@@ -436,7 +436,7 @@ function SetupWizard({
             <Button
               variant="primary"
               onClick={() => void completeMutation.mutate()}
-              disabled={completeMutation.isPending || !roleArn.trim() || !region.trim() || stale}
+              disabled={!roleArn.trim() || !region.trim() || stale} busy={completeMutation.isPending}
             >
               {completeMutation.isPending ? 'Connecting…' : 'Connect'}
             </Button>

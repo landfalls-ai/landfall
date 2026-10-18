@@ -14,6 +14,7 @@
 // `[data-content]`, and a popover is an explanation the person asked for.
 import React from 'react';
 import * as RadixPopover from '@radix-ui/react-popover';
+import { yieldEscapeToInnerLayer } from './layers';
 
 type ContentProps = React.ComponentPropsWithoutRef<typeof RadixPopover.Content>;
 
@@ -57,6 +58,11 @@ export function Popover({
         sideOffset={6}
         collisionPadding={8}
         {...contentProps}
+        // A hand-rolled layer inside the popover gets Esc first (layers.ts); the caller's handler runs only when the popover itself closes.
+        onEscapeKeyDown={(e) => {
+          yieldEscapeToInnerLayer(e);
+          if (!e.defaultPrevented) contentProps?.onEscapeKeyDown?.(e);
+        }}
         className={className ? `ds-popover ${className}` : 'ds-popover'}
         aria-label={label}
         data-explains=""

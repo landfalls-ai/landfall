@@ -168,7 +168,7 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
               which repositories it can see on GitHub's own install screen — nothing to configure
               here beforehand.
             </p>
-            <Button variant="primary" onClick={() => void connect()} disabled={connecting}>
+            <Button variant="primary" onClick={() => void connect()} busy={connecting}>
               {connecting ? 'Redirecting to GitHub…' : 'Connect GitHub'}
             </Button>
             {connectError && (
@@ -399,13 +399,13 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
           </div>
 
           <div className="integ-actions">
-            <Button variant="primary" onClick={() => void saveMutation.mutateAsync()} disabled={saveMutation.isPending}>
+            <Button variant="primary" onClick={() => void saveMutation.mutateAsync()} busy={saveMutation.isPending}>
               {saveMutation.isPending ? 'Saving…' : 'Save mapping & triggers'}
             </Button>
             <Button
               variant="outline"
               onClick={() => void disconnectMutation.mutateAsync()}
-              disabled={disconnectMutation.isPending}
+              busy={disconnectMutation.isPending}
             >
               {disconnectMutation.isPending ? 'Disconnecting…' : 'Disconnect'}
             </Button>

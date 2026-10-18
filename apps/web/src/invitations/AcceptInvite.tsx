@@ -158,7 +158,7 @@ export function AcceptInvite(): React.ReactElement {
           {passwordError && <p className="error">{passwordError}</p>}
           <button
             type="submit"
-            disabled={passwordStep === 'saving' || password.length < MIN_PASSWORD_LENGTH}
+            disabled={passwordStep === 'saving' || password.length < MIN_PASSWORD_LENGTH} aria-busy={passwordStep === 'saving' || undefined}
           >
             {passwordStep === 'saving' ? 'Saving…' : 'Set password'}
           </button>

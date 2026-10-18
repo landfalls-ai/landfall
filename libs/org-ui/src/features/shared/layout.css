@@ -187,6 +187,19 @@
   border-top: 1px solid var(--hair);
   box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.06);
 }
+/* Under 720px the fixed phone bar (shell.css, `--phone-bar-h`, z-index 40) sits on
+ * the viewport's bottom edge, which is where a sticky bar would stick, and it is
+ * above the bar's z-index 3: Save and Discard would be hidden for the whole
+ * scroll. Stick above it instead. The bar already clears the home indicator, so
+ * the safe-area padding is not needed here. The edge is 719.98px so exactly
+ * 720px is still a rail, as `BREAKPOINTS.phone` says. The fallback covers a host
+ * that does not load shell.css, such as the Edge panel. */
+@media (max-width: 719.98px) {
+  .sb-bar {
+    bottom: var(--phone-bar-h, 56px);
+    padding-bottom: 10px;
+  }
+}
 .sb-message {
   margin: 0;
   min-width: 0;

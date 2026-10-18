@@ -167,7 +167,7 @@ export function DeclareIncidentDialog({
           <Button variant="ghost" disabled={submitting} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" disabled={submitting || !check.ok}>
+          <Button variant="primary" type="submit" disabled={!check.ok} busy={submitting}>
             {submitting ? 'Declaring…' : 'Declare incident'}
           </Button>
         </div>

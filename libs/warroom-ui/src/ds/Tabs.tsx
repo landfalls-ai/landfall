@@ -4,8 +4,11 @@
 //
 // Two modes, picked by the items:
 //   - every item has an `href`: a `<nav aria-label>` of links, the active one
-//     `aria-current="page"` (URL-driven Settings and Integrations). A plain
-//     left click with an `onChange` hands navigation to the caller.
+//     `aria-current="page"` (URL-driven Settings and Integrations). With an
+//     `onChange` the caller owns the URL and a plain left click only tells it.
+//     Without one the click goes through the host's client-side navigation
+//     (`handleLinkClick`), never a page load: a reload would drop the war-room
+//     socket and the query cache.
 //   - otherwise: `role="tablist"` of `role="tab"` buttons with
 //     `aria-selected`, a roving tabindex (the active tab is the one tab stop)
 //     and ArrowLeft/ArrowRight/Home/End, which move focus and select. The key
@@ -13,8 +16,13 @@
 //
 // Overflow: `scroll` (default) scrolls the row sideways with an edge fade and
 // keeps the active tab in view; `more` renders the tabs that fit and moves the
-// rest into a Menu. In string rendering (no DOM, width 0) every tab shows.
+// rest into a Menu. In string rendering (no DOM, width 0) every tab shows. In a
+// browser `more` hides the row until it has measured, so the first paint is the
+// final one. The More button is a sibling of the `role="tablist"` element, not
+// a child (a tablist holds only tabs), so the arrow keys move between tabs and
+// Tab reaches More.
 import React from 'react';
+import { handleLinkClick, navigateTo } from '../navigation';
 import { Menu, type MenuItemSpec } from './Menu';
 import { useElementWidth } from './useElementWidth';
 
@@ -83,6 +91,30 @@ export function isPlainLeftClick(e: {
   altKey: boolean;
 }): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
+/**
+ * What a click on a link-mode tab does. With `onChange` the caller owns the URL:
+ * it is told, and a plain left click is kept from loading the page. Without one,
+ * the host's client-side navigation takes it (`hostClick`, `handleLinkClick` by
+ * default), which leaves a modified click, a new-tab click and an external URL to
+ * the browser.
+ */
+export function linkTabClick(
+  e: React.MouseEvent<HTMLAnchorElement>,
+  item: Pick<TabItem, 'id' | 'href'>,
+  onChange: ((id: string) => void) | undefined,
+  hostClick: (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string | undefined,
+  ) => void = handleLinkClick,
+): void {
+  if (onChange) {
+    onChange(item.id);
+    if (isPlainLeftClick(e)) e.preventDefault();
+    return;
+  }
+  hostClick(e, item.href);
 }
 
 /**
@@ -166,6 +198,18 @@ export function Tabs({
   const [widths, setWidths] = React.useState<number[]>([]);
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
+  // `more` mode knows what fits only after two effects have run, so until then
+  // the row is hidden (it keeps its space): the first visible paint is the final
+  // one, not every tab overflowing and then collapsing. Once measured it stays
+  // visible, so a change of tabs does not blink. Without a ResizeObserver
+  // (string rendering, node jest) nothing is ever measured, so nothing is hidden.
+  const measured = containerWidth > 0 && widths.length === items.length;
+  const [settled, setSettled] = React.useState(false);
+  React.useEffect(() => {
+    if (measured) setSettled(true);
+  }, [measured]);
+  const measuring =
+    overflow === 'more' && typeof ResizeObserver !== 'undefined' && !measured && !settled;
 
   // Scroll mode: edge fades follow the scroll position, and the active tab
   // scrolls itself into view when it changes.
@@ -271,7 +315,7 @@ export function Tabs({
     ),
     onSelect: () => {
       if (onChange) onChange(item.id);
-      else if (item.href && typeof window !== 'undefined') window.location.assign(item.href);
+      else if (item.href) navigateTo(item.href);
     },
   }));
   const moreHoldsActive = hidden.some((i) => i.id === value);
@@ -311,6 +355,7 @@ export function Tabs({
         ref={containerRef}
         data-fade-start={fade.start || undefined}
         data-fade-end={fade.end || undefined}
+        data-measuring={measuring || undefined}
       >
         <nav aria-label={ariaLabel} className="ds-tabs-scroller" ref={scrollerRef}>
           <div className="ds-tabs-list" ref={listRef}>
@@ -322,11 +367,7 @@ export function Tabs({
                   href={item.href}
                   className={`ds-tab${active ? ' ds-tab--active' : ''}`}
                   aria-current={active ? 'page' : undefined}
-                  onClick={(e) => {
-                    if (!onChange) return;
-                    select(item);
-                    if (isPlainLeftClick(e)) e.preventDefault();
-                  }}
+                  onClick={(e) => linkTabClick(e, item, onChange)}
                 >
                   <TabContent item={item} />
                 </a>
@@ -360,29 +401,32 @@ export function Tabs({
       ref={containerRef}
       data-fade-start={fade.start || undefined}
       data-fade-end={fade.end || undefined}
+      data-measuring={measuring || undefined}
     >
       <div className="ds-tabs-scroller" ref={scrollerRef}>
-        <div className="ds-tabs-list" role="tablist" aria-label={ariaLabel} ref={listRef}>
-          {shown.map((item, i) => {
-            const active = item.id === activeId;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                id={idPrefix ? tabId(idPrefix, item.id) : undefined}
-                aria-controls={idPrefix ? tabPanelId(idPrefix, item.id) : undefined}
-                aria-selected={active}
-                tabIndex={i === stopIndex ? 0 : -1}
-                data-tab-index={i}
-                className={`ds-tab${active ? ' ds-tab--active' : ''}`}
-                onClick={() => select(item)}
-                onKeyDown={(e) => onKeyDown(e, i)}
-              >
-                <TabContent item={item} />
-              </button>
-            );
-          })}
+        <div className="ds-tabs-list" ref={listRef}>
+          <div className="ds-tablist" role="tablist" aria-label={ariaLabel}>
+            {shown.map((item, i) => {
+              const active = item.id === activeId;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  id={idPrefix ? tabId(idPrefix, item.id) : undefined}
+                  aria-controls={idPrefix ? tabPanelId(idPrefix, item.id) : undefined}
+                  aria-selected={active}
+                  tabIndex={i === stopIndex ? 0 : -1}
+                  data-tab-index={i}
+                  className={`ds-tab${active ? ' ds-tab--active' : ''}`}
+                  onClick={() => select(item)}
+                  onKeyDown={(e) => onKeyDown(e, i)}
+                >
+                  <TabContent item={item} />
+                </button>
+              );
+            })}
+          </div>
           {moreMenu}
         </div>
       </div>

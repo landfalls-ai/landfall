@@ -165,7 +165,7 @@ function ImprovementCard({
             ))}
           </select>
           <div className="sb-actions">
-            <Button variant="primary" small disabled={busy || !linkOk} onClick={() => send({ ownerName: owner.trim() || null, linkUrl: link.trim() || null, priority })}>
+            <Button variant="primary" small disabled={!linkOk} busy={busy} onClick={() => send({ ownerName: owner.trim() || null, linkUrl: link.trim() || null, priority })}>
               Save
             </Button>
             <Button variant="ghost" small disabled={busy} onClick={() => setEditing(false)}>

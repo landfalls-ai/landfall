@@ -51,6 +51,7 @@ export function ResetPasswordConfirmForm({
         <button
           type="submit"
           disabled={status === 'loading' || password.length < MIN_PASSWORD_LENGTH}
+          aria-busy={status === 'loading' || undefined}
         >
           {status === 'loading' ? 'Saving…' : 'Set new password'}
         </button>

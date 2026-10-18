@@ -48,7 +48,7 @@ export function ContactSettings({ slug }: { slug: string }): React.ReactElement 
       />
       {saved && !save.isError && <p className="muted small">Saved.</p>}
       <div style={{ display: 'flex', flexDirection: 'row', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-        <Button variant="primary" disabled={save.isPending || errors.length > 0} onClick={() => save.mutate()}>
+        <Button variant="primary" disabled={errors.length > 0} busy={save.isPending} onClick={() => save.mutate()}>
           {save.isPending ? 'Saving…' : 'Save'}
         </Button>
       </div>

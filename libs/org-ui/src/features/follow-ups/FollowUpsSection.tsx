@@ -143,7 +143,7 @@ function JiraButton({
       <Button
         small
         variant="outline"
-        disabled={blocked || pushing}
+        disabled={blocked} busy={pushing}
         title={blocked ? reason : undefined}
         onClick={() => onPush(followUp.followUpId)}
       >
@@ -293,7 +293,7 @@ function Candidates({
           <li key={c.candidateKey} className="fu-row fu-row--candidate" data-testid="followup-candidate">
             <p className="fu-text">{c.text}</p>
             <div className="fu-actions">
-              <Button small variant="primary" disabled={busy} onClick={() => handlers.onAccept(c)}>
+              <Button small variant="primary" busy={busy} onClick={() => handlers.onAccept(c)}>
                 Accept
               </Button>
               <Button small variant="ghost" disabled={busy} onClick={() => handlers.onDismiss(c)}>
@@ -343,7 +343,7 @@ function AddForm({ members, onAdd, busy }: { members: readonly OrgMember[]; onAd
           ))}
         </select>
       </label>
-      <Button type="submit" small variant="primary" disabled={busy || !text.trim()}>
+      <Button type="submit" small variant="primary" disabled={!text.trim()} busy={busy}>
         Add
       </Button>
     </form>

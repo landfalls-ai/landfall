@@ -117,7 +117,11 @@ export function LoginForm({
           onChange={(e) => setPassword(e.target.value)}
         />
         {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={status === 'loading' || !email.trim() || !password}>
+        <button
+          type="submit"
+          disabled={status === 'loading' || !email.trim() || !password}
+          aria-busy={status === 'loading' || undefined}
+        >
           {status === 'loading' ? 'Signing in…' : 'Sign in'}
         </button>
       </form>

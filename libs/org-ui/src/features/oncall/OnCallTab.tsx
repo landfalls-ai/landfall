@@ -235,7 +235,7 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
                 ))}
               </select>
             </label>
-            <Button small variant="primary" disabled={createM.isPending || newName.trim().length === 0} onClick={() => createM.mutate()}>
+            <Button small variant="primary" disabled={newName.trim().length === 0} busy={createM.isPending} onClick={() => createM.mutate()}>
               Create schedule
             </Button>
           </div>
@@ -276,10 +276,10 @@ export function OnCallTab({ slug }: { slug: string }): React.ReactElement {
                     ))}
                   </select>
                 </label>
-                <Button small variant="primary" disabled={renameM.isPending || editName.trim().length === 0 || (editName === detailQ.data.name && editZone === detailQ.data.timeZone)} onClick={() => renameM.mutate()}>
+                <Button small variant="primary" disabled={editName.trim().length === 0 || (editName === detailQ.data.name && editZone === detailQ.data.timeZone)} busy={renameM.isPending} onClick={() => renameM.mutate()}>
                   Save
                 </Button>
-                <Button small variant="outline" disabled={archiveM.isPending} onClick={() => archiveM.mutate()}>
+                <Button small variant="outline" busy={archiveM.isPending} onClick={() => archiveM.mutate()}>
                   Archive schedule
                 </Button>
               </div>

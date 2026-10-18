@@ -51,6 +51,40 @@ describe('InfoTip content', () => {
   });
 });
 
+describe('InfoTip length warning', () => {
+  const words = (n: number): string => Array(n).fill('word').join(' ');
+
+  it('warns in development when a string body is over the limit, and still renders', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    renderToStaticMarkup(<InfoTip label="About x">{words(INFOTIP_MAX_WORDS + 1)}</InfoTip>);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('41 words');
+    warn.mockRestore();
+  });
+
+  it('stays quiet at the limit and for a body that is not a string', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    renderToStaticMarkup(<InfoTip label="About x">{words(INFOTIP_MAX_WORDS)}</InfoTip>);
+    renderToStaticMarkup(<InfoTip label="About x"><b>{words(INFOTIP_MAX_WORDS + 5)}</b></InfoTip>);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('stays quiet in a production build', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const env = process.env as Record<string, string | undefined>;
+    const before = env.NODE_ENV;
+    env.NODE_ENV = 'production';
+    try {
+      renderToStaticMarkup(<InfoTip label="About x">{words(INFOTIP_MAX_WORDS + 1)}</InfoTip>);
+    } finally {
+      env.NODE_ENV = before;
+    }
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
 describe('infoTipWordCount', () => {
   it('counts words and caps at 40', () => {
     expect(infoTipWordCount('')).toBe(0);

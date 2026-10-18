@@ -162,7 +162,7 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
       </p>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-        <Button variant="primary" disabled={saving || !dirty} onClick={() => void save(draft.trim())}>
+        <Button variant="primary" disabled={!dirty} busy={saving} onClick={() => void save(draft.trim())}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
         <Button

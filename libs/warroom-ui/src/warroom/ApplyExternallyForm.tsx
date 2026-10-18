@@ -182,7 +182,7 @@ export function ApplyExternallyForm({ suggestion, onSubmit, onDone, idPrefix = '
         </div>
       )}
       <div className="wr-apply-form-actions">
-        <button type="submit" className="wr-card-btn wr-card-btn--accept" disabled={pending}>
+        <button type="submit" className="wr-card-btn wr-card-btn--accept" disabled={pending} aria-busy={pending || undefined}>
           {pending ? 'Recording…' : 'Record'}
         </button>
         <button type="button" className="wr-card-btn" onClick={onDone} disabled={pending}>

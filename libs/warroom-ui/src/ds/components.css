@@ -75,6 +75,18 @@
 .ds-tabs--more .ds-tabs-list {
   min-width: 0;
 }
+/* The role="tablist" element holds only the tabs; the More button is its sibling
+ * in .ds-tabs-list, so this flex row matches the list's own. */
+.ds-tablist {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-1);
+}
+/* "More" mode has not measured yet: keep the row's space, show nothing, so the
+ * first visible paint is the final one. Tabs.tsx sets data-measuring. */
+.ds-tabs[data-measuring] .ds-tabs-scroller {
+  visibility: hidden;
+}
 .ds-tabs .ds-menu-root {
   align-self: stretch;
 }
@@ -173,6 +185,9 @@
   border: 1px solid var(--hair);
   border-radius: 8px;
   background: var(--wl);
+}
+.ds-tabs--segmented .ds-tablist {
+  gap: 2px;
 }
 .ds-tabs--segmented .ds-tab {
   min-height: 28px;
@@ -497,16 +512,28 @@
   white-space: nowrap;
 }
 .ds-table tbody .ds-col-actions {
-  z-index: 1;
   background-color: var(--sf);
 }
 .ds-table thead .ds-col-actions {
   z-index: 2;
 }
+/* A sticky cell is always its own stacking context, so an open row menu (a
+ * fixed list inside the cell, z-index 20) only counts inside that cell. The
+ * cells of the rows below are later siblings at the same level and would paint
+ * over it. Lifting the opening row's cell above them, and above the header's
+ * (2) for a menu that opens upward, puts the whole list on top. */
+.ds-table-row:has([aria-expanded='true']) > .ds-col-actions {
+  z-index: 3;
+}
 .ds-table-row:hover > .ds-col-actions,
 .ds-table-row:focus-within > .ds-col-actions {
   background-image: linear-gradient(var(--acdim), var(--acdim));
 }
+/* The "..." shows on row hover or focus. The open list lives inside this same
+ * element, so it is visible only because Menu moves focus to its first item on
+ * open (the row then has focus within). A change that stops Menu from taking
+ * focus would leave the open list invisible: keep `[aria-expanded='true']`
+ * covered here if that ever changes. */
 .ds-col-actions .ds-menu-root {
   opacity: 0;
   transition: opacity 120ms;

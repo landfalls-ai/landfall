@@ -19,8 +19,18 @@
 //
 // Sizes: sm 420, md 520, lg 720 px. Under 720 px of viewport the drawer is a
 // full-screen sheet. The footer is sticky and holds Cancel and one primary.
+//
+// Focus: a drawer opens with focus on its TITLE (`tabIndex={-1}`), not on the
+// first tabbable element. That element is the close button at the top, so Radix's
+// default would announce "Close, button" before anything else and make the first
+// Enter close the drawer just opened. Focusing the title reads the dialog's name
+// once, and Tab then goes to the first control in the body.
+//
+// Esc: a hand-rolled layer inside the drawer (a Menu, a marked popover) gets the
+// key first and the drawer yields (`yieldEscapeToInnerLayer`, see `layers.ts`).
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { yieldEscapeToInnerLayer } from './layers';
 import { useReturnFocus } from './returnFocus';
 
 export type DrawerSize = 'sm' | 'md' | 'lg';
@@ -38,16 +48,33 @@ export interface DrawerProps {
   children: React.ReactNode;
 }
 
+/**
+ * Radix's `onOpenAutoFocus`: keep it from focusing the first tabbable element (the
+ * close button) and focus the title instead.
+ */
+export function focusTitleInstead(event: Event, title: { focus: () => void } | null): void {
+  event.preventDefault();
+  title?.focus();
+}
+
 export function Drawer({ open, onOpenChange, title, description, size = 'md', footer, children }: DrawerProps): React.ReactElement {
   const returnFocus = useReturnFocus(open);
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       {/* Radix's modal layer disables pointer events on <body>; the scrim must still take the click. */}
       {open && <div className="ds-drawer-overlay" style={{ pointerEvents: 'auto' }} />}
-      <Dialog.Content className={`ds-drawer ds-drawer--${size}`} onCloseAutoFocus={returnFocus}>
+      <Dialog.Content
+        className={`ds-drawer ds-drawer--${size}`}
+        onOpenAutoFocus={(e) => focusTitleInstead(e, titleRef.current)}
+        onCloseAutoFocus={returnFocus}
+        onEscapeKeyDown={yieldEscapeToInnerLayer}
+      >
         <div className="ds-drawer-head">
           <div className="ds-drawer-heading">
-            <Dialog.Title className="ds-drawer-title">{title}</Dialog.Title>
+            <Dialog.Title className="ds-drawer-title" tabIndex={-1} ref={titleRef}>
+              {title}
+            </Dialog.Title>
             {description && <Dialog.Description className="ds-drawer-desc">{description}</Dialog.Description>}
           </div>
           <Dialog.Close asChild>

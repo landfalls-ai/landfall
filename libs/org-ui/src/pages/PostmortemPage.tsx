@@ -402,10 +402,10 @@ export function PostmortemPage({
       note={POSTMORTEM_NOTE}
       actions={
         <>
-          <Button small onClick={() => exportFile.mutate()} disabled={exportFile.isPending || !post}>
+          <Button small onClick={() => exportFile.mutate()} disabled={!post} busy={exportFile.isPending}>
             {exportFile.isSuccess ? '✓ Shared to room' : exportFile.isPending ? 'Exporting…' : 'Export to file'}
           </Button>
-          <Button variant="primary" small onClick={() => save.mutate()} disabled={save.isPending}>
+          <Button variant="primary" small onClick={() => save.mutate()} busy={save.isPending}>
             {save.isSuccess ? '✓ Draft saved' : save.isPending ? 'Saving…' : 'Save draft'}
           </Button>
         </>

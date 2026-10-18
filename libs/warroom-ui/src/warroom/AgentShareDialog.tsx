@@ -77,7 +77,7 @@ export function AgentShareDialog({
         <Button variant="primary" onClick={copy} disabled={!data}>
           {copied ? '✓ Copied' : 'Copy link'}
         </Button>
-        <Button variant="outline" onClick={() => void refetch()} disabled={isFetching}>
+        <Button variant="outline" onClick={() => void refetch()} busy={isFetching}>
           {isFetching ? 'Creating…' : 'New link'}
         </Button>
         <Button variant="outline" onClick={onClose}>

@@ -212,7 +212,7 @@ function ProcessForm({
         </div>
       )}
       <div style={{ display: 'flex', gap: 8 }}>
-        <Button variant="primary" small disabled={busy || !title.trim()} onClick={() => void submit()}>
+        <Button variant="primary" small disabled={!title.trim()} busy={busy} onClick={() => void submit()}>
           {submitLabel}
         </Button>
         {onCancel && (
@@ -266,7 +266,7 @@ function Subscriptions({ process, isAdmin, busy, handlers }: { process: Business
           <Button
             small
             variant="outline"
-            disabled={busy || !channel.trim()}
+            disabled={!channel.trim()} busy={busy}
             title={SUBSCRIPTION_HELP}
             onClick={() => {
               setError(null);
@@ -334,7 +334,7 @@ function SloBindings({ process, slos, isAdmin, busy, handlers }: { process: Busi
           <Button
             small
             variant="outline"
-            disabled={busy || !target}
+            disabled={!target} busy={busy}
             title={SLO_HELP}
             onClick={() => {
               void handlers.bindSlo!(process.id, target, false).then(() => setTarget(''));
@@ -442,7 +442,7 @@ function ProcessRow({
           <Button
             small
             variant="outline"
-            disabled={busy || !target}
+            disabled={!target} busy={busy}
             onClick={() => {
               void handlers.link(process.id, target).then(() => setTarget(''));
             }}
@@ -496,7 +496,7 @@ function Questionnaire({ busy, onImport }: { busy: boolean; onImport: BusinessPr
         </div>
       )}
       <div>
-        <Button variant="primary" small disabled={busy} onClick={() => void submit()}>
+        <Button variant="primary" small busy={busy} onClick={() => void submit()}>
           Add candidates
         </Button>
       </div>

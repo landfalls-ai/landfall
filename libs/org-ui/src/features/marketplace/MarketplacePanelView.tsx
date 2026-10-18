@@ -88,11 +88,11 @@ function ListingCard({
         )}
         {isAdmin &&
           (listing.installed ? (
-            <Button variant="outline" small onClick={onUninstall} disabled={busy}>
+            <Button variant="outline" small onClick={onUninstall} busy={busy}>
               {busy ? 'Uninstalling' : 'Uninstall'}
             </Button>
           ) : (
-            <Button small onClick={onInstall} disabled={busy}>
+            <Button small onClick={onInstall} busy={busy}>
               {busy ? 'Installing' : 'Install'}
             </Button>
           ))}

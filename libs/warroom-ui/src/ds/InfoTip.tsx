@@ -21,6 +21,7 @@
 // tested without a DOM; the component only wires events to it and runs the one
 // timer the reducer asks for.
 import React from 'react';
+import { inDevelopment } from './dev';
 import { Popover } from './Popover';
 
 /** Body length cap, in words. */
@@ -103,7 +104,7 @@ export function InfoTip({ label, children, learnMore, side = 'top' }: InfoTipPro
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const contentRef = React.useRef<HTMLDivElement>(null);
 
-  if (typeof children === 'string' && typeof process !== 'undefined' && process.env.NODE_ENV !== 'production' && infoTipWordCount(children) > INFOTIP_MAX_WORDS) {
+  if (typeof children === 'string' && infoTipWordCount(children) > INFOTIP_MAX_WORDS && inDevelopment()) {
     // eslint-disable-next-line no-console
     console.warn(`InfoTip "${label}": ${infoTipWordCount(children)} words, the limit is ${INFOTIP_MAX_WORDS}. Link the rest with learnMore.`);
   }

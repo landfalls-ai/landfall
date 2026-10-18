@@ -508,7 +508,7 @@ function ScenarioDetail({
             variant="primary"
             className="pr-start"
             onClick={onStart}
-            disabled={starting || blocked || !scenario.available}
+            disabled={blocked || !scenario.available} busy={starting}
             data-testid="practice-start"
           >
             {starting ? 'Starting' : 'Start this scenario'}
@@ -578,7 +578,7 @@ function RunView_({
           </p>
         )}
         <div className="pr-row">
-          <Button variant="primary" onClick={onTryAgain} disabled={starting} data-testid="practice-try-again">
+          <Button variant="primary" onClick={onTryAgain} busy={starting} data-testid="practice-try-again">
             {starting ? 'Starting' : 'Try again'}
           </Button>
           <Button variant="outline" onClick={onBack}>

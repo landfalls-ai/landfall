@@ -207,7 +207,7 @@ export function PolicyEditor(props: PolicyEditorProps): React.ReactElement {
         </p>
       )}
       <div className="oc-actions">
-        <Button small variant="primary" disabled={saving || errors.length > 0} onClick={onSave}>
+        <Button small variant="primary" disabled={errors.length > 0} busy={saving} onClick={onSave}>
           {saving ? 'Saving…' : 'Save policy'}
         </Button>
         <Button small variant="ghost" onClick={onCancel}>

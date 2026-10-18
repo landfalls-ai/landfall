@@ -177,7 +177,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
         <button
           type="button"
           className="button"
-          disabled={busy || !displayName.trim() || !issuer.trim() || !clientId.trim() || !clientSecret}
+          disabled={busy || !displayName.trim() || !issuer.trim() || !clientId.trim() || !clientSecret} aria-busy={busy || undefined}
           onClick={() =>
             void run('Provider validated and saved.', async () => {
               const saved = await setIdentityProvider(
@@ -222,7 +222,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
             className="button"
             // FR-005/FR-042: activation is impossible until a test sign-in has
             // been completed — and, server-side, by THIS administrator.
-            disabled={busy || !provider.testedAt}
+            disabled={busy || !provider.testedAt} aria-busy={busy || undefined}
             title={
               provider.testedAt
                 ? undefined

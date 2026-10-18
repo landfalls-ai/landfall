@@ -65,7 +65,7 @@ export function AwsResourceAccessStatus({
     <div className="integ-section" data-testid="aws-resource-access-status">
       <div className="integ-section-head">
         <span className="ds-label">Resource access</span>
-        <Button variant="outline" small onClick={() => void run()} disabled={checking}>
+        <Button variant="outline" small onClick={() => void run()} busy={checking}>
           {checking ? 'Checking…' : 'Test resource access'}
         </Button>
       </div>

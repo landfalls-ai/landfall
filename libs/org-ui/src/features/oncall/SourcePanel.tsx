@@ -53,7 +53,7 @@ export function SourcePanel({ source, policies, approval, onSave, onGrant, onRev
             ))}
           </select>
         </label>
-        <Button small variant="primary" disabled={busy || !changed} onClick={() => onSave({ source: choice, defaultPolicyId: policyId || null })}>
+        <Button small variant="primary" disabled={!changed} busy={busy} onClick={() => onSave({ source: choice, defaultPolicyId: policyId || null })}>
           {busy ? 'Saving…' : 'Save'}
         </Button>
       </div>
@@ -74,7 +74,7 @@ export function SourcePanel({ source, policies, approval, onSave, onGrant, onRev
           <>
             <p className={approval.valid ? 'oc-intro' : 'oc-warn'}>{approvalSentence(approval)}</p>
             <div className="oc-actions">
-              <Button small variant="primary" disabled={busy || approval.valid} onClick={onGrant}>
+              <Button small variant="primary" disabled={approval.valid} busy={busy} onClick={onGrant}>
                 Approve this setup
               </Button>
               <Button small variant="outline" disabled={busy || !approval.valid} onClick={onRevoke}>
@@ -94,7 +94,7 @@ export function SourcePanel({ source, policies, approval, onSave, onGrant, onRev
             <>
               <p className={autoPageApproval.valid ? 'oc-intro' : autoPageApproval.needsReapproval ? 'oc-warn' : 'oc-intro'}>{approvalLine(autoPageApproval)}</p>
               <div className="oc-actions">
-                <Button small variant="primary" disabled={busy || autoPageApproval.valid} onClick={onGrantAutoPage}>
+                <Button small variant="primary" disabled={autoPageApproval.valid} busy={busy} onClick={onGrantAutoPage}>
                   Approve auto-paging
                 </Button>
                 <Button small variant="outline" disabled={busy || autoPageApproval.status !== 'granted'} onClick={onRevokeAutoPage}>

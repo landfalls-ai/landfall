@@ -40,3 +40,4 @@ export { Choice, type ChoiceProps } from './Choice';
 export { Notice, type NoticeProps, type NoticeTone } from './Notice';
 export { DataTable, type DataTableProps, type DataTableColumn } from './DataTable';
 export { type BadgeTone } from './Badge';
+export { INNER_LAYER_SELECTOR, isInsideInnerLayer, yieldEscapeToInnerLayer } from './layers';

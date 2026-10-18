@@ -79,7 +79,7 @@ export function BuzzConnectionView(p: BuzzConnectionViewProps): React.ReactEleme
           <label htmlFor="buzz-channel">Channel id</label>
           <input id="buzz-channel" value={channelId} onChange={(e) => setChannelId(e.target.value)} placeholder="uuid from `buzz channels list`" />
         </div>
-        <button type="submit" className="btn btn-primary" disabled={p.busy || !relayUrl || !channelId}>
+        <button type="submit" className="btn btn-primary" disabled={p.busy || !relayUrl || !channelId} aria-busy={p.busy || undefined}>
           {connected ? 'Update channel' : 'Connect'}
         </button>
       </form>

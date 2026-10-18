@@ -174,7 +174,7 @@ export function AgentLinkBox({
           small
           variant={link ? 'outline' : 'primary'}
           onClick={() => void create()}
-          disabled={creating}
+          busy={creating}
           data-testid="practice-agent-link-create"
         >
           {creating ? 'Creating' : link ? 'Create a new link' : buttonLabel}
@@ -240,7 +240,7 @@ export function EndDemoControl({
         End this demo for everyone? The sandbox is removed and the room is closed and kept as a record.
       </span>
       <span className="pr-confirm-actions">
-        <Button small variant="danger" onClick={() => void end()} disabled={ending} data-testid="practice-end-yes">
+        <Button small variant="danger" onClick={() => void end()} busy={ending} data-testid="practice-end-yes">
           {ending ? 'Ending' : 'Yes, end the demo'}
         </Button>
         <Button small variant="outline" onClick={() => setConfirming(false)} disabled={ending} data-testid="practice-end-no">

@@ -44,7 +44,10 @@ interface PageHeaderProps {
   actions?: React.ReactNode;
 }
 
-const PHONE_QUERY = '(max-width: 720px)';
+// `BREAKPOINTS.phone` (720) in @landfall/warroom-ui's ds/breakpoints.ts: a phone is a viewport
+// below 720px, and exactly 720px is still a rail. The edge is written 719.98px, as shell.css,
+// warroom.css and overlays.css write it, so the header and the shell never disagree.
+const PHONE_QUERY = '(max-width: 719.98px)';
 
 function hasMatchMedia(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function';

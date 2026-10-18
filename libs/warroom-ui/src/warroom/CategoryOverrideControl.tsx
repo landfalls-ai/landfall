@@ -36,14 +36,24 @@ export function CategoryOverrideControl({
   compact = false,
 }: CategoryOverrideControlProps): React.ReactElement | null {
   const [open, setOpen] = React.useState(false);
+  // Escape closes the list. It is marked `data-ds-layer` while open, so a Radix
+  // layer around the header yields to it (ds/layers.ts).
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open]);
   if (archived) return null;
   const buttonLabel = category === null ? 'Classify' : confirmed ? 'Reclassify' : 'Confirm';
   return (
-    <span className="wr-category-override">
+    <span className="wr-category-override" data-ds-layer={open ? '' : undefined}>
       <Button
         variant="outline"
         small={compact}
-        disabled={pending}
+        busy={pending}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}

@@ -368,7 +368,7 @@ export function LearningReviewView({ slug, learning, isLoading = false, error, s
         <div className="lr-stalled">
           <p className="doc-prose">{REVIEW_STALLED}</p>
           {onCheckAgain && (
-            <Button small disabled={checking} onClick={onCheckAgain}>
+            <Button small busy={checking} onClick={onCheckAgain}>
               {checking ? 'Checking' : 'Check again'}
             </Button>
           )}

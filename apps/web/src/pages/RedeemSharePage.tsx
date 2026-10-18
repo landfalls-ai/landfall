@@ -134,6 +134,7 @@ export function RedeemSharePage({
                   type="button"
                   className="button"
                   disabled={busy !== null}
+                  aria-busy={busy !== null || undefined}
                   onClick={() => void redeem(false)}
                 >
                   {busy === 'member' ? 'Joining…' : `Continue as ${minterEmail}`}
@@ -168,7 +169,11 @@ export function RedeemSharePage({
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
               />
-              <button type="submit" disabled={busy !== null || !guestName.trim()}>
+              <button
+                type="submit"
+                disabled={busy !== null || !guestName.trim()}
+                aria-busy={busy !== null || undefined}
+              >
                 {busy === 'guest' ? 'Joining…' : 'Join as guest'}
               </button>
             </form>

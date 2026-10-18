@@ -4,6 +4,10 @@
 // scrolling body. Escape closes. Focus management is the caller's (it knows
 // which trigger to return focus to); this component only exposes `titleRef`
 // so the caller can move focus to the title on open.
+//
+// The root carries `data-ds-layer`: the panel closes itself on Escape, so a
+// Radix Modal, Drawer or Popover around it yields to it instead of closing first
+// (`layers.ts`).
 import React from 'react';
 
 interface SidePanelProps {
@@ -26,7 +30,12 @@ export function SidePanel({ title, label, onClose, children, titleRef, className
   }, [onClose]);
 
   return (
-    <aside className={`ds-sidepanel${className ? ` ${className}` : ''}`} role="complementary" aria-label={label}>
+    <aside
+      className={`ds-sidepanel${className ? ` ${className}` : ''}`}
+      role="complementary"
+      aria-label={label}
+      data-ds-layer=""
+    >
       <div className="ds-sidepanel-head">
         <h2 className="ds-sidepanel-title" tabIndex={-1} ref={titleRef}>
           {title}

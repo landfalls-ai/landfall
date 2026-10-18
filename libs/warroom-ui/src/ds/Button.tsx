@@ -12,17 +12,28 @@ export type ButtonVariant = 'primary' | 'outline' | 'ghost' | 'danger';
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   small?: boolean;
+  /**
+   * The action this button starts is under way ("Saving..."). Sets `disabled` (no
+   * second press) and `aria-busy`, and the button keeps its fill, dimmed, with a
+   * progress cursor. Disabled means unavailable (a dashed outline, no fill); busy
+   * means in progress. Use `busy` for the flag a request sets, and `disabled` for
+   * every other reason the button cannot be pressed, together if both apply.
+   */
+  busy?: boolean;
 }
 
 /** Pill button in the four design variants. */
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'outline', small = false, className, ...rest },
+  { variant = 'outline', small = false, busy = false, className, ...rest },
   ref,
 ) {
   const classes = ['ds-btn', `ds-btn--${variant}`];
   if (small) classes.push('ds-btn--sm');
   if (className) classes.push(className);
-  return <button ref={ref} type="button" className={classes.join(' ')} {...rest} />;
+  // `disabled` stays among the caller's own props (not pulled out and re-added), so the
+  // attributes keep the order the caller wrote them in; busy only overrides its value.
+  const props = busy ? { ...rest, disabled: true, 'aria-busy': true } : rest;
+  return <button ref={ref} type="button" className={classes.join(' ')} {...props} />;
 });
 
 interface LinkButtonProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {

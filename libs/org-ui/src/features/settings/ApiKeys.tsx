@@ -81,7 +81,7 @@ export function ApiKeys({ slug }: Props): React.ReactElement {
           disabled={creating}
           style={{ flex: 1 }}
         />
-        <Button onClick={() => void create()} disabled={creating || !name.trim()}>
+        <Button onClick={() => void create()} disabled={!name.trim()} busy={creating}>
           {creating ? 'Creating…' : 'New key'}
         </Button>
       </div>

@@ -48,7 +48,7 @@ export function ConfirmAction({
       <Button
         variant="danger"
         small
-        disabled={disabled || busy}
+        disabled={disabled} busy={busy}
         onClick={async () => {
           setBusy(true);
           try {

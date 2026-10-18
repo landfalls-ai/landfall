@@ -26,7 +26,7 @@ export function SaveBar({ dirty, saving = false, onSave, onDiscard, message }: S
         <Button variant="outline" small disabled={saving} onClick={onDiscard}>
           Discard changes
         </Button>
-        <Button variant="primary" small disabled={saving} aria-busy={saving || undefined} onClick={onSave}>
+        <Button variant="primary" small busy={saving} onClick={onSave}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
       </div>

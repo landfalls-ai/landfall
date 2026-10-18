@@ -47,6 +47,44 @@ describe('Button', () => {
   });
 });
 
+describe('Button busy', () => {
+  it('sets disabled and aria-busy, and keeps the variant class so it keeps its fill', () => {
+    const html = renderToStaticMarkup(
+      <Button variant="primary" busy>
+        Saving…
+      </Button>,
+    );
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('class="ds-btn ds-btn--primary"');
+  });
+
+  it('is neither disabled nor busy by default or when false', () => {
+    const idle = renderToStaticMarkup(<Button>Save</Button>);
+    const off = renderToStaticMarkup(<Button busy={false}>Save</Button>);
+    for (const html of [idle, off]) {
+      expect(html).not.toContain('disabled');
+      expect(html).not.toContain('aria-busy');
+    }
+  });
+
+  it('plain disabled is unavailable, not busy: no aria-busy', () => {
+    const html = renderToStaticMarkup(<Button disabled>Save</Button>);
+    expect(html).toContain('disabled=""');
+    expect(html).not.toContain('aria-busy');
+  });
+
+  it('busy and disabled together stay disabled and busy', () => {
+    const html = renderToStaticMarkup(
+      <Button busy disabled>
+        Save
+      </Button>,
+    );
+    expect(html).toContain('disabled=""');
+    expect(html).toContain('aria-busy="true"');
+  });
+});
+
 describe('LinkButton', () => {
   it('renders an anchor with the href and the button classes', () => {
     const html = renderToStaticMarkup(

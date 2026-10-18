@@ -5,6 +5,7 @@
 // at EMPTY_STATE_HINT_MAX characters; a longer one warns in development and a
 // unit test pins the constant.
 import React from 'react';
+import { inDevelopment } from './dev';
 
 /** The longest hint, in characters. Longer text belongs in an InfoTip or the docs. */
 export const EMPTY_STATE_HINT_MAX = 120;
@@ -15,14 +16,6 @@ export interface EmptyStateProps {
   action?: React.ReactNode;
   /** Tighter padding, for a card or a table body. */
   compact?: boolean;
-}
-
-function inDevelopment(): boolean {
-  try {
-    return process.env.NODE_ENV !== 'production';
-  } catch {
-    return false; // no `process` and no bundler replacement: say nothing
-  }
 }
 
 export function EmptyState({ title, hint, action, compact }: EmptyStateProps): React.ReactElement {

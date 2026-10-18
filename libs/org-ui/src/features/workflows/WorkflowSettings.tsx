@@ -188,7 +188,7 @@ export function WorkflowSettings({ slug }: { slug: string }): React.ReactElement
         />
       ))}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <Button variant="primary" disabled={saving} onClick={() => void save(draft)}>
+        <Button variant="primary" busy={saving} onClick={() => void save(draft)}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
         {saveError instanceof Error && (

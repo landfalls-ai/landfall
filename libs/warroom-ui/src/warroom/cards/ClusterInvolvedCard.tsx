@@ -86,7 +86,7 @@ export function ClusterInvolvedCard({ payload, removed, removedBy, attributed, o
             <Button
               variant="outline"
               small
-              disabled={pending}
+              busy={pending}
               onClick={() => {
                 setPending(true);
                 setError(null);

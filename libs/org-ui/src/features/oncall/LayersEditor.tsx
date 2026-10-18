@@ -304,7 +304,7 @@ export function LayersEditor({ layers, zone, members, onChange, onSave, saving, 
         </p>
       )}
       <div className="oc-actions">
-        <Button small variant="primary" disabled={saving || errors.length > 0} onClick={onSave}>
+        <Button small variant="primary" disabled={errors.length > 0} busy={saving} onClick={onSave}>
           {saving ? 'Saving…' : 'Save layers'}
         </Button>
       </div>

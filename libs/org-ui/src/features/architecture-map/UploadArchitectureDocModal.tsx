@@ -154,7 +154,7 @@ export function UploadArchitectureDocModal({
         <Button variant="ghost" disabled={uploading} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="primary" disabled={uploading || !file} onClick={() => void submit()}>
+        <Button variant="primary" disabled={!file} busy={uploading} onClick={() => void submit()}>
           {uploading ? 'Uploading…' : 'Upload'}
         </Button>
       </div>

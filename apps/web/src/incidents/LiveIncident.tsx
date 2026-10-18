@@ -115,7 +115,7 @@ export function LiveIncident({ slug }: LiveIncidentProps): React.ReactElement {
           <button
             type="button"
             className="button"
-            disabled={creating}
+            disabled={creating} aria-busy={creating || undefined}
             onClick={() => void onCreate()}
           >
             {creating ? 'Creating…' : 'New incident'}

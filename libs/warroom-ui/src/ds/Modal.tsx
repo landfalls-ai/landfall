@@ -26,8 +26,12 @@
 // string (or there is none), `label` is required and names it. A `label` given
 // next to a string title wins, for the rare case where the visible heading is
 // shorter than the name a screen reader should hear.
+//
+// Esc: a hand-rolled layer inside the Modal (a Menu, a marked popover) gets the
+// key first and the Modal yields (`yieldEscapeToInnerLayer`, see `layers.ts`).
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { yieldEscapeToInnerLayer } from './layers';
 import { useReturnFocus } from './returnFocus';
 
 type ModalNaming =
@@ -55,6 +59,7 @@ export function Modal({ title, label, onClose, width, children }: ModalProps): R
           style={width ? { maxWidth: width } : undefined}
           aria-modal="true"
           onCloseAutoFocus={returnFocus}
+          onEscapeKeyDown={yieldEscapeToInnerLayer}
           {...labelProps}
         >
           {hasTitle ? (

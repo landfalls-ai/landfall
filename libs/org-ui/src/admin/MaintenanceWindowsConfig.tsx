@@ -358,7 +358,7 @@ export function MaintenanceWindowsConfig({ slug }: MaintenanceWindowsConfigProps
             </>
           )}
 
-          <Button variant="primary" type="submit" disabled={saving}>
+          <Button variant="primary" type="submit" busy={saving}>
             {saving ? 'Saving…' : 'Create window'}
           </Button>
         </div>

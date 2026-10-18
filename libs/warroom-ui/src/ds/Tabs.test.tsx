@@ -2,10 +2,12 @@
 // contract is pinned through the pure helpers, the structure through string
 // rendering.
 import { renderToStaticMarkup } from 'react-dom/server';
+import { configureWarRoomUi, warRoomHost } from '../host';
 import {
   Tabs,
   fitCount,
   isPlainLeftClick,
+  linkTabClick,
   nextTabIndex,
   splitTabs,
   tabId,
@@ -200,5 +202,111 @@ describe('Tabs in link mode', () => {
       />,
     );
     expect(html).toContain('role="tablist"');
+  });
+});
+
+describe('linkTabClick', () => {
+  const click = (over: Partial<{ button: number; metaKey: boolean }> = {}) =>
+    ({
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      preventDefault: jest.fn(),
+      ...over,
+    }) as unknown as Parameters<typeof linkTabClick>[0];
+  const item = { id: 'members', href: '/settings/members' };
+
+  it('with onChange: tells the caller and keeps a plain left click from loading the page', () => {
+    const onChange = jest.fn();
+    const hostClick = jest.fn();
+    const e = click();
+    linkTabClick(e, item, onChange, hostClick);
+    expect(onChange).toHaveBeenCalledWith('members');
+    expect(e.preventDefault).toHaveBeenCalledTimes(1);
+    expect(hostClick).not.toHaveBeenCalled();
+  });
+
+  it('with onChange: leaves a modified click to the browser, but still tells the caller', () => {
+    const onChange = jest.fn();
+    const e = click({ metaKey: true });
+    linkTabClick(e, item, onChange, jest.fn());
+    expect(onChange).toHaveBeenCalledWith('members');
+    expect(e.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('without onChange: hands the click and the address to the host, so it is not a page load', () => {
+    const hostClick = jest.fn();
+    const e = click();
+    linkTabClick(e, item, undefined, hostClick);
+    expect(hostClick).toHaveBeenCalledTimes(1);
+    expect(hostClick).toHaveBeenCalledWith(e, '/settings/members');
+  });
+
+  it('defaults to the configured host handler (handleLinkClick)', () => {
+    const base = warRoomHost();
+    const hostClick = jest.fn();
+    configureWarRoomUi({ ...base, handleLinkClick: hostClick });
+    try {
+      const e = click();
+      linkTabClick(e, item, undefined);
+      expect(hostClick).toHaveBeenCalledWith(e, '/settings/members');
+    } finally {
+      configureWarRoomUi(base);
+    }
+  });
+});
+
+describe('Tabs structure', () => {
+  it('the tablist element holds the tabs and the list around it is not the tablist', () => {
+    const html = renderToStaticMarkup(
+      <Tabs items={items} value="general" onChange={noop} aria-label="Sections" />,
+    );
+    expect(html).toMatch(/<div class="ds-tabs-list"><div class="ds-tablist" role="tablist"/);
+    expect((html.match(/role="tablist"/g) ?? []).length).toBe(1);
+  });
+
+  describe('more mode measuring', () => {
+    const g = globalThis as { ResizeObserver?: unknown };
+    const before = g.ResizeObserver;
+    afterEach(() => {
+      g.ResizeObserver = before;
+    });
+
+    it('hides the row until measured when the browser can measure', () => {
+      g.ResizeObserver = class {
+        observe(): void {}
+        disconnect(): void {}
+      };
+      const more = renderToStaticMarkup(
+        <Tabs
+          items={items}
+          value="general"
+          onChange={noop}
+          overflow="more"
+          aria-label="Sections"
+        />,
+      );
+      const scroll = renderToStaticMarkup(
+        <Tabs items={items} value="general" onChange={noop} aria-label="Sections" />,
+      );
+      expect(more).toContain('data-measuring="true"');
+      expect(scroll).not.toContain('data-measuring');
+    });
+
+    it('hides nothing where nothing can be measured (string rendering)', () => {
+      g.ResizeObserver = undefined;
+      const html = renderToStaticMarkup(
+        <Tabs
+          items={items}
+          value="general"
+          onChange={noop}
+          overflow="more"
+          aria-label="Sections"
+        />,
+      );
+      expect(html).not.toContain('data-measuring');
+    });
   });
 });

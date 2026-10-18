@@ -168,13 +168,22 @@ button[type='submit']:hover:not(:disabled),
  * dashed outline, muted text. A faded primary used to look like a grey
  * secondary pill. The outline is drawn inside the pill so the button does not
  * change size when it becomes disabled. */
-button[type='submit']:disabled,
-.button:disabled {
+button[type='submit']:disabled:not([aria-busy='true']),
+.button:disabled:not([aria-busy='true']) {
   background: transparent;
   color: var(--muted);
   outline: 1px dashed var(--bd);
   outline-offset: -1px;
   cursor: not-allowed;
+}
+
+/* Busy is the other kind of disabled: the action is under way, so the button
+ * keeps its fill, dimmed, with a progress cursor (`aria-busy="true"`). */
+button[type='submit']:disabled[aria-busy='true'],
+.button:disabled[aria-busy='true'],
+.button-secondary:disabled[aria-busy='true'] {
+  opacity: 0.7;
+  cursor: progress;
 }
 
 /* #988: a real secondary treatment — same shape/family as the primary pill
@@ -205,7 +214,7 @@ button[type='submit']:disabled,
   color: var(--accent);
 }
 
-.button-secondary:disabled {
+.button-secondary:disabled:not([aria-busy='true']) {
   background: transparent;
   color: var(--muted);
   border-color: transparent;
@@ -224,7 +233,7 @@ button[type='submit']:disabled,
   color: var(--on-ac);
 }
 
-.button-secondary.danger:disabled {
+.button-secondary.danger:disabled:not([aria-busy='true']) {
   color: var(--muted);
   border-color: transparent;
 }
