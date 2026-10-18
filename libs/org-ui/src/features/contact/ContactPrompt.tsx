@@ -3,7 +3,7 @@
 // shell and in the desktop app's organization pages; the caller passes
 // `enabled={false}` for guest and edge-scoped sessions. "Not now" hides it for
 // the session; saving the details removes it for good.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@landfall/warroom-ui';
 import { handleLinkClick, href } from '../../host';
 import { dismissContactReminder, isContactReminderDismissed, shouldRemind, useContactPrompt } from './useContactPrompt';
@@ -11,10 +11,25 @@ import './contact.css';
 
 export const REMINDER_TEXT = "Tell us how to reach you when you're on call.";
 
+/** The banner's height, published on the root so a toast can sit above it. */
+export const BANNER_HEIGHT_VAR = '--ct-banner-h';
+
 export function ContactBanner({ slug, onDismiss }: { slug: string; onDismiss: () => void }): React.ReactElement {
   const target = href.me(slug, 'contact');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => root.style.setProperty(BANNER_HEIGHT_VAR, `${el.offsetHeight}px`));
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty(BANNER_HEIGHT_VAR);
+    };
+  }, []);
   return (
-    <div className="ct-banner" role="status" data-testid="contact-banner">
+    <div ref={ref} className="ct-banner" role="status" data-testid="contact-banner">
       <span className="ct-banner-text">{REMINDER_TEXT}</span>
       <span className="ct-banner-actions">
         <a className="button" href={target} onClick={(e) => handleLinkClick(e, target)}>

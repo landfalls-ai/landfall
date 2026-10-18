@@ -103,7 +103,7 @@ const TAB_TITLE: Record<Tab, string> = {
   // Grandbo epic (FR-001): a dedicated top-level tab, branded — not "Org
   // Memory" (that name stays only as the internal/054 terminology).
   grandbo: 'Company second brain',
-  architecture: 'Architecture map',
+  architecture: 'Architecture',
   // 20260921-112107: one entity's page (reached by link from an entity chip).
   resources: 'Resources',
   // specs/20261017-130858-native-oncall: schedules, overrides, escalation policies.

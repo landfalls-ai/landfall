@@ -133,6 +133,11 @@ async function stubApi(page: Page): Promise<Stub> {
 
     if (p === '/me') return json(ME);
     if (p === '/me/organizations') return json([{ slug: SLUG, name: 'Acme' }]);
+    // The shell reminds a member with no contact details, in a banner fixed at the foot of the window
+    // (specs/20261017-oncall-contact-details). This person has saved theirs, so nothing covers the page's own toasts.
+    if (p === `/o/${SLUG}/me/contact`) {
+      return json({ configured: true, skipped: false, phone: null, timeZone: 'UTC', order: ['email'], secondEmail: null, updatedAt: '2026-10-01T00:00:00.000Z' });
+    }
 
     // ── the second brain as a vault (contracts/vault.md section 3) ──
     if (p === '/me/assistants') {
@@ -217,6 +222,10 @@ async function stubApi(page: Page): Promise<Stub> {
     // The Overview home reads its stats and panels from one request.
     if (p.endsWith('/overview')) return json({ metrics: {}, incidents: [], improvements: [], memory: [], unavailable: [] });
     if (p.endsWith('/demo')) return none();
+    // The postmortem sits in the room, whose follow-ups section (Jira follow-ups, #2373) reads the list
+    // and the organization's members; an empty object crashes it to a white page.
+    if (p === `/o/${SLUG}/members`) return json({ items: [] });
+    if (p.endsWith('/follow-ups')) return json({ followUps: [], candidates: [], jira: { connected: false, writeEnabled: false }, pushAllowed: false });
     if (p.endsWith('/claims')) return json(CLAIMS);
     if (p.endsWith('/admission-policy')) return json(ADMISSION_POLICY);
     if (p.endsWith('/widgets') || p.endsWith('/presence') || p.endsWith('/vetting/paths')) return json([]);
@@ -329,7 +338,8 @@ test.describe('the company second brain', () => {
     await stubApi(page);
     await signIn(page);
     await page.goto(brain());
-    await page.getByRole('button', { name: 'List', exact: true }).click();
+    // The views are tabs in the page's one toolbar row; they are links, so each can be opened in a new tab.
+    await page.getByRole('navigation', { name: 'How to show the second brain' }).getByRole('link', { name: 'List', exact: true }).click();
     await expect(page.getByRole('group', { name: /Mind map/ })).toHaveCount(0);
 
     const rows = page.getByTestId('thought-row');
@@ -340,15 +350,17 @@ test.describe('the company second brain', () => {
     await expect(rows.filter({ hasText: CANARY.title }).getByText('contested', { exact: true })).toBeVisible();
     await expect(rows.filter({ hasText: NAT.title }).getByText('added by hand')).toBeVisible();
 
-    // Retired thoughts are hidden until asked for.
+    // Retired thoughts are hidden until asked for: "Show retired" is in the Filter popover.
     await expect(page.getByText(OLD_CANARY.title, { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Filter/ }).click();
     await page.getByRole('button', { name: /^Show retired/ }).click();
+    await page.keyboard.press('Escape');
     await expect(rows).toHaveCount(7);
     await expect(rows.filter({ hasText: OLD_CANARY.title }).getByText('Retired', { exact: true })).toBeVisible();
 
     // A thought filed under its incident is headed by that incident's name; no
     // heading prints the machine key or a raw id.
-    await expect(page.getByText('From an incident: ACME-44', { exact: true })).toBeVisible();
+    await expect(page.locator('.sb-group-label', { hasText: /^ACME-44$/ })).toBeVisible();
     await expect(rows.filter({ hasText: FROM_INCIDENT.title })).toHaveCount(1);
     for (const heading of await page.locator('.sb-group-label').allTextContents()) {
       expect(heading).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
@@ -358,35 +370,51 @@ test.describe('the company second brain', () => {
     await rows.filter({ hasText: NAT.title }).getByRole('button', { name: new RegExp(NAT.title) }).click();
     await expect(page.getByText('This thought predates self-learning or was added by hand')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Map', exact: true }).click();
+    await page.getByRole('navigation', { name: 'How to show the second brain' }).getByRole('link', { name: 'Map', exact: true }).click();
     await expect(page.getByRole('group', { name: /Mind map/ })).toBeVisible();
   });
 
-  test('the Architecture view shows what the brain pieced together, and why', async ({ page }) => {
+  test('the architecture picture lives on the Architecture page, which shows what the brain pieced together, and why', async ({ page }) => {
     const stub = await stubApi(page);
     await signIn(page);
-    await page.goto(brain());
-    await page.getByRole('button', { name: 'Architecture', exact: true }).click();
 
-    await expect(page.getByRole('group', { name: 'Architecture picture: 9 resources and 7 dependencies.' })).toBeVisible();
-    await expect(page.getByText('Dashed: assumed from incidents only')).toBeVisible();
+    // The second brain has four views and no Architecture tab.
+    await page.goto(brain());
+    const views = page.getByRole('navigation', { name: 'How to show the second brain' });
+    await expect(views.getByRole('link')).toHaveText(['Map', 'List', 'Wiki', 'Improvements']);
+
+    // An old `view=architecture` address follows to the Architecture page, on its Graph view.
+    await page.goto(brain('&view=architecture'));
+    await expect.poll(() => new URL(page.url()).searchParams.get('tab')).toBe('architecture');
+    await expect(page.getByRole('tab', { name: 'Graph' })).toHaveAttribute('aria-selected', 'true');
+
+    await expect(page.getByRole('group', { name: 'Architecture graph: 9 resources and 7 dependencies.' })).toBeVisible();
+    // The key is a popover now.
+    await page.getByRole('button', { name: 'Legend' }).click();
+    const legend = page.getByRole('dialog', { name: 'How to read the graph' });
+    await expect(legend.getByText('Dashed: assumed from incidents.')).toBeVisible();
+    await expect(legend.getByText('Solid: known from a cloud account or a document.')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(legend).toHaveCount(0);
     // A name is drawn in full, in a box sized to it.
     await expect(page.locator('.sb-arch-node-text', { hasText: 'Orders Archive Database' })).toHaveText('Orders Archive Database');
-    await expect(page.getByText('Solid: known from a cloud account or a document')).toBeVisible();
 
-    // A resource: click it.
+    // A resource: click it. Its details open in the page's one side panel, docked beside the graph.
     await page.getByRole('button', { name: /^payments-db, data store\. Known\./ }).click();
-    const why = page.getByRole('complementary', { name: 'Why the brain believes this' });
-    await expect(why.getByRole('heading', { name: 'payments-db' })).toBeVisible();
-    await expect(why.getByRole('region', { name: 'Known from' }).getByText('AWS account acme-prod')).toBeVisible();
+    const details = page.getByRole('complementary', { name: 'Details' });
+    await expect(details.getByRole('heading', { name: 'payments-db' })).toBeVisible();
+    await expect(details.getByRole('region', { name: 'Sources' }).getByText('Cloud account (AWS)')).toBeVisible();
 
     // A dependency: reach it with the keyboard and press Enter.
     const edge = page.getByRole('button', { name: /^checkout-api depends on payments-db\. Assumed from incidents\./ });
     await edge.focus();
     await page.keyboard.press('Enter');
     await expect(edge).toHaveAttribute('aria-pressed', 'true');
-    await expect(why.getByRole('heading', { name: 'checkout-api depends on payments-db' })).toBeVisible();
-    await expect(why.getByText('Assumed from incidents', { exact: true })).toBeVisible();
+    await expect(details.getByRole('heading', { name: 'checkout-api depends on payments-db' })).toBeVisible();
+    const panel = details.getByTestId('architecture-panel');
+    // The why card inside repeats this pill under a header the panel hides, so the first one is the panel's own.
+    await expect(panel.getByText('Assumed from incidents', { exact: true }).first()).toBeVisible();
+    const why = panel.getByRole('region', { name: 'Why the brain believes this' });
     await expect(why.getByText(/Order writes from checkout-api time out against payments-db/)).toBeVisible();
     // Two quotes from ACME-47 carry the same reasoning: it is printed once (a
     // second copy would make this locator ambiguous), with both quotes under it.
@@ -396,9 +424,11 @@ test.describe('the company second brain', () => {
     await expect(why.getByRole('link', { name: /^ACME-47/ })).toBeVisible();
     expect(stub.whyReads.some((p) => p.endsWith(`/relationships/${EDGE_CHECKOUT_DB}/why`))).toBe(true);
 
-    // The filter narrows the picture to what was assumed.
-    await page.getByRole('button', { name: 'Assumed only' }).click();
-    await expect(page.getByRole('group', { name: 'Architecture picture: 6 resources and 4 dependencies, filtered.' })).toBeVisible();
+    // The Types filter narrows the picture to what was assumed.
+    await page.getByRole('button', { name: /^Types/ }).click();
+    await page.getByRole('checkbox', { name: 'Assumed from incidents only' }).check();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('group', { name: 'Architecture graph: 6 resources and 4 dependencies, filtered.' })).toBeVisible();
   });
 
   test('Improvements are tracked here, never applied, and link back to their lesson', async ({ page }) => {
@@ -406,28 +436,31 @@ test.describe('the company second brain', () => {
     await signIn(page);
     // A view can be linked to as well.
     await page.goto(brain('&view=improvements'));
-    await expect(page.getByText(/Landfall tracks these here and never applies a change to your systems/)).toBeVisible();
-    const items = page.getByTestId('improvement');
-    await expect(items).toHaveCount(4);
+    await expect(page.getByText(/Landfall tracks these and never applies a change/)).toBeVisible();
+    // A table by priority: every row has a done check named for its improvement.
+    await expect(page.getByRole('checkbox', { name: /^Mark done:/ })).toHaveCount(4);
 
-    const first = items.filter({ hasText: 'Refuse to start checkout-api with a pool size of zero' });
-    await first.getByRole('button', { name: 'Mark done' }).click();
+    const firstTitle = 'Refuse to start checkout-api with a pool size of zero';
+    // A click, not check(): the list is read again from the server, which still says open.
+    await page.getByRole('checkbox', { name: `Mark done: ${firstTitle}` }).click();
     await expect.poll(() => stub.improvementPatches.length).toBe(1);
     expect(stub.improvementPatches[0]).toEqual({ id: 'imp-1', body: { status: 'done' } });
 
-    // Owner and tracker link are edited inline.
-    const second = items.filter({ hasText: 'Make the canary gate read per-region error rates' });
-    await second.getByRole('button', { name: /^Edit owner, link and priority/ }).click();
-    await second.getByLabel('Owner').fill('Platform team');
-    await second.getByLabel('Link to your tracker').fill('not a link');
-    await expect(second.getByText('A link has to start with http:// or https://.')).toBeVisible();
-    await second.getByLabel('Link to your tracker').fill('https://tracker.example.com/PLAT-9');
-    await second.getByRole('button', { name: 'Save' }).click();
+    // Owner and tracker link are edited inline: a row opens a side panel, and Edit turns it into the form.
+    await page.getByRole('button', { name: 'Make the canary gate read per-region error rates', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: 'Make the canary gate read per-region error rates' });
+    await panel.getByRole('button', { name: /^Edit owner, link and priority/ }).click();
+    await panel.getByLabel('Owner').fill('Platform team');
+    await panel.getByLabel('Link to your tracker').fill('not a link');
+    await expect(panel.getByText('A link has to start with http:// or https://.')).toBeVisible();
+    await panel.getByLabel('Link to your tracker').fill('https://tracker.example.com/PLAT-9');
+    await panel.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => stub.improvementPatches.length).toBe(2);
     expect(stub.improvementPatches[1]).toEqual({ id: 'imp-2', body: { ownerName: 'Platform team', linkUrl: 'https://tracker.example.com/PLAT-9', priority: 'p1' } });
 
-    // The source lesson opens in place.
-    await first.getByRole('link', { name: POOL.title }).click();
+    // The source lesson opens in place, from the panel's "From" line.
+    await page.getByRole('button', { name: firstTitle, exact: true }).click();
+    await page.getByRole('dialog', { name: firstTitle }).getByRole('link', { name: POOL.title }).click();
     await expect(page.getByRole('complementary', { name: 'The selected thought' }).getByRole('heading', { name: POOL.title })).toBeVisible();
   });
 
@@ -479,12 +512,24 @@ const wiki = (pagePath?: string): string => brain(`&view=wiki${pagePath ? `&page
 /** The address bar's `page` parameter, decoded. */
 const addressPage = (page: Page): string | null => new URL(page.url()).searchParams.get('page');
 
+/** A row of the List is one line; opening it (its head is the row's first button) shows the rest, and the link to its wiki page. */
+const openRow = (page: Page, title: string) => page.getByTestId('thought-row').filter({ hasText: title }).getByRole('button', { expanded: false }).first().click();
+
+/**
+ * "Download for Obsidian" and "Connect" are items of the toolbar's "Use elsewhere" menu; in a row as
+ * narrow as a phone that menu is "More actions". Only one of the two is on the page.
+ */
+async function chooseElsewhere(page: Page, item: 'Download for Obsidian' | 'Connect'): Promise<void> {
+  await page.getByRole('button', { name: /^(Use elsewhere|More actions)$/ }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
 test.describe('the company second brain as a wiki', () => {
-  test('the Wiki view opens at Start here, with the pages on the left and the links on the right', async ({ page }) => {
+  test('the Wiki view opens at Start here, with the pages on the left and the links on request', async ({ page }) => {
     await stubApi(page);
     await signIn(page);
     await page.goto(brain());
-    await page.getByRole('button', { name: 'Wiki', exact: true }).click();
+    await page.getByRole('navigation', { name: 'How to show the second brain' }).getByRole('link', { name: 'Wiki', exact: true }).click();
     expect(new URL(page.url()).searchParams.get('view')).toBe('wiki');
 
     const article = page.getByTestId('wiki-page');
@@ -503,12 +548,19 @@ test.describe('the company second brain as a wiki', () => {
     await tree.getByRole('button', { name: /^Resources/ }).click();
     await expect(tree.getByRole('link', { name: 'payments-db', exact: true })).toHaveCount(0);
 
-    // The filter narrows the tree to matches and opens their folders.
-    await tree.getByRole('searchbox', { name: 'Filter pages by title or path' }).fill('payments');
-    await expect(tree.getByText('2 of 26 pages')).toBeVisible();
-    await expect(tree.getByRole('link', { name: 'payments-db', exact: true })).toBeVisible();
-    await expect(tree.getByRole('link', { name: 'Start here' })).toHaveCount(0);
-    await tree.getByRole('searchbox').fill('');
+    // The tree has no filter box of its own: the toolbar's "Find a page" is the wiki's one search.
+    await expect(tree.getByRole('searchbox')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Find a page/ })).toBeVisible();
+
+    // What links to and from a page, and its graph, are folded behind "Links".
+    const links = page.getByRole('button', { name: 'Links', exact: true });
+    await expect(links).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('complementary', { name: 'Links of this page' })).toHaveCount(0);
+    await links.click();
+    await expect(links).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('complementary', { name: 'Links of this page' })).toBeVisible();
+    await links.click();
+    await expect(page.getByRole('complementary', { name: 'Links of this page' })).toHaveCount(0);
 
     // Start here links to the index by a bare name; the link opens in the view.
     await article.getByRole('link', { name: 'index' }).click();
@@ -540,7 +592,8 @@ test.describe('the company second brain as a wiki', () => {
     await expect(body.locator('blockquote.wk-callout').first()).toContainText('pool exhausted, size=0');
     await expect(body.getByText('[!quote]')).toHaveCount(0);
 
-    // The rail: what links here with its line, what this links to, the local graph.
+    // The rail, opened with the toolbar's "Links": what links here with its line, what this links to, the local graph.
+    await page.getByRole('button', { name: 'Links', exact: true }).click();
     const rail = page.getByRole('complementary', { name: 'Links of this page' });
     await expect(rail.getByRole('region', { name: 'Linked from' }).getByRole('listitem')).toHaveCount(7);
     await expect(rail.getByRole('region', { name: 'Linked from' }).getByText(`Refined ${POOL.title}`)).toBeVisible();
@@ -649,8 +702,9 @@ test.describe('the company second brain as a wiki', () => {
     await stubApi(page);
     await signIn(page);
 
-    // From the list, a row opens the thought's wiki page.
+    // From the list, an open row offers the thought's wiki page.
     await page.goto(brain('&view=list'));
+    await openRow(page, POOL.title);
     await page.getByRole('link', { name: `Open wiki page: ${POOL.title}` }).click();
     const article = page.getByTestId('wiki-page');
     await expect(article.getByRole('heading', { name: POOL.title, level: 2 })).toBeVisible();
@@ -673,6 +727,7 @@ test.describe('the company second brain as a wiki', () => {
 
     // A thought with no page of its own opens the wiki, which says so and opens no other page in its place.
     await page.goto(brain('&view=list'));
+    await openRow(page, NAT.title);
     await page.getByRole('link', { name: `Open wiki page: ${NAT.title}` }).click();
     await expect(article.getByRole('heading', { name: 'This lesson is not in the wiki', level: 2 })).toBeVisible();
     expect(new URL(page.url()).searchParams.get('entry')).toBe(NAT.id);
@@ -695,13 +750,19 @@ test.describe('the company second brain as a wiki', () => {
     const stub = await stubApi(page);
     await signIn(page);
     await page.goto(brain());
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download for Obsidian' }).click()]);
+    // "Download for Obsidian" is an item of the "Use elsewhere" menu.
+    const [download] = await Promise.all([page.waitForEvent('download'), chooseElsewhere(page, 'Download for Obsidian')]);
     expect(download.suggestedFilename()).toBe(ARCHIVE_NAME);
     expect(stub.archiveReads).toBe(1);
+    // A saved archive is a short "Saved <file>" line (a toast); what to do next is behind its "Steps".
     const note = page.getByTestId('vault-download-note');
-    await expect(note.getByRole('heading', { name: 'What to do next' })).toBeVisible();
-    await expect(note.getByText(ARCHIVE_NAME)).toBeVisible();
-    await expect(note.getByRole('listitem')).toHaveText(['Unpack the archive by opening it in Finder or File Explorer.', 'In Obsidian, choose "Open folder as vault" and pick the unpacked folder.', 'Start at the page called "Start here".']);
+    await expect(note).toHaveText(new RegExp(`^Saved ${ARCHIVE_NAME}`));
+    await expect(note.getByRole('heading', { name: 'What to do next' })).toHaveCount(0);
+    await note.getByRole('button', { name: 'Steps' }).click();
+    const steps = page.getByRole('dialog', { name: 'What to do with the archive' });
+    await expect(steps.getByRole('listitem')).toHaveText(['Unpack the archive by opening it in Finder or File Explorer.', 'In Obsidian, choose "Open folder as vault" and pick the unpacked folder.', 'Start at the page called "Start here".']);
+    await page.keyboard.press('Escape');
+    await expect(steps).toHaveCount(0);
     await note.getByRole('button', { name: 'Dismiss' }).click();
     await expect(note).toHaveCount(0);
   });
@@ -711,7 +772,7 @@ test.describe('the company second brain as a wiki', () => {
     await signIn(page);
     await page.route('**/localhost:3001/o/acme/memory/vault/archive', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'boom' }) }));
     await page.goto(brain());
-    await page.getByRole('button', { name: 'Download for Obsidian' }).click();
+    await chooseElsewhere(page, 'Download for Obsidian');
     const note = page.getByRole('alert').filter({ hasText: 'The download did not work' });
     await expect(note).toContainText('The server did not send the archive (500). Nothing was saved.');
     await expect(note.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -721,19 +782,31 @@ test.describe('the company second brain as a wiki', () => {
     const stub = await stubApi(page);
     await signIn(page);
     await page.goto(wiki(P_START));
-    const open = page.getByRole('button', { name: 'Connect', exact: true });
-    await open.click();
+    // "Connect" is an item of the "Use elsewhere" menu; the dialog gives the focus back to the menu's button.
+    const menu = page.getByRole('button', { name: 'Use elsewhere', exact: true });
+    await chooseElsewhere(page, 'Connect');
     const dialog = page.getByRole('dialog', { name: 'Connect to the Company second brain' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('The connection reads the brain and cannot change it.')).toBeVisible();
-    await expect(dialog.getByRole('region', { name: 'What a connected client can do' }).getByRole('listitem')).toHaveCount(4);
+    await expect(dialog.getByText('The connection reads the Company second brain and cannot change it.')).toBeVisible();
+    // What a connected client can do is an InfoTip, not a list on the dialog. A click pins it open and a second one closes it.
+    const canDo = dialog.getByRole('button', { name: 'What a connected client can do' });
+    await canDo.click();
+    await expect(dialog.getByText('Read-only: index, search, pages, recent changes.')).toBeVisible();
+    await canDo.click();
+    await expect(dialog.getByText('Read-only: index, search, pages, recent changes.')).toHaveCount(0);
 
-    // The address is the API base plus the organization, and it can be copied.
+    // The dialog opens on the address, which can be copied. It is the API base plus the organization.
     await expect(dialog.getByTestId('connector-address')).toHaveText('http://localhost:3001/o/acme/mcp');
-    await expect(dialog.getByTestId('connector-command')).toHaveText('claude mcp add --transport http landfall http://localhost:3001/o/acme/mcp');
     await expect(dialog.getByRole('button', { name: 'Copy the connector address' })).toBeVisible();
+
+    // Under it, three tabs: the Claude app, Claude Code, and any other agent.
+    await expect(dialog.getByRole('tab')).toHaveText(['Claude app', 'Claude Code', 'Other']);
+    await expect(dialog.getByRole('tab', { name: 'Claude app' })).toHaveAttribute('aria-selected', 'true');
+    await expect(dialog.getByRole('tabpanel').getByRole('listitem')).toHaveCount(3);
+    await dialog.getByRole('tab', { name: 'Claude Code' }).click();
+    await expect(dialog.getByTestId('connector-command')).toHaveText('claude mcp add --transport http landfall http://localhost:3001/o/acme/mcp');
     await expect(dialog.getByRole('button', { name: 'Copy the command' })).toBeVisible();
-    await expect(dialog.getByRole('region', { name: 'In your assistant' }).getByRole('listitem')).toHaveCount(3);
+    await dialog.getByRole('tab', { name: 'Other' }).click();
     await expect(dialog.getByText('Other agents that support remote MCP servers take the same address.')).toBeVisible();
     await expect(dialog.getByRole('link', { name: 'Connected assistants' })).toHaveAttribute('href', /me=1.*tab=assistants/);
     await expect(dialog.getByRole('link', { name: 'the connector guide' })).toHaveAttribute('href', /\/integrations\/manager-connector#second-brain$/);
@@ -748,15 +821,15 @@ test.describe('the company second brain as a wiki', () => {
     await page.keyboard.press('Shift+Tab');
     expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 
-    // Escape closes it and the focus returns to the button that opened it.
+    // Escape closes it and the focus returns to the button that opened the menu.
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expect(open).toBeFocused();
+    await expect(menu).toBeFocused();
 
     // A deployment with the connector switched off says so.
     stub.assistantsStatus = 404;
     await page.reload();
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await chooseElsewhere(page, 'Connect');
     await expect(page.getByRole('dialog', { name: 'Connect to the Company second brain' }).getByText(/The connector is switched off for this deployment/)).toBeVisible();
   });
 
@@ -776,7 +849,8 @@ test.describe('the company second brain as a wiki', () => {
     await tree.getByRole('link', { name: 'Start here' }).click();
     await expect(article.getByRole('heading', { name: 'Start here', level: 2 })).toBeVisible();
     await expect(tree).toBeHidden();
-    // The rail sits under the page.
+    // The rail, once "Links" is on, sits under the page.
+    await page.getByRole('button', { name: 'Links', exact: true }).click();
     const railTop = (await page.getByTestId('wiki-rail').boundingBox())?.y ?? 0;
     const pageBottom = await article.evaluate((el) => el.getBoundingClientRect().bottom);
     expect(railTop).toBeGreaterThanOrEqual(pageBottom);
@@ -806,11 +880,13 @@ test.describe('screenshots of the second brain (SECOND_BRAIN_SCREENS=1)', () => 
         await page.setViewportSize({ width, height: 900 });
       };
 
-      await page.goto(brain());
+      // A phone opens the list, so the map is asked for by name.
+      await page.goto(brain('&view=map'));
       await expect(page.getByRole('group', { name: 'Mind map centred on Second brain' })).toBeVisible();
       await shot('map');
 
-      await page.goto(brain(`&thought=${POOL.id}`));
+      // Beside the map, the thought's panel; a phone would open the list, where the panel is inside the row.
+      await page.goto(brain(`&view=map&thought=${POOL.id}`));
       await expect(page.getByRole('complementary', { name: 'The selected thought' }).getByText('Used in')).toBeVisible();
       await shot('why-panel');
 
@@ -829,7 +905,7 @@ test.describe('screenshots of the second brain (SECOND_BRAIN_SCREENS=1)', () => 
       await shot('architecture-edge');
 
       await page.goto(brain('&view=improvements'));
-      await expect(page.getByTestId('improvement').first()).toBeVisible();
+      await expect(page.getByRole('checkbox', { name: /^Mark done:/ }).first()).toBeVisible();
       await shot('improvements');
 
       // The record scrolls inside the room's own column, so the window is made
@@ -876,6 +952,8 @@ test.describe('screenshots of the wiki (VAULT_SCREENS=1)', () => {
       const article = page.getByTestId('wiki-page');
       await page.goto(wiki(P_POOL));
       await expect(article.getByRole('heading', { name: POOL.title, level: 2 })).toBeVisible();
+      // The links and the local graph are behind the toolbar's "Links".
+      await page.getByRole('button', { name: 'Links', exact: true }).click();
       await expect(page.getByRole('group', { name: /^Local graph/ })).toBeVisible();
       await page.mouse.move(0, 0);
       await whole('wiki-lesson');
@@ -897,8 +975,12 @@ test.describe('screenshots of the wiki (VAULT_SCREENS=1)', () => {
       await asSeen('quick-switcher');
       await page.keyboard.press('Escape');
 
-      await page.getByRole('button', { name: 'Connect', exact: true }).click();
-      await expect(page.getByRole('dialog', { name: 'Connect to the Company second brain' }).getByTestId('connector-command')).toBeVisible();
+      await chooseElsewhere(page, 'Connect');
+      const connect = page.getByRole('dialog', { name: 'Connect to the Company second brain' });
+      // The dialog opens on the address; the picture shows the Claude Code tab, which has the command.
+      await expect(connect.getByTestId('connector-address')).toBeVisible();
+      await connect.getByRole('tab', { name: 'Claude Code' }).click();
+      await expect(connect.getByTestId('connector-command')).toBeVisible();
       await page.waitForTimeout(300);
       await asSeen('connect-dialog');
       await page.keyboard.press('Escape');
@@ -907,7 +989,7 @@ test.describe('screenshots of the wiki (VAULT_SCREENS=1)', () => {
       // and the link from a thought to its wiki page.
       await page.goto(brain('&view=list'));
       await expect(page.getByTestId('thought-row').first()).toBeVisible();
-      await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download for Obsidian' }).click()]);
+      await Promise.all([page.waitForEvent('download'), chooseElsewhere(page, 'Download for Obsidian')]);
       await expect(page.getByTestId('vault-download-note')).toBeVisible();
       await page.mouse.move(0, 0);
       await whole('download-note-and-list');
@@ -925,12 +1007,13 @@ test.describe('pictures for the docs site (DOCS_SCREENS=1)', () => {
     await signIn(page);
     await page.goto(wiki(P_POOL));
     await expect(page.getByTestId('wiki-page').getByRole('heading', { name: POOL.title, level: 2 })).toBeVisible();
+    await page.getByRole('button', { name: 'Links', exact: true }).click();
     await expect(page.getByRole('group', { name: /^Local graph/ })).toBeVisible();
     await page.mouse.move(0, 0);
     await page.screenshot({ path: path.join(DOCS_IMAGES, 'wiki-lesson.jpg'), type: 'jpeg', quality: 86 });
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await chooseElsewhere(page, 'Connect');
     const dialog = page.getByRole('dialog', { name: 'Connect to the Company second brain' });
     // The picture must show an address a reader can use, never a developer's machine.
     await expect(dialog.getByTestId('connector-address')).not.toContainText('localhost');

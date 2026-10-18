@@ -1365,6 +1365,20 @@ input.sb-arch-search:focus-visible {
   font-size: var(--fs-13);
   color: var(--t1);
 }
+/* The contact banner (contact.css) and, on a phone, the bottom bar (shell.css) also sit at the
+   foot of the window. The toast rides above them instead of hiding under them. */
+.ct-has-banner .sb-toast {
+  bottom: calc(var(--sp-4) + var(--ct-banner-h, 64px) + var(--sp-2));
+  z-index: 41;
+}
+@media (max-width: 719.98px) {
+  .shell .sb-toast {
+    bottom: calc(var(--phone-bar-h) + var(--sp-2));
+  }
+  .ct-has-banner .shell .sb-toast {
+    bottom: calc(var(--phone-bar-h) + var(--sp-2) + var(--ct-banner-h, 64px) + var(--sp-2));
+  }
+}
 @media (max-width: 720px) {
   /* Above the phone's bottom bar, where the shell has one. */
   .sb-toast {
