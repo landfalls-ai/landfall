@@ -166,7 +166,7 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
           <p className="success">SSO configuration saved.</p>
         )}
 
-        <button type="submit" disabled={saving || !canSubmit}>
+        <button type="submit" disabled={saving || !canSubmit} aria-busy={saving || undefined}>
           {saving
             ? 'Saving…'
             : config?.ssoEnabled

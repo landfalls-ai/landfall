@@ -89,7 +89,7 @@ export function SeverityControl({
     : 'No severity yet. Click to set one.';
 
   return (
-    <span className="wr-severity" ref={rootRef}>
+    <span className="wr-severity" ref={rootRef} data-ds-layer={open ? '' : undefined}>
       <button
         type="button"
         className={classes.join(' ')}

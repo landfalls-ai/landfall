@@ -32,8 +32,8 @@ interface MenuProps {
   children?: React.ReactNode;
   /** Called with the open state so a parent can raise its z-index. */
   onOpenChange?: (open: boolean) => void;
-  /** Test hook / styling hook for the trigger element. */
-  triggerAttrs?: Record<`data-${string}`, string>;
+  /** Test hook / styling hook for the trigger element, and `aria-current` for a trigger that marks the open page (the rail's account button). */
+  triggerAttrs?: Record<`data-${string}`, string> & { 'aria-current'?: 'page' };
   /** The trigger element, for a caller that must return focus to it later. */
   triggerRef?: React.Ref<HTMLButtonElement>;
 }

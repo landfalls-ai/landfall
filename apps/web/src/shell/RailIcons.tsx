@@ -147,3 +147,12 @@ export function SettingsIcon(): React.ReactElement {
     </Glyph>
   );
 }
+
+/** More (specs/20261018-ui-overhaul, T031): three dots, the phone bar's fourth item. Round caps on zero-length strokes draw the dots. */
+export function MoreIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <path d="M4.6 10h.01M10 10h.01M15.4 10h.01" strokeWidth="2.8" />
+    </Glyph>
+  );
+}

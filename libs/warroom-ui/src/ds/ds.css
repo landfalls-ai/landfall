@@ -1,6 +1,11 @@
 /* Design-system primitives. Every class is prefixed ds- and consumes only
  * tokens.css variables — no raw hex in components. */
 
+/* specs/20261018-ui-overhaul: the shared pieces added by the UI overhaul live
+   in their own files (@import must precede every rule). */
+@import './overlays.css'; /* Tooltip, Popover, InfoTip, Drawer, Modal */
+@import './components.css'; /* Tabs, EmptyState, Field, Choice, Notice, DataTable */
+
 /* ---- Brand wordmark ---- */
 .ds-brand {
   font-family: var(--font-display);
@@ -40,9 +45,22 @@
 .ds-btn:hover {
   text-decoration: none;
 }
-.ds-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
+/* Disabled reads as "not available", not as a quiet secondary button
+   (specs/20261018-ui-overhaul): no fill, a dashed outline, muted text. The
+   selector outranks the variant classes below, so a disabled primary does not
+   keep its fill. Busy is the other kind of disabled: the action is under way
+   (`<Button busy>` sets `disabled` and `aria-busy`), so it is left out of the
+   rule above and keeps its variant's fill and border, dimmed, with a progress
+   cursor. Disabled means unavailable, busy means in progress. */
+.ds-btn:disabled:not([aria-busy='true']) {
+  background: transparent;
+  border: 1px dashed var(--bd);
+  color: var(--t3);
+  cursor: not-allowed;
+}
+.ds-btn:disabled[aria-busy='true'] {
+  opacity: 0.7;
+  cursor: progress;
 }
 .ds-btn--primary {
   background: var(--ac2);
@@ -132,10 +150,13 @@
   border-color: var(--gnbd);
   color: var(--gn);
 }
+/* Amber like `Badge`, so one page does not say "warning" in two colours. Every
+   Chip warning is a caution (not configured, stale, waiting, guardrails record
+   only, could not be reached). */
 .ds-chip--warning {
-  background: var(--amdim);
-  border-color: var(--ambd);
-  color: var(--am);
+  background: var(--warndim);
+  border-color: var(--warnbd);
+  color: var(--warn);
 }
 .ds-chip--danger {
   background: var(--rddim);

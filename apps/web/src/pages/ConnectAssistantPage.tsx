@@ -350,7 +350,7 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
       {error && <p className="error">{error}</p>}
 
       <div style={{ display: 'flex', gap: 12 }}>
-        <Button onClick={() => void decide(true)} disabled={busy || !resolvedSlug}>
+        <Button onClick={() => void decide(true)} disabled={!resolvedSlug} busy={busy}>
           Approve
         </Button>
         <Button variant="ghost" onClick={() => void decide(false)} disabled={busy}>

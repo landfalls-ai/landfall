@@ -154,7 +154,7 @@ export function OverridesPanel(props: OverridesPanelProps): React.ReactElement {
             <span className="oc-label">Until ({scheduleZone})</span>
             <input className="oc-input" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
           </label>
-          <Button small variant="primary" disabled={busy} onClick={submit}>
+          <Button small variant="primary" busy={busy} onClick={submit}>
             Add override
           </Button>
         </div>

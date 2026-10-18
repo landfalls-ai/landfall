@@ -129,7 +129,7 @@ export function CommsComposer({
         onChange={(e) => onChange(e.target.value)}
       />
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button variant="primary" onClick={onApprove} disabled={pending || loading || !text.trim()}>
+        <Button variant="primary" onClick={onApprove} disabled={loading || !text.trim()} busy={pending}>
           {pending ? 'Sending…' : 'Approve and send'}
         </Button>
         {edited && !pending && (

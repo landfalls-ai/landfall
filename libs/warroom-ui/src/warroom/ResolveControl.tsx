@@ -34,19 +34,29 @@ export function ResolveControl({
 }: ResolveControlProps): React.ReactElement | null {
   const [open, setOpen] = React.useState(false);
   const [note, setNote] = React.useState('');
+  // Escape closes the confirmation. It is marked `data-ds-layer` while open, so a
+  // Radix layer around the header yields to it (ds/layers.ts).
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open]);
   if (archived) return null;
   const ended = isEndedStatus(status);
   return (
-    <span className="wr-resolve">
+    <span className="wr-resolve" data-ds-layer={open && !ended ? '' : undefined}>
       {ended ? (
-        <Button variant="outline" small={compact} disabled={pending} onClick={onReopen} title="Reopen this incident">
+        <Button variant="outline" small={compact} busy={pending} onClick={onReopen} title="Reopen this incident">
           {pending ? 'Reopening…' : '↺ Reopen'}
         </Button>
       ) : (
         <Button
           variant="outline"
           small={compact}
-          disabled={pending}
+          busy={pending}
           onClick={() => setOpen((v) => !v)}
           title="Mark this incident resolved"
         >
@@ -71,7 +81,7 @@ export function ResolveControl({
             <Button
               variant="primary"
               small
-              disabled={pending}
+              busy={pending}
               onClick={() => {
                 onResolve(note.trim() || undefined);
                 setOpen(false);

@@ -323,7 +323,7 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
           </>
         )}
         <div className="sb-vault-actions">
-          <Button small disabled={download.state.status === 'working'} onClick={() => void download.start()} title="Save the whole second brain as one archive you can open in Obsidian">
+          <Button small busy={download.state.status === 'working'} onClick={() => void download.start()} title="Save the whole second brain as one archive you can open in Obsidian">
             {download.state.status === 'working' ? 'Preparing the download' : 'Download for Obsidian'}
           </Button>
           <Button small aria-haspopup="dialog" onClick={() => setConnecting(true)} title="Let an assistant or a coding agent read the second brain">

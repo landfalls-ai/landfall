@@ -265,7 +265,7 @@ export function RuleEditor(props: RuleEditorProps): React.ReactElement {
       )}
       <p className="oc-warn">Changing a rule ends the auto-paging approval until an admin approves the new rules.</p>
       <div className="oc-actions">
-        <Button small variant="primary" disabled={saving || errors.length > 0} onClick={onSave}>
+        <Button small variant="primary" disabled={errors.length > 0} busy={saving} onClick={onSave}>
           {saving ? 'Saving…' : 'Save rule'}
         </Button>
         <Button small variant="ghost" onClick={onCancel}>
@@ -359,7 +359,7 @@ export function RuleTester({ policies, result, onTest, testing, notice }: RuleTe
         </label>
       </div>
       <div className="oc-actions">
-        <Button small variant="outline" disabled={testing} onClick={run}>
+        <Button small variant="outline" busy={testing} onClick={run}>
           {testing ? 'Testing…' : 'Test rules'}
         </Button>
       </div>

@@ -161,7 +161,7 @@ export function BeliefWhyView({
           <textarea id={`sb-correct-summary-${entry.id}`} className="sb-input" value={summary} onChange={(e) => setSummary(e.target.value)} disabled={busy} rows={4} />
           <p className="sb-note">Once a person corrects a thought, learning never rewrites its text.</p>
           <div className="sb-actions">
-            <Button variant="primary" small disabled={busy || !title.trim() || !summary.trim()} onClick={() => run(async () => onCorrect?.({ title: title.trim(), summary: summary.trim() }))}>
+            <Button variant="primary" small disabled={!title.trim() || !summary.trim()} busy={busy} onClick={() => run(async () => onCorrect?.({ title: title.trim(), summary: summary.trim() }))}>
               Save
             </Button>
             <Button variant="ghost" small disabled={busy} onClick={() => setMode('read')}>
@@ -372,7 +372,7 @@ export function BeliefWhyView({
                 A retired thought stops being offered to investigations. It stays readable here, with your reason in its history. {reason.trim().length} of {RETIRE_REASON_MAX} characters.
               </p>
               <div className="sb-actions">
-                <Button variant="primary" small disabled={busy || !reasonOk} onClick={() => run(async () => onRetire?.(reason.trim()))}>
+                <Button variant="primary" small disabled={!reasonOk} busy={busy} onClick={() => run(async () => onRetire?.(reason.trim()))}>
                   Retire thought
                 </Button>
                 <Button variant="ghost" small disabled={busy} onClick={() => setMode('read')}>
@@ -383,7 +383,7 @@ export function BeliefWhyView({
           ) : mode === 'delete' ? (
             <div className="sb-actions">
               <span className="sb-note">Delete this thought for good?</span>
-              <Button variant="danger" small disabled={busy} onClick={() => run(async () => onDelete?.())}>
+              <Button variant="danger" small busy={busy} onClick={() => run(async () => onDelete?.())}>
                 Confirm delete
               </Button>
               <Button variant="ghost" small disabled={busy} onClick={() => setMode('read')}>

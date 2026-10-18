@@ -56,7 +56,7 @@ export function StageControl({
         <Button
           variant="outline"
           small={compact}
-          disabled={pending}
+          busy={pending}
           onClick={() => onAdvance(next)}
           title={`Advance to ${STAGE_LABEL[next]}`}
         >

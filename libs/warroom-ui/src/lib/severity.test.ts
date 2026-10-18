@@ -1,11 +1,13 @@
 import {
   INCIDENT_SEVERITIES,
   SEVERITY_HINT,
+  SEVERITY_TONE,
   isIncidentSeverity,
   proposalOrigin,
   severityChip,
   severityChipTitle,
   severityLabel,
+  severityLevel,
   sortBySeverity,
 } from './severity';
 
@@ -16,6 +18,34 @@ describe('sortBySeverity (specs/20261018-ui-overhaul, FR-021)', () => {
 
   it('puts unknown values last, in their original order', () => {
     expect(sortBySeverity(['unknown', 'sev2', 'p1', 'sev1'])).toEqual(['sev1', 'sev2', 'unknown', 'p1']);
+  });
+});
+
+describe('severity tones (specs/20261018-ui-overhaul, T026)', () => {
+  it('gives every level a tone: red, amber, plain, dim', () => {
+    expect(SEVERITY_TONE).toEqual({ sev1: 'danger', sev2: 'warning', sev3: 'neutral', sev4: 'muted' });
+    for (const s of INCIDENT_SEVERITIES) expect(SEVERITY_TONE[s]).toBeDefined();
+  });
+
+  it('SEV2 is no longer the same tone as SEV3 and SEV4', () => {
+    expect(new Set(Object.values(SEVERITY_TONE)).size).toBe(4);
+  });
+
+  it('reads a level out of whatever string arrives', () => {
+    expect(severityLevel('sev1')).toBe('sev1');
+    expect(severityLevel('SEV-2')).toBe('sev2');
+    expect(severityLevel('P3')).toBe('sev3');
+    expect(severityLevel('4')).toBe('sev4');
+    expect(severityLevel(' Critical ')).toBe('sev1');
+    expect(severityLevel('high')).toBe('sev2');
+    expect(severityLevel('minor')).toBe('sev3');
+    expect(severityLevel('low')).toBe('sev4');
+  });
+
+  it('returns null for what is no level', () => {
+    expect(severityLevel('')).toBeNull();
+    expect(severityLevel('unknown')).toBeNull();
+    expect(severityLevel('SEV-9')).toBeNull();
   });
 });
 

@@ -79,7 +79,7 @@ export function ProfilePanel(): React.ReactElement {
       </div>
 
       <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-        <Button variant="primary" onClick={() => void onSave()} disabled={saving || value.trim().length === 0}>
+        <Button variant="primary" onClick={() => void onSave()} disabled={value.trim().length === 0} busy={saving}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
       </div>

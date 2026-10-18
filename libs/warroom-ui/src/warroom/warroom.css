@@ -12,7 +12,11 @@
  * 196px labeled state left `.wr-root` under-offset and the fixed-position,
  * higher-z-index rail rendered on top of the war-room header — LIVE badge and
  * tabs cut off), on the same 720px breakpoint shell.css uses to turn the rail
- * into a bottom bar — left offset above it, bottom offset below.
+ * into a bottom bar — left offset above it, bottom offset below. The bar's
+ * height is shell.css's `--phone-bar-h` (56px; the fallback covers a host that
+ * does not load shell.css, such as the Edge panel). The edge is written as
+ * 719.98px so exactly 720px is still a rail, as `BREAKPOINTS.phone` says
+ * (specs/20261018-ui-overhaul, T032).
  */
 .wr-root {
   position: fixed;
@@ -26,10 +30,10 @@
   color: var(--t1);
   transition: left 160ms ease;
 }
-@media (max-width: 720px) {
+@media (max-width: 719.98px) {
   .wr-root {
     left: 0;
-    bottom: 56px;
+    bottom: var(--phone-bar-h, 56px);
   }
 }
 

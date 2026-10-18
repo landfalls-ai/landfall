@@ -298,7 +298,7 @@ export function InstructionsSettings({ slug, isAdmin }: InstructionsSettingsProp
       </div>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 16 }}>
-        <Button variant="primary" disabled={saving || !dirty || overLimit} onClick={() => void save()}>
+        <Button variant="primary" disabled={!dirty || overLimit} busy={saving} onClick={() => void save()}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
         <span className="muted small">{currentVersionLine(view)}</span>

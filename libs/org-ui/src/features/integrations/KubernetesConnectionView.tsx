@@ -296,7 +296,7 @@ export function KubernetesConnectionView(p: KubernetesConnectionViewProps): Reac
           <span className="integ-check-help">{copy.fieldHelp}</span>
         </div>
         <div className="integ-actions">
-          <Button type="submit" variant="primary" disabled={p.busy || !name.trim()}>
+          <Button type="submit" variant="primary" disabled={!name.trim()} busy={p.busy}>
             {kind === 'mysql' ? 'Add agent' : 'Add cluster'}
           </Button>
         </div>

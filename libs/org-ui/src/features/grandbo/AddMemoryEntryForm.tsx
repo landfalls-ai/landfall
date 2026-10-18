@@ -57,7 +57,7 @@ export function AddMemoryEntryForm({
         <Button
           variant="primary"
           small
-          disabled={busy || !canSubmit}
+          disabled={!canSubmit} busy={busy}
           onClick={async () => {
             await onSubmit({ subjectType, subjectKey: subjectKey.trim(), title: title.trim(), summary: summary.trim() });
             setSubjectKey('');

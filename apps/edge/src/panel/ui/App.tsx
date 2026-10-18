@@ -28,7 +28,7 @@
 // it (T048).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 
-import type { IncidentTab } from '@landfall/warroom-ui';
+import { TooltipRoot, type IncidentTab } from '@landfall/warroom-ui';
 import { CommsPage, OrgDashboardPage, PostmortemPage, StatusPage, ContactPrompt, YourSettingsPage, type DocFrameProps } from '@landfall/org-ui';
 
 import type { Aged, ComponentStatus } from '../../daemon/ipc/protocol';
@@ -145,7 +145,17 @@ export interface AppProps {
 const NO_FRESHNESS: Freshness = { servedFrom: null, freshnessMs: 0, daemonDown: false };
 const noopSubscribe = (): (() => void) => () => undefined;
 
-export function App({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
+/** The panel. `TooltipRoot` is the one shared tooltip provider (specs/20261018-ui-overhaul,
+ * research R1); a `Tooltip` with no root provides for itself, so this only shares the timing. */
+export function App(props: AppProps): JSX.Element {
+  return (
+    <TooltipRoot>
+      <PanelApp {...props} />
+    </TooltipRoot>
+  );
+}
+
+function PanelApp({ onJoin, transport, onLibNavigate }: AppProps): JSX.Element {
   const [state, setState] = useState<PanelDaemonState>({ kind: 'no-bridge' });
   const [frame, setFrame] = useState<Aged<PanelFrame | null> | undefined>();
   const [attachViews, setAttachViews] = useState<AttachModeView[]>([]);

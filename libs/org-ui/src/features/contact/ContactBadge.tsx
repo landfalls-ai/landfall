@@ -24,7 +24,7 @@ export function RevealContact({ slug, userId, displayName }: { slug: string; use
   const m = useMutation({ mutationFn: () => revealMemberContact(slug, userId) });
   return (
     <>
-      <Button small variant="ghost" aria-label={`Show contact details for ${displayName}`} disabled={m.isPending} onClick={() => m.mutate()}>
+      <Button small variant="ghost" aria-label={`Show contact details for ${displayName}`} busy={m.isPending} onClick={() => m.mutate()}>
         {m.isPending ? 'Loading…' : 'Show details'}
       </Button>
       {m.isError && (

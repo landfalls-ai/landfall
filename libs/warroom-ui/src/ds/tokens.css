@@ -11,6 +11,21 @@
  * default, overridable via data-theme="light" | "dark" on <html>. The dark
  * palette inverts to a near-white accent on near-black — so text drawn on an
  * accent fill must use --on-ac (NOT a hardcoded #fff, which vanishes in dark).
+ *
+ * specs/20261018-ui-overhaul: the tokens NEW components use (Tabs, EmptyState,
+ * Field, Choice, Notice, DataTable and what follows them) are:
+ *   - type scale  --fs-11 (uppercase labels only), --fs-12 (meta, chips),
+ *                 --fs-13 (body, controls), --fs-15 (section titles),
+ *                 --fs-18 (page and dialog titles), --fs-28 (KPI numerals);
+ *                 weights 400 and 600 only.
+ *   - spacing     --sp-1 4px, --sp-2 8px, --sp-3 12px, --sp-4 16px,
+ *                 --sp-6 24px, --sp-8 32px (4px base: label to control is
+ *                 --sp-1, field to field --sp-4, section to section --sp-8).
+ *   - --page-max  1600px, the widest a page's content grows.
+ *   - --warn, --warndim, --warnbd: a real amber for caution (SEV2, warning
+ *                 notices). --am stays as the neutral grey older code uses.
+ * Breakpoints cannot be tokens (custom properties do not work in media
+ * queries); they live in breakpoints.ts and CSS repeats the numbers.
  */
 
 :root {
@@ -26,6 +41,23 @@
   --page-pad-y: 20px; /* body top padding under a bar */
   --prose-max: 80ch; /* measure for running text inside a fluid page */
   --form-max: 720px; /* settings cards: a form wider than this reads worse */
+  --page-max: 1600px; /* the widest a page's content grows (specs/20261018-ui-overhaul) */
+
+  /* Type scale (specs/20261018-ui-overhaul, review section 4): six sizes. */
+  --fs-11: 11px; /* uppercase labels only */
+  --fs-12: 12px; /* meta, chips */
+  --fs-13: 13px; /* body, controls */
+  --fs-15: 15px; /* section titles */
+  --fs-18: 18px; /* page and dialog titles */
+  --fs-28: 28px; /* KPI numerals */
+
+  /* Spacing, 4px base. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
 
   /* Surfaces */
   --bg: #ffffff; /* app background */
@@ -57,6 +89,9 @@
   --am: #6e6e6e; /* warning / caution — neutral gray in v2 */
   --amdim: rgba(0, 0, 0, 0.05);
   --ambd: rgba(0, 0, 0, 0.16);
+  --warn: #8a5700; /* real amber for caution: 6.1:1 on white, 5.6:1 on --warndim */
+  --warndim: rgba(245, 163, 0, 0.13);
+  --warnbd: rgba(138, 87, 0, 0.32);
   --gn: #2e7d46; /* success — forest green */
   --gndim: rgba(46, 125, 70, 0.09);
   --gnbd: rgba(46, 125, 70, 0.28);
@@ -145,6 +180,9 @@
     --am: #a8a8a8;
     --amdim: rgba(255, 255, 255, 0.07);
     --ambd: rgba(255, 255, 255, 0.18);
+    --warn: #f5b84a; /* 10.2:1 on --sf, 7.7:1 on --warndim */
+    --warndim: rgba(245, 184, 74, 0.14);
+    --warnbd: rgba(245, 184, 74, 0.32);
     --gn: #5bb97e;
     --gndim: rgba(91, 185, 126, 0.12);
     --gnbd: rgba(91, 185, 126, 0.3);
@@ -207,6 +245,9 @@
   --am: #a8a8a8;
   --amdim: rgba(255, 255, 255, 0.07);
   --ambd: rgba(255, 255, 255, 0.18);
+  --warn: #f5b84a; /* 10.2:1 on --sf, 7.7:1 on --warndim */
+  --warndim: rgba(245, 184, 74, 0.14);
+  --warnbd: rgba(245, 184, 74, 0.32);
   --gn: #5bb97e;
   --gndim: rgba(91, 185, 126, 0.12);
   --gnbd: rgba(91, 185, 126, 0.3);

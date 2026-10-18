@@ -194,7 +194,7 @@ export function ScimSettings({ slug }: Props): React.ReactElement {
       {notice && <p className="notice">{notice}</p>}
 
       <div className="button-row">
-        <button type="button" className="button" disabled={busy} onClick={() => void handleEnable()}>
+        <button type="button" className="button" disabled={busy} aria-busy={busy || undefined} onClick={() => void handleEnable()}>
           {scimEnabled ? 'Rotate token' : 'Enable SCIM'}
         </button>
         {scimEnabled && (
@@ -287,7 +287,7 @@ export function ScimSettings({ slug }: Props): React.ReactElement {
             />
             <Button
               onClick={() => void handleSaveMapping()}
-              disabled={savingMapping || !newGroupName.trim() || !newRoleKey.trim()}
+              disabled={!newGroupName.trim() || !newRoleKey.trim()} busy={savingMapping}
             >
               {savingMapping ? 'Saving…' : 'Add mapping'}
             </Button>

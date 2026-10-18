@@ -18,18 +18,32 @@ const TAB_SECTION: Record<string, RailSection> = {
   resources: 'home',
 };
 
-export function railSectionFor(route: Route): RailSection {
+/**
+ * The route is one of an incident's views (the war room and its siblings), where the canvas needs the
+ * width and an automatic rail stays collapsed until 1600 px (specs/20261018-ui-overhaul, T031). The same
+ * five kinds `railSectionFor` maps to Incidents, and the same five query parameters `railWidth.isRoomUrl`
+ * reads at boot.
+ */
+export function isRoomRoute(route: Route): boolean {
   switch (route.kind) {
-    case 'org': {
-      const tab = new URLSearchParams(window.location.search).get('tab') ?? 'overview';
-      return TAB_SECTION[tab] ?? 'home';
-    }
     case 'warroom':
     case 'context':
     case 'postmortem':
     case 'comms':
     case 'status':
-      return 'incidents';
+      return true;
+    default:
+      return false;
+  }
+}
+
+export function railSectionFor(route: Route): RailSection {
+  if (isRoomRoute(route)) return 'incidents';
+  switch (route.kind) {
+    case 'org': {
+      const tab = new URLSearchParams(window.location.search).get('tab') ?? 'overview';
+      return TAB_SECTION[tab] ?? 'home';
+    }
     case 'integrations':
       return 'integrations';
     case 'security':

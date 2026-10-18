@@ -93,7 +93,7 @@ export function DomainClaims({ slug }: Props): React.ReactElement {
       <button
         type="button"
         className="button"
-        disabled={busy || !domain.trim()}
+        disabled={busy || !domain.trim()} aria-busy={busy || undefined}
         onClick={() =>
           void run('Domain claimed — publish the DNS record below, then verify.', async () => {
             await claimDomain(slug, domain.trim());

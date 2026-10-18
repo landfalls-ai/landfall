@@ -120,7 +120,7 @@ export function CreateOrg({ onCreated }: CreateOrgProps): React.ReactElement {
         {error && <p className="error">{error}</p>}
         <button
           type="submit"
-          disabled={status === 'loading' || name.trim() === '' || !slugValid}
+          disabled={status === 'loading' || name.trim() === '' || !slugValid} aria-busy={status === 'loading' || undefined}
         >
           {status === 'loading' ? 'Creating…' : 'Create organization'}
         </button>

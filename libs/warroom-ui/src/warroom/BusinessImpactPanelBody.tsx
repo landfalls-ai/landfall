@@ -133,7 +133,7 @@ function ReportOther({
       <Button
         small
         variant="outline"
-        disabled={busy || !target}
+        disabled={!target} busy={busy}
         onClick={() => {
           onReport(target, { level: 'partial' });
           setTarget('');

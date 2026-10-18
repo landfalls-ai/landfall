@@ -108,7 +108,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
         </select>
 
         {sendError ? <ApiErrorNotice error={sendError} fallback="Could not send invitation." /> : null}
-        <button type="submit" disabled={sending || email.trim() === ''}>
+        <button type="submit" disabled={sending || email.trim() === ''} aria-busy={sending || undefined}>
           {sending ? 'Sending…' : 'Send invitation'}
         </button>
       </form>

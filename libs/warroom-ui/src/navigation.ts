@@ -48,3 +48,36 @@ export function handleLinkClick(
 ): void {
   warRoomHost().handleLinkClick?.(event, target);
 }
+
+/**
+ * Go to an internal address with no click to hand over: a menu item, a timer, a
+ * keyboard shortcut. It asks the host's `handleLinkClick` with a plain left click
+ * on a plain link, so the host decides exactly as it does for an anchor (the web
+ * app pushes history state for an internal path and leaves an external URL alone).
+ * When the host does not take it (no `handleLinkClick`, or an address it leaves to
+ * the browser) the page loads natively, which is also what a click on the anchor
+ * would have done.
+ */
+export function navigateTo(target: string): void {
+  let handled = false;
+  const hostClick = warRoomHost().handleLinkClick;
+  if (hostClick) {
+    const click = {
+      defaultPrevented: false,
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      currentTarget: { target: '' },
+      preventDefault: (): void => {
+        handled = true;
+        click.defaultPrevented = true;
+      },
+    };
+    hostClick(click as unknown as React.MouseEvent<HTMLAnchorElement>, target);
+  }
+  if (!handled && typeof window !== 'undefined' && typeof window.location?.assign === 'function') {
+    window.location.assign(target);
+  }
+}

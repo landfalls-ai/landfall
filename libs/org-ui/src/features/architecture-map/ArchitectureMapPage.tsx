@@ -130,7 +130,7 @@ function ElementEditForm({
         <Button
           variant="primary"
           small
-          disabled={busy || !title.trim()}
+          disabled={!title.trim()} busy={busy}
           onClick={() =>
             onSave({
               title: title.trim(),
@@ -216,7 +216,7 @@ function ElementRow({
               <Button
                 variant="danger"
                 small
-                disabled={busy}
+                busy={busy}
                 onClick={async () => {
                   await onDelete();
                   setConfirmingDelete(false);
@@ -284,7 +284,7 @@ function RelationshipRow({
             <Button
               variant="danger"
               small
-              disabled={busy}
+              busy={busy}
               onClick={async () => {
                 await onDelete();
                 setConfirmingDelete(false);
@@ -334,7 +334,7 @@ function ConflictRow({
         <Button variant="outline" small disabled={busy} onClick={() => onResolve('keep_existing')}>
           Keep existing
         </Button>
-        <Button variant="primary" small disabled={busy} onClick={() => onResolve('accept_incoming')}>
+        <Button variant="primary" small busy={busy} onClick={() => onResolve('accept_incoming')}>
           Accept incoming
         </Button>
       </div>
@@ -381,7 +381,7 @@ function AddElementForm({ onCreate, busy }: { onCreate: (input: { elementType: A
         <Button
           variant="primary"
           small
-          disabled={busy || !elementKey.trim() || !title.trim()}
+          disabled={!elementKey.trim() || !title.trim()} busy={busy}
           onClick={async () => {
             await onCreate({ elementType, elementKey: elementKey.trim(), title: title.trim(), summary: summary.trim() });
             setElementKey('');
@@ -453,7 +453,7 @@ function AddRelationshipForm({
         <Button
           variant="primary"
           small
-          disabled={busy || !fromElementId || !toElementId || fromElementId === toElementId}
+          disabled={!fromElementId || !toElementId || fromElementId === toElementId} busy={busy}
           onClick={async () => {
             await onCreate({ fromElementId, toElementId });
             setFromElementId('');
@@ -536,7 +536,7 @@ function SourceRow({ slug, source, isAdmin, onDelete, busy }: { slug: string; so
         </span>
         <div className="am-row-actions">
           {isAdmin && source.objectKey && (
-            <Button variant="ghost" small disabled={downloading} onClick={() => void download()}>
+            <Button variant="ghost" small busy={downloading} onClick={() => void download()}>
               {downloading ? 'Downloading…' : 'Download original'}
             </Button>
           )}
@@ -546,7 +546,7 @@ function SourceRow({ slug, source, isAdmin, onDelete, busy }: { slug: string; so
                 <Button
                   variant="danger"
                   small
-                  disabled={busy}
+                  busy={busy}
                   onClick={async () => {
                     await onDelete();
                     setConfirmingDelete(false);

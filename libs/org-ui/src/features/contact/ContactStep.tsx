@@ -48,7 +48,7 @@ export function ContactStep({ slug, onDone }: { slug: string; onDone: () => void
     <div className="ct-step" data-testid="contact-step">
       <ContactForm draft={draft} zones={zones} disabled={busy !== null} {...(error ? { notice: error } : {})} {...(serverErrors ? { serverErrors } : {})} onChange={(next) => { setDraft(next); setServerErrors(undefined); }} />
       <div style={{ display: 'flex', flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-        <Button variant="primary" disabled={busy !== null || draftErrors(draft).length > 0} onClick={() => void save()}>
+        <Button variant="primary" disabled={(busy !== null && busy !== 'save') || draftErrors(draft).length > 0} busy={busy === 'save'} onClick={() => void save()}>
           {busy === 'save' ? 'Saving…' : 'Save'}
         </Button>
         <Button variant="ghost" disabled={busy !== null} onClick={() => void notNow()}>

@@ -54,7 +54,7 @@ export function ResetPasswordForm({
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <button type="submit" disabled={status === 'loading' || email.trim() === ''}>
+        <button type="submit" disabled={status === 'loading' || email.trim() === ''} aria-busy={status === 'loading' || undefined}>
           {status === 'loading' ? 'Sending…' : 'Send reset link'}
         </button>
       </form>

@@ -167,10 +167,10 @@ export function ProviderDetail({
       )}
 
       <div className="integ-actions">
-        <Button variant="outline" onClick={() => void test()} disabled={health?.testing}>
+        <Button variant="outline" onClick={() => void test()} busy={health?.testing}>
           {health?.testing ? 'Testing…' : 'Test connection'}
         </Button>
-        <Button variant="primary" onClick={() => void save()} disabled={saving}>
+        <Button variant="primary" onClick={() => void save()} busy={saving}>
           {saving ? 'Saving…' : 'Save integration'}
         </Button>
         {health && !health.testing && (

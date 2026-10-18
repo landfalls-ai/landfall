@@ -90,6 +90,7 @@ export function RegisterForm({
         <button
           type="submit"
           disabled={status === 'loading' || !email.trim() || password.length < MIN_PASSWORD_LENGTH}
+          aria-busy={status === 'loading' || undefined}
         >
           {status === 'loading' ? 'Creating account…' : 'Create account'}
         </button>

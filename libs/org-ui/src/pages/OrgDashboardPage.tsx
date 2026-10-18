@@ -474,7 +474,7 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
       <Button
         variant="outline"
         onClick={() => startMutation.mutate()}
-        disabled={startMutation.isPending}
+        busy={startMutation.isPending}
       >
         {startMutation.isPending ? 'Starting…' : hasRunBefore ? 'Replay the guided demo' : 'Start the guided demo'}
       </Button>
@@ -635,7 +635,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                   <Button
                     variant="outline"
                     onClick={() => incidentsQuery.fetchNextPage()}
-                    disabled={incidentsQuery.isFetchingNextPage}
+                    busy={incidentsQuery.isFetchingNextPage}
                   >
                     {incidentsQuery.isFetchingNextPage ? 'Loading…' : 'Load more'}
                   </Button>
@@ -714,7 +714,7 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
                         </LinkButton>
                         <Button
                           variant="outline"
-                          disabled={skipDemo.isPending || !demoQuery.data?.incidentId}
+                          disabled={!demoQuery.data?.incidentId} busy={skipDemo.isPending}
                           onClick={() => skipDemo.mutate()}
                         >
                           {skipDemo.isPending ? 'Skipping…' : 'Skip'}

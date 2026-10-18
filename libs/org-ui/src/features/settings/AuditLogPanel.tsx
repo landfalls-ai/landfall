@@ -121,10 +121,10 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
         <Button variant="primary" small type="submit">
           Apply
         </Button>
-        <Button variant="outline" small onClick={() => void onExport('csv')} disabled={exporting !== null}>
+        <Button variant="outline" small onClick={() => void onExport('csv')} busy={exporting !== null}>
           {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
         </Button>
-        <Button variant="outline" small onClick={() => void onExport('json')} disabled={exporting !== null}>
+        <Button variant="outline" small onClick={() => void onExport('json')} busy={exporting !== null}>
           {exporting === 'json' ? 'Exporting…' : 'Export JSON'}
         </Button>
       </form>
@@ -162,7 +162,7 @@ export function AuditLogPanel({ slug }: { slug: string }): React.ReactElement {
       </div>
       {query.status === 'success' && rows.length === 0 && <p className="muted small">No entries match this filter.</p>}
       {query.hasNextPage && (
-        <Button variant="outline" small onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+        <Button variant="outline" small onClick={() => void query.fetchNextPage()} busy={query.isFetchingNextPage}>
           {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
         </Button>
       )}

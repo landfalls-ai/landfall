@@ -327,7 +327,7 @@ function Hints({
       {opened.length > 0 && <HintList hints={opened} />}
       {left ? (
         <div>
-          <Button small variant="outline" onClick={() => void next()} disabled={opening} data-testid="practice-next-hint">
+          <Button small variant="outline" onClick={() => void next()} busy={opening} data-testid="practice-next-hint">
             {opening ? 'Opening' : `Show the next hint (${opened.length + 1} of ${total})`}
           </Button>
         </div>

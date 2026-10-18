@@ -156,7 +156,7 @@ export function WaitingActions({
       {mode === 'admit' && canAdmit && (
         <span className="gov-reason-row" data-testid="admin-admit">
           <ReasonField id={`${id}-admit`} value={reason} onChange={setReason} label="Reason to admit (required)" />
-          <Button small disabled={!reason.trim() || pending} title={reason.trim() ? 'Admit it to the shared context now' : 'A reason is required to admit'} onClick={() => actions.adminAdmit?.(seq!, reason.trim())}>
+          <Button small disabled={!reason.trim()} busy={pending} title={reason.trim() ? 'Admit it to the shared context now' : 'A reason is required to admit'} onClick={() => actions.adminAdmit?.(seq!, reason.trim())}>
             Admit
           </Button>
         </span>
