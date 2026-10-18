@@ -8,6 +8,7 @@ import {
 import { track } from '../analytics/client';
 import { queryClient } from '../app/queryClient';
 import { ContactStep } from '@landfall/org-ui';
+import { InfoTip } from '@landfall/warroom-ui';
 import { showContactStep } from './contactStep';
 
 const MIN_PASSWORD_LENGTH = 12;
@@ -26,13 +27,17 @@ export function landingFromUrl(search: string): string {
   return raw;
 }
 
+// specs/20261018-ui-overhaul T078: at most two screens after the link. The password
+// step (only when the account has none) and the contact step (only when there is an
+// organization to attach it to) come first, then the person is sent on to where the
+// invitation pointed. The old "You're in!" card, which only restated that, is gone.
 export function AcceptInvite(): React.ReactElement {
   const [status, setStatus] = useState<'loading' | 'done' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AcceptInvitationResponse | null>(null);
   // 'offer' — the invited account has no password yet, show the form;
   // 'done' — a password was set (or one already existed) or the step was
-  // skipped, show the welcome card.
+  // skipped, move on to the contact step and then the destination.
   const [passwordStep, setPasswordStep] = useState<'offer' | 'saving' | 'done'>('done');
   // specs/20261017-oncall-contact-details (S1): the step after the password step.
   const [contactDone, setContactDone] = useState(false);
@@ -93,6 +98,18 @@ export function AcceptInvite(): React.ReactElement {
     };
   }, []);
 
+  const contactShown = showContactStep({
+    organizationSlug: result?.organizationSlug,
+    passwordStepDone: passwordStep === 'done',
+    contactStepDone: contactDone,
+  });
+  // Nothing is left to ask: go where the invitation pointed (the war room it was
+  // sent from, or the organization).
+  const redirecting = status === 'done' && passwordStep === 'done' && !contactShown;
+  useEffect(() => {
+    if (redirecting) window.location.replace(landing);
+  }, [redirecting, landing]);
+
   async function onSetPassword(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!result) return;
@@ -115,7 +132,6 @@ export function AcceptInvite(): React.ReactElement {
     return (
       <div className="card">
         <h1>Joining…</h1>
-        <p className="muted">Accepting your invitation.</p>
       </div>
     );
   }
@@ -136,10 +152,7 @@ export function AcceptInvite(): React.ReactElement {
     return (
       <div className="card">
         <h1>Welcome, set your password</h1>
-        <p className="muted">
-          You&apos;ve joined the organization. Create a password so you can sign
-          in again later with {result?.user.email}.
-        </p>
+        <p className="muted">Sign in later as {result?.user.email}.</p>
         <form onSubmit={onSetPassword}>
           <label htmlFor="invite-password">Password</label>
           <input
@@ -170,15 +183,17 @@ export function AcceptInvite(): React.ReactElement {
     );
   }
 
-  if (showContactStep({ organizationSlug: result?.organizationSlug, passwordStepDone: true, contactStepDone: contactDone })) {
+  if (contactShown) {
     return (
       <div className="card">
         <h1>One more thing</h1>
         <p className="muted">
-          This is only used if you are put on call. You can change it any time in Your settings.
+          Only used if you are put on call.{' '}
+          <InfoTip label="About these details">Edit later in Your settings.</InfoTip>
         </p>
         <ContactStep
           slug={result!.organizationSlug!}
+          collapseOrder
           onDone={() => {
             setContactDone(true);
             // The reminder banner reads this answer; it is stale now.
@@ -189,18 +204,10 @@ export function AcceptInvite(): React.ReactElement {
     );
   }
 
-  const orgCount = result?.memberships.length ?? 0;
+  // Redirecting (the effect above): a single line, not a card of news.
   return (
     <div className="card">
-      <h1>You&apos;re in!</h1>
-      <p className="muted">
-        {orgCount > 1
-          ? `You've joined the organization, and you now belong to ${orgCount}. Welcome aboard.`
-          : "You've joined the organization. Welcome aboard."}
-      </p>
-      <a className="button" href={landing}>
-        {landing === '/' ? 'Open your organization' : 'Open the war room you were invited to'}
-      </a>
+      <h1>{landing === '/' ? 'Opening your organization…' : 'Opening the war room…'}</h1>
     </div>
   );
 }

@@ -2,50 +2,129 @@
  * design tokens only, so the map follows the theme. Category hues use the
  * data-visualization palette, the one place the product uses color for meaning. */
 
-.sb-toolbar {
+/* The page. No card around it (specs/20261018-ui-overhaul, T072): the shell's bar
+   above is the page's one title, so the content starts under it. The 8px gap to
+   the bar is tighter than the body's own top padding, to keep the title and the
+   toolbar within 96px of each other. */
+.sb-page {
   display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-bottom: 12px;
-}
-.sb-toolbar input[type='search'] {
-  flex: 1;
-  min-width: 220px;
-}
-.sb-view {
-  display: inline-flex;
-  border: 1px solid var(--bd);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.sb-view button {
-  background: transparent;
-  border: 0;
-  padding: 5px 14px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--t2);
-  cursor: pointer;
-}
-.sb-view button[aria-pressed='true'] {
-  background: var(--ac2);
-  color: var(--on-ac);
-}
-.sb-view button:focus-visible {
-  outline: 2px solid var(--t1);
-  outline-offset: -2px;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+  margin-top: calc(var(--sp-2) - var(--page-pad-y));
 }
 
+/* The one toolbar row, shared by every view (FR-030). It answers to its own
+   width: SecondBrainToolbar sets the size class from a measurement, so the same
+   page fits beside the web rail and inside the desktop panel. */
+.sb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+  min-width: 0;
+}
+.sb-toolbar .sb-views {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.sb-tools {
+  flex: 1 1 320px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.sb-actions-end {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+  flex: none;
+}
+/* The search field, and the wiki's field-shaped "Find a page". */
+.sb-toolbar input.sb-search,
+.sb-toolbar .wk-find {
+  flex: 1 1 160px;
+  min-width: 140px;
+  max-width: 360px;
+}
+.sb-toolbar input.sb-search {
+  min-height: 30px;
+  padding: 3px 12px;
+  font-size: var(--fs-13);
+}
+.sb-elsewhere {
+  gap: var(--sp-1);
+}
+.sb-caret {
+  font-size: var(--fs-11);
+  color: var(--t2);
+}
+.sb-toggle[aria-pressed='true'] {
+  background: var(--acdim);
+  border-color: var(--t2);
+}
+.sb-more {
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--t2);
+}
+/* The one menu of a phone's row sits at the end of it. */
+.sb-tools > .ds-menu-root {
+  margin-left: auto;
+}
+/* A phone: the tabs get a row of their own and scroll along it; under them the
+   search icon, the Filter and the one menu. */
+.sb-toolbar--phone {
+  flex-direction: column;
+  align-items: stretch;
+}
+.sb-toolbar--phone .sb-tools {
+  flex: none;
+}
+.sb-toolbar--phone input.sb-search {
+  max-width: none;
+}
+/* What Improvements draws when it is shown on its own, outside the page's toolbar. */
+.sb-subbar {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+}
+/* The filter popover: chips, one wrap-able row. */
+.ds-popover.sb-filter-pop {
+  min-width: 220px;
+}
+.sb-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.sb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The map takes the page's width. Its detail panel exists only for a selected
+   thought, and then sits beside the map (under it on a narrow page). */
 .sb-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
-@media (max-width: 1100px) {
-  .sb-layout {
-    grid-template-columns: minmax(0, 1fr);
+@media (min-width: 1101px) {
+  .sb-layout--open {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
   }
 }
 
@@ -60,7 +139,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 10px 14px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--hair);
   font-size: 13px;
   min-height: 42px;
@@ -86,8 +165,13 @@
   font-weight: 600;
   color: var(--t1);
 }
-.sb-trail-page {
+.sb-trail-end {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.sb-trail-page {
   color: var(--t3);
   font-family: var(--mono);
   font-size: 12px;
@@ -102,12 +186,9 @@
   width: 100%;
   min-width: 700px;
   height: auto;
-}
-.sb-map-hint {
-  margin: 0;
-  padding: 8px 14px 12px;
-  font-size: 12.5px;
-  color: var(--t3);
+  /* Full width would make the map taller than the window; the view box keeps its
+     proportions and centres, so the map is as wide as the window allows. */
+  max-height: min(72vh, 680px);
 }
 
 .sb-link {
@@ -245,7 +326,30 @@
   fill: var(--viz-3);
 }
 
-/* The panel beside the map: one thought in full, or how to read the map. */
+/* The panel beside the map: one thought in full. It exists only while one is selected. */
+.sb-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: 8px;
+}
+.sb-panel-head .sb-thought-subject {
+  margin: 0;
+}
+.sb-panel-close {
+  flex: none;
+}
+/* The map's legend popover. */
+.ds-popover.sb-legend-pop {
+  min-width: 240px;
+}
+.sb-legend-pop .sb-guide-text {
+  margin: 0 0 8px;
+}
+.sb-legend-pop .sb-legend {
+  margin: 0 0 8px;
+}
 .sb-panel {
   border: 1px solid var(--hair);
   border-radius: 14px;
@@ -330,22 +434,6 @@
    The why panel, the list rows, the architecture picture and the improvements.
    Monochrome like the rest of the page; red and green only where they say
    something about state (contested, wrong, helped). */
-
-/* The view toggle now holds four views: on a phone it scrolls inside itself. */
-.sb-view {
-  max-width: 100%;
-  overflow-x: auto;
-  flex: none;
-}
-.sb-view button {
-  white-space: nowrap;
-}
-@media (max-width: 480px) {
-  .sb-view button {
-    padding: 5px 10px;
-    font-size: 12.5px;
-  }
-}
 
 .sb-note {
   margin: 0;
@@ -499,56 +587,83 @@
 .sb-row + .sb-row {
   border-top: 1px solid var(--hair);
 }
+/* One line a thought: the title, how far to trust it, how many incidents. The
+   whole line is the button that opens the row. */
 .sb-row-head {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  align-items: baseline;
-  padding: 10px 14px;
+  gap: var(--sp-3);
+  align-items: center;
+  width: 100%;
+  padding: 8px 14px;
+  background: none;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  font-size: var(--fs-13);
+  line-height: 1.45;
+  color: var(--t1);
+  cursor: pointer;
+}
+.sb-row-head:hover {
+  background: var(--acdim);
 }
 .sb-row--open .sb-row-head {
   background: var(--sf2);
 }
-.sb-row-main {
-  flex: 1 1 260px;
-  min-width: 0;
-  text-align: left;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--t1);
-}
-.sb-row-main b {
-  display: block;
-}
-.sb-row-main:focus-visible {
+.sb-row-head:focus-visible {
   outline: 2px solid var(--t1);
-  outline-offset: 3px;
-  border-radius: 4px;
+  outline-offset: -2px;
 }
-.sb-row-summary {
-  display: block;
-  color: var(--t2);
+.sb-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* An open row shows its whole title. */
+.sb-row--open .sb-row-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sb-row-facts {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
 .sb-row-count {
+  min-width: 70px;
+  text-align: right;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--t2);
 }
 .sb-row-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
   padding: 12px 14px 14px;
   border-top: 1px dashed var(--bd);
   background: var(--sf2);
+}
+.sb-row-summary {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.55;
+  color: var(--t2);
+  max-width: var(--prose-max);
+}
+.sb-row-meta {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: center;
+}
+@media (max-width: 560px) {
+  .sb-row-count {
+    display: none;
+  }
 }
 
 /* The why panel. */
@@ -993,63 +1108,95 @@ input.sb-arch-search:focus-visible {
 .sb-improvements {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--sp-3);
+  min-width: 0;
 }
-.sb-improvements .sb-view {
-  align-self: flex-start;
-}
-.sb-improvements .sb-guide-text {
-  margin: 0;
-  max-width: var(--prose-max);
-}
-.sb-imp-list {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-}
-.sb-imp {
+.sb-imp-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  border: 1px solid var(--hair);
-  border-radius: 14px;
-  background: var(--sf);
-  padding: 12px 14px;
 }
-.sb-imp-head {
+.sb-imp-name {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  align-items: baseline;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-weight: 400;
 }
-.sb-imp-title {
-  flex: 1 1 200px;
+.sb-imp-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.sb-imp-check {
+  width: 16px;
+  height: 16px;
   margin: 0;
-  font-size: 14px;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
+  flex: none;
+  accent-color: var(--ac2);
+  cursor: pointer;
 }
-.sb-imp-done,
-.sb-imp-source,
-.sb-imp-meta {
+.sb-imp-open {
+  appearance: none;
+  min-width: 0;
   margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--t2);
-  overflow-wrap: anywhere;
-}
-.sb-imp-done {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
   color: var(--t1);
+  text-align: start;
+  cursor: pointer;
 }
-.sb-imp-meta {
+.sb-imp-open:hover {
+  text-decoration: underline;
+}
+.sb-imp-open:focus-visible {
+  outline: 2px solid var(--t1);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+/* "Done when" stays on one line; the whole text is in a tooltip and in the side panel. */
+.sb-imp-done-text {
+  display: block;
+  max-width: 60ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--t2);
+}
+.sb-imp-owner {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-dash {
+  color: var(--t3);
+}
+/* The side panel of one improvement. */
+.sb-imp-facts {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  align-items: baseline;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 0;
+}
+.sb-imp-facts dt {
+  margin: 0 0 2px;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--t2);
+}
+.sb-imp-facts dd {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .sb-imp-label {
   font-family: var(--font-display);
@@ -1190,12 +1337,6 @@ input.sb-arch-search:focus-visible {
 }
 
 /* ── The vault: Download for Obsidian and Connect (feature 20261002-second-brain-vault) ── */
-.sb-vault-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
-}
 .sb-row-wiki,
 .sb-why-wiki {
   font-size: 12.5px;
@@ -1205,24 +1346,59 @@ input.sb-arch-search:focus-visible {
   margin-left: auto;
   align-self: center;
 }
-.sb-vault-note {
+/* A saved archive: one toast-like line at the foot of the window, so nothing on the page moves. */
+.sb-toast {
+  position: fixed;
+  left: 50%;
+  bottom: var(--sp-4);
+  transform: translateX(-50%);
+  z-index: 30;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0 0 12px;
-  border: 1px solid var(--hair);
-  border-left: 3px solid var(--acbd);
-  border-radius: 0 12px 12px 0;
-  background: var(--wl);
-  padding: 12px 16px;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: calc(100vw - 32px);
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: var(--sf);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+  font-size: var(--fs-13);
+  color: var(--t1);
+}
+/* The contact banner (contact.css) and, on a phone, the bottom bar (shell.css) also sit at the
+   foot of the window. The toast rides above them instead of hiding under them. */
+.ct-has-banner .sb-toast {
+  bottom: calc(var(--sp-4) + var(--ct-banner-h, 64px) + var(--sp-2));
+  z-index: 41;
+}
+@media (max-width: 719.98px) {
+  .shell .sb-toast {
+    bottom: calc(var(--phone-bar-h) + var(--sp-2));
+  }
+  .ct-has-banner .shell .sb-toast {
+    bottom: calc(var(--phone-bar-h) + var(--sp-2) + var(--ct-banner-h, 64px) + var(--sp-2));
+  }
+}
+@media (max-width: 720px) {
+  /* Above the phone's bottom bar, where the shell has one. */
+  .sb-toast {
+    bottom: calc(var(--phone-bar-h, 0px) + var(--sp-3));
+  }
+}
+.sb-toast-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A download that failed stays in the page, under the toolbar. */
+.sb-vault-failed {
   max-width: var(--prose-max);
 }
-.sb-vault-note--failed {
-  border-left-color: var(--rd);
-}
-.sb-vault-note-title {
-  margin: 0;
-  font-size: 14px;
+.sb-vault-failed-actions {
+  display: inline-flex;
+  margin-left: var(--sp-2);
+  vertical-align: middle;
 }
 .sb-vault-file {
   font-family: var(--mono);
@@ -1242,7 +1418,7 @@ input.sb-arch-search:focus-visible {
 }
 
 .ds-modal.sb-connect-dialog {
-  max-width: 600px;
+  max-width: 560px;
 }
 .sb-connect-dialog:focus {
   outline: none;
@@ -1256,13 +1432,19 @@ input.sb-arch-search:focus-visible {
 .sb-connect .sb-guide-text {
   margin: 0;
 }
+/* The one sentence under the title, with the InfoTip for what a client can do beside it. */
+.sb-connect-intro {
+  color: var(--t1);
+}
+.sb-connect-intro .ds-infotip {
+  vertical-align: middle;
+  margin-left: 4px;
+}
 .sb-connect-section {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  border-top: 1px solid var(--hair);
-  padding-top: 12px;
 }
 .sb-connect-copy {
   display: flex;
@@ -1296,8 +1478,20 @@ input.sb-arch-search:focus-visible {
   line-height: 1.5;
   color: var(--t1);
 }
+/* The instructions: three tabs, one panel showing. */
+.sb-connect-panel {
+  min-height: 84px;
+}
 .sb-connect-foot {
-  justify-content: flex-end;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  border-top: 1px solid var(--hair);
+  padding-top: 12px;
+}
+.sb-connect-foot .sb-note {
+  flex: 1;
 }
 @media (max-width: 480px) {
   .ds-modal-overlay:has(.sb-connect-dialog) {
@@ -1307,8 +1501,9 @@ input.sb-arch-search:focus-visible {
     max-height: calc(100vh - 24px);
     padding: 16px 16px 18px;
   }
-  .sb-vault-actions {
-    margin-left: 0;
+  .sb-connect-foot {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 

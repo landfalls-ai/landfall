@@ -9,19 +9,28 @@
 // LANDFALL TRACKS THESE AND NEVER APPLIES ONE (constitution principle V). There
 // is no button here that changes anything outside this list, and the copy says
 // so in plain words.
+//
+// UI overhaul (specs/20261018-ui-overhaul, User Story 6, T074): a table by
+// priority instead of a wall of cards. A row is a done check, the title with its
+// kind chip and an InfoTip saying what that kind means, a one-line "Done when" and
+// the owner. A row opens a side panel (`Drawer`) with the owner, the tracker link,
+// the priority, where it came from, and the form to change them; Edit and Dismiss
+// (or Reopen) are in the row's menu. Nothing says "nobody yet" or "no link yet".
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@landfall/warroom-ui';
+import { Button, DataTable, Drawer, InfoTip, Tooltip, type DataTableColumn, type MenuItemSpec } from '@landfall/warroom-ui';
 import { handleLinkClick, href } from '../../host';
 import { ApiErrorNotice, SkeletonLines, humanizeApiError } from '../org/apiErrors';
 import { listImprovements, updateImprovement, type Improvement, type ImprovementKind, type ImprovementPatch, type ImprovementStatus, type Priority } from '../../api';
 import { IncidentLink } from './BeliefWhyPanel';
+import { ToolbarFilter } from './SecondBrainToolbar';
 import { IMPROVEMENT_KIND_LABEL, PRIORITY_LABEL, PRIORITY_ORDER, friendlyDate, historyActor, withQuery } from './belief';
 
-export const IMPROVEMENTS_LEAD =
-  'What the learning reviews recommend. Landfall tracks these here and never applies a change to your systems: a person does the work in your own tools, then marks it done.';
+/** The one sentence that says what this list is not: Landfall never makes a change. */
+export const IMPROVEMENTS_NOTE = 'Landfall tracks these and never applies a change.';
 
-const KIND_MEANING: Record<ImprovementKind, string> = {
+/** What each kind of improvement is for, in an InfoTip on its chip. */
+export const KIND_MEANING: Record<ImprovementKind, string> = {
   investigate: 'Find out something the incident left open.',
   mitigate: 'Reduce the impact when this happens again.',
   repair: 'Fix what broke.',
@@ -61,76 +70,97 @@ export function groupByPriority(items: readonly Improvement[]): Array<{ priority
   })).filter((g) => g.items.length > 0);
 }
 
-function ImprovementCard({
-  slug,
-  item,
-  busy,
-  onUpdate,
-  initialEditing = false,
-  onOpenThought,
-}: {
+/** A dash for a value nobody has set, with the words for a screen reader. */
+function Dash({ what }: { what: string }): React.ReactElement {
+  return (
+    <>
+      <span aria-hidden="true" className="sb-dash">
+        -
+      </span>
+      <span className="sb-sr">{what}</span>
+    </>
+  );
+}
+
+/** The done check, the kind chip and its InfoTip: what comes before a row's title. */
+function ImprovementLead({ item, canUpdate, busy, onToggleDone }: { item: Improvement; canUpdate: boolean; busy: boolean; onToggleDone: (done: boolean) => void }): React.ReactElement {
+  const kind = IMPROVEMENT_KIND_LABEL[item.kind] ?? item.kind;
+  return (
+    <span className="sb-imp-lead">
+      {canUpdate && (
+        <input
+          type="checkbox"
+          className="sb-imp-check"
+          checked={item.status === 'done'}
+          disabled={busy}
+          aria-label={`Mark done: ${item.title}`}
+          onChange={(e) => onToggleDone(e.target.checked)}
+        />
+      )}
+      <span className="sb-pill sb-pill--lens">{kind}</span>
+      {KIND_MEANING[item.kind] && <InfoTip label={`What ${kind} means`}>{KIND_MEANING[item.kind]}</InfoTip>}
+    </span>
+  );
+}
+
+export interface ImprovementPanelProps {
   slug: string;
   item: Improvement;
+  /** Whether the panel is showing. It stays mounted so focus returns to what opened it. */
+  open: boolean;
+  /** The form instead of the facts. */
+  editing: boolean;
   busy: boolean;
-  onUpdate?: (id: string, patch: ImprovementPatch) => Promise<unknown>;
-  initialEditing?: boolean;
+  failure: unknown;
+  canUpdate: boolean;
+  onClose: () => void;
+  onEdit: () => void;
+  onSave: (patch: ImprovementPatch) => void;
   onOpenThought?: (entryId: string) => void;
-}): React.ReactElement {
-  const [editing, setEditing] = useState(initialEditing);
+}
+
+/** The side panel of one improvement: its facts, or the form to change them. */
+export function ImprovementPanel({ slug, item, open, editing, busy, failure, canUpdate, onClose, onEdit, onSave, onOpenThought }: ImprovementPanelProps): React.ReactElement {
   const [owner, setOwner] = useState(item.ownerName ?? '');
   const [link, setLink] = useState(item.linkUrl ?? '');
   const [priority, setPriority] = useState<Priority>(item.priority);
-  const [failure, setFailure] = useState<unknown>(null);
+  // The form starts from what the improvement says now, each time it is opened for editing.
+  React.useEffect(() => {
+    if (!editing) return;
+    setOwner(item.ownerName ?? '');
+    setLink(item.linkUrl ?? '');
+    setPriority(item.priority);
+  }, [editing, item.id]);
   const linkOk = validLinkUrl(link);
   const lessonHref = item.sourceEntryId ? withQuery(href.grandbo(slug), { thought: item.sourceEntryId }) : undefined;
   const changedBy = historyActor(item.statusChangedBy);
+  const kind = IMPROVEMENT_KIND_LABEL[item.kind] ?? item.kind;
+  const when = friendlyDate(item.statusChangedAt);
 
-  const send = async (patch: ImprovementPatch): Promise<void> => {
-    setFailure(null);
-    try {
-      await onUpdate?.(item.id, patch);
-      setEditing(false);
-    } catch (err) {
-      setFailure(err);
-    }
-  };
+  const footer = editing ? (
+    <>
+      <Button variant="ghost" small disabled={busy} onClick={onClose}>
+        Cancel
+      </Button>
+      <Button variant="primary" small disabled={!linkOk} busy={busy} onClick={() => onSave({ ownerName: owner.trim() || null, linkUrl: link.trim() || null, priority })}>
+        Save
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button variant="ghost" small onClick={onClose}>
+        Close
+      </Button>
+      {canUpdate && (
+        <Button variant="primary" small onClick={onEdit} aria-label={`Edit owner, link and priority of ${item.title}`}>
+          Edit
+        </Button>
+      )}
+    </>
+  );
 
   return (
-    <li className="sb-imp" data-testid="improvement">
-      <div className="sb-imp-head">
-        <span className="sb-pill sb-pill--lens" title={KIND_MEANING[item.kind]}>
-          {IMPROVEMENT_KIND_LABEL[item.kind] ?? item.kind}
-        </span>
-        <h4 className="sb-imp-title">{item.title}</h4>
-      </div>
-      <p className="sb-imp-done">
-        <span className="sb-imp-label">Done when</span> {item.endState}
-      </p>
-      <p className="sb-imp-source">
-        From <IncidentLink slug={slug} incidentId={item.sourceIncidentId} displayId={item.sourceIncidentDisplayId} />
-        {item.sourceEntryId && lessonHref && (
-          <>
-            , lesson{' '}
-            <a
-              className="sb-link"
-              href={lessonHref}
-              onClick={(e) => {
-                // On the second brain page itself the thought opens in place; the
-                // address stays a real link, so it can be opened in a new tab.
-                if (onOpenThought && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
-                  e.preventDefault();
-                  onOpenThought(item.sourceEntryId as string);
-                } else {
-                  handleLinkClick(e, lessonHref);
-                }
-              }}
-            >
-              {item.sourceEntryTitle ?? 'open the lesson'}
-            </a>
-          </>
-        )}
-      </p>
-
+    <Drawer open={open} onOpenChange={(next) => !next && onClose()} title={item.title} description={`${kind}. ${PRIORITY_LABEL[item.priority]}.`} size="sm" footer={footer}>
       {editing ? (
         <div className="sb-form">
           <label className="sb-field-label" htmlFor={`sb-imp-owner-${item.id}`}>
@@ -149,11 +179,13 @@ function ImprovementCard({
             disabled={busy}
             placeholder="https://"
             aria-invalid={!linkOk}
-            aria-describedby={`sb-imp-link-help-${item.id}`}
+            aria-describedby={linkOk ? undefined : `sb-imp-link-help-${item.id}`}
           />
-          <p className={linkOk ? 'sb-note' : 'ds-error'} id={`sb-imp-link-help-${item.id}`}>
-            {linkOk ? 'The ticket or task where the work happens.' : 'A link has to start with http:// or https://.'}
-          </p>
+          {!linkOk && (
+            <p className="ds-error" id={`sb-imp-link-help-${item.id}`}>
+              A link has to start with http:// or https://.
+            </p>
+          )}
           <label className="sb-field-label" htmlFor={`sb-imp-priority-${item.id}`}>
             Priority
           </label>
@@ -164,70 +196,76 @@ function ImprovementCard({
               </option>
             ))}
           </select>
-          <div className="sb-actions">
-            <Button variant="primary" small disabled={!linkOk} busy={busy} onClick={() => send({ ownerName: owner.trim() || null, linkUrl: link.trim() || null, priority })}>
-              Save
-            </Button>
-            <Button variant="ghost" small disabled={busy} onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-          </div>
         </div>
       ) : (
-        <p className="sb-imp-meta">
-          <span>
-            <span className="sb-imp-label">Owner</span> {item.ownerName || 'nobody yet'}
-          </span>
-          <span>
-            <span className="sb-imp-label">Tracker</span>{' '}
-            {item.linkUrl && validLinkUrl(item.linkUrl) ? (
-              <a className="sb-link" href={item.linkUrl} target="_blank" rel="noopener noreferrer">
-                open the ticket
-              </a>
-            ) : (
-              'no link yet'
-            )}
-          </span>
-          {onUpdate && (
-            <button type="button" className="sb-link sb-link--button" disabled={busy} onClick={() => setEditing(true)} aria-label={`Edit owner, link and priority of ${item.title}`}>
-              Edit
-            </button>
-          )}
-        </p>
+        <dl className="sb-imp-facts">
+          <div>
+            <dt>Done when</dt>
+            <dd>{item.endState}</dd>
+          </div>
+          <div>
+            <dt>Owner</dt>
+            <dd>{item.ownerName || <Dash what="No owner" />}</dd>
+          </div>
+          <div>
+            <dt>Tracker</dt>
+            <dd>
+              {item.linkUrl && validLinkUrl(item.linkUrl) ? (
+                <a className="sb-link" href={item.linkUrl} target="_blank" rel="noopener noreferrer">
+                  Open the ticket
+                </a>
+              ) : (
+                <Dash what="No link" />
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Priority</dt>
+            <dd>{PRIORITY_LABEL[item.priority]}</dd>
+          </div>
+          <div>
+            <dt>From</dt>
+            <dd>
+              <IncidentLink slug={slug} incidentId={item.sourceIncidentId} displayId={item.sourceIncidentDisplayId} />
+              {item.sourceEntryId && lessonHref && (
+                <>
+                  , lesson{' '}
+                  <a
+                    className="sb-link"
+                    href={lessonHref}
+                    onClick={(e) => {
+                      // On the second brain page itself the thought opens in place; the
+                      // address stays a real link, so it can be opened in a new tab.
+                      if (onOpenThought && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                        e.preventDefault();
+                        onClose();
+                        onOpenThought(item.sourceEntryId as string);
+                      } else {
+                        handleLinkClick(e, lessonHref);
+                      }
+                    }}
+                  >
+                    {item.sourceEntryTitle ?? 'open the lesson'}
+                  </a>
+                </>
+              )}
+            </dd>
+          </div>
+        </dl>
       )}
-
-      {item.status !== 'open' && (
+      {!editing && item.status !== 'open' && (
         <p className="sb-note">
           {item.status === 'done' ? 'Marked done' : 'Dismissed'}
           {changedBy ? ` by ${changedBy}` : ''}
-          {friendlyDate(item.statusChangedAt) ? ` on ${friendlyDate(item.statusChangedAt)}` : ''}.
+          {when ? ` on ${when}` : ''}.
         </p>
-      )}
-
-      {onUpdate && !editing && (
-        <div className="sb-actions">
-          {item.status === 'open' ? (
-            <>
-              <Button small disabled={busy} onClick={() => send({ status: 'done' })}>
-                Mark done
-              </Button>
-              <Button variant="ghost" small disabled={busy} onClick={() => send({ status: 'dismissed' })}>
-                Dismiss
-              </Button>
-            </>
-          ) : (
-            <Button variant="ghost" small disabled={busy} onClick={() => send({ status: 'open' })}>
-              Reopen
-            </Button>
-          )}
-        </div>
       )}
       {failure ? (
         <p className="ds-error" role="alert">
           {humanizeApiError(failure, 'That change could not be saved.')}
         </p>
       ) : null}
-    </li>
+    </Drawer>
   );
 }
 
@@ -242,22 +280,120 @@ export interface ImprovementsListViewProps {
   onUpdate?: (id: string, patch: ImprovementPatch) => Promise<unknown>;
   /** For tests: the improvement whose edit form starts open. */
   initialEditingId?: string;
+  /** For tests: the improvement whose facts start open. */
+  initialOpenId?: string;
   /** Open a source lesson in place, on the second brain page. */
   onOpenThought?: (entryId: string) => void;
+  /** The page's one toolbar row; given what this view puts in it. Without it the view draws its own small row. */
+  toolbar?: (controls: React.ReactNode) => React.ReactNode;
 }
 
-export function ImprovementsListView({ slug, status, onStatus, items, isLoading = false, error, busy = false, onUpdate, initialEditingId, onOpenThought }: ImprovementsListViewProps): React.ReactElement {
+/** The status switch: single choice among Open, Done and Dismissed. */
+export function StatusChips({ status, onStatus }: { status: ImprovementStatus; onStatus?: (status: ImprovementStatus) => void }): React.ReactElement {
+  return (
+    <div className="sb-filter" role="group" aria-label="Which improvements to show">
+      {STATUS_FILTERS.map((f) => (
+        <button key={f.id} type="button" className="sb-chip" aria-pressed={status === f.id} onClick={() => onStatus?.(f.id)}>
+          {f.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ImprovementsListView({
+  slug,
+  status,
+  onStatus,
+  items,
+  isLoading = false,
+  error,
+  busy = false,
+  onUpdate,
+  initialEditingId,
+  initialOpenId,
+  onOpenThought,
+  toolbar,
+}: ImprovementsListViewProps): React.ReactElement {
   const groups = groupByPriority(items ?? []);
+  const [panel, setPanel] = useState<{ id: string; editing: boolean } | null>(() => (initialEditingId ? { id: initialEditingId, editing: true } : initialOpenId ? { id: initialOpenId, editing: false } : null));
+  const [failure, setFailure] = useState<unknown>(null);
+  const canUpdate = Boolean(onUpdate);
+  const current = panel ? (items ?? []).find((i) => i.id === panel.id) : undefined;
+  // The panel stays mounted after it closes (focus returns to what opened it) and keeps showing the last improvement.
+  const lastShown = React.useRef<Improvement | null>(null);
+  if (current) lastShown.current = current;
+  const shown = current ?? lastShown.current;
+
+  /** Sends a change; true when it was saved. A failure is kept to be told, never thrown. */
+  const send = async (item: Improvement, patch: ImprovementPatch): Promise<boolean> => {
+    setFailure(null);
+    try {
+      await onUpdate?.(item.id, patch);
+      return true;
+    } catch (err) {
+      setFailure(err);
+      return false;
+    }
+  };
+
+  const filterLabel = STATUS_FILTERS.find((f) => f.id === status)?.label ?? 'Open';
+  const controls = (
+    <ToolbarFilter label="Which improvements to show" buttonLabel={status === 'open' ? 'Filter' : `Filter: ${filterLabel}`}>
+      <StatusChips status={status} onStatus={onStatus} />
+    </ToolbarFilter>
+  );
+
+  const columns: DataTableColumn<Improvement>[] = [
+    {
+      id: 'title',
+      header: 'Improvement',
+      cell: (item) => (
+        <span className="sb-imp-name">
+          <ImprovementLead item={item} canUpdate={canUpdate} busy={busy} onToggleDone={(done) => void send(item, { status: done ? 'done' : 'open' })} />
+          <button type="button" className="sb-imp-open" onClick={() => setPanel({ id: item.id, editing: false })}>
+            {item.title}
+          </button>
+        </span>
+      ),
+    },
+    {
+      id: 'done-when',
+      header: 'Done when',
+      priority: 2,
+      cell: (item) => (
+        <Tooltip content={item.endState}>
+          <span className="sb-imp-done-text">{item.endState}</span>
+        </Tooltip>
+      ),
+    },
+    {
+      id: 'owner',
+      header: 'Owner',
+      priority: 3,
+      width: '160px',
+      cell: (item) => (item.ownerName ? <span className="sb-imp-owner">{item.ownerName}</span> : <Dash what="No owner" />),
+    },
+  ];
+
+  const rowActions = canUpdate
+    ? (item: Improvement): MenuItemSpec[] => [
+        { id: 'edit', label: 'Edit', onSelect: () => setPanel({ id: item.id, editing: true }) },
+        item.status === 'open'
+          ? { id: 'dismiss', label: 'Dismiss', onSelect: () => void send(item, { status: 'dismissed' }) }
+          : { id: 'reopen', label: 'Reopen', onSelect: () => void send(item, { status: 'open' }) },
+      ]
+    : undefined;
+
   return (
     <div className="sb-improvements" data-testid="improvements">
-      <p className="sb-guide-text">{IMPROVEMENTS_LEAD}</p>
-      <div className="sb-view" role="group" aria-label="Which improvements to show">
-        {STATUS_FILTERS.map((f) => (
-          <button key={f.id} type="button" aria-pressed={status === f.id} onClick={() => onStatus?.(f.id)}>
-            {f.label}
-          </button>
-        ))}
-      </div>
+      {toolbar ? toolbar(controls) : <div className="sb-subbar">{controls}</div>}
+      <p className="sb-note">{IMPROVEMENTS_NOTE}</p>
+      {failure && !current ? (
+        <p className="ds-error" role="alert">
+          {humanizeApiError(failure, 'That change could not be saved.')}
+        </p>
+      ) : null}
       {isLoading ? (
         <SkeletonLines count={3} />
       ) : error ? (
@@ -270,20 +406,47 @@ export function ImprovementsListView({ slug, status, onStatus, items, isLoading 
             <h3 className="sb-why-heading">
               {PRIORITY_LABEL[g.priority]} <span className="sb-chip-count">{g.items.length}</span>
             </h3>
-            <ul className="sb-imp-list">
-              {g.items.map((item) => (
-                <ImprovementCard key={item.id} slug={slug} item={item} busy={busy} onUpdate={onUpdate} initialEditing={item.id === initialEditingId} onOpenThought={onOpenThought} />
-              ))}
-            </ul>
+            <DataTable label={`${PRIORITY_LABEL[g.priority]} improvements`} columns={columns} rows={g.items} rowKey={(item) => item.id} rowActions={rowActions} />
           </section>
         ))
+      )}
+      {shown && (
+        <ImprovementPanel
+          key={shown.id}
+          slug={slug}
+          item={shown}
+          open={Boolean(panel && current)}
+          editing={Boolean(panel?.editing)}
+          busy={busy}
+          failure={failure}
+          canUpdate={canUpdate}
+          onClose={() => {
+            setFailure(null);
+            setPanel(null);
+          }}
+          onEdit={() => setPanel({ id: shown.id, editing: true })}
+          onSave={(patch) =>
+            void send(shown, patch).then((saved) => {
+              if (saved) setPanel(null);
+            })
+          }
+          onOpenThought={onOpenThought}
+        />
       )}
     </div>
   );
 }
 
 /** Loads improvements for the chosen status and draws {@link ImprovementsListView}. */
-export function ImprovementsList({ slug, onOpenThought }: { slug: string; onOpenThought?: (entryId: string) => void }): React.ReactElement {
+export function ImprovementsList({
+  slug,
+  onOpenThought,
+  toolbar,
+}: {
+  slug: string;
+  onOpenThought?: (entryId: string) => void;
+  toolbar?: (controls: React.ReactNode) => React.ReactNode;
+}): React.ReactElement {
   const [status, setStatus] = useState<ImprovementStatus>('open');
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useQuery({ queryKey: ['improvements', slug, status], queryFn: () => listImprovements(slug, status) });
@@ -307,6 +470,7 @@ export function ImprovementsList({ slug, onOpenThought }: { slug: string; onOpen
       busy={update.isPending}
       onUpdate={(id, patch) => update.mutateAsync({ id, patch })}
       onOpenThought={onOpenThought}
+      toolbar={toolbar}
     />
   );
 }

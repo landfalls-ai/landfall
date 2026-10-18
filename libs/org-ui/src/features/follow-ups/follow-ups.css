@@ -6,7 +6,11 @@
   flex-direction: column;
   gap: 10px;
 }
-.fu-intro,
+.fu-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .fu-empty {
   margin: 0;
   max-width: var(--prose-max);

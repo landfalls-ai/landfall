@@ -3,6 +3,12 @@
 // so returning users (and anyone who was invited before or after their own
 // sign-up) land somewhere useful instead of only ever being offered "create
 // a new organization".
+//
+// specs/20261018-ui-overhaul T078: no subtitle under the title (it restated
+// it). Each row is the organization's name over its address ("acme") in quiet
+// small type, with the person's role as a small tag. The address is printed, not
+// hidden in a tooltip: two organizations can share a name, and a tooltip does not
+// open on touch.
 import React from 'react';
 import type { MyOrganization } from '../api';
 
@@ -20,7 +26,6 @@ export function SelectOrganization({
   return (
     <div className="card">
       <h1>Choose an organization</h1>
-      <p className="muted">Pick an organization to continue, or create a new one.</p>
       <ul className="org-select-list">
         {organizations.map((org) => (
           <li key={org.slug}>
@@ -29,17 +34,17 @@ export function SelectOrganization({
               className="org-select-item"
               onClick={() => onSelect(org.slug)}
             >
-              <span className="org-select-name">{org.name}</span>
-              <span className="org-select-meta">
-                {org.slug}
-                {org.role ? ` · ${org.role}` : ''}
+              <span className="org-select-text">
+                <span className="org-select-name">{org.name}</span>
+                <span className="org-select-slug">{org.slug}</span>
               </span>
+              {org.role ? <span className="org-select-role">{org.role}</span> : null}
             </button>
           </li>
         ))}
       </ul>
       <button type="button" className="link" onClick={onCreateNew}>
-        + Create a new organization
+        + New organization
       </button>
     </div>
   );

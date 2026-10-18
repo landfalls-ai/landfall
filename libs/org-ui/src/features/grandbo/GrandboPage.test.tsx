@@ -12,11 +12,16 @@
 // Feature 20261002-second-brain-vault: a fifth view, the Wiki, and two actions
 // in the toolbar (Download for Obsidian, Connect). A thought links to its wiki
 // page by title.
+//
+// specs/20261018-ui-overhaul (T072, T073): one toolbar row, four views (the
+// Architecture view moved to its own page), no in-page title, a map whose key is a
+// popover, a list with one line a thought. Download and Connect sit in the "Use
+// elsewhere" menu, which a string render shows closed.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { orgHost } from '../../host';
+import { configureOrgUi, orgHost } from '../../host';
 import type { GrandboEntry } from '../../api';
-import { GrandboPage, SECOND_BRAIN_VIEWS, ThoughtRow, statusTone, viewFromQuery, wikiHrefForThought } from './GrandboPage';
+import { GrandboPage, SECOND_BRAIN_INFO, SECOND_BRAIN_VIEWS, SecondBrainTitleInfo, ThoughtRow, isLegacyArchitectureView, leaveLegacyArchitectureView, statusTone, viewFromQuery, viewQueryPatch, wikiHrefForThought } from './GrandboPage';
 import { P_POOL, POOL_PAGE, VAULT_TREE } from './wiki/vault.fixtures';
 import { CANARY, ENTRIES, FROM_INCIDENT, IMPROVEMENTS, NAT, OLD_CANARY, PICTURE, POOL, POOL_DETAIL } from './learning.fixtures';
 
@@ -66,40 +71,69 @@ describe('statusTone', () => {
 });
 
 describe('the view toggle', () => {
-  it('is Map, List, Wiki, Architecture, Improvements, in that order', () => {
-    expect(SECOND_BRAIN_VIEWS.map((v) => v.label)).toEqual(['Map', 'List', 'Wiki', 'Architecture', 'Improvements']);
+  it('is Map, List, Wiki, Improvements, in that order (the Architecture view is its own page now)', () => {
+    expect(SECOND_BRAIN_VIEWS.map((v) => v.label)).toEqual(['Map', 'List', 'Wiki', 'Improvements']);
   });
 
-  it('an address picks the view; anything else is the map', () => {
+  it('an address picks the view; anything else is the fallback', () => {
     expect(viewFromQuery('list')).toBe('list');
     expect(viewFromQuery('wiki')).toBe('wiki');
-    expect(viewFromQuery('architecture')).toBe('architecture');
     expect(viewFromQuery('improvements')).toBe('improvements');
     expect(viewFromQuery(undefined)).toBe('map');
     expect(viewFromQuery('nonsense')).toBe('map');
+    // A phone opens the list, so the fallback is the caller's to choose.
+    expect(viewFromQuery(undefined, 'list')).toBe('list');
+    expect(viewFromQuery('map', 'list')).toBe('map');
+  });
+
+  it('the old architecture view is told apart, so it can be sent to its page', () => {
+    expect(isLegacyArchitectureView('architecture')).toBe(true);
+    expect(isLegacyArchitectureView('map')).toBe(false);
+    expect(isLegacyArchitectureView(undefined)).toBe(false);
+    // It is not a view of this page any more.
+    expect(viewFromQuery('architecture')).toBe('map');
   });
 });
 
 describe('GrandboPage', () => {
-  it('names the page and shows the five views at once, with a skeleton while thoughts load', () => {
+  it('has no title of its own: the shell names the page, and the views share one toolbar row', () => {
     const html = page();
-    expect(html).toContain('<h1 style="margin-top:6px">Company second brain</h1>');
+    expect(html).not.toContain('<h1');
+    expect(html).not.toContain('Institutional memory');
+    expect(html).not.toContain('What this organization has learned across past incidents');
+    expect(html).not.toContain('class="card"');
     expect(html).toContain('aria-label="How to show the second brain"');
-    expect(html).toMatch(/aria-pressed="true">Map<\/button><button type="button" aria-pressed="false">List<\/button><button type="button" aria-pressed="false">Wiki<\/button><button type="button" aria-pressed="false">Architecture<\/button><button type="button" aria-pressed="false">Improvements<\/button>/);
+    // The four views, as links, the current one marked.
+    const views = [...html.matchAll(/<a href="[^"]*" class="ds-tab( ds-tab--active)?"[^>]*><span class="ds-tab-label"[^>]*>([^<]*)</g)].map((m) => `${m[2]}${m[1] ? '*' : ''}`);
+    expect(views).toEqual(['Map*', 'List', 'Wiki', 'Improvements']);
+    expect(html).toContain('href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;view=improvements"');
     // SkeletonLines renders aria-hidden bars: the map is not drawn from stale or empty content.
     expect(html).toContain('aria-hidden="true"');
     expect(html).not.toContain('Mind map centred');
   });
 
-  it('with nothing learned yet says it fills in by itself', () => {
-    const html = page({}, (c) => c.setQueryData(['grandbo', 'acme'], { entries: [], canAdminister: false }));
-    expect(html).toContain('Nothing learned yet. This fills in by itself as incidents are resolved.');
+  it('the page title carries the description as an InfoTip', () => {
+    const html = renderToStaticMarkup(<SecondBrainTitleInfo />);
+    expect(html).toContain('aria-label="About the Company second brain"');
+    expect(SECOND_BRAIN_INFO).toBe('What the organization learned from resolved incidents.');
   });
 
-  it('the map leaves retired thoughts off and says how many', () => {
+  it('with nothing learned yet says it fills in by itself', () => {
+    const html = page({}, (c) => c.setQueryData(['grandbo', 'acme'], { entries: [], canAdminister: false }));
+    expect(html).toContain('Nothing learned yet.');
+    expect(html).toContain('This fills in by itself as incidents are resolved.');
+  });
+
+  it('the map is full width with its key behind a Legend button, and no instruction column', () => {
     const html = page({}, withEntries());
     expect(html).toContain('Mind map centred on Second brain');
-    expect(html).toContain('1 retired thought is left off the map; the list can show it.');
+    // The permanent "How to read this" panel is gone; the key is a popover, closed until asked for.
+    expect(html).not.toContain('How to read this');
+    expect(html).not.toContain('Click a branch to go deeper');
+    expect(html).toMatch(/>Legend<\/button>/);
+    // Nothing is selected, so there is no detail panel.
+    expect(html).not.toContain('class="sb-panel"');
+    expect(html).not.toContain('sb-layout--open');
     // Services holds three thoughts in the fixtures; one is retired.
     expect(html).toContain('aria-label="Services: 2 thoughts"');
   });
@@ -110,6 +144,8 @@ describe('GrandboPage', () => {
       c.setQueryData(['grandbo-entry', 'acme', POOL.id], POOL_DETAIL);
     });
     expect(html).toContain('aria-label="The selected thought"');
+    expect(html).toContain('sb-layout sb-layout--open');
+    expect(html).toContain('aria-label="Close the selected thought"');
     expect(html).toContain(`<h2 class="sb-why-title">${POOL.title}</h2>`);
     expect(html).toContain('Why the brain believes this');
     expect(html).toContain(POOL_DETAIL.reasoning as string);
@@ -118,64 +154,93 @@ describe('GrandboPage', () => {
     expect(html).toContain('>Retire<');
   });
 
-  it('the list shows each thought with its maturity, lens, incident count and contested mark', () => {
+  it('the list is one line a thought: title, how far to trust it, how many incidents', () => {
     const html = page({ view: 'list' }, withEntries());
-    expect(html).toMatch(/aria-pressed="true">List</);
+    expect(html).toMatch(/aria-current="page"[^>]*><span class="ds-tab-label"[^>]*>List</);
     expect((html.match(/data-testid="thought-row"/g) ?? []).length).toBe(6);
     expect(html).toContain('>Established<');
     expect(html).toContain('>Seedling<');
-    expect(html).toContain('>Stability<');
     expect(html).toContain('3 incidents');
     expect(html).toContain('added by hand');
     expect((html.match(/>contested</g) ?? []).length).toBe(1);
-    // A thought filed under its incident is headed by that incident's name, never its machine key.
-    expect(html).toContain('>From an incident: ACME-44</span>');
+    // The summary and the wiki link wait inside an open row.
+    expect(html).not.toContain('>Open wiki page<');
+    expect(html).not.toContain('sb-row-summary');
+    // A thought filed under its incident is headed by that incident's name, never its machine key or a raw id.
+    expect(html).toContain('<span class="ds-label sb-group-label">ACME-44</span>');
+    expect(html).not.toContain('From an incident');
     expect(html).toContain(FROM_INCIDENT.title);
     expect(html).not.toContain(FROM_INCIDENT.subjectKey);
     expect(html).not.toMatch(/sb-group-label">[^<]*[0-9a-f]{8}-[0-9a-f]{4}-/i);
-    // Retired thoughts are hidden until asked for, and the switch says how many there are.
+    // Retired thoughts are hidden until asked for (in the filter), and the filter button shows nothing is on.
     expect(html).not.toContain(OLD_CANARY.title);
-    expect(html).toMatch(/aria-pressed="false">Show retired<span class="sb-chip-count">1<\/span>/);
+    expect(html).toMatch(/>Filter<\/button>/);
     expect(html).not.toContain('Mind map centred');
   });
 
-  it('in the list, the thought an address names is open, with its why panel under the row', () => {
+  it('in the list, the thought an address names is open, with its summary, wiki link and why panel under the row', () => {
     const html = page({ view: 'list', thought: CANARY.id }, (c) => {
       withEntries()(c);
       c.setQueryData(['grandbo-entry', 'acme', CANARY.id], { entry: CANARY, reasoning: 'r', evidence: [], history: [], links: [], citations: [] });
     });
     expect(html).toContain('sb-row sb-row--open');
-    expect(html).toMatch(/aria-expanded="true"><b>The canary gate only checks global 5xx<\/b>/);
+    expect(html).toMatch(/aria-expanded="true"><span class="sb-row-title">The canary gate only checks global 5xx<\/span>/);
+    expect(html).toContain('<p class="sb-row-summary">');
+    expect(html).toContain('>Open wiki page<');
     // The row above already shows the claim, so the panel does not repeat it.
     expect(html).not.toContain('sb-why-title');
   });
 
-  it('the Architecture view draws the picture', () => {
+  it('the old Architecture view address leads to the Architecture page instead of a view', () => {
     const html = page({ view: 'architecture' }, (c) => c.setQueryData(['architecture-picture', 'acme'], PICTURE));
-    expect(html).toMatch(/aria-pressed="true">Architecture</);
-    expect(html).toContain('Architecture picture: 9 resources and 7 dependencies.');
-    // Search and maturity chips belong to thoughts, not to this view.
-    expect(html).not.toContain('aria-label="Search the second brain"');
+    expect(html).toContain('href="/?org=1&amp;slug=acme&amp;tab=architecture"');
+    expect(html).toContain('Open the Architecture page');
+    expect(html).not.toContain('Architecture picture:');
+    expect(html).not.toContain('aria-label="How to show the second brain"');
   });
 
-  it('the Improvements view lists what the reviews recommend', () => {
+  it('keeps the open thought in the address on the map and the list, and drops it on the Wiki and Improvements', () => {
+    expect(viewQueryPatch('map', 't1')).toMatchObject({ view: 'map', thought: 't1', page: undefined, entry: undefined, incident: undefined });
+    expect(viewQueryPatch('list', 't1').thought).toBe('t1');
+    expect(viewQueryPatch('list', null).thought).toBeUndefined();
+    expect(viewQueryPatch('wiki', 't1')).toEqual({ view: 'wiki', thought: undefined });
+    expect(viewQueryPatch('improvements', 't1')).toMatchObject({ view: 'improvements', thought: undefined, page: undefined });
+  });
+
+  it('the hop to the Architecture page replaces the old address, so Back does not return to it', () => {
+    const base = orgHost();
+    const navigate = jest.fn();
+    configureOrgUi({ ...base, navigate });
+    try {
+      leaveLegacyArchitectureView('acme');
+    } finally {
+      configureOrgUi(base);
+    }
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/?org=1&slug=acme&tab=architecture', { replace: true });
+  });
+
+  it('the Improvements view is a table by priority, in the same toolbar', () => {
     const html = page({ view: 'improvements' }, (c) => c.setQueryData(['improvements', 'acme', 'open'], IMPROVEMENTS));
-    expect(html).toMatch(/aria-pressed="true">Improvements</);
-    expect((html.match(/data-testid="improvement"/g) ?? []).length).toBe(4);
+    expect(html).toMatch(/aria-current="page"[^>]*><span class="ds-tab-label"[^>]*>Improvements</);
+    expect((html.match(/class="ds-table-row"/g) ?? []).length).toBe(4);
     expect(html).toContain('never applies a change');
   });
 
-  it('the Wiki view shows the page its address names, without the thoughts toolbar', () => {
+  it('the Wiki view shows the page its address names, with its own controls in the same toolbar', () => {
     const html = page({ view: 'wiki', page: P_POOL }, (c) => {
       withEntries(true)(c);
       c.setQueryData(['vault-tree', 'acme'], VAULT_TREE);
       c.setQueryData(['vault-page', 'acme', P_POOL], POOL_PAGE);
     });
-    expect(html).toMatch(/aria-pressed="true">Wiki</);
+    expect(html).toMatch(/aria-current="page"[^>]*><span class="ds-tab-label"[^>]*>Wiki</);
     expect(html).toContain('data-testid="wiki-view"');
     expect(html).toContain(`data-path="${P_POOL}"`);
     expect(html).toContain('>Why panel</button>');
-    // Search, maturity chips and "Add context" belong to thoughts, not to this view.
+    // Find a page and Links are in the page's toolbar, before the wiki's own box.
+    expect(html.indexOf('Find a page')).toBeLessThan(html.indexOf('data-testid="wiki-view"'));
+    expect(html).toMatch(/>Links<\/button>/);
+    // Search, the maturity filter and "Add context" belong to thoughts, not to this view.
     expect(html).not.toContain('aria-label="Search the second brain"');
     expect(html).not.toContain('Add context');
     expect(html).not.toContain('Mind map centred');
@@ -186,24 +251,28 @@ describe('GrandboPage', () => {
     expect(html).toContain('aria-label="Pages of the wiki"');
   });
 
-  it('every view carries Download for Obsidian and Connect in the toolbar', () => {
-    for (const view of ['map', 'list', 'wiki', 'architecture', 'improvements'] as const) {
+  it('every view carries "Use elsewhere" in the toolbar, with nothing said about a download until there has been one', () => {
+    for (const view of ['map', 'list', 'wiki', 'improvements'] as const) {
       const html = page({ view }, withEntries());
-      expect(html).toMatch(/<div class="sb-vault-actions"><button type="button" class="ds-btn ds-btn--outline ds-btn--sm"[^>]*>Download for Obsidian<\/button><button type="button" class="ds-btn ds-btn--outline ds-btn--sm" aria-haspopup="dialog"[^>]*>Connect<\/button><\/div>/);
-      // Nothing is said about a download until there has been one, and the dialog is closed.
+      expect(html).toMatch(/<button type="button" class="ds-btn ds-btn--outline ds-btn--sm sb-elsewhere" aria-haspopup="menu" aria-expanded="false" aria-label="Use elsewhere"[^>]*>Use elsewhere/);
+      // The menu holds Download for Obsidian and Connect; it is closed, and so is the dialog.
       expect(html).not.toContain('vault-download-note');
       expect(html).not.toContain('role="dialog"');
     }
   });
 
   it('a list row links to the thought\'s wiki page by its entry id, never by its title', () => {
-    const html = page({ view: 'list' }, withEntries());
     expect(wikiHrefForThought('acme', POOL)).toBe(`/?org=1&slug=acme&tab=grandbo&view=wiki&entry=${POOL.id}`);
     // Two thoughts with the same title get two different addresses.
     expect(wikiHrefForThought('acme', { ...POOL, id: 'another-entry' })).not.toBe(wikiHrefForThought('acme', POOL));
     expect(wikiHrefForThought('acme', POOL)).not.toContain(encodeURIComponent(POOL.title));
+    // The link is inside the open row.
+    const html = page({ view: 'list', thought: POOL.id }, (c) => {
+      withEntries()(c);
+      c.setQueryData(['grandbo-entry', 'acme', POOL.id], POOL_DETAIL);
+    });
     expect(html).toContain(`<a class="sb-link sb-row-wiki" href="${wikiHrefForThought('acme', POOL).replace(/&/g, '&amp;')}" aria-label="Open wiki page: ${POOL.title}">Open wiki page</a>`);
-    expect((html.match(/>Open wiki page</g) ?? []).length).toBe(6);
+    expect((html.match(/>Open wiki page</g) ?? []).length).toBe(1);
   });
 
   it('beside the map the why panel carries the link; under a list row it does not repeat it', () => {
@@ -219,13 +288,14 @@ describe('GrandboPage', () => {
     expect(list).not.toContain('sb-why-wiki');
   });
 
-  it('only an administrator is offered "Add context"', () => {
-    expect(page({}, withEntries(true))).toContain('Add context');
+  it('only an administrator is offered "Add context", as the toolbar\'s one primary action', () => {
+    const admin = page({}, withEntries(true));
+    expect(admin).toMatch(/<button type="button" class="ds-btn ds-btn--primary ds-btn--sm">Add context<\/button>/);
     expect(page({}, withEntries(false))).not.toContain('Add context');
   });
 
   it('carries no em dash in what a person reads', () => {
-    for (const view of ['map', 'list', 'wiki'] as const) expect(page({ view }, withEntries(true)).replace(/alt="[^"]*"/g, '')).not.toMatch(/[\u2013\u2014]/);
+    for (const view of ['map', 'list', 'wiki', 'improvements'] as const) expect(page({ view }, withEntries(true)).replace(/alt="[^"]*"/g, '')).not.toMatch(/[–—]/);
   });
 });
 

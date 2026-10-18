@@ -27,7 +27,7 @@ export function BusinessProcessesSection({ slug, isAdmin }: { slug: string; isAd
   if (!bp.processes) return null; // feature off
 
   return (
-    <>
+    <div className="am-biz">
       {status.data && <BusinessStatusPanel status={status.data} linkFor={(id) => href.warroom(slug, id)} onLink={(e, to) => handleLinkClick(e, to)} />}
       <BusinessProcessesBody
       processes={bp.processes}
@@ -50,6 +50,6 @@ export function BusinessProcessesSection({ slug, isAdmin }: { slug: string; isAd
         unsubscribe: bp.unsubscribe,
       }}
       />
-    </>
+    </div>
   );
 }

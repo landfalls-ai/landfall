@@ -153,3 +153,107 @@
 .comms-draft-head .ds-label {
   margin: 0;
 }
+
+/* Postmortem groups (specs/20261018-ui-overhaul T077). Summary is always open;
+   Record and Governance trail are native <details>, collapsed, each with a
+   one-line count summary and its InfoTip beside it (not inside the <summary>,
+   where a click in the open bubble would fold the group). */
+.pm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  font-size: 13px;
+  color: var(--t2);
+}
+.pm-counters {
+  font-variant-numeric: tabular-nums;
+}
+.pm-redacted {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--t3);
+}
+.pm-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pm-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pm-group-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 18px;
+  letter-spacing: -0.005em;
+}
+.pm-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.pm-group {
+  position: relative;
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  background: var(--sf);
+}
+.pm-group-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 11px 44px 11px 38px;
+  cursor: pointer;
+  list-style: none;
+  position: relative;
+}
+.pm-group-summary::-webkit-details-marker {
+  display: none;
+}
+.pm-group-summary::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 17px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--t3);
+  border-bottom: 1.5px solid var(--t3);
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.pm-group-details[open] > .pm-group-summary::before {
+  transform: rotate(45deg);
+}
+.pm-group-summary:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: -2px;
+  border-radius: 14px;
+}
+.pm-group-counts {
+  font-size: 12.5px;
+  color: var(--t3);
+}
+.pm-group-info {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.pm-group-details > .pm-group-body {
+  padding: 4px 16px 16px;
+}
+.pm-not-findings {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--t2);
+}

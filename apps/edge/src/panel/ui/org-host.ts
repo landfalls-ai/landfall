@@ -75,6 +75,7 @@ export function installEdgeOrgHost(): void {
       if (dest) b.navigate(dest);
       else if (href) window.open(href, '_blank', 'noopener');
     },
+    // `options.replace` is ignored: the panel keeps no history to leave a Back stop in.
     navigate: (href) => {
       const dest = destinationFromRoute(href);
       if (dest) b.navigate(dest);

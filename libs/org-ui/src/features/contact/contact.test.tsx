@@ -18,6 +18,7 @@ import { PolicyEditor } from '../oncall/PoliciesPanel';
 import { CommsLedger } from '../../pages/CommsPage';
 import {
   CONTACT_QUESTION,
+  METHOD_LABEL,
   NO_CONTACT_BADGE,
   PHONE_FIRST_BADGE,
   PRIVACY_LINE,
@@ -146,6 +147,9 @@ describe('reminder banner', () => {
     expect(html).toContain(esc(REMINDER_TEXT));
     expect(html).toContain('href="/me/acme?tab=contact"');
     expect(html).toContain('Not now');
+    // One compact line: the small ds primary link, not the legacy big pill with its top margin.
+    expect(html).toMatch(/<a class="ds-btn ds-btn--primary ds-btn--sm" href="\/me\/acme\?tab=contact">Add contact details<\/a>/);
+    expect(html).not.toContain('class="button"');
     expect(html).toContain('role="status"');
   });
 
@@ -281,6 +285,32 @@ describe('server issues next to their fields', () => {
     expect(html).toContain('data-testid="contact-error-timeZone"');
     expect(html).toContain('unknown time zone');
     expect(html).not.toContain('Validation failed');
+  });
+});
+
+// specs/20261018-ui-overhaul T078: a new member on the invitation page is shown the
+// defaults as one line and can open "Change order"; Your settings keeps the list.
+describe('<ContactForm collapseOrder>', () => {
+  const draft = draftFrom(null, 'UTC');
+
+  it('shows the order as one line behind a "Change order" disclosure, collapsed, with the controls inside it', () => {
+    const html = renderToStaticMarkup(<ContactForm draft={draft} zones={ZONES} onChange={noop} collapseOrder />);
+    expect(html).toContain('<details class="ct-order-more">');
+    expect(html).not.toMatch(/<details class="ct-order-more"[^>]*\sopen/);
+    expect(html).toContain('Change order');
+    expect(html).toContain(METHOD_LABEL[draft.order[0]] + ', then ' + METHOD_LABEL[draft.order[1]]);
+    // the controls are still there for whoever opens it
+    expect(html.indexOf('Change order')).toBeLessThan(html.indexOf('aria-label="Contact order"'));
+    expect(html).toContain('aria-label="Contact order"');
+    // what must stay in view stays outside the disclosure
+    expect(html.indexOf('</details>')).toBeLessThan(html.indexOf('Calls and texts are not sent yet'));
+  });
+
+  it('leaves the list open for Your settings (the default)', () => {
+    const html = renderToStaticMarkup(<ContactForm draft={draft} zones={ZONES} onChange={noop} />);
+    expect(html).not.toContain('ct-order-more');
+    expect(html).not.toContain('Change order');
+    expect(html).toContain('aria-label="Contact order"');
   });
 });
 

@@ -16,13 +16,22 @@
 // id (`view=wiki&entry=<id>`, `view=wiki&incident=<id>`). The tree this view
 // reads anyway says which page that is, so the asking view never has to read
 // the tree itself, and the address becomes the page's own once it is found.
+//
+// UI overhaul (specs/20261018-ui-overhaul, T073): there is ONE search, "Find a
+// page" (Ctrl or Cmd K), and it sits in the page's shared toolbar row beside a
+// "Links" toggle and an InfoTip saying where the copy comes from (the "Filter
+// pages" box and the line of small print are gone). Tree titles stay on one line,
+// with the whole title in a tooltip. What links to and from a page, and its small
+// graph, fold behind "Links" instead of taking a third of the width, and the page
+// is no longer a card, so the text uses the room.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button } from '@landfall/warroom-ui';
+import { Button, IconButton, InfoTip } from '@landfall/warroom-ui';
 import { getVaultPage, getVaultTree, VaultPageNotFoundError, type VaultTree } from '../../../api';
 import { href, orgHost } from '../../../host';
 import { ApiErrorNotice, SkeletonLines } from '../../org/apiErrors';
 import { friendlyDate, withQuery } from '../belief';
+import { useToolbarSize } from '../SecondBrainToolbar';
 import { WikiPageView } from './WikiPageView';
 import { WikiRail } from './WikiRail';
 import { WikiSwitcher } from './WikiSwitcher';
@@ -43,31 +52,61 @@ const isModified = (e: React.MouseEvent): boolean => e.metaKey || e.ctrlKey || e
 
 const shortcutLabel = (): string => (typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform ?? '') ? 'Cmd K' : 'Ctrl K');
 
+/** The wiki's one search, in the toolbar: a field-shaped button that opens the quick switcher. An icon button in a row that is not wide. */
+function FindPageButton({ onOpen, disabled }: { onOpen: () => void; disabled: boolean }): React.ReactElement {
+  const size = useToolbarSize();
+  if (size !== 'wide') {
+    return (
+      <IconButton label="Find a page" className="wk-find-icon" disabled={disabled} aria-keyshortcuts="Control+K Meta+K" onClick={onOpen}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true" focusable="false">
+          <circle cx="7" cy="7" r="4.6" />
+          <path d="M10.6 10.6 14 14" />
+        </svg>
+      </IconButton>
+    );
+  }
+  return (
+    <button type="button" className="wk-find" onClick={onOpen} disabled={disabled} aria-keyshortcuts="Control+K Meta+K">
+      Find a page
+      <kbd>{shortcutLabel()}</kbd>
+    </button>
+  );
+}
+
 const EMPTY_TREE: Pick<VaultTree, 'pages' | 'links'> = { pages: [], links: [] };
 
 export interface WikiViewProps {
   slug: string;
   /** Opens the why panel of a lesson's thought, in the List view. */
   onOpenWhy?: (entryId: string) => void;
-  /** Switches to the Architecture view. */
+  /** Goes to the Architecture page. */
   onOpenArchitecture?: () => void;
   /** For tests: start with the quick switcher open. */
   initialSwitcher?: boolean;
+  /** For tests: start with the links beside the page open. */
+  initialLinks?: boolean;
+  /**
+   * The page's one toolbar row, given what the wiki puts in it. Rendered outside the
+   * view's own box, which is a size container. Without it the controls sit in a small row of their own.
+   */
+  toolbar?: (controls: React.ReactNode) => React.ReactNode;
 }
 
-export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher = false }: WikiViewProps): React.ReactElement {
+export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher = false, initialLinks = false, toolbar }: WikiViewProps): React.ReactElement {
   const [address, setAddress] = useState<PageAddress>(() => parsePageAddress(orgHost().readQuery('page')));
   /** A lesson or an incident another view asked for by id: opened as soon as the tree says which page it is. A page in the address wins. */
   const [seek, setSeek] = useState<WikiSeek | null>(() => (address.path ? null : seekFromQuery((key) => orgHost().readQuery(key))));
   const [trail, setTrail] = useState<PageAddress[]>([]);
-  const [filter, setFilter] = useState('');
+  const [linksOpen, setLinksOpen] = useState(initialLinks);
   const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set(['lessons', topFolder({ path: address.path, folder: '' })].filter(Boolean)));
   const [drawer, setDrawer] = useState(false);
   const [switcher, setSwitcher] = useState(initialSwitcher);
   /** Counts navigations inside the view, so landing on a page can move the focus and the scroll. */
   const [landed, setLanded] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  const treeId = `wk-tree-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const treeId = `wk-tree-${uid}`;
+  const railId = `wk-rail-${uid}`;
 
   const treeQuery = useQuery({ queryKey: vaultTreeKey(slug), queryFn: () => getVaultTree(slug) });
   const tree = treeQuery.data;
@@ -90,7 +129,7 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
   const shownPath = page?.path ?? path;
 
   const resolve = useMemo(() => createResolver(pages), [pages]);
-  const model = useMemo(() => buildWikiTree(pages, filter), [pages, filter]);
+  const model = useMemo(() => buildWikiTree(pages, ''), [pages]);
   const known = resolve(shownPath);
   const title = page?.title ?? known?.title ?? '';
 
@@ -175,20 +214,36 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
+  const generated = friendlyDate(tree?.generatedAt);
+  const controls = (
+    <>
+      <FindPageButton onOpen={() => setSwitcher(true)} disabled={!tree} />
+      <Button small className="sb-toggle" aria-pressed={linksOpen} aria-controls={linksOpen ? railId : undefined} onClick={() => setLinksOpen((open) => !open)}>
+        Links
+      </Button>
+      {generated && <InfoTip label="About this copy of the wiki">{`Written by the learning pass. Copy from ${generated}.`}</InfoTip>}
+    </>
+  );
+  const toolbarRow = toolbar ? toolbar(controls) : <div className="wk-controls">{controls}</div>;
+
   if (treeQuery.error && !tree) {
     return (
-      <div className="wk" data-testid="wiki-view" data-state="failed">
-        <ApiErrorNotice error={treeQuery.error} fallback="Could not load the wiki." what="the wiki" />
-      </div>
+      <>
+        {toolbarRow}
+        <div className="wk" data-testid="wiki-view" data-state="failed">
+          <ApiErrorNotice error={treeQuery.error} fallback="Could not load the wiki." what="the wiki" />
+        </div>
+      </>
     );
   }
 
-  const generated = friendlyDate(tree?.generatedAt);
-
   return (
     <>
+      {/* Outside the view's box: that box is a size container, which in some browsers also
+          contains fixed positioning, and the toolbar's menus and the palette open over the window. */}
+      {toolbarRow}
       <div className="wk" ref={root} data-testid="wiki-view">
-        <div className="wk-bar">
+        <div className={`wk-bar${trail.length > 0 ? ' wk-bar--back' : ''}`}>
           <button type="button" className="sb-chip wk-pages-toggle" aria-expanded={drawer} aria-controls={treeId} onClick={() => setDrawer((open) => !open)}>
             Pages
             {tree && <span className="sb-chip-count">{pages.length}</span>}
@@ -198,14 +253,9 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
               Back
             </Button>
           )}
-          <button type="button" className="wk-find" onClick={() => setSwitcher(true)} disabled={!tree} aria-keyshortcuts="Control+K Meta+K">
-            Find a page
-            <kbd>{shortcutLabel()}</kbd>
-          </button>
-          {generated && <span className="wk-generated">The wiki is written by the learning pass. This copy is from {generated}.</span>}
         </div>
 
-        <div className="wk-cols">
+        <div className={`wk-cols${linksOpen ? ' wk-cols--links' : ''}`}>
           {treeQuery.isLoading ? (
             <div className="wk-tree" aria-busy="true">
               <SkeletonLines count={8} />
@@ -224,8 +274,6 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
                   return next;
                 })
               }
-              filter={filter}
-              onFilter={setFilter}
               hrefFor={hrefFor}
               onOpen={onOpenPlain}
               drawerOpen={drawer}
@@ -248,20 +296,21 @@ export function WikiView({ slug, onOpenWhy, onOpenArchitecture, initialSwitcher 
             />
           </div>
 
-          <WikiRail
-            tree={tree ?? EMPTY_TREE}
-            path={shownPath}
-            title={title}
-            page={page}
-            isLoading={treeQuery.isLoading || pageQuery.isLoading}
-            resolve={resolve}
-            hrefFor={hrefFor}
-            onOpen={onOpenPlain}
-          />
+          {linksOpen && (
+            <WikiRail
+              id={railId}
+              tree={tree ?? EMPTY_TREE}
+              path={shownPath}
+              title={title}
+              page={page}
+              isLoading={treeQuery.isLoading || pageQuery.isLoading}
+              resolve={resolve}
+              hrefFor={hrefFor}
+              onOpen={onOpenPlain}
+            />
+          )}
         </div>
       </div>
-      {/* Outside the view's box: that box is a size container, which in some
-          browsers also contains fixed positioning, and the palette covers the window. */}
       {switcher && tree && <WikiSwitcher tree={tree} onOpen={(p) => go({ path: p })} onClose={() => setSwitcher(false)} />}
     </>
   );

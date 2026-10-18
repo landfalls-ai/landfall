@@ -14,8 +14,13 @@ import {
   claimClassLabel,
   EstablishedFindingsSections,
   GENERIC_TIMELINE_DESCRIPTION,
+  governanceCounts,
+  hasGovernance,
+  hasRecord,
   noRootCauseWithFindingsText,
   PostmortemPage,
+  postmortemCounters,
+  recordCounts,
   RemediationLedgerSection,
   TimelineSection,
   timelineWhat,
@@ -25,6 +30,7 @@ import {
   WidgetsBuiltSection,
 } from './PostmortemPage';
 import { friendlyTime } from '../lib/friendlyTime';
+import { configureOrgUi, orgHost } from '../host';
 
 const FINDING = {
   seq: 10,
@@ -429,5 +435,217 @@ describe('<BusinessImpactRecordView> (specs/20261017-business-impact-v2 slice 3)
     expect(html).toContain('not linked to the systems this incident touched');
     expect(html).toContain('At risk but never reported affected: Order tracking.');
     expect(html).toContain('the map may be missing a dependency: Warehouse picking.');
+  });
+});
+
+// specs/20261018-ui-overhaul T077 (FR-009, FR-010, FR-011, FR-019): the room's
+// header already shows the title, severity and status, so the page holds none
+// of them again. Summary stays open; Record and Governance trail are collapsed
+// <details> with counts; the sentences that restated their section became one
+// InfoTip per group; the words that must stay visible stay.
+describe('<PostmortemPage> grouped layout (specs/20261018-ui-overhaul T077)', () => {
+  const FIXTURE = resolve(__dirname, '../../../scribe/test/fixtures/one-name-record.json');
+  const record = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Postmortem;
+  const baseHost = orgHost();
+
+  // The shared test host renders only a document's children; this one also renders
+  // its actions, which is where the Draft pill and the Export tooltip live.
+  beforeAll(() => {
+    configureOrgUi({
+      ...baseHost,
+      docFrame: ({ doc }) => (
+        <div data-testid="doc-frame">
+          <div data-testid="doc-actions">{doc.actions}</div>
+          {doc.note ? <div data-testid="doc-note">{doc.note}</div> : null}
+          {doc.children}
+        </div>
+      ),
+    });
+  });
+  afterAll(() => configureOrgUi(baseHost));
+
+  function renderPage(post: Postmortem | null = record, learning?: unknown): string {
+    const qc = new QueryClient();
+    if (post) qc.setQueryData(['postmortem', 'acme', 'inc-1'], post);
+    if (learning) qc.setQueryData(['learning-review', 'acme', 'inc-1'], learning);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <PostmortemPage slug="acme" incident="inc-1" />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('does not repeat what the room header shows: no title, badges, severity or status tiles, strip note or footer', () => {
+    const html = renderPage();
+    expect(html).not.toContain('<h1');
+    expect(html).not.toContain('doc-title');
+    expect(html).not.toContain('doc-badges');
+    expect(html).not.toContain('doc-meta');
+    expect(html).not.toContain('doc-footer-note');
+    expect(html).not.toContain('data-testid="doc-note"');
+    const text = visibleText(html);
+    expect(text).not.toContain('A draft built from the timeline');
+    expect(text).not.toContain('Draft · review before publishing');
+    expect(text).not.toContain('Generated from the structured incident timeline');
+    expect(text).not.toContain('Severity');
+    expect(text).not.toContain('Executive summary');
+  });
+
+  it('puts one Draft pill beside Save draft, and says on the button that Share to room puts a copy in the room', () => {
+    const html = renderPage();
+    const actions = html.slice(html.indexOf('data-testid="doc-actions"'), html.indexOf('data-testid="doc-actions"') + 1200);
+    expect((html.match(/>Draft</g) ?? []).length).toBe(1);
+    expect(actions.indexOf('>Draft<')).toBeLessThan(actions.indexOf('Save draft'));
+    // The consequence is in the visible label (a tooltip does not open on touch); the tooltip only adds the longer form.
+    expect(actions).toContain('>Share to room<');
+    expect(actions).not.toContain('Export to file');
+    const source = readFileSync(resolve(__dirname, './PostmortemPage.tsx'), 'utf8');
+    expect(source).toContain('<Tooltip content="Share a copy of this record into the room as a file">');
+  });
+
+  it('shows the counters on one line, in plain words', () => {
+    const html = renderPage();
+    expect(visibleText(html)).toContain('1 participant · 1 suggested fix · 1 widget built');
+    expect((html.match(/class="pm-counters"/g) ?? []).length).toBe(1);
+    expect(postmortemCounters({ participants: [], remediations: [], widgets: [] })).toBe('0 participants · 0 suggested fixes · 0 widgets built');
+  });
+
+  it('keeps Summary open and the Record and Governance trail groups collapsed, each with counts and its own InfoTip', () => {
+    const html = renderPage();
+    // Summary is a plain section, not a <details>, and carries its own InfoTip
+    expect(html).toContain('<section class="pm-summary"');
+    expect(html).toContain('aria-label="About the summary"');
+    // the two groups are native <details> and neither carries `open`
+    const record = html.match(/<details class="pm-group-details"[^>]*>/g) ?? [];
+    expect(record).toHaveLength(2);
+    for (const tag of record) expect(tag).not.toContain(' open');
+    expect(html).toContain('data-testid="pm-group-record"');
+    expect(html).toContain('data-testid="pm-group-governance"');
+    expect(html).toContain('aria-label="About Record"');
+    expect(html).toContain('aria-label="About Governance trail"');
+    expect(visibleText(html)).toContain('Record 10 timeline entries · 1 person');
+    expect(visibleText(html)).toMatch(/Governance trail .*shared context item/);
+    // the InfoTip sits outside the <summary>, so opening its bubble never folds the group
+    const summaryTag = html.slice(html.indexOf('<summary'), html.indexOf('</summary>'));
+    expect(summaryTag).not.toContain('ds-infotip');
+    // order: Summary, then Record, then Governance trail
+    expect(html.indexOf('pm-summary')).toBeLessThan(html.indexOf('data-testid="pm-group-record"'));
+    expect(html.indexOf('data-testid="pm-group-record"')).toBeLessThan(html.indexOf('data-testid="pm-group-governance"'));
+  });
+
+  it('drops the subtitles that became one InfoTip per group', () => {
+    const text = visibleText(renderPage());
+    expect(text).not.toContain('admitted to the shared context');
+    expect(text).not.toContain('every proposal, who voted');
+    expect(text).not.toContain('lines the room actively disproved');
+    expect(text).not.toContain('who was chasing what');
+    expect(text).not.toContain('rows the room marked worth keeping');
+    expect(text).not.toContain('every item proposed for the shared context');
+    expect(text).not.toContain('flagged / down-voted context');
+  });
+
+  it('sorts sections into their groups', () => {
+    const html = renderPage();
+    const recordAt = html.indexOf('data-testid="pm-group-record"');
+    const governanceAt = html.indexOf('data-testid="pm-group-governance"');
+    const at = (needle: string): number => html.indexOf(needle);
+    // Summary holds the findings, the learning review, follow-ups and the ledger
+    expect(at('>Established findings<')).toBeLessThan(recordAt);
+    expect(at('data-testid="learning-review"')).toBeLessThan(recordAt);
+    expect(at('data-testid="followups-section"')).toBeLessThan(recordAt);
+    expect(at('>Remediation ledger')).toBeLessThan(recordAt);
+    // Record holds the timeline, people and widgets
+    for (const heading of ['>Timeline<', '>Participants<', '>Widgets built']) {
+      expect(at(heading)).toBeGreaterThan(recordAt);
+      expect(at(heading)).toBeLessThan(governanceAt);
+    }
+    // Governance trail holds what was not admitted, the shared context and pins
+    for (const heading of ['>Considered, not admitted', '>Shared context<', '>Pinned<']) {
+      expect(at(heading)).toBeGreaterThan(governanceAt);
+    }
+  });
+
+  it('keeps visible what must stay visible: the suggest-only wording and NOT findings', () => {
+    const html = renderPage();
+    const text = visibleText(html);
+    expect(text).toContain('suggested here, applied outside Landfall');
+    expect(text).not.toContain('suggested in the room, applied by people outside Landfall');
+    expect(text).toContain('NOT findings');
+    // the label rides the "Considered, not admitted" heading, in the Governance trail
+    expect(html.indexOf('NOT findings')).toBeGreaterThan(html.indexOf('data-testid="pm-group-governance"'));
+  });
+
+  it('says how many values were redacted, and keeps the ruleset sentence in an InfoTip', () => {
+    const html = renderPage({ ...record, redaction: { redacted: true, redactionCount: 3 } } as Postmortem);
+    expect(visibleText(html)).toContain('3 values were redacted from this record');
+    expect(html).toContain('aria-label="About redaction"');
+    expect(visibleText(html)).not.toContain('under the same ruleset applied to live capture');
+    const one = renderPage({ ...record, redaction: { redacted: true, redactionCount: 1 } } as Postmortem);
+    expect(visibleText(one)).toContain('1 value was redacted from this record');
+    expect(visibleText(renderPage())).not.toContain('redacted from this record');
+  });
+
+  it('shows "Leading hypothesis" and its unsupported note when the root cause has no support', () => {
+    const html = renderPage({
+      ...record,
+      rootCause: { statement: 'The pool was too small', unsupported: true, evidenceDenied: ['graph-1'] },
+    } as Postmortem);
+    expect(html).toContain('Leading hypothesis');
+    expect(html).toContain('unsupported');
+    expect(html).toContain('cited evidence was denied: graph-1');
+    expect(html).not.toContain('>Root cause<');
+  });
+
+  it('shows a loading line and no groups before the record arrives', () => {
+    const html = renderPage(null);
+    expect(html).toContain('Loading the postmortem draft');
+    expect(html).not.toContain('pm-group-record');
+    expect(html).not.toContain('pm-counters');
+    // the summary section still mounts the learning review and follow-ups, which read for themselves
+    expect(html).toContain('data-testid="learning-review"');
+  });
+
+  it('leaves a group out when the record holds nothing for it', () => {
+    const empty = { ...record, timeline: [], participants: [], widgets: [], artifacts: [], voice: undefined } as unknown as Postmortem;
+    expect(hasRecord(empty)).toBe(false);
+    expect(hasRecord(record)).toBe(true);
+    const bare = { ...record, consideredNotAdmitted: undefined, mainContext: undefined, pinned: undefined } as unknown as Postmortem;
+    expect(hasGovernance(bare)).toBe(false);
+    expect(hasGovernance(record)).toBe(true);
+    const html = renderPage(empty);
+    expect(html).not.toContain('data-testid="pm-group-record"');
+  });
+
+  it('counts what a collapsed group holds, leaving empty parts out', () => {
+    expect(recordCounts(record)).toBe('10 timeline entries · 1 person');
+    const withLines = {
+      ...record,
+      ownership: { entries: [{}, {}], leaseExpiredCount: 0 },
+      ruledOut: { entries: [{}] },
+    } as unknown as Postmortem;
+    expect(recordCounts(withLines)).toBe('10 timeline entries · 1 person · 2 lines of investigation · 1 ruled out');
+    expect(governanceCounts({ ...record, consideredNotAdmitted: { entries: [], withdrawnCount: 0 }, mainContext: { entries: [], withdrawnCount: 0 }, pinned: { entries: [] } } as unknown as Postmortem)).toBe('');
+    const full = {
+      ...record,
+      decisions: { entries: [{}, {}, {}] },
+      wrongContext: { entries: [{}] },
+      consideredNotAdmitted: { entries: [{}, {}], withdrawnCount: 0 },
+      mainContext: { entries: [{}], withdrawnCount: 0 },
+      pinned: { entries: [{}, {}] },
+    } as unknown as Postmortem;
+    expect(governanceCounts(full)).toBe('3 decisions · 1 flagged · 2 not admitted · 1 shared context item · 2 pinned');
+  });
+
+  it('reads as plain English with no em dash in anything newly written', () => {
+    const html = renderPage();
+    const source = readFileSync(resolve(__dirname, './PostmortemPage.tsx'), 'utf8');
+    for (const constant of ['SUMMARY_INFO', 'RECORD_INFO', 'GOVERNANCE_INFO', 'REDACTION_INFO']) {
+      const line = source.split('\n').find((l) => l.startsWith(`export const ${constant}`)) ?? '';
+      expect(line).not.toBe('');
+      expect(line).not.toContain('—');
+      // an InfoTip body is at most 40 words
+      expect(line.replace(/^[^=]*=\s*['"]/, '').split(/\s+/).length).toBeLessThanOrEqual(40);
+    }
+    expect(visibleText(html)).not.toContain('Shared to room');
   });
 });

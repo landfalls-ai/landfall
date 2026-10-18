@@ -1,9 +1,13 @@
 // WikiTree: the vault's pages on the left of the Wiki view (feature
 // 20261002-second-brain-vault, User Story 3). Top-level pages first (Start
 // here, index, log, health, AGENTS), then the folders, each opening and
-// closing, with a filter box and a count per folder. A lesson carries a small
-// mark for its maturity. Pure: the view owns the state.
+// closing, with a count per folder. A lesson carries a small mark for its
+// maturity. Pure: the view owns the state.
+//
+// specs/20261018-ui-overhaul (T073): no filter box (the view's "Find a page" is
+// the one search) and every title stays on one line, the whole title in a tooltip.
 import React from 'react';
+import { Tooltip } from '@landfall/warroom-ui';
 import type { VaultTreePage } from '../../../api';
 import { MATURITY_LABEL, MATURITY_MEANING } from '../belief';
 import type { Maturity } from '../../../api';
@@ -22,11 +26,9 @@ export interface WikiTreeProps {
   model: WikiTreeModel;
   /** The page being shown. */
   currentPath: string | null;
-  /** Folders that are open. While a filter is typed, every folder with a match is open. */
+  /** Folders that are open. */
   openFolders: ReadonlySet<string>;
   onToggleFolder: (id: string) => void;
-  filter: string;
-  onFilter: (value: string) => void;
   hrefFor: (path: string) => string;
   onOpen: (path: string, event: React.MouseEvent) => void;
   /** The id the "Pages" button controls on a narrow screen. */
@@ -38,38 +40,26 @@ export interface WikiTreeProps {
 function PageRow({ page, current, hrefFor, onOpen }: { page: VaultTreePage; current: boolean; hrefFor: WikiTreeProps['hrefFor']; onOpen: WikiTreeProps['onOpen'] }): React.ReactElement {
   return (
     <li>
-      <a
-        className={`wk-tree-page${current ? ' wk-tree-page--current' : ''}${page.maturity === 'retired' ? ' wk-tree-page--retired' : ''}`}
-        href={hrefFor(page.path)}
-        aria-current={current ? 'page' : undefined}
-        title={page.summary ? `${page.title}. ${page.summary}` : page.title}
-        data-wiki-path={page.path}
-        onClick={(e) => onOpen(page.path, e)}
-      >
-        <span className="wk-tree-title">{page.title}</span>
-        {page.kind === 'lesson' && <MaturityMark maturity={page.maturity} />}
-      </a>
+      <Tooltip content={page.title} side="right">
+        <a
+          className={`wk-tree-page${current ? ' wk-tree-page--current' : ''}${page.maturity === 'retired' ? ' wk-tree-page--retired' : ''}`}
+          href={hrefFor(page.path)}
+          aria-current={current ? 'page' : undefined}
+          data-wiki-path={page.path}
+          onClick={(e) => onOpen(page.path, e)}
+        >
+          <span className="wk-tree-title">{page.title}</span>
+          {page.kind === 'lesson' && <MaturityMark maturity={page.maturity} />}
+        </a>
+      </Tooltip>
     </li>
   );
 }
 
-export function WikiTree({ model, currentPath, openFolders, onToggleFolder, filter, onFilter, hrefFor, onOpen, id, drawerOpen = false }: WikiTreeProps): React.ReactElement {
+export function WikiTree({ model, currentPath, openFolders, onToggleFolder, hrefFor, onOpen, id, drawerOpen = false }: WikiTreeProps): React.ReactElement {
   const total = model.total;
   return (
     <nav className={`wk-tree${drawerOpen ? ' wk-tree--open' : ''}`} id={id} aria-label="Pages of the wiki" data-testid="wiki-tree">
-      <input
-        type="search"
-        className="wk-tree-filter"
-        placeholder="Filter pages"
-        aria-label="Filter pages by title or path"
-        value={filter}
-        onChange={(e) => onFilter(e.target.value)}
-      />
-      {model.filtering && (
-        <p className="wk-tree-count" role="status">
-          {model.matches === 0 ? 'No page matches.' : `${model.matches} of ${total} ${total === 1 ? 'page' : 'pages'}`}
-        </p>
-      )}
       {model.top.length > 0 && (
         <ul className="wk-tree-list">
           {model.top.map((page) => (
@@ -78,25 +68,17 @@ export function WikiTree({ model, currentPath, openFolders, onToggleFolder, filt
         </ul>
       )}
       {model.folders.map((folder) => {
-        const open = model.filtering || openFolders.has(folder.id);
+        const open = openFolders.has(folder.id);
         const listId = `${id ?? 'wk-tree'}-${folder.id.replace(/[^A-Za-z0-9_-]/g, '')}`;
         return (
           <div key={folder.id} className="wk-folder">
-            {model.filtering ? (
-              // While a filter is typed every folder with a match is open, so there is nothing to toggle.
-              <div className="wk-folder-head wk-folder-head--fixed">
-                <span className="wk-folder-name">{folder.label}</span>
-                <span className="wk-folder-count">{folder.pages.length}</span>
-              </div>
-            ) : (
-              <button type="button" className="wk-folder-head" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => onToggleFolder(folder.id)}>
-                <span className="wk-folder-caret" aria-hidden="true" />
-                <span className="wk-folder-name">{folder.label}</span>
-                <span className="wk-folder-count" aria-label={`${folder.pages.length} ${folder.pages.length === 1 ? 'page' : 'pages'}`}>
-                  {folder.pages.length}
-                </span>
-              </button>
-            )}
+            <button type="button" className="wk-folder-head" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => onToggleFolder(folder.id)}>
+              <span className="wk-folder-caret" aria-hidden="true" />
+              <span className="wk-folder-name">{folder.label}</span>
+              <span className="wk-folder-count" aria-label={`${folder.pages.length} ${folder.pages.length === 1 ? 'page' : 'pages'}`}>
+                {folder.pages.length}
+              </span>
+            </button>
             {open &&
               (folder.pages.length === 0 ? (
                 <p className="wk-tree-empty" id={listId}>
@@ -112,7 +94,7 @@ export function WikiTree({ model, currentPath, openFolders, onToggleFolder, filt
           </div>
         );
       })}
-      {!model.filtering && total === 0 && <p className="wk-tree-empty">The wiki has no pages yet.</p>}
+      {total === 0 && <p className="wk-tree-empty">The wiki has no pages yet.</p>}
     </nav>
   );
 }

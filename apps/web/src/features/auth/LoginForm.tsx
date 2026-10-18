@@ -23,6 +23,12 @@ interface LoginFormProps {
    * credentials so the minted session is PINNED to that organization (FR-023).
    */
   orgSlug?: string;
+  /**
+   * specs/20261018-ui-overhaul T078: a message from before this screen opened
+   * (a provider round trip that did not complete). It shares the form's one
+   * error line instead of sitting in a card of its own above it.
+   */
+  notice?: string | null;
 }
 
 export function LoginForm({
@@ -30,6 +36,7 @@ export function LoginForm({
   onSwitchToRegister,
   onForgotPassword,
   orgSlug,
+  notice,
 }: LoginFormProps): React.ReactElement {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -92,6 +99,10 @@ export function LoginForm({
     );
   }
 
+  // One place for anything that went wrong: this form's own error wins, the
+  // notice from the round trip before it shows until then.
+  const problem = error ?? notice ?? null;
+
   return (
     <div className="card">
       <h1>Sign in to Landfall</h1>
@@ -107,16 +118,26 @@ export function LoginForm({
           onChange={(e) => setEmail(e.target.value)}
           onBlur={() => void onEmailBlur()}
         />
-        <label htmlFor="login-password">Password</label>
+        {/* "Forgot?" rides the label row, where the eye already is, so the
+            card ends in one footer instead of two stacked links. */}
+        <div className="label-row">
+          <label htmlFor="login-password">Password</label>
+          <button type="button" className="link" onClick={onForgotPassword}>
+            Forgot?
+          </button>
+        </div>
         <input
           id="login-password"
           type="password"
           required
-          placeholder="••••••••••••"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        {error && <p className="error">{error}</p>}
+        {problem && (
+          <p className="error" role="alert">
+            {problem}
+          </p>
+        )}
         <button
           type="submit"
           disabled={status === 'loading' || !email.trim() || !password}
@@ -125,12 +146,11 @@ export function LoginForm({
           {status === 'loading' ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
-      <button type="button" className="link" onClick={onForgotPassword}>
-        Forgot your password?
-      </button>
-      <button type="button" className="link" onClick={onSwitchToRegister}>
-        Don&apos;t have an account? Create one
-      </button>
+      <div className="auth-footer">
+        <button type="button" className="link" onClick={onSwitchToRegister}>
+          Create account
+        </button>
+      </div>
     </div>
   );
 }

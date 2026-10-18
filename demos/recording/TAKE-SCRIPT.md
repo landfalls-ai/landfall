@@ -269,7 +269,7 @@ Click 'Resolve'. In 'Optional note (what fixed it)' type [DB_POOL_MAX 0 to 20 in
 
 ### 46. Jhonny · browser (7811)
 
-Open the 'Postmortem' tab. Scroll slowly through the root cause, 'Established findings', the Remediation ledger, 'Widgets built' and the timeline. Click 'Export to file'.
+Open the 'Postmortem' tab. Scroll slowly through the root cause, 'Established findings', the Remediation ledger, 'Widgets built' and the timeline. Click 'Share to room'.
 
 ### 47. Jhonny · browser (7811)
 

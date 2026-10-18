@@ -13,6 +13,7 @@ import {
   newestFirst,
   relationWords,
   showsPreviousText,
+  summaryWithoutTitle,
   useOutcomeLabel,
   withQuery,
 } from './belief';
@@ -180,5 +181,35 @@ describe('small helpers', () => {
     expect(withQuery('/?org=1&slug=acme&tab=grandbo', { thought: 'e 1' })).toBe('/?org=1&slug=acme&tab=grandbo&thought=e%201');
     expect(withQuery('landfall-edge://grandbo', { view: 'improvements' })).toBe('landfall-edge://grandbo?view=improvements');
     expect(withQuery('/?a=1', { view: undefined })).toBe('/?a=1');
+  });
+});
+
+describe('summaryWithoutTitle (a list row does not say its title twice)', () => {
+  it('a summary that is only the title says nothing more', () => {
+    const t = 'WALKTHROUGH T048 finding: connection pool saturated on checkout-api';
+    expect(summaryWithoutTitle(entry({ title: t, summary: t }))).toBe('');
+  });
+
+  it('drops the first sentence when the title is its first words, cut short with an ellipsis', () => {
+    const e = entry({
+      title: 'Checkout origin crash loop confirmed from 09:23\u201309:31 UTC: web-edge-origin-1 an\u2026',
+      summary: 'Checkout origin crash loop confirmed from 09:23\u201309:31 UTC: web-edge-origin-1 and -2 began failing at 09:23; hosts -3 and -4 joined at 09:29. All affected hosts run checkout v2.3.1 with DB_POOL_MAX=0, so startup fails.',
+    });
+    expect(summaryWithoutTitle(e)).toBe('All affected hosts run checkout v2.3.1 with DB_POOL_MAX=0, so startup fails.');
+  });
+
+  it('does not split a sentence inside a version number or a time', () => {
+    const e = entry({ title: 'Pool size zero on v2.3.1 at 09:23', summary: 'Pool size zero on v2.3.1 at 09:23. The pool never opens.' });
+    expect(summaryWithoutTitle(e)).toBe('The pool never opens.');
+  });
+
+  it('keeps a summary whose first sentence says something else', () => {
+    const e = entry({ title: 'The canary gate only checks global 5xx', summary: 'Regional errors never trip it. A bad config reached one region for 11 minutes.' });
+    expect(summaryWithoutTitle(e)).toBe(e.summary);
+  });
+
+  it('is empty for no summary and unchanged for no title', () => {
+    expect(summaryWithoutTitle(entry({ summary: '' }))).toBe('');
+    expect(summaryWithoutTitle(entry({ title: '', summary: 'Only a summary.' }))).toBe('Only a summary.');
   });
 });

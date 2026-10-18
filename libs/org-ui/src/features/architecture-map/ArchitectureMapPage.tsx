@@ -1,728 +1,484 @@
-// ArchitectureMapPage — specs/20260825-architecture-map (epic #2027), T039/
-// T040/T048. The reachability gap the epic was left open for: before this,
-// an org admin had no way to upload an architecture document except a direct
-// API call, and no member had any way to see, correct, or resolve a conflict
-// in what the investigation already draws on (`OrgMemoryReadService`'s
-// architecture merge, shipped in #2201).
+// ArchitectureMapPage: the ONE Architecture page (specs/20261018-ui-overhaul,
+// T075, FR-029, research R10). Before it there were two surfaces for one subject:
+// this page's list of elements and relationships, and the Company second brain's
+// picture of the same architecture. Now one page holds four views, as line tabs
+// with the active view in the address (`view=graph|list|sources|business`):
 //
-// Layout mirrors GrandboPage.tsx (the closest existing precedent: a
-// member-read/admin-write knowledge surface with inline correction) crossed
-// with ApiKeys.tsx's create-then-list shape for the upload flow. Two
-// in-page sections — Map (elements/relationships/conflicts) and Sources
-// (the ingestion report) — a plain `useState` tab, not a URL param: this
-// page is itself already one dashboard tab (`?tab=architecture`), and
-// neither section needs to be independently linkable.
+//   Graph     the picture: solid is known, dashed is assumed from incidents
+//   List      today's elements and relationships, as tables
+//   Sources   the documents and integrations the map was read from
+//   Business  the business-process catalog, only where the feature is on
+//
+// Beneath the tabs sits one toolbar (Find, Types, Legend, and for an administrator
+// one primary Add menu) and, over Graph and List, ONE side panel: why the brain
+// believes a resource, its sources, and for an administrator Edit and Delete. It
+// docks beside the view from 1280px of viewport and is a drawer below that.
+//
+// The view lived in component state until now (specs/20260825-architecture-map,
+// T039: "neither section needs to be independently linkable"). That choice is
+// reversed on purpose: with four views, an old second-brain link must land on one
+// of them. The state still mirrors the address with `writeQuery`, never a
+// navigation, so the page does not remount (the way every other page here writes
+// its section).
 import React, { useMemo, useState } from 'react';
-import { Badge, Button, SectionLabel, type Tone } from '@landfall/warroom-ui';
+import {
+  Button,
+  Choice,
+  Drawer,
+  InfoTip,
+  Menu,
+  Notice,
+  Popover,
+  Tabs,
+  tabId,
+  tabPanelId,
+  type MenuItemSpec,
+  type TabItem,
+} from '@landfall/warroom-ui';
+import { orgHost } from '../../host';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
-import { useArchitectureMap, useArchitectureSources } from './useArchitectureMap';
+import type { ArchitectureConflictView, ArchitectureElementView, ArchitectureRelationshipView, PictureNodeType } from '../../api';
+import { LegendGlyph } from '../grandbo/ArchitectureGlyph';
+import { PICTURE_TYPES, PICTURE_TYPE_LABEL, type PictureFilters } from '../grandbo/architectureLayout';
+import type { PictureSelectionTarget } from '../grandbo/ArchitectureWhyPanel';
+import { useArchitectureMap, useArchitecturePicture, useArchitectureSources } from './useArchitectureMap';
+import { useBusinessProcesses } from './useBusinessProcesses';
+import { ArchitectureGraphView, focusGraphTarget } from './ArchitectureGraphView';
+import { ArchitectureListView } from './ArchitectureListView';
+import { ArchitectureSourcesView, makeSourceTitleLookup } from './ArchitectureSourcesView';
+import { ArchitectureDetailPanel, describeSelection } from './ArchitectureDetailPanel';
+import { AddElementDialog, AddRelationshipDialog } from './ArchitectureAddDialogs';
 import { UploadArchitectureDocModal } from './UploadArchitectureDocModal';
 import { BusinessProcessesSection } from './BusinessProcessesSection';
-import { useBusinessProcesses } from './useBusinessProcesses';
-import {
-  architectureAgeDays,
-  downloadArchitectureSource,
-  getArchitectureSource,
-  type ArchitectureConflictView,
-  type ArchitectureElementType,
-  type ArchitectureElementView,
-  type ArchitectureExternalKind,
-  type ArchitectureRelationshipView,
-  type ArchitectureSourceStatus,
-  type ArchitectureSourceView,
-} from '../../api';
 import './architecture-map.css';
 
-/** US5 (FR-019/FR-020): a document's own age is the highest-value staleness
- * signal, and the spec deliberately sets no hard cutoff ("a year" is
- * illustrative, spec.md User Story 5). 180 days is this page's own choice of
- * where "worth flagging" starts — half a year with nothing re-attesting the
- * content is old enough that a responder should know before treating it as
- * current. */
-const STALE_AFTER_DAYS = 180;
+export type ArchitectureView = 'graph' | 'list' | 'sources' | 'business';
 
-function ageDaysOf(row: { lastObservedAt: string }): number {
-  return architectureAgeDays(row.lastObservedAt);
+const VIEW_IDS: readonly ArchitectureView[] = ['graph', 'list', 'sources', 'business'];
+
+const textOf = (snapshot: Record<string, unknown>, key: string): string | undefined => {
+  const value = snapshot[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+};
+
+/**
+ * What a conflict is about, in words. The target is usually in the live map; when it
+ * is not (it was superseded, deleted, or is the incoming one) the two snapshots the
+ * conflict carries still name it. Never a raw id, so a list of conflicts can be told apart.
+ */
+export function conflictTargetLabel(
+  c: ArchitectureConflictView,
+  elementsById: ReadonlyMap<string, ArchitectureElementView>,
+  relationshipsById: ReadonlyMap<string, ArchitectureRelationshipView>,
+): string {
+  const existing = c.existingSnapshot;
+  const incoming = c.incomingSnapshot as Record<string, unknown>;
+  if (c.targetType === 'element') {
+    return (
+      elementsById.get(c.targetId)?.title ??
+      textOf(existing, 'title') ??
+      textOf(incoming, 'title') ??
+      textOf(existing, 'elementKey') ??
+      textOf(incoming, 'elementKey') ??
+      'An element'
+    );
+  }
+  const r = relationshipsById.get(c.targetId);
+  const from = r?.fromElementId ?? textOf(existing, 'fromElementId') ?? textOf(incoming, 'fromElementId');
+  const to = r?.toElementId ?? textOf(existing, 'toElementId') ?? textOf(incoming, 'toElementId');
+  if (!from || !to) return 'A dependency';
+  return `${elementsById.get(from)?.title ?? 'A resource'} depends on ${elementsById.get(to)?.title ?? 'a resource'}`;
 }
 
-function StalenessBadge({ ageDays }: { ageDays: number }): React.ReactElement {
-  const stale = ageDays >= STALE_AFTER_DAYS;
-  return (
-    <Badge small tone={stale ? 'warning' : 'neutral'} title={stale ? 'Nothing has re-observed this in a while — treat it as a hint, not a current fact.' : undefined}>
-      {ageDays === 0 ? 'observed today' : `observed ${ageDays}d ago`}
-    </Badge>
+/** The panel docks beside the view from this viewport width (breakpoints.ts: regular). */
+const DOCK_MIN_WIDTH = 1280;
+/** Under this the page opens on the List: a graph is a poor first screen on a phone. */
+const PHONE_MAX_WIDTH = 719;
+
+function matches(query: string): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+}
+
+/**
+ * Which view an address names. An unknown value, or the retired
+ * `tab=grandbo&view=architecture`, opens the default: the graph, or the list on a phone.
+ */
+export function viewFromQuery(raw: string | undefined, phone = false): ArchitectureView {
+  const requested = VIEW_IDS.find((v) => v === raw);
+  if (requested) return requested;
+  return phone ? 'list' : 'graph';
+}
+
+function useDocked(): boolean {
+  const query = `(min-width: ${DOCK_MIN_WIDTH}px)`;
+  return React.useSyncExternalStore(
+    (onChange) => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+      const mql = window.matchMedia(query);
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    },
+    () => matches(query),
+    () => false,
   );
 }
 
-export function confidenceTone(confidence: string): Tone {
+export function confidenceTone(confidence: string): 'success' | 'neutral' {
   return confidence === 'established' ? 'success' : 'neutral';
 }
 
-const ELEMENT_TYPE_LABEL: Record<ArchitectureElementType, string> = {
-  service: 'Service',
-  component: 'Component',
-  data_store: 'Data store',
-  external_dependency: 'External dependency',
-};
+const CONFLICTS_SHOWN = 3;
 
-const SOURCE_STATUS_TONE: Record<ArchitectureSourceStatus, Tone> = {
-  pending: 'neutral',
-  processing: 'accent',
-  processed: 'success',
-  processed_empty: 'warning',
-  duplicate: 'neutral',
-  failed: 'danger',
-};
-
-function sourceTitle(source: ArchitectureSourceView): string {
-  if (source.origin === 'derived') return source.redactedSummary ?? 'connected integration';
-  return source.filename ?? 'untitled document';
-}
-
-/** Every element/relationship carries `sourceIds` — this page resolves them
- * to a short, human title once per render rather than round-tripping per
- * row (the sources list is already loaded for the Sources section). */
-function useSourceTitleLookup(sources: ArchitectureSourceView[]): (sourceIds: string[]) => string[] {
-  const byId = useMemo(() => new Map(sources.map((s) => [s.id, sourceTitle(s)])), [sources]);
-  return (sourceIds) => sourceIds.map((id) => byId.get(id) ?? 'a document since removed');
-}
-
-function ElementEditForm({
-  element,
-  onSave,
-  onCancel,
+/** An open conflict: a newer document disagrees with what is on record. Keep existing or Accept incoming, as before. */
+function ConflictBanner({
+  conflicts,
+  labelFor,
   busy,
-}: {
-  element: ArchitectureElementView;
-  onSave: (patch: Record<string, unknown>) => Promise<void>;
-  onCancel: () => void;
-  busy: boolean;
-}): React.ReactElement {
-  const [title, setTitle] = useState(element.title);
-  const [summary, setSummary] = useState(element.summary);
-  const [confidence, setConfidence] = useState(element.confidence);
-  const [externalKind, setExternalKind] = useState<ArchitectureExternalKind | ''>(element.externalKind ?? '');
-
-  return (
-    <div className="am-row am-row--edit">
-      <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy} placeholder="Title" />
-      <textarea value={summary} onChange={(e) => setSummary(e.target.value)} disabled={busy} rows={2} placeholder="Summary" />
-      <div className="am-row-fields">
-        <label className="am-field">
-          <span className="ds-label">Confidence</span>
-          <select value={confidence} onChange={(e) => setConfidence(e.target.value as typeof confidence)} disabled={busy}>
-            <option value="established">established</option>
-            <option value="unconfirmed">unconfirmed</option>
-          </select>
-        </label>
-        {element.elementType === 'external_dependency' && (
-          <label className="am-field">
-            <span className="ds-label">External kind</span>
-            <select value={externalKind} onChange={(e) => setExternalKind(e.target.value as ArchitectureExternalKind | '')} disabled={busy}>
-              <option value="">(unspecified)</option>
-              <option value="managed">managed</option>
-              <option value="saas">saas</option>
-            </select>
-          </label>
-        )}
-      </div>
-      <div className="am-row-actions">
-        <Button
-          variant="primary"
-          small
-          disabled={!title.trim()} busy={busy}
-          onClick={() =>
-            onSave({
-              title: title.trim(),
-              summary: summary.trim(),
-              confidence,
-              ...(element.elementType === 'external_dependency' ? { externalKind: externalKind || null } : {}),
-            })
-          }
-        >
-          Save
-        </Button>
-        <Button variant="ghost" small disabled={busy} onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function ElementRow({
-  element,
-  sourceTitles,
-  isAdmin,
-  onSave,
-  onDelete,
-  busy,
-}: {
-  element: ArchitectureElementView;
-  sourceTitles: string[];
-  isAdmin: boolean;
-  onSave: (patch: Record<string, unknown>) => Promise<void>;
-  onDelete: () => Promise<void>;
-  busy: boolean;
-}): React.ReactElement {
-  const [editing, setEditing] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-
-  if (editing) {
-    return (
-      <ElementEditForm
-        element={element}
-        busy={busy}
-        onCancel={() => setEditing(false)}
-        onSave={async (patch) => {
-          await onSave(patch);
-          setEditing(false);
-        }}
-      />
-    );
-  }
-
-  return (
-    <div className="am-row" data-testid="architecture-element-row">
-      <div className="am-row-main">
-        <div className="am-row-title">
-          <b>{element.title}</b>
-          <Badge small>{ELEMENT_TYPE_LABEL[element.elementType]}</Badge>
-          {element.externalKind && <Badge small>{element.externalKind}</Badge>}
-        </div>
-        <span className="ds-muted am-row-summary">{element.summary}</span>
-      </div>
-      <div className="am-row-badges">
-        <Badge small tone={confidenceTone(element.confidence)}>
-          {element.confidence}
-        </Badge>
-        <StalenessBadge ageDays={ageDaysOf(element)} />
-        {element.humanCorrected && (
-          <Badge small tone="accent" title="A human has corrected this entry; extraction will conflict rather than silently overwrite it">
-            corrected
-          </Badge>
-        )}
-      </div>
-      <div className="am-row-sources ds-mono ds-muted" title={sourceTitles.join(', ')}>
-        {sourceTitles.length === 0 ? 'added by hand' : `from: ${sourceTitles.join(', ')}`}
-      </div>
-      {isAdmin && (
-        <div className="am-row-actions">
-          <Button variant="ghost" small disabled={busy} onClick={() => setEditing(true)}>
-            Edit
-          </Button>
-          {confirmingDelete ? (
-            <>
-              <Button
-                variant="danger"
-                small
-                busy={busy}
-                onClick={async () => {
-                  await onDelete();
-                  setConfirmingDelete(false);
-                }}
-              >
-                Confirm delete
-              </Button>
-              <Button variant="ghost" small disabled={busy} onClick={() => setConfirmingDelete(false)}>
-                Cancel
-              </Button>
-            </>
-          ) : (
-            <Button variant="ghost" small disabled={busy} onClick={() => setConfirmingDelete(true)}>
-              Delete
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function RelationshipRow({
-  relationship,
-  elementTitleById,
-  sourceTitles,
-  isAdmin,
-  onDelete,
-  busy,
-}: {
-  relationship: ArchitectureRelationshipView;
-  elementTitleById: Map<string, string>;
-  sourceTitles: string[];
-  isAdmin: boolean;
-  onDelete: () => Promise<void>;
-  busy: boolean;
-}): React.ReactElement {
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const from = elementTitleById.get(relationship.fromElementId) ?? relationship.fromElementId;
-  const to = elementTitleById.get(relationship.toElementId) ?? relationship.toElementId;
-  return (
-    <div className="am-row" data-testid="architecture-relationship-row">
-      <div className="am-row-main">
-        <span>
-          <b>{from}</b> depends on <b>{to}</b>
-        </span>
-      </div>
-      <div className="am-row-badges">
-        <Badge small tone={confidenceTone(relationship.confidence)}>
-          {relationship.confidence}
-        </Badge>
-        <StalenessBadge ageDays={ageDaysOf(relationship)} />
-        {relationship.humanCorrected && (
-          <Badge small tone="accent">
-            corrected
-          </Badge>
-        )}
-      </div>
-      <div className="am-row-sources ds-mono ds-muted" title={sourceTitles.join(', ')}>
-        {sourceTitles.length === 0 ? 'added by hand' : `from: ${sourceTitles.join(', ')}`}
-      </div>
-      {isAdmin &&
-        (confirmingDelete ? (
-          <div className="am-row-actions">
-            <Button
-              variant="danger"
-              small
-              busy={busy}
-              onClick={async () => {
-                await onDelete();
-                setConfirmingDelete(false);
-              }}
-            >
-              Confirm delete
-            </Button>
-            <Button variant="ghost" small disabled={busy} onClick={() => setConfirmingDelete(false)}>
-              Cancel
-            </Button>
-          </div>
-        ) : (
-          <div className="am-row-actions">
-            <Button variant="ghost" small disabled={busy} onClick={() => setConfirmingDelete(true)}>
-              Delete
-            </Button>
-          </div>
-        ))}
-    </div>
-  );
-}
-
-function ConflictRow({
-  conflict,
-  elementTitleById,
   onResolve,
-  busy,
 }: {
-  conflict: ArchitectureConflictView;
-  elementTitleById: Map<string, string>;
-  onResolve: (resolution: 'keep_existing' | 'accept_incoming') => Promise<void>;
+  conflicts: readonly ArchitectureConflictView[];
+  labelFor: (c: ArchitectureConflictView) => string;
   busy: boolean;
-}): React.ReactElement {
-  const label = elementTitleById.get(conflict.targetId) ?? conflict.targetId;
-  const absent = 'absent' in conflict.incomingSnapshot && conflict.incomingSnapshot.absent === true;
-  return (
-    <div className="am-conflict">
-      <div>
-        <b>{label}</b>{' '}
-        <span className="ds-muted">
-          {absent
-            ? '— a newer document no longer mentions this; keep it, or accept that it is gone'
-            : `— a newer ${conflict.targetType} disagrees with what's on record`}
-        </span>
-      </div>
-      <div className="am-row-actions">
-        <Button variant="outline" small disabled={busy} onClick={() => onResolve('keep_existing')}>
-          Keep existing
-        </Button>
-        <Button variant="primary" small busy={busy} onClick={() => onResolve('accept_incoming')}>
-          Accept incoming
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function AddElementForm({ onCreate, busy }: { onCreate: (input: { elementType: ArchitectureElementType; elementKey: string; title: string; summary: string }) => Promise<void>; busy: boolean }): React.ReactElement {
-  const [open, setOpen] = useState(false);
-  const [elementType, setElementType] = useState<ArchitectureElementType>('service');
-  const [elementKey, setElementKey] = useState('');
-  const [title, setTitle] = useState('');
-  const [summary, setSummary] = useState('');
-
-  if (!open) {
-    return (
-      <Button variant="outline" small onClick={() => setOpen(true)}>
-        Add element
-      </Button>
-    );
-  }
-
-  return (
-    <div className="am-row am-row--edit">
-      <div className="am-row-fields">
-        <label className="am-field">
-          <span className="ds-label">Type</span>
-          <select value={elementType} onChange={(e) => setElementType(e.target.value as ArchitectureElementType)} disabled={busy}>
-            {Object.entries(ELEMENT_TYPE_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="am-field">
-          <span className="ds-label">Key</span>
-          <input value={elementKey} onChange={(e) => setElementKey(e.target.value)} disabled={busy} placeholder="checkout-service" />
-        </label>
-      </div>
-      <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy} placeholder="Title" />
-      <textarea value={summary} onChange={(e) => setSummary(e.target.value)} disabled={busy} rows={2} placeholder="Summary" />
-      <div className="am-row-actions">
-        <Button
-          variant="primary"
-          small
-          disabled={!elementKey.trim() || !title.trim()} busy={busy}
-          onClick={async () => {
-            await onCreate({ elementType, elementKey: elementKey.trim(), title: title.trim(), summary: summary.trim() });
-            setElementKey('');
-            setTitle('');
-            setSummary('');
-            setOpen(false);
-          }}
-        >
-          Add
-        </Button>
-        <Button variant="ghost" small disabled={busy} onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function AddRelationshipForm({
-  elements,
-  onCreate,
-  busy,
-}: {
-  elements: ArchitectureElementView[];
-  onCreate: (input: { fromElementId: string; toElementId: string }) => Promise<void>;
-  busy: boolean;
+  onResolve: (id: string, resolution: 'keep_existing' | 'accept_incoming') => Promise<void>;
 }): React.ReactElement | null {
-  const [open, setOpen] = useState(false);
-  const [fromElementId, setFromElementId] = useState('');
-  const [toElementId, setToElementId] = useState('');
-
-  if (elements.length < 2) return null;
-
-  if (!open) {
-    return (
-      <Button variant="outline" small onClick={() => setOpen(true)}>
-        Add relationship
-      </Button>
-    );
-  }
-
+  const [all, setAll] = useState(false);
+  if (conflicts.length === 0) return null;
+  const shown = all ? conflicts : conflicts.slice(0, CONFLICTS_SHOWN);
   return (
-    <div className="am-row am-row--edit">
-      <div className="am-row-fields">
-        <label className="am-field">
-          <span className="ds-label">Depends on</span>
-          <select value={fromElementId} onChange={(e) => setFromElementId(e.target.value)} disabled={busy}>
-            <option value="">(choose)</option>
-            {elements.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="am-field">
-          <span className="ds-label">&nbsp;</span>
-          <select value={toElementId} onChange={(e) => setToElementId(e.target.value)} disabled={busy}>
-            <option value="">(choose)</option>
-            {elements.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="am-row-actions">
-        <Button
-          variant="primary"
-          small
-          disabled={!fromElementId || !toElementId || fromElementId === toElementId} busy={busy}
-          onClick={async () => {
-            await onCreate({ fromElementId, toElementId });
-            setFromElementId('');
-            setToElementId('');
-            setOpen(false);
-          }}
-        >
-          Add
-        </Button>
-        <Button variant="ghost" small disabled={busy} onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function SourceRow({ slug, source, isAdmin, onDelete, busy }: { slug: string; source: ArchitectureSourceView; isAdmin: boolean; onDelete: () => Promise<void>; busy: boolean }): React.ReactElement {
-  const [expanded, setExpanded] = useState(false);
-  const [detail, setDetail] = useState<{ redactedText: string | null; failureReason: string | null } | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-
-  async function toggleExpanded(): Promise<void> {
-    const next = !expanded;
-    setExpanded(next);
-    if (next && !detail) {
-      setLoadingDetail(true);
-      try {
-        const full = await getArchitectureSource(slug, source.id);
-        setDetail({ redactedText: full.redactedText, failureReason: full.failureReason });
-      } finally {
-        setLoadingDetail(false);
-      }
-    }
-  }
-
-  async function download(): Promise<void> {
-    setDownloading(true);
-    setDownloadError(null);
-    try {
-      const { blob, filename } = await downloadArchitectureSource(slug, source.id);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      setDownloadError(e instanceof Error ? e.message : 'Download failed');
-    } finally {
-      setDownloading(false);
-    }
-  }
-
-  return (
-    <>
-      <div className="am-row" data-testid="architecture-source-row">
-        <button type="button" className="am-source-title" onClick={() => void toggleExpanded()} aria-expanded={expanded}>
-          <b>{sourceTitle(source)}</b>
-          <span className="ds-muted"> — {source.domain}</span>
+    <section className="am-conflicts" aria-label="Open conflicts" data-testid="architecture-conflicts">
+      <Notice tone="warning">
+        {conflicts.length} open {conflicts.length === 1 ? 'conflict needs' : 'conflicts need'} a decision.
+      </Notice>
+      <ul className="am-conflict-list">
+        {shown.map((c) => {
+          const absent = 'absent' in c.incomingSnapshot && c.incomingSnapshot.absent === true;
+          return (
+            <li key={c.id} className="am-conflict">
+              <span className="am-conflict-text">
+                <b>{labelFor(c)}</b>
+                <span className="am-conflict-reason">
+                  {absent ? 'A newer document no longer mentions this. Keep it, or accept that it is gone.' : `A newer ${c.targetType} disagrees with what is on record.`}
+                </span>
+              </span>
+              <span className="am-conflict-actions">
+                <Button variant="outline" small disabled={busy} onClick={() => void onResolve(c.id, 'keep_existing')}>
+                  Keep existing
+                </Button>
+                <Button variant="outline" small disabled={busy} onClick={() => void onResolve(c.id, 'accept_incoming')}>
+                  Accept incoming
+                </Button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {conflicts.length > CONFLICTS_SHOWN && (
+        <button type="button" className="am-link" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show fewer' : `Show all ${conflicts.length}`}
         </button>
-        <div className="am-row-badges">
-          <Badge small tone={SOURCE_STATUS_TONE[source.status]}>
-            {source.status.replace('_', ' ')}
-          </Badge>
-          {source.secretsRedactedCount > 0 && (
-            <Badge small title="Secrets found in this document were redacted before anything was stored">
-              {source.secretsRedactedCount} redacted
-            </Badge>
-          )}
-          {source.supersedesSourceId && <Badge small>revision</Badge>}
-        </div>
-        <span className="ds-mono ds-muted">
-          {source.uploadedByName ? `uploaded by ${source.uploadedByName}` : 'connected integration'} · {new Date(source.createdAt).toLocaleDateString()}
-        </span>
-        <div className="am-row-actions">
-          {isAdmin && source.objectKey && (
-            <Button variant="ghost" small busy={downloading} onClick={() => void download()}>
-              {downloading ? 'Downloading…' : 'Download original'}
-            </Button>
-          )}
-          {isAdmin &&
-            (confirmingDelete ? (
-              <>
-                <Button
-                  variant="danger"
-                  small
-                  busy={busy}
-                  onClick={async () => {
-                    await onDelete();
-                    setConfirmingDelete(false);
-                  }}
-                >
-                  Confirm delete
-                </Button>
-                <Button variant="ghost" small disabled={busy} onClick={() => setConfirmingDelete(false)}>
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <Button variant="ghost" small disabled={busy} onClick={() => setConfirmingDelete(true)}>
-                Delete
-              </Button>
-            ))}
-        </div>
-      </div>
-      {downloadError && <div className="ds-error">{downloadError}</div>}
-      {expanded && (
-        <div className="am-source-detail">
-          {loadingDetail && <SkeletonLines count={2} />}
-          {!loadingDetail && detail?.failureReason && <p className="ds-error">{detail.failureReason}</p>}
-          {!loadingDetail && detail?.redactedText && <pre className="am-source-text">{detail.redactedText}</pre>}
-          {!loadingDetail && !detail?.redactedText && !detail?.failureReason && (
-            <p className="ds-muted">Nothing extracted from this document yet.</p>
-          )}
-        </div>
       )}
-    </>
+    </section>
   );
 }
 
-function MapSection({ slug, isAdmin, sources }: { slug: string; isAdmin: boolean; sources: ArchitectureSourceView[] }): React.ReactElement {
-  const { map, isLoading, error, correctElement, correctRelationship, createElement, createRelationship, resolveConflict, saving } = useArchitectureMap(slug);
-  const resolveTitles = useSourceTitleLookup(sources);
-  const elementTitleById = useMemo(() => new Map(map.elements.map((e) => [e.id, e.title])), [map.elements]);
-
-  if (isLoading) return <SkeletonLines count={3} />;
-  if (error) return <ApiErrorNotice error={error} fallback="Could not load the architecture map." what="the architecture map" />;
-
+function LegendPopover(): React.ReactElement {
   return (
-    <div>
-      {map.conflicts.length > 0 && (
-        <section className="am-section">
-          <SectionLabel className="ds-label--eyebrow">{map.conflicts.length} open conflict{map.conflicts.length === 1 ? '' : 's'}</SectionLabel>
-          <div className="am-conflicts">
-            {map.conflicts.map((c) => (
-              <ConflictRow key={c.id} conflict={c} elementTitleById={elementTitleById} busy={saving} onResolve={(resolution) => resolveConflict(c.id, resolution).then(() => undefined)} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="am-section">
-        <div className="am-section-head">
-          <SectionLabel className="ds-label--eyebrow">Elements ({map.elements.length})</SectionLabel>
-          {isAdmin && <AddElementForm busy={saving} onCreate={(input) => createElement(input).then(() => undefined)} />}
-        </div>
-        {map.elements.length === 0 && <p className="ds-muted">Nothing on the map yet — upload a document or add one by hand.</p>}
-        <div className="am-rows">
-          {map.elements.map((el) => (
-            <ElementRow
-              key={el.id}
-              element={el}
-              sourceTitles={resolveTitles(el.sourceIds)}
-              isAdmin={isAdmin}
-              busy={saving}
-              onSave={(patch) => correctElement(el.id, patch).then(() => undefined)}
-              onDelete={() => correctElement(el.id, { status: 'deleted' }).then(() => undefined)}
-            />
-          ))}
-        </div>
-      </section>
-
-      <section className="am-section">
-        <div className="am-section-head">
-          <SectionLabel className="ds-label--eyebrow">Relationships ({map.relationships.length})</SectionLabel>
-          {isAdmin && <AddRelationshipForm elements={map.elements} busy={saving} onCreate={(input) => createRelationship(input).then(() => undefined)} />}
-        </div>
-        {map.relationships.length === 0 && <p className="ds-muted">No dependencies recorded yet.</p>}
-        <div className="am-rows">
-          {map.relationships.map((rel) => (
-            <RelationshipRow
-              key={rel.id}
-              relationship={rel}
-              elementTitleById={elementTitleById}
-              sourceTitles={resolveTitles(rel.sourceIds)}
-              isAdmin={isAdmin}
-              busy={saving}
-              onDelete={() => correctRelationship(rel.id, { status: 'deleted' }).then(() => undefined)}
-            />
-          ))}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function SourcesSection({ slug, isAdmin, businessEnabled }: { slug: string; isAdmin: boolean; businessEnabled: boolean }): React.ReactElement {
-  const { sources, isLoading, error, remove, removing } = useArchitectureSources(slug);
-  const [uploadOpen, setUploadOpen] = useState(false);
-
-  return (
-    <div>
-      <div className="am-section-head">
-        <SectionLabel className="ds-label--eyebrow">Sources ({sources.length})</SectionLabel>
-        {isAdmin && (
-          <Button variant="primary" small onClick={() => setUploadOpen(true)}>
-            Upload document
-          </Button>
-        )}
-      </div>
-      {isLoading && <SkeletonLines count={3} />}
-      {error ? <ApiErrorNotice error={error} fallback="Could not load architecture sources." what="architecture sources" /> : null}
-      {!isLoading && !error && sources.length === 0 && (
-        <p className="ds-muted">
-          {isAdmin ? 'Nothing uploaded yet, so the map has no documents to cite.' : 'No architecture documents on record yet.'}
-        </p>
-      )}
-      <div className="am-rows">
-        {sources.map((s) => (
-          <SourceRow key={s.id} slug={slug} source={s} isAdmin={isAdmin} busy={removing} onDelete={() => remove(s.id)} />
+    <Popover trigger={<Button small>Legend</Button>} label="How to read the graph" className="am-legend-pop">
+      <ul className="am-legend">
+        <li>
+          <svg width={30} height={14} viewBox="0 0 30 14" aria-hidden="true">
+            <rect className="sb-arch-node-box" x={1} y={2} width={28} height={10} rx={3} />
+          </svg>
+          Solid: known from a cloud account or a document.
+        </li>
+        <li>
+          <svg width={30} height={14} viewBox="0 0 30 14" aria-hidden="true">
+            <rect className="sb-arch-node-box sb-arch-node-box--assumed" x={1} y={2} width={28} height={10} rx={3} />
+          </svg>
+          Dashed: assumed from incidents.
+        </li>
+        <li>
+          <svg width={30} height={14} viewBox="0 0 30 14" aria-hidden="true">
+            <path className="sb-arch-glyph" d="M2 7 H26 M22 3.5 L26 7 L22 10.5" />
+          </svg>
+          Arrow: depends on.
+        </li>
+        {PICTURE_TYPES.map((t) => (
+          <li key={t}>
+            <LegendGlyph type={t} />
+            {PICTURE_TYPE_LABEL[t]}
+          </li>
         ))}
-      </div>
-      {uploadOpen && <UploadArchitectureDocModal slug={slug} sources={sources} allowBusiness={businessEnabled} onClose={() => setUploadOpen(false)} />}
-    </div>
+        <li className="am-legend-quiet">The number on a resource counts the incidents that support it.</li>
+      </ul>
+    </Popover>
   );
 }
 
-type Section = 'map' | 'sources' | 'business';
-
-export function ArchitectureMapPage({ slug, isAdmin }: { slug: string; isAdmin: boolean }): React.ReactElement {
-  const [section, setSection] = useState<Section>('map');
-  // The sources list feeds the map section's "from: <document title>"
-  // attribution, so it's fetched once here and threaded down rather than
-  // each row hitting the API for a title it could look up locally.
-  const { sources } = useArchitectureSources(slug);
-  // specs/20261017-business-process-impact: the Business tab exists only while the feature is on (the
-  // catalog route answers 404 when it is off), so an organization without it sees exactly the old page.
-  const { processes } = useBusinessProcesses(slug);
-  const businessEnabled = Array.isArray(processes);
-
+function TypesPopover({
+  types,
+  assumedOnly,
+  showAssumed,
+  onToggleType,
+  onToggleAssumed,
+  onClear,
+}: {
+  types: ReadonlySet<PictureNodeType>;
+  assumedOnly: boolean;
+  /** "Assumed only" is a property of the graph; the list has no such notion. */
+  showAssumed: boolean;
+  onToggleType: (t: PictureNodeType) => void;
+  onToggleAssumed: () => void;
+  onClear: () => void;
+}): React.ReactElement {
+  const active = types.size + (showAssumed && assumedOnly ? 1 : 0);
   return (
-    <div className="card" style={{ maxWidth: 'none' }}>
-      <div className="ds-figurehead">
-        <div className="ds-figurehead-text">
-          <SectionLabel className="ds-label--eyebrow" style={{ display: 'block' }}>
-            What the investigation already knows
-          </SectionLabel>
-          <h1 style={{ marginTop: 6 }}>Architecture map</h1>
-          <p className="muted" style={{ marginBottom: 0 }}>
-            Every service, dependency, and data store your organization has documented. It is extracted
-            from uploaded diagrams and docs, correctable by hand, and fed straight into every
-            investigation.
-          </p>
-        </div>
-      </div>
-
-      <nav className="od-tabs" style={{ marginBottom: 16 }}>
-        <button type="button" className={`od-tab${section === 'map' ? ' od-tab--active' : ''}`} onClick={() => setSection('map')}>
-          Map
-        </button>
-        <button type="button" className={`od-tab${section === 'sources' ? ' od-tab--active' : ''}`} onClick={() => setSection('sources')}>
-          Sources
-        </button>
-        {businessEnabled && (
-          <button type="button" className={`od-tab${section === 'business' ? ' od-tab--active' : ''}`} onClick={() => setSection('business')}>
-            Business
+    <Popover trigger={<Button small>{active > 0 ? `Types (${active})` : 'Types'}</Button>} label="Filter by type" className="am-types-pop">
+      <div className="am-types">
+        {PICTURE_TYPES.map((t) => (
+          <Choice
+            key={t}
+            type="checkbox"
+            checked={types.has(t)}
+            onChange={() => onToggleType(t)}
+            label={
+              <span className="am-type-label">
+                <LegendGlyph type={t} />
+                {PICTURE_TYPE_LABEL[t]}
+              </span>
+            }
+          />
+        ))}
+        {showAssumed && <Choice type="checkbox" checked={assumedOnly} onChange={onToggleAssumed} label="Assumed from incidents only" />}
+        {active > 0 && (
+          <button type="button" className="am-link" onClick={onClear}>
+            Clear
           </button>
         )}
-      </nav>
+      </div>
+    </Popover>
+  );
+}
 
-      {section === 'map' && <MapSection slug={slug} isAdmin={isAdmin} sources={sources} />}
-      {section === 'sources' && <SourcesSection slug={slug} isAdmin={isAdmin} businessEnabled={businessEnabled} />}
-      {section === 'business' && businessEnabled && <BusinessProcessesSection slug={slug} isAdmin={isAdmin} />}
+export function ArchitectureMapPage({ slug, isAdmin }: { slug: string; isAdmin: boolean }): React.ReactElement {
+  const { sources, isLoading: sourcesLoading, error: sourcesError, remove, removing } = useArchitectureSources(slug);
+  const { map, isLoading: mapLoading, error: mapError, correctElement, correctRelationship, createElement, createRelationship, resolveConflict, saving } = useArchitectureMap(slug);
+  const { picture, isLoading: pictureLoading, error: pictureError } = useArchitecturePicture(slug);
+  // specs/20261017-business-process-impact: the Business view exists only while the feature is on (the
+  // catalog route answers 404 when it is off), so an organization without it sees only three views.
+  const business = useBusinessProcesses(slug);
+  const businessEnabled = Array.isArray(business.processes);
+
+  const [requested, setRequested] = useState<ArchitectureView>(() => viewFromQuery(orgHost().readQuery('view'), matches(`(max-width: ${PHONE_MAX_WIDTH}px)`)));
+  // A `view=business` address stays put while the catalog loads, then falls back if the feature turns out to be off.
+  const view: ArchitectureView = requested === 'business' && !businessEnabled && !business.isLoading ? viewFromQuery(undefined, matches(`(max-width: ${PHONE_MAX_WIDTH}px)`)) : requested;
+
+  const [selection, setSelection] = useState<PictureSelectionTarget | null>(null);
+  const [query, setQuery] = useState('');
+  const [types, setTypes] = useState<ReadonlySet<PictureNodeType>>(() => new Set());
+  const [assumedOnly, setAssumedOnly] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [dialog, setDialog] = useState<'element' | 'relationship' | 'upload' | null>(null);
+  const docked = useDocked();
+
+  const setView = (next: ArchitectureView): void => {
+    setRequested(next);
+    orgHost().writeQuery({ view: next });
+    if (next !== 'graph' && next !== 'list') setSelection(null);
+  };
+
+  /** Closing the panel puts focus back where the person was: on the graph's box, which the dialog cannot find itself. */
+  const closePanel = (): void => {
+    const was = selection;
+    setSelection(null);
+    if (was && view === 'graph') window.setTimeout(() => focusGraphTarget(was), 0);
+  };
+
+  const toggleType = (t: PictureNodeType): void => {
+    const next = new Set(types);
+    if (next.has(t)) next.delete(t);
+    else next.add(t);
+    setTypes(next);
+  };
+  const clearFilters = (): void => {
+    setTypes(new Set());
+    setAssumedOnly(false);
+    setQuery('');
+  };
+
+  const resolveTitles = useMemo(() => makeSourceTitleLookup(sources), [sources]);
+  const elementsById = useMemo(() => new Map<string, ArchitectureElementView>(map.elements.map((e) => [e.id, e])), [map.elements]);
+  const relationshipsById = useMemo(() => new Map<string, ArchitectureRelationshipView>(map.relationships.map((r) => [r.id, r])), [map.relationships]);
+
+  const conflictLabel = (c: ArchitectureConflictView): string => conflictTargetLabel(c, elementsById, relationshipsById);
+
+  const filters: PictureFilters = useMemo(() => ({ types, assumedOnly, query, showAll }), [types, assumedOnly, query, showAll]);
+
+  const sidePanel = (() => {
+    if (!selection || (view !== 'graph' && view !== 'list')) return null;
+    const description = describeSelection(picture, map.elements, map.relationships, selection);
+    const sourceIds = description.element?.sourceIds ?? description.relationship?.sourceIds ?? [];
+    return {
+      title: description.title,
+      body: (
+        <ArchitectureDetailPanel
+          key={`${selection.kind}:${selection.id}`}
+          slug={slug}
+          isAdmin={isAdmin}
+          selection={selection}
+          description={description}
+          sourceTitles={resolveTitles(sourceIds)}
+          busy={saving}
+          onSelect={setSelection}
+          onSave={async (elementId, patch) => {
+            await correctElement(elementId, patch);
+          }}
+          onDelete={async (target) => {
+            if (target.kind === 'element') await correctElement(target.id, { status: 'deleted' });
+            else await correctRelationship(target.id, { status: 'deleted' });
+            setSelection(null);
+          }}
+        />
+      ),
+    };
+  })();
+
+  const addItems: MenuItemSpec[] = [
+    { id: 'element', label: 'Add element', onSelect: () => setDialog('element') },
+    ...(map.elements.length >= 2 ? [{ id: 'relationship', label: 'Add relationship', onSelect: () => setDialog('relationship') }] : []),
+    { id: 'upload', label: 'Upload document', onSelect: () => setDialog('upload'), separatorBefore: true },
+  ];
+
+  const tabs: TabItem[] = [
+    { id: 'graph', label: 'Graph' },
+    { id: 'list', label: 'List' },
+    { id: 'sources', label: 'Sources' },
+    ...(businessEnabled ? [{ id: 'business', label: 'Business' }] : []),
+  ];
+
+  const showFind = view === 'graph' || view === 'list';
+  const showToolbar = view !== 'business';
+
+  return (
+    <div className="am-page" data-view={view}>
+      <Tabs items={tabs} value={view} onChange={(id) => setView(id as ArchitectureView)} aria-label="Architecture views" idPrefix="am" className="am-tabs" />
+
+      {showToolbar && (
+        <div className="am-toolbar" role="toolbar" aria-label="Architecture tools">
+          {showFind && (
+            <>
+              <input
+                type="search"
+                className="am-find"
+                placeholder="Find"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Find in the architecture"
+              />
+              <TypesPopover
+                types={types}
+                assumedOnly={assumedOnly}
+                showAssumed={view === 'graph'}
+                onToggleType={toggleType}
+                onToggleAssumed={() => setAssumedOnly((v) => !v)}
+                onClear={clearFilters}
+              />
+            </>
+          )}
+          {view === 'graph' && <LegendPopover />}
+          <InfoTip label="About the architecture">Services and dependencies from documents, accounts and incidents.</InfoTip>
+          {isAdmin && (
+            <span className="am-toolbar-end">
+              {view === 'sources' ? (
+                <Button variant="primary" small onClick={() => setDialog('upload')}>
+                  Upload document
+                </Button>
+              ) : (
+                <Menu label="Add to the architecture" triggerLabel="Add" items={addItems} triggerClassName="ds-btn ds-btn--primary ds-btn--sm">
+                  Add <span aria-hidden="true">{'▾'}</span>
+                </Menu>
+              )}
+            </span>
+          )}
+        </div>
+      )}
+
+      {showFind && mapError ? <ApiErrorNotice error={mapError} fallback="Could not load the architecture map." what="the architecture map" /> : null}
+      {showFind && !mapLoading && !mapError && (
+        <ConflictBanner conflicts={map.conflicts} labelFor={conflictLabel} busy={saving} onResolve={(id, resolution) => resolveConflict(id, resolution)} />
+      )}
+
+      <div className={`am-body${docked && sidePanel ? ' am-body--docked' : ''}`}>
+        <div className="am-main" role="tabpanel" id={tabPanelId('am', view)} aria-labelledby={tabId('am', view)}>
+          {view === 'graph' &&
+            (pictureLoading ? (
+              <SkeletonLines count={3} />
+            ) : pictureError ? (
+              <ApiErrorNotice error={pictureError} fallback="Could not load the architecture graph." what="the architecture graph" />
+            ) : (
+              <ArchitectureGraphView
+                slug={slug}
+                picture={picture}
+                filters={filters}
+                selection={selection}
+                onSelect={setSelection}
+                onToggleShowAll={() => setShowAll((v) => !v)}
+                onClearFilters={clearFilters}
+              />
+            ))}
+          {view === 'list' &&
+            (mapLoading ? (
+              <SkeletonLines count={3} />
+            ) : mapError ? null : (
+              <ArchitectureListView elements={map.elements} relationships={map.relationships} filters={{ types, query }} onSelect={setSelection} />
+            ))}
+          {view === 'sources' && (
+            <ArchitectureSourcesView
+              slug={slug}
+              isAdmin={isAdmin}
+              sources={sources}
+              isLoading={sourcesLoading}
+              error={sourcesError}
+              removing={removing}
+              onRemove={remove}
+              onUpload={() => setDialog('upload')}
+            />
+          )}
+          {view === 'business' && (business.isLoading ? <SkeletonLines count={3} /> : businessEnabled ? <BusinessProcessesSection slug={slug} isAdmin={isAdmin} /> : null)}
+        </div>
+
+        {docked && sidePanel && (
+          <aside
+            className="am-dock"
+            aria-label="Details"
+            data-testid="architecture-dock"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                closePanel();
+              }
+            }}
+          >
+            <div className="am-dock-head">
+              <h2 className="am-dock-title">{sidePanel.title}</h2>
+              <button type="button" className="am-dock-close" aria-label="Close details" onClick={closePanel}>
+                ×
+              </button>
+            </div>
+            {sidePanel.body}
+          </aside>
+        )}
+      </div>
+
+      {!docked && (
+        <Drawer open={sidePanel !== null} onOpenChange={(next) => !next && closePanel()} title={sidePanel?.title ?? 'Details'} size="md">
+          {sidePanel?.body}
+        </Drawer>
+      )}
+
+      {dialog === 'element' && <AddElementDialog busy={saving} onCreate={(input) => createElement(input).then(() => undefined)} onClose={() => setDialog(null)} />}
+      {dialog === 'relationship' && <AddRelationshipDialog elements={map.elements} busy={saving} onCreate={(input) => createRelationship(input).then(() => undefined)} onClose={() => setDialog(null)} />}
+      {dialog === 'upload' && <UploadArchitectureDocModal slug={slug} sources={sources} allowBusiness={businessEnabled} onClose={() => setDialog(null)} />}
     </div>
   );
 }

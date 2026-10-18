@@ -208,6 +208,33 @@ export function isRetired(entry: GrandboEntry): boolean {
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+/** A sentence ends at . ! or ? followed by a space and a capital letter or a bracket, so "v2.3.1" and "09:23." in the middle of a line do not end one. */
+const SENTENCE_END = /[.!?](?=\s+[A-Z(])/;
+
+const stem = (text: string): string =>
+  text
+    .replace(/(\.{3}|\u2026)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+/**
+ * A thought's summary without its first sentence when that sentence only says
+ * the title again (specs/20261018-ui-overhaul, T073). The learning pass often
+ * makes the title the first words of the summary, cut short with an ellipsis,
+ * so the title is compared as a stem. What is left may be empty.
+ */
+export function summaryWithoutTitle(entry: Pick<GrandboEntry, 'title' | 'summary'>): string {
+  const summary = (entry.summary ?? '').trim();
+  const title = stem(entry.title ?? '');
+  if (!summary || !title) return summary;
+  const end = summary.search(SENTENCE_END);
+  const first = end === -1 ? summary : summary.slice(0, end + 1);
+  const firstStem = stem(first.replace(/[.!?]+$/, ''));
+  if (firstStem.startsWith(title) || title.startsWith(firstStem)) return summary.slice(first.length).trim();
+  return summary;
+}
+
 /** "2 incidents" for a list row. A hand-added thought with none says so instead of "0 incidents". */
 export function incidentsLabel(entry: GrandboEntry): string {
   const n = learned(entry).incidents;

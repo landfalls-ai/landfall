@@ -331,11 +331,11 @@ export function ArchitectureMapDoc(): React.ReactElement {
           <span className="callout-label">Uploaded, but nothing shows on the map?</span>
           <ul style={{ margin: 0 }}>
             <li>
-              Open the Sources tab. A status of <span className="mono">processed empty</span> means
+              Open the Sources tab. A status of <span className="mono">Nothing found</span> means
               nothing could be extracted; click the document to read what Landfall kept.
             </li>
             <li>
-              <span className="mono">failed</span> shows the reason when you click the document.
+              <span className="mono">Failed</span> shows the reason when you click the document.
             </li>
             <li>
               <span className="mono">duplicate</span> means the same file is already on record.
@@ -355,7 +355,7 @@ export function ArchitectureMapDoc(): React.ReactElement {
             <tbody>
               <tr>
                 <td>Where</td>
-                <td>Architecture in the left menu, with the Map and Sources tabs</td>
+                <td>Architecture in the left menu, with the Graph, List and Sources views (and Business, where it is on)</td>
               </tr>
               <tr>
                 <td>Accepted types</td>

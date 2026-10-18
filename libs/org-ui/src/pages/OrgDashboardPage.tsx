@@ -69,7 +69,7 @@ import { AuditLogPanel } from '../features/settings/AuditLogPanel';
 import { useMyRole } from '../hooks/useMyRole';
 import { useOrgName } from '../hooks/useOrgName';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
-import { GrandboPage } from '../features/grandbo/GrandboPage';
+import { GrandboPage, SecondBrainTitleInfo } from '../features/grandbo/GrandboPage';
 // specs/20260825-architecture-map (epic #2027): the map view + upload flow —
 // a dedicated top-level tab (mirrors Grandbo's own precedent immediately
 // above: a browsable knowledge surface, member-readable, not a Settings
@@ -103,7 +103,7 @@ const TAB_TITLE: Record<Tab, string> = {
   // Grandbo epic (FR-001): a dedicated top-level tab, branded — not "Org
   // Memory" (that name stays only as the internal/054 terminology).
   grandbo: 'Company second brain',
-  architecture: 'Architecture map',
+  architecture: 'Architecture',
   // 20260921-112107: one entity's page (reached by link from an entity chip).
   resources: 'Resources',
   // specs/20261017-130858-native-oncall: schedules, overrides, escalation policies.
@@ -263,6 +263,8 @@ export function OrgDashboardPage({ slug, tab = 'overview' }: { slug: string; tab
               dashboard at all. Persistent across every tab. */}
         <PageHeader
           title={TAB_TITLE[tab]}
+          // specs/20261018-ui-overhaul (T072): the second brain's description is an InfoTip beside the title.
+          info={tab === 'grandbo' ? <SecondBrainTitleInfo /> : undefined}
           // specs/20261002-124029-practice-rooms: the host's own addition to
           // the Incidents tab (the web's Demo button). Unset in the panel.
           actions={

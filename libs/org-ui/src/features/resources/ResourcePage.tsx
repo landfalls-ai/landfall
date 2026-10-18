@@ -1,15 +1,24 @@
 // ResourcePage — feature 20260921-112107 (resource identity, US3). The
 // organisation's page for ONE entity: what it is, the architecture element it
 // matches, the incidents triggered about it, the incidents in which a widget
-// read it (each widget linking straight to its card), and a pointer into
-// Grandbo. Reached by link from an entity chip, never browsed: without a
-// `resource` key it explains itself and lists nothing.
+// read it (each widget linking straight to its card), and a pointer into the
+// Company second brain. Reached by link from an entity chip, never browsed:
+// without a `resource` key it says so and lists nothing.
+//
+// specs/20261018-ui-overhaul (T076): the header is the entity chip (and the
+// entity's own name when it has one); the sections are Architecture, Incidents
+// and Read by widgets, with times as "3 days ago" and the exact time on hover; a
+// section with nothing in it is left out, and when neither Incidents nor Widgets
+// has anything the page says so once. Section labels are 11px, the smallest size
+// the type scale allows.
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { EntityChip } from '@landfall/warroom-ui';
+import { EmptyState, EntityChip } from '@landfall/warroom-ui';
 import { getResourcePage, type IncidentRefView, type ResourcePageView } from '../../api/resources';
 import { handleLinkClick, href, orgHost } from '../../host';
-import { ApiErrorNotice } from '../org/apiErrors';
+import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
+import { exactTime, relativeTime } from '../shared/relativeTime';
+import { ExactTimeSr } from '../shared/ExactTimeSr';
 import './resources.css';
 
 export interface ResourcePageProps {
@@ -24,9 +33,14 @@ function parseKey(key: string): { kind: string; id: string } | null {
   return { kind: key.slice(0, i), id: key.slice(i + 1) };
 }
 
-function fmtDate(iso: string): string {
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? new Date(ms).toLocaleString() : iso;
+/** "3 days ago", with the exact time on hover and as hidden text for assistive technology. */
+function When({ iso, className }: { iso: string; className: string }): React.ReactElement {
+  return (
+    <time className={className} dateTime={iso} title={exactTime(iso)}>
+      {relativeTime(iso) || iso}
+      <ExactTimeSr iso={iso} />
+    </time>
+  );
 }
 
 function IncidentRow({ slug, incident, children }: { slug: string; incident: IncidentRefView; children?: React.ReactNode }): React.ReactElement {
@@ -37,7 +51,7 @@ function IncidentRow({ slug, incident, children }: { slug: string; incident: Inc
         <span className="rp-incident-id">{incident.displayId}</span>
         <span className="rp-incident-title">{incident.title}</span>
         <span className={`rp-incident-status rp-incident-status--${incident.status}`}>{incident.status}</span>
-        <span className="rp-incident-date">{fmtDate(incident.createdAt)}</span>
+        <When iso={incident.createdAt} className="rp-incident-date" />
       </a>
       {children}
     </li>
@@ -57,11 +71,7 @@ export function ResourcePage({ slug, resourceKey }: ResourcePageProps): React.Re
   if (!key || !parsed) {
     return (
       <section className="rp">
-        <h2 className="rp-h">Resources</h2>
-        <p className="od-muted">
-          A resource page is reached from an entity: the chip in a widget's Info view, or the alert line of an incident. It lists
-          every incident triggered about that entity and every widget that read it.
-        </p>
+        <EmptyState title="No resource selected." hint="Open one from an entity chip in a widget or an incident alert." />
       </section>
     );
   }
@@ -69,20 +79,21 @@ export function ResourcePage({ slug, resourceKey }: ResourcePageProps): React.Re
   const view: ResourcePageView | undefined = query.data;
   const grandbo = `${href.grandbo(slug)}&q=${encodeURIComponent(parsed.id)}`;
   const arch = href.architecture(slug);
+  const nothingElse = view !== undefined && view.triggered.length === 0 && view.widgets.length === 0;
   return (
     <section className="rp" data-resource-key={key}>
       <header className="rp-head">
-        {/* The chip already names the kind; the label beside it is the entity's own, when it has one. */}
-        <EntityChip entity={view?.entity ?? parsed} className="rp-chip" />
-        {view?.entity.label && <span className="rp-kind">{view.entity.label}</span>}
+        {/* The chip names the kind and the id; the entity's own name, when it has one, is the heading beside it. */}
+        <EntityChip entity={view ? { kind: view.entity.kind, id: view.entity.id } : parsed} className="rp-chip" />
+        {view?.entity.label && <h2 className="rp-name">{view.entity.label}</h2>}
       </header>
       {query.isError && <ApiErrorNotice error={query.error} fallback="Could not load this resource." what="the resource page" />}
-      {query.isLoading && <p className="od-muted">Loading…</p>}
+      {query.isLoading && <SkeletonLines count={2} />}
       {view && (
         <>
           {view.architecture && (
             <section className="rp-section" data-rp-section="architecture">
-              <h3 className="rp-h3">In the architecture map</h3>
+              <h3 className="rp-h3">Architecture</h3>
               <a className="rp-arch" href={arch} onClick={(e) => handleLinkClick(e, arch)}>
                 <span className="rp-arch-type">{view.architecture.elementType.replace(/_/g, ' ')}</span>
                 <span className="rp-arch-title">{view.architecture.title}</span>
@@ -91,24 +102,20 @@ export function ResourcePage({ slug, resourceKey }: ResourcePageProps): React.Re
               </a>
             </section>
           )}
-          <section className="rp-section" data-rp-section="triggered">
-            <h3 className="rp-h3">Triggered these incidents</h3>
-            {view.triggered.length === 0 ? (
-              <p className="od-muted">No incident was triggered about this entity.</p>
-            ) : (
+          {view.triggered.length > 0 && (
+            <section className="rp-section" data-rp-section="triggered">
+              <h3 className="rp-h3">Incidents</h3>
               <ul className="rp-list">
                 {view.triggered.map((inc) => (
                   <IncidentRow key={inc.id} slug={slug} incident={inc} />
                 ))}
               </ul>
-            )}
-            {view.totals.triggered > view.triggered.length && <p className="od-muted">and {view.totals.triggered - view.triggered.length} more</p>}
-          </section>
-          <section className="rp-section" data-rp-section="widgets">
-            <h3 className="rp-h3">Read by widgets in</h3>
-            {view.widgets.length === 0 ? (
-              <p className="od-muted">No widget has read this entity yet.</p>
-            ) : (
+              {view.totals.triggered > view.triggered.length && <p className="rp-more">and {view.totals.triggered - view.triggered.length} more</p>}
+            </section>
+          )}
+          {view.widgets.length > 0 && (
+            <section className="rp-section" data-rp-section="widgets">
+              <h3 className="rp-h3">Read by widgets</h3>
               <ul className="rp-list">
                 {view.widgets.map(({ incident, widgets }) => (
                   <IncidentRow key={incident.id} slug={slug} incident={incident}>
@@ -120,7 +127,7 @@ export function ResourcePage({ slug, resourceKey }: ResourcePageProps): React.Re
                             <a className="rp-widget" href={to} onClick={(e) => handleLinkClick(e, to)} data-widget={w.widgetId}>
                               <span className="rp-widget-type">{w.type}</span>
                               <span className="rp-widget-title">{w.title}</span>
-                              <span className="rp-widget-date">{fmtDate(w.builtAt)}</span>
+                              <When iso={w.builtAt} className="rp-widget-date" />
                             </a>
                           </li>
                         );
@@ -129,12 +136,17 @@ export function ResourcePage({ slug, resourceKey }: ResourcePageProps): React.Re
                   </IncidentRow>
                 ))}
               </ul>
-            )}
-            {view.totals.widgets > view.widgets.length && <p className="od-muted">and {view.totals.widgets - view.widgets.length} more</p>}
-          </section>
+              {view.totals.widgets > view.widgets.length && <p className="rp-more">and {view.totals.widgets - view.widgets.length} more</p>}
+            </section>
+          )}
+          {nothingElse && (
+            <p className="rp-empty" data-rp-section="empty">
+              No incident or widget has used this yet.
+            </p>
+          )}
           <section className="rp-section" data-rp-section="memory">
             <a className="rp-memory" href={grandbo} onClick={(e) => handleLinkClick(e, grandbo)}>
-              Search the Company second brain for {parsed.id} →
+              Open in Company second brain
             </a>
           </section>
         </>

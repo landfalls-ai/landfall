@@ -18,10 +18,15 @@
 //      server re-verifies everything on redeem.
 //   3. A named guest — gated server-side by the organization's guest-join
 //      setting (feature 024), surfaced here with a plain sentence when off.
+//
+// specs/20261018-ui-overhaul T079 (FR-031): ways 2 and 3 share ONE card. "Continue
+// as {email}" is the primary, an "or" divider, then the guest name and "Join as
+// guest". The lede that restated the title is gone, and the sentence about the
+// account the link was made for is an InfoTip beside the primary.
 import React, { useState } from 'react';
 import { getAccessToken, setSession, redeemIncidentShare } from '../api';
 import { href } from '../app/routes';
-import { Brand } from '@landfall/warroom-ui';
+import { Brand, InfoTip } from '@landfall/warroom-ui';
 import '../styles.css';
 
 function ticketFromUrl(): string {
@@ -53,10 +58,10 @@ function humanizeRedeemError(message: string): string {
   if (message.includes('account_required')) {
     // The server refused the member path WITHOUT consuming the ticket, so
     // the guest form below still works with this same link.
-    return 'No Landfall account exists for that email yet — join as a guest below, or ask for an organization invitation to get an account.';
+    return 'No Landfall account exists for that email yet. Join as a guest below, or ask for an organization invitation to get an account.';
   }
   if (/gone|expired|already used|invalid/i.test(message)) {
-    return 'This link has expired or was already used — share links are single-use. Ask for a fresh one.';
+    return 'This link has expired or was already used. Ask for a fresh one.';
   }
   return message;
 }
@@ -115,21 +120,22 @@ export function RedeemSharePage({
         <div className="card">
           <h1>This link is incomplete</h1>
           <p className="muted">
-            It&apos;s missing its ticket — it may have been trimmed when it was copied. Ask for a
+            It&apos;s missing its ticket, which may have been trimmed when it was copied. Ask for a
             fresh link.
           </p>
         </div>
       ) : (
-        <>
-          <div className="card">
-            <h1>Join this incident</h1>
-            <p className="muted">
-              You&apos;ve been invited into a live incident war room. The link is single-use.
+        <div className="card">
+          <h1>Join this incident</h1>
+          {error && (
+            <p className="error" role="alert">
+              {error}
             </p>
-            {error && <p className="error">{error}</p>}
+          )}
 
-            {minterEmail && (
-              <>
+          {minterEmail && (
+            <>
+              <div className="auth-primary-row">
                 <button
                   type="button"
                   className="button"
@@ -139,49 +145,47 @@ export function RedeemSharePage({
                 >
                   {busy === 'member' ? 'Joining…' : `Continue as ${minterEmail}`}
                 </button>
-                <p className="muted small">
-                  That&apos;s the account this link was created for — continuing signs it in, no
-                  password needed.
-                </p>
-              </>
-            )}
-          </div>
+                <InfoTip label="About continuing with this account">
+                  Signs you in; no password needed.
+                </InfoTip>
+              </div>
+              <div className="auth-or" role="separator">
+                or
+              </div>
+            </>
+          )}
 
-          <div className="card">
-            <h2 style={{ margin: '0 0 0.5rem', fontSize: '1.1rem' }}>
-              {minterEmail ? 'Not you? Join as a guest' : 'Join as a guest'}
-            </h2>
-            <p className="muted small" style={{ marginTop: 0 }}>
-              Guests take part under their own name, with access to this incident only.
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (guestName.trim()) void redeem(true);
-              }}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (guestName.trim()) void redeem(true);
+            }}
+          >
+            <label htmlFor="guest-name">Your name</label>
+            <input
+              id="guest-name"
+              type="text"
+              required
+              placeholder="Dana from networking"
+              value={guestName}
+              onChange={(e) => setGuestName(e.target.value)}
+            />
+            <p className="field-hint">Guest access covers this incident only.</p>
+            <button
+              type="submit"
+              className={minterEmail ? 'button-secondary' : undefined}
+              disabled={busy !== null || !guestName.trim()}
+              aria-busy={busy !== null || undefined}
             >
-              <label htmlFor="guest-name">Your name</label>
-              <input
-                id="guest-name"
-                type="text"
-                required
-                placeholder="Dana from networking"
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-              />
-              <button
-                type="submit"
-                disabled={busy !== null || !guestName.trim()}
-                aria-busy={busy !== null || undefined}
-              >
-                {busy === 'guest' ? 'Joining…' : 'Join as guest'}
-              </button>
-            </form>
+              {busy === 'guest' ? 'Joining…' : 'Join as guest'}
+            </button>
+          </form>
+          <div className="auth-footer">
             <a className="link" href={href.signIn(warroomUrl)}>
-              Have a Landfall account? Sign in instead
+              Sign in
             </a>
           </div>
-        </>
+        </div>
       )}
     </main>
   );

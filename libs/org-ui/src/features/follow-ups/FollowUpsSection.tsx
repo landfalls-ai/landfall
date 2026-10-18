@@ -15,7 +15,7 @@
 // string-rendered tests; `FollowUpsSection` wires it to the api.
 import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@landfall/warroom-ui';
+import { Button, InfoTip } from '@landfall/warroom-ui';
 import {
   createFollowUp,
   dismissCandidate,
@@ -34,7 +34,8 @@ import { SkeletonLines } from '../org/apiErrors';
 import './follow-ups.css';
 
 export const FOLLOW_UPS_TITLE = 'Follow-ups';
-export const FOLLOW_UPS_INTRO = 'What somebody will do after this incident. Jira only ever tells Landfall how a ticket is going; Landfall never edits it.';
+// specs/20261018-ui-overhaul T077 (FR-009): the intro paragraph became an InfoTip beside the title.
+export const FOLLOW_UPS_INTRO = 'Jira reports progress here. Landfall never edits tickets.';
 export const FOLLOW_UPS_EMPTY = 'No follow-ups yet. Add one below.';
 export const FOLLOW_UPS_FAILED = 'The follow-ups could not be loaded.';
 
@@ -354,8 +355,10 @@ export function FollowUpsView(props: FollowUpsViewProps): React.ReactElement {
   const { data, members, pushing, errors, notice, busy } = props;
   return (
     <div className="fu-section" data-testid="followups-section">
-      <div className="doc-section-title">{FOLLOW_UPS_TITLE}</div>
-      <p className="fu-intro">{FOLLOW_UPS_INTRO}</p>
+      <div className="doc-section-title fu-title">
+        {FOLLOW_UPS_TITLE}
+        <InfoTip label="About follow-ups">{FOLLOW_UPS_INTRO}</InfoTip>
+      </div>
       {notice && (
         <p className="fu-error" role="alert">
           {notice}

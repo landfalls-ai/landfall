@@ -8,6 +8,7 @@
 // (elements/relationships/conflicts) and `useArchitectureSources` for the
 // upload/ingestion-report list — split because a source-list refresh (e.g.
 // after an upload) has no reason to also refetch the map, and vice versa.
+import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   correctArchitectureElement,
@@ -16,6 +17,7 @@ import {
   createArchitectureRelationship,
   deleteArchitectureSource,
   getArchitectureMap,
+  getArchitecturePicture,
   listArchitectureSources,
   resolveArchitectureConflict,
   uploadArchitectureDoc,
@@ -24,10 +26,26 @@ import {
   type ArchitectureElementView,
   type ArchitectureExternalKind,
   type ArchitectureMapView,
+  type ArchitecturePictureView,
   type ArchitectureRelationshipView,
   type ArchitectureSourceView,
   type UploadArchitectureDocInput,
 } from '../../api';
+
+/** What the Graph view and the Company second brain both draw. Same key as `grandbo/ArchitecturePicture`, so the cache is shared. */
+export const architecturePictureKey = (slug: string): readonly unknown[] => ['architecture-picture', slug];
+
+/** Anything that changes the map also changes the picture and what the side panel says about a resource. */
+function invalidateDrawings(queryClient: ReturnType<typeof useQueryClient>, slug: string): void {
+  void queryClient.invalidateQueries({ queryKey: architecturePictureKey(slug) });
+  void queryClient.invalidateQueries({ queryKey: ['architecture-why', slug] });
+}
+
+export function useArchitecturePicture(slug: string): { picture: ArchitecturePictureView; isLoading: boolean; error: unknown } {
+  const { data, isLoading, error } = useQuery({ queryKey: architecturePictureKey(slug), queryFn: () => getArchitecturePicture(slug) });
+  const picture = useMemo(() => ({ nodes: data?.nodes ?? [], edges: data?.edges ?? [] }), [data]);
+  return { picture, isLoading, error };
+}
 
 export function useArchitectureMap(slug: string): {
   map: ArchitectureMapView;
@@ -43,7 +61,11 @@ export function useArchitectureMap(slug: string): {
   const queryClient = useQueryClient();
   const queryKey = ['architecture-map', slug];
   const { data, isLoading, error } = useQuery({ queryKey, queryFn: () => getArchitectureMap(slug) });
-  const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey });
+  const mapView = useMemo<ArchitectureMapView>(() => ({ elements: data?.elements ?? [], relationships: data?.relationships ?? [], conflicts: data?.conflicts ?? [] }), [data]);
+  const invalidate = (): Promise<void> => {
+    invalidateDrawings(queryClient, slug);
+    return queryClient.invalidateQueries({ queryKey });
+  };
 
   const correctElementMutation = useMutation({
     mutationFn: ({ elementId, patch }: { elementId: string; patch: Record<string, unknown> }) => correctArchitectureElement(slug, elementId, patch),
@@ -68,7 +90,8 @@ export function useArchitectureMap(slug: string): {
   });
 
   return {
-    map: data ?? { elements: [], relationships: [], conflicts: [] },
+    // A body without one of the lists (a stub, an older server) reads as an empty list, never a crash.
+    map: mapView,
     isLoading,
     error,
     correctElement: (elementId, patch) => correctElementMutation.mutateAsync({ elementId, patch }),
@@ -115,6 +138,7 @@ export function useArchitectureSources(slug: string): {
   const invalidate = (): void => {
     void queryClient.invalidateQueries({ queryKey });
     void queryClient.invalidateQueries({ queryKey: mapQueryKey });
+    invalidateDrawings(queryClient, slug);
   };
 
   const uploadMutation = useMutation({

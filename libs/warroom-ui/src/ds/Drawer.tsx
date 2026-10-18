@@ -26,11 +26,12 @@
 // Enter close the drawer just opened. Focusing the title reads the dialog's name
 // once, and Tab then goes to the first control in the body.
 //
-// Esc: a hand-rolled layer inside the drawer (a Menu, a marked popover) gets the
-// key first and the drawer yields (`yieldEscapeToInnerLayer`, see `layers.ts`).
+// Esc: `escapeThisLayer` (see `layers.ts`). A hand-rolled layer inside the drawer (a Menu,
+// a marked popover) gets the key first and the drawer yields; otherwise the drawer closes and
+// stops the key, so a hand-rolled layer around it stays open.
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { yieldEscapeToInnerLayer } from './layers';
+import { escapeThisLayer } from './layers';
 import { useReturnFocus } from './returnFocus';
 
 export type DrawerSize = 'sm' | 'md' | 'lg';
@@ -68,7 +69,7 @@ export function Drawer({ open, onOpenChange, title, description, size = 'md', fo
         className={`ds-drawer ds-drawer--${size}`}
         onOpenAutoFocus={(e) => focusTitleInstead(e, titleRef.current)}
         onCloseAutoFocus={returnFocus}
-        onEscapeKeyDown={yieldEscapeToInnerLayer}
+        onEscapeKeyDown={escapeThisLayer}
       >
         <div className="ds-drawer-head">
           <div className="ds-drawer-heading">

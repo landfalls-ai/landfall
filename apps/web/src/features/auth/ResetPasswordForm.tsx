@@ -29,8 +29,8 @@ export function ResetPasswordForm({
       <div className="card">
         <h1>Check your email</h1>
         <p className="muted">
-          If <strong>{email}</strong> has an account, we sent a password-reset link. Open it on
-          this device to continue.
+          If <strong>{email}</strong> has an account, a reset link is on its way. Open it on this
+          device.
         </p>
         <button type="button" className="link" onClick={onBackToLogin}>
           Back to sign in
@@ -42,7 +42,6 @@ export function ResetPasswordForm({
   return (
     <div className="card">
       <h1>Reset your password</h1>
-      <p className="muted">Enter your email and we&apos;ll send you a reset link.</p>
       <form onSubmit={onSubmit}>
         <label htmlFor="reset-email">Email</label>
         <input
@@ -58,9 +57,11 @@ export function ResetPasswordForm({
           {status === 'loading' ? 'Sending…' : 'Send reset link'}
         </button>
       </form>
-      <button type="button" className="link" onClick={onBackToLogin}>
-        Back to sign in
-      </button>
+      <div className="auth-footer">
+        <button type="button" className="link" onClick={onBackToLogin}>
+          Back to sign in
+        </button>
+      </div>
     </div>
   );
 }

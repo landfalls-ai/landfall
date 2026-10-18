@@ -6,6 +6,7 @@
 // value) and the `onClick` of the button with a given label is invoked.
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { InfoTip } from '@landfall/warroom-ui';
 
 import {
   BLOCKED_COPY,
@@ -72,6 +73,8 @@ function expand(node: React.ReactNode): React.ReactNode {
   if (Array.isArray(node)) return node.map(expand);
   if (!React.isValidElement(node)) return node;
   const el = node as El;
+  // InfoTip holds its own state (a reducer) and has no click this walker drives; it stays opaque.
+  if (el.type === InfoTip) return null;
   if (typeof el.type === 'function') {
     return expand((el.type as (p: unknown) => React.ReactNode)(el.props));
   }
@@ -120,7 +123,10 @@ describe('FollowUpsView: the list', () => {
     expect(out).toContain('In progress');
     expect(out).toContain('Dropped');
     expect(out).not.toContain('c0ffee00');
-    expect(out).toContain(FOLLOW_UPS_INTRO);
+    // specs/20261018-ui-overhaul T077: the intro is an InfoTip beside the title, closed by default.
+    expect(out).toContain('aria-label="About follow-ups"');
+    expect(out).not.toContain(FOLLOW_UPS_INTRO);
+    expect(FOLLOW_UPS_INTRO).toBe('Jira reports progress here. Landfall never edits tickets.');
   });
 
   it('says so when there are none, and keeps the add form', () => {

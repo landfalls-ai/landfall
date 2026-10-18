@@ -1,7 +1,7 @@
 // mindmap.test.ts: the second brain's map is drawn entirely from what these two
 // functions return, so the tree and the layout are pinned here.
 import type { GrandboEntry } from '../../api';
-import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, layoutMindMap, linkPath, listGroupLabel, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
+import { LAYOUT, ROOT_ID, buildMindMap, findNode, incidentLabel, incidentNames, layoutMindMap, linkPath, listGroupLabel, pageCount, pathTo, relatedThoughts, shorten, subjectLabel, thoughtId } from './mindmap';
 
 let n = 0;
 function entry(over: Partial<GrandboEntry>): GrandboEntry {
@@ -188,6 +188,23 @@ describe('layoutMindMap', () => {
     expect(layoutMindMap(root)).toEqual(layoutMindMap(root));
   });
 
+  it('keeps full-length labels inside the view and clear of each other, from a few branches to many', () => {
+    for (const count of [3, 5, 8, 12, 20]) {
+      const longTitles = Array.from({ length: count }, (_, i) => entry({ subjectKey: 'checkout', title: `A rather long thought title number ${i} about checkout`, sourceIncidents: i % 2 ? [INCIDENT_A] : [] }));
+      const longSubjects = Array.from({ length: count }, (_, i) => entry({ subjectKey: `service-with-a-long-name-${i}-here`, title: `T${i}` }));
+      const focuses = [buildMindMap(longTitles, 'Second brain').children[0].children[0], buildMindMap(longSubjects, 'Second brain').children[0]];
+      for (const focus of focuses) {
+        const layout = layoutMindMap(focus);
+        for (let i = 0; i < layout.nodes.length; i += 1) {
+          const p = layout.nodes[i];
+          expect(Math.abs(p.x) + p.width / 2).toBeLessThanOrEqual(layout.halfWidth);
+          expect(Math.abs(p.y) + p.height / 2).toBeLessThanOrEqual(layout.halfHeight);
+          for (let j = i + 1; j < layout.nodes.length; j += 1) expect(overlaps(p, layout.nodes[j])).toBe(false);
+        }
+      }
+    }
+  });
+
   it('gives branches with nothing of their own one roomier ring', () => {
     const thought = findNode(root, root.children[0].children[0].children[0].id)!;
     const subject = root.children[0].children[1]; // payments: one thought, which has no connections
@@ -209,6 +226,10 @@ describe('layoutMindMap', () => {
   it('shortens long labels and draws curved branches', () => {
     expect(shorten('a'.repeat(40))).toHaveLength(LAYOUT.maxChars[1]);
     expect(shorten('short')).toBe('short');
+    // specs/20261018-ui-overhaul (T073): 28 characters stay whole; the 29th is cut.
+    expect(shorten('a'.repeat(28))).toBe('a'.repeat(28));
+    expect(shorten('a'.repeat(29))).toBe(`${'a'.repeat(27)}…`);
+    expect(LAYOUT.maxChars).toEqual({ 0: 24, 1: 28, 2: 28 });
     expect(linkPath({ x: 0, y: 0 }, { x: 100, y: 50 })).toMatch(/^M0\.0 0\.0 Q41\.0 20\.5 100\.0 50\.0$/);
   });
 });
@@ -256,16 +277,31 @@ describe('maturity and real links (feature 20261002-second-brain-learning-cycle)
 describe('listGroupLabel (the list names a subject the way the map does)', () => {
   const UUID = '01a0fca6-72c8-73c3-99f5-f74fefc9bcf6';
 
-  it('a thought filed under its incident reads "From an incident" with the incident name, never the machine key', () => {
+  it('a thought filed under its incident is headed by the incident name, never the machine key', () => {
     const named = entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [INCIDENT_A] });
-    expect(listGroupLabel(named)).toBe('From an incident: Landfall 166');
+    expect(listGroupLabel(named)).toBe('Landfall 166');
     // The same name the map gives that subject.
-    expect(listGroupLabel(named)).toContain(subjectLabel(named));
+    expect(listGroupLabel(named)).toBe(subjectLabel(named));
+  });
+
+  it('a machine-made subject from an incident (a hypothesis, a verification run) is headed by that incident too', () => {
+    const hypothesis = entry({ subjectType: 'other', subjectKey: 'hypothesis-seq-27', sourceIncidents: [INCIDENT_A] });
+    expect(listGroupLabel(hypothesis)).toBe('Landfall 166');
   });
 
   it('an old incident with no display id is named by a short id, not the whole one', () => {
     const old = entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [{ incidentId: UUID, incidentDisplayId: UUID }] });
-    expect(listGroupLabel(old)).toBe('From an incident: Incident 01a0fca6');
+    expect(listGroupLabel(old)).toBe('Incident 01a0fca6');
+  });
+
+  it('an old incident borrows the name another thought from the same incident carries', () => {
+    const old = entry({ subjectType: 'other', subjectKey: `incident-${UUID}`, sourceIncidents: [{ incidentId: UUID, incidentDisplayId: UUID }] });
+    const sibling = entry({ subjectType: 'other', subjectKey: 'hypothesis-seq-3', sourceIncidents: [{ incidentId: UUID, incidentDisplayId: 'Landfall 170' }] });
+    const names = incidentNames([old, sibling]);
+    expect(names.get(UUID)).toBe('Landfall 170');
+    expect(listGroupLabel(old, names)).toBe('Landfall 170');
+    // A raw id is never taken as a name.
+    expect(incidentNames([old]).size).toBe(0);
   });
 
   it('with no source incident on record it is just "From an incident"', () => {
@@ -284,7 +320,9 @@ describe('listGroupLabel (the list names a subject the way the map does)', () =>
   });
 
   it('every other subject keeps its kind and name', () => {
-    expect(listGroupLabel(entry({ subjectType: 'service', subjectKey: 'checkout-api' }))).toBe('service: checkout-api');
+    expect(listGroupLabel(entry({ subjectType: 'service', subjectKey: 'checkout-api' }))).toBe('Service: checkout-api');
+    expect(listGroupLabel(entry({ subjectType: 'alert_pattern', subjectKey: '5xx-all-regions' }))).toBe('Alert pattern: 5xx-all-regions');
+    // Added by hand, so no incident behind it: the name a person typed.
     expect(listGroupLabel(entry({ subjectType: 'other', subjectKey: 'release-process' }))).toBe('Other: release-process');
   });
 });

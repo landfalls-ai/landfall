@@ -2,11 +2,20 @@
 // (specs/20261017-business-process-impact, US2). No data fetching and no hooks that need a provider, so
 // it renders with `renderToStaticMarkup`; BusinessProcessesSection.tsx supplies the data and handlers.
 //
+// specs/20261018-ui-overhaul (T076, FR-029): the catalog is a table (Process, Tier, Owner, Systems,
+// Status) and a row opens ONE side panel for everything else: edit, links, SLOs and updates. The two
+// header buttons and three paragraphs became a section header with an InfoTip; the row carries at most
+// two controls (a checkbox for an inferred process and its name). Every behaviour of the old rows is
+// still here, one click away in the panel, and an administrator can confirm several inferred processes
+// at once.
+//
 // Wording follows the product's confidence rule: a process or link that was inferred, not documented or
-// confirmed, is labelled as inferred and carries a Confirm action for administrators. Nothing here is
+// confirmed, is labelled "inferred" and carries a Confirm action for administrators. Nothing here is
 // phrased as fact unless it is established.
 import React, { useState } from 'react';
-import { Badge, Button, SectionLabel } from '@landfall/warroom-ui';
+import { Badge, Button, DataTable, Drawer, EmptyState, Field, InfoTip, Menu, Notice, type DataTableColumn } from '@landfall/warroom-ui';
+import { SectionHeader } from '../shared/SectionHeader';
+import { humanizeApiError } from '../org/apiErrors';
 import { PROCESS_QUESTIONS, type CatalogFinding, type ProcessCalibrationView, type BusinessProcessInput, type BusinessProcessLinkView, type BusinessProcessView, type QuestionnaireAnswer } from '../../api';
 
 export interface TechnicalElementOption {
@@ -58,6 +67,35 @@ export function calibrationText(c: ProcessCalibrationView | undefined, incidents
 }
 
 /** Plain words for each catalog finding (specs/20261017-business-impact-v2 slice 4). */
+/** What a bulk confirm did: the ids that went through, how many did not, and the first reason. */
+export interface BulkConfirmOutcome {
+  confirmed: string[];
+  failed: number;
+  firstError?: unknown;
+}
+
+/** Confirm each id on its own, so one failure neither stops the rest nor hides which went through. */
+export async function confirmEach(ids: Iterable<string>, confirm: (id: string) => Promise<unknown>): Promise<BulkConfirmOutcome> {
+  const outcome: BulkConfirmOutcome = { confirmed: [], failed: 0 };
+  for (const id of ids) {
+    try {
+      await confirm(id);
+      outcome.confirmed.push(id);
+    } catch (e) {
+      if (outcome.failed === 0) outcome.firstError = e;
+      outcome.failed += 1;
+    }
+  }
+  return outcome;
+}
+
+/** The one sentence a partly failed bulk confirm leaves on the page. */
+export function bulkConfirmFailureText(outcome: BulkConfirmOutcome): string {
+  const total = outcome.confirmed.length + outcome.failed;
+  const head = `${outcome.failed} of ${total} ${total === 1 ? 'process' : 'processes'} could not be confirmed.`;
+  return `${head} ${humanizeApiError(outcome.firstError, 'Try again.')}`;
+}
+
 export const FINDING_TEXT: Record<CatalogFinding, string> = {
   'no-links': 'Not linked to any system, so no incident can show it.',
   'unconfirmed-links': 'Some links are inferred and not yet confirmed.',
@@ -77,6 +115,8 @@ export function catalogHealthText(processes: readonly { findings?: CatalogFindin
 export const SLO_HELP =
   'When a linked SLO burns its error budget fast during an incident, this process is shown as affected. Mark a link authoritative only if that SLO really measures the process; otherwise it stays a working theory.';
 
+export const SECTION_HELP = 'Business areas shown in the room when a system fails. Inferred items stay working theories until an administrator confirms them.';
+
 export function profileSummary(p: BusinessProcessView['profile']): string | null {
   const parts: string[] = [];
   if (p.criticalityTier !== null) parts.push(`Tier ${p.criticalityTier}`);
@@ -86,6 +126,14 @@ export function profileSummary(p: BusinessProcessView['profile']): string | null
   return parts.length ? parts.join(', ') : null;
 }
 
+/** The systems a process relies on, for the table: the first two by name, then a count. */
+export function systemsText(links: readonly { toTitle: string }[]): string {
+  if (links.length === 0) return 'None yet';
+  const names = links.slice(0, 2).map((l) => l.toTitle);
+  const more = links.length - names.length;
+  return more > 0 ? `${names.join(', ')} +${more}` : names.join(', ');
+}
+
 function ConfidenceBadge({ confidence }: { confidence: BusinessProcessView['confidence'] }): React.ReactElement {
   return confidence === 'established' ? (
     <Badge small tone="success">
@@ -93,14 +141,14 @@ function ConfidenceBadge({ confidence }: { confidence: BusinessProcessView['conf
     </Badge>
   ) : (
     <Badge small tone="warning" title="Inferred from an incident or a candidate answer. It stays a working theory until an administrator confirms it.">
-      inferred (working theory)
+      inferred
     </Badge>
   );
 }
 
 function LinkRow({ link, isAdmin, busy, onConfirm, onRemove }: { link: BusinessProcessLinkView; isAdmin: boolean; busy: boolean; onConfirm: () => void; onRemove: () => void }): React.ReactElement {
   return (
-    <li style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+    <li className="am-biz-row">
       <span>relies on {link.toTitle}</span>
       <ConfidenceBadge confidence={link.confidence} />
       {isAdmin && link.confidence !== 'established' && (
@@ -168,50 +216,41 @@ function ProcessForm({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span className="ds-label">Name</span>
+    <div className="am-form">
+      <Field label="Name">
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Checkout" maxLength={120} />
-      </label>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span className="ds-label">What it is for</span>
+      </Field>
+      <Field label="What it is for">
         <input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Customers pay for their order" maxLength={1000} />
-      </label>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="ds-label">Owner</span>
-          <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Payments team" />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="ds-label">Criticality (1 most, 4 least)</span>
-          <select value={tier} onChange={(e) => setTier(e.target.value)}>
-            <option value="">Not set</option>
-            {[1, 2, 3, 4].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="ds-label">Recovery target (minutes)</span>
-          <input type="number" min={1} value={rto} onChange={(e) => setRto(e.target.value)} placeholder="30" />
-        </label>
-      </div>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span className="ds-label">What people do by hand while it is down</span>
+      </Field>
+      <Field label="Owner">
+        <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Payments team" />
+      </Field>
+      <Field label="Criticality (1 most, 4 least)">
+        <select value={tier} onChange={(e) => setTier(e.target.value)}>
+          <option value="">Not set</option>
+          {[1, 2, 3, 4].map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Recovery target (minutes)">
+        <input type="number" min={1} value={rto} onChange={(e) => setRto(e.target.value)} placeholder="30" />
+      </Field>
+      <Field label="What people do by hand while it is down">
         <input value={workaround} onChange={(e) => setWorkaround(e.target.value)} placeholder="Take orders by phone" maxLength={1000} />
-      </label>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span className="ds-label">Who is affected when it fails</span>
+      </Field>
+      <Field label="Who is affected when it fails">
         <input value={affectedWho} onChange={(e) => setAffectedWho(e.target.value)} placeholder="Customers in the EU" maxLength={1000} />
-      </label>
+      </Field>
       {error && (
-        <div role="alert" className="ds-muted">
+        <div role="alert" className="ds-error">
           {error}
         </div>
       )}
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div className="am-form-actions">
         <Button variant="primary" small disabled={!title.trim()} busy={busy} onClick={() => void submit()}>
           {submitLabel}
         </Button>
@@ -236,12 +275,16 @@ function Subscriptions({ process, isAdmin, busy, handlers }: { process: Business
   const canEdit = isAdmin && handlers.subscribe && handlers.unsubscribe;
   if (subs.length === 0 && !canEdit) return null;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <section className="am-biz-section" aria-label="Updates">
+      <div className="am-biz-row">
+        <h3 className="am-panel-label">Updates</h3>
+        <InfoTip label="About automatic updates">{SUBSCRIPTION_HELP}</InfoTip>
+      </div>
       {subs.length > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="am-biz-row">
           <span>Updates go to</span>
           {subs.map((c) => (
-            <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span key={c} className="am-biz-row">
               <Badge small tone="accent">
                 {c}
               </Badge>
@@ -255,19 +298,18 @@ function Subscriptions({ process, isAdmin, busy, handlers }: { process: Business
         </div>
       )}
       {canEdit && (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="am-biz-row">
           <input
             aria-label={`Send ${process.title} updates to a channel`}
             placeholder="#exec-updates or email:cfo@example.com"
             value={channel}
             onChange={(e) => setChannel(e.target.value)}
-            style={{ minWidth: 0, width: 260 }}
+            style={{ minWidth: 0, flex: '1 1 200px' }}
           />
           <Button
             small
             variant="outline"
             disabled={!channel.trim()} busy={busy}
-            title={SUBSCRIPTION_HELP}
             onClick={() => {
               setError(null);
               handlers.subscribe!(process.id, channel.trim()).then(
@@ -279,13 +321,13 @@ function Subscriptions({ process, isAdmin, busy, handlers }: { process: Business
             Send updates
           </Button>
           {error && (
-            <span role="alert" className="ds-muted">
+            <span role="alert" className="ds-error">
               {error}
             </span>
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -298,11 +340,15 @@ function SloBindings({ process, slos, isAdmin, busy, handlers }: { process: Busi
   if (bound.length === 0 && (!canEdit || options.length === 0)) return null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <section className="am-biz-section" aria-label="SLOs">
+      <div className="am-biz-row">
+        <h3 className="am-panel-label">SLOs</h3>
+        <InfoTip label="About SLO bindings">{SLO_HELP}</InfoTip>
+      </div>
       {bound.length > 0 && (
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <ul className="am-biz-list">
           {bound.map((b) => (
-            <li key={b.sloId} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <li key={b.sloId} className="am-biz-row">
               <span>measured by SLO {b.name}</span>
               <Badge small tone={b.authoritative ? 'success' : 'neutral'}>
                 {b.authoritative ? 'authoritative' : 'working theory'}
@@ -322,7 +368,7 @@ function SloBindings({ process, slos, isAdmin, busy, handlers }: { process: Busi
         </ul>
       )}
       {canEdit && options.length > 0 && (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="am-biz-row">
           <select aria-label={`Measure ${process.title} by an SLO`} value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">Measured by SLO...</option>
             {options.map((o) => (
@@ -335,7 +381,6 @@ function SloBindings({ process, slos, isAdmin, busy, handlers }: { process: Busi
             small
             variant="outline"
             disabled={!target} busy={busy}
-            title={SLO_HELP}
             onClick={() => {
               void handlers.bindSlo!(process.id, target, false).then(() => setTarget(''));
             }}
@@ -344,11 +389,12 @@ function SloBindings({ process, slos, isAdmin, busy, handlers }: { process: Busi
           </Button>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
-function ProcessRow({
+/** Everything about one process, opened from its row: details and edit, systems it relies on, SLOs, updates. */
+function ProcessPanel({
   process,
   technical,
   slos,
@@ -356,6 +402,7 @@ function ProcessRow({
   isAdmin,
   busy,
   handlers,
+  initiallyEditing = false,
 }: {
   process: BusinessProcessView;
   technical: TechnicalElementOption[];
@@ -364,49 +411,32 @@ function ProcessRow({
   isAdmin: boolean;
   busy: boolean;
   handlers: BusinessProcessesHandlers;
+  initiallyEditing?: boolean;
 }): React.ReactElement {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(initiallyEditing);
   const [target, setTarget] = useState('');
   const summary = profileSummary(process.profile);
   const linkedIds = new Set(process.links.map((l) => l.toElementId));
   const options = technical.filter((t) => !linkedIds.has(t.id));
+  const findings = (process.findings ?? []).filter((f) => f !== 'no-links');
 
   return (
-    <div className="am-row" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <strong>{process.title}</strong>
+    <div className="am-panel" data-testid="business-process-panel">
+      <div className="am-panel-facts">
         <ConfidenceBadge confidence={process.confidence} />
         {isAdmin && process.confidence !== 'established' && (
           <Button small variant="outline" disabled={busy} onClick={() => void handlers.confirm(process.id)}>
             Confirm process
           </Button>
         )}
-        {isAdmin && (
-          <Button small variant="ghost" onClick={() => setEditing((v) => !v)}>
-            {editing ? 'Close' : 'Edit'}
+        {isAdmin && !editing && (
+          <Button small variant="ghost" onClick={() => setEditing(true)}>
+            Edit
           </Button>
         )}
       </div>
-      {process.summary && <div className="ds-muted">{process.summary}</div>}
-      {summary && <div className="ds-muted">{summary}</div>}
-      {process.profile.workaround && <div className="ds-muted">By hand meanwhile: {process.profile.workaround}</div>}
-      {calibration && (
-        <div className="ds-muted" role="note" style={{ fontStyle: 'italic' }}>
-          {calibration}
-        </div>
-      )}
-      {/* 'no-links' is left out here: the row already says it is not linked (below). It still counts in the summary. */}
-      {isAdmin && (process.findings ?? []).some((f) => f !== 'no-links') && (
-        <ul className="ds-muted" style={{ margin: 0, paddingLeft: 18, fontSize: 12 }} aria-label={`What ${process.title} is missing`}>
-          {process.findings!
-            .filter((f) => f !== 'no-links')
-            .map((f) => (
-              <li key={f}>{FINDING_TEXT[f]}</li>
-            ))}
-        </ul>
-      )}
 
-      {editing && (
+      {editing ? (
         <ProcessForm
           initial={process}
           submitLabel="Save changes"
@@ -417,40 +447,62 @@ function ProcessRow({
           }}
           onCancel={() => setEditing(false)}
         />
+      ) : (
+        <div className="am-biz-list">
+          {process.summary && <div>{process.summary}</div>}
+          {summary && <div className="am-biz-quiet">{summary}</div>}
+          {process.profile.workaround && <div className="am-biz-quiet">By hand meanwhile: {process.profile.workaround}</div>}
+          {calibration && (
+            <div className="am-biz-quiet" role="note" style={{ fontStyle: 'italic' }}>
+              {calibration}
+            </div>
+          )}
+        </div>
       )}
 
-      {process.links.length === 0 ? (
-        <div className="ds-muted">Not linked to any system yet, so it will not show up when an incident touches one.</div>
-      ) : (
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {process.links.map((l) => (
-            <LinkRow key={l.id} link={l} isAdmin={isAdmin} busy={busy} onConfirm={() => void handlers.confirmLink(l.id)} onRemove={() => void handlers.unlink(l.id)} />
+      {/* 'no-links' is left out here: the Systems section already says it is not linked. It still counts in the summary. */}
+      {isAdmin && findings.length > 0 && (
+        <ul className="am-biz-findings" aria-label={`What ${process.title} is missing`}>
+          {findings.map((f) => (
+            <li key={f}>{FINDING_TEXT[f]}</li>
           ))}
         </ul>
       )}
 
-      {isAdmin && options.length > 0 && (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select aria-label={`Link ${process.title} to a system`} value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="">Relies on...</option>
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.title}
-              </option>
+      <section className="am-biz-section" aria-label="Systems">
+        <h3 className="am-panel-label">Systems</h3>
+        {process.links.length === 0 ? (
+          <div className="am-biz-quiet">{FINDING_TEXT['no-links']}</div>
+        ) : (
+          <ul className="am-biz-list">
+            {process.links.map((l) => (
+              <LinkRow key={l.id} link={l} isAdmin={isAdmin} busy={busy} onConfirm={() => void handlers.confirmLink(l.id)} onRemove={() => void handlers.unlink(l.id)} />
             ))}
-          </select>
-          <Button
-            small
-            variant="outline"
-            disabled={!target} busy={busy}
-            onClick={() => {
-              void handlers.link(process.id, target).then(() => setTarget(''));
-            }}
-          >
-            Add link
-          </Button>
-        </div>
-      )}
+          </ul>
+        )}
+        {isAdmin && options.length > 0 && (
+          <div className="am-biz-row">
+            <select aria-label={`Link ${process.title} to a system`} value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">Relies on...</option>
+              {options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.title}
+                </option>
+              ))}
+            </select>
+            <Button
+              small
+              variant="outline"
+              disabled={!target} busy={busy}
+              onClick={() => {
+                void handlers.link(process.id, target).then(() => setTarget(''));
+              }}
+            >
+              Add link
+            </Button>
+          </div>
+        )}
+      </section>
 
       <SloBindings process={process} slos={slos} isAdmin={isAdmin} busy={busy} handlers={handlers} />
       <Subscriptions process={process} isAdmin={isAdmin} busy={busy} handlers={handlers} />
@@ -479,23 +531,20 @@ function Questionnaire({ busy, onImport }: { busy: boolean; onImport: BusinessPr
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <p className="ds-muted" style={{ margin: 0 }}>
-        Answer in your own words, one per line. Each line becomes a candidate process that stays inferred until you confirm it. Nothing is guessed for you.
-      </p>
+    <div className="am-form">
+      <Notice tone="info">One answer per line. Each stays inferred until you confirm it; nothing is guessed.</Notice>
       {PROCESS_QUESTIONS.map((q) => (
-        <label key={q.id} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="ds-label">{q.question}</span>
+        <Field key={q.id} label={q.question}>
           <textarea rows={3} value={answers[q.id] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} placeholder={q.hint} />
-        </label>
+        </Field>
       ))}
-      {error && <div role="alert" className="ds-muted">{error}</div>}
+      {error && <div role="alert" className="ds-error">{error}</div>}
       {result && (
-        <div className="ds-muted">
+        <div className="am-biz-quiet" role="status">
           Added {result.created.length}{result.skipped.length ? `, skipped ${result.skipped.length} already in the catalog` : ''}.
         </div>
       )}
-      <div>
+      <div className="am-form-actions">
         <Button variant="primary" small busy={busy} onClick={() => void submit()}>
           Add candidates
         </Button>
@@ -512,6 +561,7 @@ export function BusinessProcessesBody({
   isAdmin,
   busy,
   handlers,
+  initialOpenId = null,
 }: {
   processes: BusinessProcessView[];
   technical: TechnicalElementOption[];
@@ -522,62 +572,159 @@ export function BusinessProcessesBody({
   isAdmin: boolean;
   busy: boolean;
   handlers: BusinessProcessesHandlers;
+  /** Open this process's panel on first render (string-render tests; a person opens one with a click). */
+  initialOpenId?: string | null;
 }): React.ReactElement {
-  const [adding, setAdding] = useState(false);
-  const [guided, setGuided] = useState(false);
-  const inferred = processes.filter((p) => p.confidence !== 'established').length;
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
+  const [dialog, setDialog] = useState<'add' | 'questions' | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [confirmFailure, setConfirmFailure] = useState<string | null>(null);
+
+  const inferredIds = processes.filter((p) => p.confidence !== 'established').map((p) => p.id);
+  const allInferredSelected = inferredIds.length > 0 && inferredIds.every((id) => selected.has(id));
+  const open = processes.find((p) => p.id === openId) ?? null;
+  const health = isAdmin ? catalogHealthText(processes) : null;
+  const canSelect = isAdmin && inferredIds.length > 0;
+
+  const toggle = (id: string): void => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelected(next);
+  };
+
+  const confirmSelected = async (): Promise<void> => {
+    setConfirming(true);
+    setConfirmFailure(null);
+    try {
+      const outcome = await confirmEach(selected, handlers.confirm);
+      // What went through leaves the selection; what did not stays, so one press retries it.
+      setSelected(new Set([...selected].filter((id) => !outcome.confirmed.includes(id))));
+      if (outcome.failed > 0) setConfirmFailure(bulkConfirmFailureText(outcome));
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const columns: DataTableColumn<BusinessProcessView>[] = [
+    {
+      id: 'process',
+      header: canSelect ? (
+        <span className="am-biz-name">
+          <input
+            type="checkbox"
+            aria-label="Select every inferred process"
+            checked={allInferredSelected}
+            onChange={() => setSelected(allInferredSelected ? new Set() : new Set(inferredIds))}
+          />
+          Process
+        </span>
+      ) : (
+        'Process'
+      ),
+      cell: (p) => (
+        <span className="am-biz-name">
+          {canSelect &&
+            (p.confidence !== 'established' ? (
+              <input type="checkbox" aria-label={`Select ${p.title}`} checked={selected.has(p.id)} onChange={() => toggle(p.id)} />
+            ) : (
+              <span style={{ width: 16, flex: 'none' }} aria-hidden="true" />
+            ))}
+          <button type="button" className="am-biz-open" onClick={() => setOpenId(p.id)}>
+            {p.title}
+          </button>
+        </span>
+      ),
+    },
+    { id: 'tier', header: 'Tier', priority: 2, cell: (p) => (p.profile.criticalityTier !== null ? `Tier ${p.profile.criticalityTier}` : 'Not set') },
+    { id: 'owner', header: 'Owner', priority: 3, cell: (p) => p.profile.owner || 'Not set' },
+    { id: 'systems', header: 'Systems', priority: 2, cell: (p) => systemsText(p.links) },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (p) => (
+        <span className="am-biz-name">
+          <ConfidenceBadge confidence={p.confidence} />
+          {isAdmin && (p.findings ?? []).length > 0 && <span className="am-biz-quiet">needs attention</span>}
+        </span>
+      ),
+    },
+  ];
+
+  const action = isAdmin ? (
+    <>
+      {selected.size > 0 && (
+        <Button small variant="outline" busy={busy || confirming} onClick={() => void confirmSelected()}>
+          Confirm selected ({selected.size})
+        </Button>
+      )}
+      <Button small variant="primary" onClick={() => setDialog('add')}>
+        Add a process
+      </Button>
+      <Menu label="More business actions" items={[{ id: 'questions', label: 'Start from a few questions', onSelect: () => setDialog('questions') }]} />
+    </>
+  ) : undefined;
 
   return (
-    <div>
-      <div className="am-section-head">
-        <SectionLabel className="ds-label--eyebrow">Business processes ({processes.length})</SectionLabel>
-        {isAdmin && (
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button small variant="outline" onClick={() => setGuided((v) => !v)}>
-              {guided ? 'Hide questions' : 'Start from a few questions'}
-            </Button>
-            <Button small variant="primary" onClick={() => setAdding((v) => !v)}>
-              {adding ? 'Close' : 'Add a process'}
-            </Button>
-          </div>
+    <div className="am-biz">
+      <SectionHeader title={`Business processes (${processes.length})`} info={<InfoTip label="About business processes">{SECTION_HELP}</InfoTip>} action={action} />
+      {health && <Notice tone="warning">{health}</Notice>}
+      {confirmFailure && <Notice tone="danger">{confirmFailure}</Notice>}
+
+      <DataTable
+        label="Business processes"
+        columns={columns}
+        rows={processes}
+        rowKey={(p) => p.id}
+        empty={
+          <EmptyState
+            title={isAdmin ? 'No business processes yet.' : 'No business processes have been mapped yet.'}
+            hint={isAdmin ? 'Add one, answer a few questions, or upload a business document on the Sources tab.' : undefined}
+            action={
+              isAdmin ? (
+                <span className="am-form-actions" style={{ justifyContent: 'center' }}>
+                  <Button small variant="primary" onClick={() => setDialog('add')}>
+                    Add a process
+                  </Button>
+                  <Button small variant="outline" onClick={() => setDialog('questions')}>
+                    Start from a few questions
+                  </Button>
+                </span>
+              ) : undefined
+            }
+          />
+        }
+      />
+
+      <Drawer open={open !== null} onOpenChange={(next) => !next && setOpenId(null)} title={open?.title ?? 'Process'} size="md">
+        {open && (
+          <ProcessPanel
+            key={open.id}
+            process={open}
+            technical={technical}
+            slos={slos}
+            calibration={calibration ? calibrationText(calibration.processes.find((c) => c.processId === open.id), calibration.incidentsConsidered) : null}
+            isAdmin={isAdmin}
+            busy={busy}
+            handlers={handlers}
+          />
         )}
-      </div>
-      <p className="ds-muted">
-        What your organization does, linked to the systems each part relies on. When an incident touches a system, the room and the manager brief name the business areas that depend on it.
-        You can also upload a business document on the Sources tab and choose the Business domain.
-      </p>
-      {isAdmin && catalogHealthText(processes) && (
-        <p className="ds-muted" role="status">
-          {catalogHealthText(processes)}
-        </p>
-      )}
-      {inferred > 0 && (
-        <p className="ds-muted">
-          {inferred} {inferred === 1 ? 'process is' : 'processes are'} inferred and not yet confirmed. Inferred items always appear as working theories.
-        </p>
-      )}
-
-      {isAdmin && guided && <Questionnaire busy={busy} onImport={handlers.importAnswers} />}
-      {isAdmin && adding && <ProcessForm submitLabel="Add process" busy={busy} onSubmit={handlers.create} />}
-
-      {processes.length === 0 ? (
-        <p className="ds-muted">{isAdmin ? 'No business processes yet. Add one, answer a few questions, or upload a document.' : 'No business processes have been mapped yet.'}</p>
-      ) : (
-        <div className="am-rows">
-          {processes.map((p) => (
-            <ProcessRow
-              key={p.id}
-              process={p}
-              technical={technical}
-              slos={slos}
-              calibration={calibration ? calibrationText(calibration.processes.find((c) => c.processId === p.id), calibration.incidentsConsidered) : null}
-              isAdmin={isAdmin}
-              busy={busy}
-              handlers={handlers}
-            />
-          ))}
-        </div>
-      )}
+      </Drawer>
+      <Drawer open={isAdmin && dialog === 'add'} onOpenChange={(next) => !next && setDialog(null)} title="Add a process" size="md">
+        <ProcessForm
+          submitLabel="Add process"
+          busy={busy}
+          onSubmit={async (input) => {
+            await handlers.create(input);
+            setDialog(null);
+          }}
+          onCancel={() => setDialog(null)}
+        />
+      </Drawer>
+      <Drawer open={isAdmin && dialog === 'questions'} onOpenChange={(next) => !next && setDialog(null)} title="A few questions" size="md">
+        <Questionnaire busy={busy} onImport={handlers.importAnswers} />
+      </Drawer>
     </div>
   );
 }

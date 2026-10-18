@@ -147,7 +147,9 @@ describe('<LearningReviewView> complete', () => {
     expect((html.match(/>new assumption</g) ?? []).length).toBe(2);
     expect((html.match(/>already known</g) ?? []).length).toBe(2);
     expect(html).toContain('The findings name a gate that decides whether a deploy continues.');
-    expect(html).toContain('href="/?org=1&amp;slug=acme&amp;tab=grandbo&amp;view=architecture"');
+    // specs/20261018-ui-overhaul: the picture is on the Architecture page, not a view of the second brain.
+    expect(html).toContain('href="/?org=1&amp;slug=acme&amp;tab=architecture"');
+    expect(html).not.toContain('view=architecture');
   });
 
   it('lists recommendations and links to Improvements, saying Landfall never applies one', () => {

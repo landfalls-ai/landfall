@@ -1,14 +1,23 @@
-/* ResourcePage — feature 20260921-112107 */
+/* ResourcePage — feature 20260921-112107. specs/20261018-ui-overhaul (T076): no text under 11px (--fs-11). */
 .rp {
   display: flex;
   flex-direction: column;
   gap: 18px;
   max-width: 880px;
 }
-.rp-h {
+.rp-name {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: var(--fs-15);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.rp-more,
+.rp-empty {
+  margin: 0;
+  color: var(--t2);
+  font-size: var(--fs-13);
 }
 .rp-head {
   display: flex;
@@ -31,11 +40,11 @@
 .rp-h3 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--fs-11);
+  font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--t3);
+  color: var(--t2);
 }
 .rp-list,
 .rp-widgets {
@@ -80,7 +89,7 @@
 }
 .rp-incident-status {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-11);
   border: 1px solid var(--hair);
   border-radius: 999px;
   padding: 1px 7px;
@@ -119,7 +128,7 @@
 }
 .rp-arch-conf {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--fs-11);
   color: var(--t3);
 }
 .rp-memory {

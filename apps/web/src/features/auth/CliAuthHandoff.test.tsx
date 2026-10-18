@@ -295,7 +295,7 @@ describe('CliAuthHandoff: confirm before connecting', () => {
     expect(handoffMock).not.toHaveBeenCalled();
   });
 
-  it('"Not you? Switch account" signs this browser out and returns via sign-in, never handing off', async () => {
+  it('"Switch account" signs this browser out and returns via sign-in, never handing off', async () => {
     (getRefreshToken as jest.Mock).mockReturnValue('refresh-token');
     const container = await mount();
     await click(byTestId(container, 'cli-auth-switch'));
@@ -313,6 +313,22 @@ describe('CliAuthHandoff: confirm before connecting', () => {
     expect(clearTokenMock).toHaveBeenCalled();
     expect(win.location.href).toContain('returnTo=');
     expect(handoffMock).not.toHaveBeenCalled();
+  });
+
+  it('shows the title alone while it looks the account up, with no filler line under it', async () => {
+    meMock.mockReturnValue(new Promise(() => undefined) as never);
+    const container = await mount();
+    expect(container.textContent).toContain('Checking your account…');
+    expect(container.textContent).not.toContain('Looking up which account');
+    expect(container.textContent).not.toContain('Handing your session');
+  });
+
+  it('keeps Switch account and Cancel as links under the one Connect button', async () => {
+    const container = await mount();
+    expect(byTestId(container, 'cli-auth-switch')?.textContent).toBe('Switch account');
+    expect(byTestId(container, 'cli-auth-cancel')?.textContent).toBe('Cancel');
+    expect(byTestId(container, 'cli-auth-switch')?.getAttribute('class')).toBe('link');
+    expect(byTestId(container, 'cli-auth-cancel')?.getAttribute('class')).toBe('link');
   });
 
   it('a malformed link is refused without reading /me', async () => {

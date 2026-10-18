@@ -74,19 +74,52 @@ export function subjectLabel(entry: GrandboEntry): string {
 const INCIDENT_KEY = /^incident-/i;
 const ANY_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
+const UUID_START = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
+
+/** What one subject kind is called in a group heading ("Service: checkout-api"). */
+const SUBJECT_KIND_WORD: Record<MemorySubjectType, string> = {
+  service: 'Service',
+  dependency: 'Dependency',
+  alert_pattern: 'Alert pattern',
+  vendor: 'Vendor',
+  runbook: 'Runbook',
+  other: 'Other',
+};
+
 /**
- * The heading a thought is listed under. The same naming the map uses: a
- * thought filed under the incident it came from reads "From an incident" with
- * that incident's name, never its machine key (`incident-<uuid>`), and no
- * heading ever prints a raw id.
+ * The names of incidents the entries already carry, by incident id. An old
+ * incident has no display id and appears under its raw id on one thought while
+ * another thought from the same incident carries the real name; the list names
+ * a group by the better of the two (specs/20261018-ui-overhaul, T073).
  */
-export function listGroupLabel(entry: GrandboEntry): string {
-  if (entry.subjectType === 'other' && INCIDENT_KEY.test(entry.subjectKey)) {
-    const source = entry.sourceIncidents[0];
-    return source ? `From an incident: ${incidentLabel(source.incidentDisplayId)}` : 'From an incident';
+export function incidentNames(entries: readonly GrandboEntry[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const entry of entries) {
+    for (const source of entry.sourceIncidents) {
+      if (source.incidentDisplayId && !UUID_START.test(source.incidentDisplayId)) names.set(source.incidentId, source.incidentDisplayId);
+    }
+  }
+  return names;
+}
+
+/**
+ * The heading a thought is listed under (specs/20261018-ui-overhaul, T073). A
+ * thought that came from an incident and was filed under nothing in particular
+ * (kind `other`, with a machine-made key such as `incident-<uuid>` or
+ * `hypothesis-seq-27`) is headed by that incident's name ("Landfall 166"), the
+ * name the map gives it. `names` lets one thought borrow the name another
+ * thought from the same incident carries. An incident with no name on record is
+ * "Incident 01a0fca6", never the whole id, and no heading ever prints a raw id.
+ * Every other subject keeps its kind and name ("Service: checkout-api").
+ */
+export function listGroupLabel(entry: GrandboEntry, names?: ReadonlyMap<string, string>): string {
+  const source = entry.sourceIncidents[0];
+  if (entry.subjectType === 'other' && (source || INCIDENT_KEY.test(entry.subjectKey))) {
+    if (!source) return 'From an incident';
+    return names?.get(source.incidentId) ?? incidentLabel(source.incidentDisplayId);
   }
   const key = entry.subjectKey.replace(ANY_UUID, (id) => id.slice(0, 8));
-  return `${entry.subjectType === 'other' ? 'Other' : entry.subjectType}: ${key}`;
+  return `${SUBJECT_KIND_WORD[entry.subjectType] ?? entry.subjectType}: ${key}`;
 }
 
 /**
@@ -231,13 +264,17 @@ export interface MindMapLayout {
 }
 
 export const LAYOUT = {
-  /** The view is always this big, in map units, so the map never jumps in scale as a person drills. */
-  halfWidth: 446,
+  /**
+   * The view is always this big, in map units, so the map never jumps in scale as a person drills.
+   * specs/20261018-ui-overhaul (T073): wider than it was (446), because a label may now run to 28
+   * characters before it is shortened and the map takes the page's full width.
+   */
+  halfWidth: 548,
   halfHeight: 300,
-  ring1: { rx: 192, ry: 118 },
-  ring2: { rx: 356, ry: 240 },
+  ring1: { rx: 224, ry: 150 },
+  ring2: { rx: 436, ry: 252 },
   /** One roomier ring, for a focus whose branches have nothing of their own to show. */
-  ringAlone: { rx: 268, ry: 172 },
+  ringAlone: { rx: 310, ry: 172 },
   /** Up to this many branches fit on that one ring; more alternate between the two. */
   aloneUpTo: 8,
   /** At most this many nodes around the centre before "+N more". */
@@ -247,7 +284,8 @@ export const LAYOUT = {
   maxGrandchildrenPerChild: 3,
   maxSecondRing: 12,
   charWidth: 6.4,
-  maxChars: { 0: 22, 1: 20, 2: 18 } as Record<0 | 1 | 2, number>,
+  /** Characters a label keeps before it is cut; the full text stays in the node's title. */
+  maxChars: { 0: 24, 1: 28, 2: 28 } as Record<0 | 1 | 2, number>,
 } as const;
 
 export function shorten(label: string, maxChars: number = LAYOUT.maxChars[1]): string {
@@ -259,7 +297,9 @@ function box(node: MapNode, ring: 0 | 1 | 2): { width: number; height: number; t
   const text = shorten(node.label, LAYOUT.maxChars[ring]);
   const padding = ring === 0 ? 40 : 26;
   const badge = node.kind === 'category' || node.kind === 'subject' || node.kind === 'root' ? 22 : 0;
-  return { width: Math.max(64, Math.round(text.length * LAYOUT.charWidth + padding + badge)), height: ring === 0 ? 44 : ring === 1 ? 34 : 28, text };
+  // The outer ring's labels are set a little smaller (11.5px against 12.5px), so they need less room.
+  const charWidth = ring === 2 ? LAYOUT.charWidth * 0.92 : LAYOUT.charWidth;
+  return { width: Math.max(64, Math.round(text.length * charWidth + padding + badge)), height: ring === 0 ? 44 : ring === 1 ? 34 : 28, text };
 }
 
 function moreNode(parent: MapNode, hidden: number): MapNode {

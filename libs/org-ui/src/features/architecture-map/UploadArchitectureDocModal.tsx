@@ -1,5 +1,7 @@
 // UploadArchitectureDocModal — specs/20260825-architecture-map (epic #2027),
-// T040. The upload half of the epic's reachability gap: hits the
+// T040. specs/20261018-ui-overhaul (T075): the accepted formats are an InfoTip on
+// the Document field, "redacted for secrets before anything is stored" stays
+// visible, and the warning about replacing an earlier document is a Notice. The upload half of the epic's reachability gap: hits the
 // already-shipped `POST /o/:slug/architecture-map/sources` (contracts/
 // http-api.md), including the `supersedesSourceId` picker (M9) for "this
 // replaces an earlier document" revisions.
@@ -10,7 +12,7 @@
 // `btoa(String.fromCharCode(...))` walk, which risks a call-stack overflow
 // on a file anywhere near the 5 MiB server-side cap.
 import React, { useState } from 'react';
-import { Button, Modal } from '@landfall/warroom-ui';
+import { Button, Field, InfoTip, Modal, Notice } from '@landfall/warroom-ui';
 import { humanizeApiError } from '../org/apiErrors';
 import { useArchitectureSources } from './useArchitectureMap';
 import { ARCHITECTURE_DOC_ACCEPT, MAX_ARCHITECTURE_DOC_BYTES, type ArchitectureDomain, type ArchitectureSourceView } from '../../api';
@@ -88,7 +90,7 @@ export function UploadArchitectureDocModal({
       <Modal title="Document received" onClose={onClose} width={440}>
         <p>
           {done.status === 'duplicate'
-            ? "This is byte-identical to a document already on file — nothing new to extract, so this upload is a no-op."
+            ? 'This is identical to a document already on file, so there is nothing new to extract.'
             : "Redacting and reading it now. It'll show up in Sources with what was extracted, usually within a minute."}
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -102,24 +104,19 @@ export function UploadArchitectureDocModal({
 
   return (
     <Modal title="Upload an architecture document" onClose={onClose} width={480}>
-      <p className="muted">
-        A topology diagram, a README, an infra doc: text, Markdown, PDF, or an image. It's
-        redacted for secrets before anything is stored, then read into the map.
-      </p>
+      <Notice tone="info">The document is redacted for secrets before anything is stored.</Notice>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span className="ds-label">Document</span>
-          <input
-            type="file"
-            accept={ARCHITECTURE_DOC_ACCEPT}
-            disabled={uploading}
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-        </label>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
+        {/* The tip sits after the control, not beside the label: a dialog focuses its first control, and a tip
+            that is first opens itself. */}
+        <Field label="Document" htmlFor="am-upload-file">
+          <div className="am-file">
+            <input id="am-upload-file" type="file" accept={ARCHITECTURE_DOC_ACCEPT} disabled={uploading} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <InfoTip label="Accepted documents">Text, Markdown, PDF or image.</InfoTip>
+          </div>
+        </Field>
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span className="ds-label">Domain</span>
+        <Field label="Domain">
           <select value={domain} onChange={(e) => setDomain(e.target.value as ArchitectureDomain)} disabled={uploading}>
             {[...DOMAIN_OPTIONS, ...(allowBusiness ? [{ value: 'business' as const, label: 'Business (processes)' }] : [])].map((o) => (
               <option key={o.value} value={o.value}>
@@ -127,24 +124,22 @@ export function UploadArchitectureDocModal({
               </option>
             ))}
           </select>
-        </label>
+        </Field>
 
         {supersedeCandidates.length > 0 && (
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span className="ds-label">Replaces an earlier document (optional)</span>
-            <select value={supersedesSourceId} onChange={(e) => setSupersedesSourceId(e.target.value)} disabled={uploading}>
-              <option value="">(none — this is a new, independent document)</option>
-              {supersedeCandidates.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.filename ?? s.id}
-                </option>
-              ))}
-            </select>
-            <span className="ds-muted" style={{ fontSize: 11.5 }}>
-              Only pick this when you know it's a revision of that exact document — content it
-              drops is treated as removed, not just unmentioned.
-            </span>
-          </label>
+          <>
+            <Field label="Replaces an earlier document (optional)">
+              <select value={supersedesSourceId} onChange={(e) => setSupersedesSourceId(e.target.value)} disabled={uploading}>
+                <option value="">None, this is a new document</option>
+                {supersedeCandidates.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.filename ?? s.id}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Notice tone="warning">Pick one only for a revision of that exact document. What the new one drops is treated as removed.</Notice>
+          </>
         )}
       </div>
 

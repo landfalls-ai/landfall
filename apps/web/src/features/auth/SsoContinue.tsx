@@ -31,11 +31,9 @@ export function SsoContinue({
 
   return (
     <div className="card">
+      {/* specs/20261018-ui-overhaul T078: no paragraph under the title; it said
+          what the title and the button already say. */}
       <h1>Continue with {provider}</h1>
-      <p>
-        Your organization signs in through {provider}. You&apos;ll be sent there to authenticate,
-        then brought straight back.
-      </p>
       <button
         type="button"
         onClick={() => {
