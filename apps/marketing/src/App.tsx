@@ -28,7 +28,7 @@ import {
   PRODUCT_SHOT_CAPTION,
 } from './product-shot';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
-import canvasShot from './assets/product/dashboard-canvas.png';
+import canvasShot from './assets/product/dashboard-canvas.jpg';
 import claudeCodeShot from './assets/product/claude-code-mod.png';
 import claudeDesktopShot from './assets/product/claude-desktop-mod.webp';
 import grandbo from './assets/figures-catalogue/grandbo.svg';
@@ -619,16 +619,17 @@ export function App(): React.ReactElement {
             <figure className="lf-figure lf-figure--shot lf-figure--wide">
               <img
                 src={canvasShot}
-                alt="A Landfall war room on its Canvas tab: a 5xx rate chart with a deploy marker, a table of the worst edges by 5xx and an investigation status card, with the info panel for the chart open on the right."
-                width={1440}
-                height={900}
+                alt="A Landfall war room on its Canvas tab during a checkout 5xx incident: a live 5xx rate stat and chart, a world map of error rate by region, a table of the top error endpoints, a timeline of deploys and config changes, an error log stream and a flagged config line."
+                width={1600}
+                height={1150}
                 loading="lazy"
                 decoding="async"
               />
               <figcaption>
                 <span className="lf-fig-label">The dynamic canvas</span>
-                A dashboard the room builds from findings as they land. Each card says what it shows
-                and where its data came from, and anyone can reshape it by asking in the chat.
+                A dashboard the room builds from findings as they land: a stat, a chart, a map, a table,
+                a timeline, a log stream and a flagged line of config. Anyone can reshape it by
+                asking in the chat.
               </figcaption>
             </figure>
             <div className="lf-figure-pair lf-figure-pair--shots">
